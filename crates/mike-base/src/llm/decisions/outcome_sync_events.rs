@@ -91,3 +91,7 @@ impl super::DecisionStore<'_> {
 #[cfg(test)]
 #[path = "outcome_sync_later_tests.rs"]
 mod later_tests;
+
+#[cfg(test)]
+#[path = "outcome_sync_author_plan_tests.rs"]
+mod author_plan_tests;

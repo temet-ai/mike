@@ -4464,7 +4464,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 | `seat`, `commit_sha` | `TEXT NULL` | The fleet seat and the commit the decision concerns |
 | `source_ref` | `TEXT NULL` | Unique when set; replays and imports use it to stay idempotent |
 
-Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decision_records_evaluation` on `evaluation_uuid` where set; unique `idx_decision_records_source_ref` on `source_ref` where set.
+Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decision_records_chosen_point_created` `(point, created_at)` where `applied = 'chosen'`, for the outcome labellers; `idx_decision_records_evaluation` on `evaluation_uuid` where set; unique `idx_decision_records_source_ref` on `source_ref` where set.
 
 ### `decisions.outcomes`
 
@@ -5590,6 +5590,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 - `(checkout, id)` (BTree): every read is one checkout's events after a given id
 - `paths` GIN: finding the events that name a file or a folder
 - `project_id` (BTree) and `session_id` (partial, where not NULL): the foreign keys' own lookups
+- `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller and the verifier precheck
 
 There is deliberately no index on a sha column.
 
