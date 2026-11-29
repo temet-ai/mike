@@ -348,6 +348,7 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
         names,
         [
             "cold_forks",
+            "corrections_without_result",
             "decisions_health",
             "hook_errors",
             "idle_polls",
