@@ -97,7 +97,7 @@ impl Machines {
 }
 
 #[tokio::test]
-async fn classified_session_without_new_requests_is_not_queried_again() -> anyhow::Result<()> {
+async fn classified_session_with_new_requests_is_not_queried_again() -> anyhow::Result<()> {
     let Some(m) = machines().await? else {
         return Ok(());
     };
@@ -110,7 +110,50 @@ async fn classified_session_without_new_requests_is_not_queried_again() -> anyho
         "a session found fully classified is not queried while its requests are unchanged"
     );
     m.requests_moved();
+    assert!(
+        m.pending_here(VERSION).await?.is_empty(),
+        "captured requests are classified at capture, so new requests alone do not re-query"
+    );
+    m.here.classification_missed(m.session);
     assert_eq!(m.pending_here(VERSION).await?, vec![m.request_id]);
+    m.db.cleanup().await
+}
+
+#[tokio::test]
+async fn capture_without_classification_write_makes_session_queried_again() -> anyhow::Result<()> {
+    let Some(m) = machines().await? else {
+        return Ok(());
+    };
+    m.classify_on_other_machine().await?;
+    assert!(m.pending_here(VERSION).await?.is_empty());
+    m.drop_classification_on_other_machine().await?;
+    let session = m.session.to_string();
+    let recorded = crate::store::operator_turns::record_prompt_kind_classification(
+        Some(&m.here),
+        crate::store::operator_turns::PromptKindClassificationInput {
+            turn_origin: &crate::extract::request::TurnOrigin::Primary,
+            turn_type: &crate::extract::request::TurnType::UserPrompt,
+            request_id: crate::store::models::RequestId::next(),
+            session_id: &session,
+            session_db_id: None,
+            human_prompt: "hello",
+            last_user_message: "",
+            author: "operator",
+            has_agent_id: false,
+        },
+    )
+    .await;
+    assert!(recorded.is_none());
+    assert_eq!(m.pending_here(VERSION).await?, vec![m.request_id]);
+    assert_eq!(
+        m.pending_here(VERSION).await?,
+        vec![m.request_id],
+        "a session with pending prompts stays unremembered"
+    );
+    m.classify_on_other_machine().await?;
+    assert!(m.pending_here(VERSION).await?.is_empty());
+    m.drop_classification_on_other_machine().await?;
+    assert!(m.pending_here(VERSION).await?.is_empty());
     m.db.cleanup().await
 }
 

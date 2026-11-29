@@ -28,12 +28,9 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         }
         let memo = self.memo::<ClassifiedSessionsMemo>();
         let persist: &PersistHandle = &self;
-        let Some(unchecked) = memo
+        let unchecked = memo
             .unchecked(persist, session_ids, classifier_version)
-            .await?
-        else {
-            return self.prompts_pending(session_ids, classifier_version).await;
-        };
+            .await?;
         if unchecked.session_ids.is_empty() {
             return Ok(Vec::new());
         }
