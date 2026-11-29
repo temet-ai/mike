@@ -138,3 +138,37 @@ async fn patching_followup_limits_notifies_the_change_feed() -> anyhow::Result<(
     assert_eq!(payload["op"], "UPDATE");
     env.db.cleanup().await
 }
+
+#[tokio::test]
+async fn children_closed_with_a_fed_feed_is_not_asked_again_until_a_followup_changes()
+-> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let (problem, episode) = env.problem(CHECK, true).await?;
+    let finding = env.finding(problem, episode).await?;
+    let child = env.record("hardening", Some("wire"), finding).await?;
+    env.file(child).await?;
+    let root = env.record("root_cause", None, finding).await?;
+    env.file(root).await?;
+    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let feed = fed(&here);
+    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+
+    anyhow::ensure!(
+        env.persist
+            .web()
+            .mark_wright_followup_closed(child, "fixed", "merged")
+            .await?
+    );
+    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+
+    feed.record(RowChangedTable::WrightRepairs, None);
+    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+
+    feed.record(RowChangedTable::WrightFollowups, None);
+    let issue = 9000 + i32::try_from(child)?;
+    assert_eq!(
+        here.web().wright_followup_children_closed(root).await?,
+        Some(vec![issue])
+    );
+    env.db.cleanup().await
+}
