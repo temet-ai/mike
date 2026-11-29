@@ -51,6 +51,7 @@ deploy_one() {
   [ -f "$built/manifest-$target.json" ] || die "build-local-release printed no build directory"
   echo "==> Built $short in $((SECONDS - started))s; installing here"
   "$script_dir/deploy-release-build" --local "$built"
+  "$script_dir/install-dev-timers" || echo "==> the build sweep timer was not installed on $(hostname)"
   for pair in $hosts; do
     host="${pair%%:*}" repo="${pair#*:}"
     # shellcheck disable=SC2029 # the paths are meant to expand on the host
@@ -60,7 +61,7 @@ deploy_one() {
     # The checkout stays on main, moved forward to the deployed commit, so sessions there can
     # commit and pull; when main cannot fast-forward (local commits, conflicting edits) it is
     # left as it is, since deploy-release-build runs origin/main's copy of itself either way.
-    ssh "$host" "cd ~/$repo && git fetch -q origin && { git checkout -q main && git merge -q --ff-only $sha || echo '==> $host: checkout left as it is; its main does not fast-forward to $short'; } && scripts/deploy-release-build --local ~/mike-deploy/$short"
+    ssh "$host" "cd ~/$repo && git fetch -q origin && { git checkout -q main && git merge -q --ff-only $sha || echo '==> $host: checkout left as it is; its main does not fast-forward to $short'; } && scripts/deploy-release-build --local ~/mike-deploy/$short && { [ ! -x scripts/install-dev-timers ] || scripts/install-dev-timers || echo '==> the build sweep timer was not installed on $host'; }"
     echo "==> Deployed $short to $host"
   done
   echo "$sha" > "$state/deployed"

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# install-dev-timers — installs this checkout's development timers (scripts/systemd/mike-dev-*,
+# the build sweep among them) on a machine that does not run scripts/start-proxy.sh, which
+# installs them on omit. scripts/deploy-arm-local runs it on deus and infra after each deploy;
+# until 2026-11-29 neither had a sweep, and infra's mike/target sat at 16GB from 2026-11-20.
+set -euo pipefail
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The rendered unit carries this PATH; a non-interactive ssh shell has only the system one.
+export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
+# shellcheck source=lib/stack-units.sh
+source "${PROJECT_ROOT}/scripts/lib/stack-units.sh"
+if ! stack_units_enabled; then
+  echo "install-dev-timers: $(hostname) has no user systemd; nothing installed" >&2
+  exit 0
+fi
+mkdir -p "${PROJECT_ROOT}/.deploy"
+install_dev_timers
+echo "==> $(hostname): build sweep timer $(systemctl --user is-active mike-dev-cargo-sweep.timer)"

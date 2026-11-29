@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# leftover-sweep — removes what finished Claude Code sessions leave on disk: their git
+# worktrees and their scratchpad folders. cargo-sweep-all runs it first, so it runs on the
+# build sweep's timer on every development machine (omit, the Mac, infra, deus);
+# scripts/disk-report runs it with --dry-run on each machine for the morning report.
+#
+# A linked worktree of a repository under the roots is removed when all of these hold:
+#   - nothing in it was written for LEFTOVER_SWEEP_DAYS days (default 3), not counting
+#     build output (target, *-target, node_modules) or .git;
+#   - `git status` is empty: no change and no untracked file outside .gitignore;
+#   - its commit stays reachable: it is on a branch (removing a worktree keeps the branch
+#     and its commits), or a detached commit that a branch or main already holds;
+#   - no process has its working directory inside it, and git has not locked it;
+#   - it is not a folder a script reuses between runs (nightly, deploy*, wright*).
+# An idle worktree with uncommitted changes, or detached on a commit no branch holds, is
+# kept and listed with its size: only a person can say whether that work matters.
+# Sessions add a worktree for every task and almost never remove it: on 2026-11-29
+# temet-proxy alone had 71GB of them, most clean and long merged.
+#
+# A scratchpad folder (<scratch>/claude-<uid>/<project>/<session>, where Claude Code keeps
+# a session's temporary files) is removed when nothing in it was written for the same
+# number of days, no process works inside it, and it holds no git checkout (sessions put
+# worktrees there too, and one the rules above keep holds work). On 2026-11-29 omit had 62GB of them in
+# 2,073 folders, which nothing had ever removed.
+#
+# Usage: leftover-sweep [--dry-run]       --dry-run says what would go and removes nothing.
+# Env:   LEFTOVER_SWEEP_ROOTS   colon-separated folders holding repositories
+#                               (default ~/projects and the folder holding this checkout's parent)
+#        LEFTOVER_SWEEP_SCRATCH colon-separated scratch roots (default $CLAUDE_CODE_TMPDIR,
+#                               ~/.claude/.cache/tmp, $TMPDIR and /tmp, each with claude-<uid> appended)
+#        LEFTOVER_SWEEP_DAYS    idle days before anything goes (default 3)
+# Runs on Linux and macOS (bash 3.2, BSD tools).
+set -u
+
+dry=0
+for arg in "$@"; do
+  case "${arg}" in
+    --dry-run) dry=1 ;;
+    *) echo "leftover-sweep: unknown argument ${arg}" >&2; exit 2 ;;
+  esac
+done
+days="${LEFTOVER_SWEEP_DAYS:-3}"
+host="$(hostname -s 2>/dev/null || hostname)"
+uid="$(id -u)"
+
+roots=()
+if [[ -n "${LEFTOVER_SWEEP_ROOTS:-}" ]]; then
+  IFS=: read -r -a roots <<< "${LEFTOVER_SWEEP_ROOTS}"
+else
+  roots=("${HOME}/projects")
+  if [[ -f "${BASH_SOURCE[0]:-}" ]]; then
+    roots+=("$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)")
+  fi
+fi
+scratch=()
+if [[ -n "${LEFTOVER_SWEEP_SCRATCH:-}" ]]; then
+  IFS=: read -r -a scratch <<< "${LEFTOVER_SWEEP_SCRATCH}"
+else
+  # ~/.claude/.cache/tmp is where these machines point CLAUDE_CODE_TMPDIR, which a timer's
+  # environment does not carry.
+  for tmp in "${CLAUDE_CODE_TMPDIR:-}" "${HOME}/.claude/.cache/tmp" "${TMPDIR:-}" /tmp; do
+    [[ -n "${tmp}" ]] && scratch+=("${tmp%/}/claude-${uid}")
+  done
+fi
+
+# Working directories of this user's processes, one physical path per line.
+if [[ -d /proc/self ]]; then
+  cwds="$(for p in /proc/[0-9]*; do readlink "${p}/cwd" 2>/dev/null; done)"
+else
+  cwds="$(lsof -a -d cwd -u "$(id -un)" -Fn 2>/dev/null | sed -n 's/^n//p')"
+fi
+in_use() {
+  awk -v p="$1" 'index($0, p "/") == 1 || $0 == p { found = 1 } END { exit !found }' <<< "${cwds}"
+}
+written_within() {
+  [[ -n "$(find "$1" \( -name target -o -name '*-target' -o -name node_modules -o -name .git \) -prune \
+    -o -type f -mtime -"${days}" -print 2>/dev/null | head -n 1)" ]]
+}
+size_kb() { du -sk "$1" 2>/dev/null | awk '{ print $1 }'; }
+human() { awk -v k="${1:-0}" 'BEGIN { if (k >= 1048576) printf "%.1fG", k / 1048576; else printf "%dM", k / 1024 }'; }
+
+verb="removed"
+(( dry )) && verb="would remove"
+wt_count=0 wt_kb=0 kept_count=0 kept_scratch=0 kept_kb=0 sc_count=0 sc_kb=0
+
+main_ref() {
+  local repo="$1" base
+  base="$(git -C "${repo}" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"
+  [[ -n "${base}" ]] && { printf '%s' "${base}"; return; }
+  for base in origin/main main origin/master master; do
+    git -C "${repo}" rev-parse -q --verify "${base}^{commit}" >/dev/null 2>&1 && { printf '%s' "${base}"; return; }
+  done
+}
+
+# sweep_worktree <repo> <path> <branch or empty> <locked 0/1>
+sweep_worktree() {
+  local repo="$1" path="$2" branch="$3" locked="$4" real kb why base
+  [[ -d "${path}" ]] || return 0
+  case "$(basename "${path}")" in nightly | deploy | deploy-* | wright | wright-*) return 0 ;; esac
+  # Codex keeps its own worktrees and their state; it is left to clean them.
+  case "${path}" in */.codex/worktrees/*) return 0 ;; esac
+  (( locked )) && return 0
+  real="$(cd "${path}" && pwd -P)"
+  in_use "${real}" && return 0
+  written_within "${real}" && return 0
+  why=""
+  if [[ -n "$(git -C "${real}" status --porcelain 2>/dev/null | head -n 1)" ]]; then
+    why="uncommitted changes"
+  elif [[ -z "${branch}" ]]; then
+    base="$(main_ref "${repo}")"
+    if ! { [[ -n "${base}" ]] && git -C "${real}" merge-base --is-ancestor HEAD "${base}" 2>/dev/null; } &&
+      [[ -z "$(git -C "${real}" for-each-ref --contains HEAD --count 1 refs/heads refs/remotes 2>/dev/null)" ]]; then
+      why="detached on a commit no branch holds"
+    fi
+  fi
+  kb="$(size_kb "${real}")"
+  if [[ -n "${why}" ]]; then
+    kept_count=$((kept_count + 1)); kept_kb=$((kept_kb + ${kb:-0}))
+    echo "leftover-sweep: ${host}: kept ${real} ($(human "${kb}"), idle over ${days}d): ${why}"
+    return 0
+  fi
+  echo "leftover-sweep: ${host}: ${verb} worktree ${real} ($(human "${kb}"), idle over ${days}d${branch:+, branch ${branch} stays})"
+  wt_count=$((wt_count + 1)); wt_kb=$((wt_kb + ${kb:-0}))
+  (( dry )) && return 0
+  git -C "${repo}" worktree remove --force "${real}" 2>/dev/null || rm -rf "${real}"
+}
+
+seen=" "
+for base in "${roots[@]+"${roots[@]}"}"; do
+  [[ -d "${base}" ]] || continue
+  while IFS= read -r gitdir; do
+    repo="$(cd "$(dirname "${gitdir}")" && pwd -P)"
+    case "${seen}" in *" ${repo} "*) continue ;; esac
+    seen="${seen}${repo} "
+    (( dry )) || git -C "${repo}" worktree prune 2>/dev/null
+    # Porcelain blocks end with a blank line; the first block is the main checkout.
+    path="" branch="" locked=0 first=1
+    while IFS= read -r line; do
+      case "${line}" in
+        "worktree "*) path="${line#worktree }" ;;
+        "branch refs/heads/"*) branch="${line#branch refs/heads/}" ;;
+        locked*) locked=1 ;;
+        "")
+          if [[ -n "${path}" ]]; then
+            (( first )) || sweep_worktree "${repo}" "${path}" "${branch}" "${locked}"
+            first=0
+          fi
+          path="" branch="" locked=0
+          ;;
+      esac
+    done < <(git -C "${repo}" worktree list --porcelain 2>/dev/null; echo)
+    (( dry )) || git -C "${repo}" worktree prune 2>/dev/null
+  done < <(find "${base}/" -maxdepth 4 \( -name node_modules -o -name target -o -name worktrees \) -prune \
+    -o -type d -name .git -print -prune 2>/dev/null)
+done
+
+swept_roots=" "
+for root in "${scratch[@]+"${scratch[@]}"}"; do
+  [[ -d "${root}" ]] || continue
+  root="$(cd "${root}" && pwd -P)"
+  case "${swept_roots}" in *" ${root} "*) continue ;; esac
+  swept_roots="${swept_roots}${root} "
+  for project in "${root}"/-*/; do
+    [[ -d "${project}" ]] || continue
+    for session in "${project}"*/; do
+      session="${session%/}"
+      [[ -d "${session}" ]] || continue
+      real="$(cd "${session}" && pwd -P)"
+      in_use "${real}" && continue
+      # The folder itself counts: a session's new folder may hold nothing yet.
+      [[ -n "$(find "${real}" -mtime -"${days}" -print 2>/dev/null | head -n 1)" ]] && continue
+      kb="$(size_kb "${real}")"
+      # A checkout inside it is the worktree pass's to judge, and a clone may hold work:
+      # the folder stays and is listed.
+      if [[ -n "$(find "${real}" -maxdepth 5 -name .git -print 2>/dev/null | head -n 1)" ]]; then
+        kept_scratch=$((kept_scratch + 1)); kept_kb=$((kept_kb + ${kb:-0}))
+        echo "leftover-sweep: ${host}: kept ${real} ($(human "${kb}"), idle over ${days}d): scratchpad folder holds a git checkout"
+        continue
+      fi
+      sc_count=$((sc_count + 1)); sc_kb=$((sc_kb + ${kb:-0}))
+      (( dry )) || rm -rf "${real}"
+    done
+    (( dry )) || rmdir "${project}" 2>/dev/null
+  done
+done
+
+echo "leftover-sweep: ${host}: ${verb} ${wt_count} worktree(s) ($(human "${wt_kb}")) and ${sc_count} scratchpad folder(s) ($(human "${sc_kb}")); kept ${kept_count} idle worktree(s) and ${kept_scratch} scratchpad folder(s) that may hold work ($(human "${kept_kb}"))"

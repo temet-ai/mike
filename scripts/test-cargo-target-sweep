@@ -2,6 +2,8 @@
 # test-cargo-target-sweep — checks scripts/cargo-target-sweep against a temporary
 # build directory, never a real one.
 set -u
+# These checks are about build folders; scripts/test-leftover-sweep covers the leftover step.
+export CARGO_SWEEP_LEFTOVERS=0
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP="$script_dir/cargo-target-sweep"
@@ -239,6 +241,26 @@ grep -qx "$(real "$roots/cache/fresh-target")" <<< "$emptied" && chk fail "a rec
 [[ -d "$home/.cargo/build/proj/bb/live" ]] && grep -qx "$home/.cargo/build/proj/bb/live" <<< "$args" && chk pass "a cargo build-dir whose checkout exists is kept and swept" || chk fail "a cargo build-dir whose checkout exists is kept and swept"
 grep -qx "$home/.cargo/build/proj/cc/nomarker" <<< "$args" && grep -qx -- "--remove-idle" <<< "$args" && chk pass "a cargo build-dir with no .checkout is swept with idle removal" || chk fail "a cargo build-dir with no .checkout is swept with idle removal"
 grep -q "dd/empty" <<< "$args" && chk fail "a hash folder with no cargo output is left alone" || chk pass "a hash folder with no cargo output is left alone"
+rm -rf "$roots"
+
+echo "cargo-sweep-all — the sweep's own .guard folder does not keep a build folder warm, and a target only cx built in is found"
+roots="$(mktemp -d)"
+repo="$roots/proj"
+mkdir -p "$repo" && g -C "$repo" init && g -C "$repo" commit --allow-empty -m one
+g -C "$repo" worktree add --detach "$roots/proj-guarded"
+g -C "$repo" worktree add --detach "$roots/proj-cx"
+touch "$roots/proj-guarded/Cargo.toml" "$roots/proj-cx/Cargo.toml"
+mkdir -p "$roots/proj-guarded/target/debug" "$roots/proj-cx/target/mbx-1234abcd-5ef/debug"
+touch "$roots/proj-guarded/target/.rustc_info.json" "$roots/proj-cx/target/mbx-1234abcd-5ef/.rustc_info.json"
+find "$roots/proj-guarded/target" "$roots/proj-cx/target" -exec touch -t 202001010000 {} +
+mkdir -p "$roots/proj-guarded/target/.guard" "$roots/proj-cx/target/mbx-1234abcd-5ef/.guard"
+: > "$roots/proj-guarded/target/.guard/sweeping"
+stub="$roots/stub"
+printf '#!/usr/bin/env bash\n[[ "$1" == --empty ]] && printf "%%s\\n" "$@" >> "%s/emptied"\nexit 0\n' "$roots" > "$stub" && chmod +x "$stub"
+HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT="$stub" CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" >/dev/null
+emptied="$(cat "$roots/emptied" 2>/dev/null)"
+grep -qx "$(real "$roots/proj-guarded/target")" <<< "$emptied" && chk pass "an idle detached checkout is emptied though the sweep wrote its .guard today" || chk fail "an idle detached checkout is emptied though the sweep wrote its .guard today"
+grep -qx "$(real "$roots/proj-cx/target")/mbx-1234abcd-5ef" <<< "$emptied" && chk pass "an idle mbx folder in a target with no marker of its own is emptied" || chk fail "an idle mbx folder in a target with no marker of its own is emptied"
 rm -rf "$roots"
 
 echo "cargo-sweep-all — with no roots given, every project beside this checkout is searched, and --dry-run deletes nothing"

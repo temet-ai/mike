@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-11-20
+updated: 2026-11-29
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -20,7 +20,8 @@ For the stack itself see [`GETTING_STARTED.md`](GETTING_STARTED.md).
 | `scripts/sqlx-prepare` | regenerates `.sqlx/` |
 | `scripts/nightly-tests` | the nightly job |
 | `scripts/deploy-proxy.sh`, `scripts/start-proxy.sh`, `scripts/deploy-infra` | deploys |
-| `scripts/install-cargo-sweep`, `mike-dev-cargo-sweep` timer | build-directory cleanup on the Mac and Linux |
+| `scripts/cargo-sweep-all`, the `mike-dev-cargo-sweep` timer (`scripts/install-dev-timers` on deus and infra), `scripts/install-cargo-sweep` on the Mac | every six hours on each machine: `scripts/leftover-sweep` removes worktrees and scratchpad folders that sessions left idle for 3 days with nothing uncommitted, then idle build folders are emptied |
+| `scripts/disk-report [--detail]` | free disk, the last sweep and what sessions have left since, on omit, the Mac, infra and deus; the morning report runs it |
 | `scripts/check-test-tiers` | static classification of test sources; `.config/test-tiers.json` is the reviewed partition and `.config/nextest.toml` uses the same filters |
 
 Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-stack-storybook`.

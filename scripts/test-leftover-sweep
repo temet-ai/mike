@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# test-leftover-sweep — checks scripts/leftover-sweep against temporary repositories and
+# scratch folders, never real ones.
+set -u
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+pass=0
+fail=0
+chk() { if [[ "$1" == pass ]]; then pass=$((pass + 1)); echo "  PASS  $2"; else fail=$((fail + 1)); echo "  FAIL  $2"; fi; }
+g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+old() { find "$@" -exec touch -t 202001010000 {} +; }
+
+roots="$(mktemp -d)"
+roots="$(cd "$roots" && pwd -P)"
+repo="$roots/projects/proj"
+wt="$repo/.claude/worktrees"
+mkdir -p "$repo" && g -C "$repo" init && printf 'target/\n' > "$repo/.gitignore" &&
+  g -C "$repo" add .gitignore && g -C "$repo" commit -m one
+g -C "$repo" worktree add "$wt/merged" -b merged
+g -C "$repo" worktree add "$wt/unmerged" -b unmerged && g -C "$wt/unmerged" commit --allow-empty -m wip
+g -C "$repo" worktree add --detach "$wt/detached-main"
+g -C "$repo" worktree add --detach "$wt/detached-orphan" && g -C "$wt/detached-orphan" commit --allow-empty -m lost
+g -C "$repo" worktree add "$wt/dirty" -b dirty && printf 'work\n' > "$wt/dirty/notes.txt"
+g -C "$repo" worktree add "$wt/fresh" -b fresh
+g -C "$repo" worktree add "$wt/busy" -b busy
+g -C "$repo" worktree add "$wt/nightly" -b nightly-slot
+g -C "$repo" worktree add "$wt/locked" -b locked && g -C "$repo" worktree lock "$wt/locked"
+for w in merged unmerged detached-main detached-orphan dirty busy nightly locked; do
+  mkdir -p "$wt/$w/target/debug" && printf 'x\n' > "$wt/$w/target/debug/out"
+  old "$wt/$w"
+done
+
+scratch="$roots/scratch/claude-1000"
+mkdir -p "$scratch/-proj/old-session/tasks" "$scratch/-proj/new-session" "$scratch/-proj/checkout-session/scratchpad"
+printf 'x\n' > "$scratch/-proj/old-session/tasks/out"
+old "$scratch/-proj/old-session"
+g -C "$repo" worktree add "$scratch/-proj/checkout-session/scratchpad/base" -b scratch-base
+printf 'work\n' > "$scratch/-proj/checkout-session/scratchpad/base/edit.txt"
+old "$scratch/-proj/checkout-session"
+mkdir -p "$scratch/-other/gone-session" && old "$scratch/-other"
+
+run() {
+  LEFTOVER_SWEEP_ROOTS="$roots/projects" LEFTOVER_SWEEP_SCRATCH="$roots/scratch/claude-1000" "$script_dir/leftover-sweep" "$@"
+}
+
+echo "leftover-sweep — a dry run names what would go and removes nothing"
+out="$(cd "$wt/busy" && run --dry-run)"
+[[ -d "$wt/merged" && -d "$scratch/-proj/old-session" ]] && chk pass "nothing is removed" || chk fail "nothing is removed"
+grep -q "would remove worktree $wt/merged" <<< "$out" && chk pass "the idle merged worktree is named" || chk fail "the idle merged worktree is named ($out)"
+
+echo "leftover-sweep — finished worktrees and old scratch go, work and live folders stay"
+out="$(cd "$wt/busy" && run)"
+[[ ! -d "$wt/merged" ]] && chk pass "an idle clean worktree on a merged branch is removed" || chk fail "an idle clean worktree on a merged branch is removed"
+[[ ! -d "$wt/unmerged" ]] && git -C "$repo" rev-parse -q --verify refs/heads/unmerged >/dev/null &&
+  chk pass "an idle clean worktree on an unmerged branch is removed and its branch kept" ||
+  chk fail "an idle clean worktree on an unmerged branch is removed and its branch kept"
+[[ ! -d "$wt/detached-main" ]] && chk pass "an idle detached worktree on main is removed" || chk fail "an idle detached worktree on main is removed"
+[[ -d "$wt/detached-orphan" ]] && grep -q "kept $wt/detached-orphan.*no branch holds" <<< "$out" &&
+  chk pass "a detached worktree on a commit no branch holds is kept and listed" ||
+  chk fail "a detached worktree on a commit no branch holds is kept and listed ($out)"
+[[ -f "$wt/dirty/notes.txt" ]] && grep -q "kept $wt/dirty.*uncommitted changes" <<< "$out" &&
+  chk pass "a worktree with uncommitted work is kept and listed" || chk fail "a worktree with uncommitted work is kept and listed"
+[[ -d "$wt/fresh" ]] && chk pass "a worktree written in the last days stays" || chk fail "a worktree written in the last days stays"
+[[ -d "$wt/busy" ]] && chk pass "a worktree a process works in stays" || chk fail "a worktree a process works in stays"
+[[ -d "$wt/nightly" ]] && chk pass "a reused slot (nightly) stays" || chk fail "a reused slot (nightly) stays"
+[[ -d "$wt/locked" ]] && chk pass "a locked worktree stays" || chk fail "a locked worktree stays"
+[[ -d "$repo/.git" && -f "$repo/.gitignore" ]] && chk pass "the main checkout stays" || chk fail "the main checkout stays"
+[[ ! -d "$scratch/-proj/old-session" ]] && chk pass "an idle scratch folder is removed" || chk fail "an idle scratch folder is removed"
+[[ -d "$scratch/-proj/new-session" ]] && chk pass "a new, empty scratch folder stays" || chk fail "a new, empty scratch folder stays"
+[[ -f "$scratch/-proj/checkout-session/scratchpad/base/edit.txt" ]] && grep -q "kept $scratch/-proj/checkout-session (.*holds a git checkout" <<< "$out" &&
+  chk pass "a scratch folder holding a worktree with work stays and is listed" || chk fail "a scratch folder holding a worktree with work stays and is listed"
+[[ ! -d "$scratch/-other" ]] && chk pass "a project folder left empty is removed" || chk fail "a project folder left empty is removed"
+grep -q "removed 3 worktree(s)" <<< "$out" && chk pass "the summary counts the removed worktrees" || chk fail "the summary counts the removed worktrees ($(tail -1 <<< "$out"))"
+
+rm -rf "$roots"
+echo "passed=$pass failed=$fail"
+(( fail == 0 ))

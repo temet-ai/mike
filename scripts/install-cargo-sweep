@@ -26,6 +26,7 @@ LABEL = "com.dawiddutoit.cargo-sweep"
 FILES = (
     "scripts/cargo-sweep-all",
     "scripts/cargo-target-sweep",
+    "scripts/leftover-sweep",
     "scripts/lib/target-dir-guard.sh",
     "scripts/lib/cargo-profile-sweep.py",
 )

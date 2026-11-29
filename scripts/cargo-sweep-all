@@ -44,6 +44,16 @@ else
   roots=("$(dirname "$(dirname "${root}")")" "${HOME}/projects" "${HOME}/.cache")
 fi
 
+# Finished worktrees and old scratchpad folders go first (scripts/leftover-sweep): a removed
+# worktree takes its build folders with it. CARGO_SWEEP_LEFTOVERS=0 skips this step.
+if [[ "${CARGO_SWEEP_LEFTOVERS:-1}" != 0 ]]; then
+  leftover_opts=()
+  (( dry )) && leftover_opts+=(--dry-run)
+  # Its "kept" lines repeat every run; scripts/disk-report shows them.
+  LEFTOVER_SWEEP_ROOTS="$(IFS=:; printf '%s' "${roots[*]}")" "${root}/scripts/leftover-sweep" \
+    "${leftover_opts[@]+"${leftover_opts[@]}"}" | grep -v ': kept ' | sed "s/^/$(date '+%F %T') /"
+fi
+
 # Never unlink whole target directories: a Cargo process may already be waiting
 # on their lock inode. A finished checkout's folder is emptied instead
 # (cargo-target-sweep --empty): every build goes, its Cargo lock files stay.
@@ -59,17 +69,21 @@ empty_finished() {
 targets=()
 seen=" "
 searched=" "
+nested=" "
 for base in "${roots[@]}"; do
   [[ -d "${base}" ]] || continue
   base="$(cd "${base}" && pwd -P)"
   case "${searched}" in *" ${base} "*) continue ;; esac
   searched="${searched}${base} "
   while IFS= read -r dir; do
-    [[ -f "${dir}/CACHEDIR.TAG" || -f "${dir}/.rustc_info.json" ]] || continue
     real="$(cd "${dir}" && pwd -P)"
     case "${seen}" in *" ${real} "*) continue ;; esac
-    seen="${seen}${real} "
-    targets+=("${real}")
+    # A target folder that only scripts/cx built in has no marker of its own, just its
+    # sessions' mbx folders: morning-2026-11-21's held 15GB that no sweep found (2026-11-29).
+    if [[ -f "${real}/CACHEDIR.TAG" || -f "${real}/.rustc_info.json" ]]; then
+      seen="${seen}${real} "
+      targets+=("${real}")
+    fi
     for sub in "${real}"/*/; do
       sub="${sub%/}"
       # A session's mbx folder carries no CACHEDIR.TAG, only cargo's .rustc_info.json.
@@ -77,6 +91,7 @@ for base in "${roots[@]}"; do
         [[ "$(basename "${sub}")" == mbx-* && -f "${sub}/.rustc_info.json" ]] || continue
       case "${seen}" in *" ${sub} "*) continue ;; esac
       seen="${seen}${sub} "
+      nested="${nested}${sub} "
       targets+=("${sub}")
     done
   done < <(find "${base}" \
@@ -128,23 +143,31 @@ finished_branch() {
   git -C "${tree}" merge-base --is-ancestor "${branch}" "${base}" 2>/dev/null
 }
 
+# A build writes files; the sweep itself writes only in .guard, its turn-taking folder
+# (scripts/lib/target-dir-guard.sh), and deleting old builds changes folder times. Counting
+# either made every folder the sweep visited look built in that day, so none ever went idle
+# (content-search kept 18GB from 2026-11-25 to 2026-11-29).
+recent_files() {
+  find "$1" -maxdepth 3 -name .guard -prune -o -type f "$2" "$3" -print 2>/dev/null | head -1
+}
 written_within() {
-  [[ -n "$(find "$1" -maxdepth 3 -mtime -"$2" -print 2>/dev/null | head -1)" ]]
+  [[ -n "$(recent_files "$1" -mtime -"$2")" ]]
 }
 
 # A new branch with no commits yet also reads as merged, so a merged or gone
 # branch's folder waits this many minutes after its last build.
 branch_idle_minutes="${CARGO_SWEEP_BRANCH_IDLE_MINUTES:-120}"
 built_in_minutes() {
-  [[ -n "$(find "$1" -maxdepth 3 -mmin -"$2" -print 2>/dev/null | head -1)" ]]
+  [[ -n "$(recent_files "$1" -mmin -"$2")" ]]
 }
 
-# The nightly test run and the deploy build keep their build folders warm between runs,
+# The nightly test run and the deploy builds (deploy, and deploy-<target> on deus) keep their build folders warm between runs,
 # which may be more than a day apart; they are kept under the cap, never emptied.
 warm() {
   case "$1" in
     */.claude/worktrees/nightly/target | */.claude/worktrees/nightly/target/* | \
       */.claude/worktrees/deploy/target | */.claude/worktrees/deploy/target/* | \
+      */.claude/worktrees/deploy-*/target | */.claude/worktrees/deploy-*/target/* | \
       */target/mbx-deploy | */target/deploy-cargo) return 0 ;;
   esac
   return 1
@@ -159,7 +182,7 @@ for dir in "${targets[@]+"${targets[@]}"}"; do
     kept+=("${dir}")
     continue
   fi
-  if [[ -f "${tree}/CACHEDIR.TAG" ]]; then
+  if [[ "${nested}" == *" ${dir} "* ]]; then
     why=""   # a target folder inside a target folder goes with its parent
     # A session's mbx folder (scripts/cx builds in target/mbx-<session>) holds hard
     # links into mbx's store; once the session has stopped building, empty it.
