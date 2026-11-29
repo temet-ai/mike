@@ -94,17 +94,26 @@ main_ref() {
 
 # sweep_worktree <repo> <path> <branch or empty> <locked 0/1>
 sweep_worktree() {
-  local repo="$1" path="$2" branch="$3" locked="$4" real kb why base
+  local repo="$1" path="$2" branch="$3" locked="$4" real kb why base changes
   [[ -d "${path}" ]] || return 0
   case "$(basename "${path}")" in nightly | deploy | deploy-* | wright | wright-*) return 0 ;; esac
-  # Codex keeps its own worktrees and their state; it is left to clean them.
-  case "${path}" in */.codex/worktrees/*) return 0 ;; esac
+  # Codex keeps its own worktrees and their state; it is left to clean them. macOS blocks a
+  # background job from Documents, Desktop, Downloads and Library without Full Disk Access,
+  # and git there hangs: the Mac's sweep sat 20 minutes on one (2026-11-29).
+  case "${path}" in
+    */.codex/worktrees/* | */Documents/Codex/*) return 0 ;;
+    "${HOME}"/Documents/* | "${HOME}"/Desktop/* | "${HOME}"/Downloads/* | "${HOME}"/Library/*)
+      [[ "$(uname -s)" == Darwin ]] && return 0 ;;
+  esac
   (( locked )) && return 0
   real="$(cd "${path}" && pwd -P)"
   in_use "${real}" && return 0
   written_within "${real}" && return 0
   why=""
-  if [[ -n "$(git -C "${real}" status --porcelain 2>/dev/null | head -n 1)" ]]; then
+  # A status that fails or is cut short says nothing about the work in it: keep the worktree.
+  if ! changes="$(git -C "${real}" status --porcelain 2>/dev/null)"; then
+    why="git status failed"
+  elif [[ -n "${changes}" ]]; then
     why="uncommitted changes"
   elif [[ -z "${branch}" ]]; then
     base="$(main_ref "${repo}")"

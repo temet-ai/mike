@@ -25,7 +25,8 @@ g -C "$repo" worktree add "$wt/fresh" -b fresh
 g -C "$repo" worktree add "$wt/busy" -b busy
 g -C "$repo" worktree add "$wt/nightly" -b nightly-slot
 g -C "$repo" worktree add "$wt/locked" -b locked && g -C "$repo" worktree lock "$wt/locked"
-for w in merged unmerged detached-main detached-orphan dirty busy nightly locked; do
+g -C "$repo" worktree add "$wt/unreadable" -b unreadable && printf 'not a git dir\n' > "$wt/unreadable/.git"
+for w in merged unmerged detached-main detached-orphan dirty busy nightly locked unreadable; do
   mkdir -p "$wt/$w/target/debug" && printf 'x\n' > "$wt/$w/target/debug/out"
   old "$wt/$w"
 done
@@ -64,6 +65,8 @@ out="$(cd "$wt/busy" && run)"
 [[ -d "$wt/busy" ]] && chk pass "a worktree a process works in stays" || chk fail "a worktree a process works in stays"
 [[ -d "$wt/nightly" ]] && chk pass "a reused slot (nightly) stays" || chk fail "a reused slot (nightly) stays"
 [[ -d "$wt/locked" ]] && chk pass "a locked worktree stays" || chk fail "a locked worktree stays"
+[[ -d "$wt/unreadable" ]] && grep -q "kept $wt/unreadable.*git status failed" <<< "$out" &&
+  chk pass "a worktree whose status cannot be read is kept" || chk fail "a worktree whose status cannot be read is kept ($out)"
 [[ -d "$repo/.git" && -f "$repo/.gitignore" ]] && chk pass "the main checkout stays" || chk fail "the main checkout stays"
 [[ ! -d "$scratch/-proj/old-session" ]] && chk pass "an idle scratch folder is removed" || chk fail "an idle scratch folder is removed"
 [[ -d "$scratch/-proj/new-session" ]] && chk pass "a new, empty scratch folder stays" || chk fail "a new, empty scratch folder stays"
