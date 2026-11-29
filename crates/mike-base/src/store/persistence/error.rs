@@ -50,6 +50,9 @@ pub enum PersistError {
 
     #[error("operator turn {0} does not exist")]
     TurnNotFound(i64),
+
+    #[error("request {0} has no row in requests.requests")]
+    RequestNotFound(i64),
 }
 
 #[cfg(test)]
