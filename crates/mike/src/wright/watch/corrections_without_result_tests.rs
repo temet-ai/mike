@@ -26,6 +26,7 @@ async fn corrections_without_result_runs_on_the_daily_pass() -> anyhow::Result<(
 async fn corrections_without_result_evaluates_reached_lessons_once() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let (_, query, params) = stored(&db).await?;
+    // mike-keep: rust-sql-from-string the text is the check's own query from wright.checks, which the watch probe runs the same way (bounded.rs); the test explains that stored text, so it cannot be a literal
     let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN {query}")))
         .bind(params)
         .fetch_all(db.handle.pool())
