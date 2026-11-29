@@ -30,6 +30,8 @@ mod catalogue_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
+mod corrections_without_result_tests;
+#[cfg(test)]
 mod fixtures_tests;
 #[cfg(test)]
 mod forks_tests;

@@ -19,6 +19,24 @@ impl Default for NoLiveHandoffs {
     }
 }
 
+/// Root-cause follow-ups whose causes were not all closed when last asked. The answer can
+/// change only when a follow-up is created, filed or closed, so it is kept until the change
+/// feed records `wright_followups`.
+struct OpenChildren(Memo<()>);
+
+impl Default for OpenChildren {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: &[RowChangedTable::WrightFollowups],
+            per_session: &[],
+        }))
+    }
+}
+
+fn followup_key(id: i64) -> Uuid {
+    Uuid::from_u64_pair(0, id.cast_unsigned())
+}
+
 struct KeptLimits(Memo<FollowupLimits>);
 
 impl Default for KeptLimits {
@@ -178,6 +196,27 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     }
 
     pub(crate) async fn wright_followup_children_closed(
+        self,
+        id: i64,
+    ) -> Result<Option<Vec<i32>>, PersistError> {
+        let open = self.memo::<OpenChildren>();
+        let memo = self
+            .feed_memos
+            .fed_feed()
+            .and(self.feed_memos.bound(&open.0));
+        let key = followup_key(id);
+        if memo.as_ref().and_then(|memo| memo.get(key)).is_some() {
+            return Ok(None);
+        }
+        let ticket = memo.as_ref().map(|memo| memo.ticket());
+        let closed = self.read_wright_followup_children_closed(id).await?;
+        if let (Some(memo), Some(ticket), None) = (memo, ticket, &closed) {
+            memo.remember(key, ticket, ());
+        }
+        Ok(closed)
+    }
+
+    async fn read_wright_followup_children_closed(
         self,
         id: i64,
     ) -> Result<Option<Vec<i32>>, PersistError> {

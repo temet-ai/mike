@@ -11,7 +11,7 @@ use super::block_writer::{
 use super::response_hook::{CompletedResponse, ResponseHook};
 use crate::in_flight::InFlightRegistry;
 use crate::store::RequestStore;
-use crate::store::models::{ProxyEvent, RequestId};
+use crate::store::models::{ProxyEvent, RequestId, is_fallback};
 use crate::store::persistence::PersistHandle;
 
 pub struct StoreUpdaterSpawnArgs {
@@ -147,6 +147,9 @@ async fn write_completed_tool_call(
     blocks
         .write_tool_use_block(&ctx.block_target, &tc.tool_id)
         .await;
+    if is_fallback(ctx.block_target.request_id.as_u64()) {
+        return;
+    }
     let mut written = write_tool_use_row(
         ctx.block_target.persist,
         ctx.request_id_i64,

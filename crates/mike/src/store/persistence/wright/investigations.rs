@@ -4,7 +4,20 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::EpisodeRow;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
+use crate::store::persistence::feed_memo::{Memo, Scope};
+
+struct KeptEngineerLimits(Memo<EngineerLimits>);
+
+impl Default for KeptEngineerLimits {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: &[RowChangedTable::WrightEngineerLimits],
+            per_session: &[],
+        }))
+    }
+}
 
 const LIVE_RUNS: &str = include_str!("sql/engineer/live_runs.sql");
 const RECONCILE: &str = include_str!("sql/engineer/reconcile.sql");
@@ -323,6 +336,23 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     }
 
     pub(crate) async fn wright_engineer_limits(self) -> Result<EngineerLimits, PersistError> {
+        let kept = self.memo::<KeptEngineerLimits>();
+        let memo = self
+            .feed_memos
+            .fed_feed()
+            .and(self.feed_memos.bound(&kept.0));
+        if let Some(limits) = memo.as_ref().and_then(|memo| memo.get(Uuid::nil())) {
+            return Ok(limits);
+        }
+        let ticket = memo.as_ref().map(|memo| memo.ticket());
+        let limits = self.read_wright_engineer_limits().await?;
+        if let (Some(memo), Some(ticket)) = (memo, ticket) {
+            memo.remember(Uuid::nil(), ticket, limits.clone());
+        }
+        Ok(limits)
+    }
+
+    async fn read_wright_engineer_limits(self) -> Result<EngineerLimits, PersistError> {
         Ok(
             sqlx::query_as(LIMITS) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
                 .fetch_one(self.pool())
@@ -334,15 +364,16 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         self,
         patch: LimitsPatch,
     ) -> Result<EngineerLimits, PersistError> {
-        Ok(
-            sqlx::query_as(PATCH_LIMITS) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
-                .bind(patch.daily_starts)
-                .bind(patch.wall_seconds)
-                .bind(patch.tool_calls)
-                .bind(patch.tokens)
-                .fetch_one(self.pool())
-                .await?,
-        )
+        let patched = sqlx::query_as(PATCH_LIMITS) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
+            .bind(patch.daily_starts)
+            .bind(patch.wall_seconds)
+            .bind(patch.tool_calls)
+            .bind(patch.tokens)
+            .fetch_one(self.pool())
+            .await?;
+        self.feed_memos
+            .record(RowChangedTable::WrightEngineerLimits, None);
+        Ok(patched)
     }
 
     pub(crate) async fn wright_engineer_blocked_until(
