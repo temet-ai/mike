@@ -232,6 +232,47 @@ async fn follow_ended_fixer_with_a_trailer_commit_marks_it_batched_and_does_not_
 }
 
 #[tokio::test]
+async fn follow_live_fixer_that_committed_its_fix_is_batched_without_waiting_for_it_to_end()
+-> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let limits = env.limits(remote_limits()).await?;
+    let batch = env.open_batch().await?;
+    let id = env.handed("launch", 72).await?;
+
+    let not_yet = FakeRunner::new()
+        .on(Program::Gh, "issue view 72", ok(OPEN))
+        .on(
+            Program::Ssh,
+            "'log'",
+            ok(&log_with(id + 1000, &"d".repeat(40))),
+        );
+    let ctx = env.ctx(not_yet, FakeSessions { ended: None });
+    let report = follow(&ctx, &limits).await?;
+    assert_eq!(report.followed, vec![(id, Followed::Working)]);
+    assert_eq!(env.state_of(id).await?.0, "handed_off");
+
+    let sha = "e".repeat(40);
+    let committed = FakeRunner::new()
+        .on(Program::Gh, "issue view 72", ok(OPEN))
+        .on(Program::Ssh, "'log'", ok(&log_with(id, &sha)));
+    let ctx = env.ctx(committed, FakeSessions { ended: None });
+    let report = follow(&ctx, &limits).await?;
+    assert_eq!(
+        report.followed,
+        vec![(id, Followed::Batched(sha.clone()))],
+        "a fixer left open after its commit must not hold repairs and the next hand-off"
+    );
+    let row: (String, Option<i64>, Option<String>) = sqlx::query_as(
+        "SELECT state, batch_id, batch_commit_sha FROM wright.followups WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(env.persist.pool())
+    .await?;
+    assert_eq!(row, ("batched".to_owned(), Some(batch.id), Some(sha)));
+    env.db.cleanup().await
+}
+
+#[tokio::test]
 async fn follow_ended_fixer_without_a_trailer_commit_is_returned() -> anyhow::Result<()> {
     let env = Env::boot().await?;
     let limits = env.limits(remote_limits()).await?;
