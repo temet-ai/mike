@@ -50,7 +50,12 @@ for candidate in "${checkout}/.deploy/cargo-sweep.log" "${HOME}/.local/state/mik
   [ -f "${candidate}" ] && { [ -z "${log}" ] || [ "${candidate}" -nt "${log}" ]; } && log="${candidate}"
 done
 if [ -z "${log}" ]; then
-  echo "PROBLEM ${host}: no build sweep log; the sweep is not installed here"
+  if systemctl --user is-enabled -q mike-dev-cargo-sweep.timer 2>/dev/null ||
+    launchctl print "gui/$(id -u)/com.dawiddutoit.cargo-sweep" >/dev/null 2>&1; then
+    echo "${host}: build sweep installed; it has not run yet"
+  else
+    echo "PROBLEM ${host}: no build sweep installed (scripts/install-dev-timers, or scripts/install-cargo-sweep on a Mac)"
+  fi
 elif [ -z "$(find "${log}" -mmin -720 2>/dev/null)" ]; then
   echo "PROBLEM ${host}: the build sweep has not run for 12 hours; last line of ${log}: $(tail -n 1 "${log}" | cut -c1-19)"
 else
