@@ -20,6 +20,8 @@ mod triage;
 mod triage_operator;
 
 #[cfg(test)]
+mod engineer_limits_memo_tests;
+#[cfg(test)]
 mod followups_memo_tests;
 #[cfg(test)]
 mod followups_tests;

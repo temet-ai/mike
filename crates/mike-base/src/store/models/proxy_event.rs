@@ -36,6 +36,7 @@ pub enum RowChangedTable {
     WrightRepairs,
     WrightFollowups,
     WrightFollowupLimits,
+    WrightEngineerLimits,
     SteeringEnrolments,
     ChangeGenerations,
     WrightCheckRuns,
