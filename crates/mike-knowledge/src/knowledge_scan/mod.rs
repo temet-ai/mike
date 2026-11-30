@@ -17,9 +17,9 @@ pub mod machine_tests;
 #[cfg(test)]
 pub mod scan_test_support;
 #[cfg(test)]
-pub mod sync_db_tests;
-#[cfg(test)]
 mod sync_conflict_db_tests;
+#[cfg(test)]
+pub mod sync_db_tests;
 #[cfg(test)]
 mod sync_restart_db_tests;
 

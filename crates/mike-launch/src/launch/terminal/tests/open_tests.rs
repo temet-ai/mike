@@ -97,13 +97,16 @@ async fn open_resolves_the_claude_child_pid_one_level_below_the_window() -> anyh
     let bin_dir = tempfile::tempdir()?;
     let real_dir = tempfile::tempdir()?;
     let real = real_dir.path().join("claude");
-    std::fs::copy("/bin/sleep", &real)?;
     if cfg!(target_os = "macos") {
+        std::fs::copy("/bin/sleep", &real)?;
         let signed = std::process::Command::new("codesign")
             .args(["--sign", "-", "--force"])
             .arg(&real)
             .output()?;
         anyhow::ensure!(signed.status.success(), "{signed:?}");
+    } else {
+        std::fs::write(&real, "#!/bin/sh\nsleep \"$1\"\n:\n")?;
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o755))?;
     }
     let claude = bin_dir.path().join("claude");
     std::fs::write(&claude, format!("#!/bin/sh\nexec '{}' 5\n", real.display()))?;
