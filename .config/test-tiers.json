@@ -91,7 +91,11 @@
     "types",
     "work_items",
     "work_registry_worker::delivery",
-    "workspace",
+    "workspace::boot_id",
+    "workspace::checkout_watch::tests",
+    "workspace::git_repo",
+    "workspace::home_folder",
+    "workspace::tests",
     "workspace_reaper"
   ],
   "fast_mike_harnesses": [
