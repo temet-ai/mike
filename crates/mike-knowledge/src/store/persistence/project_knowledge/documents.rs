@@ -26,6 +26,29 @@ pub struct RegisteredSource {
     pub generation: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceOwner {
+    Location(Uuid),
+    Machine(Uuid),
+}
+
+impl SourceOwner {
+    pub fn uuid(self) -> Uuid {
+        match self {
+            Self::Location(uuid) | Self::Machine(uuid) => uuid,
+        }
+    }
+}
+
+impl std::fmt::Display for SourceOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Location(uuid) => write!(f, "location {uuid}"),
+            Self::Machine(uuid) => write!(f, "machine {uuid}"),
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct DocumentInput {
     pub relative_path: String,
@@ -152,6 +175,26 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             rows.into_iter()
                 .map(|row| (row.ord, row.source_uuid, row.generation)),
         )
+    }
+
+    pub async fn stored_source_root(
+        self,
+        owner: SourceOwner,
+        name: &str,
+    ) -> Result<Option<String>, PersistError> {
+        let sql = match owner {
+            SourceOwner::Location(_) => {
+                "SELECT root_path FROM memory.knowledge_sources WHERE location_uuid = $1 AND name = $2"
+            }
+            SourceOwner::Machine(_) => {
+                "SELECT root_path FROM memory.knowledge_sources WHERE machine_uuid = $1 AND name = $2"
+            }
+        };
+        Ok(sqlx::query_scalar(sql)
+            .bind(owner.uuid())
+            .bind(name)
+            .fetch_optional(self.pool())
+            .await?)
     }
 
     pub async fn register_machine_knowledge_sources(

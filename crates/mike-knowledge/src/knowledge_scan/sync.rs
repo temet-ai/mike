@@ -9,7 +9,7 @@ use super::declared::{self, DeclaredSource};
 use super::files::{self, ScanError, Scope, SourceKind, hex_digest};
 use super::machine::{self, CHECKOUT_INSTRUCTIONS, INSTRUCTIONS_SOURCE};
 use crate::store::persistence::project_knowledge::{
-    MEMORY_SOURCE, RegisteredSource, SKILLS_SOURCE, ScanInput, SourceInput,
+    MEMORY_SOURCE, RegisteredSource, SKILLS_SOURCE, ScanInput, SourceInput, SourceOwner,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -21,8 +21,18 @@ pub enum SyncError {
     Scan(#[from] ScanError),
     #[error("the scan task failed: {0}")]
     Task(#[from] tokio::task::JoinError),
-    #[error("the source name already refers to a different root")]
-    RootConflict,
+    #[error("the source name already refers to a different root: {owner} {}", stored_phrase(.stored_root.as_deref()))]
+    RootConflict {
+        owner: SourceOwner,
+        stored_root: Option<String>,
+    },
+}
+
+fn stored_phrase(stored_root: Option<&str>) -> String {
+    stored_root.map_or_else(
+        || "has no stored row that could be read".to_owned(),
+        |root| format!("stores it at {root}"),
+    )
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -176,7 +186,7 @@ pub async fn scan_machine(
     let locations = plan
         .present
         .iter()
-        .map(|(location, spec)| (*location, spec));
+        .map(|(location, spec)| (SourceOwner::Location(*location), spec));
     sync_batch(
         persist,
         locations,
@@ -186,7 +196,10 @@ pub async fn scan_machine(
         &mut report,
     )
     .await;
-    let owned = machine_plan.present.iter().map(|spec| (machine, spec));
+    let owned = machine_plan
+        .present
+        .iter()
+        .map(|spec| (SourceOwner::Machine(machine), spec));
     sync_batch(
         persist,
         owned,
@@ -238,7 +251,7 @@ async fn register_machine_sources(
 
 async fn sync_batch<'a>(
     persist: &PersistHandle,
-    targets: impl Iterator<Item = (Uuid, &'a Spec)>,
+    targets: impl Iterator<Item = (SourceOwner, &'a Spec)>,
     registered: Vec<Option<RegisteredSource>>,
     memo: &mut ScanMemo,
     collected: &mut Vec<Uuid>,
@@ -338,22 +351,27 @@ fn fingerprint(
     hex_digest(text.as_bytes())
 }
 
-async fn sync_source(
+pub(super) async fn sync_source(
     persist: &PersistHandle,
-    location: Uuid,
+    owner: SourceOwner,
     spec: &Spec,
     source: Option<RegisteredSource>,
     memo: &mut ScanMemo,
     collected: &mut Vec<Uuid>,
 ) -> Result<bool, SyncError> {
-    let RegisteredSource {
+    let Some(RegisteredSource {
         source_uuid,
         generation,
-    } = source.ok_or(SyncError::RootConflict)?;
+    }) = source
+    else {
+        let stored = persist.knowledge().stored_source_root(owner, &spec.name);
+        let stored_root = stored.await.ok().flatten();
+        return Err(SyncError::RootConflict { owner, stored_root });
+    };
     let root = spec.root.clone();
     let kind = spec.kind;
     let scope = spec.scope.clone();
-    let key = (location, spec.name.clone());
+    let key = (owner.uuid(), spec.name.clone());
     let collecting = tokio::task::spawn_blocking(move || files::collect(&root, kind, &scope));
     let documents = match collecting.await? {
         Ok(documents) => documents,

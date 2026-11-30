@@ -43,7 +43,9 @@ pub mod twins;
 pub mod window;
 
 pub use crate::store::persistence::project_placement::{MachineLocationRoot, RepoLocationAdoption};
-pub use documents::{DocumentInput, MachineSourceInput, RegisteredSource, ScanInput, SourceInput};
+pub use documents::{
+    DocumentInput, MachineSourceInput, RegisteredSource, ScanInput, SourceInput, SourceOwner,
+};
 pub use guidance::{AGENTS_SOURCE, MEMORY_SOURCE, RULES_SOURCE, SKILLS_SOURCE};
 pub use guidance::{GuidanceRow, ShownGuidance};
 pub use lesson_sync::LessonImport;
