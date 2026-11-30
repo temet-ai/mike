@@ -27,7 +27,7 @@ pub async fn embedding_capability(state: &KnowledgeState) -> CapabilityRow {
     let model = keys.current().to_owned();
     match handle
         .knowledge()
-        .knowledge_embedding_state_counts(&keys)
+        .remembered_knowledge_state_counts(&keys)
         .await
     {
         Ok(counts) => {
