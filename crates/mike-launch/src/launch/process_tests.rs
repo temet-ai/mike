@@ -54,8 +54,12 @@ fn codex_process_is_found_below_a_launcher_without_matching_an_unrelated_process
             .output()?;
         anyhow::ensure!(signed.status.success(), "fixture codesigning failed");
     }
-    let mut launcher = Command::new("sh")
-        .args(["-c", "\"$1\" 0.3 & wait", "mike-process-test"])
+    let mut launcher = Command::new("bash")
+        .args([
+            "-c",
+            "(exec -a sleep \"$1\" 0.3) & wait",
+            "mike-process-test",
+        ])
         .arg(&binary)
         .stdin(Stdio::null())
         .spawn()?;
