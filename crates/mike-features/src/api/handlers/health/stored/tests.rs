@@ -52,6 +52,7 @@ fn renewed_sections_advance_only_the_sections_that_were_read() {
                 open_unembedded: Some(1),
             }),
             capture_activity: None,
+            capture_activity_through: None,
         },
         at(0),
     );
@@ -146,4 +147,118 @@ fn outage_reading_stalled_captures_is_an_outage_whatever_the_probe() {
             capture_outage::OutageReading::Failing("captures are not being written")
         );
     }
+}
+
+fn sidecar_session(id: &str, sidecar_at: i64) -> gap::SessionActivity {
+    gap::SessionActivity {
+        session_id: id.to_owned(),
+        first_seen_at: at(sidecar_at - 600),
+        last_work_at: Some(at(sidecar_at - 600)),
+        last_sidecar_at: Some(at(sidecar_at)),
+    }
+}
+
+fn read_through(rows: Vec<gap::SessionActivity>, newest_capture: i64) -> StoredSections {
+    StoredSections::default().renewed(
+        Readings {
+            capture_activity: Some(rows),
+            capture_activity_through: Some(at(newest_capture)),
+            ..Readings::default()
+        },
+        at(newest_capture),
+    )
+}
+
+#[test]
+fn no_capture_in_the_lookback_answers_empty_without_a_query() {
+    let now = at(10_000);
+    let idle = now - chrono::Duration::seconds(gap::CAPTURE_GAP_LOOKBACK_SECS + 1);
+    assert_eq!(
+        plan_activity_read(&StoredSections::default(), Some(idle), now),
+        ActivityRead::Empty
+    );
+    let stored = read_through(vec![sidecar_session("s", 100)], 100);
+    assert_eq!(
+        plan_activity_read(&stored, Some(idle), now),
+        ActivityRead::Empty
+    );
+}
+
+#[test]
+fn an_unchanged_newest_capture_keeps_the_reading_without_a_query() {
+    let stored = read_through(vec![sidecar_session("s", 100)], 100);
+    assert_eq!(
+        plan_activity_read(&stored, Some(at(100)), at(160)),
+        ActivityRead::Keep(vec![sidecar_session("s", 100)])
+    );
+}
+
+#[test]
+fn a_kept_reading_drops_sessions_whose_sidecar_left_the_lookback() {
+    let stored = read_through(
+        vec![sidecar_session("old", 100), sidecar_session("new", 1_800)],
+        1_800,
+    );
+    let now = at(100 + gap::CAPTURE_GAP_LOOKBACK_SECS + 1);
+    assert_eq!(
+        plan_activity_read(&stored, Some(at(1_800)), now),
+        ActivityRead::Keep(vec![sidecar_session("new", 1_800)])
+    );
+}
+
+#[test]
+fn a_new_capture_or_an_unknown_one_queries() {
+    let stored = read_through(vec![sidecar_session("s", 100)], 100);
+    assert_eq!(
+        plan_activity_read(&stored, Some(at(101)), at(160)),
+        ActivityRead::Query
+    );
+    assert_eq!(plan_activity_read(&stored, None, at(160)), ActivityRead::Query);
+    assert_eq!(
+        plan_activity_read(&StoredSections::default(), Some(at(100)), at(160)),
+        ActivityRead::Query
+    );
+}
+
+#[test]
+fn a_failed_activity_read_keeps_the_old_through_mark() {
+    let stored = read_through(vec![sidecar_session("s", 100)], 100);
+    let after_failure = stored.renewed(
+        Readings {
+            capture_activity_through: Some(at(200)),
+            ..Readings::default()
+        },
+        at(200),
+    );
+    assert_eq!(after_failure.capture_activity_through, Some(at(100)));
+    assert_eq!(
+        plan_activity_read(&after_failure, Some(at(200)), at(260)),
+        ActivityRead::Query
+    );
+}
+
+#[test]
+fn refreshes_with_no_new_capture_never_query_the_database() {
+    let mut stored = read_through(vec![sidecar_session("s", 100)], 100);
+    let mut queries = 0;
+    for tick in 1..=60 {
+        let now = at(100 + tick * 60);
+        let rows = match plan_activity_read(&stored, Some(at(100)), now) {
+            ActivityRead::Query => {
+                queries += 1;
+                Vec::new()
+            }
+            ActivityRead::Empty => Vec::new(),
+            ActivityRead::Keep(rows) => rows,
+        };
+        stored = stored.renewed(
+            Readings {
+                capture_activity: Some(rows),
+                capture_activity_through: Some(at(100)),
+                ..Readings::default()
+            },
+            now,
+        );
+    }
+    assert_eq!(queries, 0);
 }

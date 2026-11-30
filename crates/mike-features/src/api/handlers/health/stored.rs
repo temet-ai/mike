@@ -43,6 +43,8 @@ pub struct StoredSections {
     pub knowledge: Option<Stored<serde_json::Value>>,
     pub turns: Option<Stored<TurnCounts>>,
     pub capture_activity: Option<Stored<Vec<gap::SessionActivity>>>,
+    /// The newest capture this process had written when `capture_activity` was read.
+    pub capture_activity_through: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Default)]
@@ -50,6 +52,42 @@ pub struct Readings {
     pub knowledge: Option<serde_json::Value>,
     pub turns: Option<TurnCounts>,
     pub capture_activity: Option<Vec<gap::SessionActivity>>,
+    pub capture_activity_through: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// What the refresher does for the capture-activity section. Its answer can
+/// change only when this proxy writes a capture (a gap needs a sidecar request
+/// captured here), so the query runs only after a new local capture.
+#[derive(Debug, PartialEq)]
+pub enum ActivityRead {
+    Query,
+    Empty,
+    Keep(Vec<gap::SessionActivity>),
+}
+
+pub fn plan_activity_read(
+    previous: &StoredSections,
+    newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> ActivityRead {
+    let Some(newest) = newest_capture else {
+        return ActivityRead::Query;
+    };
+    let since = now - chrono::Duration::seconds(gap::CAPTURE_GAP_LOOKBACK_SECS);
+    if newest <= since {
+        return ActivityRead::Empty;
+    }
+    match (&previous.capture_activity, previous.capture_activity_through) {
+        (Some(stored), Some(through)) if newest <= through => ActivityRead::Keep(
+            stored
+                .value
+                .iter()
+                .filter(|row| row.last_sidecar_at.is_some_and(|at| at > since))
+                .cloned()
+                .collect(),
+        ),
+        _ => ActivityRead::Query,
+    }
 }
 
 impl StoredSections {
@@ -58,6 +96,11 @@ impl StoredSections {
         readings: Readings,
         now: chrono::DateTime<chrono::Utc>,
     ) -> StoredSections {
+        let capture_activity_through = if readings.capture_activity.is_some() {
+            readings.capture_activity_through
+        } else {
+            self.capture_activity_through
+        };
         StoredSections {
             knowledge: renew(self.knowledge.as_ref(), readings.knowledge, now),
             turns: renew(self.turns.as_ref(), readings.turns, now),
@@ -66,6 +109,7 @@ impl StoredSections {
                 readings.capture_activity,
                 now,
             ),
+            capture_activity_through,
         }
     }
 }
@@ -176,28 +220,47 @@ async fn read_knowledge(state: &AppState) -> Option<serde_json::Value> {
     }
 }
 
-pub async fn read_all(state: &AppState) -> Readings {
+async fn read_activity(
+    persist: &crate::store::persistence::PersistHandle,
+    newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+) -> Option<Vec<gap::SessionActivity>> {
+    let now = chrono::Utc::now();
+    match plan_activity_read(&current(), newest_capture, now) {
+        ActivityRead::Query => gap::read_activity(persist, now).await,
+        ActivityRead::Empty => Some(Vec::new()),
+        ActivityRead::Keep(rows) => Some(rows),
+    }
+}
+
+pub async fn read_all(
+    state: &AppState,
+    newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+) -> Readings {
     let Some(persist) = state.persist() else {
         return Readings::default();
     };
     Readings {
         knowledge: read_knowledge(state).await,
         turns: read_turns(persist).await,
-        capture_activity: gap::read_activity(persist, chrono::Utc::now()).await,
+        capture_activity: read_activity(persist, newest_capture).await,
+        capture_activity_through: newest_capture,
     }
 }
 
-pub async fn note_capture_outage(state: &AppState) {
+/// Notes a capture outage and returns the newest capture this process wrote.
+pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
     let capture_pool = state.persist().map(|p| p.capture());
     let (reachable, capture) = tokio::join!(
         probe::probe_persistence(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
         probe::probe_latest_capture(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
     );
     if reachable == probe::ProbeState::NotConfigured {
-        return;
+        return None;
     }
+    let newest_capture = capture.1;
     let persistence = persistence_health(state, reachable, capture);
     capture_outage::note_reading(outage_reading(reachable, persistence.capture_stalled));
+    newest_capture
 }
 
 fn outage_reading(
@@ -222,8 +285,8 @@ fn outage_reading(
 }
 
 pub async fn refresh_once(state: &AppState) {
-    note_capture_outage(state).await;
-    let readings = read_all(state).await;
+    let newest_capture = note_capture_outage(state).await;
+    let readings = read_all(state, newest_capture).await;
     let next = current().renewed(readings, chrono::Utc::now());
     publish(next);
 }
