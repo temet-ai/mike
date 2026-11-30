@@ -12,12 +12,14 @@ fail=0
 ok() { pass=$((pass + 1)); printf '  PASS  %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1" >&2; }
 
-mkdir -p "$TMP_REPO/scripts" "$TMP_REPO/crates/demo/src"
+mkdir -p "$TMP_REPO/scripts/lib" "$TMP_REPO/docs/adr" "$TMP_REPO/crates/demo/src" "$TMP_REPO/crates/mike/src"
 cp \
   "$SCRIPT_DIR/lint-rust-architecture" \
   "$SCRIPT_DIR/lint-rust-size" \
   "$SCRIPT_DIR/lint-rust-suppressions" \
   "$TMP_REPO/scripts/"
+cp "$SCRIPT_DIR/lib/split_crates.py" "$TMP_REPO/scripts/lib/"
+cp "$REPO/docs/adr/0002-crate-map.json" "$TMP_REPO/docs/adr/"
 
 for ((line = 1; line <= 500; line++)); do
   printf '// line %d\n' "$line"
