@@ -49,6 +49,10 @@ impl SweepTally {
         self.drained = found == 0;
     }
 
+    pub fn drained(&self) -> bool {
+        self.drained
+    }
+
     pub fn stopped_with(&mut self, unattempted: usize) {
         self.unattempted = unattempted;
     }

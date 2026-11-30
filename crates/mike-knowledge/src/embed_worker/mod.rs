@@ -11,6 +11,7 @@ use crate::store::persistence::PersistHandle;
 
 mod idle_reap;
 pub mod knowledge;
+mod knowledge_gate;
 pub mod knowledge_key;
 pub mod knowledge_report;
 pub mod knowledge_settings;

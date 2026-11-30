@@ -2826,7 +2826,9 @@ reads their text from the kind's view by id, and `save_knowledge_embeddings`
 while it was embedded. `memory.reconcile_knowledge_items(kind)` adds items a trigger missed and requeues items whose source is
 gone or moved project, in one statement that reads the kind's view once (`20261120160002`; it plans with
 `random_page_cost = 4`, since a full diff reads every source row); the sweep's leader runs it once per
-enabled kind, each kind its own statement, when it takes the lease and then daily.
+enabled kind, each kind its own statement, when it takes the lease and then daily. Statement-level triggers `trg_knowledge_items_row_changed_insert` and `_update` (`20261130100000`) send one
+`proxy.row_changed` notice (table `knowledge_items`, id the highest waiting item) for a statement that leaves an item
+waiting; the sweep reads `pending_embeddings.sql` again only after that notice or once the next waiting `ready_at` passes.
 
 | Column | Type | Purpose |
 |---|---|---|

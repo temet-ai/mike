@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT min(i.ready_at) AS \"next_ready_at\"\n                 FROM memory.knowledge_items i\n                 JOIN memory.knowledge_kinds k ON k.kind = i.kind AND k.enabled\n                WHERE i.needs_embedding",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "next_ready_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "71c0f948c561c4b8aea68d4ec1eeab5474adefdde885506c0b70b7249322d237"
+}

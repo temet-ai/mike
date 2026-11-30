@@ -1,3 +1,4 @@
+use super::knowledge_gate::{nothing_to_embed, rest_until_due};
 use super::knowledge_key::{LEASE_ROLE, rekey_url_keyed_rows};
 pub use super::knowledge_key::{model_key, model_keys};
 use super::knowledge_report::{KnowledgeSweepReport, SweepTally, publish};
@@ -20,6 +21,16 @@ pub async fn sweep(
     service: &EmbeddingService,
     breaker: &mut CircuitBreaker,
 ) -> Result<Option<KnowledgeSweepReport>, PersistError> {
+    Ok(sweep_tally(persist, service, breaker)
+        .await?
+        .map(|(model, tally)| tally.report(&model, chrono::Utc::now())))
+}
+
+async fn sweep_tally(
+    persist: &PersistHandle,
+    service: &EmbeddingService,
+    breaker: &mut CircuitBreaker,
+) -> Result<Option<(String, SweepTally)>, PersistError> {
     if !service.is_available() || breaker.should_skip(Instant::now()) {
         return Ok(None);
     }
@@ -27,7 +38,7 @@ pub async fn sweep(
     let settings = KnowledgeSweepSettings::load(persist).await;
     let mut tally = SweepTally::default();
     sweep_rounds(persist, service, breaker, &model, &mut tally, &settings).await?;
-    Ok(Some(tally.report(&model, chrono::Utc::now())))
+    Ok(Some((model, tally)))
 }
 
 async fn sweep_rounds(
@@ -225,9 +236,18 @@ pub(super) async fn lead_sweep(
         upkeep.stand_down();
         return Ok(false);
     }
-    keep_items_current(persist, service, upkeep).await?;
-    if let Some(report) = sweep(persist, service, breaker).await? {
-        publish(report);
+    let wrote = keep_items_current(persist, service, upkeep).await?;
+    let now = chrono::Utc::now();
+    if !wrote && nothing_to_embed(persist, now) {
+        publish(SweepTally::default().report(&model_key(service), now));
+        return Ok(true);
+    }
+    let ticket = persist.fresh_ticket();
+    if let Some((model, tally)) = sweep_tally(persist, service, breaker).await? {
+        if tally.drained() {
+            rest_until_due(persist, ticket, now).await?;
+        }
+        publish(tally.report(&model, chrono::Utc::now()));
     }
     Ok(true)
 }
@@ -236,21 +256,24 @@ async fn keep_items_current(
     persist: &PersistHandle,
     service: &EmbeddingService,
     upkeep: &mut SweepUpkeep,
-) -> Result<(), PersistError> {
+) -> Result<bool, PersistError> {
+    let mut wrote = false;
     if reconcile_due(persist, upkeep).await? {
         let changed = persist.knowledge().reconcile_knowledge_items().await?;
         log_reconciled(changed);
         upkeep.reconciled = Some(Instant::now());
+        wrote = changed > 0;
     }
     let model = model_key(service);
     if upkeep.marked_model.as_deref() != Some(model.as_str()) {
-        persist
+        let marked = persist
             .knowledge()
             .mark_knowledge_items_for_model(&model)
             .await?;
         upkeep.marked_model = Some(model);
+        wrote |= marked > 0;
     }
-    Ok(())
+    Ok(wrote)
 }
 
 async fn reconcile_due(

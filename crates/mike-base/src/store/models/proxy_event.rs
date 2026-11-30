@@ -51,6 +51,7 @@ pub enum RowChangedTable {
     RemoteControlChannels,
     RuntimeSessionFacts,
     EvalRollups,
+    KnowledgeItems,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
