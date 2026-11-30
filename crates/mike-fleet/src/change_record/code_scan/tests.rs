@@ -325,7 +325,17 @@ async fn a_line_written_on_top_of_a_merge_is_the_sessions() -> Result<()> {
     let b = two_worktrees().await?;
     commit(&b.main, UNSAFE_TEMP).await?;
     b.other
-        .run(&["merge", "-q", "--no-commit", "--no-ff", "main"])
+        .run(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "merge",
+            "-q",
+            "--no-commit",
+            "--no-ff",
+            "main",
+        ])
         .await?;
     std::fs::write(b.other.absolute("a.rs"), format!("{UNSAFE_TEMP}{NO_TLS}"))?;
     let after = blob(&b.other).await?;
