@@ -4497,7 +4497,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 `steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a live turn-guard fire the pre-check held and never delivered. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`, so a `precheck_held` row takes an automatic label like a holdback row. The partial index `idx_evaluations_unlabelled_precheck_held` on `(dispatched_at)` where `outcome_label IS NULL AND arm = 'precheck_held' AND status <> 'dispatched'` lets the labeller find those rows.
 
-`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24).
+`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24; later migrations add `min_silent_calls` 20 and `fleet_points`, the points whose silence is judged only while fleets work).
 
 The fleet layer's migration `20261114190000_fleet_decisions.sql` adds `mailbox.messages.held_until_turn`, `launch.tree_checks.triage` and `launch.request_efforts`, documented under their own tables.
 
