@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
-
 use super::runner::{Cmd, CommandRunner, Program, StepError, git, output};
 
 pub(crate) const REMOTE: &str = "origin";
@@ -9,6 +7,8 @@ pub(crate) const MAIN: &str = "main";
 pub(crate) const MAIN_TRACKING: &str = "refs/remotes/origin/main";
 const MAIN_REFSPEC: &str = "+refs/heads/main:refs/remotes/origin/main";
 const BATCH_DIR: &str = "wright-fixes";
+pub(crate) const BATCH_BRANCH: &str = "wright/fixes";
+const HELD_PREFIX: &str = "wright/held-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RepoLayout {
@@ -59,10 +59,6 @@ impl RepoLayout {
     pub(crate) fn batch_dir(&self) -> PathBuf {
         self.worktrees().join(BATCH_DIR)
     }
-}
-
-pub(crate) fn batch_branch(day: NaiveDate) -> String {
-    format!("wright/fixes-{day}")
 }
 
 pub(crate) async fn fetch_main<R: CommandRunner>(
@@ -313,15 +309,61 @@ pub(crate) async fn remove_batch<R: CommandRunner>(
         release(runner, repo, path, first).await?;
     }
     for branch in branches {
-        output(
-            runner,
-            &Cmd::new(
-                Program::Git,
-                &repo.root,
-                &["branch", "--quiet", "-D", branch],
-            ),
-        )
-        .await?;
+        delete_branch(runner, &repo.root, branch).await?;
     }
     Ok(())
+}
+async fn delete_branch<R: CommandRunner>(
+    runner: &R,
+    root: &Path,
+    branch: &str,
+) -> Result<(), StepError> {
+    let reference = format!("refs/heads/{branch}");
+    let verify = ["rev-parse", "--verify", "--quiet", reference.as_str()];
+    let local = output(runner, &Cmd::new(Program::Git, root, &verify)).await?;
+    if local.ok() {
+        let listed = ["ls-remote", REMOTE, reference.as_str()];
+        let remote = output(runner, &Cmd::new(Program::Git, root, &listed)).await?;
+        let ours = remote.stdout.split_whitespace().next() == Some(local.stdout.trim());
+        if remote.ok() && ours {
+            let push = [
+                "push",
+                "--no-verify",
+                "--quiet",
+                REMOTE,
+                "--delete",
+                reference.as_str(),
+            ];
+            output(runner, &Cmd::new(Program::Git, root, &push)).await?;
+        }
+    }
+    let delete = ["branch", "--quiet", "-D", branch];
+    output(runner, &Cmd::new(Program::Git, root, &delete)).await?;
+    Ok(())
+}
+pub(crate) async fn park_held<R: CommandRunner>(
+    runner: &R,
+    repo: &RepoLayout,
+    batch: i64,
+    branches: &[String],
+) -> Result<Vec<String>, StepError> {
+    let mut parked = Vec::with_capacity(branches.len());
+    for branch in branches {
+        let suffix = branch.strip_prefix(BATCH_BRANCH).unwrap_or_default();
+        if !is_repair_branch(BATCH_BRANCH, branch)
+            || !branch_exists(runner, &repo.root, branch).await?
+        {
+            parked.push(branch.clone());
+            continue;
+        }
+        let held = format!("{HELD_PREFIX}{batch}{suffix}");
+        git(
+            runner,
+            &repo.root,
+            &["branch", "--quiet", "-m", branch, &held],
+        )
+        .await?;
+        parked.push(held);
+    }
+    Ok(parked)
 }

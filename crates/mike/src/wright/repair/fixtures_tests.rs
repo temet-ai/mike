@@ -299,7 +299,7 @@ impl Bench {
     }
 
     pub(super) fn batch_branch(&self) -> String {
-        super::worktree::batch_branch(Utc::now().date_naive())
+        super::worktree::BATCH_BRANCH.to_owned()
     }
 
     pub(super) async fn batches(&self) -> anyhow::Result<Vec<FixBatchRow>> {
@@ -355,20 +355,13 @@ impl Bench {
             .day
             .pred_opt()
             .ok_or_else(|| anyhow::anyhow!("no day before {}", row.day))?;
-        let branch = super::worktree::batch_branch(day);
         let path = self.ctx.repo.batch_dir().display().to_string();
-        sh(&self.scratch.root, &["branch", "-m", &row.branch, &branch])?;
-        sqlx::query(
-            "UPDATE wright.fix_batches
-                SET day = $2, branch = $3, branches = ARRAY[$3::text], worktree = $4
-              WHERE id = $1",
-        )
-        .bind(batch)
-        .bind(day)
-        .bind(&branch)
-        .bind(&path)
-        .execute(self.ctx.persist.pool())
-        .await?;
+        sqlx::query("UPDATE wright.fix_batches SET day = $2, worktree = $3 WHERE id = $1")
+            .bind(batch)
+            .bind(day)
+            .bind(&path)
+            .execute(self.ctx.persist.pool())
+            .await?;
         Ok(())
     }
 

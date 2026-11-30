@@ -6828,7 +6828,7 @@ every Wright fix.
 ### `wright.fix_batches`
 
 One row per UTC day of Wright fixes (migration `20261118100000_wright_fix_batches.sql`). Repair runs and
-issue fixers commit to `branch` (`wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
+issue fixers commit to `branch` (`wright/fixes`; a held batch's branches are renamed `wright/held-<id>[-n]`; rows from before 2026-12-01 carry `wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
 (`machine_uuid`); after the day ends the branch is rebased, opened as one
 pull request and squash-merged. Read at `GET /api/wright/fix-batches`.
 

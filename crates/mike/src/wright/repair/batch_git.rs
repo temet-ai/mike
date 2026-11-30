@@ -213,6 +213,36 @@ pub(super) async fn remote_sha<R: CommandRunner>(
     Ok(raw.split_whitespace().next().map(str::to_owned))
 }
 
+const FREE_NAMES: usize = 20;
+pub(super) async fn free_branch<R: CommandRunner>(
+    runner: &R,
+    worktree: &Path,
+    base: &str,
+    from: usize,
+) -> Result<String, StepError> {
+    for n in from..from + FREE_NAMES {
+        let name = format!("{base}-{n}");
+        let local = [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{name}"),
+        ];
+        let here = output(runner, &Cmd::new(Program::Git, worktree, &local)).await?;
+        if !here.ok() && remote_sha(runner, worktree, &name).await?.is_none() {
+            return Ok(name);
+        }
+    }
+    Err(StepError {
+        step: "pick a branch name".to_owned(),
+        code: None,
+        detail: format!(
+            "{base}-{from} to {base}-{} are all taken",
+            from + FREE_NAMES - 1
+        ),
+    })
+}
+
 pub(super) async fn switch_new<R: CommandRunner>(
     runner: &R,
     worktree: &Path,

@@ -6,7 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use super::batch_land::{BatchEnd, land};
 use super::port::RepairEngineer;
 use super::runner::CommandRunner;
-use super::worktree::{self, batch_branch};
+use super::worktree::{self, BATCH_BRANCH};
 use super::{RepairContext, batch_states};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::FixBatchRow;
@@ -91,15 +91,15 @@ where
     {
         return Ok(None);
     }
-    let branch = batch_branch(today);
     let row = web
-        .ensure_wright_fix_batch(today, &branch, &shared, ctx.machine)
+        .ensure_wright_fix_batch(today, BATCH_BRANCH, &shared, ctx.machine)
         .await?;
     if row.state != batch_states::OPEN {
         return Ok(None);
     }
     let path = Path::new(&row.worktree);
-    match worktree::open_batch(&ctx.runner, &ctx.repo, path, &branch, &row.branch).await {
+    let first = row.branches.first().unwrap_or(&row.branch);
+    match worktree::open_batch(&ctx.runner, &ctx.repo, path, first, &row.branch).await {
         Ok(_) => Ok(Some(row)),
         Err(reason) => {
             tracing::warn!(batch = row.id, %reason, "wright repair: today's batch worktree could not be opened");

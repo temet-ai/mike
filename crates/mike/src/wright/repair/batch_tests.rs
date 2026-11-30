@@ -134,9 +134,14 @@ async fn empty_batch_at_the_day_boundary_is_closed_without_a_gate() -> anyhow::R
         dir.join("target/kept").exists(),
         "the shared worktree and its build output stay for the next batch"
     );
+    let today_holds_it = bench
+        .batches()
+        .await?
+        .iter()
+        .any(|b| b.id != empty.id && b.state == batch_states::OPEN && b.branch == old_branch);
     assert!(
-        sh(&bench.ctx.repo.root, &["branch", "--list", &old_branch])?.is_empty(),
-        "the empty batch's branch is deleted"
+        today_holds_it || sh(&bench.ctx.repo.root, &["branch", "--list", &old_branch])?.is_empty(),
+        "the empty batch's branch is deleted, or today's new batch holds the name"
     );
     let ids: Vec<i64> = bench.batches().await?.iter().map(|b| b.id).collect();
     assert!(!ids.contains(&empty.id));

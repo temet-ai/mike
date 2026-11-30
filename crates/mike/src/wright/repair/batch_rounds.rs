@@ -5,6 +5,7 @@ use super::batch::limited;
 use super::batch_blame::attribute;
 use super::batch_git::{self, Commit, locate, trailer_id};
 use super::batch_land::{BatchEnd, Gated, Lander, Lost, split_fixes};
+use super::batch_mail::tell_operator;
 use super::feedback::{OUTPUT_TAIL, tail_of};
 use super::land::{Candidate, Landed};
 use super::perf::{PERF_BRIEF, Perf};
@@ -96,6 +97,41 @@ where
     R: CommandRunner,
     E: RepairEngineer,
 {
+    pub(super) async fn hold(
+        &self,
+        to: &'static str,
+        reason: String,
+    ) -> Result<BatchEnd, PersistError> {
+        let (ctx, id) = (self.ctx, self.row.id);
+        let branches = self.parked_branches().await;
+        let current = branches
+            .last()
+            .map_or(self.current_branch(), String::as_str);
+        self.advance(BatchUpdate {
+            to,
+            from: &[batch_states::CLOSED, batch_states::GATING],
+            branch: Some(current.to_owned()),
+            branches: Some(branches.clone()),
+            reason: Some(reason.clone()),
+            ..BatchUpdate::default()
+        })
+        .await?;
+        tracing::warn!(batch = id, state = to, %reason, "wright repair: the day's batch was not landed");
+        tell_operator(&ctx.persist, &self.row, to, &reason, current).await;
+        Ok(BatchEnd::Held)
+    }
+
+    async fn parked_branches(&self) -> Vec<String> {
+        let (ctx, id) = (self.ctx, self.row.id);
+        match worktree::park_held(&ctx.runner, &ctx.repo, id, &self.branches).await {
+            Ok(parked) => parked,
+            Err(e) => {
+                tracing::warn!(batch = id, error = %e, "wright repair: the held batch's branch could not be moved aside");
+                self.branches.clone()
+            }
+        }
+    }
+
     pub(super) async fn settle_refusal(
         &mut self,
         cand: Candidate,

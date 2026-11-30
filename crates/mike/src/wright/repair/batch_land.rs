@@ -2,7 +2,6 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::PathBuf;
 
 use super::batch_git::{self, Commit, locate};
-use super::batch_mail::tell_operator;
 use super::land::{
     self, Candidate, LandError, Landed, MAX_GATES, Merge, close_pr, gate, kept_output,
     merge_unless_moved, merged_commit, open_pr,
@@ -243,30 +242,6 @@ where
         Ok(BatchEnd::Interrupted)
     }
 
-    pub(super) async fn hold(
-        &self,
-        to: &'static str,
-        reason: String,
-    ) -> Result<BatchEnd, PersistError> {
-        self.advance(BatchUpdate {
-            to,
-            from: &[batch_states::CLOSED, batch_states::GATING],
-            reason: Some(reason.clone()),
-            ..BatchUpdate::default()
-        })
-        .await?;
-        tracing::warn!(batch = self.row.id, state = to, %reason, "wright repair: the day's batch was not landed");
-        tell_operator(
-            &self.ctx.persist,
-            &self.row,
-            to,
-            &reason,
-            self.current_branch(),
-        )
-        .await;
-        Ok(BatchEnd::Held)
-    }
-
     pub(super) async fn drop_fixes(&self, lost: &[Lost]) -> Result<(), PersistError> {
         let web = self.ctx.persist.web();
         let mut followups = Vec::new();
@@ -358,7 +333,10 @@ where
         if remote.is_none_or(|sha| sha == cand.sha) {
             return Ok(cand);
         }
-        let name = format!("{}-{}", self.base_branch(), self.branches.len() + 1);
+        let (runner, base) = (&self.ctx.runner, self.base_branch());
+        let name = batch_git::free_branch(runner, &self.path, base, self.branches.len() + 1)
+            .await
+            .map_err(|e| e.to_string())?;
         batch_git::switch_new(&self.ctx.runner, &self.path, &name)
             .await
             .map_err(|e| e.to_string())?;

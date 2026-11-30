@@ -41,6 +41,8 @@ mod batch_refusal_tests;
 #[cfg(test)]
 mod batch_tests;
 #[cfg(test)]
+mod branch_reuse_tests;
+#[cfg(test)]
 mod effect_tests;
 #[cfg(test)]
 mod fixtures_tests;

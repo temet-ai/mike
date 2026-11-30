@@ -144,18 +144,14 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
     assert_eq!(bench.scratch.on_main("src/calc.sh")?, FIXED.trim_end());
     assert_eq!(bench.scratch.on_main("src/b.txt")?, "two");
     assert_eq!(bench.scratch.on_main("src/c.txt")?, "three");
-    assert!(
-        sh(
-            &bench.scratch.root,
-            &[
-                "rev-parse",
-                "--verify",
-                &format!("refs/heads/{}", landed.branch)
-            ]
-        )
-        .is_err(),
+    let reference = format!("refs/heads/{}", landed.branch);
+    let left = sh(&bench.scratch.root, &["rev-parse", "--verify", &reference]).ok();
+    assert_ne!(
+        left.as_deref(),
+        Some(gated.as_str()),
         "the landed batch's branch is deleted"
     );
+    assert_eq!(bench.scratch.remote_branch(&landed.branch), None);
     for cmd in bench
         .ctx
         .runner
@@ -209,12 +205,10 @@ async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyho
     assert_eq!(gated.len(), 2, "both branches pass the push hook: {log}");
     assert_ne!(gated[0], gated[1]);
     let second = gated[1].trim_start_matches("pass ");
+    let merge = landed.merge_sha.clone().unwrap_or_default();
     assert_eq!(
-        bench
-            .scratch
-            .remote_branch(&format!("{first}-2"))
-            .as_deref(),
-        Some(second)
+        tree(&bench.scratch.remote, &merge)?,
+        tree(&bench.scratch.remote, second)?
     );
     let prs = bench.ctx.runner.prs();
     assert_eq!(prs.len(), 2);
