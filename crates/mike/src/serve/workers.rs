@@ -67,6 +67,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::workspace_reaper::spawn_workspace_reaper(
         state.persist().cloned(),
+        state.change_feed.clone(),
         state.shutdown(),
         state.live_config.clone(),
         &state.tracker,
