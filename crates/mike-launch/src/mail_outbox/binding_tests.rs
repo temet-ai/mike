@@ -28,7 +28,10 @@ async fn binding_a_codex_thread_notifies_the_feed_and_counts_as_bound() -> anyho
             break;
         }
     }
-    assert!(notified, "binding a Codex thread sent no runtime_threads notice");
+    assert!(
+        notified,
+        "binding a Codex thread sent no runtime_threads notice"
+    );
     assert!(codex_bound(persist.pool()).await?);
     db.cleanup().await
 }

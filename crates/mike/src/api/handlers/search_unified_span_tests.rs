@@ -22,7 +22,9 @@ fn corpus_span_over_a_wide_window_reads_the_newest_two_days_and_resumes() -> any
     let first = corpus_span(from, to, None);
     assert_eq!(first.upper, to);
     assert_eq!(first.lower, to - Duration::days(2));
-    let cursor = first.next_cursor.ok_or_else(|| anyhow::anyhow!("a cursor"))?;
+    let cursor = first
+        .next_cursor
+        .ok_or_else(|| anyhow::anyhow!("a cursor"))?;
     let second = corpus_span(from, to, Some(cursor));
     assert_eq!(second.upper, first.lower);
     assert_eq!(second.lower, to - Duration::days(4));

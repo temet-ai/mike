@@ -443,10 +443,17 @@ async fn a_question_to_a_task_with_no_seat_is_held_and_mailed_when_the_seat_star
     deliver_held(&persist, "run-held", &[("T7".to_owned(), seat)]).await;
     let mail = inbox(&persist, seat).await?;
     assert_eq!(mail.len(), 1, "{mail:?}");
-    assert!(mail[0].contains("which table holds the seat rows?"), "{mail:?}");
+    assert!(
+        mail[0].contains("which table holds the seat rows?"),
+        "{mail:?}"
+    );
     let given = persist.launch().question_by_uuid(row.question_uuid).await?;
     assert_eq!(given.and_then(|q| q.to_session), Some(seat));
     deliver_held(&persist, "run-held", &[("T7".to_owned(), seat)]).await;
-    assert_eq!(inbox(&persist, seat).await?.len(), 1, "a held question is mailed once");
+    assert_eq!(
+        inbox(&persist, seat).await?.len(),
+        1,
+        "a held question is mailed once"
+    );
     db.cleanup().await
 }

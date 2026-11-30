@@ -14,7 +14,8 @@ async fn mcp_tool_errors_skips_fleet_target_refusals() -> anyhow::Result<()> {
         let session = db.session(Uuid::new_v4(), "1 minute").await?;
         let request = db.request(session, "10 minutes", "primary").await?;
         for body in refusals {
-            db.tool_error(request, session, "mcp__mike__ask", body).await?;
+            db.tool_error(request, session, "mcp__mike__ask", body)
+                .await?;
         }
     }
     for _ in 0..3 {

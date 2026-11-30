@@ -45,13 +45,22 @@ async fn engineer_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> a
         .web()
         .patch_wright_engineer_limits(wall_limit(next))
         .await?;
-    assert_eq!(here.web().wright_engineer_limits().await?.wall_seconds, first);
+    assert_eq!(
+        here.web().wright_engineer_limits().await?.wall_seconds,
+        first
+    );
 
     feed.record(RowChangedTable::WrightFollowupLimits, None);
-    assert_eq!(here.web().wright_engineer_limits().await?.wall_seconds, first);
+    assert_eq!(
+        here.web().wright_engineer_limits().await?.wall_seconds,
+        first
+    );
 
     feed.record(RowChangedTable::WrightEngineerLimits, None);
-    assert_eq!(here.web().wright_engineer_limits().await?.wall_seconds, next);
+    assert_eq!(
+        here.web().wright_engineer_limits().await?.wall_seconds,
+        next
+    );
     env.db.cleanup().await
 }
 
@@ -65,7 +74,10 @@ async fn engineer_limits_patched_through_the_same_handle_are_read_fresh() -> any
     here.web()
         .patch_wright_engineer_limits(wall_limit(next))
         .await?;
-    assert_eq!(here.web().wright_engineer_limits().await?.wall_seconds, next);
+    assert_eq!(
+        here.web().wright_engineer_limits().await?.wall_seconds,
+        next
+    );
     env.db.cleanup().await
 }
 

@@ -56,10 +56,16 @@ async fn session_goals_trigger_insert_and_change_notify_the_session() -> anyhow:
     let db = test_db.acquire().await?;
     let (handle, mut listener, session) = session_with_listener(&db.database_url).await?;
 
-    handle.launch().set_session_goal(goal(session, "first")).await?;
+    handle
+        .launch()
+        .set_session_goal(goal(session, "first"))
+        .await?;
     assert_eq!(next_goal_notice(&mut listener, session).await?, "INSERT");
 
-    handle.launch().set_session_goal(goal(session, "second")).await?;
+    handle
+        .launch()
+        .set_session_goal(goal(session, "second"))
+        .await?;
     assert_eq!(next_goal_notice(&mut listener, session).await?, "UPDATE");
     db.cleanup().await
 }
@@ -72,10 +78,16 @@ async fn session_goals_trigger_rewrite_of_same_values_sends_nothing() -> anyhow:
     };
     let db = test_db.acquire().await?;
     let (handle, mut listener, session) = session_with_listener(&db.database_url).await?;
-    handle.launch().set_session_goal(goal(session, "same")).await?;
+    handle
+        .launch()
+        .set_session_goal(goal(session, "same"))
+        .await?;
     assert_eq!(next_goal_notice(&mut listener, session).await?, "INSERT");
 
-    handle.launch().set_session_goal(goal(session, "same")).await?;
+    handle
+        .launch()
+        .set_session_goal(goal(session, "same"))
+        .await?;
     let pool = sqlx::PgPool::connect(&db.database_url).await?;
     sqlx::query(
         "UPDATE sessions.session_goals sg SET set_by = 'elsewhere', updated_at = now()
@@ -109,7 +121,10 @@ async fn session_goals_trigger_session_delete_notifies_the_session() -> anyhow::
     };
     let db = test_db.acquire().await?;
     let (handle, mut listener, session) = session_with_listener(&db.database_url).await?;
-    handle.launch().set_session_goal(goal(session, "doomed")).await?;
+    handle
+        .launch()
+        .set_session_goal(goal(session, "doomed"))
+        .await?;
     assert_eq!(next_goal_notice(&mut listener, session).await?, "INSERT");
 
     let pool = sqlx::PgPool::connect(&db.database_url).await?;

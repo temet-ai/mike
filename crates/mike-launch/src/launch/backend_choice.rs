@@ -188,10 +188,7 @@ fn candidate_sockets() -> [(BackendId, Option<PathBuf>); 3] {
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|h| h.join(".local/state")));
     [
-        (
-            BackendId::HerdrCore,
-            herdr_core_socket(runtime, state),
-        ),
+        (BackendId::HerdrCore, herdr_core_socket(runtime, state)),
         (
             BackendId::Herdr,
             std::env::var_os("HERDR_SOCKET_PATH")
@@ -241,7 +238,10 @@ mod herdr_core_socket_tests {
         std::fs::create_dir_all(&folder)?;
         let socket = folder.join("default.sock");
         std::fs::write(&socket, b"")?;
-        assert_eq!(herdr_core_socket(Some(runtime.path().to_path_buf()), None), Some(socket));
+        assert_eq!(
+            herdr_core_socket(Some(runtime.path().to_path_buf()), None),
+            Some(socket)
+        );
         Ok(())
     }
 }

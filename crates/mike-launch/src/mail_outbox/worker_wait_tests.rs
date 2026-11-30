@@ -49,7 +49,10 @@ async fn outbox_wait_while_idle_and_mail_changes_returns() {
         let feed = fed_feed();
         let since = feed.generation();
         feed.record(table, Some("recipient"));
-        assert!(finishes(&feed, Wait::Change(&WATCHED), since).await, "{table:?}");
+        assert!(
+            finishes(&feed, Wait::Change(&WATCHED), since).await,
+            "{table:?}"
+        );
     }
 }
 

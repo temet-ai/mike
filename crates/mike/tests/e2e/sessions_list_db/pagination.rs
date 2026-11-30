@@ -119,10 +119,7 @@ async fn list_sessions_order_asc_is_exact_mirror_of_default_desc() -> anyhow::Re
     };
 
     let desc: Value = client
-        .get(format!(
-            "{}/api/sessions?limit=200&order=desc",
-            inspect_url
-        ))
+        .get(format!("{}/api/sessions?limit=200&order=desc", inspect_url))
         .send()
         .await?
         .json()

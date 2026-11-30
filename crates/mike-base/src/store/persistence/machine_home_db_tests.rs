@@ -6,8 +6,14 @@ use crate::store::persistence::session_parent::db_tests::Fixture;
 async fn ensure_machine_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
 
-    let first = fx.handle.ensure_machine_home_location(fx.machine, "/home/u/").await?;
-    let again = fx.handle.ensure_machine_home_location(fx.machine, "/home/u").await?;
+    let first = fx
+        .handle
+        .ensure_machine_home_location(fx.machine, "/home/u/")
+        .await?;
+    let again = fx
+        .handle
+        .ensure_machine_home_location(fx.machine, "/home/u")
+        .await?;
 
     assert!(first.is_some());
     assert_eq!(first, again);
@@ -64,7 +70,9 @@ async fn backfill_home_subfolder_takes_the_machine_home_location() -> anyhow::Re
         .ensure_machine_home_location(fx.machine, &home)
         .await?;
     let session = fx.unresolved(Some(&format!("{home}/.config/hypr"))).await?;
-    let in_repo = fx.unresolved(Some(&format!("{home}/projects/repo/src"))).await?;
+    let in_repo = fx
+        .unresolved(Some(&format!("{home}/projects/repo/src")))
+        .await?;
 
     let proposals = fx.handle.propose_unresolved_session_projects(None).await?;
 
@@ -99,11 +107,14 @@ async fn backfill_folder_of_repos_under_home_is_left_out() -> anyhow::Result<()>
     let fx = Fixture::new().await?;
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
     let repo = fx.project(&format!("{home}/projects/trainer/core")).await?;
-    fx.location(repo, &format!("{home}/projects/trainer/core")).await?;
+    fx.location(repo, &format!("{home}/projects/trainer/core"))
+        .await?;
     fx.handle
         .ensure_machine_home_location(fx.machine, &home)
         .await?;
-    let session = fx.unresolved(Some(&format!("{home}/projects/trainer"))).await?;
+    let session = fx
+        .unresolved(Some(&format!("{home}/projects/trainer")))
+        .await?;
 
     let proposals = fx.handle.propose_unresolved_session_projects(None).await?;
 

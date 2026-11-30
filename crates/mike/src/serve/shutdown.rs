@@ -55,10 +55,10 @@ async fn race_serve_against_drain_deadline(
             .inspect_app
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-        .with_graceful_shutdown(async move {
-            inspect_shutdown.cancelled().await;
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        });
+    .with_graceful_shutdown(async move {
+        inspect_shutdown.cancelled().await;
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    });
     let spa_serve = async move {
         match targets.spa_listener {
             Some(listener) => axum::serve(listener, targets.spa_app)

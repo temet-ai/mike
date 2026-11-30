@@ -299,11 +299,7 @@ async fn investigate_tick_records_every_followup_and_links_a_root_cause_run_to_i
 async fn tick_with_no_live_run_stops_reconciling_until_a_run() -> anyhow::Result<()> {
     let rig = Rig::boot(script("true")).await?;
     let mut reconcile_due = true;
-    assert!(
-        worker::tick(&rig.ctx, &mut reconcile_due)
-            .await
-            .is_none()
-    );
+    assert!(worker::tick(&rig.ctx, &mut reconcile_due).await.is_none());
     assert!(!reconcile_due);
     rig.cleanup().await
 }

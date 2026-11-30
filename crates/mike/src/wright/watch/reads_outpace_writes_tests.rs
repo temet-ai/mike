@@ -176,7 +176,8 @@ async fn reads_outpace_writes_saves_table_counters_with_each_statement_snapshot(
 }
 
 #[tokio::test]
-async fn reads_outpace_writes_stored_query_never_builds_a_regex_per_relation() -> anyhow::Result<()> {
+async fn reads_outpace_writes_stored_query_never_builds_a_regex_per_relation() -> anyhow::Result<()>
+{
     let db = Db::boot().await?;
     let query: String =
         sqlx::query_scalar("SELECT query FROM wright.checks WHERE name = 'reads_outpace_writes'")

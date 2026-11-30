@@ -83,7 +83,8 @@ async fn a_call_that_changes_nothing_records_while_the_channel_row_is_locked() -
 }
 
 #[tokio::test]
-async fn last_seen_moves_only_past_the_debounce_and_heartbeats_only_once_due() -> anyhow::Result<()> {
+async fn last_seen_moves_only_past_the_debounce_and_heartbeats_only_once_due() -> anyhow::Result<()>
+{
     let Some(handle) = shared_handle().await? else {
         return Ok(());
     };

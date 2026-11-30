@@ -69,7 +69,10 @@ impl ProxyHealth {
             if self.is_up() {
                 return true;
             }
-            if tokio::time::timeout_at(deadline.into(), came_up).await.is_err() {
+            if tokio::time::timeout_at(deadline.into(), came_up)
+                .await
+                .is_err()
+            {
                 return self.is_up();
             }
         }

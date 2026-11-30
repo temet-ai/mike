@@ -151,9 +151,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     }
 
     pub(crate) async fn wright_reply_next_due(self) -> Result<Option<DateTime<Utc>>, PersistError> {
-        Ok(sqlx::query_scalar(NEXT_DUE)
-            .fetch_one(self.pool())
-            .await?)
+        Ok(sqlx::query_scalar(NEXT_DUE).fetch_one(self.pool()).await?)
     }
 
     pub(crate) async fn claim_wright_reply_job(

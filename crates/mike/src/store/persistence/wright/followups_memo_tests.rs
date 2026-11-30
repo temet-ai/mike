@@ -90,10 +90,16 @@ async fn followup_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> a
         .web()
         .patch_wright_followup_limits(&filed_limit(first + 1))
         .await?;
-    assert_eq!(here.web().wright_followup_limits().await?.daily_filed, first);
+    assert_eq!(
+        here.web().wright_followup_limits().await?.daily_filed,
+        first
+    );
 
     feed.record(RowChangedTable::WrightFollowups, None);
-    assert_eq!(here.web().wright_followup_limits().await?.daily_filed, first);
+    assert_eq!(
+        here.web().wright_followup_limits().await?.daily_filed,
+        first
+    );
 
     feed.record(RowChangedTable::WrightFollowupLimits, None);
     assert_eq!(
@@ -151,7 +157,10 @@ async fn children_closed_with_a_fed_feed_is_not_asked_again_until_a_followup_cha
     env.file(root).await?;
     let here = PersistHandle::connect(&env.db.database_url).await?;
     let feed = fed(&here);
-    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+    assert_eq!(
+        here.web().wright_followup_children_closed(root).await?,
+        None
+    );
 
     anyhow::ensure!(
         env.persist
@@ -159,10 +168,16 @@ async fn children_closed_with_a_fed_feed_is_not_asked_again_until_a_followup_cha
             .mark_wright_followup_closed(child, "fixed", "merged")
             .await?
     );
-    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+    assert_eq!(
+        here.web().wright_followup_children_closed(root).await?,
+        None
+    );
 
     feed.record(RowChangedTable::WrightRepairs, None);
-    assert_eq!(here.web().wright_followup_children_closed(root).await?, None);
+    assert_eq!(
+        here.web().wright_followup_children_closed(root).await?,
+        None
+    );
 
     feed.record(RowChangedTable::WrightFollowups, None);
     let issue = 9000 + i32::try_from(child)?;

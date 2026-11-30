@@ -98,7 +98,12 @@ async fn a_mailbox_change_notice_names_the_recipient_and_the_sender() -> anyhow:
         let notice = tokio::time::timeout(Duration::from_secs(5), listener.recv()).await??;
         let payload: serde_json::Value = serde_json::from_str(notice.payload())?;
         if payload["table"] == "mailbox_messages" && payload["id"] == message.to_string().as_str() {
-            named.insert(payload["session_id"].as_str().unwrap_or_default().to_owned());
+            named.insert(
+                payload["session_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
         }
     }
     assert_eq!(

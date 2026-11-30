@@ -22,7 +22,10 @@ async fn place_with_news(
     if place == 0 {
         return Ok(Some(0));
     }
-    let newest = persist.fleet().newest_change_event(&caller.checkout).await?;
+    let newest = persist
+        .fleet()
+        .newest_change_event(&caller.checkout)
+        .await?;
     Ok((!nothing_past(place, newest)).then_some(place))
 }
 
@@ -57,7 +60,11 @@ pub async fn tail(persist: &PersistHandle, caller: &Caller) -> Result<Vec<String
         return Ok(Vec::new());
     };
     if place == 0 {
-        if let Some(first) = persist.fleet().newest_change_event(&caller.checkout).await? {
+        if let Some(first) = persist
+            .fleet()
+            .newest_change_event(&caller.checkout)
+            .await?
+        {
             persist
                 .fleet()
                 .move_change_place(caller.session_id, &caller.checkout, first)

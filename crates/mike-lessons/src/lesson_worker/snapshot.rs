@@ -91,7 +91,9 @@ pub async fn load_persona_alias_map(
 ) -> Result<HashMap<String, i64>, PersistError> {
     persist
         .kept_while_named_generations_hold::<AgentAliases, _, _, _>(|| async {
-            Ok(persona_alias_map_from_rows(persist.fetch_resolution_map().await?))
+            Ok(persona_alias_map_from_rows(
+                persist.fetch_resolution_map().await?,
+            ))
         })
         .await
 }

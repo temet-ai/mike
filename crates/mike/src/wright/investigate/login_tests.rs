@@ -87,7 +87,9 @@ fn gate_renews_at_most_every_half_hour() {
     let now = std::time::Instant::now();
     let fresh = login::Gate { last_renew: None };
     assert!(fresh.renew_due(now));
-    let tried = login::Gate { last_renew: Some(now) };
+    let tried = login::Gate {
+        last_renew: Some(now),
+    };
     assert!(!tried.renew_due(now + std::time::Duration::from_secs(60)));
     assert!(tried.renew_due(now + login::RENEW_EVERY));
 }

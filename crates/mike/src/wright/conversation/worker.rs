@@ -14,8 +14,8 @@ use super::steer_apply::Steers;
 use super::{Conversation, notice, steering, token};
 use crate::change_feed::ChangeFeed;
 use crate::feature_toggles::FeatureToggles;
-use crate::store::models::RowChangedTable;
 use crate::state::AppState;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
 
 const LEASE_ROLE: &str = "wright_conversation";

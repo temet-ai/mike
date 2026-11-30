@@ -287,7 +287,8 @@ async fn first_request_in_parent_scratchpad_binds_the_parents_location() -> anyh
     env.first_request(parent, "/home/dev/kit").await?;
     env.settled_registration(parent).await?;
     let child = Uuid::new_v4();
-    let scratch = format!("/home/dev/.claude/.cache/tmp/claude-1000/-home-dev-kit/{parent}/scratchpad/run");
+    let scratch =
+        format!("/home/dev/.claude/.cache/tmp/claude-1000/-home-dev-kit/{parent}/scratchpad/run");
 
     env.first_request(child, &scratch).await?;
 

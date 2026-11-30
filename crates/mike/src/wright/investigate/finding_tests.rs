@@ -61,7 +61,8 @@ fn investigate_finding_without_established_cause_says_so() -> anyhow::Result<()>
 }
 
 #[test]
-fn investigate_finding_with_a_confirmed_external_cause_needs_no_owning_part() -> anyhow::Result<()> {
+fn investigate_finding_with_a_confirmed_external_cause_needs_no_owning_part() -> anyhow::Result<()>
+{
     let repo = repo()?;
     let mut doc = established();
     doc["owning_part"] = Value::Null;

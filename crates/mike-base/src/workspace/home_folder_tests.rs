@@ -22,7 +22,10 @@ fn workspace_folder_plain_home_folder_is_none() -> anyhow::Result<()> {
     let plain = home.path().join("Downloads");
     std::fs::create_dir_all(&plain)?;
 
-    assert_eq!(workspace_folder(&plain, home.path(), &home.path().join(".claude")), None);
+    assert_eq!(
+        workspace_folder(&plain, home.path(), &home.path().join(".claude")),
+        None
+    );
     Ok(())
 }
 
@@ -42,14 +45,19 @@ fn workspace_folder_home_itself_is_none() -> anyhow::Result<()> {
     let home = tempfile::tempdir()?;
     std::fs::write(home.path().join("CLAUDE.md"), "home")?;
 
-    assert_eq!(workspace_folder(home.path(), home.path(), &home.path().join(".claude")), None);
+    assert_eq!(
+        workspace_folder(home.path(), home.path(), &home.path().join(".claude")),
+        None
+    );
     Ok(())
 }
 
 #[test]
 fn is_transient_cache_state_and_warm_paths_are_transient() {
     assert!(is_transient(Path::new("/home/u/.claude/.cache/tmp/x")));
-    assert!(is_transient(Path::new("/home/u/.local/state/ask-kit/mike/warm/cwd")));
+    assert!(is_transient(Path::new(
+        "/home/u/.local/state/ask-kit/mike/warm/cwd"
+    )));
     assert!(is_transient(Path::new("/home/u/x/warm/cwd")));
     assert!(!is_transient(Path::new("/home/u/Documents/cad")));
 }

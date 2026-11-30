@@ -48,7 +48,7 @@ impl Default for KeptLimits {
     }
 }
 
-const TO_FILE:&str = include_str!("sql/followups/to_file.sql");
+const TO_FILE: &str = include_str!("sql/followups/to_file.sql");
 const FILED_TODAY: &str = include_str!("sql/followups/filed_today.sql");
 const MARK_FILED: &str = include_str!("sql/followups/mark_filed.sql");
 const NEXT_HANDOFF: &str = include_str!("sql/followups/next_handoff.sql");

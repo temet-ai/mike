@@ -100,7 +100,9 @@ impl Harness {
 #[tokio::test]
 async fn hook_register_cwd_inside_known_location_binds_it() -> anyhow::Result<()> {
     let harness = Harness::boot().await?;
-    let location = harness.location("Repo", "/nonexistent/checkouts/repo").await?;
+    let location = harness
+        .location("Repo", "/nonexistent/checkouts/repo")
+        .await?;
     let session = Uuid::new_v4();
 
     let body = harness
@@ -118,13 +120,17 @@ async fn hook_register_cwd_inside_known_location_binds_it() -> anyhow::Result<()
 #[tokio::test]
 async fn hook_register_scratchpad_cwd_takes_parent_sessions_location() -> anyhow::Result<()> {
     let harness = Harness::boot().await?;
-    let location = harness.location("Kit", "/nonexistent/checkouts/kit").await?;
+    let location = harness
+        .location("Kit", "/nonexistent/checkouts/kit")
+        .await?;
     let parent = Uuid::new_v4();
     harness
         .hook_register(parent, "/nonexistent/checkouts/kit")
         .await?;
     let child = Uuid::new_v4();
-    let scratch = format!("/nonexistent/.claude/.cache/tmp/claude-1000/-checkouts-kit/{parent}/scratchpad/bench");
+    let scratch = format!(
+        "/nonexistent/.claude/.cache/tmp/claude-1000/-checkouts-kit/{parent}/scratchpad/bench"
+    );
 
     harness.hook_register(child, &scratch).await?;
 
@@ -136,7 +142,9 @@ async fn hook_register_scratchpad_cwd_takes_parent_sessions_location() -> anyhow
 async fn hook_register_under_folder_of_projects_stays_unresolved() -> anyhow::Result<()> {
     let harness = Harness::boot().await?;
     harness.location("Folder", "/nonexistent/projects").await?;
-    harness.location("Inner", "/nonexistent/projects/inner").await?;
+    harness
+        .location("Inner", "/nonexistent/projects/inner")
+        .await?;
     let session = Uuid::new_v4();
 
     let body = harness

@@ -15,13 +15,17 @@ fn scratchpad_parent_linux_cache_path_returns_parent() {
 
 #[test]
 fn scratchpad_parent_mac_private_tmp_returns_parent() {
-    let cwd = format!("/private/tmp/claude-501/-Users-dawiddutoit-projects-temet-tether/{PARENT}/scratchpad");
+    let cwd = format!(
+        "/private/tmp/claude-501/-Users-dawiddutoit-projects-temet-tether/{PARENT}/scratchpad"
+    );
     assert!(scratchpad_parent_session(&cwd).is_some());
 }
 
 #[test]
 fn scratchpad_parent_without_scratchpad_segment_returns_none() {
-    let cwd = format!("/home/unit/.claude/.cache/tmp/claude-1000/-mnt-data-projects-temet-ask-kit/{PARENT}/tasks");
+    let cwd = format!(
+        "/home/unit/.claude/.cache/tmp/claude-1000/-mnt-data-projects-temet-ask-kit/{PARENT}/tasks"
+    );
     assert_eq!(scratchpad_parent_session(&cwd), None);
 }
 

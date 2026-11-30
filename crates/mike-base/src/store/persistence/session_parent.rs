@@ -37,7 +37,10 @@ impl PersistHandle {
             return Ok(None);
         };
         if let Some(location) = found.location_uuid {
-            return self.bind_session_location(session, location).await.map(Some);
+            return self
+                .bind_session_location(session, location)
+                .await
+                .map(Some);
         }
         let mut tx = self.pool().begin().await?;
         super::session_projects::repoint_session_project(

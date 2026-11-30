@@ -50,7 +50,10 @@ async fn goal_and_role(
     ))
 }
 
-async fn two_handles(db_url: &str, session: Uuid) -> anyhow::Result<(PersistHandle, PersistHandle)> {
+async fn two_handles(
+    db_url: &str,
+    session: Uuid,
+) -> anyhow::Result<(PersistHandle, PersistHandle)> {
     let here = PersistHandle::connect(db_url).await?;
     let other = PersistHandle::connect(db_url).await?;
     here.launch()
@@ -77,7 +80,10 @@ async fn get_session_goal_second_read_without_notice_does_not_query() -> anyhow:
         .launch()
         .set_session_goal(identity(session, Some("first goal"), Some("observer")))
         .await?;
-    assert_eq!(goal_and_role(&here, session).await?, owned("first goal", Some("observer")));
+    assert_eq!(
+        goal_and_role(&here, session).await?,
+        owned("first goal", Some("observer"))
+    );
 
     other
         .launch()
@@ -125,7 +131,10 @@ async fn get_session_goal_goal_and_role_change_after_notice_reads_new_values() -
         .set_session_goal(identity(session, None, Some("reviewer")))
         .await?;
     feed.record(RowChangedTable::SessionGoals, Some(&session.to_string()));
-    assert_eq!(goal_and_role(&here, session).await?, owned("ship it", Some("reviewer")));
+    assert_eq!(
+        goal_and_role(&here, session).await?,
+        owned("ship it", Some("reviewer"))
+    );
     db.cleanup().await
 }
 
@@ -147,7 +156,10 @@ async fn get_session_goal_after_own_write_reads_new_goal_at_once() -> anyhow::Re
     here.launch()
         .set_session_goal(identity(session, Some("after"), Some("lead")))
         .await?;
-    assert_eq!(goal_and_role(&here, session).await?, owned("after", Some("lead")));
+    assert_eq!(
+        goal_and_role(&here, session).await?,
+        owned("after", Some("lead"))
+    );
     db.cleanup().await
 }
 

@@ -10,7 +10,9 @@ const TRANSIENT_SEGMENTS: [&str; 3] = ["/.cache/", "/.local/state/", "/warm/cwd"
 
 pub fn is_transient(cwd: &Path) -> bool {
     let text = format!("{}/", cwd.to_string_lossy().trim_end_matches('/'));
-    TRANSIENT_SEGMENTS.iter().any(|segment| text.contains(segment))
+    TRANSIENT_SEGMENTS
+        .iter()
+        .any(|segment| text.contains(segment))
 }
 
 pub fn workspace_folder(cwd: &Path, home: &Path, claude_home: &Path) -> Option<PathBuf> {
@@ -20,7 +22,11 @@ pub fn workspace_folder(cwd: &Path, home: &Path, claude_home: &Path) -> Option<P
     cwd.ancestors()
         .take_while(|dir| *dir != home && dir.starts_with(home))
         .filter(|dir| *dir != claude_home)
-        .find(|dir| WORKSPACE_MARKERS.iter().any(|marker| dir.join(marker).exists()))
+        .find(|dir| {
+            WORKSPACE_MARKERS
+                .iter()
+                .any(|marker| dir.join(marker).exists())
+        })
         .map(Path::to_path_buf)
 }
 
@@ -68,7 +74,10 @@ pub async fn bind_in_machine_home(
     else {
         return Ok(None);
     };
-    persist.bind_session_location(session, location).await.map(Some)
+    persist
+        .bind_session_location(session, location)
+        .await
+        .map(Some)
 }
 
 #[cfg(test)]

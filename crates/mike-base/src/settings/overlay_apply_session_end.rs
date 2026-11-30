@@ -1,7 +1,6 @@
 use super::SettingsOverlay;
 use super::meta_session_end::{
-    LIVE_BUNDLE_ID_KEY, MAX_ATTEMPTS_PER_DAY_KEY, REJUDGE_DAILY_CALL_CAP_KEY,
-    V3_LOOKBACK_HOURS_KEY,
+    LIVE_BUNDLE_ID_KEY, MAX_ATTEMPTS_PER_DAY_KEY, REJUDGE_DAILY_CALL_CAP_KEY, V3_LOOKBACK_HOURS_KEY,
 };
 use super::overlay_apply::set_optional_i64;
 

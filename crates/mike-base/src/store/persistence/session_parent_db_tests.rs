@@ -106,10 +106,15 @@ async fn adopt_parent_bound_to_location_binds_child_to_that_location() -> anyhow
     let location = fx.location(project, "/repo/ask-kit").await?;
     let parent = fx.resolved(project, "operator", Some(location)).await?;
     let child = fx
-        .unresolved(Some(&format!("/home/u/.claude/.cache/tmp/claude-1000/-repo-ask-kit/{parent}/scratchpad/x")))
+        .unresolved(Some(&format!(
+            "/home/u/.claude/.cache/tmp/claude-1000/-repo-ask-kit/{parent}/scratchpad/x"
+        )))
         .await?;
 
-    let adopted = fx.handle.adopt_parent_session_project(child, parent).await?;
+    let adopted = fx
+        .handle
+        .adopt_parent_session_project(child, parent)
+        .await?;
 
     assert_eq!(adopted.map(|p| p.id), Some(project));
     let bound = fx.bound(child).await?;
@@ -126,7 +131,9 @@ async fn adopt_parent_without_location_copies_project_and_resolution() -> anyhow
     let parent = fx.resolved(project, "git", None).await?;
     let child = fx.unresolved(None).await?;
 
-    fx.handle.adopt_parent_session_project(child, parent).await?;
+    fx.handle
+        .adopt_parent_session_project(child, parent)
+        .await?;
 
     let bound = fx.bound(child).await?;
     assert_eq!(bound.project_id, project);
@@ -141,7 +148,10 @@ async fn adopt_parent_unresolved_parent_leaves_child_unresolved() -> anyhow::Res
     let parent = fx.unresolved(None).await?;
     let child = fx.unresolved(None).await?;
 
-    let adopted = fx.handle.adopt_parent_session_project(child, parent).await?;
+    let adopted = fx
+        .handle
+        .adopt_parent_session_project(child, parent)
+        .await?;
 
     assert!(adopted.is_none());
     let bound = fx.bound(child).await?;
@@ -158,7 +168,10 @@ async fn adopt_parent_child_operator_assigned_is_unchanged() -> anyhow::Result<(
     let parent = fx.resolved(theirs, "operator", None).await?;
     let child = fx.resolved(mine, "operator", None).await?;
 
-    let adopted = fx.handle.adopt_parent_session_project(child, parent).await?;
+    let adopted = fx
+        .handle
+        .adopt_parent_session_project(child, parent)
+        .await?;
 
     assert!(adopted.is_none());
     assert_eq!(fx.bound(child).await?.project_id, mine);

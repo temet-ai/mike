@@ -16,7 +16,9 @@ async fn propose_scratchpad_child_gets_parent_project() -> anyhow::Result<()> {
     let location = fx.location(project, "/repo/ask-kit").await?;
     let parent = fx.resolved(project, "operator", Some(location)).await?;
     let child = fx
-        .unresolved(Some(&format!("/tmp/claude-1000/-repo-ask-kit/{parent}/scratchpad/bench")))
+        .unresolved(Some(&format!(
+            "/tmp/claude-1000/-repo-ask-kit/{parent}/scratchpad/bench"
+        )))
         .await?;
 
     let proposals = fx.handle.propose_unresolved_session_projects(None).await?;
@@ -75,7 +77,10 @@ async fn propose_wright_engineer_gets_mike_main_checkout() -> anyhow::Result<()>
     .execute(fx.handle.pool())
     .await?;
 
-    let proposals = fx.handle.propose_unresolved_session_projects(Some(mike)).await?;
+    let proposals = fx
+        .handle
+        .propose_unresolved_session_projects(Some(mike))
+        .await?;
 
     let found = proposal_for(&proposals, session).ok_or_else(|| anyhow::anyhow!("no proposal"))?;
     assert_eq!(found.rule, "wright_engineer");

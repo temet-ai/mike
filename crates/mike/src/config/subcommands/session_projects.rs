@@ -23,7 +23,8 @@ pub(super) async fn resolve_session_projects(
     args: ResolveSessionProjectsArgs,
     cli: CliOverrides,
 ) -> Result<()> {
-    let config = load::load(cli).context("failed to resolve config for resolve-session-projects")?;
+    let config =
+        load::load(cli).context("failed to resolve config for resolve-session-projects")?;
     let database_url = config
         .database_url
         .as_deref()
@@ -96,7 +97,10 @@ fn report(proposals: &[ProposedSessionProject], examples: usize) {
             .entry(proposal.project_path.as_str())
             .or_default() += 1;
     }
-    println!("{} unresolved session(s) have a project to take", proposals.len());
+    println!(
+        "{} unresolved session(s) have a project to take",
+        proposals.len()
+    );
     for (rule, projects) in &by_rule {
         println!("rule {rule}: {}", projects.values().sum::<usize>());
         for (project, count) in projects {

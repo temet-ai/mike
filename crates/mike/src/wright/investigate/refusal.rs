@@ -20,9 +20,7 @@ pub(crate) fn api_refusal(stdout: &Path) -> Option<String> {
         .and_then(Value::as_str)
         .unwrap_or("api_error");
     let said = result.get("result").and_then(Value::as_str).unwrap_or("");
-    Some(format!(
-        "{REFUSED_BY_API} ({status} {kind}): {said}"
-    ))
+    Some(format!("{REFUSED_BY_API} ({status} {kind}): {said}"))
 }
 
 #[cfg(test)]

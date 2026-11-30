@@ -290,10 +290,7 @@ async fn next_root_cause(ctx: &EngineerContext) -> Option<RunRequest> {
     }
 }
 
-pub(crate) async fn tick(
-    ctx: &EngineerContext,
-    reconcile_due: &mut bool,
-) -> Option<RunOutcome> {
+pub(crate) async fn tick(ctx: &EngineerContext, reconcile_due: &mut bool) -> Option<RunOutcome> {
     if *reconcile_due {
         match reconcile::settle(&ctx.persist, &ctx.machine).await {
             Ok(settled) => *reconcile_due = settled.kept > 0,
