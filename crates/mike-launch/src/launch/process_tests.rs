@@ -46,20 +46,19 @@ fn codex_process_is_found_below_a_launcher_without_matching_an_unrelated_process
 -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let binary = directory.path().join("codex");
-    std::fs::copy("/bin/sleep", &binary)?;
     if cfg!(target_os = "macos") {
+        std::fs::copy("/bin/sleep", &binary)?;
         let signed = Command::new("codesign")
             .args(["--sign", "-", "--force"])
             .arg(&binary)
             .output()?;
         anyhow::ensure!(signed.status.success(), "fixture codesigning failed");
+    } else {
+        std::fs::write(&binary, "#!/bin/sh\nsleep \"$1\"\n:\n")?;
+        std::fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
     }
     let mut launcher = Command::new("bash")
-        .args([
-            "-c",
-            "(exec -a sleep \"$1\" 0.3) & wait",
-            "mike-process-test",
-        ])
+        .args(["-c", "\"$1\" 0.3 & wait", "mike-process-test"])
         .arg(&binary)
         .stdin(Stdio::null())
         .spawn()?;
