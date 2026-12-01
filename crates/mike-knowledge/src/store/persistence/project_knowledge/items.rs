@@ -142,6 +142,17 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         Ok(changed)
     }
 
+    pub async fn next_knowledge_embedding_due(self) -> Result<Option<DateTime<Utc>>, PersistError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT min(i.ready_at) AS "next_ready_at"
+                 FROM memory.knowledge_items i
+                 JOIN memory.knowledge_kinds k ON k.kind = i.kind AND k.enabled
+                WHERE i.needs_embedding"#
+        )
+        .fetch_one(self.pool())
+        .await?)
+    }
+
     pub async fn knowledge_reconciled_age(self) -> Result<Option<Duration>, PersistError> {
         let age = sqlx::query_scalar!(
             r#"SELECT GREATEST(EXTRACT(EPOCH FROM now() - reconciled_at), 0)::float8 AS "age_secs!"
