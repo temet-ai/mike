@@ -2,6 +2,7 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::collections::HashSet;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
@@ -159,10 +160,23 @@ impl Builder<'_> {
     }
 
     pub async fn build_batch(&self, window: &SemanticWindow) -> Result<BuildReport, SemanticError> {
+        self.build_batch_since(window, None).await
+    }
+
+    pub async fn build_batch_since(
+        &self,
+        window: &SemanticWindow,
+        facts_built_from: Option<DateTime<Utc>>,
+    ) -> Result<BuildReport, SemanticError> {
         let turns = self
             .persist
             .knowledge()
-            .turns_needing_semantic_items(&self.embedder.embedder_key, BUILDER_VERSION, window)
+            .turns_needing_semantic_items_since(
+                &self.embedder.embedder_key,
+                BUILDER_VERSION,
+                window,
+                facts_built_from,
+            )
             .await?;
         self.build_turns(&turns).await
     }
