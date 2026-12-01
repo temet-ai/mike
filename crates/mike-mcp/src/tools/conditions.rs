@@ -81,7 +81,8 @@ fn wait_for_properties() -> Vec<(&'static str, Value)> {
             json!({
                 "type": "string",
                 "description": "Your own session id (a canonical UUID): the registering session, \
-                    the default target and the default `session_uuid` for session kinds."
+                    the default target and the default `session_uuid` for session kinds. Omit to use the \
+                    trusted MCP caller session."
             }),
         ),
         (

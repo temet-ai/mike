@@ -196,7 +196,7 @@ fn record_lesson_tool() -> Tool {
                 "session_id",
                 json!({
                     "type": "string",
-                    "description": "Session id (a canonical UUID); an agent passes its own. Links the \
+                    "description": "Your own session id (a canonical UUID); omit to use the trusted MCP caller session. Links the \
                                     lesson to that session and, when the session has an operator turn, \
                                     to that turn, so `source_turn_id` is not needed. Ignored when \
                                     `source_turn_id` is also given (the turn's own session wins)."
