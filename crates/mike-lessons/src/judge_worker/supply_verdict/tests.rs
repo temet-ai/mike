@@ -337,3 +337,31 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
     );
     Ok(())
 }
+
+#[test]
+fn standing_window_reads_only_turns_closed_since_the_last_covered_pass() -> anyhow::Result<()> {
+    use super::standing_window;
+    let now = Utc::now();
+    let before = now - Duration::minutes(super::SETTLE_MINUTES);
+    let lookback = now - Duration::days(super::STANDING_LOOKBACK_DAYS);
+
+    assert_eq!(standing_window(now, None), (lookback, before));
+
+    let covered = before - Duration::minutes(10);
+    let (from, until) = standing_window(now, Some(covered));
+    assert_eq!(until, before);
+    assert_eq!(
+        from,
+        covered - Duration::minutes(super::STANDING_OVERLAP_MINUTES)
+    );
+    anyhow::ensure!(
+        until - from <= Duration::hours(2),
+        "a pass ten minutes after the last one must not re-read the 3-day lookback: {from}..{until}"
+    );
+
+    let stale = now - Duration::days(30);
+    assert_eq!(standing_window(now, Some(stale)), (lookback, before));
+    let ahead = now + Duration::hours(1);
+    assert_eq!(standing_window(now, Some(ahead)), (lookback, before));
+    Ok(())
+}
