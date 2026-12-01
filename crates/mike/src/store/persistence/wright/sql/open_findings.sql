@@ -15,8 +15,13 @@ p AS (
     RETURNING id, scope, resource, (xmax = 0) AS inserted
 ),
 seen AS (
+    -- An observation is a pass that brings new evidence. A check that reads a window of past
+    -- events reports the same row on every pass until its window ends; counting each of those
+    -- passes ranked one failure as hundreds of sightings (temet-ai/mike#520).
     UPDATE wright.episodes e
-       SET last_seen_at = now(), last_seen_run = $6, observations = e.observations + 1,
+       SET last_seen_at = now(), last_seen_run = $6,
+           observations = e.observations
+                          + CASE WHEN e.evidence IS DISTINCT FROM f.evidence THEN 1 ELSE 0 END,
            evidence = f.evidence
       FROM p JOIN f USING (scope, resource)
      WHERE e.problem_id = p.id AND e.closed_at IS NULL
