@@ -83,7 +83,9 @@ async fn state_counts_are_counted_again_only_after_the_lifetime() -> anyhow::Res
     knowledge.remembered_knowledge_state_counts(&keys).await?;
     assert_eq!(fetched(&fx.handle), 1);
 
-    knowledge.knowledge_memos().advance_all(Duration::from_secs(2));
+    knowledge
+        .knowledge_memos()
+        .advance_all(Duration::from_secs(2));
     knowledge.remembered_knowledge_state_counts(&keys).await?;
     assert_eq!(fetched(&fx.handle), 2);
     fx.db.cleanup().await

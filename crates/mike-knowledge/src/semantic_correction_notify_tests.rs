@@ -84,8 +84,13 @@ async fn labels(pool: &PgPool, turn_ids: &[i64], label: &str) -> anyhow::Result<
 }
 
 async fn next_change(listener: &mut PgListener) -> anyhow::Result<RowChanged> {
-    let notice = listener.recv().await?;
-    Ok(serde_json::from_str(notice.payload())?)
+    loop {
+        let notice = listener.recv().await?;
+        let changed: RowChanged = serde_json::from_str(notice.payload())?;
+        if changed.table != RowChangedTable::KnowledgeItems {
+            return Ok(changed);
+        }
+    }
 }
 
 #[tokio::test]

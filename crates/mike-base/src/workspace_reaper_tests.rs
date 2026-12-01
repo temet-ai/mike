@@ -16,7 +16,11 @@ fn candidate(session_id: i64, pid: Option<i32>, lapsed: bool) -> ReapCandidate {
     }
 }
 
-fn fed_feed() -> (ChangeFeed, tokio::sync::broadcast::Sender<ProxyEvent>, TaskTracker) {
+fn fed_feed() -> (
+    ChangeFeed,
+    tokio::sync::broadcast::Sender<ProxyEvent>,
+    TaskTracker,
+) {
     let feed = ChangeFeed::new();
     let (events, rx) = tokio::sync::broadcast::channel(16);
     let tracker = TaskTracker::new();
@@ -31,7 +35,11 @@ async fn needs_read_nothing_moved_within_backstop_false() {
     let start = Instant::now();
     assert!(held.needs_read(&feed, start), "the first tick reads");
 
-    held.replace(vec![candidate(1, Some(42), false)], feed.generation(), start);
+    held.replace(
+        vec![candidate(1, Some(42), false)],
+        feed.generation(),
+        start,
+    );
     for minutes in [2_u64, 4, 30, 59] {
         let now = start + std::time::Duration::from_secs(minutes * 60);
         assert!(
@@ -56,7 +64,10 @@ async fn needs_read_registration_change_or_backstop_true() {
 
     held.replace(Vec::new(), feed.generation(), start);
     assert!(!held.needs_read(&feed, start));
-    assert!(held.needs_read(&feed, start + LAPSE_RECHECK), "lapse backstop");
+    assert!(
+        held.needs_read(&feed, start + LAPSE_RECHECK),
+        "lapse backstop"
+    );
 }
 
 #[test]

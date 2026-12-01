@@ -9,9 +9,9 @@ pub mod machine_sources_db_tests;
 pub mod memos;
 #[cfg(test)]
 pub mod memos_tests;
+pub mod model_keys;
 #[cfg(test)]
 pub mod state_counts_memo_tests;
-pub mod model_keys;
 pub use embeddings::{KNOWLEDGE_COUNT_CAP, KnowledgeStateCounts, PENDING_BATCH};
 pub mod items;
 pub use items::{KnowledgeEmbeddingSource, PendingKnowledge};

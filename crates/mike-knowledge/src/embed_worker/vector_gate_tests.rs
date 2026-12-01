@@ -163,6 +163,17 @@ struct RowChanged {
     session_id: Option<String>,
 }
 
+async fn next_notice(listener: &mut PgListener) -> anyhow::Result<String> {
+    loop {
+        let payload = listener.recv().await?.payload().to_owned();
+        let knowledge = serde_json::from_str::<RowChanged>(&payload)
+            .is_ok_and(|changed| changed.table == RowChangedTable::KnowledgeItems);
+        if !knowledge {
+            return Ok(payload);
+        }
+    }
+}
+
 #[tokio::test]
 async fn chunk_marks_and_overviews_notify_and_a_status_change_stays_silent() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
@@ -174,7 +185,7 @@ async fn chunk_marks_and_overviews_notify_and_a_status_change_stays_silent() -> 
     let mut listener = PgListener::connect(&db.database_url).await?;
     listener.listen("proxy.row_changed").await?;
     embedded_chunk(&pool, session).await?;
-    let changed: RowChanged = serde_json::from_str(listener.recv().await?.payload())?;
+    let changed: RowChanged = serde_json::from_str(&next_notice(&mut listener).await?)?;
     assert_eq!(changed.table, RowChangedTable::SessionEmbeddingSources);
     assert_eq!(changed.id, session.to_string());
     assert_eq!(changed.session_id.as_deref(), Some(uuid.as_str()));
@@ -184,8 +195,8 @@ async fn chunk_marks_and_overviews_notify_and_a_status_change_stays_silent() -> 
     .bind(session)
     .execute(&pool)
     .await?;
-    let overview: RowChanged = serde_json::from_str(listener.recv().await?.payload())?;
-    let sessions: RowChanged = serde_json::from_str(listener.recv().await?.payload())?;
+    let overview: RowChanged = serde_json::from_str(&next_notice(&mut listener).await?)?;
+    let sessions: RowChanged = serde_json::from_str(&next_notice(&mut listener).await?)?;
     let mut tables = [overview.table, sessions.table];
     tables.sort_by_key(|t| format!("{t:?}"));
     assert_eq!(
@@ -199,12 +210,12 @@ async fn chunk_marks_and_overviews_notify_and_a_status_change_stays_silent() -> 
         .bind(session)
         .execute(&pool)
         .await?;
-    let status: RowChanged = serde_json::from_str(listener.recv().await?.payload())?;
+    let status: RowChanged = serde_json::from_str(&next_notice(&mut listener).await?)?;
     assert_eq!(status.table, RowChangedTable::Sessions);
     sqlx::query("SELECT pg_notify('proxy.row_changed', 'marker')")
         .execute(&pool)
         .await?;
-    assert_eq!(listener.recv().await?.payload(), "marker");
+    assert_eq!(next_notice(&mut listener).await?, "marker");
     pool.close().await;
     db.cleanup().await
 }

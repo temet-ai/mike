@@ -213,7 +213,10 @@ fn a_new_capture_or_an_unknown_one_queries() {
         plan_activity_read(&stored, Some(at(101)), at(160)),
         ActivityRead::Query
     );
-    assert_eq!(plan_activity_read(&stored, None, at(160)), ActivityRead::Query);
+    assert_eq!(
+        plan_activity_read(&stored, None, at(160)),
+        ActivityRead::Query
+    );
     assert_eq!(
         plan_activity_read(&StoredSections::default(), Some(at(100)), at(160)),
         ActivityRead::Query

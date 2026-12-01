@@ -77,7 +77,10 @@ pub fn plan_activity_read(
     if newest <= since {
         return ActivityRead::Empty;
     }
-    match (&previous.capture_activity, previous.capture_activity_through) {
+    match (
+        &previous.capture_activity,
+        previous.capture_activity_through,
+    ) {
         (Some(stored), Some(through)) if newest <= through => ActivityRead::Keep(
             stored
                 .value

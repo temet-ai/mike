@@ -46,7 +46,8 @@ fn fed(persist: &PersistHandle) -> Fed {
 async fn kind(pool: &PgPool) -> anyhow::Result<String> {
     let kind = format!("gate_{}", uuid::Uuid::new_v4().simple());
     sqlx::query(
-        "INSERT INTO memory.knowledge_kinds (kind, body_view) VALUES ($1, 'memory.no_such_gate_view')",
+        "INSERT INTO memory.knowledge_kinds (kind, body_view, label)
+         VALUES ($1, 'memory.no_such_gate_view', $1)",
     )
     .bind(&kind)
     .execute(pool)
@@ -54,7 +55,12 @@ async fn kind(pool: &PgPool) -> anyhow::Result<String> {
     Ok(kind)
 }
 
-async fn waiting_item(pool: &PgPool, kind: &str, source_id: i64, wait: &str) -> anyhow::Result<i64> {
+async fn waiting_item(
+    pool: &PgPool,
+    kind: &str,
+    source_id: i64,
+    wait: &str,
+) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO memory.knowledge_items (kind, source_id, needs_embedding, ready_at)
          VALUES ($1, $2, true, now() + $3::interval) RETURNING id",
