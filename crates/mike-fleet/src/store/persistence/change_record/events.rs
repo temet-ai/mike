@@ -108,6 +108,10 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .iter()
             .map(|e| e.scanned_by_code_scan().then(|| e.checkout.clone()))
             .collect();
+        let committed: Vec<Option<String>> = events
+            .iter()
+            .map(|e| matches!(e.kind, ChangeKind::Commit).then(|| e.checkout.clone()))
+            .collect();
         let ats: Vec<DateTime<Utc>> = events.iter().map(|e| e.at).collect();
         let kinds: Vec<String> = events.iter().map(|e| e.kind.as_str().to_owned()).collect();
         let sessions: Vec<Option<i64>> = events.iter().map(|e| e.session_id).collect();
@@ -141,6 +145,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             .await?;
             self.memo::<super::open_memo::OpenChangesMemo>().revise();
             self.note_change_events(&scannable, &rows);
+            self.note_commit_events(&committed, &rows);
             Ok(rows)
         })
         .await

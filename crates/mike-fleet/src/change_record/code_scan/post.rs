@@ -89,9 +89,9 @@ impl Poster {
         self.posted.retain(|id| *id > cursor);
     }
 
-    pub async fn remind(&self, persist: &PersistHandle, roots: &[String]) {
+    pub async fn remind(&self, persist: &PersistHandle, roots: &[String]) -> bool {
         if roots.is_empty() {
-            return;
+            return false;
         }
         match persist.fleet().code_findings_to_remind(roots).await {
             Ok(rows) => {
@@ -102,9 +102,11 @@ impl Poster {
                         format!("{} Committed with no answer to mike.", reminder.message);
                     self.notes.post(session, vec![reminder]);
                 }
+                true
             }
             Err(err) => {
                 tracing::warn!(error = %err, "code findings: committed findings could not be read");
+                false
             }
         }
     }

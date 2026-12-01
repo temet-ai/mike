@@ -3,6 +3,7 @@ mod inherited;
 pub mod judge;
 mod post;
 pub mod project_rules;
+mod remind_gate;
 mod scan;
 
 #[cfg(test)]
@@ -16,6 +17,7 @@ use arc_swap::ArcSwap;
 use mike_code::RuleSet;
 use tokio_util::sync::CancellationToken;
 
+use self::remind_gate::RemindGate;
 use super::watch::{Git, watched_roots};
 use crate::base_state::BaseState;
 use crate::feature_toggles::FeatureToggles;
@@ -59,6 +61,7 @@ pub fn spawn_code_scanner(state: &BaseState) {
         read_at: HashMap::new(),
         settled: None,
         poster: Poster::new(state.code_notes.clone()),
+        remind_gate: RemindGate::new(Instant::now()),
     };
     let shutdown = state.shutdown();
     state.tracker.spawn(worker.run(shutdown));
@@ -72,6 +75,7 @@ struct Worker {
     read_at: HashMap<String, Instant>,
     poster: Poster,
     settled: Option<Instant>,
+    remind_gate: RemindGate,
 }
 
 impl Worker {
@@ -109,12 +113,27 @@ impl Worker {
         if self.settled.is_some_and(|at| at.elapsed() < SETTLE_EVERY) {
             return;
         }
-        self.settled = Some(Instant::now());
-        log_settled(self.persist.fleet().settle_code_findings().await);
+        let now = Instant::now();
+        self.settled = Some(now);
+        let settled = self.persist.fleet().settle_code_findings().await;
+        if let Ok(outcomes) = &settled {
+            self.remind_gate.note_ignored(outcomes.ignored, now);
+        }
+        log_settled(settled);
         if self.toggles.load().code_findings {
-            self.poster.remind(&self.persist, roots).await;
+            self.remind(roots, now).await;
         }
         self.poster.record_replies(&self.persist).await;
+    }
+
+    async fn remind(&mut self, roots: &[String], now: Instant) {
+        let newest_commit = self.persist.fleet().newest_written_commit(roots);
+        if roots.is_empty() || !self.remind_gate.due(newest_commit, now) {
+            return;
+        }
+        if self.poster.remind(&self.persist, roots).await {
+            self.remind_gate.reminded(newest_commit, now);
+        }
     }
 
     async fn cursor(&mut self, root: &str) -> Option<i64> {
