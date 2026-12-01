@@ -187,3 +187,47 @@ async fn children_closed_with_a_fed_feed_is_not_asked_again_until_a_followup_cha
     );
     env.db.cleanup().await
 }
+
+#[tokio::test]
+async fn tracked_followups_with_a_fed_feed_are_not_read_again_until_a_followup_changes()
+-> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let first = filed(&env).await?;
+    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let feed = fed(&here);
+    assert_eq!(tracked(here.web().tracked_wright_followups().await?), vec![first]);
+
+    let (problem, episode) = env.problem(CHECK, true).await?;
+    let finding = env.finding(problem, episode).await?;
+    let second = env.record("hardening", Some("drain"), finding).await?;
+    env.file(second).await?;
+    assert_eq!(tracked(here.web().tracked_wright_followups().await?), vec![first]);
+
+    feed.record(RowChangedTable::WrightRepairs, None);
+    assert_eq!(tracked(here.web().tracked_wright_followups().await?), vec![first]);
+
+    feed.record(RowChangedTable::WrightFollowups, None);
+    assert_eq!(
+        tracked(here.web().tracked_wright_followups().await?),
+        vec![first, second]
+    );
+    env.db.cleanup().await
+}
+
+#[tokio::test]
+async fn tracked_followups_closed_through_the_same_handle_are_read_fresh() -> anyhow::Result<()> {
+    let env = Env::boot().await?;
+    let id = filed(&env).await?;
+    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let _feed = fed(&here);
+    assert_eq!(here.web().tracked_wright_followups().await?.len(), 1);
+    anyhow::ensure!(
+        here.web().mark_wright_followup_closed(id, "fixed", "merged").await?
+    );
+    assert!(here.web().tracked_wright_followups().await?.is_empty());
+    env.db.cleanup().await
+}
+
+fn tracked(rows: Vec<super::FollowupRow>) -> Vec<i64> {
+    rows.into_iter().map(|row| row.id).collect()
+}
