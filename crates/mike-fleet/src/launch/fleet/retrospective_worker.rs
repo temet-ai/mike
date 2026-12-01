@@ -7,6 +7,8 @@ use chrono::Utc;
 use super::definition::FleetDefinition;
 use super::retrospective::{Job, Phase, save};
 use crate::base_state::BaseState;
+use crate::change_feed::{ChangeFeed, Generation};
+use crate::store::models::proxy_event::RowChangedTable;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::launch::LaunchError;
 use crate::store::persistence::fleet::FleetRow;
@@ -25,9 +27,10 @@ pub fn spawn(state: &BaseState) {
     let state = state.clone();
     state.tracker.clone().spawn(async move {
         let mut breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(900));
+        let mut queue = QueueGate::default();
         loop {
             let since = state.change_feed.generation();
-            let busy = tick(&state, &persist, &mut breaker).await;
+            let busy = tick(&state, &persist, &mut breaker, &mut queue).await;
             if !super::idle::pause(&state, busy, POLL, since).await {
                 break;
             }
@@ -35,20 +38,62 @@ pub fn spawn(state: &BaseState) {
     });
 }
 
+/// Decides when the retrospective queue is worth reading. A job enters the
+/// queue only when a `launch.fleets` row changes (a fleet reaches done with a
+/// retrospective job), so while the last read found nothing, a wake caused by
+/// a `launch.launches` write leaves the queue unread. A missed notice resyncs
+/// the feed, which counts as a change.
+#[derive(Debug, Default)]
+pub struct QueueGate {
+    /// Feed generation taken before the last read that found an empty queue.
+    empty_at: Option<Generation>,
+}
+
+impl QueueGate {
+    pub fn due(&self, feed: &ChangeFeed) -> bool {
+        match self.empty_at {
+            None => true,
+            Some(at) => !feed.is_fed() || feed.changed_since(&[RowChangedTable::LaunchFleets], at),
+        }
+    }
+
+    /// Records a read: `before` is the feed generation taken before it.
+    pub fn read(&mut self, before: Generation, found: bool) {
+        self.empty_at = (!found).then_some(before);
+    }
+
+    /// Forces the next tick to read the queue.
+    pub fn retry(&mut self) {
+        self.empty_at = None;
+    }
+}
+
 /// One pass over open rule audits and pending retrospectives. Returns whether
 /// any was found, so the loop keeps ticking only while there is work.
-async fn tick(state: &BaseState, persist: &PersistHandle, breaker: &mut CircuitBreaker) -> bool {
+async fn tick(
+    state: &BaseState,
+    persist: &PersistHandle,
+    breaker: &mut CircuitBreaker,
+    queue: &mut QueueGate,
+) -> bool {
     let audits_open = super::rule_audit::close_finished(state, persist).await;
     if breaker.should_skip(Instant::now()) {
+        queue.retry();
         return true;
     }
+    if !queue.due(&state.change_feed) {
+        return audits_open;
+    }
+    let before = state.change_feed.generation();
     let rows = match persist.fleet().pending_fleet_retrospectives().await {
         Ok(rows) => rows,
         Err(err) => {
             tracing::warn!(error = %err, "fleet retrospective queue could not be read");
+            queue.retry();
             return true;
         }
     };
+    queue.read(before, !rows.is_empty());
     let busy = audits_open || !rows.is_empty();
     for row in rows {
         if breaker.should_skip(Instant::now()) {
@@ -285,3 +330,7 @@ async fn write_blocker(
         "write-capable retrospective waits for the source run's processes to exit".to_string()
     }))
 }
+
+#[cfg(test)]
+#[path = "retrospective_worker_tests.rs"]
+mod retrospective_worker_tests;
