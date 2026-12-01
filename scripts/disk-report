@@ -59,7 +59,7 @@ if [ -z "${log}" ]; then
 elif [ -z "$(find "${log}" -mmin -720 2>/dev/null)" ]; then
   echo "PROBLEM ${host}: the build sweep has not run for 12 hours; last line of ${log}: $(tail -n 1 "${log}" | cut -c1-19)"
 else
-  echo "${host}: build sweep last ran $(tail -n 1 "${log}" | cut -c1-19)"
+  echo "${host}: build sweep last ran $(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' "${log}" | tail -n 1 | cut -c1-19)"
 fi
 if [ -n "${log}" ]; then
   last="$(grep 'leftover-sweep: .* worktree(s) (' "${log}" | tail -n 1)"
