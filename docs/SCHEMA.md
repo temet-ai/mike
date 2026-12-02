@@ -825,7 +825,7 @@ every row captured before 2026-11-17.
 | `predecessor_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential. Preceding request in the same session/agent-instance chain |
 | `predecessor_rule_id` | `SMALLINT NULL` | FK → `requests.predecessor_rules(id)` (`thread_link`=1, `thread_start`=2, `lane_fallback`=3, `none`=4): which rule chose `predecessor_request_id`. NULL on rows captured before 2026-11-17 |
 | `request_number` | `BIGINT NULL` | 1-based session-chronological ordinal, ordered by `(created_at, id)` |
-| `transformation_manifest` | `JSONB NULL` | Opaque per-request `TransformationManifest` (`crates/mike-base/src/wire/manifest.rs`): ordered original→sent deltas keyed by SHA256 + byte ranges, never content bytes. Unindexed — read whole per request, never filtered on |
+| `transformation_manifest` | `JSONB NULL` | Opaque per-request `TransformationManifest` (`crates/mike-base/src/wire/manifest.rs`): ordered original→sent deltas keyed by SHA256 + byte ranges, never content bytes. Each stage entry run by `pipeline::run` carries `duration_us`, the time that stage took on the request path (absent on rows before 2026-12-02 and for the steerer drain). Unindexed — read whole per request, never filtered on |
 
 **Indexes:**
 - `brin_requests_created_at`: `created_at` BRIN(32)

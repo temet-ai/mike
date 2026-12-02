@@ -159,7 +159,7 @@ impl RequestStage for FakeStage {
 }
 
 #[tokio::test]
-async fn request_stage_runs_through_a_dyn_registry_in_order() -> anyhow::Result<()> {
+async fn run_applies_enabled_stages_in_order_and_stamps_their_duration() -> anyhow::Result<()> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     let session_toggles = state.resolve_session_toggles("session-pipeline-test");
@@ -192,11 +192,7 @@ async fn request_stage_runs_through_a_dyn_registry_in_order() -> anyhow::Result<
     ];
 
     let mut body = StageBody::new(Bytes::from_static(b"{}"), "orig".to_string());
-    for stage in &stages {
-        if stage.enabled(&ctx) {
-            stage.apply(&ctx, &mut body).await;
-        }
-    }
+    super::run(&stages, &ctx, &mut body).await;
 
     assert!(
         body.filter_applied(),
@@ -210,5 +206,9 @@ async fn request_stage_runs_through_a_dyn_registry_in_order() -> anyhow::Result<
         "only the enabled stage records a manifest entry"
     );
     assert_eq!(manifest.stages[0].stage, "one");
+    assert!(
+        manifest.stages[0].duration_us.is_some(),
+        "the runner stamps how long the stage took"
+    );
     Ok(())
 }

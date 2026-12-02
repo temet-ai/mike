@@ -61,6 +61,8 @@ pub struct StageEntry {
     pub targets: Vec<TargetEntry>,
     pub reason_code: String,
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_us: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -171,6 +173,7 @@ impl ManifestBuilder {
             targets: applied.targets,
             reason_code: applied.reason_code.to_string(),
             detail: applied.detail,
+            duration_us: None,
         });
         self.next_ordinal += 1;
         self.current_sha256 = output_sha256;
@@ -206,8 +209,19 @@ impl ManifestBuilder {
             targets: unchanged.targets,
             reason_code: unchanged.reason_code.to_string(),
             detail: unchanged.detail,
+            duration_us: None,
         });
         self.next_ordinal += 1;
+    }
+
+    pub fn stage_count(&self) -> usize {
+        self.stages.len()
+    }
+
+    pub fn stamp_duration_since(&mut self, first: usize, duration_us: u64) {
+        for entry in self.stages.iter_mut().skip(first) {
+            entry.duration_us.get_or_insert(duration_us);
+        }
     }
 
     pub fn finish(self, sent_sha256: String) -> TransformationManifest {
