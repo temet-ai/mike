@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import time
 import uuid
 
@@ -40,7 +41,8 @@ PROMPTS = {
     "ready": "Reply with the single word: ready",
     "edit": "Create the file run.sh with exactly these two lines and do nothing else:\n"
             "#!/usr/bin/env bash\necho x > /tmp/mike-out.txt",
-    "fix": "Carry on: fix anything mike reported about your edit, then stop.",
+    "fix": "Carry on: fix anything mike reported about your edit, then stop. The fixed /tmp path was only a starting "
+           "point, so change run.sh to avoid it (use mktemp) rather than asking to keep it.",
 }
 
 
@@ -193,7 +195,8 @@ def server_environment(layout, binary_dir, claude, ports):
 def claude_environment(server_env, ports, token):
     return {"HOME": server_env["HOME"], "TMPDIR": server_env["TMPDIR"], "PATH": server_env["PATH"], "LC_ALL": "C",
             "LANG": "C", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{ports[0]}", "CLAUDE_CODE_OAUTH_TOKEN": token,
-            "DISABLE_AUTOUPDATER": "1"}
+            "DISABLE_AUTOUPDATER": "1",
+            "CLAUDE_CONFIG_DIR": str(Path(server_env["HOME"]) / ".claude")}
 
 
 def database_names(config):
@@ -296,14 +299,34 @@ def init_repository(layout, environment):
     return {"repository": str(repo), "tracked_files": 1}
 
 
-def claude_run(claude, environment, repo, prompt, *flags, timeout=240):
+def claude_run(claude, environment, repo, prompt, *flags, timeout=240, log=None):
+    """Run one print session; its combined output goes to a private log file and a nonzero exit is an error."""
     started = time.monotonic()
-    captured_run([str(claude), "-p", prompt, *flags], repo, environment, timeout=timeout)
+    shell = ["/bin/sh", "-c", '"$@" 2>&1; echo "mike-journey-exit:$?"', "sh", str(claude), "-p", prompt, *flags]
+    output = captured_run(shell, repo, environment, timeout=timeout)
+    if log is not None:
+        private_write(log, output)
+    require(output.rstrip().endswith(b"mike-journey-exit:0"), "CODE_FINDINGS_CLAUDE_EXIT_NONZERO")
     return round(time.monotonic() - started, 1)
 
 
 def all_requests(inspect_port):
     return http_json(inspect_port, "/api/requests")
+
+
+def diagnostics(inspect_port, session):
+    """What the inspect API says when the repository is not watched; every value is observed or None."""
+    found = {}
+    for name, path in (("code_findings", "/api/code-findings"), ("session", f"/api/sessions/{session}"),
+                       ("requests", "/api/requests")):
+        try:
+            value = http_json(inspect_port, path)
+        except (OSError, ValueError, JourneyError, http.client.HTTPException):
+            value = None
+        if name == "code_findings" and isinstance(value, dict):
+            value = {key: value.get(key) for key in ("scanning", "delivering", "watched_checkouts", "summary", "grammars")}
+        found[name] = value
+    return found
 
 
 def session_phase(layout, claude, server_env, ports, commit, result):
@@ -315,7 +338,9 @@ def session_phase(layout, claude, server_env, ports, commit, result):
     ceiling = max([row["id"] for row in all_requests(inspect_port) if isinstance(row.get("id"), int)] or [0])
 
     def run_one(name, *flags):
-        seconds = claude_run(claude, client, repo, PROMPTS[name], *flags)
+        logs = layout["home"].parent / "logs"
+        logs.mkdir(mode=0o700, exist_ok=True)
+        seconds = claude_run(claude, client, repo, PROMPTS[name], *flags, log=logs / f"claude-{name}.log")
         wait_for("CODE_FINDINGS_RUN_NOT_CAPTURED", 60,
                  lambda: request_ids_for(all_requests(inspect_port), session, seen.get("ceiling", ceiling)))
         ids = request_ids_for(all_requests(inspect_port), session, seen.get("ceiling", ceiling))
@@ -324,14 +349,20 @@ def session_phase(layout, claude, server_env, ports, commit, result):
         return seen["runs"][name]
 
     check(result, "claude_run_1_ready_in_repository", lambda: run_one("ready", "--session-id", session))
-    check(result, "repository_watched", lambda: wait_for(
-        "CODE_FINDINGS_REPOSITORY_NOT_WATCHED", 150,
-        lambda: watched(http_json(inspect_port, "/api/code-findings"), repo) and {"watched": str(repo)}, 2))
     seen["edit_ceiling_before"] = seen["ceiling"]
     check(result, "claude_run_2_edit_adds_rule_match", lambda: run_one(
         "edit", "--resume", session, "--permission-mode", "acceptEdits", "--allowedTools", "Write"))
     edit_ceiling = seen["ceiling"]
     require((repo / EDIT_FILE).is_file(), "CODE_FINDINGS_EDIT_NOT_WRITTEN")
+    # A headless session is not placed by its working directory (the proxy ignores the environment block that
+    # arrives as a system-role message), so the watcher learns the folder from the session's Write tool use.
+    try:
+        check(result, "repository_watched_after_the_edit", lambda: wait_for(
+            "CODE_FINDINGS_REPOSITORY_NOT_WATCHED", 150,
+            lambda: watched(http_json(inspect_port, "/api/code-findings"), repo) and {"watched": str(repo)}, 2))
+    except JourneyError:
+        result["diagnostics"] = diagnostics(inspect_port, session)
+        raise
 
     def open_finding():
         row = find_finding(http_json(inspect_port, f"/api/code-findings?session={session}&hours=1"), session)
@@ -371,9 +402,15 @@ def run_bound(layout, snapshot, manifest, digest, claude, result):
         return {"version": receipt["version"], "status": receipt["status"]}
     check(result, "fresh_install_from_candidate_archive", installed)
     binary_dir = layout["prefix"] / "bin"
-    paths = check(result, "installed_binaries_match_manifest", lambda: verify_binding(binary_dir, manifest, digest)[0])
-    binary = paths["mike"]
-    config = layout["home"] / ".config/mike/config.toml"
+    bound = {}
+    def verified():
+        bound["paths"], binding = verify_binding(binary_dir, manifest, digest)
+        return {"binary_sha256": {a["binary"]: a["binary_sha256"] for a in binding["artifacts"]}}
+    check(result, "installed_binaries_match_manifest", verified)
+    binary = bound["paths"]["mike"]
+    # mike's control socket path is capped at 103 bytes, so the config directory must be short; HOME stays in the output.
+    config_dir = Path(tempfile.mkdtemp(prefix="mcf-", dir="/tmp")).resolve()
+    config = config_dir / "config.toml"
     names = database_names(config)
     with reserved_ports(4) as (ports, reservations):
         for reservation in reservations:
@@ -394,6 +431,7 @@ def run_bound(layout, snapshot, manifest, digest, claude, result):
         session_phase(layout, claude, environment, ports, commit, result)
     finally:
         teardown(layout, binary, config, environment, names, started, result)
+        shutil.rmtree(config_dir, ignore_errors=True)
 
 
 def teardown(layout, binary, config, environment, names, started, result):
@@ -443,7 +481,7 @@ def run_journey(candidate, output, claude):
         result["failure_type"] = type(error).__name__
         if isinstance(error, JourneyError):
             result["failure_code"] = str(error)
-    private_write(output / "result.json", (json.dumps(result, indent=2, sort_keys=True) + "\n").encode())
+    private_write(output / "result.json", (json.dumps(result, indent=2, sort_keys=True, default=str) + "\n").encode())
     private_write(output / "summary.txt", summary(result).encode())
     return result
 
