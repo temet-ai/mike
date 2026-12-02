@@ -79,6 +79,7 @@ edits a file that matches a rule, the database shows the finding delivered to th
 finding reads `fixed`. `NEW_DIR` must be outside the checkout, the candidate and any temporary path the change
 watcher skips (`/tmp`, `$TMPDIR`, `/scratchpad/`), for example under `~/.local/state/mike-journeys/`. It needs the
 network and Docker with Compose, removes only its own database container, volume and network, and moves no case.
+`--real-claude` must be the real `claude` binary, not a wrapper that needs the operator's HOME or mise.
 
 `--trial-journey` additionally exercises an owned foreground trial process,
 synchronized synthetic SSE, inspect metadata, packaged HTTP assets/deep links,
