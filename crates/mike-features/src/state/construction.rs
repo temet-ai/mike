@@ -129,7 +129,7 @@ impl AppState {
             channel_link_attempted: Arc::new(dashmap::DashMap::new()),
             sessions_with_mike_tools: Arc::new(dashmap::DashSet::new()),
             workspace_registration_cells: Arc::new(dashmap::DashMap::new()),
-            workspace_briefing_delivered: Arc::new(dashmap::DashSet::new()),
+            workspace_roster_deliveries: Arc::default(),
             workspace_briefing_served: Arc::new(dashmap::DashSet::new()),
             self_identity_served: Arc::new(dashmap::DashSet::new()),
             change_record_tail_served: Arc::new(dashmap::DashSet::new()),

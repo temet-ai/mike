@@ -154,7 +154,7 @@ run_mutation_stages — phase 1, pipeline::stages_before_steerer()
  5. lessons                 (consolidated session-lesson injection)
  6. memory_keeper           (per-thread card for an open work thread)
  7. self_identity           (self-identity reminder)
- 8. workspace_briefing      (roster and peer briefing, once per session per content)
+ 8. workspace_briefing      (roster and peer briefing: full once per session, then peers that joined or left)
  9. agent_lessons           (per-agent lesson injection)
 10. reminders               (prior-request analyzer findings)
 11. change_record_tail      (what other sessions changed since this one last looked)
@@ -183,6 +183,8 @@ then, in request_pipeline.rs
 ```
 
 The per-session injection stages — `lessons`, `self_identity`, `workspace_briefing`, the diagnostic `reminders`, `change_record_tail`, `code_findings` and `git_read_hint` — run only on the session's own lane: `pipeline::is_session_own_lane` requires a primary-lane origin and no `x-claude-code-agent-id`, so a subagent, workflow agent or misfiled agent-id request never receives the parent's identity, lessons, briefing or findings. The gate only removes injections; each stage keeps its toggle.
+
+The workspace roster lists at most 20 peers (`ROSTER_PEER_LIMIT`), most recently active first (newest captured request, else newest Remote Control heartbeat), and ends with a line counting the registrations it leaves out and pointing at `get_workspace_roster`. It leaves out ended peers, stale peers 30 minutes past their lease, and peers with no captured request whose heartbeat is 30 minutes old or more; an uncaptured peer with no heartbeat at all is judged by its lease alone (`crates/mike-launch/src/api/workspace/briefing/peers.rs`). After a session's first roster it gets only the peers that joined (full lines, filling free places up to 20) and the peers that left (by the label it saw them under); liveness, busy, and side-call rewrites of name, goal or next steps are not changes, and nothing is sent when membership is unchanged. The proxy stage and the client `/context` route share one per-session record of what each session was last sent (`RosterDeliveries`, in memory in `AppState`), so whichever path delivers first is the one the other diffs against. A record the client path wrote counts as delivered only once the proxy sees the briefing marker in a request body; otherwise the proxy sends the full roster itself. The record is not persisted: after a proxy restart each session gets its full roster once, then changes again.
 
 The stages use a mixture of session-frozen toggles, live settings, rule caches, DB lookups and the reminder queue. They are not uniformly a boolean-only fast path: rule stages inspect their configuration, mailbox delivery claims rows, and the steerer drain only delivers verdicts that background steerers already queued (no model call runs on the request path for steering). Requests marked `x-mike-client: prompt-assistant` are mutation-exempt and skip the stages and composition. See the gate table in [`REQUEST_FLOW.md`](REQUEST_FLOW.md).
 
@@ -329,7 +331,7 @@ A client such as tether can take a stage over for one session: it reads from a m
 | `recall_injector` | `POST /api/sessions/{id}/recall` `{project, topics}` | `client_serves_recall` | `recall_served_by_client` | |
 | `lessons` | `POST /api/lessons/for-prompt` (per lesson, with revisions; every asking session is served by its client) | `mod_lesson_delivery` | `session_lessons_held_by_client` (this one stage writes its manifest rows as `session_lessons`) | Client sessions are rebuilt at startup from `memory.lesson_delivery_arms`. The stage also records `session_lessons_already_present` with `lesson_ids`: lessons the session holds at their revision in `memory.lesson_holdings` (given by the route, injected by the proxy, or seen tagged in a request) and lessons routed `standing` or `covered` in `memory.lesson_routes` are left out, the rest are still injected (`reminders/session_lessons_stage.rs`, `lesson_delivery/select.rs`, `lesson_delivery/holdings.rs`) |
 | `self_identity` | `POST /api/sessions/{id}/context` `{project}`, block `self_identity` | `client_serves_self_identity` (on) | `self_identity_served_by_client` | |
-| `workspace_briefing` | `/context`, block `workspace_briefing` | `client_serves_workspace_briefing` | `workspace_briefing_already_delivered` | |
+| `workspace_briefing` | `/context`, block `workspace_briefing` (the full roster once, then only joined and left peers; absent when nothing changed) | `client_serves_workspace_briefing` | `workspace_briefing_already_delivered` | |
 | `agent_lessons` | `POST /api/sessions/{id}/agent-context` `{agent_type}` (agents resolve by `agents.name` too) | `client_serves_agent_lessons` | `served_by_client`, for that agent type only | |
 | `reminders` (analyzer findings) | `/context`, block `reminders`, with `findings_ready` | `client_serves_reminders` | `reminders_served_by_client` | |
 | `change_record_tail` | `/context`, block `change_record_tail` (one cursor: each read advances it) | `client_serves_change_record_tail` | `change_record_tail_served_by_client` | |

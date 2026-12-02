@@ -8,6 +8,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::api::client_serves::by_deadline;
+use crate::api::workspace::roster::RosterEntryDto;
 use crate::api::workspace::{Briefing, protocol_text};
 use crate::conversation::{EarlierTurns, WHOLE_BODY};
 use crate::launch::session_tail::session_tail_lines;
@@ -67,7 +68,7 @@ pub fn client_text_reached(body: &[u8], text: &str, earlier: &EarlierTurns) -> b
 
 struct Gathered {
     role: Option<SeatRole>,
-    briefing: Option<Briefing>,
+    briefing: Option<(Briefing, Vec<RosterEntryDto>)>,
     tail: Option<Option<Vec<String>>>,
     findings: Option<String>,
 }
@@ -126,7 +127,7 @@ async fn gather(
     );
     Gathered {
         role,
-        briefing: briefing.and_then(Result::ok).map(|(text, _)| text),
+        briefing: briefing.and_then(Result::ok),
         tail: tail.flatten(),
         findings: findings
             .flatten()
@@ -165,10 +166,14 @@ pub async fn prompt_context_within(
             text: build_self_identity_reminder_text(session_id),
         });
     }
-    if let Some(briefing) = gathered.briefing {
+    if let Some((mut briefing, roster)) = gathered.briefing {
         state
             .workspace_briefing_served
             .insert(session_id.to_owned());
+        let roster_text = client_roster_text(state, session_id, &roster);
+        if briefing.protocol {
+            briefing.roster = roster_text;
+        }
         blocks.extend(briefing_blocks(&briefing));
     }
     if let Some(lines) = gathered.tail {
@@ -188,6 +193,15 @@ pub async fn prompt_context_within(
         });
     }
     blocks
+}
+
+fn client_roster_text(state: &AppState, session_id: &str, roster: &[RosterEntryDto]) -> String {
+    state
+        .workspace_roster_deliveries
+        .next_for_client(session_id, roster, chrono::Utc::now())
+        .update()
+        .map(|update| update.text.clone())
+        .unwrap_or_default()
 }
 
 pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {

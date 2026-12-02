@@ -78,7 +78,7 @@ pub struct AppState {
     pub workspace_registration_cells:
         Arc<dashmap::DashMap<String, Arc<tokio::sync::OnceCell<RegisteredWorkspaceSession>>>>,
 
-    pub workspace_briefing_delivered: Arc<dashmap::DashSet<String>>,
+    pub workspace_roster_deliveries: Arc<crate::api::workspace::RosterDeliveries>,
 
     pub workspace_briefing_served: Arc<dashmap::DashSet<String>>,
 

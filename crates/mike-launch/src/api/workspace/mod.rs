@@ -9,7 +9,8 @@ pub mod seat_pane;
 pub use roster_poll::RosterAnswer;
 
 pub use briefing::{
-    Briefing, BriefingBuildRequest, build_workspace_briefing, extract_worktree_name, protocol_text,
+    Briefing, BriefingBuildRequest, DeliveredRoster, RosterDeliveries, RosterDelivery,
+    build_workspace_briefing, extract_worktree_name, protocol_text,
 };
 pub use heartbeat::{get_wake_pending, heartbeat};
 pub use live_count::get_project_live_count;

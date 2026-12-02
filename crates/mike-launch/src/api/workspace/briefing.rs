@@ -7,6 +7,15 @@ use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
 use crate::workspace::RosterScope;
 
+mod deliveries;
+mod peers;
+
+pub use deliveries::RosterDeliveries;
+use peers::peers_section;
+pub use peers::{
+    DeliveredRoster, ROSTER_PEER_LIMIT, RosterDelivery, RosterUpdate, next_roster_delivery,
+};
+
 pub fn extract_worktree_name(cwd: &str) -> Option<String> {
     const MARKER: &str = "/.claude/worktrees/";
     let idx = cwd.find(MARKER)?;
@@ -16,22 +25,6 @@ pub fn extract_worktree_name(cwd: &str) -> Option<String> {
         None
     } else {
         Some(name.to_string())
-    }
-}
-
-const BRIEFING_STALE_GRACE_MINUTES: i64 = 30;
-
-fn peer_is_actionable(peer: &RosterEntryDto, now: DateTime<Utc>) -> bool {
-    match peer.liveness {
-        "ended" => false,
-        "stale" => match DateTime::parse_from_rfc3339(&peer.lease_expires_at) {
-            Ok(expires_at) => {
-                now - expires_at.with_timezone(&Utc)
-                    < chrono::Duration::minutes(BRIEFING_STALE_GRACE_MINUTES)
-            }
-            Err(_) => true,
-        },
-        _ => true,
     }
 }
 
@@ -52,19 +45,6 @@ pub struct BriefingContext<'a> {
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|s| !s.is_empty())
-}
-
-fn peer_label(peer: &RosterEntryDto) -> String {
-    non_empty(peer.name.as_deref())
-        .map(str::to_string)
-        .unwrap_or_else(|| peer.session_id.to_string())
-}
-
-fn peer_bracket(peer: &RosterEntryDto, capture_suffix: &str) -> String {
-    match non_empty(peer.role.as_deref()) {
-        Some(role) => format!("{role}, {}{}", peer.liveness, capture_suffix),
-        None => format!("{}{}", peer.liveness, capture_suffix),
-    }
 }
 
 fn self_identity_section(ctx: &BriefingContext) -> String {
@@ -89,56 +69,6 @@ fn self_identity_section(ctx: &BriefingContext) -> String {
             out.push_str(&format!("Next steps: {next_steps}\n"));
         }
     }
-    out
-}
-
-fn peer_line(peer: &RosterEntryDto) -> String {
-    let goal_text = peer.goal.as_deref().unwrap_or("(no stated goal)");
-    let worktree_suffix = peer
-        .worktree
-        .as_deref()
-        .map(|w| format!(", worktree {w}"))
-        .unwrap_or_default();
-    let capture_suffix = if peer.last_request_at.is_none() {
-        ", uncaptured — pull-only"
-    } else {
-        ""
-    };
-    format!(
-        "- {} [{}] — {} — cwd: {}{}\n",
-        peer_label(peer),
-        peer_bracket(peer, capture_suffix),
-        goal_text,
-        peer.cwd,
-        worktree_suffix
-    )
-}
-
-fn peers_section(roster: &[RosterEntryDto], now: DateTime<Utc>) -> String {
-    let others: Vec<&RosterEntryDto> = roster.iter().filter(|r| !r.is_self).collect();
-    let peers: Vec<&RosterEntryDto> = others
-        .iter()
-        .copied()
-        .filter(|r| peer_is_actionable(r, now))
-        .collect();
-    if peers.is_empty() {
-        return if others.is_empty() {
-            "No other sessions are active on this project.\n\n".to_string()
-        } else {
-            format!(
-                "No other sessions are active on this project ({} registered but stale, last heartbeat over {BRIEFING_STALE_GRACE_MINUTES} minutes ago).\n\n",
-                others.len()
-            )
-        };
-    }
-    let mut out = format!(
-        "{} other session(s) registered on this project:\n",
-        peers.len()
-    );
-    for peer in &peers {
-        out.push_str(&peer_line(peer));
-    }
-    out.push('\n');
     out
 }
 

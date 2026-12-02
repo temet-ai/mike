@@ -266,6 +266,93 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
     env.cleanup().await
 }
 
+async fn register_peer(
+    persist: &PersistHandle,
+    project_path: &str,
+    goal: &str,
+) -> anyhow::Result<Uuid> {
+    let peer_uuid = Uuid::new_v4();
+    persist
+        .register_workspace_session(RegisterWorkspaceSession {
+            session_uuid: peer_uuid,
+            project_path: Some(project_path),
+            cwd: project_path,
+            worktree: None,
+            registered_via: "rest",
+            intent: Some((goal, "")),
+            role: None,
+            name: None,
+            instructions: None,
+            pid: None,
+        })
+        .await?;
+    Ok(peer_uuid)
+}
+
+#[tokio::test]
+async fn stage_after_a_peer_joins_injects_only_that_peer_then_nothing() -> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let project_path = format!("/tmp/workspace-briefing-join-test-{}", Uuid::new_v4());
+    let first_peer = register_peer(&env.persist, &project_path, "first peer goal").await?;
+    let session_id = register_peer(&env.persist, &project_path, "own goal")
+        .await?
+        .to_string();
+    let first = apply_stage(&env.state, &session_id, &project_path).await?;
+    assert!(first.filter_applied());
+
+    let joined = register_peer(&env.persist, &project_path, "joined peer goal").await?;
+    let second = apply_stage(&env.state, &session_id, &project_path).await?;
+    assert!(second.filter_applied(), "a joined peer must be delivered");
+    let text = String::from_utf8_lossy(second.body()).to_string();
+    assert!(
+        text.contains("Workspace roster changes since your last roster"),
+        "{text}"
+    );
+    assert!(text.contains(&joined.to_string()), "{text}");
+    assert!(!text.contains(&first_peer.to_string()), "{text}");
+    assert!(!text.contains("Workspace roster — project"), "{text}");
+
+    let third = apply_stage(&env.state, &session_id, &project_path).await?;
+    let manifest = third.into_parts().manifest.finish("orig".to_string());
+    assert_eq!(
+        manifest.stages[0].reason_code,
+        "workspace_briefing_already_delivered"
+    );
+    env.cleanup().await
+}
+
+#[tokio::test]
+async fn stage_sends_the_full_roster_when_the_client_roster_never_arrived() -> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let mut toggles = (**env.state.feature_toggle_overlay.load()).clone();
+    toggles.workspace_briefing = true;
+    env.state
+        .feature_toggle_overlay
+        .store(std::sync::Arc::new(toggles));
+    let project_path = format!("/tmp/workspace-briefing-missed-test-{}", Uuid::new_v4());
+    let session_uuid = register_peer(&env.persist, &project_path, "own goal").await?;
+    let session_id = session_uuid.to_string();
+    let blocks = crate::reminders::client_context::prompt_context_within(
+        &env.state,
+        session_uuid,
+        &session_id,
+        &project_path,
+        Duration::from_secs(30),
+    )
+    .await;
+    assert!(blocks.iter().any(|b| b.stage == "workspace_briefing"));
+
+    let body = apply_stage(&env.state, &session_id, &project_path).await?;
+    assert!(body.filter_applied());
+    let text = String::from_utf8_lossy(body.body()).to_string();
+    assert!(text.contains("Workspace roster — project"), "{text}");
+    env.cleanup().await
+}
+
 #[tokio::test]
 async fn stage_and_capture_path_share_one_registration() -> anyhow::Result<()> {
     let Some(env) = Env::boot().await? else {
