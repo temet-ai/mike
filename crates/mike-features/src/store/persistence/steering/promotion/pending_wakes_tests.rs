@@ -115,3 +115,88 @@ async fn disable_all_pending_wakes_after_a_resync_runs_again() -> anyhow::Result
     db.cleanup().await?;
     Ok(())
 }
+
+async fn delivering_wake(handle: &PersistHandle, claimed_secs_ago: i64) -> anyhow::Result<i64> {
+    let wake = pending_wake(handle).await?;
+    sqlx::query(
+        "UPDATE steering.interventions
+            SET wake_state = 'delivering', wake_claimed_at = now() - $2::bigint * interval '1 second'
+          WHERE id = $1",
+    )
+    .bind(wake)
+    .bind(claimed_secs_ago)
+    .execute(handle.pool())
+    .await?;
+    Ok(wake)
+}
+
+#[tokio::test]
+async fn recover_stale_wakes_after_finding_none_stays_quiet_until_interventions_change()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let feed = fed(&handle);
+    let now = chrono::Utc::now();
+    assert!(handle.steerer().recover_stale_wakes_at(now).await?.is_empty());
+    let late = now + chrono::Duration::seconds(130);
+    assert!(handle.steerer().recover_stale_wakes_at(late).await?.is_empty());
+    let wake = delivering_wake(&handle, 300).await?;
+    let much_later = now + chrono::Duration::seconds(3600);
+    assert!(
+        handle
+            .steerer()
+            .recover_stale_wakes_at(much_later)
+            .await?
+            .is_empty(),
+        "no interventions change reached the feed, so the update is not sent"
+    );
+    feed.record(RowChangedTable::Interventions, None);
+    assert_eq!(
+        handle.steerer().recover_stale_wakes_at(much_later).await?,
+        vec![wake]
+    );
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn recover_stale_wakes_after_a_change_rechecks_once_the_claim_can_be_stale()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let _feed = fed(&handle);
+    let wake = delivering_wake(&handle, 10).await?;
+    let now = chrono::Utc::now();
+    assert!(handle.steerer().recover_stale_wakes_at(now).await?.is_empty());
+    sqlx::query(
+        "UPDATE steering.interventions
+            SET wake_claimed_at = now() - interval '300 seconds'
+          WHERE id = $1",
+    )
+    .bind(wake)
+    .execute(handle.pool())
+    .await?;
+    let soon = now + chrono::Duration::seconds(60);
+    assert!(
+        handle
+            .steerer()
+            .recover_stale_wakes_at(soon)
+            .await?
+            .is_empty(),
+        "before the recheck deadline the statement is not sent"
+    );
+    let after_deadline = now + chrono::Duration::seconds(130);
+    assert_eq!(
+        handle
+            .steerer()
+            .recover_stale_wakes_at(after_deadline)
+            .await?,
+        vec![wake]
+    );
+    db.cleanup().await?;
+    Ok(())
+}
