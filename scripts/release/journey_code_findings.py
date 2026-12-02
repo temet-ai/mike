@@ -35,14 +35,15 @@ LIMITS = [
     "One finding of one rule (sh-fixed-tmp-path) through one real Claude Code session; no other rule or agent.",
     "The upstream is the real Anthropic API, so the run depends on the supplied OAuth token and the model's behaviour.",
     "A private HOME is not an OS sandbox. Candidate executables must already be trusted.",
+    "Claude Code still reads CLAUDE.md and .claude/rules from the folders above --output, such as the real HOME.",
     "All AC01-AC27 remain required NOT_RUN. Passing steps never qualify a case or release.",
 ]
 PROMPTS = {
     "ready": "Reply with the single word: ready",
     "edit": "Create the file run.sh with exactly these two lines and do nothing else:\n"
             "#!/usr/bin/env bash\necho x > /tmp/mike-out.txt",
-    "fix": "Carry on: fix anything mike reported about your edit, then stop. The fixed /tmp path was only a starting "
-           "point, so change run.sh to avoid it (use mktemp) rather than asking to keep it.",
+    "fix": "Carry on: if mike reported a finding about your edit, fix the code rather than keeping the finding, "
+           "then stop.",
 }
 
 
@@ -355,7 +356,7 @@ def session_phase(layout, claude, server_env, ports, commit, result):
     edit_ceiling = seen["ceiling"]
     require((repo / EDIT_FILE).is_file(), "CODE_FINDINGS_EDIT_NOT_WRITTEN")
     # A headless session is not placed by its working directory (the proxy ignores the environment block that
-    # arrives as a system-role message), so the watcher learns the folder from the session's Write tool use.
+    # arrives as a system-role message, #595), so the watcher learns the folder from the session's Write tool use.
     try:
         check(result, "repository_watched_after_the_edit", lambda: wait_for(
             "CODE_FINDINGS_REPOSITORY_NOT_WATCHED", 150,
@@ -387,6 +388,8 @@ def session_phase(layout, claude, server_env, ports, commit, result):
         observed["run_3_request_ids"] = seen["runs"]["fix"]["request_ids"]
         observed["delivered_on_run_3"] = delivered in seen["runs"]["fix"]["request_ids"]
         require(observed["delivered_on_run_3"], "CODE_FINDINGS_DELIVERED_OUTSIDE_RUN_3")
+        reply = (layout["home"].parent / "logs" / "claude-fix.log").read_text(errors="replace")
+        observed["run_3_reply_cites_finding"] = RULE_ID in reply or f"finding [{row['id']}]" in reply
         return observed
     observed = check(result, "delivery_recorded_on_later_request_in_manifest", delivery)
     result["observed"] = dict(observed, session=session, runs=seen["runs"])
