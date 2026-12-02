@@ -12,7 +12,7 @@ use crate::api::cross_crate_tests::api_project_knowledge_rerank_tests::seed_proj
 use crate::api::rerank_search::harness::Harness;
 use crate::config::SettingsWriteGuard;
 use crate::memory_workers::{self, RERANK_NIGHTLY};
-use crate::rerank_nightly::grade::positions;
+use crate::rerank_nightly::grade::{GRADER, positions};
 use crate::rerank_nightly::tune::Tuned;
 use crate::rerank_nightly::{
     Idle, Pass, Stop, Tick, night_pass, quiet_budget, run_tick, window_start,
@@ -310,6 +310,7 @@ async fn grade_synthetic(harness: &Harness, events: &[i64]) -> anyhow::Result<()
                 first_ten: &json!([]),
                 turn_prompt: None,
                 relevant_references: &[],
+                grader: GRADER,
             })
             .await?;
     }

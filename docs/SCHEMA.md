@@ -2972,6 +2972,10 @@ an event deletes its grade.
 | `used_references` | `TEXT[] NOT NULL` | Copy of the event's used references |
 | `plain_positions` | `INT[] NOT NULL` | 1-based position of each used reference in plain order, 0 = not among the candidates; same length as `used_references` |
 | `reranked_positions` | `INT[] NOT NULL` | The same after the top `rerank.candidates` are reordered by `rerank_score` |
+| `first_ten` | `JSONB NOT NULL DEFAULT '[]'` | CHECK array. The first ten results the search returned, in order: `{reference, position, query_score\|null, turn_score\|null, relevant\|null}` (`20261111170600_search_grades_all.sql`) |
+| `turn_prompt` | `TEXT NULL` | The asking turn's `user_prompt`; NULL when the request belongs to no turn |
+| `relevant_references` | `TEXT[] NOT NULL DEFAULT '{}'` | The `first_ten` references graded relevant; the tuner counts them with `used_references` |
+| `grader` | `SMALLINT NOT NULL DEFAULT 1` | Version of the grader that wrote the row (`20261202190000_search_grades_grader.sql`). 1: a first-ten result was scored only when the re-run found it; 2: each is scored from its own text. A row below the worker's version is graded again |
 
 **Indexes:** `idx_search_grades_graded_at`: `(graded_at)` (BTree) — the tuner's 14-day read.
 

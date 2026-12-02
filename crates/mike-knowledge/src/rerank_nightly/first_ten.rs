@@ -31,7 +31,7 @@ pub struct Graded {
 
 pub struct Scored<'a> {
     pub candidates: &'a [GradeCandidate],
-    pub documents: &'a [String],
+    pub texts: &'a [Option<String>],
     pub jev: Option<&'a SearchJev>,
     pub query: &'a str,
     pub turn_prompt: Option<&'a str>,
@@ -92,39 +92,25 @@ pub async fn grade_first_ten(
     turn_query: Option<&str>,
     scored: &Scored<'_>,
 ) -> Graded {
-    let found: Vec<Option<usize>> = references
-        .iter()
-        .map(|reference| {
-            scored
-                .candidates
-                .iter()
-                .position(|c| &c.reference == reference)
-        })
-        .collect();
-    let turn_scores = turn_scores(state, turn_query, &found, scored.documents).await;
+    let query_scores = query_scores(state, references, scored).await;
+    let turn_scores = text_scores(state, turn_query, scored.texts).await;
     let threshold = state.rerank_service().current_config().rescue_score;
     let mut results: Vec<ResultGrade> = references
         .iter()
-        .zip(found.iter().zip(turn_scores))
+        .zip(query_scores.into_iter().zip(turn_scores))
         .enumerate()
-        .map(|(index, (reference, (at, turn_score)))| {
-            let query_score = at
-                .and_then(|i| scored.candidates.get(i))
-                .and_then(|c| c.rerank_score);
-            ResultGrade {
+        .map(
+            |(index, (reference, (query_score, turn_score)))| ResultGrade {
                 reference: reference.clone(),
                 position: index + 1,
                 query_score,
                 turn_score,
                 relevant: relevance(query_score, turn_score, threshold),
-            }
-        })
+            },
+        )
         .collect();
     if let Some(jev) = scored.jev {
-        let texts: Vec<Option<&str>> = found
-            .iter()
-            .map(|at| at.and_then(|i| scored.documents.get(i)).map(String::as_str))
-            .collect();
+        let texts: Vec<Option<&str>> = scored.texts.iter().map(Option::as_deref).collect();
         search_decide::grade(jev, scored, &mut results, &texts).await;
     }
     let relevant = results
@@ -135,26 +121,53 @@ pub async fn grade_first_ten(
     Graded { results, relevant }
 }
 
-async fn turn_scores(
+async fn query_scores(
     state: &KnowledgeState,
-    turn_query: Option<&str>,
-    found: &[Option<usize>],
-    documents: &[String],
+    references: &[String],
+    scored: &Scored<'_>,
 ) -> Vec<Option<f64>> {
-    let none = vec![None; found.len()];
-    let Some(query) = turn_query else {
+    let known: Vec<Option<f64>> = references
+        .iter()
+        .map(|reference| {
+            scored
+                .candidates
+                .iter()
+                .find(|c| &c.reference == reference)
+                .and_then(|c| c.rerank_score)
+        })
+        .collect();
+    let unscored: Vec<Option<String>> = known
+        .iter()
+        .zip(scored.texts)
+        .map(|(score, text)| score.is_none().then(|| text.clone()).flatten())
+        .collect();
+    let rescored = text_scores(state, Some(scored.query), &unscored).await;
+    known
+        .into_iter()
+        .zip(rescored)
+        .map(|(known, rescored)| known.or(rescored))
+        .collect()
+}
+
+async fn text_scores(
+    state: &KnowledgeState,
+    query: Option<&str>,
+    texts: &[Option<String>],
+) -> Vec<Option<f64>> {
+    let none = vec![None; texts.len()];
+    let Some(query) = query.filter(|q| !q.trim().is_empty()) else {
         return none;
     };
-    let slots: Vec<(usize, String)> = found
+    let slots: Vec<(usize, String)> = texts
         .iter()
         .enumerate()
-        .filter_map(|(slot, at)| at.and_then(|i| documents.get(i)).map(|d| (slot, d.clone())))
+        .filter_map(|(slot, text)| text.clone().map(|text| (slot, text)))
         .collect();
-    let texts: Vec<String> = slots.iter().map(|(_, text)| text.clone()).collect();
-    if texts.is_empty() {
+    if slots.is_empty() {
         return none;
     }
-    let Some(scores) = rerank_all(state, query, &texts).await else {
+    let documents: Vec<String> = slots.iter().map(|(_, text)| text.clone()).collect();
+    let Some(scores) = rerank_all(state, query, &documents).await else {
         return none;
     };
     let mut out = none;
