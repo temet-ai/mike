@@ -227,7 +227,7 @@ async fn grade_phase(
 ) -> Option<Stop> {
     let events = match persist
         .knowledge()
-        .ungraded_search_events(GRADE_BATCH)
+        .ungraded_search_events(GRADE_BATCH, grade::GRADER)
         .await
     {
         Ok(events) => events,

@@ -1496,18 +1496,27 @@ The `rerank_nightly` worker (`rerank_nightly/mod.rs`, lease role `rerank_nightly
 does nothing unless `rerank.tuning.enabled` is on, the hour is inside the quiet window (the
 `judge_lessons.quiet_*` settings, default 22-04 UTC, `QuietBudget::in_window`), no primary request
 came in during the idle period (`judge_lessons.quiet_idle_secs`, default 300 s) and this machine holds
-the lease. It then grades up to 200 recorded `search_project_knowledge` events whose `used_references`
-are final and non-empty, one at a time and checking for activity before each:
+the lease. It then grades up to 200 recorded `search_project_knowledge` events that have a session, a
+non-blank query and final `used_references` (used or not), one at a time and checking for activity
+before each, together with every event whose grade an older grader wrote (`memory.search_grades.grader`
+below `rerank_nightly::grade::GRADER`, so a grader change grades the old rows again):
 `rerank_nightly/grade.rs` re-runs the plain search for 200 candidates, reranks all of them in chunks of
 25 and stores the candidates, the reranker's scores and the position of each used reference in the plain
-and in the reranked order in `memory.search_grades`. When nothing is left to grade and no tuning run has
+and in the reranked order in `memory.search_grades`. It also grades each of the first ten results the
+search returned, from that result's own text: the re-run's document when the re-run found it, else its
+stored passage read by reference in any project (`knowledge_rerank_passages`), else the `shown` text
+the search delivered. The reranker scores the text against the query and against the asking turn's
+prompt, and the `search_grade` Jev point (below) decides relevance; the relevant references go to
+`relevant_references`. When nothing is left to grade and no tuning run has
 been recorded since the quiet window opened, `rerank_nightly/tune.rs` reads the last 14 days of grades
-(at least 20, else it records nothing) and runs `search_ranking::tuning::tune`: coordinate descent over
-the five settings from their current values. A candidate value is kept only if the share of used
-references landing in the top 5 improves by at least 0.01 and no result kind's share drops; at most one
+that have a used or relevant reference (at least 20, else it records a `too_few_grades` run) and runs
+`search_ranking::tuning::tune`: coordinate descent over
+the five settings from their current values. A candidate value is kept only if the share of used and
+relevant references landing in the top 5 improves by at least 0.01 and no result kind's share drops; at most one
 change per setting per night. A kept change is written with `SettingsService::set_with_source` as actor
 `rerank_tuner` (detail: before, after, score_before, score_after, graded_events) and applied to the
-running service; every setting's kept change or best rejected candidate is recorded in
+running service; every run is recorded in `memory.search_tuning_passes` and every setting's kept change
+or best rejected candidate in
 `memory.search_tuning_runs`.
 
 After tuning, and under the same quiet window, idle check before each unit of work and lease, the night
