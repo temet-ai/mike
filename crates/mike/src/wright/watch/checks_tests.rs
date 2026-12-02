@@ -154,18 +154,48 @@ async fn session_tool_errors_needs_three_sessions_hitting_the_same_error() -> an
 }
 
 #[tokio::test]
-async fn session_tool_errors_ignores_bash_results_that_only_carry_an_exit_code()
+async fn session_tool_errors_ignores_bash_commands_that_exit_non_zero() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    for _ in 0..3 {
+        let session = db.session(Uuid::new_v4(), "1 minute").await?;
+        let request = db.request(session, "10 minutes", "primary").await?;
+        for body in [
+            "Exit code 255",
+            "Exit code 1\n74 finding(s) in 3 file(s)\ndocs/a.md:43:1 P-RESTATE Repeats.",
+            "Exit code 1\nTraceback (most recent call last):\nKeyError: 'timestamp'",
+            "Command timed out after 2m 0.0s",
+        ] {
+            for _ in 0..4 {
+                db.tool_error(request, session, "Bash", body).await?;
+            }
+        }
+    }
+    let findings = db.findings("session_tool_errors").await?;
+    let resources: Vec<&str> = findings.iter().map(|f| f.resource.as_str()).collect();
+    assert_eq!(resources, ["Bash: Command timed out after Nm N.Ns"]);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn session_tool_errors_ignores_claude_code_worktree_isolation_refusals()
 -> anyhow::Result<()> {
     let db = Db::boot().await?;
     for _ in 0..3 {
         let session = db.session(Uuid::new_v4(), "1 minute").await?;
         let request = db.request(session, "10 minutes", "primary").await?;
-        for _ in 0..4 {
-            db.tool_error(request, session, "Bash", "Exit code 255")
+        for n in 0..10 {
+            let refusal = format!(
+                "This agent is isolated in the worktree /repo/.claude/worktrees/agent-{n}, but this \
+                 command is too complex to verify that it stays inside the worktree. Refusing to run it."
+            );
+            db.tool_error(request, session, "Bash", &refusal).await?;
+            db.tool_error(request, session, "Bash", "Permission denied: /etc/shadow")
                 .await?;
         }
     }
-    assert_eq!(db.findings("session_tool_errors").await?, Vec::new());
+    let findings = db.findings("session_tool_errors").await?;
+    let resources: Vec<&str> = findings.iter().map(|f| f.resource.as_str()).collect();
+    assert_eq!(resources, ["Bash: Permission denied: /etc/shadow"]);
     db.cleanup().await
 }
 
