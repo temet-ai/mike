@@ -12,13 +12,16 @@ pub(crate) enum CallerSession<'a> {
     Process(&'a str),
 }
 
-const SESSION_TAGGED_TOOLS: [&str; 6] = [
+const SESSION_TAGGED_TOOLS: [&str; 9] = [
     "what_changed",
     "work_thread_checkpoint",
     "work_thread_add_entry",
     "search_project_knowledge",
     "recall_similar_turns",
     "recall_project_context",
+    "wait_for",
+    "get_fleet",
+    "record_lesson",
 ];
 
 const CALLER_IDENTIFIED_TOOLS: [&str; 2] = ["find_text", "search_session_content"];
@@ -67,7 +70,16 @@ fn supply_caller_identity(
         );
     }
     supply_author(name, &mut arguments, session);
+    supply_relayer(name, &mut arguments, session);
     Some(arguments)
+}
+
+fn supply_relayer(name: &str, arguments: &mut Map<String, Value>, session: Option<&str>) {
+    if let Some(session) = session.filter(|value| name == "relay_label" && is_session_uuid(value)) {
+        arguments
+            .entry("relayed_by_session_id".to_string())
+            .or_insert_with(|| Value::String(session.to_string()));
+    }
 }
 
 fn supply_author(name: &str, arguments: &mut Map<String, Value>, session: Option<&str>) {
@@ -183,6 +195,8 @@ async fn caller_project(
 
 #[cfg(test)]
 mod author_tests;
+#[cfg(test)]
+mod catalogue_tests;
 #[cfg(test)]
 mod cwd_tests;
 #[cfg(test)]

@@ -6904,7 +6904,9 @@ follow-up and issue, whether a remedy answers the check, and `priority = problem
 observations) + days open + impact + ln(1 + amount)` (migration `20261125200000_wright_own_path.sql`:
 `impact` is `wright.checks.impact`, 0 to 100, 8 for checks of undone or lost work and 4 for
 `log_errors`; `amount` sums the `left_undone`, `lessons` and `failed` counts in the open episodes'
-evidence). A finding whose repair ended `ineffective` no longer answers its cause. Migration `20261124140000_wright_cause_operator.sql` adds the
+evidence). An episode's `observations` counts the passes that reported new evidence for it
+(`open_findings.sql`): a check that reads a window of past events reports the same row on every pass,
+and that row counts once until its evidence changes (temet-ai/mike#520). A finding whose repair ended `ineffective` no longer answers its cause. Migration `20261124140000_wright_cause_operator.sql` adds the
 operator's controls to `wright.causes`: `pinned_at` (`TIMESTAMPTZ NULL`; a pinned cause comes before
 every unpinned one), `operator_priority` (`DOUBLE PRECISION NULL`, between -1e12 and 1e12; when set
 it replaces `priority` for that cause) and `group_id` (`BIGINT NULL REFERENCES

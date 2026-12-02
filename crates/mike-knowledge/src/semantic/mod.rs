@@ -20,6 +20,7 @@ pub mod source_steps;
 pub mod tag_decide;
 pub mod tag_job;
 pub mod tagger;
+pub mod turn_sweep;
 pub mod worker;
 
 #[cfg(test)]

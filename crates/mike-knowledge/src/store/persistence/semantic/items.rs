@@ -196,8 +196,22 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         builder_version: &str,
         window: &SemanticWindow,
     ) -> Result<Vec<TurnSource>, PersistError> {
+        self.turns_needing_semantic_items_since(embedder_key, builder_version, window, None)
+            .await
+    }
+
+    pub async fn turns_needing_semantic_items_since(
+        self,
+        embedder_key: &str,
+        builder_version: &str,
+        window: &SemanticWindow,
+        facts_built_from: Option<DateTime<Utc>>,
+    ) -> Result<Vec<TurnSource>, PersistError> {
         crate::metrics::time_db("turns_needing_semantic_items", async move {
             let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(TURN_SOURCE_SELECT);
+            if let Some(built) = facts_built_from {
+                query.push(" AND f.built_at >= ").push_bind(built);
+            }
             if let Some(from) = window.from {
                 query.push(" AND t.closed_at >= ").push_bind(from);
             }

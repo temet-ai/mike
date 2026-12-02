@@ -58,12 +58,12 @@ fn relay_label_tool() -> Tool {
             ),
             (
                 "quote_session_id",
-                text("Session UUID the words were said in; default your own session."),
+                text("Session UUID the words were said in; defaults to relayed_by_session_id."),
             ),
             ("note", text("Optional note.")),
             (
                 "relayed_by_session_id",
-                text("Your session UUID; defaults to CLAUDE_CODE_SESSION_ID."),
+                text("Your own session UUID. Omit to use the trusted MCP caller session."),
             ),
         ],
         &["subject_kind", "axis", "label", "operator_quote"],
@@ -126,16 +126,6 @@ fn list_eval_labels_tool() -> Tool {
     )
 }
 
-fn with_relayer(arguments: Option<Map<String, Value>>) -> Value {
-    let mut map = arguments.unwrap_or_default();
-    if !map.contains_key("relayed_by_session_id")
-        && let Ok(session) = std::env::var("CLAUDE_CODE_SESSION_ID")
-    {
-        map.insert("relayed_by_session_id".to_owned(), Value::String(session));
-    }
-    Value::Object(map)
-}
-
 fn query_pairs(arguments: &Map<String, Value>) -> Vec<(&'static str, String)> {
     const KEYS: [&str; 13] = [
         "subject_kind",
@@ -171,7 +161,7 @@ pub(crate) async fn call_tool(
 ) -> Result<CallToolResult, RmcpError> {
     match name {
         TOOL_RELAY_LABEL => {
-            let body = with_relayer(arguments);
+            let body = Value::Object(arguments.unwrap_or_default());
             let value = client
                 .relay_label(&body)
                 .await

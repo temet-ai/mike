@@ -1,6 +1,7 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::Utc;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::fixtures_tests::Db;
 use crate::store::persistence::PersistHandle;
@@ -18,11 +19,20 @@ fn finding(resource: &str, n: i64) -> Finding {
 }
 
 async fn record(handle: &PersistHandle, outcome: &CheckOutcome) -> anyhow::Result<RecordedRun> {
+    record_run(handle, CHECK, "capture_db", outcome).await
+}
+
+async fn record_run(
+    handle: &PersistHandle,
+    check: &str,
+    source: &str,
+    outcome: &CheckOutcome,
+) -> anyhow::Result<RecordedRun> {
     Ok(handle
         .web()
         .record_wright_run(&CheckRun {
-            check: CHECK,
-            source: "capture_db",
+            check,
+            source,
             cadence: "event",
             started_at: Utc::now(),
             outcome,
@@ -49,6 +59,14 @@ async fn counts(db: &Db) -> anyhow::Result<(i64, i64, i64)> {
     .await?)
 }
 
+async fn open_observations(db: &Db) -> anyhow::Result<i32> {
+    Ok(
+        sqlx::query_scalar("SELECT observations FROM wright.episodes WHERE closed_at IS NULL")
+            .fetch_one(db.handle.pool())
+            .await?,
+    )
+}
+
 #[tokio::test]
 async fn repeated_scans_keep_one_problem_and_one_open_episode() -> anyhow::Result<()> {
     let db = Db::boot().await?;
@@ -67,11 +85,36 @@ async fn repeated_scans_keep_one_problem_and_one_open_episode() -> anyhow::Resul
         assert_eq!((again.opened, again.still_open), (0, 1));
     }
     assert_eq!(counts(&db).await?, (1, 1, 1));
+    assert_eq!(open_observations(&db).await?, 4);
     let page = db.handle.web().list_wright_problems(&all(10, 0)).await?;
     assert_eq!(
         page.problems[0].latest_evidence,
         Some(json!({"failed_requests": 8}))
     );
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn a_pass_that_reports_the_same_failure_again_is_not_a_new_observation() -> anyhow::Result<()>
+{
+    let db = Db::boot().await?;
+    let check = "tool_contract_errors";
+    let (tool, error) = ("mcp__mike__find_text", "invalid arguments: missing field `needle`");
+    let session = db.session(Uuid::new_v4(), "1 minute").await?;
+    let first = db.request(session, "10 minutes", "primary").await?;
+    db.tool_error(first, session, tool, error).await?;
+    for _ in 0..3 {
+        let outcome = CheckOutcome::Complete(db.findings(check).await?);
+        record_run(&db.handle, check, "mcp_tools", &outcome).await?;
+    }
+    assert_eq!(open_observations(&db).await?, 1);
+
+    let second = db.request(session, "1 minute", "primary").await?;
+    db.tool_error(second, session, tool, error).await?;
+    let outcome = CheckOutcome::Complete(db.findings(check).await?);
+    record_run(&db.handle, check, "mcp_tools", &outcome).await?;
+    assert_eq!(open_observations(&db).await?, 2);
+    assert_eq!(counts(&db).await?, (1, 1, 1));
     db.cleanup().await
 }
 

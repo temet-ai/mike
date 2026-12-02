@@ -40,7 +40,7 @@ pub(super) fn get_fleet_tool() -> Tool {
                 "session_id",
                 json!({
                     "type": "string",
-                    "description": "Your own session id; the `seat` view finds your task by it."
+                    "description": "Your own session id; the `seat` view finds your task by it. Omit to use the trusted MCP caller session."
                 }),
             ),
         ],

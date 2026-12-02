@@ -302,3 +302,24 @@ async fn only_an_event_the_code_scan_reads_moves_its_newest_written_mark() -> an
     f.db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn only_a_commit_moves_the_newest_written_commit_mark() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let project_id = project(f.handle.pool()).await?;
+    let roots = [CHECKOUT.to_string()];
+    let commit = event(project_id, ChangeKind::Commit, &["src/a.rs"]);
+    let ids = f.handle.fleet().insert_change_events(&[commit]).await?;
+    let committed = ids.first().copied();
+    assert_eq!(f.handle.fleet().newest_written_commit(&roots), committed);
+    let others = [
+        event(project_id, ChangeKind::Edit, &["src/a.rs"]),
+        event(project_id, ChangeKind::Note, &[]),
+    ];
+    f.handle.fleet().insert_change_events(&others).await?;
+    assert_eq!(f.handle.fleet().newest_written_commit(&roots), committed);
+    f.db.cleanup().await?;
+    Ok(())
+}

@@ -33,6 +33,17 @@ impl Default for OpenChildren {
     }
 }
 
+struct KeptTracked(Memo<Vec<FollowupRow>>);
+
+impl Default for KeptTracked {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: &[RowChangedTable::WrightFollowups],
+            per_session: &[],
+        }))
+    }
+}
+
 fn followup_key(id: i64) -> Uuid {
     Uuid::from_u64_pair(0, id.cast_unsigned())
 }
@@ -142,6 +153,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(url)
             .fetch_optional(self.pool())
             .await?;
+        self.followups_written();
         Ok(marked.is_some())
     }
 
@@ -188,6 +200,23 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     }
 
     pub(crate) async fn tracked_wright_followups(self) -> Result<Vec<FollowupRow>, PersistError> {
+        let kept = self.memo::<KeptTracked>();
+        let memo = self
+            .feed_memos
+            .fed_feed()
+            .and(self.feed_memos.bound(&kept.0));
+        if let Some(rows) = memo.as_ref().and_then(|memo| memo.get(Uuid::nil())) {
+            return Ok(rows);
+        }
+        let ticket = memo.as_ref().map(|memo| memo.ticket());
+        let rows = self.read_tracked_wright_followups().await?;
+        if let (Some(memo), Some(ticket)) = (memo, ticket) {
+            memo.remember(Uuid::nil(), ticket, rows.clone());
+        }
+        Ok(rows)
+    }
+
+    async fn read_tracked_wright_followups(self) -> Result<Vec<FollowupRow>, PersistError> {
         Ok(
             sqlx::query_as(TRACKED) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
                 .fetch_all(self.pool())
@@ -239,6 +268,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(machine)
             .fetch_optional(self.pool())
             .await?;
+        self.followups_written();
         Ok(marked.is_some())
     }
 
@@ -254,6 +284,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(reason)
             .fetch_optional(self.pool())
             .await?;
+        self.followups_written();
         Ok(marked.is_some())
     }
 
@@ -269,6 +300,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(commit)
             .fetch_optional(self.pool())
             .await?;
+        self.followups_written();
         Ok(marked.is_some())
     }
 
@@ -277,11 +309,13 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         batch: i64,
         ids: &[i64],
     ) -> Result<Vec<i64>, PersistError> {
-        Ok(sqlx::query_scalar(UNBATCH)
+        let unbatched = sqlx::query_scalar(UNBATCH)
             .bind(batch)
             .bind(ids)
             .fetch_all(self.pool())
-            .await?)
+            .await?;
+        self.followups_written();
+        Ok(unbatched)
     }
 
     pub(crate) async fn return_wright_followup(
@@ -289,11 +323,19 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         id: i64,
         max_attempts: i32,
     ) -> Result<Option<String>, PersistError> {
-        Ok(sqlx::query_scalar(RETURN_FOLLOWUP)
+        let state = sqlx::query_scalar(RETURN_FOLLOWUP)
             .bind(id)
             .bind(max_attempts)
             .fetch_optional(self.pool())
-            .await?)
+            .await?;
+        self.followups_written();
+        Ok(state)
+    }
+
+    /// A write through this handle is seen by its own next read, before the trigger's
+    /// notification comes back through the change feed.
+    fn followups_written(self) {
+        self.feed_memos.record(RowChangedTable::WrightFollowups, None);
     }
 
     pub(crate) async fn wright_followup_limits(self) -> Result<FollowupLimits, PersistError> {

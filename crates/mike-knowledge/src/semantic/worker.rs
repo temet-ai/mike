@@ -22,6 +22,7 @@ use super::floors_job::FloorRun;
 use super::knowledge_state::DriftAlarms;
 use super::source_steps::{SourceStep, SourceSteps};
 use super::tag_job::{group_weekly, tag_tick};
+use super::turn_sweep::TurnSweep;
 use super::{SemanticError, SemanticHandle, check};
 
 const BREAKER_THRESHOLD: u32 = 3;
@@ -42,7 +43,7 @@ pub struct SemanticWorker {
 pub struct LoopState {
     last_snapshot: Option<(String, String, usize)>,
     last_check: Option<DateTime<Utc>>,
-    cursor: i64,
+    turns: TurnSweep,
     breaker_was_open: bool,
     sources: SourceSteps,
 }
@@ -239,23 +240,25 @@ impl SemanticWorker {
         let feed = &self.base.change_feed;
         let key = &builder.embedder.embedder_key;
         let now = Instant::now();
-        let from_start = state.cursor == 0;
-        if from_start && state.sources.nothing_new(SourceStep::Turns, feed, key, now) {
+        if state.turns.between_passes()
+            && state.sources.nothing_new(SourceStep::Turns, feed, key, now)
+        {
             return Ok(BuildReport::default());
         }
-        let ticket = SourceSteps::ticket(feed);
+        let page = state.turns.page(key, SourceSteps::ticket(feed), Utc::now());
         let window = SemanticWindow {
             from: None,
             until: None,
-            after_turn: state.cursor,
+            after_turn: page.after_turn,
             limit,
         };
-        let build = builder.build_batch(&window).await?;
-        state.cursor = if build.turns == 0 { 0 } else { build.last_turn };
-        if from_start || build.turns > 0 {
+        let build = builder
+            .build_batch_since(&window, page.facts_built_from)
+            .await?;
+        if let Some(done) = state.turns.record(build.turns, build.last_turn) {
             state
                 .sources
-                .settle(SourceStep::Turns, ticket, key, build.turns, now);
+                .settle(SourceStep::Turns, done.ticket, key, done.found, now);
         }
         Ok(build)
     }

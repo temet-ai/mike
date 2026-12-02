@@ -32,6 +32,9 @@ const LOOKBACK_DAYS: i64 = 14;
 const SETTLE_MINUTES: i64 = 30;
 const DEFER_HOURS: i64 = 2;
 const STANDING_LOOKBACK_DAYS: i64 = 3;
+/// How far back past the last covered window each standing pass re-reads, so a turn whose
+/// embeddings land a little after its window passed is still matched.
+const STANDING_OVERLAP_MINUTES: i64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tick {
@@ -271,16 +274,43 @@ fn defer(item_id: i64, now: DateTime<Utc>) {
         .insert(item_id, now + chrono::Duration::hours(DEFER_HOURS));
 }
 
+/// The `closed_before` bound of the last standing pass that succeeded in this process.
+static STANDING_COVERED: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
+
+/// The closed-at window a standing pass reads: only turns closed since the last pass that
+/// succeeded (less a short overlap), never more than `STANDING_LOOKBACK_DAYS`. Without a
+/// covered bound, or with one that is not behind `now`, it reads the whole lookback.
+pub(super) fn standing_window(
+    now: DateTime<Utc>,
+    covered: Option<DateTime<Utc>>,
+) -> (DateTime<Utc>, DateTime<Utc>) {
+    let before = now - chrono::Duration::minutes(SETTLE_MINUTES);
+    let earliest = now - chrono::Duration::days(STANDING_LOOKBACK_DAYS);
+    let from = match covered {
+        Some(covered) if covered <= before => {
+            (covered - chrono::Duration::minutes(STANDING_OVERLAP_MINUTES)).max(earliest)
+        }
+        _ => earliest,
+    };
+    (from, before)
+}
+
 async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
-    let attached = persist
+    let covered = *STANDING_COVERED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let (from, before) = standing_window(now, covered);
+    match persist
         .lessons()
-        .record_standing_lessons(
-            now - chrono::Duration::days(STANDING_LOOKBACK_DAYS),
-            now - chrono::Duration::minutes(SETTLE_MINUTES),
-        )
-        .await;
-    if let Err(error) = attached {
-        tracing::warn!(%error, "supply_verdict: standing lessons not matched");
+        .record_standing_lessons(from, before)
+        .await
+    {
+        Ok(_) => {
+            *STANDING_COVERED
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(before);
+        }
+        Err(error) => tracing::warn!(%error, "supply_verdict: standing lessons not matched"),
     }
 }
 
