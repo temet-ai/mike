@@ -202,10 +202,12 @@ impl Worker {
             if !self.supersede(root, &mut deleted).await {
                 return cursor;
             }
-            if !self.record(&git, rules.clone(), root, &change).await {
+            let Some(news) = self.record(&git, rules.clone(), root, &change).await else {
                 return last;
+            };
+            if news {
+                self.poster.mark_stale();
             }
-            self.poster.mark_stale();
             last = change.id;
         }
         if self.supersede(root, &mut deleted).await {
@@ -215,25 +217,27 @@ impl Worker {
         }
     }
 
+    /// Records one scan. `None` when it could not be recorded; otherwise
+    /// whether it inserted a finding the poster delivers, the only thing
+    /// that gives the findings read something to return.
     async fn record(
         &self,
         git: &Git,
         rules: ActiveRules,
         root: &str,
         change: &PendingChange,
-    ) -> bool {
+    ) -> Option<bool> {
         let change = self.with_moved_from(change).await;
         let record = scan_change(git, rules, root, &change).await;
         match self.persist.fleet().record_code_scan(&record).await {
-            Ok(recorded) => {
-                if let Some(recorded) = recorded {
-                    self.poster.withdraw(&recorded.fixed);
-                }
-                true
+            Ok(Some(recorded)) => {
+                self.poster.withdraw(&recorded.fixed);
+                Some(Poster::tells_a_session(&record.added))
             }
+            Ok(None) => Some(false),
             Err(err) => {
                 tracing::warn!(%root, path = %change.path, error = %err, "code scan: the scan could not be recorded");
-                false
+                None
             }
         }
     }

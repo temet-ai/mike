@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use mike_base::code_notes::{CodeNote, CodeNotes};
 
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::change_record::code_scan::ReadyFinding;
+use crate::store::persistence::change_record::code_scan::{NewFinding, ReadyFinding};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 const DELIVERED_SEVERITIES: [&str; 2] = ["warning", "error"];
@@ -33,6 +33,15 @@ impl Poster {
 
     pub fn mark_stale(&mut self) {
         self.stale = true;
+    }
+
+    /// Whether a scan that inserted `added` gave sessions something new to be
+    /// told: an open finding of a delivered severity. Kept findings and
+    /// lower severities are never read by `post`, so they leave it idle.
+    pub fn tells_a_session(added: &[NewFinding]) -> bool {
+        added
+            .iter()
+            .any(|f| f.kept.is_none() && DELIVERED_SEVERITIES.contains(&f.severity.as_str()))
     }
 
     pub fn stale(&self) -> bool {
