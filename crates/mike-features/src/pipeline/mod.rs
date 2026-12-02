@@ -114,6 +114,11 @@ impl StageBody {
         self.manifest.record_unchanged_with(unchanged);
     }
 
+    fn stamp_duration_since(&mut self, first: usize, started: std::time::Instant) {
+        let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.manifest.stamp_duration_since(first, micros);
+    }
+
     pub fn rewrite_forwarded_only(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
         self.manifest.record_applied(stage);
         self.body = new_bytes;
@@ -290,7 +295,10 @@ pub async fn run(stages: &[Box<dyn RequestStage>], ctx: &StageContext<'_>, body:
             body.record_unchanged(stage.name(), stage.name(), HISTORY_UNKNOWN);
             continue;
         }
+        let first = body.manifest.stage_count();
+        let started = std::time::Instant::now();
         stage.apply(ctx, body).await;
+        body.stamp_duration_since(first, started);
     }
 }
 
