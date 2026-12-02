@@ -388,8 +388,6 @@ def session_phase(layout, claude, server_env, ports, commit, result):
         observed["run_3_request_ids"] = seen["runs"]["fix"]["request_ids"]
         observed["delivered_on_run_3"] = delivered in seen["runs"]["fix"]["request_ids"]
         require(observed["delivered_on_run_3"], "CODE_FINDINGS_DELIVERED_OUTSIDE_RUN_3")
-        reply = (layout["home"].parent / "logs" / "claude-fix.log").read_text(errors="replace")
-        observed["run_3_reply_cites_finding"] = RULE_ID in reply or f"finding [{row['id']}]" in reply
         return observed
     observed = check(result, "delivery_recorded_on_later_request_in_manifest", delivery)
     result["observed"] = dict(observed, session=session, runs=seen["runs"])
