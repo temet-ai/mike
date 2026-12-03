@@ -5,6 +5,9 @@ use super::super::super::PersistError;
 use crate::store::models::RowChangedTable;
 
 const NO_PENDING_WAKES: &str = "steering.no_pending_wakes";
+const NO_STALE_WAKES: &str = "steering.no_stale_wakes";
+const STALE_WAKES_SEEN: &str = "steering.stale_wakes_seen";
+const STALE_RECHECK_SECS: i64 = 125;
 const INTERVENTIONS: &[RowChangedTable] = &[RowChangedTable::Interventions];
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
@@ -72,6 +75,25 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     }
 
     pub async fn recover_stale_wakes(self) -> Result<Vec<i64>, PersistError> {
+        self.recover_stale_wakes_at(Utc::now()).await
+    }
+
+    async fn recover_stale_wakes_at(self, now: DateTime<Utc>) -> Result<Vec<i64>, PersistError> {
+        if self.is_fresh(NO_STALE_WAKES, INTERVENTIONS, now) {
+            return Ok(Vec::new());
+        }
+        let changed = !self.is_fresh(STALE_WAKES_SEEN, INTERVENTIONS, now);
+        let ticket = self.fresh_ticket();
+        let recovered = self.recover_stale_wakes_query().await?;
+        self.mark_fresh(STALE_WAKES_SEEN, ticket, None);
+        if recovered.is_empty() {
+            let recheck = changed.then(|| now + chrono::Duration::seconds(STALE_RECHECK_SECS));
+            self.mark_fresh(NO_STALE_WAKES, ticket, recheck);
+        }
+        Ok(recovered)
+    }
+
+    async fn recover_stale_wakes_query(self) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("recover_stale_wakes", async move {
             Ok(sqlx::query_scalar!(
                 r#"UPDATE steering.interventions

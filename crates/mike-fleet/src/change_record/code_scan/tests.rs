@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 
 use super::{Poster, fill, scan_change};
 use crate::change_record::watch::Git;
-use crate::store::persistence::change_record::code_scan::{NewCodeScan, PendingChange};
+use crate::store::persistence::change_record::code_scan::{NewCodeScan, NewFinding, PendingChange};
 
 async fn repo_with(files: &[(&str, &str)]) -> Result<(tempfile::TempDir, Git, Vec<String>)> {
     let dir = tempfile::tempdir()?;
@@ -169,6 +169,36 @@ fn poster_reads_findings_only_after_a_scan_or_while_a_change_is_unnamed() {
     assert!(poster.stale(), "an unnamed change keeps it reading");
     poster.hand_over(Vec::new(), None);
     assert!(!poster.stale());
+}
+
+fn finding(severity: &str, kept: Option<&str>) -> NewFinding {
+    NewFinding {
+        rule_id: "r".to_string(),
+        rule_source: "builtin".to_string(),
+        severity: severity.to_string(),
+        message: "m".to_string(),
+        line: 1,
+        col: 1,
+        matched: "x".to_string(),
+        fix: None,
+        fingerprint: "f".to_string(),
+        kept: kept.map(str::to_string),
+    }
+}
+
+#[test]
+fn a_scan_with_nothing_to_deliver_leaves_the_poster_idle() {
+    assert!(!Poster::tells_a_session(&[]), "an edit with no new finding");
+    assert!(
+        !Poster::tells_a_session(&[finding("info", None), finding("hint", None)]),
+        "severities the poster never reads"
+    );
+    assert!(
+        !Poster::tells_a_session(&[finding("warning", Some("needed here"))]),
+        "a kept finding is not posted"
+    );
+    assert!(Poster::tells_a_session(&[finding("info", None), finding("warning", None)]));
+    assert!(Poster::tells_a_session(&[finding("error", None)]));
 }
 
 #[test]
