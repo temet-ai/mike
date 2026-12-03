@@ -1,5 +1,9 @@
 [advisories]
 unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no successor release; it is used in about 1,400 files and through sqlx's chrono feature, so moving to jiff or time is its own project" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime is flagged only because it wraps chrono; see RUSTSEC-2026-0543" },
+]
 
 [licenses]
 allow = [
