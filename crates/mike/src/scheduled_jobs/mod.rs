@@ -115,6 +115,7 @@ fn log_run(job: &Job, report: &RunReport, failures: u32, retry_after: Option<Dat
     match report.result {
         RunResult::Succeeded => log_succeeded(job, report),
         RunResult::Alarmed(code) => log_alarmed(job, report, code),
+        RunResult::SchemaMismatch(_) => log_waits_for_redeploy(job, report),
         _ => log_failed(job, report, failures, retry_after),
     }
 }
@@ -123,6 +124,11 @@ fn log_alarmed(job: &Job, report: &RunReport, code: i32) {
     let tail = report.tail.join("\n");
     let duration_secs = report.duration.as_secs();
     tracing::warn!(job = job.name, exit_code = code, duration_secs, %tail, "scheduled_jobs: run finished with an alarm");
+}
+
+fn log_waits_for_redeploy(job: &Job, report: &RunReport) {
+    let result = report.result.describe();
+    tracing::warn!(job = job.name, %result, "scheduled_jobs: run skipped until this machine is redeployed");
 }
 
 fn log_succeeded(job: &Job, report: &RunReport) {
@@ -264,9 +270,11 @@ impl Worker {
     async fn record(&mut self, report: RunReport, trigger: Trigger, started_at: DateTime<Utc>) {
         let finished_at = Utc::now();
         let succeeded = report.result.completed();
-        match trigger {
-            Trigger::Schedule => self.schedule.finish(finished_at, succeeded),
-            Trigger::Manual => self.schedule.finish_manual(finished_at, succeeded),
+        if !report.result.waits_for_redeploy() {
+            match trigger {
+                Trigger::Schedule => self.schedule.finish(finished_at, succeeded),
+                Trigger::Manual => self.schedule.finish_manual(finished_at, succeeded),
+            }
         }
         let failures = self.schedule.consecutive_failures();
         let retry_after = self.schedule.retry_after();

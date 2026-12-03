@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::jobs::Job;
-use super::runner::RunResult;
+use super::runner::{RunResult, SCHEMA_MISMATCH};
 use super::schedule::Schedule;
 use super::status::{RunRecord, Trigger};
 use crate::store::persistence::PersistHandle;
@@ -34,7 +34,9 @@ fn result_columns(result: &RunResult) -> (&'static str, Option<String>) {
         RunResult::Exited(_) => ("exited", None),
         RunResult::Signalled => ("signalled", None),
         RunResult::TimedOut(_) => ("timed_out", None),
-        RunResult::Unrunnable(why) => ("unrunnable", Some(why.clone())),
+        RunResult::Unrunnable(why) | RunResult::SchemaMismatch(why) => {
+            ("unrunnable", Some(why.clone()))
+        }
     }
 }
 
@@ -46,6 +48,14 @@ fn result_from_row(job: &Job, row: &JobRunRow) -> RunResult {
         "exited" => RunResult::Exited(code),
         "signalled" => RunResult::Signalled,
         "timed_out" => RunResult::TimedOut(job.timeout),
+        "unrunnable"
+            if row
+                .result_detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains(SCHEMA_MISMATCH)) =>
+        {
+            RunResult::SchemaMismatch(row.result_detail.clone().unwrap_or_default())
+        }
         other => RunResult::Unrunnable(
             row.result_detail
                 .clone()

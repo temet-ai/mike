@@ -38,6 +38,9 @@ fn every_result_survives_a_round_trip_through_its_row() {
         RunResult::Signalled,
         RunResult::TimedOut(PROMOTE.timeout),
         RunResult::Unrunnable("scripts/learning-promote does not exist".to_owned()),
+        RunResult::SchemaMismatch(
+            "Error: database schema does not match this binary (1 applied but absent from this binary: [20261202190000])".to_owned(),
+        ),
     ] {
         let original = record(Trigger::Manual, at(21, 30), result);
         let stored = row(&PROMOTE, &outcome(&original, 0, None));

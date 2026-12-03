@@ -164,6 +164,23 @@ fn alarmed(job: &Job, status: &JobStatus) -> Option<Assessment> {
     Some(Assessment::new(JobState::Ok, detail, fix))
 }
 
+fn waiting_for_redeploy(status: &JobStatus) -> Option<Assessment> {
+    let last: &RunRecord = status.last_run.as_ref()?;
+    if !last.result.waits_for_redeploy() {
+        return None;
+    }
+    let detail = format!(
+        "The latest run, finished {}, {}.",
+        utc_text(last.finished_at),
+        last.result.describe(),
+    );
+    Some(Assessment::new(
+        JobState::Unavailable,
+        detail,
+        "Deploy the current mike build on this machine; the job runs again at its next slot.",
+    ))
+}
+
 fn owned_elsewhere(owner: Option<Uuid>) -> Assessment {
     let detail = owner.map_or_else(
         || "Another machine owns this job and runs it; this machine does not.".to_owned(),
@@ -244,6 +261,9 @@ fn assess(job: &Job, status: &JobStatus, owner: Option<Uuid>, now: DateTime<Utc>
     }
     if let Some(failed) = failing(job, status) {
         return failed;
+    }
+    if let Some(behind) = waiting_for_redeploy(status) {
+        return behind;
     }
     if status.last_started_at.is_none() {
         return Assessment::quiet(JobState::NeverRun);
