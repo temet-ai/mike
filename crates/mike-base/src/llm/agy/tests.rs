@@ -31,9 +31,9 @@ fn exec_args_send_the_prompt_on_stdin_with_every_tool_denied() {
     assert_eq!(pair("--output-format").as_deref(), Some("stream-json"));
     assert_eq!(pair("--json-schema").as_deref(), Some("/tmp/w/schema.json"));
     assert_eq!(pair("--print-timeout").as_deref(), Some("120s"));
-    assert_eq!(
-        args.first().map(String::as_str),
-        Some("--gemini_dir=/tmp/w/gemini")
+    assert!(
+        !args.iter().any(|a| a.starts_with("--gemini_dir")),
+        "{args:?}"
     );
     assert!(!args.iter().any(|a| a == "--log-file"), "{args:?}");
     assert_eq!(args.last().map(String::as_str), Some("-p="));
@@ -102,6 +102,15 @@ fn completion_payload_without_structured_output_is_an_error() {
 }
 
 #[test]
+fn conversation_id_reads_the_id_agy_gave_the_call() {
+    assert_eq!(
+        conversation_id(SUCCESS_EVENTS).as_deref(),
+        Some("f7346cd5-9b42-411a-b502-f551db853d19")
+    );
+    assert_eq!(conversation_id("not json\n"), None);
+}
+
+#[test]
 fn failure_message_prefers_the_result_error_over_stderr() {
     assert_eq!(
         failure_message(ERROR_EVENTS, "ignored"),
@@ -112,40 +121,6 @@ fn failure_message_prefers_the_result_error_over_stderr() {
 #[test]
 fn failure_message_without_a_result_falls_back_to_stderr() {
     assert_eq!(failure_message("not json\n", "  boom \n"), "boom");
-}
-
-#[tokio::test]
-async fn prepare_data_dir_copies_the_account_login_file_when_there_is_one() -> anyhow::Result<()> {
-    let account = tempfile::tempdir()?;
-    let workdir = tempfile::tempdir()?;
-    let login = token_path(account.path());
-    tokio::fs::create_dir_all(
-        login
-            .parent()
-            .ok_or_else(|| anyhow::anyhow!("login file has no folder"))?,
-    )
-    .await?;
-    tokio::fs::write(&login, b"token").await?;
-
-    prepare_data_dir(workdir.path(), Some(account.path())).await?;
-
-    let copied = tokio::fs::read(token_path(&data_dir(workdir.path()))).await?;
-    assert_eq!(copied, b"token");
-    Ok(())
-}
-
-#[tokio::test]
-async fn prepare_data_dir_without_an_account_login_file_leaves_an_empty_folder()
--> anyhow::Result<()> {
-    let account = tempfile::tempdir()?;
-    let workdir = tempfile::tempdir()?;
-
-    prepare_data_dir(workdir.path(), Some(account.path())).await?;
-
-    let login = token_path(&data_dir(workdir.path()));
-    assert!(login.parent().is_some_and(Path::is_dir));
-    assert!(!login.exists());
-    Ok(())
 }
 
 #[tokio::test]
@@ -221,18 +196,52 @@ async fn run_answers_at_the_result_event_without_waiting_for_agy_to_exit() -> an
 }
 
 #[tokio::test]
-async fn run_points_agy_at_an_empty_data_folder_inside_its_workdir() -> anyhow::Result<()> {
+async fn run_leaves_agy_on_the_accounts_own_setup() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let bin = fake_agy(
         dir.path(),
         &format!(
-            "[ \"$1\" = \"--gemini_dir=$PWD/gemini\" ] || exit 9\n[ -d \"$PWD/gemini/antigravity-cli\" ] || exit 8\ncat <<'EOF'\n{SUCCESS_EVENTS}EOF"
+            "case \"$*\" in *--gemini_dir*) exit 9 ;; esac\n[ -e \"$PWD/gemini\" ] && exit 8\ncat <<'EOF'\n{SUCCESS_EVENTS}EOF"
         ),
     )?;
 
     let payload = run_fake(&bin, Duration::from_secs(20)).await?;
 
     assert_eq!(label_of(&payload), "Positive");
+    Ok(())
+}
+
+async fn wait_for_file(path: &Path) -> anyhow::Result<String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while tokio::time::Instant::now() < deadline {
+        if let Ok(text) = tokio::fs::read_to_string(path).await {
+            return Ok(text);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    anyhow::bail!("{} never appeared", path.display())
+}
+
+#[tokio::test]
+async fn run_deletes_the_calls_conversation_after_agy_exits() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let marker = dir.path().join("cleaned");
+    let bin = fake_agy(
+        dir.path(),
+        &format!(
+            "if [ \"$1\" = conversations ]; then echo \"$*\" > '{}'; exit 0; fi\ncat <<'EOF'\n{SUCCESS_EVENTS}EOF",
+            marker.display()
+        ),
+    )?;
+
+    let payload = run_fake(&bin, Duration::from_secs(20)).await?;
+
+    assert_eq!(label_of(&payload), "Positive");
+    let cleaned = wait_for_file(&marker).await?;
+    assert_eq!(
+        cleaned.trim(),
+        "conversations clean -y f7346cd5-9b42-411a-b502-f551db853d19"
+    );
     Ok(())
 }
 

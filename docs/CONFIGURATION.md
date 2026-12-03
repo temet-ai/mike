@@ -368,19 +368,16 @@ path). A worker whose model is `codex/` starts and runs without an OpenRouter ke
 
 A model setting, `side_calls.models` included, also accepts `agy/<model>`, for example
 `agy/gemini-4-hydrogen-low`. mike then runs the local `agy` binary in print mode in a temporary
-folder (`agy --gemini_dir=<temporary folder>/gemini --model <model> --input-format stream-json
---output-format stream-json --json-schema <verdict schema file> --settings <deny every tool>
---disable-slash-commands --print-timeout 120s -p=`), with the system and user prompts in one stdin
-message, under the Google login already on the machine, and reads `structured_output` from the result
-event as the verdict. The session settings deny every command, file, URL and MCP action, because the
-prompts carry captured session text and the machine's own agy settings may let tools run unasked.
-`--gemini_dir` points agy at an empty data folder, so the operator's agy rules, skills, agents, hooks
-and MCP servers in `~/.gemini` are not loaded (about 11,000 prompt tokens a call instead of about
-26,000) and the call's conversation, transcript and logs are deleted with the temporary folder, so the
-calls do not fill the operator's `/resume` list. On a machine without a desktop keyring (infra, deus,
-ha) agy keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token`; mike copies that file
-into the call's folder and never writes to the original. mike answers as soon as the result event
-arrives and lets agy shut down in the background. The model name carries the reasoning level (`-low`, `-medium`, `-high`);
+folder (`agy --model <model> --input-format stream-json --output-format stream-json --json-schema
+<verdict schema file> --settings <deny every tool> --disable-slash-commands --print-timeout 120s
+-p=`), with the system and user prompts in one stdin message, under the Google login already on the
+machine, and reads `structured_output` from the result event as the verdict. agy loads the account's
+own setup in `~/.gemini` (the rules, agents, skills, hooks, plugins and MCP servers synced there),
+as it does for the operator. The session settings deny every command, file, URL and MCP action,
+because the prompts carry captured session text and the call runs unattended. mike answers as soon
+as the result event arrives, lets agy shut down in the background, and then deletes the call's saved
+conversation (`agy conversations clean -y <id>`), so the calls do not fill the operator's agy history.
+The model name carries the reasoning level (`-low`, `-medium`, `-high`);
 `llm.reasoning_effort` is not passed. The call is recorded in `llm.calls` with transport `agy`, the
 conversation id as `generation_id` and the token counts agy reports; `cost_usd` is null and the
 calls draw on the account's Gemini quota (`agy usage` shows what is left; `/api/llm/providers`

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -20,10 +20,6 @@ pub const MODEL_PREFIX: &str = "agy/";
 pub const DEFAULT_BIN: &str = "agy";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const SCHEMA_FILE: &str = "schema.json";
-const DATA_DIR: &str = "gemini";
-const ACCOUNT_DIR: &str = ".gemini";
-const CLI_DIR: &str = "antigravity-cli";
-const TOKEN_FILE: &str = "antigravity-oauth-token";
 const EXIT_GRACE: Duration = Duration::from_secs(10);
 const SUCCESS: &str = "SUCCESS";
 const DENIED_ACTIONS: [&str; 7] = [
@@ -58,7 +54,6 @@ pub fn no_tools_settings() -> String {
 
 pub fn exec_args(model: &str, workdir: &Path, timeout: Duration) -> Vec<String> {
     vec![
-        format!("--gemini_dir={}", data_dir(workdir).display()),
         "--model".to_owned(),
         model.to_owned(),
         "--input-format".to_owned(),
@@ -90,6 +85,16 @@ fn events(stdout: &str) -> impl Iterator<Item = Value> + '_ {
     stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+}
+
+pub fn conversation_id(stdout: &str) -> Option<String> {
+    events(stdout).find_map(|e| {
+        e.get("conversation_id")
+            .or_else(|| e.pointer("/result/conversation_id"))
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    })
 }
 
 pub fn result_of(stdout: &str) -> Option<Value> {
@@ -142,35 +147,6 @@ fn transport(message: String) -> LlmError {
     LlmError::Transport(message)
 }
 
-pub fn data_dir(workdir: &Path) -> PathBuf {
-    workdir.join(DATA_DIR)
-}
-
-pub fn token_path(gemini_dir: &Path) -> PathBuf {
-    gemini_dir.join(CLI_DIR).join(TOKEN_FILE)
-}
-
-fn account_gemini_dir() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(ACCOUNT_DIR))
-}
-
-pub async fn prepare_data_dir(workdir: &Path, account: Option<&Path>) -> Result<(), LlmError> {
-    let cli_dir = data_dir(workdir).join(CLI_DIR);
-    tokio::fs::create_dir_all(&cli_dir)
-        .await
-        .map_err(|e| transport(format!("agy data folder: {e}")))?;
-    let Some(account) = account else {
-        return Ok(());
-    };
-    match tokio::fs::copy(token_path(account), cli_dir.join(TOKEN_FILE)).await {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            tracing::warn!(error = %e, "agy: could not copy the account's login file, so agy relies on the system keyring");
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
 async fn new_workdir(schema: &Value) -> Result<TempDir, LlmError> {
     let workdir = tempfile::Builder::new()
         .prefix("mike-agy-")
@@ -182,7 +158,6 @@ async fn new_workdir(schema: &Value) -> Result<TempDir, LlmError> {
     )
     .await
     .map_err(|e| transport(format!("agy schema file: {e}")))?;
-    prepare_data_dir(workdir.path(), account_gemini_dir().as_deref()).await?;
     Ok(workdir)
 }
 
@@ -231,10 +206,42 @@ async fn read_all<R: AsyncRead + Unpin>(reader: Option<R>) -> String {
     text
 }
 
-fn finish_in_background<R>(mut child: Child, mut rest: Lines<R>, workdir: TempDir)
+async fn forget_conversation(bin: &str, conversation: Option<String>) {
+    let Some(id) = conversation else {
+        return;
+    };
+    let cleaned = Command::new(bin)
+        .args(["conversations", "clean", "-y", &id])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await;
+    if let Err(e) = cleaned {
+        tracing::warn!(conversation = %id, error = %e, "agy: could not delete the call's saved conversation");
+    }
+}
+
+struct Finished<R> {
+    bin: String,
+    child: Child,
+    rest: Lines<R>,
+    workdir: TempDir,
+    conversation: Option<String>,
+}
+
+fn finish_in_background<R>(finished: Finished<R>)
 where
     R: AsyncBufRead + Unpin + Send + 'static,
 {
+    let Finished {
+        bin,
+        mut child,
+        mut rest,
+        workdir,
+        conversation,
+    } = finished;
     tokio::spawn(async move {
         let exited = tokio::time::timeout(EXIT_GRACE, async {
             while let Ok(Some(_)) = rest.next_line().await {}
@@ -244,6 +251,7 @@ where
         if exited.is_err() {
             let _ = child.kill().await;
         }
+        forget_conversation(&bin, conversation).await;
         drop(workdir);
     });
 }
@@ -279,11 +287,22 @@ pub async fn run(bin: &str, req: AgyRequest<'_>) -> Result<Value, LlmError> {
         .await
         .map_err(|_| LlmError::Timeout)?
         .map_err(|e| transport(format!("agy: {e}")))?;
+    let conversation = conversation_id(&seen);
     match result_of(&seen) {
         Some(result) => {
-            finish_in_background(child, lines, workdir);
+            finish_in_background(Finished {
+                bin: bin.to_owned(),
+                child,
+                rest: lines,
+                workdir,
+                conversation,
+            });
             completion_payload(req.model, &result).map_err(transport)
         }
-        None => Err(failure(child, &seen, stderr).await),
+        None => {
+            let error = failure(child, &seen, stderr).await;
+            forget_conversation(bin, conversation).await;
+            Err(error)
+        }
     }
 }
