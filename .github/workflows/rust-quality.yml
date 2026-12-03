@@ -3,7 +3,9 @@ name: Rust quality
 # Lint and the fast tests run on every Rust push, side by side. The DB-backed
 # integration tests run on pull requests, each night, on a release tag, on
 # request, and on a commit that reached main without a pull request, which also
-# fails the `direct` job. Local checks are in scripts/pre-push-check.
+# fails the `direct` job. On a pull request the fast job also runs the wiring
+# check on what the pull request adds: a new pub fn with no caller fails it, and
+# the other kinds are listed. scripts/nightly-tests counts the whole tree.
 on:
   pull_request:
     paths:
@@ -92,6 +94,15 @@ jobs:
         run: |
           scripts/check-test-tiers
           cargo nextest run --all
+
+      - name: Wiring check on what the pull request adds
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          cargo build -p mike --bin mike
+          target/debug/mike structural wiring --range "$BASE_SHA..HEAD" --fail-on pub_fn_no_caller
 
   direct:
     name: Landed through a pull request

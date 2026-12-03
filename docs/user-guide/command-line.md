@@ -147,7 +147,7 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |
 | `mike decisions replay --point <POINT> --out <FILE> [--limit <N>] [--since <TIME>]` | Asks the model again the questions a decision point was asked earlier, and writes the new answers to a file. |
 | `mike decisions import-replay --kind <precheck\|seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
-| `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. |
+| `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>] [--fail-on <KIND>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. `--fail-on` makes the command exit with an error when it lists a finding of that kind: `pub_fn_no_caller`, `stage_unregistered`, `worker_unspawned`, `setting_unread` or `route_unconsumed`. Give it once for each kind. |
 
 ## Remove mike
 

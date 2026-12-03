@@ -10,7 +10,8 @@
 # is $MIKE_WIRING_BIN, else the newest target/ build of this checkout, else the installed
 # mike; the first that has `structural wiring` is used. The rules are
 # .mike/structural/wiring.yml of <dir> when it has one, else of this checkout. For the
-# findings a range adds, run `mike structural wiring --range <base>..<head>` directly.
+# findings a range adds, run `mike structural wiring --range <base>..<head>` directly;
+# the Rust quality workflow does that on every pull request with --fail-on pub_fn_no_caller.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
