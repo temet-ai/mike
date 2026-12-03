@@ -197,7 +197,10 @@ fn a_scan_with_nothing_to_deliver_leaves_the_poster_idle() {
         !Poster::tells_a_session(&[finding("warning", Some("needed here"))]),
         "a kept finding is not posted"
     );
-    assert!(Poster::tells_a_session(&[finding("info", None), finding("warning", None)]));
+    assert!(Poster::tells_a_session(&[
+        finding("info", None),
+        finding("warning", None)
+    ]));
     assert!(Poster::tells_a_session(&[finding("error", None)]));
 }
 

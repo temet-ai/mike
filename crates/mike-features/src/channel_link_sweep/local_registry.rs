@@ -278,7 +278,10 @@ mod tests {
         }
         {
             let kept = known.0.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
-            let missing = kept.missing.get(&pair).ok_or_else(|| anyhow::anyhow!("no entry"))?;
+            let missing = kept
+                .missing
+                .get(&pair)
+                .ok_or_else(|| anyhow::anyhow!("no entry"))?;
             assert_eq!(missing.wait, MISSING_RETRY_MAX);
         }
 

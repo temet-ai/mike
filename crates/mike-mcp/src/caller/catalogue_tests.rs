@@ -51,9 +51,10 @@ fn own_id_fields() -> Vec<(String, String)> {
 async fn caller_session_server() -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({"summary": {"id": SESSION, "project": CALLER_PROJECT}}),
-        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"summary": {"id": SESSION, "project": CALLER_PROJECT}})),
+        )
         .mount(&server)
         .await;
     server
@@ -72,7 +73,9 @@ async fn every_field_described_as_the_callers_own_id_is_filled_in() -> anyhow::R
     let mut missing = Vec::new();
     for (tool, field) in fields {
         let supplied = supply_defaults(&client, &tool, Some(Map::new()), Some(SESSION)).await?;
-        let filled = supplied.as_ref().and_then(|arguments| arguments.get(&field));
+        let filled = supplied
+            .as_ref()
+            .and_then(|arguments| arguments.get(&field));
         if filled != Some(&json!(SESSION)) && filled != Some(&json!(CALLER_PROJECT)) {
             missing.push(format!("{tool}.{field}"));
         }

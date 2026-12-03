@@ -17,7 +17,10 @@ fn remind_gate_no_new_commit_within_backstop_skips() {
     for secs in (30..600).step_by(30) {
         let now = start + Duration::from_secs(secs);
         gate.note_ignored(0, now);
-        assert!(!gate.due(Some(5), now), "reminded again at {secs}s with no new commit");
+        assert!(
+            !gate.due(Some(5), now),
+            "reminded again at {secs}s with no new commit"
+        );
     }
 }
 
@@ -56,5 +59,8 @@ fn remind_gate_an_hour_of_settle_passes_without_commits_stays_under_idle_poll_ra
             gate.reminded(Some(5), now);
         }
     }
-    assert!(runs <= 6, "the reminder ran {runs} times in an hour with no commit");
+    assert!(
+        runs <= 6,
+        "the reminder ran {runs} times in an hour with no commit"
+    );
 }
