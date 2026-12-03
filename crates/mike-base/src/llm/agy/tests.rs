@@ -14,7 +14,7 @@ const ERROR_EVENTS: &str = r#"{"event":"init","conversation_id":"c1","init":{}}
 "#;
 
 #[test]
-fn exec_args_send_the_prompt_on_stdin_with_every_tool_denied() {
+fn exec_args_send_the_prompt_on_stdin_under_the_accounts_own_settings() {
     let args = exec_args(
         "gemini-4-hydrogen-low",
         &PathBuf::from("/tmp/w"),
@@ -31,28 +31,14 @@ fn exec_args_send_the_prompt_on_stdin_with_every_tool_denied() {
     assert_eq!(pair("--output-format").as_deref(), Some("stream-json"));
     assert_eq!(pair("--json-schema").as_deref(), Some("/tmp/w/schema.json"));
     assert_eq!(pair("--print-timeout").as_deref(), Some("120s"));
+    assert_eq!(args.last().map(String::as_str), Some("-p="));
+    for flag in ["--settings", "--log-file"] {
+        assert!(!args.iter().any(|a| a == flag), "{flag} in {args:?}");
+    }
     assert!(
         !args.iter().any(|a| a.starts_with("--gemini_dir")),
         "{args:?}"
     );
-    assert!(!args.iter().any(|a| a == "--log-file"), "{args:?}");
-    assert_eq!(args.last().map(String::as_str), Some("-p="));
-    let settings: Value =
-        serde_json::from_str(&pair("--settings").unwrap_or_default()).unwrap_or(Value::Null);
-    let deny: Vec<&str> = settings
-        .pointer("/permissions/deny")
-        .and_then(Value::as_array)
-        .map(|rules| rules.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    for rule in [
-        "command(*)",
-        "read_file(*)",
-        "write_file(*)",
-        "mcp(*)",
-        "read_url(*)",
-    ] {
-        assert!(deny.contains(&rule), "{rule} missing from {deny:?}");
-    }
 }
 
 #[test]

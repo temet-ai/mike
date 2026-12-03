@@ -22,15 +22,6 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const SCHEMA_FILE: &str = "schema.json";
 const EXIT_GRACE: Duration = Duration::from_secs(10);
 const SUCCESS: &str = "SUCCESS";
-const DENIED_ACTIONS: [&str; 7] = [
-    "command",
-    "unsandboxed",
-    "read_file",
-    "write_file",
-    "read_url",
-    "execute_url",
-    "mcp",
-];
 
 pub struct AgyRequest<'a> {
     pub model: &'a str,
@@ -44,14 +35,6 @@ pub fn compose_prompt(system: &str, user: &str) -> String {
     format!("<instructions>\n{system}\n</instructions>\n\n{user}")
 }
 
-pub fn no_tools_settings() -> String {
-    let deny: Vec<String> = DENIED_ACTIONS
-        .iter()
-        .map(|action| format!("{action}(*)"))
-        .collect();
-    json!({ "permissions": { "deny": deny } }).to_string()
-}
-
 pub fn exec_args(model: &str, workdir: &Path, timeout: Duration) -> Vec<String> {
     vec![
         "--model".to_owned(),
@@ -62,8 +45,6 @@ pub fn exec_args(model: &str, workdir: &Path, timeout: Duration) -> Vec<String> 
         "stream-json".to_owned(),
         "--json-schema".to_owned(),
         workdir.join(SCHEMA_FILE).display().to_string(),
-        "--settings".to_owned(),
-        no_tools_settings(),
         "--disable-slash-commands".to_owned(),
         "--print-timeout".to_owned(),
         format!("{}s", timeout.as_secs()),

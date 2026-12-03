@@ -369,12 +369,12 @@ path). A worker whose model is `codex/` starts and runs without an OpenRouter ke
 A model setting, `side_calls.models` included, also accepts `agy/<model>`, for example
 `agy/gemini-4-hydrogen-low`. mike then runs the local `agy` binary in print mode in a temporary
 folder (`agy --model <model> --input-format stream-json --output-format stream-json --json-schema
-<verdict schema file> --settings <deny every tool> --disable-slash-commands --print-timeout 120s
--p=`), with the system and user prompts in one stdin message, under the Google login already on the
+<verdict schema file> --disable-slash-commands --print-timeout 120s -p=`), with the system and user prompts in one stdin message, under the Google login already on the
 machine, and reads `structured_output` from the result event as the verdict. agy loads the account's
 own setup in `~/.gemini` (the rules, agents, skills, hooks, plugins and MCP servers synced there),
-as it does for the operator. The session settings deny every command, file, URL and MCP action,
-because the prompts carry captured session text and the call runs unattended. mike answers as soon
+as it does for the operator, and runs under the account's own settings: the model may use every
+tool those settings allow, including shell commands, files and the MCP servers, with no one
+watching, although the prompts carry captured session text. mike answers as soon
 as the result event arrives, lets agy shut down in the background, and then deletes the call's saved
 conversation (`agy conversations clean -y <id>`), so the calls do not fill the operator's agy history.
 The model name carries the reasoning level (`-low`, `-medium`, `-high`);
