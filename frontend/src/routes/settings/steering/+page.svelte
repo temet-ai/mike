@@ -354,7 +354,7 @@
 		openrouterBrowse ? 'openrouter' : storedProvider || (providerList[0]?.id ?? '')
 	);
 	const usesOpenRouter = $derived(shownProvider === 'openrouter');
-	// Only a stored OpenRouter model needs the OpenRouter key; claude/ and codex/ models run on the user's own plan.
+	// Only a stored OpenRouter model needs the OpenRouter key; claude/, codex/ and agy/ models run on the user's own plan.
 	const steererGated = $derived(storedProvider === 'openrouter' && !openrouterConfigured);
 	const tableGated = $derived(usesOpenRouter && !openrouterConfigured);
 	const providerOptions = $derived<SelectOption[]>([

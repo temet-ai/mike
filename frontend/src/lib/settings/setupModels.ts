@@ -8,7 +8,9 @@ export const TIERS: readonly Tier[] = ['fast', 'standard', 'strong'];
 
 export const PER_JOB = 'per_role';
 
-export const PROVIDER_ORDER = ['claude', 'codex', 'openrouter'] as const;
+export const PROVIDER_ORDER = ['claude', 'codex', 'agy', 'openrouter'] as const;
+
+const PREFIXED_PROVIDERS: readonly string[] = ['claude', 'codex', 'agy', 'local'];
 
 export interface ModelJob {
 	name: string;
@@ -78,18 +80,17 @@ export function decisionsModelRow(
 }
 
 export function providerOf(ref: string): string {
-	if (ref.startsWith('claude/')) return 'claude';
-	if (ref.startsWith('codex/')) return 'codex';
-	return 'openrouter';
+	return PREFIXED_PROVIDERS.find((p) => ref.startsWith(`${p}/`)) ?? 'openrouter';
 }
 
 export function normalizeRef(provider: string, text: string): string {
 	const value = text.trim();
 	if (value === '') return '';
-	if (provider === 'claude' && !value.startsWith('claude/')) return `claude/${value}`;
-	if (provider === 'codex' && !value.startsWith('codex/')) return `codex/${value}`;
+	if (PREFIXED_PROVIDERS.includes(provider) && !value.startsWith(`${provider}/`)) {
+		return `${provider}/${value}`;
+	}
 	if (provider === 'openrouter') {
-		if (value.startsWith('claude/') || value.startsWith('codex/')) return value;
+		if (providerOf(value) !== 'openrouter') return value;
 		if (!value.startsWith('openrouter/')) return `openrouter/${value}`;
 	}
 	return value;

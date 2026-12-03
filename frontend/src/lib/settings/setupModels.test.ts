@@ -21,6 +21,8 @@ describe('setup models', () => {
 	it('reads the provider from the model reference', () => {
 		expect(providerOf('claude/sonnet')).toBe('claude');
 		expect(providerOf('codex/gpt-6-sol')).toBe('codex');
+		expect(providerOf('agy/gemini-4-hydrogen-low')).toBe('agy');
+		expect(providerOf('local/gemma-4-12b')).toBe('local');
 		expect(providerOf('anthropic/claude-sonnet-5')).toBe('openrouter');
 	});
 
@@ -30,6 +32,10 @@ describe('setup models', () => {
 		expect(normalizeRef('openrouter', 'google/gemini')).toBe('openrouter/google/gemini');
 		expect(normalizeRef('openrouter', 'codex/gpt-6-sol')).toBe('codex/gpt-6-sol');
 		expect(normalizeRef('codex', '')).toBe('');
+		expect(normalizeRef('agy', 'gemini-4-hydrogen-low')).toBe('agy/gemini-4-hydrogen-low');
+		expect(normalizeRef('openrouter', 'agy/gemini-4-hydrogen-low')).toBe(
+			'agy/gemini-4-hydrogen-low'
+		);
 	});
 
 	it('lists only the jobs whose switch is on', () => {
