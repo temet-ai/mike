@@ -1,9 +1,12 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::process::Command;
+use tempfile::TempDir;
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader, Lines};
+use tokio::process::{Child, Command};
+use tokio::task::JoinHandle;
 
 use super::LlmError;
 
@@ -17,6 +20,11 @@ pub const MODEL_PREFIX: &str = "agy/";
 pub const DEFAULT_BIN: &str = "agy";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 const SCHEMA_FILE: &str = "schema.json";
+const DATA_DIR: &str = "gemini";
+const ACCOUNT_DIR: &str = ".gemini";
+const CLI_DIR: &str = "antigravity-cli";
+const TOKEN_FILE: &str = "antigravity-oauth-token";
+const EXIT_GRACE: Duration = Duration::from_secs(10);
 const SUCCESS: &str = "SUCCESS";
 const DENIED_ACTIONS: [&str; 7] = [
     "command",
@@ -50,6 +58,7 @@ pub fn no_tools_settings() -> String {
 
 pub fn exec_args(model: &str, workdir: &Path, timeout: Duration) -> Vec<String> {
     vec![
+        format!("--gemini_dir={}", data_dir(workdir).display()),
         "--model".to_owned(),
         model.to_owned(),
         "--input-format".to_owned(),
@@ -81,16 +90,6 @@ fn events(stdout: &str) -> impl Iterator<Item = Value> + '_ {
     stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-}
-
-pub fn conversation_id(stdout: &str) -> Option<String> {
-    events(stdout).find_map(|e| {
-        e.get("conversation_id")
-            .or_else(|| e.pointer("/result/conversation_id"))
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned)
-    })
 }
 
 pub fn result_of(stdout: &str) -> Option<Value> {
@@ -143,68 +142,148 @@ fn transport(message: String) -> LlmError {
     LlmError::Transport(message)
 }
 
-fn forget_conversation(bin: &str, stdout: &str) {
-    let Some(id) = conversation_id(stdout) else {
-        return;
-    };
-    let bin = bin.to_owned();
-    tokio::spawn(async move {
-        let cleaned = Command::new(&bin)
-            .args(["conversations", "clean", "-y", &id])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .status()
-            .await;
-        if let Err(e) = cleaned {
-            tracing::warn!(conversation = %id, error = %e, "agy: could not delete the call's saved conversation");
-        }
-    });
+pub fn data_dir(workdir: &Path) -> PathBuf {
+    workdir.join(DATA_DIR)
 }
 
-pub async fn run(bin: &str, req: AgyRequest<'_>) -> Result<Value, LlmError> {
+pub fn token_path(gemini_dir: &Path) -> PathBuf {
+    gemini_dir.join(CLI_DIR).join(TOKEN_FILE)
+}
+
+fn account_gemini_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(ACCOUNT_DIR))
+}
+
+pub async fn prepare_data_dir(workdir: &Path, account: Option<&Path>) -> Result<(), LlmError> {
+    let cli_dir = data_dir(workdir).join(CLI_DIR);
+    tokio::fs::create_dir_all(&cli_dir)
+        .await
+        .map_err(|e| transport(format!("agy data folder: {e}")))?;
+    let Some(account) = account else {
+        return Ok(());
+    };
+    match tokio::fs::copy(token_path(account), cli_dir.join(TOKEN_FILE)).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(error = %e, "agy: could not copy the account's login file, so agy relies on the system keyring");
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn new_workdir(schema: &Value) -> Result<TempDir, LlmError> {
     let workdir = tempfile::Builder::new()
         .prefix("mike-agy-")
         .tempdir()
         .map_err(|e| transport(format!("agy workdir: {e}")))?;
     tokio::fs::write(
         workdir.path().join(SCHEMA_FILE),
-        serde_json::to_vec(req.schema)?,
+        serde_json::to_vec(schema)?,
     )
     .await
     .map_err(|e| transport(format!("agy schema file: {e}")))?;
+    prepare_data_dir(workdir.path(), account_gemini_dir().as_deref()).await?;
+    Ok(workdir)
+}
 
-    let mut child = Command::new(bin)
-        .args(exec_args(req.model, workdir.path(), req.timeout))
-        .current_dir(workdir.path())
+fn spawn(bin: &str, req: &AgyRequest<'_>, workdir: &Path) -> Result<Child, LlmError> {
+    Command::new(bin)
+        .args(exec_args(req.model, workdir, req.timeout))
+        .current_dir(workdir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| transport(format!("agy could not start ({bin}): {e}")))?;
+        .map_err(|e| transport(format!("agy could not start ({bin}): {e}")))
+}
 
+fn is_result(line: &str) -> bool {
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .and_then(|e| {
+            e.get("event")
+                .and_then(Value::as_str)
+                .map(|ev| ev == "result")
+        })
+        .unwrap_or(false)
+}
+
+pub async fn read_to_result<R: AsyncBufRead + Unpin>(
+    lines: &mut Lines<R>,
+) -> std::io::Result<String> {
+    let mut seen = String::new();
+    while let Some(line) = lines.next_line().await? {
+        seen.push_str(&line);
+        seen.push('\n');
+        if is_result(&line) {
+            break;
+        }
+    }
+    Ok(seen)
+}
+
+async fn read_all<R: AsyncRead + Unpin>(reader: Option<R>) -> String {
+    let mut text = String::new();
+    if let Some(mut reader) = reader {
+        let _ = reader.read_to_string(&mut text).await;
+    }
+    text
+}
+
+fn finish_in_background<R>(mut child: Child, mut rest: Lines<R>, workdir: TempDir)
+where
+    R: AsyncBufRead + Unpin + Send + 'static,
+{
+    tokio::spawn(async move {
+        let exited = tokio::time::timeout(EXIT_GRACE, async {
+            while let Ok(Some(_)) = rest.next_line().await {}
+            child.wait().await
+        })
+        .await;
+        if exited.is_err() {
+            let _ = child.kill().await;
+        }
+        drop(workdir);
+    });
+}
+
+async fn failure(mut child: Child, seen: &str, stderr: JoinHandle<String>) -> LlmError {
+    let status = match tokio::time::timeout(EXIT_GRACE, child.wait()).await {
+        Ok(Ok(status)) => status.to_string(),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => "without exiting".to_owned(),
+    };
+    let stderr = stderr.await.unwrap_or_default();
+    transport(format!(
+        "agy exited {status}: {}",
+        failure_message(seen, &stderr)
+    ))
+}
+
+pub async fn run(bin: &str, req: AgyRequest<'_>) -> Result<Value, LlmError> {
+    let workdir = new_workdir(req.schema).await?;
+    let mut child = spawn(bin, &req, workdir.path())?;
     if let Some(mut stdin) = child.stdin.take() {
         super::child_stdin::write_prompt(&mut stdin, &stdin_message(req.system, req.user))
             .await
             .map_err(|e| transport(format!("agy stdin: {e}")))?;
     }
-
-    let output = tokio::time::timeout(req.timeout, child.wait_with_output())
+    let stderr = tokio::spawn(read_all(child.stderr.take()));
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| transport("agy: no stdout".to_owned()))?;
+    let mut lines = BufReader::new(stdout).lines();
+    let seen = tokio::time::timeout(req.timeout, read_to_result(&mut lines))
         .await
         .map_err(|_| LlmError::Timeout)?
         .map_err(|e| transport(format!("agy: {e}")))?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    forget_conversation(bin, &stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let Some(result) = result_of(&stdout).filter(|_| output.status.success()) else {
-        return Err(transport(format!(
-            "agy exited {}: {}",
-            output.status,
-            failure_message(&stdout, &stderr)
-        )));
-    };
-    completion_payload(req.model, &result).map_err(transport)
+    match result_of(&seen) {
+        Some(result) => {
+            finish_in_background(child, lines, workdir);
+            completion_payload(req.model, &result).map_err(transport)
+        }
+        None => Err(failure(child, &seen, stderr).await),
+    }
 }

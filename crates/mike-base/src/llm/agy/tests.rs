@@ -1,4 +1,7 @@
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use tokio::io::AsyncBufReadExt;
 
 use super::*;
 
@@ -28,6 +31,11 @@ fn exec_args_send_the_prompt_on_stdin_with_every_tool_denied() {
     assert_eq!(pair("--output-format").as_deref(), Some("stream-json"));
     assert_eq!(pair("--json-schema").as_deref(), Some("/tmp/w/schema.json"));
     assert_eq!(pair("--print-timeout").as_deref(), Some("120s"));
+    assert_eq!(
+        args.first().map(String::as_str),
+        Some("--gemini_dir=/tmp/w/gemini")
+    );
+    assert!(!args.iter().any(|a| a == "--log-file"), "{args:?}");
     assert_eq!(args.last().map(String::as_str), Some("-p="));
     let settings: Value =
         serde_json::from_str(&pair("--settings").unwrap_or_default()).unwrap_or(Value::Null);
@@ -106,14 +114,140 @@ fn failure_message_without_a_result_falls_back_to_stderr() {
     assert_eq!(failure_message("not json\n", "  boom \n"), "boom");
 }
 
-#[test]
-fn conversation_id_is_read_from_the_first_event_that_names_one() {
-    assert_eq!(
-        conversation_id(SUCCESS_EVENTS).as_deref(),
-        Some("f7346cd5-9b42-411a-b502-f551db853d19")
-    );
-    assert_eq!(
-        conversation_id("{\"event\":\"init\",\"conversation_id\":\"\"}"),
-        None
-    );
+#[tokio::test]
+async fn prepare_data_dir_copies_the_account_login_file_when_there_is_one() -> anyhow::Result<()> {
+    let account = tempfile::tempdir()?;
+    let workdir = tempfile::tempdir()?;
+    let login = token_path(account.path());
+    tokio::fs::create_dir_all(
+        login
+            .parent()
+            .ok_or_else(|| anyhow::anyhow!("login file has no folder"))?,
+    )
+    .await?;
+    tokio::fs::write(&login, b"token").await?;
+
+    prepare_data_dir(workdir.path(), Some(account.path())).await?;
+
+    let copied = tokio::fs::read(token_path(&data_dir(workdir.path()))).await?;
+    assert_eq!(copied, b"token");
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_data_dir_without_an_account_login_file_leaves_an_empty_folder()
+-> anyhow::Result<()> {
+    let account = tempfile::tempdir()?;
+    let workdir = tempfile::tempdir()?;
+
+    prepare_data_dir(workdir.path(), Some(account.path())).await?;
+
+    let login = token_path(&data_dir(workdir.path()));
+    assert!(login.parent().is_some_and(Path::is_dir));
+    assert!(!login.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_to_result_stops_at_the_result_event_and_leaves_the_rest_unread() -> anyhow::Result<()>
+{
+    let stream = format!("{SUCCESS_EVENTS}{{\"event\":\"shutdown\"}}\n");
+    let mut lines = tokio::io::BufReader::new(stream.as_bytes()).lines();
+
+    let seen = read_to_result(&mut lines).await?;
+
+    assert_eq!(seen, SUCCESS_EVENTS);
+    assert!(result_of(&seen).is_some());
+    let next = lines.next_line().await?;
+    assert_eq!(next.as_deref(), Some("{\"event\":\"shutdown\"}"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_to_result_without_a_result_event_returns_everything_read() -> anyhow::Result<()> {
+    let mut lines =
+        tokio::io::BufReader::new(ERROR_EVENTS.lines().next().unwrap_or_default().as_bytes())
+            .lines();
+
+    let seen = read_to_result(&mut lines).await?;
+
+    assert!(result_of(&seen).is_none());
+    assert!(seen.contains("\"event\":\"init\""));
+    Ok(())
+}
+
+fn fake_agy(dir: &Path, body: &str) -> anyhow::Result<PathBuf> {
+    let path = dir.join("agy");
+    std::fs::write(&path, format!("#!/bin/sh\ncat >/dev/null\n{body}\n"))?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+    Ok(path)
+}
+
+async fn run_fake(bin: &Path, timeout: Duration) -> Result<Value, LlmError> {
+    let schema = json!({"type": "object"});
+    run(
+        &bin.display().to_string(),
+        AgyRequest {
+            model: "gemini-4-hydrogen-low",
+            system: "label it",
+            user: "the text",
+            schema: &schema,
+            timeout,
+        },
+    )
+    .await
+}
+
+fn label_of(payload: &Value) -> Value {
+    payload["choices"][0]["message"]["content"]
+        .as_str()
+        .and_then(|content| serde_json::from_str::<Value>(content).ok())
+        .map(|parsed| parsed["label"].clone())
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn run_answers_at_the_result_event_without_waiting_for_agy_to_exit() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let bin = fake_agy(
+        dir.path(),
+        &format!("cat <<'EOF'\n{SUCCESS_EVENTS}EOF\nexec sleep 600"),
+    )?;
+
+    let payload = run_fake(&bin, Duration::from_secs(20)).await?;
+
+    assert_eq!(label_of(&payload), "Positive");
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_points_agy_at_an_empty_data_folder_inside_its_workdir() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let bin = fake_agy(
+        dir.path(),
+        &format!(
+            "[ \"$1\" = \"--gemini_dir=$PWD/gemini\" ] || exit 9\n[ -d \"$PWD/gemini/antigravity-cli\" ] || exit 8\ncat <<'EOF'\n{SUCCESS_EVENTS}EOF"
+        ),
+    )?;
+
+    let payload = run_fake(&bin, Duration::from_secs(20)).await?;
+
+    assert_eq!(label_of(&payload), "Positive");
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_without_a_result_event_reports_the_exit_and_stderr() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let bin = fake_agy(dir.path(), "echo boom >&2\nexit 3")?;
+
+    let outcome = run_fake(&bin, Duration::from_secs(20)).await;
+
+    let message = match outcome {
+        Err(LlmError::Transport(message)) => message,
+        other => anyhow::bail!("expected a transport error, got {other:?}"),
+    };
+    assert!(message.contains("boom"), "{message}");
+    assert!(message.contains('3'), "{message}");
+    Ok(())
 }
