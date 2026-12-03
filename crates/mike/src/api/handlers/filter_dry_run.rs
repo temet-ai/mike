@@ -10,11 +10,9 @@ pub(crate) async fn dry_run_filter_rules(
     let project_path: String = match serde_json::from_slice::<serde_json::Value>(&raw) {
         Ok(v) => {
             let sp = crate::extract::request::extract_system_prompt(&v);
-            let message_sources = crate::extract::request::collect_project_scan_sources(&v);
-            crate::extract::request::extract_project(crate::extract::request::ProjectSignals {
-                system_prompt: sp.as_deref(),
-                message_sources,
-            })
+            crate::extract::request::extract_project(
+                crate::extract::request::ProjectSignals::from_request(sp.as_deref(), Some(&v)),
+            )
             .unwrap_or_default()
         }
         Err(_) => String::new(),

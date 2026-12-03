@@ -350,20 +350,18 @@ def session_phase(layout, claude, server_env, ports, commit, result):
         return seen["runs"][name]
 
     check(result, "claude_run_1_ready_in_repository", lambda: run_one("ready", "--session-id", session))
-    seen["edit_ceiling_before"] = seen["ceiling"]
-    check(result, "claude_run_2_edit_adds_rule_match", lambda: run_one(
-        "edit", "--resume", session, "--permission-mode", "acceptEdits", "--allowedTools", "Write"))
-    edit_ceiling = seen["ceiling"]
-    require((repo / EDIT_FILE).is_file(), "CODE_FINDINGS_EDIT_NOT_WRITTEN")
-    # A headless session is not placed by its working directory (the proxy ignores the environment block that
-    # arrives as a system-role message, #595), so the watcher learns the folder from the session's Write tool use.
     try:
-        check(result, "repository_watched_after_the_edit", lambda: wait_for(
+        check(result, "repository_watched_after_run_1", lambda: wait_for(
             "CODE_FINDINGS_REPOSITORY_NOT_WATCHED", 150,
             lambda: watched(http_json(inspect_port, "/api/code-findings"), repo) and {"watched": str(repo)}, 2))
     except JourneyError:
         result["diagnostics"] = diagnostics(inspect_port, session)
         raise
+    seen["edit_ceiling_before"] = seen["ceiling"]
+    check(result, "claude_run_2_edit_adds_rule_match", lambda: run_one(
+        "edit", "--resume", session, "--permission-mode", "acceptEdits", "--allowedTools", "Write"))
+    edit_ceiling = seen["ceiling"]
+    require((repo / EDIT_FILE).is_file(), "CODE_FINDINGS_EDIT_NOT_WRITTEN")
 
     def open_finding():
         row = find_finding(http_json(inspect_port, f"/api/code-findings?session={session}&hours=1"), session)
