@@ -218,6 +218,23 @@ async fn verdict_client_error_that_blames_the_request_is_returned_without_trying
 }
 
 #[tokio::test]
+async fn verdict_out_of_credit_link_tries_the_next() -> anyhow::Result<()> {
+    let unpaid = failing(402).await;
+    let healthy = answering(true).await;
+    let chain = SideCallChain::new(vec![
+        link(&unpaid, "google/first")?,
+        link(&healthy, "google/second")?,
+    ]);
+
+    let outcome = chain
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await?;
+
+    assert_eq!(outcome.model, "google/second");
+    Ok(())
+}
+
+#[tokio::test]
 async fn from_models_skips_models_the_builder_cannot_build() -> anyhow::Result<()> {
     let healthy = answering(false).await;
     let models = vec!["google/keyless".to_owned(), "google/keyed".to_owned()];

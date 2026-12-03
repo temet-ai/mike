@@ -114,7 +114,7 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
         | LlmError::UsageLimited { .. } => true,
-        LlmError::Http { status } => matches!(status, 500..=599 | 401 | 403 | 404 | 429),
+        LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
     }
 }
 
