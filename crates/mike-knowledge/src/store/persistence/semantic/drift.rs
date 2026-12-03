@@ -118,6 +118,26 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .await
     }
 
+    pub async fn recorded_drift_streams(
+        self,
+        day: NaiveDate,
+        embedder_key: &str,
+        drift_version: &str,
+    ) -> Result<Vec<String>, PersistError> {
+        crate::metrics::time_db("recorded_drift_streams", async move {
+            Ok(sqlx::query_scalar!(
+                "SELECT stream FROM eval.embedding_drift
+                  WHERE day = $1 AND embedder_key = $2 AND drift_version = $3",
+                day,
+                embedder_key,
+                drift_version,
+            )
+            .fetch_all(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     pub async fn insert_drift_row(self, r: &NewDriftRow<'_>) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("insert_drift_row", async move {
             Ok(sqlx::query_scalar!(

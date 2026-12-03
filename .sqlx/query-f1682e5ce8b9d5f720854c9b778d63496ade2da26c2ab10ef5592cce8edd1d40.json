@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT stream FROM eval.embedding_drift\n                  WHERE day = $1 AND embedder_key = $2 AND drift_version = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stream",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "eval.embedding_drift",
+            "name": "stream"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Date",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f1682e5ce8b9d5f720854c9b778d63496ade2da26c2ab10ef5592cce8edd1d40"
+}
