@@ -52,6 +52,7 @@ pub enum RowChangedTable {
     RuntimeSessionFacts,
     EvalRollups,
     KnowledgeItems,
+    SemanticEmbedders,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
