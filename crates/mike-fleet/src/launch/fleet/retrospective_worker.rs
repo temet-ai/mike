@@ -28,9 +28,10 @@ pub fn spawn(state: &BaseState) {
     state.tracker.clone().spawn(async move {
         let mut breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(900));
         let mut queue = QueueGate::default();
+        let mut audits = AuditGate::default();
         loop {
             let since = state.change_feed.generation();
-            let busy = tick(&state, &persist, &mut breaker, &mut queue).await;
+            let busy = tick(&state, &persist, &mut breaker, &mut queue, &mut audits).await;
             if !super::idle::pause(&state, busy, POLL, since).await {
                 break;
             }
@@ -68,6 +69,51 @@ impl QueueGate {
     }
 }
 
+/// How long after a `launch.fleets` change the open rule audits are read on
+/// every tick, so an audit launch recorded just after the fleet closed is seen.
+pub const AUDIT_SETTLE: Duration = Duration::from_secs(120);
+
+/// Decides when the open rule audits are worth reading. A rule audit is
+/// launched only right after a fleet closes, which writes its `launch.fleets`
+/// row, so while the last read found none open, a wake caused by an unrelated
+/// `launch.launches` write leaves them unread. After a fleet change the audits
+/// are read on every tick for [`AUDIT_SETTLE`], which covers the audit launch
+/// row landing after the fleet row. A missed notice resyncs the feed, which
+/// counts as a change.
+#[derive(Debug, Default)]
+pub struct AuditGate {
+    /// Feed generation taken before the last read that found no open audit.
+    empty_at: Option<Generation>,
+    /// Audits are read on every tick until this instant.
+    watch_until: Option<Instant>,
+}
+
+impl AuditGate {
+    pub fn due(&mut self, feed: &ChangeFeed, now: Instant) -> bool {
+        let Some(at) = self.empty_at else {
+            return true;
+        };
+        if !feed.is_fed() {
+            return true;
+        }
+        if feed.changed_since(&[RowChangedTable::LaunchFleets], at) {
+            self.watch_until = Some(now + AUDIT_SETTLE);
+            return true;
+        }
+        self.watching(now)
+    }
+
+    /// Whether the settle window after a fleet change is still running.
+    pub fn watching(&self, now: Instant) -> bool {
+        self.watch_until.is_some_and(|until| now < until)
+    }
+
+    /// Records a read: `before` is the feed generation taken before it.
+    pub fn read(&mut self, before: Generation, open: bool) {
+        self.empty_at = (!open).then_some(before);
+    }
+}
+
 /// One pass over open rule audits and pending retrospectives. Returns whether
 /// any was found, so the loop keeps ticking only while there is work.
 async fn tick(
@@ -75,8 +121,9 @@ async fn tick(
     persist: &PersistHandle,
     breaker: &mut CircuitBreaker,
     queue: &mut QueueGate,
+    audits: &mut AuditGate,
 ) -> bool {
-    let audits_open = super::rule_audit::close_finished(state, persist).await;
+    let audits_open = read_audits(state, persist, audits).await;
     if breaker.should_skip(Instant::now()) {
         queue.retry();
         return true;
@@ -102,6 +149,19 @@ async fn tick(
         process_owned(state, persist, &row, breaker).await;
     }
     busy
+}
+
+/// Closes finished rule audits when they are due to be read. Returns whether
+/// the loop should keep ticking for them.
+async fn read_audits(state: &BaseState, persist: &PersistHandle, gate: &mut AuditGate) -> bool {
+    let now = Instant::now();
+    if !gate.due(&state.change_feed, now) {
+        return false;
+    }
+    let before = state.change_feed.generation();
+    let open = super::rule_audit::close_finished(state, persist).await;
+    gate.read(before, open);
+    open || gate.watching(now)
 }
 
 async fn process_owned(

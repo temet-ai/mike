@@ -247,7 +247,7 @@ fn shot_of(launch: &LaunchRow, status: Option<(Option<String>, DateTime<Utc>)>) 
 }
 
 /// Closes finished one-shot rule audits. Returns whether any audit launch is
-/// still open (or the launches could not be read).
+/// still open, opened or not yet (or the launches could not be read).
 pub async fn close_finished(state: &BaseState, persist: &PersistHandle) -> bool {
     let launches = match persist
         .launch()
@@ -276,7 +276,7 @@ pub async fn close_finished(state: &BaseState, persist: &PersistHandle) -> bool 
         })
         .collect();
     if audits.is_empty() {
-        return false;
+        return !launches.is_empty();
     }
     let ids: Vec<Uuid> = audits.iter().filter_map(|l| l.session_uuid).collect();
     let summaries = persist
