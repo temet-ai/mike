@@ -98,13 +98,16 @@ fn provider_of(model: &str) -> Provider {
 fn failure_fix(outcome: &LlmRoleOutcome) -> String {
     match outcome.last_http_status {
         Some(402) => format!(
-            "Add credit at {TOP_UP_URL}, or set the role's model to a codex/ model at {MODEL_SETTINGS}."
+            "Add credit at {TOP_UP_URL}, or set the role's model to a codex/ or agy/ model at {MODEL_SETTINGS}."
         ),
         Some(401 | 403) => format!(
             "The provider rejected the credentials. Check the OpenRouter API key, or run `codex login` for a codex/ model or `claude auth login` for a claude/ model, then check the role's model at {MODEL_SETTINGS}."
         ),
         None if provider_of(&outcome.model) == Provider::Codex => format!(
             "Run `codex login status` on the machine that runs the proxy and log in again if it is signed out, or set the role's model to an OpenRouter model at {MODEL_SETTINGS}."
+        ),
+        None if provider_of(&outcome.model) == Provider::Agy => format!(
+            "Run `agy usage` on the machine that runs the proxy; sign in again if it fails, or wait for the Gemini quota it lists, or set the role's model to another provider at {MODEL_SETTINGS}."
         ),
         None if provider_of(&outcome.model) == Provider::Claude => format!(
             "Run `claude auth status` on the machine that runs the proxy and run `claude auth login` if it reports loggedIn false, or set the role's model to an OpenRouter model at {MODEL_SETTINGS}."

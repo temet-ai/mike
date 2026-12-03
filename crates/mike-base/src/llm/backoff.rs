@@ -9,7 +9,7 @@ pub mod backoff_tests;
 
 const BASE_DELAY: Duration = Duration::from_secs(2);
 pub const MAX_DELAY: Duration = Duration::from_secs(60);
-const TRANSPORTS: usize = 4;
+const TRANSPORTS: usize = 5;
 
 #[derive(Default)]
 pub struct TimeoutBackoff {
@@ -22,6 +22,7 @@ fn slot(provider: Provider) -> usize {
         Provider::Claude => 1,
         Provider::Codex => 2,
         Provider::Local => 3,
+        Provider::Agy => 4,
     }
 }
 

@@ -284,6 +284,11 @@ impl OpenRouterClient {
                     .attempt_claude_verdict(&target.model, system, user, schema, live)
                     .await;
             }
+            Provider::Agy => {
+                return self
+                    .attempt_agy_verdict(&target.model, system, user, schema)
+                    .await;
+            }
             Provider::OpenRouter | Provider::Local => {}
         }
 

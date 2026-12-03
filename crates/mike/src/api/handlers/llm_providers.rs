@@ -1,10 +1,16 @@
 use super::*;
+use crate::llm::agy::{self, AgyLogin};
 use crate::llm::codex::{self, CodexLogin};
 use crate::llm::model_ref::{ModelRef, Provider};
 
 const KEY_ENV_SETTING: &str = "steerer.openrouter_api_key_env";
 const DEFAULT_KEY_ENV: &str = "MIKE_STEERER_OPENROUTER_API_KEY";
 const CLAUDE_ALIASES: [&str; 3] = ["haiku", "sonnet", "opus"];
+const AGY_MODELS: [&str; 3] = [
+    "gemini-4-hydrogen-low",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-high",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ProviderModel {
@@ -131,6 +137,12 @@ async fn available_detail(state: &AppState, provider: Provider) -> String {
             "A local OpenAI-compatible server is configured at {}",
             state.settings_overlay.load().llm_local_url
         ),
+        Provider::Agy => match agy::login_status(agy::DEFAULT_BIN).await {
+            AgyLogin::SignedIn(quota) if !quota.is_empty() => {
+                format!("agy is installed and signed in; quota left: {quota}")
+            }
+            _ => "agy is installed and signed in".to_owned(),
+        },
     }
 }
 
@@ -177,6 +189,14 @@ async fn models_for(
             (cli_model_options(provider, &seeds, configured), None)
         }
         Provider::Local => (cli_model_options(provider, &[], configured), None),
+        Provider::Agy => {
+            let tiers = tier_names(state, provider);
+            let seeds: Vec<&str> = AGY_MODELS
+                .into_iter()
+                .chain(tiers.iter().map(String::as_str))
+                .collect();
+            (cli_model_options(provider, &seeds, configured), None)
+        }
     }
 }
 
@@ -192,7 +212,7 @@ async fn provider_entry(
     };
     let key_env_var = match provider {
         Provider::OpenRouter => Some(key_env_var(state).await),
-        Provider::Claude | Provider::Codex => None,
+        Provider::Claude | Provider::Codex | Provider::Agy => None,
         Provider::Local => Some(state.settings_overlay.load().llm_local_api_key_env.clone()),
     };
     let (models, models_error) = models_for(state, provider, configured).await;

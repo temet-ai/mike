@@ -199,15 +199,15 @@ failed, `inert` when the last three or more calls all failed, and `degraded` whe
 switch is on has made no call for 48 hours (72 for the lesson proposer) or at all in seven days.
 The fix line depends on the failure: HTTP 402 names the OpenRouter top-up page, 401 and 403 name
 the credentials, and a `transport_error` on a `codex/` model names `codex login status` (on a
-`claude/` model, `claude auth status`). The row's detail starts with the active `llm.provider`.
-When that provider is `claude` or `codex` and its login is missing on the machine that runs the
+`claude/` model, `claude auth status`; on an `agy/` model, `agy usage`). The row's detail starts with the active `llm.provider`.
+When that provider is `claude`, `codex` or `agy` and its login is missing on the machine that runs the
 proxy, the row reads `inert` with the login fix, and no other provider takes over.
 `worker_toggles` reads `degraded` when the steerer, turn judge, session judge or `judge_lessons`
 switch has been off for two days or more, and for `judge_lessons` it adds how many corrected
 operator turns arrived since the switch went off. This is the situation of mike#608, where
 `judge_lessons` stayed off for nine days after the OpenRouter account ran out of credit.
 
-Calls made through the machine's Codex or Claude Code login (`codex/<model>`, `claude/<model>`)
+Calls made through the machine's Codex, Claude Code or Antigravity login (`codex/<model>`, `claude/<model>`, `agy/<model>`)
 carry tokens but no price. The
 spend API reports them as `subscription_call_count` on every group, caller and total, and the
 usage page shows "Subscription" and "no per-call price" for a row where every call was one. The

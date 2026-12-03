@@ -20,7 +20,7 @@ impl OpenRouterClient {
         let own = ModelRef::parse(&self.inner.model);
         match own.provider {
             Provider::OpenRouter | Provider::Local => own.model,
-            Provider::Claude | Provider::Codex => self.inner.model.clone(),
+            Provider::Claude | Provider::Codex | Provider::Agy => self.inner.model.clone(),
         }
     }
 

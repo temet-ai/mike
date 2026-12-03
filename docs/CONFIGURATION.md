@@ -224,31 +224,32 @@ choices:
 |---|---|---|
 | `claude/<model>`, for example `claude/sonnet` | Claude (the local `claude` login) | `<model>` |
 | `codex/<model>`, for example `codex/gpt-6-sol` | Codex (the local `codex` login) | `<model>` |
+| `agy/<model>`, for example `agy/gemini-4-hydrogen-low` | Antigravity (the local `agy` login) | `<model>` |
 | `openrouter/<vendor>/<model>`, for example `openrouter/anthropic/claude-sonnet-5-5` or `openrouter/openai/gpt-6-sol` | OpenRouter | `<vendor>/<model>` (the `openrouter/` prefix is removed before the HTTP call) |
 | any other name, for example `google/gemini-3.8-flash` | OpenRouter | the name unchanged |
 
 The last row keeps every value stored before the explicit prefix existed working. OpenRouter also
 serves Claude and GPT models, so `openrouter/anthropic/claude-sonnet-5-5` and
-`anthropic/claude-sonnet-5-5` both go to OpenRouter and use the OpenRouter key; only a `claude/` or
-`codex/` prefix selects a local login. An OpenRouter model id that itself begins with
+`anthropic/claude-sonnet-5-5` both go to OpenRouter and use the OpenRouter key; only a `claude/`,
+`codex/` or `agy/` prefix selects a local login. An OpenRouter model id that itself begins with
 `openrouter/`, such as `openrouter/auto`, is still an OpenRouter model id; write it as
 `openrouter/openrouter/auto` to make the provider explicit.
 
 The settings that take this value are `steerer.model`, `judge_worker.model`, `session_judge.model`,
 `judge_lessons.model`, `lesson_relations.proposer_model`, `lesson_relations.adjudicator_model`, the
-nine `llm.provider_models.<provider>.<tier>` settings and the model of each steerer (create, update
-and the bulk "set all steerer models" call). Each accepts any of the four forms above. A blank value
-means "inherit", except for the nine provider model settings, which must name a model. A provider
-prefix with no model after it (`claude/`, `codex/`, `openrouter/`) is refused. A
+twelve `llm.provider_models.<provider>.<tier>` settings and the model of each steerer (create, update
+and the bulk "set all steerer models" call). Each accepts any of the five forms above. A blank value
+means "inherit", except for the twelve provider model settings, which must name a model. A provider
+prefix with no model after it (`claude/`, `codex/`, `agy/`, `openrouter/`) is refused. A
 `llm.provider_models.<provider>.<tier>` setting must be written in its own provider's form. The
 bulk steerer call additionally checks an OpenRouter model against the OpenRouter catalogue (it must
-be a known model that supports structured output); a `claude/` or `codex/` model is accepted
-without a list check because the two CLIs publish no authoritative list.
+be a known model that supports structured output); a `claude/`, `codex/` or `agy/` model is accepted
+without a list check because the CLIs publish no authoritative list.
 
-A job needs the OpenRouter key only when its own model runs on OpenRouter. A job on a `claude/` or
-`codex/` model starts and runs with no key at all, and a missing key does not stop any other job. A
+A job needs the OpenRouter key only when its own model runs on OpenRouter. A job on a `claude/`,
+`codex/` or `agy/` model starts and runs with no key at all, and a missing key does not stop any other job. A
 job whose provider is not available on the machine (no key for OpenRouter, no installed or
-logged-in `claude` or `codex`) is reported `inert` by the `steering` and `llm_role_health` rows of
+logged-in `claude`, `codex` or `agy`) is reported `inert` by the `steering` and `llm_role_health` rows of
 `/api/capabilities`, and the row names the jobs affected and what is missing; the other jobs are
 not affected. A call that reaches an unavailable provider is refused before anything is sent, and
 nothing is recorded in `llm.calls`.
@@ -303,7 +304,7 @@ tier defaults plus every Codex model named in a setting. The route is not expose
 
 The setting `llm.provider` (at `/settings`, group "LLM provider") sends every backend LLM role to
 one provider. Its values are `per_role` (the default: each role keeps the model in its own setting,
-exactly as before), `openrouter`, `claude` and `codex`. With any value but `per_role`, a role's own
+exactly as before), `openrouter`, `claude`, `codex` and `agy`. With any value but `per_role`, a role's own
 model setting is ignored and the role uses the provider's model for its tier instead. The roles
 fall into three tiers:
 
@@ -313,11 +314,12 @@ fall into three tiers:
 | standard | turn judge |
 | strong | steerers and their sub-judges, turn guard labeller, lesson-relations proposer |
 
-Each provider has one model per tier, set in nine settings named
+Each provider has one model per tier, set in twelve settings named
 `llm.provider_models.<provider>.<tier>`. The defaults are `google/gemini-3.5-flash-lite`,
 `google/gemini-3.8-flash` and `openai/gpt-5.6-luna` for OpenRouter; `claude/haiku`, `claude/sonnet`
 and `claude/opus` for Claude; `codex/gpt-6-luna`, `codex/gpt-6-sol` and `codex/gpt-6.1-sol` for
-Codex. A Claude or Codex model must start with `claude/` or `codex/`, and an OpenRouter model must
+Codex; `agy/gemini-4-hydrogen-low`, `agy/gemini-4-hydrogen-medium` and `agy/gemini-4-hydrogen-high`
+for Antigravity. A Claude, Codex or Antigravity model must start with `claude/`, `codex/` or `agy/`, and an OpenRouter model must
 not (an explicit `openrouter/<vendor>/<model>` name is accepted for OpenRouter). The lesson-relations proposer (strong) and adjudicator (fast) must stay on different models.
 
 A change to the provider or to a tier model applies on the next cycle and moves the live turn judge
@@ -325,10 +327,10 @@ and session judge bundles to the new models, the way a change to `judge_worker.m
 settings response lists the swaps in `live_bundle_swaps`. Evaluation runs (`mike eval`) keep the
 model they were asked to test whatever the provider says.
 
-`claude` and `codex` use the login already on the machine, so no OpenRouter key is needed for the
+`claude`, `codex` and `agy` use the login already on the machine, so no OpenRouter key is needed for the
 workers to start. If the chosen provider's login or key is missing, the `llm_role_health` row on
 the home page names the provider and reads `inert` with the fix (`claude auth status`,
-`codex login status`, or the OpenRouter key); mike does not fall back to another provider.
+`codex login status`, `agy usage`, or the OpenRouter key); mike does not fall back to another provider.
 
 ### Running a worker on Claude instead of OpenRouter
 
@@ -361,6 +363,23 @@ does not count these calls; the call-count and per-minute ceilings still apply. 
 proxy unit's `PATH` must reach `codex` (the systemd template carries the mise install
 path). A worker whose model is `codex/` starts and runs without an OpenRouter key, whatever
 `llm.provider` is, and the key is not sent anywhere on a Codex call.
+
+### Running a worker on Antigravity instead of OpenRouter
+
+A model setting, `side_calls.models` included, also accepts `agy/<model>`, for example
+`agy/gemini-4-hydrogen-low`. mike then runs the local `agy` binary in print mode in a temporary
+folder (`agy --model <model> --input-format stream-json --output-format stream-json --json-schema
+<verdict schema file> --settings <deny every tool> --disable-slash-commands --print-timeout 120s
+-p=`), with the system and user prompts in one stdin message, under the Google login already on the
+machine, and reads `structured_output` from the result event as the verdict. The session settings
+deny every command, file, URL and MCP action, because the prompts carry captured session text and
+the machine's own agy settings may let tools run unasked. After each call mike deletes the call's
+saved conversation (`agy conversations clean -y <id>`), so the calls do not fill the operator's
+`/resume` list. The model name carries the reasoning level (`-low`, `-medium`, `-high`);
+`llm.reasoning_effort` is not passed. The call is recorded in `llm.calls` with transport `agy`, the
+conversation id as `generation_id` and the token counts agy reports; `cost_usd` is null and the
+calls draw on the account's Gemini quota (`agy usage` shows what is left; `/api/llm/providers`
+repeats it in the provider's detail). The proxy unit's `PATH` must reach `agy`.
 
 ## Knob table
 

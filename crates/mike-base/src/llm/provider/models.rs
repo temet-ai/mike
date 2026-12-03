@@ -23,7 +23,7 @@ const fn slot(
     }
 }
 
-pub const SLOTS: [ModelSlot; 9] = [
+pub const SLOTS: [ModelSlot; 12] = [
     slot(
         "llm.provider_models.openrouter.fast",
         LlmProvider::OpenRouter,
@@ -77,6 +77,24 @@ pub const SLOTS: [ModelSlot; 9] = [
         LlmProvider::Codex,
         ModelTier::Strong,
         "codex/gpt-6.1-sol",
+    ),
+    slot(
+        "llm.provider_models.agy.fast",
+        LlmProvider::Agy,
+        ModelTier::Fast,
+        "agy/gemini-4-hydrogen-low",
+    ),
+    slot(
+        "llm.provider_models.agy.standard",
+        LlmProvider::Agy,
+        ModelTier::Standard,
+        "agy/gemini-4-hydrogen-medium",
+    ),
+    slot(
+        "llm.provider_models.agy.strong",
+        LlmProvider::Agy,
+        ModelTier::Strong,
+        "agy/gemini-4-hydrogen-high",
     ),
 ];
 
@@ -141,7 +159,7 @@ pub fn check_routes_to(provider: LlmProvider, model: &str) -> Result<(), String>
             "must be an OpenRouter model, but `{}` models run through another provider",
             named.provider.prefix()
         ),
-        Provider::Claude | Provider::Codex | Provider::Local => format!(
+        Provider::Claude | Provider::Codex | Provider::Local | Provider::Agy => format!(
             "must start with `{}` followed by a model name, because it is a {} model",
             wanted.prefix(),
             wanted.as_str()

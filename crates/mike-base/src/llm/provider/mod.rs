@@ -24,10 +24,12 @@ pub enum LlmProvider {
     OpenRouter,
     Claude,
     Codex,
+    Agy,
 }
 
 impl LlmProvider {
-    pub const VARIANTS: &'static [&'static str] = &["per_role", "openrouter", "claude", "codex"];
+    pub const VARIANTS: &'static [&'static str] =
+        &["per_role", "openrouter", "claude", "codex", "agy"];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -35,6 +37,7 @@ impl LlmProvider {
             Self::OpenRouter => "openrouter",
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Agy => "agy",
         }
     }
 
@@ -44,6 +47,7 @@ impl LlmProvider {
             "openrouter" => Some(Self::OpenRouter),
             "claude" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
+            "agy" => Some(Self::Agy),
             _ => None,
         }
     }
@@ -54,6 +58,7 @@ impl LlmProvider {
             Self::OpenRouter => "OpenRouter",
             Self::Claude => "Claude (the machine's Claude Code login)",
             Self::Codex => "Codex (the machine's Codex login)",
+            Self::Agy => "Antigravity (the machine's agy login)",
         }
     }
 
@@ -63,6 +68,7 @@ impl LlmProvider {
             Self::OpenRouter => Some(Provider::OpenRouter),
             Self::Claude => Some(Provider::Claude),
             Self::Codex => Some(Provider::Codex),
+            Self::Agy => Some(Provider::Agy),
         }
     }
 }
@@ -94,6 +100,7 @@ pub struct ProviderPolicy {
     openrouter: TierModels,
     claude: TierModels,
     codex: TierModels,
+    agy: TierModels,
 }
 
 impl Default for ProviderPolicy {
@@ -103,6 +110,7 @@ impl Default for ProviderPolicy {
             openrouter: TierModels::defaults_for(LlmProvider::OpenRouter),
             claude: TierModels::defaults_for(LlmProvider::Claude),
             codex: TierModels::defaults_for(LlmProvider::Codex),
+            agy: TierModels::defaults_for(LlmProvider::Agy),
         }
     }
 }
@@ -117,6 +125,7 @@ impl ProviderPolicy {
             LlmProvider::OpenRouter => Some(&self.openrouter),
             LlmProvider::Claude => Some(&self.claude),
             LlmProvider::Codex => Some(&self.codex),
+            LlmProvider::Agy => Some(&self.agy),
             LlmProvider::PerRole => None,
         }
     }
@@ -126,6 +135,7 @@ impl ProviderPolicy {
             LlmProvider::OpenRouter => Some(&mut self.openrouter),
             LlmProvider::Claude => Some(&mut self.claude),
             LlmProvider::Codex => Some(&mut self.codex),
+            LlmProvider::Agy => Some(&mut self.agy),
             LlmProvider::PerRole => None,
         }
     }
@@ -135,6 +145,7 @@ impl ProviderPolicy {
             Provider::OpenRouter => &self.openrouter,
             Provider::Claude => &self.claude,
             Provider::Codex => &self.codex,
+            Provider::Agy => &self.agy,
             Provider::Local => return Vec::new(),
         };
         [ModelTier::Fast, ModelTier::Standard, ModelTier::Strong]
