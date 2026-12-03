@@ -62,3 +62,19 @@ fn collect_sources_empty_when_no_messages() {
     let sources = collect_project_scan_sources(&body);
     assert!(sources.is_empty());
 }
+
+#[test]
+fn collect_system_message_sources_keeps_only_system_role_text() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "user text"},
+            {"role": "system", "content": [
+                {"type": "text", "text": "env block"}
+            ]},
+            {"role": "assistant", "content": "assistant text"},
+            {"role": "system", "content": "second system"}
+        ]
+    });
+    let sources = collect_system_message_sources(&body);
+    assert_eq!(sources, vec!["env block", "second system"]);
+}

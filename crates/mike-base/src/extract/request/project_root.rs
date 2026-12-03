@@ -6,9 +6,7 @@ use super::project_scan::{
 };
 
 pub fn extract_project(sig: ProjectSignals<'_>) -> Option<String> {
-    if let Some(name) =
-        extract_from_working_directory_marker(sig.system_prompt, &sig.message_sources)
-    {
+    if let Some(name) = extract_from_working_directory_marker(&sig) {
         return Some(name);
     }
 
@@ -25,11 +23,12 @@ pub fn extract_project(sig: ProjectSignals<'_>) -> Option<String> {
     extract_shortest_from_contents_of(&all_sources, false)
 }
 
-fn extract_from_working_directory_marker(
-    system_prompt: Option<&str>,
-    message_sources: &[&str],
-) -> Option<String> {
-    let trusted = trusted_working_directory_sources(system_prompt, message_sources);
+fn extract_from_working_directory_marker(sig: &ProjectSignals<'_>) -> Option<String> {
+    let trusted = trusted_working_directory_sources(
+        sig.system_prompt,
+        &sig.system_messages,
+        &sig.message_sources,
+    );
     let path = find_working_directory_path(&trusted)?;
     let root = if scratchpad_parent_session(path).is_some() {
         path.trim_end_matches('/')
@@ -153,6 +152,7 @@ pub fn legacy_trimmed_alias(root: &str) -> Option<String> {
 fn sig_from_prompt(prompt: &str) -> ProjectSignals<'_> {
     ProjectSignals {
         system_prompt: Some(prompt),
+        system_messages: Vec::new(),
         message_sources: Vec::new(),
     }
 }

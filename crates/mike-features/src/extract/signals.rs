@@ -323,14 +323,10 @@ fn extract_claude_code_agent_id(parts: &Parts) -> Option<String> {
 }
 
 fn derive_project_signals(json_body: Option<&Value>, system_prompt: Option<&str>) -> String {
-    let mut message_sources: Vec<&str> = Vec::new();
-    if let Some(b) = json_body {
-        message_sources.extend(request::collect_project_scan_sources(b));
-    }
-    request::extract_project(request::ProjectSignals {
+    request::extract_project(request::ProjectSignals::from_request(
         system_prompt,
-        message_sources,
-    })
+        json_body,
+    ))
     .unwrap_or_default()
 }
 
