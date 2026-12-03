@@ -99,7 +99,10 @@ async fn a_pass_that_reports_the_same_failure_again_is_not_a_new_observation() -
 {
     let db = Db::boot().await?;
     let check = "tool_contract_errors";
-    let (tool, error) = ("mcp__mike__find_text", "invalid arguments: missing field `needle`");
+    let (tool, error) = (
+        "mcp__mike__find_text",
+        "invalid arguments: missing field `needle`",
+    );
     let session = db.session(Uuid::new_v4(), "1 minute").await?;
     let first = db.request(session, "10 minutes", "primary").await?;
     db.tool_error(first, session, tool, error).await?;

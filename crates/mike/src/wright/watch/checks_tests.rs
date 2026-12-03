@@ -177,8 +177,8 @@ async fn session_tool_errors_ignores_bash_commands_that_exit_non_zero() -> anyho
 }
 
 #[tokio::test]
-async fn session_tool_errors_ignores_claude_code_worktree_isolation_refusals()
--> anyhow::Result<()> {
+async fn session_tool_errors_ignores_claude_code_worktree_isolation_refusals() -> anyhow::Result<()>
+{
     let db = Db::boot().await?;
     for _ in 0..3 {
         let session = db.session(Uuid::new_v4(), "1 minute").await?;

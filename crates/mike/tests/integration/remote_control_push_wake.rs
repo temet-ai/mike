@@ -91,15 +91,35 @@ async fn ack(
 }
 
 async fn wait_ack(pool: &sqlx::PgPool, event: Uuid) -> anyhow::Result<()> {
+    wait_injection(
+        pool,
+        event,
+        "SELECT acked_at IS NOT NULL FROM remote_control.injections WHERE event_id=$1",
+    )
+    .await
+}
+
+async fn wait_emitted(pool: &sqlx::PgPool, event: Uuid) -> anyhow::Result<()> {
+    wait_injection(
+        pool,
+        event,
+        "SELECT emitted_at IS NOT NULL FROM remote_control.injections WHERE event_id=$1",
+    )
+    .await
+}
+
+async fn wait_injection(
+    pool: &sqlx::PgPool,
+    event: Uuid,
+    query: &'static str,
+) -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let acked: bool = sqlx::query_scalar(
-                "SELECT acked_at IS NOT NULL FROM remote_control.injections WHERE event_id=$1",
-            )
-            .bind(event)
-            .fetch_one(pool)
-            .await?;
-            if acked {
+            let reached: bool = sqlx::query_scalar(query)
+                .bind(event)
+                .fetch_one(pool)
+                .await?;
+            if reached {
                 return Ok::<_, anyhow::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -198,6 +218,7 @@ async fn mailbox_wakes_through_real_relay_and_correlates_client_receipt() -> any
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("no ID"))?
             .parse()?;
+        wait_emitted(&handle.pool, event).await?;
         let stored: (Vec<u8>, String, bool, bool) = sqlx::query_as("SELECT frame, authored_by, emitted_at IS NOT NULL, acked_at IS NOT NULL FROM remote_control.injections WHERE event_id=$1")
             .bind(event).fetch_one(&handle.pool).await?;
         assert_eq!(stored, (frame.to_vec(), "mike".into(), true, false));

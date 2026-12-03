@@ -335,7 +335,8 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
     /// A write through this handle is seen by its own next read, before the trigger's
     /// notification comes back through the change feed.
     fn followups_written(self) {
-        self.feed_memos.record(RowChangedTable::WrightFollowups, None);
+        self.feed_memos
+            .record(RowChangedTable::WrightFollowups, None);
     }
 
     pub(crate) async fn wright_followup_limits(self) -> Result<FollowupLimits, PersistError> {
