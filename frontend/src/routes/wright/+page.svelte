@@ -36,7 +36,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		commonState,
 		dayAndTime,
 		followupBadge,
-		groupByDay
+		groupByDay,
+		groupProblemsByKind
 	} from '$lib/wright/present';
 	import { createWrightStore } from '$lib/wright/store.svelte';
 	import { proxyEvents } from '$lib/ws.svelte';
@@ -157,7 +158,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	empty: string,
 	onMore: () => void,
 	unmarked: 'open' | 'healthy',
-	seen: string | null = null
+	seen: string | null = null,
+	grouped: boolean = false
 )}
 	{#if feed.status === 'loading'}
 		<WrightNote>Loading.</WrightNote>
@@ -172,26 +174,37 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	{:else if feed.rows.length === 0}
 		<WrightNote>{empty}</WrightNote>
 	{:else}
-		<ul class="wr-rows" role="list">
-			{#each feed.rows as problem (problem.id)}
-				<WrightProblemRow
-					{problem}
-					unmarkedState={unmarked}
-					commonLastSeen={seen}
-					requestOpen={requestedProblem === problem.id}
-					onOpen={(id) => void store.loadDetail(id)}
-				>
-					<WrightProblemDetail
+		{#each grouped ? groupProblemsByKind(feed.rows) : [null] as group (group?.check ?? '')}
+			{#if group !== null}
+				<p class="machine wr-subday">
+					{group.title} · {group.rows.length}{group.shared.length > 0
+						? ` · ${group.shared.join(' · ')}`
+						: ''}
+				</p>
+			{/if}
+			<ul class="wr-rows" role="list">
+				{#each group?.rows ?? feed.rows as problem (problem.id)}
+					<WrightProblemRow
 						{problem}
-						detail={store.details[problem.id]}
-						undo={store.undo}
-						onUndo={(id) => void store.undoAction(id)}
-						onMore={(which) => void store.moreDetail(problem.id, which)}
-						onRetry={() => void store.loadDetail(problem.id)}
-					/>
-				</WrightProblemRow>
-			{/each}
-		</ul>
+						unmarkedState={unmarked}
+						commonLastSeen={seen}
+						grouped={group !== null}
+						sharedFigures={group?.shared ?? []}
+						requestOpen={requestedProblem === problem.id}
+						onOpen={(id) => void store.loadDetail(id)}
+					>
+						<WrightProblemDetail
+							{problem}
+							detail={store.details[problem.id]}
+							undo={store.undo}
+							onUndo={(id) => void store.undoAction(id)}
+							onMore={(which) => void store.moreDetail(problem.id, which)}
+							onRetry={() => void store.loadDetail(problem.id)}
+						/>
+					</WrightProblemRow>
+				{/each}
+			</ul>
+		{/each}
 		{#if feed.cursor !== null}
 			<Button variant="outline" size="sm" disabled={feed.loadingMore} onclick={onMore}>
 				Load more
@@ -336,7 +349,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 							'Nothing open. Wright checks every hour, and straight away when something fails.',
 							() => void store.moreOpen(),
 							'open',
-							commonSeen
+							commonSeen,
+							true
 						)}
 					</WrightBand>
 

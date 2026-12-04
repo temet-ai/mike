@@ -19,7 +19,9 @@ import {
 	followupTooltip,
 	problemLinks,
 	problemTitle,
-	repairSteps
+	repairSteps,
+	resourceDisplay,
+	groupProblemsByKind
 } from './present';
 
 describe('pairing fragment', () => {
@@ -62,6 +64,37 @@ describe('problem links', () => {
 	it('titles a known check plainly and an unknown one from its name', () => {
 		expect(problemTitle('undelivered_mail')).toBe('Mail waiting for a seat that is not reading');
 		expect(problemTitle('some_new_check')).toBe('Some new check');
+	});
+});
+
+describe('resource display', () => {
+	const cut = `query 123: ${'x'.repeat(120)}`;
+	it('shows the full statement when it is there', () => {
+		expect(resourceDisplay('SELECT 1', cut)).toEqual({ text: 'SELECT 1', title: 'SELECT 1' });
+	});
+	it('marks a cut query resource with an ellipsis and says the rest was not kept', () => {
+		const shown = resourceDisplay(null, cut);
+		expect(shown.text).toBe(`${cut}…`);
+		expect(shown.title).toContain('was not kept');
+	});
+	it('leaves a short or non-query resource alone', () => {
+		expect(resourceDisplay(null, 'query 1: SELECT 1').text).toBe('query 1: SELECT 1');
+		expect(resourceDisplay(null, 'blocked_dialog').text).toBe('blocked_dialog');
+	});
+});
+
+describe('problem groups', () => {
+	it('groups by check, hoists shared figures and drops zeros', () => {
+		const mk = (id: number, check: string, ev: Record<string, unknown>) =>
+			({ id, check_name: check, latest_evidence: ev }) as never;
+		const groups = groupProblemsByKind([
+			mk(1, 'idle_polls', { window_hours: 0.5, calls: 3, base_calls: 0 }),
+			mk(2, 'slow_queries', { calls: 1 }),
+			mk(3, 'idle_polls', { window_hours: 0.5, calls: 4 })
+		]);
+		expect(groups.map((g) => g.check)).toEqual(['idle_polls', 'slow_queries']);
+		expect(groups[0]!.shared).toEqual(['window 30 min']);
+		expect(groups[1]!.shared).toEqual([]);
 	});
 });
 

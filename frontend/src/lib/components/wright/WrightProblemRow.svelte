@@ -4,7 +4,7 @@
 	import type { WrightProblem } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
-	import { dayAndTime, evidenceFigures, problemLinks, problemTitle } from '$lib/wright/present';
+	import { dayAndTime, evidenceFigures, problemLinks, problemTitle, resourceDisplay } from '$lib/wright/present';
 
 	interface Props {
 		problem: WrightProblem;
@@ -12,6 +12,9 @@
 		unmarkedState?: 'open' | 'healthy' | null;
 		/** When most rows of the list were last seen: the section's count says it, so a row names its own time only when it differs. */
 		commonLastSeen?: string | null;
+		/** The row sits under a heading that names its kind and the figures every row shares. */
+		grouped?: boolean;
+		sharedFigures?: readonly string[];
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
 		/** Called the first time the detail opens, so the page can load it. */
@@ -24,6 +27,8 @@
 		problem,
 		unmarkedState = null,
 		commonLastSeen = null,
+		grouped = false,
+		sharedFigures = [],
 		requestOpen = false,
 		onOpen,
 		children
@@ -45,8 +50,10 @@
 
 	const healthy = $derived(problem.state === 'healthy');
 	const lastSeen = $derived(dayAndTime(problem.last_seen_at));
-	const shownText = $derived(problem.statement ?? problem.resource);
-	const figures = $derived(evidenceFigures(problem.latest_evidence));
+	const shown = $derived(resourceDisplay(problem.statement, problem.resource));
+	const figures = $derived(
+		evidenceFigures(problem.latest_evidence).filter((figure) => !sharedFigures.includes(figure))
+	);
 	const links = $derived<LinkChip[]>(
 		problemLinks(problem).map((link) => ({
 			icon: link.kind === 'problem' ? Link : FileSearch,
@@ -66,8 +73,8 @@
 		aria-controls="problem-{problem.id}-detail"
 		onclick={() => (open = !open)}
 	>
-		<span class="problem__head">
-			<span class="problem__title">{problemTitle(problem.check_name)}</span>
+		<span class="problem__head" class:problem__head--bare={grouped && (healthy ? 'healthy' : 'open') === unmarkedState}>
+			{#if !grouped}<span class="problem__title">{problemTitle(problem.check_name)}</span>{/if}
 			{#if (healthy ? 'healthy' : 'open') !== unmarkedState}
 				<span class="problem__badge">
 					<Badge variant={healthy ? 'chip-active' : 'chip-warning'}>
@@ -76,7 +83,7 @@
 				</span>
 			{/if}
 		</span>
-		<span class="problem__resource" title={shownText}>{shownText}</span>
+		<span class="problem__resource" title={shown.title}>{shown.text}</span>
 		<span class="problem__meta">
 			Opened {dayAndTime(problem.opened_at)}
 			{#if healthy && problem.healthy_at}· healthy {dayAndTime(problem.healthy_at)}
@@ -136,6 +143,10 @@
 		display: flex;
 		align-items: flex-start;
 		gap: var(--space-2);
+	}
+
+	.problem__head--bare {
+		display: none;
 	}
 
 	.problem__title {

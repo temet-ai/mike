@@ -50,7 +50,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		type DropEdge,
 		type MoveDirection
 	} from '$lib/wright/causes';
-	import { dayAndTime } from '$lib/wright/present';
+	import { dayAndTime, resourceDisplay } from '$lib/wright/present';
 
 	interface Props {
 		cause: WrightCause;
@@ -127,6 +127,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		}
 	});
 
+	const shown = $derived(resourceDisplay(cause.statement, cause.resource));
 	const reached = $derived(causeState(cause, waitedHours));
 	const badge = $derived(causeBadge(reached));
 	const Glyph = $derived(GLYPH[reached]);
@@ -261,7 +262,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 					</span>
 				{/if}
 			</span>
-			<span class="cause__resource" title={cause.resource}>{cause.resource}</span>
+			<span class="cause__resource" title={shown.title}>{shown.text}</span>
 			<span class="cause__tags">
 				{#if cause.pinned}
 					<span class="cause__tag cause__tag--pin"><Pin size={11} aria-hidden="true" />Pinned</span>
@@ -352,7 +353,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		<div class="cause__detail" id="cause-{cause.cause_id}-detail">
 			<div class="cause__section">
 				<h3 class="machine cause__h">{cause.statement === null ? 'Resource' : 'Statement'}</h3>
-				<p class="cause__full">{cause.statement ?? cause.resource}</p>
+				<p class="cause__full">{shown.text}</p>
 			</div>
 			<div class="cause__section">
 				<h3 class="machine cause__h">Where it stands</h3>

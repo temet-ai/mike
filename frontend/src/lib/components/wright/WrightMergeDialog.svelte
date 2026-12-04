@@ -10,6 +10,7 @@ chosen to begin with. It closes when the merge worked.
 	import * as Dialog from '$lib/components/ui/dialog';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import { problemsText } from '$lib/wright/causes';
+	import { resourceDisplay } from '$lib/wright/present';
 
 	interface Props {
 		open: boolean;
@@ -56,7 +57,7 @@ chosen to begin with. It closes when the merge worked.
 				<RadioGroup.Item
 					value={String(cause.cause_id)}
 					label={cause.check_name}
-					description="{cause.resource} · {problemsText(cause.problems)}"
+					description="{resourceDisplay(cause.statement, cause.resource).text} · {problemsText(cause.problems)}"
 				/>
 			{/each}
 		</RadioGroup.Root>

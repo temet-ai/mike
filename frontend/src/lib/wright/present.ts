@@ -48,19 +48,86 @@ export function problemTitle(checkName: string): string {
 	return CHECK_TITLES[checkName] ?? humanise(checkName);
 }
 
+/** A group heading names the kind for many rows, so a kind that reads as one instance is pluralised. */
+const GROUP_TITLES: Record<string, string> = {
+	slow_queries: 'Slow database queries'
+};
+
+export function problemGroupTitle(checkName: string): string {
+	return GROUP_TITLES[checkName] ?? problemTitle(checkName);
+}
+
+function minutesText(hours: number): string {
+	const minutes = Math.round(hours * 60);
+	if (minutes < 120) return `${minutes} min`;
+	return `${Math.round((hours * 10)) / 10} h`;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Numbers in the latest evidence, as one line: the full evidence is in the problem's detail. */
 export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 	const out: string[] = [];
 	for (const [key, value] of Object.entries(evidence)) {
-		if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
+		if (typeof value === 'number' && value === 0) {
+			continue;
+		} else if (key === 'window_hours' && typeof value === 'number') {
+			out.push(`window ${minutesText(value)}`);
+		} else if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
 			out.push(`${humanise(key).toLowerCase()} ${value}`);
 		} else if (key === 'window' && typeof value === 'string') {
 			out.push(`window ${value}`);
 		}
 	}
 	return out;
+}
+
+/** How many characters of a statement the stored resource keeps after its "query <id>: " prefix. */
+const RESOURCE_QUERY_CHARS = 120;
+const QUERY_RESOURCE = /^query \S+: ([\s\S]*)$/;
+
+/**
+ * What a row shows for its resource. A query's full statement is shown when the API has it. The
+ * stored resource is a deliberately cut form, so when only that exists a full-length query gets an
+ * ellipsis and its hover says the rest was not kept.
+ */
+export function resourceDisplay(
+	statement: string | null | undefined,
+	resource: string
+): { text: string; title: string } {
+	if (statement) return { text: statement, title: statement };
+	const body = QUERY_RESOURCE.exec(resource)?.[1];
+	if (body !== undefined && body.length >= RESOURCE_QUERY_CHARS) {
+		return {
+			text: `${resource}…`,
+			title: `${resource}…\n\nThe full query text was not kept; this is its first ${RESOURCE_QUERY_CHARS} characters.`
+		};
+	}
+	return { text: resource, title: resource };
+}
+
+export interface ProblemGroup {
+	check: string;
+	title: string;
+	rows: WrightProblem[];
+	/** Figures every row of the group carries: the group's heading says them once. */
+	shared: string[];
+}
+
+/** Problems grouped by the check that raised them, in the order each kind first appears. */
+export function groupProblemsByKind(rows: readonly WrightProblem[]): ProblemGroup[] {
+	const byCheck = new Map<string, WrightProblem[]>();
+	for (const row of rows) {
+		const list = byCheck.get(row.check_name) ?? [];
+		list.push(row);
+		byCheck.set(row.check_name, list);
+	}
+	return [...byCheck].map(([check, list]) => {
+		const lists = list.map((p) => evidenceFigures(p.latest_evidence));
+		const shared =
+			list.length < 2 ? [] : (lists[0] ?? []).filter((figure) => lists.every((l) => l.includes(figure)));
+		return { check, title: problemGroupTitle(check), rows: list, shared };
+	});
 }
 
 /**

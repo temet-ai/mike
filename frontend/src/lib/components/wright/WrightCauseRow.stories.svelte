@@ -174,8 +174,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const line = canvasElement.querySelector('.cause__resource') as HTMLElement;
-		await expect(line.textContent).toBe(LONG_RESOURCE);
-		await expect(line).toHaveAttribute('title', LONG_RESOURCE);
+		// The full statement, not the stored cut resource.
+		await expect(line.textContent).toBe(LONG_STATEMENT);
+		await expect(line).toHaveAttribute('title', LONG_STATEMENT);
 		await expect(line.scrollHeight).toBeLessThanOrEqual(line.clientHeight + 1);
 		// The whole text is one click away.
 		await userEvent.click(canvas.getByRole('button', { name: /slow_queries/, expanded: false }));
@@ -187,6 +188,29 @@
 	{#snippet template()}
 		<ul class="edge" style={frame}>
 			<WrightCauseRow cause={FOUND} waitedHours={WAITED_HOURS} />
+		</ul>
+	{/snippet}
+</Story>
+
+<Story
+	name="Cut resource shows its ellipsis"
+	play={async ({ canvasElement }) => {
+		const line = canvasElement.querySelector('.cause__resource') as HTMLElement;
+		await expect(line.textContent).toBe(`${LONG_RESOURCE}…`);
+		await expect(line.getAttribute('title')).toContain('The full query text was not kept');
+	}}
+>
+	{#snippet template()}
+		<ul class="edge" style={frame}>
+			<WrightCauseRow
+				cause={causeFixture({
+					cause_id: 31,
+					check_name: 'slow_queries',
+					resource: LONG_RESOURCE,
+					statement: null
+				})}
+				waitedHours={WAITED_HOURS}
+			/>
 		</ul>
 	{/snippet}
 </Story>

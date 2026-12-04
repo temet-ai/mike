@@ -55,9 +55,9 @@ export function problemFixture(over: Partial<WrightProblem> = {}): WrightProblem
 
 export const WAITED_HOURS = 6;
 
-/** The long SQL a slow-query cause carries as its resource, as the real API returns it. */
+/** A slow-query cause's stored resource: "query <id>: " and the first 120 characters of the SQL. */
 export const LONG_RESOURCE =
-	'query 6512464039861100498: WITH own_turn AS ( SELECT max(t.id) AS id FROM memory.operator_turns t WHERE t.session_id = $1 AND t.kind = $2 ), prior AS ( SELECT p.id, p.text FROM memory.operator_turns p JOIN own_turn o ON p.id < o.id WHERE p.session_id = $1 ORDER BY p.id DESC LIMIT 20 ) SELECT * FROM prior';
+	'query 6512464039861100498: WITH own_turn AS ( SELECT max(t.id) AS id FROM memory.operator_turns t WHERE t.session_id = $1 AND t.kind = $2 ), prior ';
 
 /** The whole text behind LONG_RESOURCE, which the resource cuts after 120 characters of SQL. */
 export const LONG_STATEMENT =
