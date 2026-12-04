@@ -45,6 +45,14 @@ pub async fn post_mail_claim(
     State(state): State<BaseState>,
     Path(id): Path<String>,
 ) -> Result<Json<MailClaimResponse>, StatusCode> {
+    post_mail_claim_within(state, id, MAIL_CLAIM_BUDGET).await
+}
+
+pub async fn post_mail_claim_within(
+    state: BaseState,
+    id: String,
+    budget: Duration,
+) -> Result<Json<MailClaimResponse>, StatusCode> {
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
@@ -53,7 +61,7 @@ pub async fn post_mail_claim(
         return Ok(Json(MailClaimResponse { blocks: Vec::new() }));
     };
     mark_mailbox_served(&id);
-    let deadline = Instant::now() + MAIL_CLAIM_BUDGET;
+    let deadline = Instant::now() + budget;
     let briefs = by_deadline(deadline, pending_briefs(persist.clone(), session))
         .await
         .unwrap_or_default();

@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use uuid::Uuid;
 
-use crate::api::session_mail::{MailClaimResponse, post_mail_claim};
+use crate::api::session_mail::{MailClaimResponse, post_mail_claim, post_mail_claim_within};
 use crate::config::ProxyConfig;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
@@ -71,6 +71,19 @@ impl Env {
     }
 
     async fn claim(&self) -> anyhow::Result<MailClaimResponse> {
+        let answer = post_mail_claim_within(
+            self.state.base.clone(),
+            self.session.to_string(),
+            Duration::from_secs(30),
+        )
+        .await;
+        let Ok(Json(answer)) = answer else {
+            anyhow::bail!("a UUID session must be answered");
+        };
+        Ok(answer)
+    }
+
+    async fn claim_in_budget(&self) -> anyhow::Result<MailClaimResponse> {
         let Ok(Json(answer)) = post_mail_claim(
             State(self.state.base.clone()),
             Path(self.session.to_string()),
@@ -197,7 +210,7 @@ async fn mail_claim_while_the_pool_is_stalled_answers_in_budget_and_keeps_the_me
         .clone();
     let stall = starve_pool(persist.pool(), Duration::from_secs(3)).await?;
     let started = Instant::now();
-    let during = env.claim().await?;
+    let during = env.claim_in_budget().await?;
     let elapsed = started.elapsed();
     eprintln!("mail claim during a 3 s pool stall answered in {elapsed:?}");
     assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");

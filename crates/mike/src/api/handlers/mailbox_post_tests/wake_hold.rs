@@ -27,6 +27,19 @@ async fn asked(server: &MockServer) -> usize {
     server.received_requests().await.map_or(0, |r| r.len())
 }
 
+async fn asked_reaches(server: &MockServer, count: usize) -> anyhow::Result<()> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while asked(server).await < count {
+        anyhow::ensure!(
+            tokio::time::Instant::now() < deadline,
+            "the decision server was asked {} times, expected {count}",
+            asked(server).await
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
 fn layer(f: &Fleet, on: bool) {
     let mut toggles = (**f.env.state.feature_toggle_overlay.load()).clone();
     toggles.decisions = on;
@@ -188,7 +201,7 @@ async fn directed_reply_to_the_seats_own_message_is_never_held() -> anyhow::Resu
         unsigned: false,
         message: "here is the answer".to_owned(),
         thread_id: None,
-        in_reply_to: Some(parent),
+        in_reply_to: Some(parent.clone()),
         subject: None,
         tags: None,
         context: Vec::new(),
@@ -203,6 +216,12 @@ async fn directed_reply_to_the_seats_own_message_is_never_held() -> anyhow::Resu
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    let reply_uuid = body["message_uuid"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("no message_uuid in {body}"))?;
+    queued(&f, Uuid::parse_str(&parent)?).await?;
+    queued(&f, Uuid::parse_str(reply_uuid)?).await?;
+    asked_reaches(&server, 1).await?;
     assert_eq!(asked(&server).await, 1);
     assert_eq!(claimed(&f, f.t2.session, true).await?, 1);
     f.env.cleanup().await
