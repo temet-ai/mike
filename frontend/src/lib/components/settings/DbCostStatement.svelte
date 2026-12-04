@@ -50,7 +50,7 @@
 	{:else if failed !== null}
 		<p class="dbs-note" role="alert">Could not load the statement: {failed}</p>
 	{/if}
-	<p class="dbs-facts">budgets: <code>[db_cost]</code> in config.toml</p>
+	<div class="dbs-facts"><MarkdownText text="budgets: `[db_cost]` in config.toml" /></div>
 </div>
 
 <style>
