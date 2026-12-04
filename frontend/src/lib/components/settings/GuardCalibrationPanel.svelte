@@ -174,7 +174,7 @@
 		{/each}
 		{#if rates}
 			<p class="gc-rates" data-calibration-block>
-				{rates.charAt(0).toUpperCase() + rates.slice(1)}
+				{rates}
 			</p>
 		{/if}
 	{/if}

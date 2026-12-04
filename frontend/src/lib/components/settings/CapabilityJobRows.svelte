@@ -2,6 +2,9 @@
 	import { formatSastStamp } from '$lib/time';
 	import { localiseUtc } from './capabilityTime';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { getScheduledJobs } from '$lib/api/scheduledJobs';
+	import { REMOVED_LEASE_JOBS, leaseJobName } from './leaseJobNames';
 	import {
 		STALE_HEARTBEAT_SECONDS,
 		formatHeartbeat,
@@ -17,7 +20,22 @@
 
 	const { kind, detail, fix }: Props = $props();
 
-	const lease = $derived(kind === 'lease' ? parseLeaseDetail(detail) : []);
+	const lease = $derived(
+		kind === 'lease'
+			? parseLeaseDetail(detail).filter((entry) => !REMOVED_LEASE_JOBS.has(entry.job))
+			: []
+	);
+	let scheduledNames = $state<ReadonlyMap<string, string>>(new Map());
+	$effect(() => {
+		if (kind !== 'lease') return;
+		void getScheduledJobs()
+			.then((res) => {
+				scheduledNames = new Map(res.jobs.map((job) => [job.id, job.label]));
+			})
+			.catch(() => {
+				// Without the scheduled names the rows read their keys in sentence case.
+			});
+	});
 	const ownJobs = $derived(lease.filter((entry) => entry.machine === null));
 	const otherJobs = $derived(lease.filter((entry) => entry.machine !== null));
 	const jobs = $derived(kind === 'jobs' ? parseJobsDetail(detail, fix) : []);
@@ -53,13 +71,19 @@
 					<span class="cj-value">{ownJobs.length} jobs</span>
 				</button>
 				{#if ownOpen}
-					<p class="cj-raw">{ownJobs.map((entry) => entry.job).join(', ')}</p>
+					<p class="cj-raw cj-prose">
+						{ownJobs.map((entry) => leaseJobName(entry.job, scheduledNames)).join(', ')}
+					</p>
 				{/if}
 			{/if}
 			{#each otherJobs as entry (entry.job)}
 				{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
 				<div class="cj-line cj-lease">
-					<span class="cj-name cj-mono">{entry.job}</span>
+					<Tooltip text={entry.job}>
+						{#snippet child({ props })}
+							<span {...props} class="cj-name">{leaseJobName(entry.job, scheduledNames)}</span>
+						{/snippet}
+					</Tooltip>
 					<span class="cj-value" class:cj-stale={stale}>
 						{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
 					</span>
@@ -160,8 +184,8 @@
 		overflow-wrap: anywhere;
 		color: var(--text-1);
 	}
-	.cj-mono {
-		font-family: var(--font-mono);
+	.cj-raw.cj-prose {
+		font-family: inherit;
 	}
 	.cj-value {
 		white-space: nowrap;

@@ -177,12 +177,12 @@
 				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
 				{#if !compact && !hideScope && setting.scope === 'session'}
 					<Tooltip text="Each session keeps its own value.">
-						<span class="cfg-row-applies">Per session</span>
+						<span class="applies-tag">Per session</span>
 					</Tooltip>
 				{/if}
 				{#if applies && setting.applies !== baseApplies}
 					<Tooltip text={applies.detail}>
-						<span class="cfg-row-applies">{applies.label}</span>
+						<span class="applies-tag">{applies.label}</span>
 					</Tooltip>
 				{/if}
 			</div>
@@ -420,11 +420,6 @@
 		padding-top: 4px;
 	}
 
-	/* In the row's bottom padding, so saving never adds a line. */
-	.cfg-row-applies {
-		font-size: var(--text-xs);
-		color: var(--text-3);
-	}
 	.cfg-save-status {
 		position: absolute;
 		right: 20px;

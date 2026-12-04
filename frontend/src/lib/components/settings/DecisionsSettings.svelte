@@ -43,7 +43,7 @@
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">
 	{#snippet action()}
 		<Tooltip text="A change applies to the next decision; nothing needs a restart.">
-			<span class="dec-applies">Next decision</span>
+			<span class="applies-tag">Next decision</span>
 		</Tooltip>
 	{/snippet}
 	{#if feature !== null}
@@ -67,9 +67,4 @@
 	{/each}
 </SettingsSection>
 
-<style>
-	.dec-applies {
-		font-size: var(--text-xs);
-		color: var(--text-3);
-	}
-</style>
+

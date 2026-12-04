@@ -52,7 +52,7 @@
 			{/if}
 		</span>
 		{#if badge}
-			<span class="cfg-sec-badge cfg-sec-badge--{badgeVariant}">{badge}</span>
+			<span class="applies-tag" data-variant={badgeVariant}>{badge}</span>
 		{/if}
 		<span class="cfg-sec-fill"></span>
 		{#if action}
@@ -120,20 +120,6 @@
 	.cfg-sec-anchor:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
-	}
-	/* A scope tag is plain text beside the title, not a box. */
-	.cfg-sec-badge {
-		font-family: var(--font-machine);
-		font-size: var(--text-xs);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		overflow-wrap: anywhere;
-	}
-	.cfg-sec-badge--session {
-		color: var(--text-3);
-	}
-	.cfg-sec-badge--restart {
-		color: var(--status-warning-fg);
 	}
 	.cfg-sec-fill {
 		flex: 1 1 auto;

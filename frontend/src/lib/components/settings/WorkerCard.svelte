@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
-	import Badge from '$lib/components/shared/Badge.svelte';
 	import { toggleAppliesNote } from '$lib/api/settings';
 	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import type { Snippet } from 'svelte';
@@ -92,12 +91,12 @@
 				{/if}
 				{#if rowsNote}
 					<Tooltip text={rowsNote.detail}>
-						<Badge variant="tag-default">Settings: {rowsNote.label.toLowerCase()}</Badge>
+						<span class="applies-tag">Settings: {rowsNote.label.toLowerCase()}</span>
 					</Tooltip>
 				{/if}
 				{#if appliesNote}
 					<Tooltip text={appliesNote.detail}>
-						<Badge variant="tag-default">{appliesNote.label}</Badge>
+						<span class="applies-tag">{appliesNote.label}</span>
 					</Tooltip>
 				{/if}
 				<Switch

@@ -42,7 +42,7 @@
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
 
-	type SectionId = 'sessions' | 'recent' | 'pages' | 'actions' | 'help';
+	type SectionId = 'sessions' | 'recent' | 'pages' | 'settings' | 'actions' | 'help';
 
 	const SESSION_SEARCH_MIN_QUERY = 2;
 	const SESSION_SEARCH_DEBOUNCE_MS = 200;
@@ -55,6 +55,8 @@
 		description: string;
 		icon: typeof Home;
 		keywords?: string;
+		/** Words of the query that matched inside a session's content, shown under the description. */
+		matched?: string;
 		search?: string;
 		disabled?: boolean;
 		disabledReason?: string;
@@ -143,24 +145,26 @@
 		...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
 			kind: 'route',
 			id: `settings:${d.href}`,
-			section: 'pages',
+			section: 'settings',
 			title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
 			description: d.href === '/settings' ? 'General settings and switches' : 'Settings tab',
 			keywords: 'settings',
 			icon: d.icon,
 			href: d.href
 		})),
-		...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(([key, f]) => ({
-			kind: 'route',
-			id: `setting:${key}`,
-			section: 'pages',
-			title: key.startsWith('client_serves_') ? `${f.label} · served by tether` : f.label,
-			description: f.description,
-			keywords: `settings switch ${f.find ?? ''}`,
-			icon: Settings,
-			href: '/settings',
-			search: `?find=${encodeURIComponent(f.label)}`
-		}))
+		...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(
+			([key, f]) => ({
+				kind: 'route',
+				id: `setting:${key}`,
+				section: 'settings',
+				title: key.startsWith('client_serves_') ? `${f.label} · served by tether` : f.label,
+				description: f.description,
+				keywords: `settings switch ${f.find ?? ''}`,
+				icon: Settings,
+				href: '/settings',
+				search: `?find=${encodeURIComponent(f.label)}`
+			})
+		)
 	];
 
 	const PAGES: ReadonlyArray<{
@@ -499,36 +503,76 @@
 		return idScan.sessions.filter((sess) => sess.id.toLowerCase().startsWith(q));
 	});
 
+	/** Where in a session a free-text query matched, for sessions the API returned that are not an id match. */
+	function contentMatch(sess: SessionSummary, q: string): string | undefined {
+		const needle = q.toLowerCase();
+		if (sess.title?.toLowerCase().includes(needle)) return undefined;
+		if (sess.originating_operator_prompt?.toLowerCase().includes(needle)) {
+			return `“${q}” in the first prompt`;
+		}
+		if (sess.narrative_overview?.toLowerCase().includes(needle)) {
+			return `“${q}” in the session overview`;
+		}
+		return `“${q}” in the session's requests`;
+	}
+
 	const sessionHitEntries = $derived<Entry[]>(
 		[
 			...idPrefixHits,
 			...sessionHits.filter((hit) => !idPrefixHits.some((sess) => sess.id === hit.id))
 		].map((sess) => {
-			const title = shortSessionId(sess.id);
-			const descParts: string[] = [];
-			if (sess.project) descParts.push(sess.project);
+			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
+			const descParts: string[] = [shortSessionId(sess.id)];
+			const where = sess.cwd ?? sess.project;
+			if (where) descParts.push(where);
 			descParts.push(`${sess.request_count} request${sess.request_count === 1 ? '' : 's'}`);
 			return {
 				kind: 'route',
 				id: `session:${sess.id}`,
 				section: 'sessions',
-				title,
+				title: sess.title ?? shortSessionId(sess.id),
 				description: descParts.join(' · '),
+				matched: isIdMatch ? undefined : contentMatch(sess, queryTrimmed),
 				icon: MessageSquare,
 				href: `/sessions/${encodeURIComponent(sess.id)}` as KnownPathname
 			};
 		})
 	);
 
+	/**
+	 * A query's words must each appear whole inside an entry's text (a substring, so "recall" finds "Recall"
+	 * but not "Tool errors"); only when no entry matches that way do scattered letters count. Title hits lead.
+	 */
+	function rankEntries(q: string, entries: readonly Entry[]): Entry[] {
+		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+		const hay = (e: Entry) => `${e.title} ${e.description} ${e.keywords ?? ''}`.toLowerCase();
+		const strict = entries.filter((e) => tokens.every((t) => hay(e).includes(t)));
+		if (strict.length === 0) {
+			return match(q, entries, (e) => `${e.title} ${e.description} ${e.keywords ?? ''}`).map(
+				(r) => r.item
+			);
+		}
+		const needle = q.toLowerCase();
+		const tier = (e: Entry): number => {
+			const title = e.title.toLowerCase();
+			if (title === needle) return 4;
+			if (title.startsWith(needle)) return 3;
+			if (title.includes(needle)) return 2;
+			return 1;
+		};
+		return strict
+			.map((e, i) => ({ e, i, t: tier(e) }))
+			.sort((a, b) => b.t - a.t || a.i - b.i)
+			.map((r) => r.e);
+	}
+
+	/** Sessions lead only when the query reads as the start of a session id. */
+	const sessionsFirst = $derived(ID_PREFIX_RE.test(queryTrimmed));
+
 	const visibleEntries = $derived.by(() => {
 		const q = queryTrimmed;
 		if (q.length === 0) return allEntries;
-		const fuzzy = match(
-			q,
-			allEntries,
-			(e) => `${e.title} ${e.description} ${e.keywords ?? ''}`
-		).map((r) => r.item);
-		return [...sessionHitEntries, ...fuzzy];
+		return [...sessionHitEntries, ...rankEntries(q, allEntries)];
 	});
 
 	const groupedSections = $derived.by<Array<{ id: SectionId; label: string; entries: Entry[] }>>(
@@ -536,6 +580,7 @@
 			const order: Array<{ id: SectionId; label: string }> = [
 				{ id: 'recent', label: 'Recent' },
 				{ id: 'pages', label: 'Pages' },
+				{ id: 'settings', label: 'Settings' },
 				{ id: 'actions', label: 'Actions' },
 				{ id: 'help', label: 'Help' }
 			];
@@ -544,17 +589,21 @@
 				const sections: Array<{ id: SectionId; label: string; entries: Entry[] }> = [];
 				const sessionEntries = visibleEntries.filter((e) => e.section === 'sessions');
 				const fuzzyEntries = visibleEntries.filter((e) => e.section !== 'sessions');
-				if (sessionEntries.length > 0) {
-					sections.push({
-						id: 'sessions',
-						label: `Sessions · ${sessionEntries.length}`,
-						entries: sessionEntries
-					});
-				}
+				const sessionSection =
+					sessionEntries.length > 0
+						? {
+								id: 'sessions' as const,
+								label: `Sessions · ${sessionEntries.length}`,
+								entries: sessionEntries
+							}
+						: null;
+				if (sessionSection && sessionsFirst) sections.push(sessionSection);
 				for (const o of order) {
 					const entries = fuzzyEntries.filter((e) => e.section === o.id);
 					if (entries.length > 0)
 						sections.push({ id: o.id, label: `${o.label} · ${entries.length}`, entries });
+					if (o.id === 'settings' && sessionSection && !sessionsFirst)
+						sections.push(sessionSection);
 				}
 				return sections;
 			}
@@ -717,10 +766,10 @@
 <Dialog.Root open={shellState.commandPaletteOpen} onOpenChange={handleOpenChange}>
 	<Dialog.Content class="!p-0 !gap-0 cmdk-content" scrollBody={false} showCloseButton={false}>
 		<Dialog.Title class="sr-only">Command palette</Dialog.Title>
-		<Dialog.Description class="sr-only"
-			>Search pages, sessions, actions and help. Use the up and down arrow keys to choose a result,
-			then Enter to open it.</Dialog.Description
-		>
+		<Dialog.Description class="sr-only">
+			Search pages, sessions, actions and help. Use the up and down arrow keys to choose a result,
+			then Enter to open it.
+		</Dialog.Description>
 
 		<div class="cmdk-search">
 			<Search class="size-4 text-[var(--text-3)]" aria-hidden="true" />
@@ -816,6 +865,11 @@
 												? entry.disabledReason
 												: entry.description}
 										</span>
+										{#if entry.matched}
+											<span class="cmdk-row-desc" data-slot="cmdk-row-matched">
+												{entry.matched}
+											</span>
+										{/if}
 									</span>
 									{#if entry.section === 'recent'}
 										<Star class="size-3 cmdk-row-recent" aria-hidden="true" />
@@ -830,9 +884,9 @@
 
 		<div class="cmdk-foot" aria-hidden="true">
 			<span class="cmdk-foot-keys">
-				<kbd class="cmdk-kbd"><ArrowUp class="size-3" /></kbd><kbd class="cmdk-kbd"
-					><ArrowDown class="size-3" /></kbd
-				>
+				<kbd class="cmdk-kbd"><ArrowUp class="size-3" /></kbd><kbd class="cmdk-kbd">
+					<ArrowDown class="size-3" />
+				</kbd>
 				navigate
 			</span>
 			<span class="cmdk-foot-keys">

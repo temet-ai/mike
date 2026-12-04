@@ -280,7 +280,7 @@
 								</div>
 							{/if}
 						{/each}
-						<div class="gq-row">
+						<div class="gq-row gq-row--hold">
 							<span class="gq-hold">
 								<Field
 									class="gq-holdback"
@@ -293,11 +293,12 @@
 									}
 								/>
 								<span class="gq-line">%</span>
-								<span class="gq-line">
+								<span class="gq-line gq-stats">
 									{st.live.arms.treated} treated, {st.live.arms.holdback} held back · {effectText(
 										st.effect.status
 									)}
-									· {st.promotions.length} mode changes
+									· {st.promotions.length}
+									{st.promotions.length === 1 ? 'mode change' : 'mode changes'}
 								</span>
 							</span>
 							<span class="gq-end">
@@ -370,7 +371,7 @@
 		color: var(--status-danger-fg);
 	}
 	.gq-q {
-		--gq-cols: minmax(14rem, 20rem) minmax(0, 1fr) 11rem;
+		--gq-cols: 22.5rem minmax(0, 1fr) 11rem;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -394,11 +395,23 @@
 	.gq-row :global(.gq-reason) {
 		grid-column: 1 / 3;
 	}
+	/* The holdback line runs under the Set column too, so its stats stay on one line; Set sits at the end. */
+	.gq-row--hold .gq-hold {
+		grid-column: 1 / 4;
+		grid-row: 1;
+		padding-inline-end: 4.5rem;
+	}
+	.gq-row--hold .gq-end {
+		grid-row: 1;
+	}
 	.gq-hold {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px 4px;
+	}
+	.gq-stats {
+		margin-inline-start: 16px;
 	}
 	.gq-mode-cell {
 		display: flex;

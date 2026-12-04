@@ -609,7 +609,7 @@
 			<div class="st-subsec-head">
 				<span>Refocus</span>
 				<Tooltip text={SETTING_APPLIES['on_restart']?.detail ?? ''}>
-					<span class="st-subsec-tag">{SETTING_APPLIES['on_restart']?.label}</span>
+					<span class="applies-tag">{SETTING_APPLIES['on_restart']?.label}</span>
 				</Tooltip>
 			</div>
 			{@render cfg(
@@ -757,7 +757,6 @@
 	.st-subsec-head {
 		display: flex;
 		align-items: baseline;
-		justify-content: space-between;
 		gap: 12px;
 		font-family: var(--font-display);
 		font-size: max(11px, var(--text-floor, 0px));
@@ -767,14 +766,6 @@
 		color: var(--text-3);
 		padding: 10px 20px 6px;
 		border-bottom: 1px solid var(--border-subtle);
-	}
-	.st-subsec-tag {
-		font-family: var(--font-body, inherit);
-		font-size: var(--text-xs);
-		font-weight: 400;
-		text-transform: none;
-		letter-spacing: 0;
-		color: var(--text-3);
 	}
 	.st-env {
 		--edge: 8px;

@@ -52,7 +52,34 @@ export function sharedRates(lines: CalibrationLine[]): string | null {
 	const first = lines[0];
 	if (!first || first.rates.length === 0) return null;
 	const text = first.rates.join(' · ');
-	return lines.every((l) => l.rates.join(' · ') === text) ? text : null;
+	return lines.every((l) => l.rates.join(' · ') === text) ? ratesSentence(first.rates) : null;
+}
+
+const CORRECTED = /^the operator corrected (\d+) of (\d+) replied turns in (.+)$/;
+const FRUSTRATED = /^(\d+) of (\d+) session ends in (.+?) closed in frustration$/;
+
+/**
+ * "You corrected 159 of 406 replied turns · 17 of 128 sessions ended in frustration, all projects": the
+ * scope is said once when both rates share it. Text that does not match is kept as the API wrote it.
+ */
+export function ratesSentence(rates: string[]): string {
+	const parts: string[] = [];
+	const scopes = new Set<string>();
+	for (const rate of rates) {
+		const corrected = CORRECTED.exec(rate);
+		const frustrated = FRUSTRATED.exec(rate);
+		if (corrected) {
+			parts.push(`You corrected ${corrected[1]} of ${corrected[2]} replied turns`);
+			scopes.add(corrected[3]!);
+		} else if (frustrated) {
+			parts.push(`${frustrated[1]} of ${frustrated[2]} sessions ended in frustration`);
+			scopes.add(frustrated[3]!);
+		} else {
+			return rates.join(' · ');
+		}
+	}
+	const scope = scopes.size === 1 ? [...scopes][0]! : null;
+	return scope === null ? rates.join(' · ') : `${parts.join(' · ')}, ${scope}`;
 }
 
 export const QUESTION_ORDER = [
