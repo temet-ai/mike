@@ -39,12 +39,6 @@
 
 <div class="dbs" data-slot="db-cost-statement">
 	{#if facts !== null}<p class="dbs-facts">{facts}</p>{/if}
-	<p class="dbs-fix">
-		<span class="dbs-lead">Fix:</span>
-		<MarkdownText
-			text="run EXPLAIN (ANALYZE, BUFFERS, IO) on it; the budgets are `[db_cost]` in config.toml."
-		/>
-	</p>
 	{#if sql !== null}
 		<div class="dbs-head">
 			<span class="dbs-label">Worst statement</span>
@@ -56,6 +50,7 @@
 	{:else if failed !== null}
 		<p class="dbs-note" role="alert">Could not load the statement: {failed}</p>
 	{/if}
+	<p class="dbs-facts">budgets: <code>[db_cost]</code> in config.toml</p>
 </div>
 
 <style>
@@ -65,20 +60,11 @@
 		gap: var(--space-1);
 		min-width: 0;
 	}
-	.dbs-facts,
-	.dbs-fix {
+	.dbs-facts {
 		margin: 0;
 		font-size: var(--text-xs);
 		color: var(--text-2);
 		overflow-wrap: anywhere;
-	}
-	.dbs-fix {
-		display: flex;
-		gap: var(--space-1);
-		color: var(--status-warning-fg);
-	}
-	.dbs-lead {
-		font-weight: 600;
 	}
 	.dbs-head {
 		display: flex;

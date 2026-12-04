@@ -24,7 +24,7 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 		href: '/settings/steering'
 	},
 	db_cost: {
-		label: 'see how to cut the cost',
+		label: 'run EXPLAIN on the worst statement',
 		href: null,
 		howToText:
 			'Run EXPLAIN (ANALYZE, BUFFERS, IO) on the worst statement, shown below, and fix its plan, its poll rate or its cache. The budgets are the [db_cost] section of config.toml.'
