@@ -23,6 +23,7 @@
 	} from '$lib/session-flow/boardLayout';
 	import { bornAtMs } from '$lib/session-flow/born';
 	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { flowNowMs, type AgentStatusEvidence } from '$lib/session-flow/agentDetail';
 	import { connectedSet } from '$lib/session-flow/focus';
 	import { chipFor, chipForLiveEvent, type MikeChip } from '$lib/session-flow/serviceRoles';
 	import { buildTraceModel, type FlowTraceEntry } from '$lib/session-flow/traceModel';
@@ -48,6 +49,8 @@
 		naturalHeight?: number;
 		/** The chip just picked; the viewport pans to keep it on screen. */
 		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
+		/** How each agent's work ended, by identity key; shared with the agent pane. */
+		agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
 	}
 
 	let {
@@ -62,8 +65,12 @@
 		onToggleCollapsed,
 		overlay = [],
 		naturalHeight = $bindable(0),
-		focusRequest = $bindable(null)
+		focusRequest = $bindable(null),
+		agentEvidence
 	}: Props = $props();
+
+	/** At the live edge a running agent's time and staleness follow the wall clock, not the last event. */
+	const nowMs = $derived(flowNowMs(atMs, dataset.observationFrontierMs, Date.now()));
 
 	const analyzersObserved = $derived(
 		overlay.some((mark) => chipForLiveEvent(mark.family) === 'analyzers')
@@ -106,7 +113,9 @@
 			selected: selectedActorId,
 			calls: connections.calls,
 			events: connections.events,
-			mikeOut: MIKE_OUT_PAIRS
+			mikeOut: MIKE_OUT_PAIRS,
+			agentEvidence,
+			nowMs
 		})
 	);
 	const routes = $derived(routeBoard(layout.input));

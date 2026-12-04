@@ -335,7 +335,7 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 						<div class="s-card-hd s-card-hd-pad">
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- AGENT_ICON is a hardcoded app-authored SVG constant, no dynamic/captured content -->
 							{@html AGENT_ICON}
-							Agents active
+							Agents dispatched
 							<span class="s-badge">{totalDispatches}</span>
 							{#if AGENT_GROUPS.length > 1}
 								<span class="s-badge-note">· {AGENT_GROUPS.length} types</span>

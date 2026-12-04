@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatClockLabel } from '$lib/time';
 	import { resolve } from '$app/paths';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -171,7 +172,7 @@
 
 	function formatTime(iso: string): string {
 		try {
-			return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+			return formatClockLabel(iso, Date.now());
 		} catch {
 			return iso;
 		}

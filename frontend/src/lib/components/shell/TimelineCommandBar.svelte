@@ -88,7 +88,12 @@
 		},
 		{ key: 'tools', label: 'Tools', icon: Wrench, title: 'Expand all tool cards' },
 		{ key: 'errors', label: 'Errors', icon: AlertTriangle, title: 'Only turns that errored' },
-		{ key: 'dispatch', label: 'Sub-agents', icon: GitBranch, title: 'Only turns with a sub-agent' }
+		{
+			key: 'dispatch',
+			label: 'Agent turns',
+			icon: GitBranch,
+			title: 'Only the turns that dispatched an agent; the number counts those turns'
+		}
 	];
 
 	function roleCount(key: RoleFilter): number | null {

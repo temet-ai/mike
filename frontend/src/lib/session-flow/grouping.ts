@@ -138,11 +138,23 @@ function disambiguateLabels(identities: FlowAgentIdentity[]): FlowAgentIdentity[
 	});
 }
 
+/**
+ * The session's own Remote Control channel is captured as a `worker` actor (its status transitions),
+ * but it is the session itself, not an agent it dispatched.
+ */
+export function isSessionChannelActor(actor: SessionFlowActor): boolean {
+	return (
+		actor.id.startsWith('channel:') || (actor.source?.table.startsWith('remote_control.') ?? false)
+	);
+}
+
 export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentIdentity[] {
 	const dispatches = [...dataset.actors.values()].filter(
 		(actor) => actor.kind === 'unresolved_dispatch'
 	);
-	const workers = [...dataset.actors.values()].filter((actor) => actor.kind === 'worker');
+	const workers = [...dataset.actors.values()].filter(
+		(actor) => actor.kind === 'worker' && !isSessionChannelActor(actor)
+	);
 	const heuristicIds = dispatchHeuristicIds(dataset);
 	const byProducerId = workersByProducerId(workers);
 	const mergedWorkerIds = new Set<string>();

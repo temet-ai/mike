@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatClockLabel } from '$lib/time';
 	import { getContext, untrack } from 'svelte';
 	import {
 		MessageSquare,
@@ -27,7 +28,11 @@
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
 	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
 	import TurnVerdictChips from './TurnVerdictChips.svelte';
-	import { parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
+	import {
+		parseIncomingMessages,
+		parseTeammateMessages,
+		teammateMessagePreview
+	} from './teammateMessage';
 	import { disclose } from '$lib/components/ui/motion';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import {
@@ -43,13 +48,19 @@
 		highlightSegments,
 		turnCollapseKey,
 		ledgerCellState,
+		type AgentCallGroup,
 		type ToolCategory
 	} from './timelineTurnView';
 
 	interface Props {
 		turn: OperatorTurnDto;
-		index: number;
+		/** The operator turn's number; null for a turn another session started, which is not numbered. */
+		index: number | null;
+		/** The session's own calls in this turn. */
 		toolCalls: ToolUseDto[];
+		/** The calls of each agent this turn dispatched, listed under its Agent call. */
+		agentCalls?: AgentCallGroup[];
+		ledgerLoaded?: boolean;
 		ledgerUnavailable: boolean;
 		live: boolean;
 		/** The request was still marked in flight, but the session has been quiet for a long time. */
@@ -73,6 +84,8 @@
 		turn,
 		index,
 		toolCalls,
+		agentCalls = [],
+		ledgerLoaded = true,
 		ledgerUnavailable,
 		live,
 		stalled = false,
@@ -127,9 +140,7 @@
 			formatTokenCount(turn.total_output_tokens) +
 			'↑'
 	);
-	const whenLabel = $derived(
-		new Date(turn.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-	);
+	const whenLabel = $derived(formatClockLabel(turn.created_at, now));
 
 	const displayPrompt = $derived(
 		turn.user_prompt
@@ -149,8 +160,15 @@
 	const headerPreviewText = $derived(
 		plainPreview(isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first)
 	);
+	/** A turn another session started is titled by who sent the message. */
+	const senderTitle = $derived.by((): string | null => {
+		if (turn.prompt_kind !== 'teammate-message') return null;
+		const senders = [...new Set(parseIncomingMessages(turn.user_prompt).map((m) => m.from))];
+		return senders.length > 0 ? `From ${senders.join(', ')}` : null;
+	});
 	/** A turn with no operator text is titled by what authored it, so the kind is not shown a second time as a tag. */
 	const kindTitle = $derived.by((): string | null => {
+		if (senderTitle !== null) return senderTitle;
 		const kind = turn.prompt_kind;
 		if (kind == null || kind === 'operator') return null;
 		const label = isKnownKind(kind) ? KIND_LABEL[kind] : kind;
@@ -165,8 +183,9 @@
 	const compact = $derived(kindTitle !== null);
 
 	const stats = $derived(computeTurnToolStats(toolCalls));
+	const agentCallCount = $derived(agentCalls.reduce((n, group) => n + group.calls.length, 0));
 	const ledgerState = $derived(
-		ledgerCellState(ledgerUnavailable, toolCalls.length, turn.tool_call_count)
+		ledgerCellState(ledgerUnavailable, ledgerLoaded, toolCalls.length + agentCallCount)
 	);
 	const catChips = $derived.by(() => {
 		const cats: ToolCategory[] = ['read', 'edit', 'exec', 'dispatch'];
@@ -181,17 +200,44 @@
 	});
 	const fileCount = $derived(filesTouchedOf(turn).length);
 	const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
-	// The turn's stored count also includes the calls of agents it dispatched; the rows listed are this session's own.
+	// Counted from the calls listed: the session's own, and those of the agents this turn dispatched.
 	const toolSummary = $derived.by(() => {
+		if (ledgerState === 'pending' || ledgerState === 'unavailable') return '';
 		const here = toolCalls.length;
-		const total = turn.tool_call_count;
-		let head: string;
-		if (here === 0) head = plural(total, 'tool call');
-		else if (total > here)
-			head = `${plural(here, 'tool call')} here · ${total - here} in its agents`;
-		else head = plural(here, 'tool call');
+		const head =
+			agentCallCount > 0
+				? `${plural(here, 'tool call')} here · ${agentCallCount} in its agents`
+				: plural(here, 'tool call');
 		return head + (fileCount > 0 ? ` · ${plural(fileCount, 'file')} changed` : '');
 	});
+
+	/** Agents whose Agent call is listed get their calls under that row; the rest follow the list. */
+	const agentGroupByToolId = $derived(
+		new Map(
+			agentCalls
+				.filter((group) => group.dispatchToolId !== null)
+				.map((group) => [group.dispatchToolId!, group])
+		)
+	);
+	const trailingAgentGroups = $derived(
+		agentCalls.filter(
+			(group) =>
+				group.dispatchToolId === null ||
+				!visibleCalls.some((t) => t.tool_id === group.dispatchToolId)
+		)
+	);
+	const agentCallsKey = (group: AgentCallGroup): string =>
+		`turn-agent-calls:${turn.session_id}:${group.key}`;
+	let localAgentOpen = $state<Record<string, boolean>>({});
+	function agentGroupOpen(group: AgentCallGroup): boolean {
+		const key = agentCallsKey(group);
+		return collapseStore ? collapseStore.isExpanded(key, false) : (localAgentOpen[key] ?? false);
+	}
+	function toggleAgentGroup(group: AgentCallGroup): void {
+		const key = agentCallsKey(group);
+		if (collapseStore) collapseStore.toggle(key);
+		else localAgentOpen = { ...localAgentOpen, [key]: !(localAgentOpen[key] ?? false) };
+	}
 
 	let showAllTools = $state(false);
 	const SHOWN_CAP = 24;
@@ -253,6 +299,49 @@
 	});
 </script>
 
+{#snippet toolRow(tool: ToolUseDto)}
+	{@const status = statusFor(tool.request_id)}
+	{@const running = !tool.result && (status === 'Pending' || status === 'Streaming')}
+	{@const dim =
+		(toolFilter !== 'all' && tool.tool_name !== toolFilter) ||
+		(query.length > 0 && !toolCallMatchesQuery(tool, query))}
+	<ToolCallCard
+		{tool}
+		requestNumber={requestNumberFor(tool.request_id)}
+		{maxBytes}
+		{running}
+		{dim}
+		forceOpen={tool.request_id === jumpTargetRequestId}
+		onOpenDrawer={(kind) => onOpenDrawer(tool.request_id, kind)}
+	/>
+{/snippet}
+
+{#snippet agentGroupBlock(group: AgentCallGroup)}
+	{@const groupOpen = agentGroupOpen(group)}
+	<div class="tc-agent-calls" data-slot="agent-calls">
+		<button
+			type="button"
+			class="tc-agent-calls__head"
+			aria-expanded={groupOpen}
+			aria-label={`${groupOpen ? 'Hide' : 'Show'} the ${group.calls.length} tool calls of ${group.label}`}
+			onclick={() => toggleAgentGroup(group)}
+		>
+			<Bot size={11} class="shrink-0 text-[var(--text-3)]" aria-hidden="true" />
+			<span class="text-label text-[var(--text-2)]">{group.label}</span>
+			<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
+				{plural(group.calls.length, 'tool call')}
+			</span>
+		</button>
+		{#if groupOpen}
+			<div class="tc-agent-calls__list" transition:disclose>
+				{#each group.calls as tool (tool.tool_id)}
+					{@render toolRow(tool)}
+				{/each}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
 <div
 	class="tc-elev group/tc @container/tc"
 	data-elevation="card"
@@ -277,17 +366,27 @@
 				data-elevation-trigger
 				data-motion="hover"
 				aria-expanded={open}
-				aria-label={`${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
+				aria-label={index === null
+					? `${open ? 'Collapse' : 'Expand'} ${kindTitle ?? 'turn'}`
+					: `${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
 				onclick={toggle}
 			>
 				<DisclosureMarker {open} size={14} class="shrink-0" />
-				<span
-					class="font-display shrink-0 rounded-[2px] px-1.5 py-0.5 text-xs font-bold"
-					style="color: var(--tc-accent); background: color-mix(in srgb, var(--tc-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tc-accent) 30%, transparent);"
-				>
-					{String(index).padStart(2, '0')}
-				</span>
-				{#if compact}
+				{#if index !== null}
+					<span
+						class="font-display shrink-0 rounded-[2px] px-1.5 py-0.5 text-xs font-bold"
+						style="color: var(--tc-accent); background: color-mix(in srgb, var(--tc-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tc-accent) 30%, transparent);"
+					>
+						{String(index).padStart(2, '0')}
+					</span>
+				{/if}
+				{#if compact && senderTitle !== null}
+					<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
+					<span class="shrink-0 text-xs font-semibold text-[var(--text-2)]">{senderTitle}</span>
+					<span class="tc-compact-title min-w-0 flex-1 text-xs text-[var(--text-1)]">
+						{replyPreviewText}
+					</span>
+				{:else if compact}
 					<Tooltip text={kindTitle ?? ''}>
 						{#snippet child({ props })}
 							<span {...props} class="inline-flex shrink-0" role="img" aria-label={kindTitle}>
@@ -444,21 +543,12 @@
 						{:else}
 							<div class="flex flex-col">
 								{#each visibleCalls as tool (tool.tool_id)}
-									{@const status = statusFor(tool.request_id)}
-									{@const running =
-										!tool.result && (status === 'Pending' || status === 'Streaming')}
-									{@const dim =
-										(toolFilter !== 'all' && tool.tool_name !== toolFilter) ||
-										(query.length > 0 && !toolCallMatchesQuery(tool, query))}
-									<ToolCallCard
-										{tool}
-										requestNumber={requestNumberFor(tool.request_id)}
-										{maxBytes}
-										{running}
-										{dim}
-										forceOpen={tool.request_id === jumpTargetRequestId}
-										onOpenDrawer={(kind) => onOpenDrawer(tool.request_id, kind)}
-									/>
+									{@const group = agentGroupByToolId.get(tool.tool_id)}
+									{@render toolRow(tool)}
+									{#if group}{@render agentGroupBlock(group)}{/if}
+								{/each}
+								{#each trailingAgentGroups as group (group.key)}
+									{@render agentGroupBlock(group)}
 								{/each}
 							</div>
 							{#if hasMoreTools}
@@ -551,7 +641,9 @@
 			<button
 				type="button"
 				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 @max-xl/tc:pl-3.5 text-left hover:bg-[var(--surface-2)]"
-				aria-label={`Expand operator turn ${index} (reply preview)`}
+				aria-label={index === null
+					? `Expand ${kindTitle ?? 'turn'} (reply preview)`
+					: `Expand operator turn ${index} (reply preview)`}
 				onclick={toggle}
 			>
 				<CornerDownRight
@@ -568,6 +660,28 @@
 </div>
 
 <style>
+	.tc-agent-calls {
+		margin: 2px 0 6px 22px;
+	}
+	.tc-agent-calls__head {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 3px 0;
+		text-align: left;
+		cursor: pointer;
+	}
+	.tc-agent-calls__head:hover span:first-of-type {
+		color: var(--interactive-active-fg);
+	}
+	.tc-agent-calls__head:focus-visible {
+		outline: 1px solid var(--interactive-active-border);
+		outline-offset: 2px;
+	}
+	.tc-agent-calls__list {
+		display: flex;
+		flex-direction: column;
+	}
 	.tc {
 		position: relative;
 		--edge: 8px;

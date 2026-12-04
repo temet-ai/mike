@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import { CircleDashed } from '@lucide/svelte';
 	import GoldLabelControl from '$lib/components/eval/GoldLabelControl.svelte';
 	import TitleHint from '$lib/components/shared/TitleHint.svelte';
@@ -73,13 +74,7 @@
 	function formatJudgedAt(iso: string | null): string {
 		if (!iso) return '—';
 		try {
-			return new Date(iso).toLocaleString(undefined, {
-				year: 'numeric',
-				month: 'short',
-				day: 'numeric',
-				hour: '2-digit',
-				minute: '2-digit'
-			});
+			return formatSastStamp(iso);
 		} catch {
 			return iso;
 		}

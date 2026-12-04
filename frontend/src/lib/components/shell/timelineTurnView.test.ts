@@ -12,6 +12,7 @@ import {
 	findTurnForRequestId,
 	highlightSegments,
 	ledgerCellState,
+	assignToolCallsToTurns,
 	mergeMailboxRows,
 	groupWireDeliveries,
 	mergeSteerRows,
@@ -23,7 +24,8 @@ import {
 	toolCallMatchesQuery,
 	turnVisible,
 	type TimelineRow,
-	type TurnRow
+	type TurnRow,
+	type MailboxRow
 } from './timelineTurnView';
 
 function band(overrides: Partial<RequestSummary>): RequestSummary {
@@ -750,6 +752,54 @@ describe('mergeMailboxRows', () => {
 	});
 });
 
+describe('mergeMailboxRows: matching a message to its turn by text', () => {
+	it('puts a message on the teammate turn whose injected text holds it, even when pushed with another', () => {
+		const wireA = turn({
+			turn_id: 1,
+			prompt_kind: 'teammate-message',
+			start_request_id: 10,
+			created_at: '2026-12-04T16:39:25Z',
+			user_prompt:
+				'<cross-session-message from-name="mike">Job b3 is still running since 2026-12-04 16:24:20.3 UTC</cross-session-message>'
+		});
+		const wireB = turn({
+			turn_id: 2,
+			prompt_kind: 'teammate-message',
+			start_request_id: 20,
+			created_at: '2026-12-04T16:39:31Z',
+			user_prompt:
+				'<cross-session-message from-name="mike">The main thread has been idle since 2026-12-04 16:24:20.3 UTC</cross-session-message>'
+		});
+		const rows: TimelineRow[] = [wireA, wireB].map((t) => ({
+			kind: 'turn',
+			turn: t,
+			live: false,
+			firstRequestId: t.start_request_id,
+			firstRequestNumber: 1,
+			lastRequestNumber: 1
+		}));
+		const pushed = { channel_delivered_at: '2026-12-04T16:39:22Z', status: 'consumed' } as const;
+		const job = mailboxMsg({
+			message_uuid: 'job',
+			body: 'Job b3 is still running since 2026-12-04 16:24:20.3 UTC',
+			...pushed
+		});
+		const idle = mailboxMsg({
+			message_uuid: 'idle',
+			body: 'The main thread has been idle since 2026-12-04 16:24:20.3 UTC',
+			...pushed
+		});
+		const { rows: merged } = mergeMailboxRows(rows, [job, idle], () => wireA);
+		const placed = merged
+			.filter((r): r is MailboxRow => r.kind === 'mailbox')
+			.map((r) => [r.message.message_uuid, r.turn?.turn_id]);
+		expect(placed).toEqual([
+			['job', 1],
+			['idle', 2]
+		]);
+	});
+});
+
 describe('mergeSteerRows', () => {
 	it('anchors a steer via trigger_request_id, splicing it immediately after the host housekeeping fold — even though neither the trigger nor the delivered request is a turn member', () => {
 		const t1 = turn({ turn_id: 1, start_request_id: 3, end_request_id: 4 });
@@ -922,20 +972,71 @@ describe('highlightSegments', () => {
 
 describe('ledgerCellState', () => {
 	it('reads "unavailable" when the ledger failed to load, regardless of count', () => {
-		expect(ledgerCellState(true, 0, 0)).toBe('unavailable');
-		expect(ledgerCellState(true, 3, 3)).toBe('unavailable');
+		expect(ledgerCellState(true, false, 0)).toBe('unavailable');
+		expect(ledgerCellState(true, true, 3)).toBe('unavailable');
 	});
 
 	it('reads "empty" when the ledger loaded and this turn genuinely made no calls', () => {
-		expect(ledgerCellState(false, 0, 0)).toBe('empty');
+		expect(ledgerCellState(false, true, 0)).toBe('empty');
 	});
 
 	it('reads "loaded" when the ledger loaded and this turn has calls', () => {
-		expect(ledgerCellState(false, 5, 5)).toBe('loaded');
+		expect(ledgerCellState(false, true, 5)).toBe('loaded');
 	});
 
-	it('reads "pending" when the turn aggregate is ahead of the mapped ledger slice', () => {
-		expect(ledgerCellState(false, 0, 5)).toBe('pending');
+	it('reads "pending" until the ledger has loaded', () => {
+		expect(ledgerCellState(false, false, 0)).toBe('pending');
+	});
+});
+
+describe('assignToolCallsToTurns', () => {
+	const t1 = turn({ turn_id: 1, start_request_id: 10, end_request_id: 19 });
+	const t2 = turn({ turn_id: 2, start_request_id: 20, end_request_id: 40 });
+	const findTurn = (id: number): OperatorTurnDto | null => (id >= 20 ? t2 : id >= 10 ? t1 : null);
+
+	it("files an agent's calls under the turn that dispatched it, not the turn open while it ran", () => {
+		const agent = {
+			key: 'd1',
+			label: 'frontend-reviewer · 8',
+			dispatchRequestId: 12,
+			dispatchToolId: 'tu-agent'
+		};
+		const lookup = {
+			agentOfRequest: new Map([
+				[25, agent],
+				[30, agent]
+			])
+		};
+		const rows = [
+			toolUse({ request_id: 12, tool_id: 'tu-agent', tool_name: 'Agent' }),
+			toolUse({ request_id: 22, tool_id: 'own-2', tool_name: 'Bash' }),
+			toolUse({ request_id: 25, tool_id: 'a-1', agent_instance_id: 7 }),
+			toolUse({ request_id: 30, tool_id: 'a-2', agent_instance_id: 7 })
+		];
+		const { own, agents } = assignToolCallsToTurns(rows, findTurn, lookup, () => null);
+		expect(own.get(1)?.map((t) => t.tool_id)).toEqual(['tu-agent']);
+		expect(own.get(2)?.map((t) => t.tool_id)).toEqual(['own-2']);
+		expect(agents.get(2)).toBeUndefined();
+		const groups = agents.get(1)!;
+		expect(groups).toHaveLength(1);
+		expect(groups[0]!.dispatchToolId).toBe('tu-agent');
+		expect(groups[0]!.calls.map((t) => t.tool_id)).toEqual(['a-1', 'a-2']);
+	});
+
+	it('holds back an agent call the flow has not placed yet rather than calling it the session own', () => {
+		const lookup = { agentOfRequest: new Map() };
+		const rows = [toolUse({ request_id: 25, tool_id: 'a-1', agent_instance_id: 7 })];
+		const { own, agents } = assignToolCallsToTurns(rows, findTurn, lookup, () => 12);
+		expect(own.size).toBe(0);
+		expect(agents.size).toBe(0);
+	});
+
+	it('without the flow, uses the recorded dispatch request of the agent instance', () => {
+		const rows = [
+			toolUse({ request_id: 25, tool_id: 'a-1', agent_instance_id: 7, agent_name: 'ui-designer' })
+		];
+		const { agents } = assignToolCallsToTurns(rows, findTurn, null, () => 12);
+		expect(agents.get(1)?.[0]?.label).toBe('ui-designer');
 	});
 });
 
@@ -1049,6 +1150,31 @@ describe('groupWireDeliveries', () => {
 		expect(grouped.map((r) => r.kind)).toEqual(['delivery']);
 		const only = grouped[0];
 		expect(only?.kind === 'delivery' && only.entries.length).toBe(2);
+	});
+
+	it('keeps the turn row after its cards when the session did work in it', () => {
+		const wire = turn({ turn_id: 3, prompt_kind: 'teammate-message', start_request_id: 30 });
+		const wireRow: TurnRow = {
+			kind: 'turn',
+			turn: wire,
+			live: false,
+			firstRequestId: 30,
+			firstRequestNumber: 1,
+			lastRequestNumber: 4
+		};
+		const grouped = groupWireDeliveries(
+			[
+				{
+					kind: 'mailbox',
+					message: mailboxMsg({ message_uuid: 'c', body: 'The main thread has been idle' }),
+					variant: 'delivered',
+					turn: wire
+				},
+				wireRow
+			],
+			(t) => t.turn_id === 3
+		);
+		expect(grouped.map((r) => r.kind)).toEqual(['delivery', 'turn']);
 	});
 
 	it('leaves a teammate-message turn with no mailbox card as its own row', () => {

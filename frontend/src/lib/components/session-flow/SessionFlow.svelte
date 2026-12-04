@@ -46,6 +46,7 @@
 	import FlowFilterBand from './FlowFilterBand.svelte';
 	import FlowDetailBand from './FlowDetailBand.svelte';
 	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
 	import { defaultLegend } from '$lib/session-flow/legendEntries';
 
 	let {
@@ -81,7 +82,12 @@
 		[...dataset.actors.values()].find((actor) => actor.kind === 'session')
 	);
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
-	const agentIdentityCount = $derived(buildAgentIdentities(dataset).length);
+	const agentIdentities = $derived(buildAgentIdentities(dataset));
+	const agentIdentityCount = $derived(agentIdentities.length);
+	const agentStatus = createAgentStatusEvidence();
+	$effect(() => {
+		agentStatus.sync(dataset, agentIdentities);
+	});
 	const timelineHref = $derived.by(() => {
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('view', 'requests');
@@ -167,6 +173,7 @@
 						stageW={BOARD_STAGE_W}
 						bind:naturalHeight={boardHeight}
 						bind:focusRequest
+						agentEvidence={agentStatus.evidence}
 					/>
 				</FlowBoardViewport>
 			</div>
@@ -175,6 +182,7 @@
 				<FlowDetailBand
 					{dataset}
 					{selection}
+					agentEvidence={agentStatus.evidence}
 					{title}
 					{followId}
 					{onSelect}

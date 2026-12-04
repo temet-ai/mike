@@ -90,10 +90,8 @@ export function formatClockLabel(iso: string | null | undefined, now: number): s
 	const clock = `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`;
 	const nowDate = new Date(now);
 	if (isSameLocalDay(target, nowDate)) return clock;
-	const yesterday = new Date(now - 86_400_000);
-	if (isSameLocalDay(target, yesterday)) return `Yst ${clock}`;
 	const month = target.toLocaleDateString('en-US', { month: 'short' });
-	return `${month} ${target.getDate()} · ${clock}`;
+	return `${target.getDate()} ${month} · ${clock}`;
 }
 
 /** HH:MM:SS on this machine's clock (Dawid's is South African Standard Time), never UTC. */
@@ -125,7 +123,7 @@ export function formatClockAbsolute(iso: string | null | undefined): string {
 	if (!d) return '';
 	const month = d.toLocaleDateString('en-US', { month: 'short' });
 	const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-	return `${month} ${d.getDate()}, ${clock}`;
+	return `${d.getDate()} ${month}, ${clock}`;
 }
 
 function isSameLocalDay(a: Date, b: Date): boolean {

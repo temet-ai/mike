@@ -4,7 +4,7 @@
 	import ValidationStatusIndicator from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import type { ModelBreakdownEntry, SessionTokenUsage } from '$lib/types';
-	import { formatCount, formatDuration, parseIso } from '$lib/time';
+	import { formatClockLabel, formatCount, formatDuration, parseIso } from '$lib/time';
 
 	export type StatusKind = 'ok' | 'live' | 'error' | 'muted';
 
@@ -96,11 +96,7 @@
 	});
 
 	function fmtClock(iso: string | null): string {
-		const d = parseIso(iso);
-		if (!d) return '—';
-		const hh = String(d.getHours()).padStart(2, '0');
-		const mm = String(d.getMinutes()).padStart(2, '0');
-		return `${hh}:${mm}`;
+		return formatClockLabel(iso, now);
 	}
 
 	const spanMs = $derived.by((): number | null => {
@@ -325,28 +321,27 @@
 		margin-bottom: 6px;
 	}
 
-	/* In a stretched card the rows share the spare height instead of leaving a gap under the models. */
+	/* Two tiles a row, as in the agent pane's usage grid: each metric is a label over its value. */
 	.sm-rows {
 		margin: 0;
-		flex: 1 1 auto;
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--hairline);
+		padding: var(--hairline);
+		background: var(--border-default);
 	}
 
 	.sm-row {
 		display: flex;
-		flex: 1 1 auto;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 4px 0;
-		border-top: 1px solid var(--border-subtle);
-	}
-	.sm-row:first-of-type {
-		border-top: none;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+		min-width: 0;
+		padding: 6px 8px 7px;
+		background: var(--surface-2);
 	}
 	.sm-row--stack {
-		flex-direction: column;
+		grid-column: 1 / -1;
 		align-items: stretch;
 		gap: 4px;
 	}
@@ -392,14 +387,14 @@
 	.sm-val {
 		display: flex;
 		flex-direction: column;
-		align-items: flex-end;
+		align-items: flex-start;
 		gap: 1px;
 		margin: 0;
 		min-width: 0;
-		text-align: right;
+		text-align: left;
 	}
 	.sm-val--chips {
-		align-items: flex-end;
+		align-items: flex-start;
 	}
 	.sm-val--wrap {
 		flex-direction: row;

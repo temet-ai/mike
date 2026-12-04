@@ -9,7 +9,7 @@
 		SteeringVocabularyItem
 	} from '$lib/api/steering';
 	import { OUTCOME_TIP, PRECHECK_QUESTION, outcomePhrase } from '$lib/steeringTimeline';
-	import { formatRelative } from '$lib/time';
+	import { formatLocalClock, formatRelative } from '$lib/time';
 	import PrecheckAnswers from './PrecheckAnswers.svelte';
 	import FilesChangedCard from './files-changed-card/FilesChangedCard.svelte';
 	import {
@@ -124,11 +124,7 @@
 	function formatTime(ts: string | null): string {
 		if (!ts) return '—';
 		try {
-			return new Date(ts).toLocaleTimeString(undefined, {
-				hour: '2-digit',
-				minute: '2-digit',
-				second: '2-digit'
-			});
+			return formatLocalClock(Date.parse(ts));
 		} catch {
 			return ts;
 		}

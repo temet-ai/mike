@@ -152,7 +152,7 @@ describe('buildBoardLayout — fleet fixture content', () => {
 		const agentChips = layout.chips.filter((c) => /^w\d+$/.test(c.key));
 		expect(agentChips).toHaveLength(0);
 		const group = layout.chips.find((c) => c.key === 'agents')!;
-		expect(group.sub).toBe('24 OF 24 · 21 IN FLIGHT · 1 ERROR · 2 IDLE');
+		expect(group.sub).toBe('21 RUNNING · 1 FAILED');
 	});
 
 	it('produces a BoardInput the router accepts without throwing, expanded and collapsed', () => {

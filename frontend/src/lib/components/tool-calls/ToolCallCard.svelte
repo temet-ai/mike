@@ -289,7 +289,7 @@
 							<img
 								src={image.src}
 								alt={`${image.type} image returned by ${tool?.tool_name ?? 'the tool'}`}
-								class="block h-auto max-w-[480px] border border-[var(--border-subtle)]"
+								class="block h-auto max-w-full border border-[var(--border-subtle)]"
 							/>
 							<figcaption class="mt-1 font-mono text-micro text-[var(--text-faint)]">
 								{image.type} image · {formatImageBytes(image.bytes)}

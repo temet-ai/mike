@@ -13,6 +13,7 @@
 	} from '$lib/session-flow/__fixtures__/sessionFlow';
 	import { normalizeFlowDataset } from '$lib/session-flow/projection';
 	import type { FlowSelection } from '$lib/session-flow/types';
+	import type { AgentStatusEvidence } from '$lib/session-flow/agentDetail';
 
 	const { Story } = defineMeta({
 		title: 'Sessions/SessionFlow/FlowDetailBand',
@@ -35,6 +36,19 @@
 	const WIRE_ACTIVE = 'wire-active';
 	const WIRE_DONE = 'wire-done';
 	const WIRE_BG = 'wire-bg';
+
+	/** What the board's evidence loader reads from the capture for each agent, by dispatch. */
+	const agentEvidence = new Map<string, AgentStatusEvidence>([
+		[DISPATCH_DONE_ID, { failed: false, resultIsFinal: true, lastOwn: null }],
+		[
+			DISPATCH_BG_ID,
+			{
+				failed: false,
+				resultIsFinal: false,
+				lastOwn: { requestId: 300, stopReason: 'end_turn', endedAtMs: Date.parse(flowTime(90_000)) }
+			}
+		]
+	]);
 
 	const dataset = normalizeFlowDataset({
 		sessionId: FLOW_SESSION_ID,
@@ -334,13 +348,13 @@
 		await waitFor(() => expect(canvas.getByText('Main thread only')).toBeVisible());
 
 		selection = { kind: 'actor', id: WORKER_ACTIVE_ID };
-		await waitFor(() => expect(canvas.getByText('Active')).toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Running')).toBeVisible());
 		await waitFor(() => expect(canvas.getByText('Still working')).toBeVisible());
 		await waitFor(() => expect(canvas.getByText('Prompt')).toBeVisible());
 
-		// A request left open for hours is shown as no response, not as still running.
+		// A request left open for hours is shown as no answer, not as still running.
 		selection = { kind: 'actor', id: WORKER_STALE_ID };
-		await waitFor(() => expect(canvas.getByText('No response')).toBeVisible());
+		await waitFor(() => expect(canvas.getByText('No answer')).toBeVisible());
 		await expect(canvas.queryByText('Still working')).not.toBeInTheDocument();
 
 		selection = { kind: 'actor', id: WORKER_DONE_ID };
@@ -407,6 +421,7 @@
 				onSelect={(next) => (selection = next)}
 				onFollow={(id) => (followId = id)}
 				{onOpenDrawer}
+				{agentEvidence}
 			/>
 		</div>
 	{/snippet}

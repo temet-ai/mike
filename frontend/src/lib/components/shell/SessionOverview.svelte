@@ -408,7 +408,7 @@
 						{#if panels.agents}{@render metricsBlock()}{/if}
 					</div>
 
-					<div class="s-tg-col">
+					<div class="s-tg-col" class:s-tg-col--fit={panels.agents}>
 						{#if !panels.agents}{@render metricsBlock()}{/if}
 						{#if panels.files}
 							<div class="s-tg-files">
@@ -426,7 +426,7 @@
 								<div class="s-card s-card-no-pad edge edge-cyan">
 									<div class="s-card-hd panel-hd s-card-hd-pad">
 										<Users size={12} aria-hidden="true" />
-										Agents active
+										Agents dispatched
 										<span class="s-badge">{totalDispatches}</span>
 										{#if agentGroups.length > 1}
 											<span class="s-badge-note">· {agentGroups.length} types</span>
@@ -672,6 +672,22 @@
 		.s-tg-main > :global(:last-child) {
 			--edge-tl: initial;
 			--edge-br: initial;
+		}
+		/* Files and agents take the height of the column beside them; the agent list scrolls inside it. */
+		.s-tg-col--fit {
+			height: 0;
+			min-height: 100%;
+		}
+		.s-tg-col--fit .s-tg-files {
+			flex: 0 0 auto;
+		}
+		.s-tg-col--fit .s-tg-agents {
+			flex: 1 1 0;
+			min-height: 12rem;
+		}
+		.s-tg-col--fit .s-tg-agents > :global(:last-child) {
+			min-height: 0;
+			overflow-y: auto;
 		}
 	}
 

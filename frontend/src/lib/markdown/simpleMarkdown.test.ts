@@ -122,4 +122,10 @@ describe('plainPreview', () => {
 			'The fix: call serve now then read it'
 		);
 	});
+
+	it('drops XML-style tags a model wrote around its text', () => {
+		expect(plainPreview('<analysis>\nThe brief came from mike.</analysis> Next step')).toBe(
+			'The brief came from mike. Next step'
+		);
+	});
 });

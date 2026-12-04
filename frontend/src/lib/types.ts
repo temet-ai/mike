@@ -42,6 +42,8 @@ export interface RequestSummary {
 	turn_origin?: TurnOrigin;
 	subagent_persona?: string | null;
 	agent_instance_id?: number | null;
+	/** The session request that dispatched the agent this request belongs to. */
+	dispatch_request_id?: number | null;
 	response_tool_count: number;
 	response_tools_used: string[];
 	tool_names: string[];
@@ -1291,6 +1293,9 @@ export interface ToolUseDto {
 	input: unknown;
 	file_path: string | null;
 	ord: number;
+	/** Set on a call made by a sub-agent: the agent instance whose request carried it. */
+	agent_instance_id?: number | null;
+	agent_name?: string | null;
 	result?: {
 		tool_use_id: string;
 		request_id?: number;

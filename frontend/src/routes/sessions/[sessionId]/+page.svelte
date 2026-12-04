@@ -24,6 +24,7 @@
 	import { getSessionHead, getSessionValidationStatus } from '$lib/api';
 	import type { SessionValidationStatusDto } from '$lib/api';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
+	import { buildAgentRequestIndex } from '$lib/session-flow/agentRequestIndex';
 	import type { SessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { createFlowPlayback } from '$lib/session-flow/playback.svelte';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
@@ -56,6 +57,12 @@
 	);
 
 	const sessionId = $derived(page.params.sessionId ?? '');
+	/** Which agent made each request, from the flow's agent ids; the timeline files agent calls by it. */
+	const agentLookup = $derived(
+		flowStore.dataset.sessionId === sessionId && flowStore.dataset.activities.size > 0
+			? buildAgentRequestIndex(flowStore.dataset)
+			: null
+	);
 	const summary = $derived(detailStore.detail?.summary ?? null);
 	let flowLiveDecided = $state(false);
 	$effect(() => {
@@ -511,6 +518,7 @@
 			scrollContainer={pageScrollEl}
 			onRequestActivate={handleRequestActivate}
 			requestIdFilter={flowRequestFilter?.requestIds ?? null}
+			{agentLookup}
 		/>
 	</div>
 

@@ -30,12 +30,12 @@ describe('formatClockLabel', () => {
 		expect(formatClockLabel('2026-07-10T09:05:00', NOW)).toBe('09:05');
 	});
 
-	it('renders yesterday as "Yst HH:MM"', () => {
-		expect(formatClockLabel('2026-07-09T21:00:00', NOW)).toBe('Yst 21:00');
+	it('renders yesterday with its date', () => {
+		expect(formatClockLabel('2026-07-09T21:00:00', NOW)).toBe('9 Jul · 21:00');
 	});
 
 	it('renders older timestamps as "Mon D · HH:MM"', () => {
-		expect(formatClockLabel('2026-07-08T15:00:00', NOW)).toBe('Jul 8 · 15:00');
+		expect(formatClockLabel('2026-07-08T15:00:00', NOW)).toBe('8 Jul · 15:00');
 	});
 
 	it('renders "—" for unparseable input', () => {
@@ -46,7 +46,7 @@ describe('formatClockLabel', () => {
 
 describe('formatClockAbsolute', () => {
 	it('renders "Mon D, HH:MM"', () => {
-		expect(formatClockAbsolute('2026-07-08T15:00:00')).toBe('Jul 8, 15:00');
+		expect(formatClockAbsolute('2026-07-08T15:00:00')).toBe('8 Jul, 15:00');
 	});
 
 	it('renders empty string for unparseable input', () => {

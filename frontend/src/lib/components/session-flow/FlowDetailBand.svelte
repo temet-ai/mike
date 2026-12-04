@@ -32,11 +32,15 @@
 	import {
 		agentCostUsd,
 		agentModels,
-		agentLiveStatus,
+		agentStatusAt,
+		flowNowMs,
 		openRequestIsLive,
 		agentRequestSpan,
+		dispatchResultIsAnswer,
+		resultContentText,
 		toolCallCountsByName,
-		type AgentLiveStatus
+		type AgentLiveStatus,
+		type AgentStatusEvidence
 	} from '$lib/session-flow/agentDetail';
 	import { activitiesOfActor } from '$lib/session-flow/actorActivities';
 	import { fetchRequestDetails } from '$lib/session-flow/agentUsageFetch';
@@ -55,9 +59,12 @@
 		followId = null,
 		onSelect,
 		onFollow,
-		onOpenDrawer
+		onOpenDrawer,
+		agentEvidence
 	}: {
 		dataset: FlowDataset;
+		/** How each agent's work ended, by identity key; the board's chips read the same. */
+		agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
 		selection: FlowSelection;
 		title?: string | null;
 		followId?: string | null;
@@ -95,12 +102,13 @@
 	};
 
 	const STATUS_LABEL: Readonly<Record<AgentLiveStatus, string>> = {
-		active: 'Active',
+		active: 'Running',
 		finished: 'Finished',
 		idle: 'Idle',
-		stalled: 'No response',
+		stalled: 'No answer',
 		failed: 'Failed',
-		not_matched: 'Not matched'
+		not_matched: 'Not matched',
+		checking: 'Checking'
 	};
 
 	const roles = $derived(rolesOf(dataset.actors.values(), dataset.sessionId));
@@ -262,29 +270,6 @@
 		return (input as Record<string, unknown>)[key] === true;
 	}
 
-	const ASYNC_LAUNCH_PREFIX = 'Async agent launched';
-
-	function extractTextBlocks(content: unknown): string | null {
-		if (content === undefined || content === null) return null;
-		if (typeof content === 'string') return content;
-		if (Array.isArray(content)) {
-			const texts: string[] = [];
-			for (const block of content) {
-				if (block && typeof block === 'object') {
-					const text = (block as Record<string, unknown>).text;
-					if (typeof text === 'string') texts.push(text);
-				}
-			}
-			return texts.length > 0 ? texts.join('\n\n') : null;
-		}
-		return null;
-	}
-
-	function isAsyncLaunchNotice(text: string | null, runInBackground: boolean): boolean {
-		if (runInBackground) return true;
-		return text !== null && text.trimStart().startsWith(ASYNC_LAUNCH_PREFIX);
-	}
-
 	interface UsageInfo {
 		status: 'idle' | 'loading' | 'loaded' | 'error';
 		input: number;
@@ -433,43 +418,58 @@
 		return best;
 	});
 
-	/**
-	 * A foreground dispatch returns the agent's own answer as the tool result. A background one returns
-	 * only a launch notice; its answer arrives later as a task notification, so the result row says
-	 * nothing about whether it has finished.
-	 */
-	const resultIsFinal = $derived.by((): boolean => {
-		if (dispatchInfo.status !== 'loaded' || !dispatchInfo.resultRow?.result) return false;
-		const text = extractTextBlocks(dispatchInfo.resultRow.result.content);
-		return !isAsyncLaunchNotice(text, dispatchInfo.runInBackground);
+	/** A tick so a running agent's time moves while its pane is open. */
+	let nowTick = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (nowTick = Date.now()), 15_000);
+		return () => clearInterval(timer);
 	});
 
-	const liveStatus = $derived.by((): AgentLiveStatus | null => {
-		if (!selectedIdentity) return null;
-		return agentLiveStatus({
-			pending: selectedIdentity.pending,
-			failed: dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result?.is_error === true,
-			resultIsFinal,
-			span,
-			answered: usageInfo.answerRequestId !== null,
-			nowMs: Date.now()
-		});
+	/** The pane describes the agent now; with no server clock (a replayed capture) its last event stands in. */
+	const paneNowMs = $derived.by((): number => {
+		const frontier = dataset.observationFrontierMs;
+		const edge = Math.max(frontier ?? 0, dataset.bounds?.endMs ?? 0);
+		return frontier === null ? edge || nowTick : flowNowMs(edge, frontier, nowTick);
 	});
+	const statusView = $derived(
+		selectedIdentity
+			? agentStatusAt(
+					dataset,
+					selectedIdentity,
+					agentEvidence?.get(selectedIdentity.key),
+					paneNowMs,
+					paneNowMs
+				)
+			: null
+	);
+	const liveStatus = $derived(statusView?.status ?? null);
 
 	function clockOf(ms: number): string {
 		return formatLocalClock(ms);
 	}
-	function statusNoteFor(status: AgentLiveStatus | null): string {
-		if (status === null) return '';
-		if (status === 'not_matched')
+	function statusNoteFor(): string {
+		const view = statusView;
+		if (view === null) return '';
+		if (view.status === 'not_matched')
 			return 'The dispatch was captured but none of its requests were matched to it.';
-		if (span.startMs === null) return '';
-		if (status === 'active')
-			return `running ${formatDuration(Date.now() - span.startMs)} · started ${clockOf(span.startMs)}`;
-		if (status === 'stalled')
-			return `request started ${clockOf(span.openSinceMs ?? span.startMs)} · no response recorded`;
-		if (span.endMs === null) return `started ${clockOf(span.startMs)}`;
-		return `took ${formatDuration(span.endMs - span.startMs)} · ${clockOf(span.startMs)} → ${clockOf(span.endMs)}`;
+		if (view.startMs === null) return '';
+		const started = `started ${clockOf(view.startMs)}`;
+		switch (view.status) {
+			case 'active':
+				return `running for ${formatDuration(paneNowMs - view.startMs)} · ${started}`;
+			case 'finished':
+				return view.endMs === null
+					? started
+					: `took ${formatDuration(view.endMs - view.startMs)} · ${clockOf(view.startMs)} → ${clockOf(view.endMs)}`;
+			case 'stalled':
+				return view.open
+					? `request started ${clockOf(view.openSinceMs ?? view.startMs)} · no response recorded`
+					: `no answer recorded · last request ended ${view.endMs === null ? '' : clockOf(view.endMs)}`;
+			case 'failed':
+				return `the dispatch returned an error · ${started}`;
+			default:
+				return started;
+		}
 	}
 
 	interface UsageRow {
@@ -529,12 +529,14 @@
 				label: 'Requests',
 				value: formatCount(requestIds.size),
 				detail:
-					liveStatus === 'active'
-						? '1 in flight'
-						: liveStatus === 'stalled'
+					statusView?.open === true
+						? liveStatus === 'stalled'
 							? 'last one has no response recorded'
+							: '1 in flight'
+						: statusView?.endMs != null
+							? `last ended ${clockOf(statusView.endMs)}`
 							: requestIds.size > 0
-								? 'all completed'
+								? 'none open'
 								: 'none yet',
 				valueClass: 'fdb-v--cyan'
 			}
@@ -644,9 +646,8 @@
 
 	const dispatchResultText = $derived.by((): string | null => {
 		if (dispatchInfo.status !== 'loaded' || !dispatchInfo.resultRow?.result) return null;
-		const extracted = extractTextBlocks(dispatchInfo.resultRow.result.content);
-		if (isAsyncLaunchNotice(extracted, dispatchInfo.runInBackground)) return null;
-		return extracted;
+		if (!dispatchResultIsAnswer(dispatchInfo.resultRow)) return null;
+		return resultContentText(dispatchInfo.resultRow.result.content);
 	});
 	const finalAnswerText = $derived.by((): string | null => {
 		if (dispatchResultText !== null) return dispatchResultText;
@@ -743,7 +744,7 @@
 	const panelModel = $derived(models.length > 0 ? models.join(', ') : null);
 
 	const panelStatusNote = $derived.by((): string => {
-		if (selectedIdentity) return statusNoteFor(panelStatus);
+		if (selectedIdentity) return statusNoteFor();
 		if (isCoordinator) {
 			if (span.open && openRequestIsLive(span.openSinceMs, Date.now()))
 				return 'a main-thread request is in flight';

@@ -242,6 +242,8 @@ export interface DeliveryInfo {
 	at: string;
 	/** The text the proxy injected into the prompt for this delivery. */
 	wireText: string;
+	/** What the session answered to it. */
+	reply: string;
 }
 
 /**
@@ -380,6 +382,35 @@ function deliveryRequestId(
 	return firstRequestIdAtOrAfter(bandsAsc, pushedAt);
 }
 
+function normalizedNotice(text: string, ignoreTime: boolean): string {
+	const flat = text.replace(/\s+/g, ' ').trim();
+	return ignoreTime ? flat.replace(TIMESTAMP_RE, '<time>') : flat;
+}
+
+/**
+ * The teammate-message turn that put this message's text on the wire: the first one at or after the
+ * push whose injected text holds the message, word for word, or, failing that, with the instants it
+ * quotes ignored. Matched by text, so a push answered a few requests late still lands on its turn.
+ */
+function deliveryTurnByText(
+	message: MailboxMessage,
+	teammateTurns: readonly OperatorTurnDto[],
+	claimed: ReadonlySet<number>
+): OperatorTurnDto | null {
+	const pushedAt = message.channel_delivered_at ?? message.consumed_at ?? message.queued_at;
+	const since = pushedAt ? Date.parse(pushedAt) - 5_000 : Number.NEGATIVE_INFINITY;
+	for (const ignoreTime of [false, true]) {
+		const body = normalizedNotice(message.body, ignoreTime);
+		if (body.length === 0) return null;
+		for (const turn of teammateTurns) {
+			if (Date.parse(turn.created_at) < since) continue;
+			if (ignoreTime && claimed.has(turn.turn_id)) continue;
+			if (normalizedNotice(turn.user_prompt, ignoreTime).includes(body)) return turn;
+		}
+	}
+	return null;
+}
+
 export function mergeMailboxRows(
 	rows: readonly TimelineRow[],
 	inboxMessages: readonly MailboxMessage[],
@@ -387,9 +418,14 @@ export function mergeMailboxRows(
 	bandsAsc: readonly RequestSummary[] = []
 ): MailboxMergeResult {
 	const turnRowIndex = new Map<number, number>();
+	const teammateTurns: OperatorTurnDto[] = [];
 	rows.forEach((r, i) => {
-		if (r.kind === 'turn') turnRowIndex.set(r.turn.turn_id, i);
+		if (r.kind !== 'turn') return;
+		turnRowIndex.set(r.turn.turn_id, i);
+		if (r.turn.prompt_kind === 'teammate-message') teammateTurns.push(r.turn);
 	});
+	teammateTurns.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+	const claimed = new Set<number>();
 
 	const attachByTurnId = new Map<number, MailboxRow[]>();
 	const queued: MailboxRow[] = [];
@@ -397,6 +433,15 @@ export function mergeMailboxRows(
 	let earlierUnloadedCount = 0;
 
 	for (const message of inboxMessages) {
+		const byText = deliveryTurnByText(message, teammateTurns, claimed);
+		if (byText !== null) {
+			claimed.add(byText.turn_id);
+			const row: MailboxRow = { kind: 'mailbox', message, variant: 'delivered', turn: byText };
+			const existing = attachByTurnId.get(byText.turn_id);
+			if (existing) existing.push(row);
+			else attachByTurnId.set(byText.turn_id, [row]);
+			continue;
+		}
 		const requestId = deliveryRequestId(message, bandsAsc);
 		if (requestId === 'not-delivered') {
 			queued.push({ kind: 'mailbox', message, variant: 'queued', turn: null });
@@ -452,7 +497,11 @@ function deliverySignature(entry: DeliveryEntry): string {
  * beside it: the turn's row folds into the message cards it delivered. Deliveries that follow one
  * another with identical text become one entry list.
  */
-export function groupWireDeliveries(rows: readonly TimelineRow[]): TimelineRow[] {
+export function groupWireDeliveries(
+	rows: readonly TimelineRow[],
+	/** A wire turn that did work of its own (tool calls, agents) also keeps its turn row after the cards. */
+	didWork: (turn: OperatorTurnDto) => boolean = () => false
+): TimelineRow[] {
 	const out: TimelineRow[] = [];
 	let pending: MailboxRow[] = [];
 	const flush = (): void => {
@@ -482,6 +531,7 @@ export function groupWireDeliveries(rows: readonly TimelineRow[]): TimelineRow[]
 			} else {
 				out.push({ kind: 'delivery', entries: [entry] });
 			}
+			if (didWork(row.turn)) out.push(row);
 			continue;
 		}
 		flush();
@@ -632,10 +682,93 @@ export type LedgerCellState = 'unavailable' | 'empty' | 'pending' | 'loaded';
 
 export function ledgerCellState(
 	ledgerUnavailable: boolean,
-	mappedCount: number,
-	expectedCount: number
+	ledgerLoaded: boolean,
+	mappedCount: number
 ): LedgerCellState {
 	if (ledgerUnavailable) return 'unavailable';
-	if (mappedCount === 0) return expectedCount > 0 ? 'pending' : 'empty';
-	return 'loaded';
+	if (!ledgerLoaded) return 'pending';
+	return mappedCount === 0 ? 'empty' : 'loaded';
+}
+
+/** The calls one agent made, listed under the turn that dispatched it. */
+export interface AgentCallGroup {
+	key: string;
+	label: string;
+	/** The Agent call that started it, when that call is known. */
+	dispatchToolId: string | null;
+	calls: ToolUseDto[];
+}
+
+export interface TurnToolAssignment {
+	/** The session's own calls, by the turn whose window holds their request. */
+	own: Map<number, ToolUseDto[]>;
+	/** Calls its agents made, by the turn that dispatched each agent. */
+	agents: Map<number, AgentCallGroup[]>;
+}
+
+/** An agent as the flow names it: its key, label, and the request and Agent call that dispatched it. */
+export interface AgentLookup {
+	agentOfRequest: ReadonlyMap<
+		number,
+		{ key: string; label: string; dispatchRequestId: number | null; dispatchToolId: string | null }
+	>;
+}
+
+/**
+ * Each tool call goes to the turn it belongs to. A call made by an agent is marked by the agent's own
+ * id on its request (the flow's agent of that request), and it goes under the turn whose request
+ * dispatched that agent, never to whichever turn happened to be open while it ran. Without the flow,
+ * the request's agent instance and its recorded dispatch request stand in.
+ */
+export function assignToolCallsToTurns(
+	rows: readonly ToolUseDto[],
+	findTurnForId: (requestId: number) => OperatorTurnDto | null,
+	lookup: AgentLookup | null,
+	dispatchRequestIdOf: (requestId: number) => number | null
+): TurnToolAssignment {
+	const own = new Map<number, ToolUseDto[]>();
+	const groups = new Map<string, { turnId: number; group: AgentCallGroup }>();
+	for (const row of rows) {
+		const ref = lookup?.agentOfRequest.get(row.request_id);
+		const byInstance = !lookup && row.agent_instance_id != null;
+		if (!ref && !byInstance) {
+			if (lookup && row.agent_instance_id != null) continue;
+			const turn = findTurnForId(row.request_id);
+			if (!turn) continue;
+			const list = own.get(turn.turn_id);
+			if (list) list.push(row);
+			else own.set(turn.turn_id, [row]);
+			continue;
+		}
+		const key = ref ? ref.key : `instance:${row.agent_instance_id}`;
+		const found = groups.get(key);
+		if (found) {
+			found.group.calls.push(row);
+			continue;
+		}
+		// An agent with no recorded dispatch (an unresolved worker) stays under the turn of its first call.
+		const dispatchRequestId = ref ? ref.dispatchRequestId : dispatchRequestIdOf(row.request_id);
+		const turn = findTurnForId(dispatchRequestId ?? row.request_id);
+		if (!turn) continue;
+		groups.set(key, {
+			turnId: turn.turn_id,
+			group: {
+				key,
+				label: ref?.label ?? row.agent_name ?? 'agent',
+				dispatchToolId: ref?.dispatchToolId ?? null,
+				calls: [row]
+			}
+		});
+	}
+	const byOrder = (a: ToolUseDto, b: ToolUseDto): number =>
+		a.request_id - b.request_id || a.ord - b.ord;
+	for (const list of own.values()) list.sort(byOrder);
+	const agents = new Map<number, AgentCallGroup[]>();
+	for (const { turnId, group } of groups.values()) {
+		group.calls.sort(byOrder);
+		const list = agents.get(turnId);
+		if (list) list.push(group);
+		else agents.set(turnId, [group]);
+	}
+	return { own, agents };
 }

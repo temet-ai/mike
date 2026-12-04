@@ -32,13 +32,16 @@
 		if (!iso) return 'Unknown date';
 		const d = new Date(iso);
 		if (Number.isNaN(d.getTime())) return 'Unknown date';
-		const day = String(d.getDate()).padStart(2, '0');
+		const day = d.getDate();
 		const month = d.toLocaleDateString('en-US', { month: 'short' });
 		return `${day} ${month} ${d.getFullYear()}`;
 	}
 
+	const agentsLabel = $derived(
+		`${agentCount} ${agentCount === 1 ? 'DELEGATED AGENT' : 'DELEGATED AGENTS'}`
+	);
 	const identityLine = $derived(
-		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentCount} DELEGATED AGENTS`
+		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentsLabel}`
 	);
 </script>
 
@@ -50,7 +53,7 @@
 >
 	{#snippet headerActions()}
 		<span class="flow-header-band__meta"
-			>{embedded ? `${agentCount} DELEGATED AGENTS` : identityLine}</span
+			>{embedded ? agentsLabel : identityLine}</span
 		>
 		<span class="flow-header-band__loading" role="status" aria-live="polite">
 			<span class:invisible={!loading}>Loading flow data…</span>

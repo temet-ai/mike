@@ -67,6 +67,32 @@ describe('session-flow grouping', () => {
 		}
 	});
 
+	it("leaves the session's own Remote Control channel out of its agents", () => {
+		const fleet = fleetDataset();
+		const dataset = normalizeFlowDataset({
+			sessionId: fleet.sessionId,
+			actors: [...fleet.actors.values()]
+		});
+		const withChannel = normalizeFlowDataset({
+			sessionId: dataset.sessionId,
+			actors: [
+				...dataset.actors.values(),
+				flowActor(`channel:${dataset.sessionId}:879340`, {
+					label: 'Worker channel 879340',
+					producer_id: null,
+					source: {
+						table: 'remote_control.worker_status_transitions',
+						row_id: '1',
+						session_id: dataset.sessionId,
+						request_id: null,
+						detail_href: null
+					}
+				})
+			]
+		});
+		expect(buildAgentIdentities(withChannel)).toHaveLength(buildAgentIdentities(dataset).length);
+	});
+
 	it('produces exactly 24 agent identities, 2 of them pending, ordered by born time', () => {
 		const dataset = fleetDataset();
 		const identities = buildAgentIdentities(dataset);

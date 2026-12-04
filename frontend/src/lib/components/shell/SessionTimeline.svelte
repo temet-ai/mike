@@ -26,7 +26,7 @@
 	import type { SessionMailboxStore } from '$lib/stores/mailbox.svelte';
 	import { getSessionSteering } from '$lib/api/steering';
 	import type { SessionSteeringRow } from '$lib/api/steering';
-	import { turnsRefetchSignal } from './turnReply';
+	import { replyView, turnsRefetchSignal } from './turnReply';
 	import TimelineCommandBar from './TimelineCommandBar.svelte';
 	import TurnCard from './TurnCard.svelte';
 	import HousekeepingFold from './HousekeepingFold.svelte';
@@ -49,6 +49,8 @@
 		timelineRowKey,
 		turnCollapseKey,
 		turnVisible,
+		assignToolCallsToTurns,
+		type AgentLookup,
 		type TimelineRow,
 		type RoleFilter
 	} from './timelineTurnView';
@@ -59,6 +61,8 @@
 		scrollContainer: HTMLElement | undefined;
 		onRequestActivate?: (requestId: number) => void;
 		requestIdFilter?: ReadonlySet<number> | null;
+		/** Which agent made each request, from the session flow; null until the flow has loaded. */
+		agentLookup?: AgentLookup | null;
 	}
 
 	let {
@@ -66,7 +70,8 @@
 		now,
 		scrollContainer,
 		onRequestActivate,
-		requestIdFilter = null
+		requestIdFilter = null,
+		agentLookup = null
 	}: Props = $props();
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -269,9 +274,6 @@
 			.forEach((t, i) => m.set(t.turn_id, i + 1));
 		return m;
 	});
-	function turnIndexOf(turn: OperatorTurnDto): number {
-		return turnIndexById.get(turn.turn_id) ?? 1;
-	}
 
 	/** No request has started or finished for a while, so a request still marked in flight was never closed. */
 	const SESSION_QUIET_MS = 10 * 60 * 1000;
@@ -369,6 +371,7 @@
 	});
 
 	let sessionToolUses = $state<ToolUseDto[]>([]);
+	let toolUsesLoaded = $state(false);
 	let toolUsesLoadError = $state<string | null>(null);
 	let toolUsesSessionId: string | null = null;
 	async function loadAllToolUses(sid: string): Promise<void> {
@@ -376,6 +379,7 @@
 			const rows = await loadSessionToolUses(sid);
 			if (detailStore.currentId !== sid) return;
 			sessionToolUses = rows;
+			toolUsesLoaded = true;
 			toolUsesLoadError = null;
 		} catch (err) {
 			toolUsesLoadError = err instanceof ApiError ? err.message : String(err);
@@ -396,32 +400,27 @@
 			if (sid === toolUsesSessionId) return;
 			toolUsesSessionId = sid;
 			sessionToolUses = [];
+			toolUsesLoaded = false;
 			toolUsesLoadError = null;
 			if (sid) void loadAllToolUses(sid);
 		});
 	});
 
-	const toolUsesByTurnId = $derived.by((): Map<number, ToolUseDto[]> => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local: built fresh and returned each recompute, never read by anything else while being mutated
-		const m = new Map<number, ToolUseDto[]>();
-		for (const t of sessionToolUses) {
-			const turn = findTurnForId(t.request_id);
-			if (!turn) continue;
-			const arr = m.get(turn.turn_id);
-			if (arr) arr.push(t);
-			else m.set(turn.turn_id, [t]);
-		}
-		for (const arr of m.values()) arr.sort((a, b) => a.request_id - b.request_id || a.ord - b.ord);
-		return m;
-	});
+	const toolAssignment = $derived(
+		assignToolCallsToTurns(
+			sessionToolUses,
+			findTurnForId,
+			agentLookup,
+			(id) => bandsById.get(id)?.dispatch_request_id ?? null
+		)
+	);
+	const toolUsesByTurnId = $derived(toolAssignment.own);
 
 	const toolCountsAll = $derived.by((): Map<string, number> => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local: built fresh and returned each recompute, never read by anything else while being mutated
 		const m = new Map<string, number>();
-		for (const t of sessionToolUses) {
-			if (findTurnForId(t.request_id) === null) continue;
-			m.set(t.tool_name, (m.get(t.tool_name) ?? 0) + 1);
-		}
+		for (const calls of toolUsesByTurnId.values())
+			for (const t of calls) m.set(t.tool_name, (m.get(t.tool_name) ?? 0) + 1);
 		return m;
 	});
 	const toolOptions = $derived(
@@ -436,7 +435,14 @@
 	);
 	const anchorForRequestId = $derived(timelineBuild.anchorForRequestId);
 	const steerMerge = $derived(mergeSteerRows(mailboxMerge.rows, firedSteers, anchorForRequestId));
-	const timelineRows = $derived(groupWireDeliveries(steerMerge.rows));
+	const timelineRows = $derived(
+		groupWireDeliveries(
+			steerMerge.rows,
+			(turn) =>
+				(toolUsesByTurnId.get(turn.turn_id)?.length ?? 0) > 0 ||
+				(toolAssignment.agents.get(turn.turn_id)?.length ?? 0) > 0
+		)
+	);
 
 	function resolveAnchorId(rid: number): number | null {
 		const turn = findTurnForId(rid);
@@ -894,7 +900,7 @@
 					</div>
 				{/if}
 				{#each visibleRows as row (timelineRowKey(row))}
-					{#if row.kind === 'turn' && isEventPromptKind(row.turn.prompt_kind)}
+					{#if row.kind === 'turn' && isEventPromptKind(row.turn.prompt_kind) && row.turn.prompt_kind !== 'teammate-message'}
 						<SessionEventRow
 							turn={row.turn}
 							requestRange={{ first: row.firstRequestNumber, last: row.lastRequestNumber }}
@@ -903,8 +909,10 @@
 					{:else if row.kind === 'turn'}
 						<TurnCard
 							turn={row.turn}
-							index={turnIndexOf(row.turn)}
+							index={turnIndexById.get(row.turn.turn_id) ?? null}
 							toolCalls={toolUsesByTurnId.get(row.turn.turn_id) ?? []}
+							agentCalls={toolAssignment.agents.get(row.turn.turn_id) ?? []}
+							ledgerLoaded={toolUsesLoaded}
 							ledgerUnavailable={toolUsesLoadError !== null}
 							live={row.live && !sessionQuiet && row.turn.start_request_id >= newestTurnStart}
 							stalled={row.live && (sessionQuiet || row.turn.start_request_id < newestTurnStart)}
@@ -954,7 +962,8 @@
 									firstRequest: entry.wire.firstRequestNumber,
 									lastRequest: entry.wire.lastRequestNumber,
 									at: entry.wire.turn.created_at,
-									wireText: entry.wire.turn.user_prompt
+									wireText: entry.wire.turn.user_prompt,
+									reply: replyView(entry.wire.turn).text
 								}))}
 								showWire={i === 0}
 							/>

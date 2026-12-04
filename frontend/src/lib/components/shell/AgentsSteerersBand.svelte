@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatClockLabel } from '$lib/time';
 	import { ArrowUpRight } from '@lucide/svelte';
 	import type { AgentEntry, DispatchOutcome } from '$lib/agentDispatches';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -181,7 +182,7 @@
 
 	function formatTimestamp(iso: string): string {
 		try {
-			return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+			return formatClockLabel(iso, Date.now());
 		} catch {
 			return iso;
 		}

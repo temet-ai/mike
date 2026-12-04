@@ -6,7 +6,8 @@
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { shortSessionId } from '$lib/format';
-	import { formatLocalClock, formatRelative } from '$lib/time';
+	import { formatClockLabel, formatRelative } from '$lib/time';
+	import { plainPreview } from '$lib/markdown/simpleMarkdown';
 	import { splitFirstLine, highlightSegments, type DeliveryInfo } from './timelineTurnView';
 	import { cn } from '$lib/utils';
 
@@ -149,22 +150,23 @@
 				</a>
 			{/if}
 		</div>
-		{#if open && variant === 'delivered' && (repeated || (showWire && deliveries.length > 0))}
+		{#if open && variant === 'delivered' && deliveries.length > 0}
 			<div class="im-extra">
-				{#if repeated}
-					<ul class="im-deliveries" aria-label="Deliveries of this notice">
-						{#each deliveries as delivery (delivery.bandId)}
-							<li>
-								<span>
-									{delivery.firstRequest === delivery.lastRequest
-										? `#${delivery.firstRequest}`
-										: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
-								</span>
-								<span>{formatLocalClock(Date.parse(delivery.at))}</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<ul class="im-deliveries" aria-label="Deliveries of this notice and the replies">
+					{#each deliveries as delivery (delivery.bandId)}
+						<li>
+							<span class="im-deliveries__at">
+								{delivery.firstRequest === delivery.lastRequest
+									? `#${delivery.firstRequest}`
+									: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
+								· {formatClockLabel(delivery.at, now)}
+							</span>
+							{#if delivery.reply.trim().length > 0}
+								<span class="im-deliveries__reply">{plainPreview(delivery.reply)}</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
 				{#if showWire && deliveries.length > 0}
 					<button
 						type="button"
@@ -206,9 +208,24 @@
 		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
+	.im-deliveries {
+		align-self: stretch;
+	}
 	.im-deliveries li {
 		display: flex;
+		align-items: baseline;
 		gap: 10px;
+	}
+	.im-deliveries__at {
+		flex-shrink: 0;
+		white-space: nowrap;
+	}
+	.im-deliveries__reply {
+		min-width: 0;
+		font-family: var(--font-sans, sans-serif);
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-1);
+		overflow-wrap: anywhere;
 	}
 	.im-wire-btn {
 		padding: 2px 8px;
