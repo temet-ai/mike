@@ -69,12 +69,14 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	name="Open and closed problems"
 	loaders={[setup(normalScenario(), true)]}
 	play={async ({ canvas }) => {
-		await expect(await canvas.findByText('A tool called with the wrong inputs')).toBeVisible();
+		await expect(
+			await canvas.findByRole('list', { name: 'A tool called with the wrong inputs' })
+		).toBeVisible();
 		await expect(canvas.getByText('Mail waiting for a seat that is not reading')).toBeVisible();
 
-		const row = canvas
-			.getByText('A tool called with the wrong inputs')
-			.closest('li') as HTMLElement;
+		const row = within(
+			canvas.getByRole('list', { name: 'A tool called with the wrong inputs' })
+		).getAllByRole('listitem')[0] as HTMLElement;
 		await userEvent.click(within(row).getAllByRole('button')[0]!);
 		await expect(
 			await within(row).findByText('work_thread_checkpoint is called without a tldr')

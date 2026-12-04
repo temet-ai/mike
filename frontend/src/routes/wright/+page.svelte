@@ -177,12 +177,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		{#each grouped ? groupProblemsByKind(feed.rows) : [null] as group (group?.check ?? '')}
 			{#if group !== null}
 				<p class="machine wr-subday">
-					{group.title} · {group.rows.length}{group.shared.length > 0
+					<span>{group.title}</span> · {group.rows.length}{group.shared.length > 0
 						? ` · ${group.shared.join(' · ')}`
 						: ''}
 				</p>
 			{/if}
-			<ul class="wr-rows" role="list">
+			<ul class="wr-rows" role="list" aria-label={group?.title}>
 				{#each group?.rows ?? feed.rows as problem (problem.id)}
 					<WrightProblemRow
 						{problem}
