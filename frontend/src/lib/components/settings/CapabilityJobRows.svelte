@@ -1,0 +1,211 @@
+<script lang="ts">
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import {
+		STALE_HEARTBEAT_SECONDS,
+		formatHeartbeat,
+		parseJobsDetail,
+		parseLeaseDetail
+	} from './capabilityJobs';
+
+	interface Props {
+		kind: 'lease' | 'jobs';
+		detail: string;
+		fix: string;
+	}
+
+	const { kind, detail, fix }: Props = $props();
+
+	const lease = $derived(kind === 'lease' ? parseLeaseDetail(detail) : []);
+	const ownJobs = $derived(lease.filter((entry) => entry.machine === null));
+	const otherJobs = $derived(lease.filter((entry) => entry.machine !== null));
+	const jobs = $derived(kind === 'jobs' ? parseJobsDetail(detail, fix) : []);
+
+	let rawOpen = $state(false);
+	let ownOpen = $state(false);
+	let jobOpen = $state<Record<string, boolean>>({});
+
+	function sast(iso: string): string {
+		return `${new Date(iso).toLocaleString('en-GB', {
+			timeZone: 'Africa/Johannesburg',
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false
+		})} SAST`;
+	}
+
+	const STATUS_TEXT = {
+		failing: 'Failing',
+		ok: 'Succeeded',
+		elsewhere: 'Runs elsewhere',
+		other: 'No run yet'
+	} as const;
+</script>
+
+{#if lease.length === 0 && jobs.length === 0}
+	<p class="cj-raw">{detail}</p>
+	{#if fix}<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {fix}</p>{/if}
+{:else}
+	<div class="cj" data-slot="capability-job-rows">
+		{#if kind === 'lease'}
+			{#if ownJobs.length > 0}
+				<button
+					type="button"
+					class="cj-line cj-toggle"
+					aria-expanded={ownOpen}
+					onclick={() => (ownOpen = !ownOpen)}
+				>
+					<span class="cj-name"><DisclosureMarker open={ownOpen} size={12} /> This machine</span>
+					<span class="cj-value">{ownJobs.length} jobs</span>
+				</button>
+				{#if ownOpen}
+					<p class="cj-raw">{ownJobs.map((entry) => entry.job).join(', ')}</p>
+				{/if}
+			{/if}
+			{#each otherJobs as entry (entry.job)}
+				{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
+				<div class="cj-line cj-lease">
+					<span class="cj-name cj-mono">{entry.job}</span>
+					<span class="cj-value cj-mono">{entry.machine}</span>
+					<span class="cj-value" class:cj-stale={stale}>
+						{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
+					</span>
+				</div>
+			{/each}
+		{:else}
+			{#each jobs as job (job.name)}
+				<button
+					type="button"
+					class="cj-line cj-toggle cj-job"
+					aria-expanded={jobOpen[job.name] === true}
+					onclick={() => (jobOpen[job.name] = !jobOpen[job.name])}
+				>
+					<span class="cj-name">
+						<DisclosureMarker open={jobOpen[job.name] === true} size={12} />
+						{job.name}
+					</span>
+					<span class="cj-value cj-status" class:cj-stale={job.status === 'failing'}>
+						{STATUS_TEXT[job.status]}{job.machine ? ` ${job.machine}` : ''}
+					</span>
+					<span class="cj-value cj-time">{job.finishedAt ? sast(job.finishedAt) : ''}</span>
+				</button>
+				{#if job.status === 'failing' && job.fix}
+					<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {job.fix}</p>
+				{/if}
+				{#if jobOpen[job.name]}
+					<p class="cj-raw">{job.text}</p>
+				{/if}
+			{/each}
+		{/if}
+		<button
+			type="button"
+			class="cj-line cj-toggle cj-rawtoggle"
+			aria-expanded={rawOpen}
+			onclick={() => (rawOpen = !rawOpen)}
+		>
+			<span class="cj-name"><DisclosureMarker open={rawOpen} size={12} /> Raw text</span>
+		</button>
+		{#if rawOpen}
+			<p class="cj-raw">{detail}</p>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.cj {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin-top: var(--space-1);
+	}
+	.cj-line {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto auto;
+		align-items: baseline;
+		column-gap: var(--space-3);
+		padding: 3px 0;
+		border: 0;
+		background: transparent;
+		text-align: left;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+	}
+	.cj-toggle {
+		cursor: pointer;
+	}
+	.cj-toggle:hover {
+		color: var(--text-strong);
+	}
+	.cj-toggle:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.cj-lease {
+		grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem;
+	}
+	.cj-job {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+	}
+	/* On a phone the job name has its own line and the status and time sit under it. */
+	@container (max-width: 520px) {
+		.cj-job {
+			grid-template-columns: auto minmax(0, 1fr);
+			grid-template-areas:
+				'name name'
+				'status time';
+		}
+		.cj-job .cj-name {
+			grid-area: name;
+		}
+		.cj-job .cj-status {
+			grid-area: status;
+			padding-left: var(--space-4);
+		}
+		.cj-job .cj-time {
+			grid-area: time;
+		}
+	}
+	.cj-name {
+		display: inline-flex;
+		align-items: baseline;
+		gap: var(--space-1);
+		min-width: 0;
+		overflow-wrap: anywhere;
+		color: var(--text-1);
+	}
+	.cj-mono {
+		font-family: var(--font-mono);
+	}
+	.cj-value {
+		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-3);
+	}
+	.cj-stale {
+		color: var(--status-warning-fg);
+	}
+	.cj-rawtoggle {
+		margin-top: var(--space-1);
+	}
+	.cj-raw {
+		margin: 0;
+		padding: var(--space-2) 0 var(--space-2) var(--space-4);
+		font-family: var(--font-mono);
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+		line-height: 1.55;
+		overflow-wrap: anywhere;
+	}
+	.cj-fix {
+		margin: 0;
+		padding-left: var(--space-4);
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--status-warning-fg);
+		line-height: 1.55;
+		overflow-wrap: anywhere;
+	}
+	.cj-fix-lead {
+		font-weight: 600;
+	}
+</style>

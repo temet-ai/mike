@@ -121,15 +121,15 @@
 		await expect(within(facts).getByText('fixture_runtime')).toBeVisible();
 		await expect(within(facts).getByText('fixture_adapter')).toBeVisible();
 		await expect(within(facts).getByText('requested-model')).toBeVisible();
+		// Facts the runtime did not report are left out, not listed as Unknown.
 		for (const label of ['Observed model', 'Input tokens', 'Total tokens', 'Reported cost']) {
-			await expect(
-				within(facts).getByText(label).parentElement?.querySelector('dd')
-			).toHaveTextContent('Unknown');
+			await expect(within(facts).queryByText(label)).toBeNull();
 		}
 		await expect(
 			within(facts).getByText('Output tokens').parentElement?.querySelector('dd')
 		).toHaveTextContent('0');
-		await expect(canvas.getByText('No runtime activity items on this page.')).toBeVisible();
+		// An empty activity page is not a card of its own.
+		await expect(canvas.queryByText('Runtime activity')).toBeNull();
 		await waitFor(() =>
 			expect(canvas.getByRole('button', { name: 'Retry captures' })).toBeVisible()
 		);

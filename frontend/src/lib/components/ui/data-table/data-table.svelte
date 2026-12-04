@@ -76,6 +76,7 @@
 	}
 	.dt-th {
 		display: inline-flex;
+		white-space: nowrap;
 		align-items: center;
 		gap: var(--space-1);
 	}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import CapabilityJobRows from './CapabilityJobRows.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import type { CapabilityRow, CapabilityState } from '$lib/api/capabilities';
@@ -51,8 +52,16 @@
 							<StatusMark icon={mark.icon} tone={mark.tone} label={mark.label} />
 						{/if}
 					</div>
-					<p class="cap-detail">{row.detail}</p>
-					{#if row.state !== 'active' && row.fix}
+					{#if row.id === 'llm_worker_lease' || row.id === 'scheduled_jobs'}
+						<CapabilityJobRows
+							kind={row.id === 'scheduled_jobs' ? 'jobs' : 'lease'}
+							detail={row.detail}
+							fix={row.fix}
+						/>
+					{:else}
+						<p class="cap-detail">{row.detail}</p>
+					{/if}
+					{#if row.state !== 'active' && row.fix && row.id !== 'scheduled_jobs'}
 						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {row.fix}</p>
 					{/if}
 				</div>

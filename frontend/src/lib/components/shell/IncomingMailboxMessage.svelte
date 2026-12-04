@@ -53,6 +53,7 @@
 			<button
 				type="button"
 				class="im-toggle"
+				title={open ? undefined : 'Click to expand'}
 				aria-expanded={open}
 				aria-label={`${open ? 'Collapse' : 'Expand'} ${variant === 'delivered' ? 'incoming' : 'queued'} message from ${senderShort}`}
 				onclick={toggle}
@@ -74,11 +75,9 @@
 						<span title={message.from_session_uuid ?? ''}>from {senderShort}</span>
 						{#if variant === 'delivered'}
 							<span class="im-meta__sep" aria-hidden="true">·</span>
-							<span
-								>delivered into turn {turnIndex !== null
-									? String(turnIndex).padStart(2, '0')
-									: '—'}</span
-							>
+							<span>
+								delivered into turn {turnIndex !== null ? String(turnIndex).padStart(2, '0') : '—'}
+							</span>
 							{#if message.sent_request_id !== null}
 								<span class="im-meta__sep" aria-hidden="true">→</span>
 								<span class="im-meta__req">#{message.sent_request_id}</span>
@@ -87,9 +86,9 @@
 							<span title={message.sent_at ?? ''}>{formatRelative(message.sent_at, now)}</span>
 						{:else}
 							<span class="im-meta__sep" aria-hidden="true">·</span>
-							<span title={message.queued_at}
-								>{queuedLabel} — queued {formatRelative(message.queued_at, now)}</span
-							>
+							<span title={message.queued_at}>
+								{queuedLabel} — queued {formatRelative(message.queued_at, now)}
+							</span>
 						{/if}
 					</span>
 				</div>
@@ -110,7 +109,6 @@
 						</p>
 					{:else}
 						<p class="im-body-preview">{bodyPreview.first}</p>
-						<p class="im-hint">click message to expand</p>
 					{/if}
 				</div>
 			</button>
@@ -274,12 +272,6 @@
 		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
-	}
-
-	.im-hint {
-		margin: 2px 0 0;
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-faint);
 	}
 
 	.im-body-full {

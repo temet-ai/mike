@@ -34,6 +34,7 @@
 	} = $props();
 
 	let raw = $state(false);
+	let bodyEl: HTMLDivElement | null = $state(null);
 	$effect(() => {
 		if (!open) raw = false;
 	});
@@ -46,7 +47,11 @@
 			data-slot="dialog-content"
 			data-augmented-ui="tl-clip br-clip border"
 			class="fpm-content fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 outline-none"
-			style="--ident-fg: var(--ident-{identityFamily}-fg); --ident-fill: var(--ident-{identityFamily}-fill); --ident-line: var(--ident-{identityFamily}-line); --ident-plate: var(--ident-{identityFamily}-plate);"
+			onOpenAutoFocus={(event) => {
+				event.preventDefault();
+				bodyEl?.focus();
+			}}
+			style="--ident-fg: var(--ident-{identityFamily}-fg, var(--funk-ident-{identityFamily}-fg)); --ident-fill: var(--ident-{identityFamily}-fill, var(--funk-ident-{identityFamily}-fill)); --ident-line: var(--ident-{identityFamily}-line, var(--funk-ident-{identityFamily}-line)); --ident-plate: var(--ident-{identityFamily}-plate, var(--funk-ident-{identityFamily}-plate));"
 		>
 			<div class="fpm-head">
 				<span class="fpm-plate" aria-hidden="true"><Icon size={16} /></span>
@@ -71,7 +76,7 @@
 				</Dialog.Close>
 			</div>
 
-			<div class="fpm-body">
+			<div class="fpm-body" bind:this={bodyEl} tabindex="-1">
 				{#if raw}
 					<pre class="fpm-raw">{text}</pre>
 				{:else}
@@ -100,13 +105,12 @@
 		display: flex;
 		flex-direction: column;
 		max-height: min(1100px, calc(100dvh - 2 * var(--space-4)));
-		background:
-			linear-gradient(
-				105deg,
-				color-mix(in oklab, var(--ident-fg) 10%, transparent),
-				transparent 30%
-			),
-			var(--surface-card);
+		background-color: var(--surface-card);
+		background-image: linear-gradient(
+			105deg,
+			color-mix(in oklab, var(--ident-fg) 10%, transparent),
+			transparent 30%
+		);
 		--aug-tl: var(--edge-md, 10px);
 		--aug-br: var(--edge-md, 10px);
 		--aug-border-all: 1px;
@@ -217,6 +221,7 @@
 		justify-content: center;
 	}
 	.fpm-body {
+		outline: none;
 		padding: var(--space-4) var(--space-5, 26px);
 		overflow: auto;
 	}
@@ -240,7 +245,7 @@
 		color: var(--text-1);
 	}
 	.fpm-md :global(.md-marker) {
-		color: var(--ident-agent-fg);
+		color: var(--ident-fg);
 	}
 	.fpm-foot {
 		display: flex;

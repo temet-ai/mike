@@ -56,7 +56,7 @@
 		await expect(canvas.getByText('Incoming message')).toBeInTheDocument();
 		await expect(canvas.getByText(/Heads-up: the shared ledger helper moved/)).toBeInTheDocument();
 		await expect(canvas.queryByText(/Second line proves/)).not.toBeInTheDocument();
-		await expect(canvas.getAllByText('click message to expand').length).toBe(2);
+		await expect(canvas.queryByText('click message to expand')).toBeNull();
 
 		const deliveredToggle = canvas.getByRole('button', { name: /expand incoming message/i });
 		await expect(deliveredToggle).toHaveAttribute('aria-expanded', 'false');

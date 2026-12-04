@@ -150,14 +150,13 @@
 <div bind:this={sentinelEl} class="cb-sentinel" aria-hidden="true"></div>
 <header class="cb" class:docked data-slot="timeline-command-bar" bind:clientHeight={barHeight}>
 	<div class="cb__meta">
-		<span class="panel-hd">Requests</span>
 		<span class="cb__chip" class:cb__chip--live={isLive}>
 			{isLive ? 'live' : 'idle'}
 		</span>
 		<span class="cb__dot">·</span>
-		<span>{requestCount} request{requestCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">{requestCount} request{requestCount === 1 ? '' : 's'}</span>
 		<span class="cb__dot">·</span>
-		<span>{turnCount} turn{turnCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">{turnCount} turn{turnCount === 1 ? '' : 's'}</span>
 	</div>
 
 	<div class="cb__search">
@@ -327,7 +326,7 @@
 
 	.cb__meta {
 		display: flex;
-		flex-shrink: 0;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2, 8px);
 		font-family: var(--font-mono);
@@ -336,6 +335,9 @@
 		color: var(--text-3);
 	}
 
+	.cb__count {
+		white-space: nowrap;
+	}
 	.cb__dot {
 		color: var(--text-faint);
 	}

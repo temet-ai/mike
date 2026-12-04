@@ -111,7 +111,7 @@
 				<span class="ser-sender">{senderLabel}</span>
 				<span class="ser-sep" aria-hidden="true">→</span>
 			{/if}
-			<span>{reqRange}</span>
+			<span class="whitespace-nowrap">{reqRange}</span>
 			<span class="ser-sep" aria-hidden="true">·</span>
 			<span>{whenLabel}</span>
 			<span class="ser-sep" aria-hidden="true">·</span>

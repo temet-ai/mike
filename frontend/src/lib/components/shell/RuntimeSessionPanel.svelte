@@ -227,11 +227,8 @@
 </script>
 
 {#snippet factRows(rows: Array<[string, string]>, label?: string)}
-	<dl
-		aria-label={label}
-		class="grid grid-cols-1 gap-x-4 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-3"
-	>
-		{#each rows as [name, fact] (name)}
+	<dl aria-label={label} class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs lg:grid-cols-3">
+		{#each rows.filter(([, fact]) => fact !== 'Unknown') as [name, fact] (name)}
 			<div>
 				<dt class="uppercase tracking-wider text-[var(--text-3)]">{name}</dt>
 				<dd class="mt-0.5 break-words font-mono text-[var(--text-strong)]">{fact}</dd>
@@ -244,7 +241,7 @@
 	{#if observed}
 		<SectionCard
 			title="Runtime observation"
-			description="Activity metadata is independent of diagnostic wire capture; missing measurements remain unknown."
+			titleTooltip="Activity metadata is independent of diagnostic wire capture; missing measurements remain unknown."
 		>
 			{#snippet headerActions()}
 				<Button
@@ -259,10 +256,10 @@
 			{@render factRows(facts, 'Runtime observation facts')}
 		</SectionCard>
 	{/if}
-	{#if observed || items}
+	{#if error || (items && (items.items.length > 0 || items.offset > 0))}
 		<SectionCard
 			title="Runtime activity"
-			description="Complete metadata rows for observed turns, tools and commands; content availability is shown for each item."
+			titleTooltip="Complete metadata rows for observed turns, tools and commands; content availability is shown for each item."
 		>
 			{#snippet headerActions()}
 				{#if items}
@@ -316,172 +313,176 @@
 			{/if}
 		</SectionCard>
 	{/if}
-	<SectionCard
-		title="Captured exchanges"
-		description="Open request and response bodies or download their complete captured bytes."
-	>
-		{#snippet headerActions()}
-			<Button
-				variant="outline"
-				size="sm"
-				disabled={captureLoading}
-				onclick={() => void loadCaptures(0)}
-			>
-				Refresh captures
-			</Button>
-			{#if captures}
-				<span class="text-xs text-[var(--text-3)]" aria-live="polite">
-					Exchanges {captures.exchanges.length ? captureOffset + 1 : 0}–{captureOffset +
-						captures.exchanges.length}
-				</span>
+	{#if captureError || (captures && (captures.exchanges.length > 0 || captureOffset > 0))}
+		<SectionCard
+			title="Captured exchanges"
+			titleTooltip="Open request and response bodies or download their complete captured bytes."
+		>
+			{#snippet headerActions()}
 				<Button
 					variant="outline"
 					size="sm"
-					disabled={captureLoading || captureOffset === 0}
-					onclick={() => void loadCaptures(Math.max(0, captureOffset - 20))}
+					disabled={captureLoading}
+					onclick={() => void loadCaptures(0)}
 				>
-					Previous capture page
+					Refresh captures
 				</Button>
+				{#if captures}
+					<span class="text-xs text-[var(--text-3)]" aria-live="polite">
+						Exchanges {captures.exchanges.length ? captureOffset + 1 : 0}–{captureOffset +
+							captures.exchanges.length}
+					</span>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={captureLoading || captureOffset === 0}
+						onclick={() => void loadCaptures(Math.max(0, captureOffset - 20))}
+					>
+						Previous capture page
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={captureLoading || captures.exchanges.length < 20}
+						onclick={() => void loadCaptures(captures!.next_offset)}
+					>
+						Next capture page
+					</Button>
+				{/if}
+			{/snippet}
+			{#if captureError}
+				<p role="alert" class="break-words text-xs text-[var(--status-danger-fg)]">
+					{captureError}
+				</p>
 				<Button
 					variant="outline"
 					size="sm"
-					disabled={captureLoading || captures.exchanges.length < 20}
-					onclick={() => void loadCaptures(captures!.next_offset)}
+					disabled={captureLoading}
+					onclick={() => void loadCaptures(captureRequestedOffset)}
 				>
-					Next capture page
+					Retry captures
 				</Button>
+			{:else if captures === null}
+				<p role="status" class="text-xs text-[var(--text-3)]">Loading captured exchanges…</p>
 			{/if}
-		{/snippet}
-		{#if captureError}
-			<p role="alert" class="break-words text-xs text-[var(--status-danger-fg)]">{captureError}</p>
-			<Button
-				variant="outline"
-				size="sm"
-				disabled={captureLoading}
-				onclick={() => void loadCaptures(captureRequestedOffset)}
-			>
-				Retry captures
-			</Button>
-		{:else if captures === null}
-			<p role="status" class="text-xs text-[var(--text-3)]">Loading captured exchanges…</p>
-		{/if}
-		{#if captures?.exchanges.length === 0}
-			<p class="text-xs text-[var(--text-3)]">No captured exchanges on this page.</p>
-		{:else if captures}
-			<ol class="space-y-3" aria-label="Captured exchanges" start={captureOffset + 1}>
-				{#each captures.exchanges as exchange (exchange.id)}
-					{@const selected = selectedBody?.exchangeId === exchange.id ? selectedBody : null}
-					<li class="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-						<h4 class="break-words font-mono text-xs text-[var(--text-strong)]">
-							{captureTitle(exchange)}
-						</h4>
-						{@render factRows([
-							['Created', exchange.created_at],
-							['Status', captureStatus(exchange.status)],
-							[
-								'Response status',
-								value(
-									typeof exchange.metadata.response_status === 'number'
-										? exchange.metadata.response_status
-										: null
-								)
-							]
-						])}
-						<div class="flex flex-wrap gap-2">
-							{#each directions as [direction, label] (direction)}
-								<Button
-									variant="outline"
-									size="sm"
-									disabled={direction === 'response' && exchange.response_document_id === null}
-									aria-expanded={selected?.direction === direction}
-									aria-controls={selected?.direction === direction
-										? `capture-body-${exchange.id}`
-										: undefined}
-									onclick={() =>
-										selected?.direction === direction
-											? clearBody()
-											: void loadBody(exchange, direction)}
-								>
-									{selected?.direction === direction ? 'Hide' : 'View'}
-									{label.toLowerCase()}
-								</Button>
-							{/each}
-							<Button
-								variant="outline"
-								size="sm"
-								aria-expanded={metadataId === exchange.id}
-								aria-controls={metadataId === exchange.id
-									? `capture-metadata-${exchange.id}`
-									: undefined}
-								onclick={() => (metadataId = metadataId === exchange.id ? null : exchange.id)}
-							>
-								{metadataId === exchange.id ? 'Hide' : 'View'} exchange details
-							</Button>
-						</div>
-						{#if metadataId === exchange.id}
-							<div
-								id={`capture-metadata-${exchange.id}`}
-								role="region"
-								aria-label="Exchange details"
-							>
-								<CodeBlock lang="json" code={JSON.stringify(exchange, null, 2)} />
-							</div>
-						{/if}
-						{#if selected}
-							<div
-								id={`capture-body-${exchange.id}`}
-								role="region"
-								aria-label="Captured body"
-								aria-busy={bodyLoading}
-								class="space-y-2"
-							>
-								{#if bodyLoading}
-									<p role="status" class="text-xs text-[var(--text-3)]">Loading captured body…</p>
-								{:else if bodyError}
-									<p role="alert" class="break-words text-xs text-[var(--status-danger-fg)]">
-										{bodyError}
-									</p>
+			{#if captures?.exchanges.length === 0}
+				<p class="text-xs text-[var(--text-3)]">No captured exchanges on this page.</p>
+			{:else if captures}
+				<ol class="space-y-3" aria-label="Captured exchanges" start={captureOffset + 1}>
+					{#each captures.exchanges as exchange (exchange.id)}
+						{@const selected = selectedBody?.exchangeId === exchange.id ? selectedBody : null}
+						<li class="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+							<h4 class="break-words font-mono text-xs text-[var(--text-strong)]">
+								{captureTitle(exchange)}
+							</h4>
+							{@render factRows([
+								['Created', exchange.created_at],
+								['Status', captureStatus(exchange.status)],
+								[
+									'Response status',
+									value(
+										typeof exchange.metadata.response_status === 'number'
+											? exchange.metadata.response_status
+											: null
+									)
+								]
+							])}
+							<div class="flex flex-wrap gap-2">
+								{#each directions as [direction, label] (direction)}
 									<Button
 										variant="outline"
 										size="sm"
-										onclick={() => void loadBody(exchange, selected.direction)}
+										disabled={direction === 'response' && exchange.response_document_id === null}
+										aria-expanded={selected?.direction === direction}
+										aria-controls={selected?.direction === direction
+											? `capture-body-${exchange.id}`
+											: undefined}
+										onclick={() =>
+											selected?.direction === direction
+												? clearBody()
+												: void loadBody(exchange, direction)}
 									>
-										Retry body
+										{selected?.direction === direction ? 'Hide' : 'View'}
+										{label.toLowerCase()}
 									</Button>
-								{:else if body}
-									<div class="flex flex-wrap items-center gap-2 text-xs text-[var(--text-3)]">
-										<span>{body.byteSize.toLocaleString()} bytes</span>
+								{/each}
+								<Button
+									variant="outline"
+									size="sm"
+									aria-expanded={metadataId === exchange.id}
+									aria-controls={metadataId === exchange.id
+										? `capture-metadata-${exchange.id}`
+										: undefined}
+									onclick={() => (metadataId = metadataId === exchange.id ? null : exchange.id)}
+								>
+									{metadataId === exchange.id ? 'Hide' : 'View'} exchange details
+								</Button>
+							</div>
+							{#if metadataId === exchange.id}
+								<div
+									id={`capture-metadata-${exchange.id}`}
+									role="region"
+									aria-label="Exchange details"
+								>
+									<CodeBlock lang="json" code={JSON.stringify(exchange, null, 2)} />
+								</div>
+							{/if}
+							{#if selected}
+								<div
+									id={`capture-body-${exchange.id}`}
+									role="region"
+									aria-label="Captured body"
+									aria-busy={bodyLoading}
+									class="space-y-2"
+								>
+									{#if bodyLoading}
+										<p role="status" class="text-xs text-[var(--text-3)]">Loading captured body…</p>
+									{:else if bodyError}
+										<p role="alert" class="break-words text-xs text-[var(--status-danger-fg)]">
+											{bodyError}
+										</p>
 										<Button
 											variant="outline"
 											size="sm"
-											href={runtimeCaptureBodyUrl(sessionId, exchange.id, selected.direction)}
-											download={`${exchange.id}-${selected.direction}.${body.text === null ? 'bin' : 'txt'}`}
+											onclick={() => void loadBody(exchange, selected.direction)}
 										>
-											Download {directions
-												.find(([direction]) => direction === selected.direction)?.[1]
-												.toLowerCase()}
+											Retry body
 										</Button>
-									</div>
-									{#if !body.complete}
-										<p role="status" class="text-xs text-[var(--text-3)]">
-											{exchange.status === 'pending'
-												? 'Capture is still in progress. Refresh to see newer bytes.'
-												: 'Capture was interrupted. These are the bytes received before it stopped.'}
-										</p>
+									{:else if body}
+										<div class="flex flex-wrap items-center gap-2 text-xs text-[var(--text-3)]">
+											<span>{body.byteSize.toLocaleString()} bytes</span>
+											<Button
+												variant="outline"
+												size="sm"
+												href={runtimeCaptureBodyUrl(sessionId, exchange.id, selected.direction)}
+												download={`${exchange.id}-${selected.direction}.${body.text === null ? 'bin' : 'txt'}`}
+											>
+												Download {directions
+													.find(([direction]) => direction === selected.direction)?.[1]
+													.toLowerCase()}
+											</Button>
+										</div>
+										{#if !body.complete}
+											<p role="status" class="text-xs text-[var(--text-3)]">
+												{exchange.status === 'pending'
+													? 'Capture is still in progress. Refresh to see newer bytes.'
+													: 'Capture was interrupted. These are the bytes received before it stopped.'}
+											</p>
+										{/if}
+										{#if body.text !== null}
+											<CodeBlock lang="text" code={body.text} />
+										{:else}
+											<p class="text-xs text-[var(--text-3)]">
+												This body is binary. Download it to read the complete captured bytes.
+											</p>
+										{/if}
 									{/if}
-									{#if body.text !== null}
-										<CodeBlock lang="text" code={body.text} />
-									{:else}
-										<p class="text-xs text-[var(--text-3)]">
-											This body is binary. Download it to read the complete captured bytes.
-										</p>
-									{/if}
-								{/if}
-							</div>
-						{/if}
-					</li>
-				{/each}
-			</ol>
-		{/if}
-	</SectionCard>
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			{/if}
+		</SectionCard>
+	{/if}
 </div>

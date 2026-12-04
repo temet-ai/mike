@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { Bot, Gauge, Activity, Hash, Globe, Lightbulb, Circle } from '@lucide/svelte';
+	import { Bot, Gauge, Activity, Hash, Globe, Lightbulb, Circle } from '@lucide/svelte';
 	import type { Component } from 'svelte';
 	import type { HousekeepingItemView } from './timelineTurnView';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -51,11 +51,13 @@
 		onclick={onToggle}
 	>
 		<DisclosureMarker {open} size={12} />
-		<span class="text-label"
-			>{items.length} housekeeping request{items.length === 1 ? '' : 's'} — {distinctLabels}</span
-		>
+		<span class="text-label">
+			{items.length} housekeeping request{items.length === 1 ? '' : 's'} — {distinctLabels}
+		</span>
 		<span class="flex-1"></span>
-		<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">{range}</span>
+		<span class="whitespace-nowrap font-mono text-micro tabular-nums text-[var(--text-faint)]">
+			{range}
+		</span>
 	</button>
 	{#if open}
 		<div class="flex flex-col gap-1 py-1.5 pl-8">
@@ -66,9 +68,9 @@
 					class="flex w-fit items-center gap-2 text-left text-label text-[var(--text-3)] hover:text-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
 					onclick={() => onOpenRequest(item.id)}
 				>
-					<span class="font-mono tabular-nums text-[var(--text-faint)]" style="width: 40px;"
-						>#{item.requestNumber ?? item.id}</span
-					>
+					<span class="font-mono tabular-nums text-[var(--text-faint)]" style="width: 40px;">
+						#{item.requestNumber ?? item.id}
+					</span>
 					<ItemIcon size={11} class="text-[var(--text-faint)]" aria-hidden="true" />
 					<span>{item.label}</span>
 				</button>

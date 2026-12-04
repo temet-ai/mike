@@ -282,8 +282,10 @@
 						<span
 							class="spc-chip"
 							class:spc-chip-instructions={block.kind === 'instructions'}
-							class:spc-chip-other={block.kind === 'other'}>{block.label}</span
+							class:spc-chip-other={block.kind === 'other'}
 						>
+							{block.label}
+						</span>
 						<span class="spc-meta">
 							{block.charCount.toLocaleString()} chars · {formatTokens(block.estTokens)}
 						</span>
@@ -368,27 +370,6 @@
 	.spc-block:first-of-type {
 		border-top: none;
 	}
-	.spc-block::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 0;
-		bottom: 0;
-		width: 2px;
-		background: var(--spc-rail-color, var(--border-subtle));
-	}
-	.spc-block--billing {
-		--spc-rail-color: var(--data-teal-fg);
-	}
-	.spc-block--identity {
-		--spc-rail-color: var(--status-info-fg);
-	}
-	.spc-block--instructions {
-		--spc-rail-color: var(--role-tool-fg);
-	}
-	.spc-block--other {
-		--spc-rail-color: var(--border-default);
-	}
 	.spc-row {
 		display: flex;
 		align-items: center;
@@ -426,8 +407,12 @@
 
 	.spc-row-wrap {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		min-width: 0;
+	}
+	/* The badge and the two buttons sit top-right beside the tag, whatever the row's height. */
+	.spc-row-wrap > :not(.spc-row) {
+		margin-top: 5px;
 	}
 	.spc-row-wrap > .spc-row {
 		flex: 1;
@@ -581,12 +566,17 @@
 			margin-left: 0;
 			padding-left: 18px;
 		}
-		/* The altered badge and the buttons drop under the row instead of squeezing it. */
-		.spc-row-wrap {
-			flex-wrap: wrap;
-		}
-		.spc-row-wrap > .spc-row {
+		/* The quote drops under its tag and lines up with it. */
+		.spc-identity-quote {
 			flex: 1 0 100%;
+			padding-left: 18px;
+		}
+	}
+	/* No hover on touch: the filter and JSON buttons are always visible. */
+	@media (pointer: coarse) {
+		.spc-filter-link,
+		.spc-json-toggle {
+			opacity: 1;
 		}
 	}
 

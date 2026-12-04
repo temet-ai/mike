@@ -353,6 +353,54 @@
 			0 0 0 2px var(--ring);
 	}
 
+	/* The popover triggers take their class as a prop, so the scoped chip rules never reach them: frame and tone them here. */
+	.status-cluster :global(.status-chip-trigger),
+	.status-cluster-compact :global(.status-chip-trigger) {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		min-height: 28px;
+		padding: 3px 10px;
+		font-size: max(10px, var(--text-floor, 0px));
+		line-height: 1;
+		border: 0;
+		border-radius: 2px;
+		background: transparent;
+		color: var(--text-2);
+		box-shadow: inset 0 0 0 1px var(--border-default);
+	}
+	.status-cluster :global(.status-chip-trigger.status-chip--ok),
+	.status-cluster-compact :global(.status-chip-trigger.status-chip--ok) {
+		color: var(--status-success-fg);
+		background: var(--status-success-bg);
+		box-shadow: inset 0 0 0 1px var(--status-success-border);
+	}
+	.status-cluster :global(.status-chip-trigger.status-chip--warn),
+	.status-cluster-compact :global(.status-chip-trigger.status-chip--warn) {
+		color: var(--status-warning-fg);
+		background: var(--status-warning-bg);
+		box-shadow: inset 0 0 0 1px var(--status-warning-border);
+	}
+	.status-cluster :global(.status-chip-trigger.status-chip--err),
+	.status-cluster-compact :global(.status-chip-trigger.status-chip--err) {
+		color: var(--status-danger-fg);
+		background: var(--status-danger-bg);
+		box-shadow: inset 0 0 0 1px var(--status-danger-border);
+	}
+	/* On a phone the trigger is the dot alone, a 32px square. */
+	@media (max-width: 47.999rem) {
+		.status-cluster-compact :global(.status-chip-trigger) {
+			width: 32px;
+			min-height: 32px;
+			padding: 0;
+		}
+		.status-cluster-compact .status-dot {
+			width: 8px;
+			height: 8px;
+		}
+	}
+
 	.status-dot {
 		width: 6px;
 		height: 6px;

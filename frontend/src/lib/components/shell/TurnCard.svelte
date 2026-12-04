@@ -15,6 +15,7 @@
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
+	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
 	import TurnVerdictChips from './TurnVerdictChips.svelte';
 	import { parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
 	import { disclose } from '$lib/components/ui/motion';
@@ -134,6 +135,15 @@
 	const headerPreviewText = $derived(
 		isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first
 	);
+	const emptyPreview = $derived(headerPreviewText.trim().length === 0);
+	/** A turn with no operator text is titled by what authored it, so the kind is not shown a second time as a tag. */
+	const kindTitle = $derived.by((): string | null => {
+		const kind = turn.prompt_kind;
+		if (kind == null || kind === 'operator') return null;
+		const label = isKnownKind(kind) ? KIND_LABEL[kind] : kind;
+		const lower = label.toLowerCase();
+		return lower.charAt(0).toUpperCase() + lower.slice(1);
+	});
 
 	const reply = $derived(replyView(turn));
 	const replyPreview = $derived(splitFirstLine(reply.text));
@@ -258,8 +268,8 @@
 				{/if}
 				<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
 					{#if headerPreviewText.trim().length === 0}
-						<span class="font-mono text-xs italic text-[var(--text-faint)]">
-							continuation — no operator message
+						<span class="font-mono text-xs text-[var(--text-3)]">
+							{kindTitle ?? 'continuation — no operator message'}
 						</span>
 					{:else}
 						{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
@@ -275,13 +285,13 @@
 			<div class="flex flex-wrap items-center gap-2 px-3 pb-2 pl-9">
 				<button
 					type="button"
-					class="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
+					class="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
 					title={`Requests ${reqRange}`}
 					onclick={onJumpSelf}
 				>
 					{reqRange}
 				</button>
-				<PromptKindBadge kind={turn.prompt_kind} />
+				{#if !(emptyPreview && kindTitle)}<PromptKindBadge kind={turn.prompt_kind} />{/if}
 				{#each catChips as chip (chip.cat)}
 					<span
 						class="inline-flex items-center gap-1 font-mono text-micro tabular-nums text-[var(--text-3)]"

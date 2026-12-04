@@ -294,11 +294,7 @@
 
 		selection = { kind: 'actor', id: WORKER_ACTIVE_ID };
 		await waitFor(() => expect(canvas.getByText('Active')).toBeVisible());
-		await waitFor(() =>
-			expect(
-				canvas.getByText('Still working · its answer lands here when it finishes')
-			).toBeVisible()
-		);
+		await waitFor(() => expect(canvas.getByText('Still working')).toBeVisible());
 		await waitFor(() => expect(canvas.getByText('Prompt')).toBeVisible());
 
 		selection = { kind: 'actor', id: WORKER_DONE_ID };
@@ -342,11 +338,11 @@
 				return sum + (m ? Number(m[1]) : 1);
 			}, 0);
 		}
-		await expect(gridSpanTotal() % 3).toBe(0);
+		await expect(gridSpanTotal() % 2).toBe(0);
 
 		selection = { kind: 'actor', id: WORKER_DONE_ID };
 		await waitFor(() => expect(canvas.getByText('Finished')).toBeVisible());
-		await expect(gridSpanTotal() % 3).toBe(0);
+		await expect(gridSpanTotal() % 2).toBe(0);
 
 		selection = null;
 		await waitFor(() => expect(canvas.getByText('Pick anything on the board')).toBeVisible());

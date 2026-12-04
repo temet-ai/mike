@@ -443,18 +443,38 @@
 		span?: number;
 	}
 
-	const USAGE_GRID_COLUMNS = 3;
-
+	/**
+	 * The side column and a phone fit two tiles per row. Narrow tiles come first, an odd last
+	 * narrow tile spans both columns, and the wide tiles (Tool calls) close the grid, so no
+	 * tile sits alone beside an empty cell.
+	 */
 	function fillTrailingSpan(rows: UsageRow[]): UsageRow[] {
-		if (rows.length === 0) return rows;
-		let used = 0;
-		for (let i = 0; i < rows.length - 1; i++) used += rows[i]!.span ?? 1;
-		const remainder = used % USAGE_GRID_COLUMNS;
-		const roomLeft = remainder === 0 ? USAGE_GRID_COLUMNS : USAGE_GRID_COLUMNS - remainder;
-		const last = rows[rows.length - 1]!;
-		if ((last.span ?? 1) === roomLeft) return rows;
-		return [...rows.slice(0, -1), { ...last, span: roomLeft }];
+		const narrow = rows.filter((r) => (r.span ?? 1) < 2);
+		const wide = rows.filter((r) => (r.span ?? 1) >= 2);
+		if (narrow.length % 2 === 1) {
+			narrow[narrow.length - 1] = { ...narrow[narrow.length - 1]!, span: 2 };
+		}
+		return [...narrow, ...wide];
 	}
+
+	/** Reports whether an element's content is taller than its box, so Read full shows only when text is cut. */
+	function clampWatch(node: HTMLElement, report: (clamped: boolean) => void) {
+		const measure = () => report(node.scrollHeight > node.clientHeight + 1);
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		measure();
+		return {
+			update(next: (clamped: boolean) => void) {
+				report = next;
+				measure();
+			},
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+	let promptClamped = $state(false);
+	let answerClamped = $state(false);
 
 	const cacheSharePct = $derived.by((): number | null => {
 		if (usageInfo.status !== 'loaded') return null;
@@ -800,19 +820,19 @@
 			</Tooltip>
 		{/if}
 		<span class="fdb-head__actions">
-		{#if canFollow}
-			<button
-				type="button"
-				class="fdb-btn"
-				aria-pressed={followId === selectedActor!.id}
-				onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
-			>
-				{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
-			</button>
-		{/if}
-		{#if selection !== null}
-			<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
-		{/if}
+			{#if canFollow}
+				<button
+					type="button"
+					class="fdb-btn"
+					aria-pressed={followId === selectedActor!.id}
+					onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
+				>
+					{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
+				</button>
+			{/if}
+			{#if selection !== null}
+				<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
+			{/if}
 		</span>
 	</div>
 
@@ -1001,10 +1021,15 @@
 								onclick={() => openModal('prompt')}
 								aria-label="Open the full {promptPanel.title}"
 							>
-								<pre class="fdb-text__pre">{promptPanel.text}</pre>
-								<span class="fdb-text__readfull">
-									<Maximize2 size={10} aria-hidden="true" />Read full
-								</span>
+								<pre
+									class="fdb-text__pre"
+									data-clamped={promptClamped || undefined}
+									use:clampWatch={(c) => (promptClamped = c)}>{promptPanel.text}</pre>
+								{#if promptClamped}
+									<span class="fdb-text__readfull">
+										<Maximize2 size={10} aria-hidden="true" />Read full
+									</span>
+								{/if}
 							</button>
 						</div>
 					{/if}
@@ -1022,17 +1047,27 @@
 								onclick={() => openModal('answer')}
 								aria-label="Open the full {answerPanel.title}"
 							>
-								<span class="fdb-answer__text">{answerPanel.text}</span>
-								<span class="fdb-text__readfull">
-									<Maximize2 size={10} aria-hidden="true" />Read full
+								<span
+									class="fdb-answer__text"
+									data-clamped={answerClamped || undefined}
+									use:clampWatch={(c) => (answerClamped = c)}
+								>
+									{answerPanel.text}
 								</span>
+								{#if answerClamped}
+									<span class="fdb-text__readfull">
+										<Maximize2 size={10} aria-hidden="true" />Read full
+									</span>
+								{/if}
 							</button>
 						</div>
 					{:else if panelStatus === 'active'}
-						<div class="fdb-running">
-							<span class="fdb-running__dot" aria-hidden="true"></span>
-							Still working · its answer lands here when it finishes
-						</div>
+						<Tooltip text="Still working. Its answer lands here when it finishes.">
+							<div class="fdb-running">
+								<span class="fdb-running__dot" aria-hidden="true"></span>
+								Still working
+							</div>
+						</Tooltip>
 					{/if}
 				</div>
 			{/if}
@@ -1303,7 +1338,7 @@
 	}
 	.fdb-usage__grid {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--hairline) var(--hairline);
 		background: var(--border-default);
 		padding: var(--hairline);
@@ -1411,8 +1446,6 @@
 		margin: 0;
 		max-height: 150px;
 		overflow: hidden;
-		-webkit-mask-image: linear-gradient(#000 62%, transparent);
-		mask-image: linear-gradient(#000 62%, transparent);
 		padding: 10px 12px;
 		background: var(--surface-code);
 		font-family: var(--font-mono);
@@ -1463,6 +1496,9 @@
 		display: block;
 		max-height: 150px;
 		overflow: hidden;
+	}
+	.fdb-text__pre[data-clamped],
+	.fdb-answer__text[data-clamped] {
 		-webkit-mask-image: linear-gradient(#000 62%, transparent);
 		mask-image: linear-gradient(#000 62%, transparent);
 	}

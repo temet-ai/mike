@@ -258,7 +258,8 @@
 	}}
 >
 	{#snippet lede()}
-		Features that apply to a session, and every other setting. The steerer, workers, embedding, knowledge sources, reranker and flagging have their own pages.<HelpHint
+		Features that apply to a session, and every other setting. The steerer, workers, embedding,
+		knowledge sources, reranker and flagging have their own pages.<HelpHint
 			slug="steerer"
 			ariaLabel="What is the steerer?"
 		/>
@@ -352,7 +353,10 @@
 
 	{#if !searching || settingGroups.length > 0}
 		<section id="configuration-catalogue" aria-label="Every setting" data-reveal>
-			<PageIntro title="Every setting" description="Each row says when a change applies." />
+			<PageIntro
+				title="Every setting"
+				description="Changes apply on the next cycle unless the row says Next message or On restart."
+			/>
 		</section>
 	{/if}
 

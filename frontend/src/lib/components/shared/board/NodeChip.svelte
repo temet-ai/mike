@@ -101,6 +101,19 @@
 	const iconEntry = $derived(resolveIcon(icon));
 	const iconColor = $derived(icon === 'model' ? 'var(--vendor-anthropic)' : 'var(--text-1)');
 
+	/**
+	 * A numbered duplicate ("frontend-reviewer · 3") is the one name that must stay readable when cut:
+	 * the middle of the base ends in an ellipsis, and its last four characters and the number stay.
+	 */
+	const nameParts = $derived.by((): { head: string; end: string; tail: string } | null => {
+		const match = /^(.*?)( · \d+)$/.exec(name);
+		if (!match) return null;
+		const base = match[1]!;
+		return base.length > 10
+			? { head: base.slice(0, -4), end: base.slice(-4), tail: match[2]! }
+			: { head: '', end: base, tail: match[2]! };
+	});
+
 	function select(): void {
 		onSelect?.();
 	}
@@ -147,7 +160,11 @@
 				class={isService ? 'machine node-chip__name' : 'node-chip__name'}
 				style="font-size: max({nameSize}px, var(--text-floor, 0px)); color: {nameColor};"
 			>
-				{name}
+				{#if nameParts}{#if nameParts.head}<span class="node-chip__name-head">
+							{nameParts.head}
+						</span>{/if}<span class="node-chip__name-tail">
+						{nameParts.end}{nameParts.tail}
+					</span>{:else}{name}{/if}
 			</span>
 			<span class="machine node-chip__sub" style="color: {subToken};">{sub}</span>
 		</span>
@@ -198,6 +215,19 @@
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.node-chip__name:has(.node-chip__name-tail) {
+		display: flex;
+	}
+	.node-chip__name-head {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.node-chip__name-tail {
+		flex: 0 0 auto;
 		white-space: nowrap;
 	}
 	.node-chip__name.machine {

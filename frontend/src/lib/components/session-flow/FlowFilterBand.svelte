@@ -12,20 +12,10 @@
 	} = $props();
 </script>
 
-<SectionCard title="Filter" bordered={false}>
-	{#snippet headerActions()}
-		<span class="flow-filter-band__meta">
-			EVERY ENTRY IS A TOGGLE · DRAG ON THE TIMELINE TO SELECT A RANGE · SELECTING AN ITEM FOCUSES
-			IT
-		</span>
-	{/snippet}
+<SectionCard
+	title="Filter"
+	bordered={false}
+	titleTooltip="Every entry is a toggle. Drag on the timeline to select a range; selecting an item focuses it."
+>
 	<LegendFilter entries={LEGEND_ENTRIES} bind:active {onChange} />
 </SectionCard>
-
-<style>
-	.flow-filter-band__meta {
-		font-family: var(--font-mono);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-3);
-	}
-</style>
