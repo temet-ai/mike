@@ -277,7 +277,7 @@ async fn request_without_an_agent_id_still_binds_by_persona() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn proxy_tool_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an_operator_turn()
+async fn mike_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an_operator_turn()
 -> anyhow::Result<()> {
     let Some(handle) = shared_handle().await? else {
         return Ok(());
@@ -288,13 +288,13 @@ async fn proxy_tool_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an
     followup.turn_origin = "subagent".to_string();
     followup.turn_type = "tool_loop".to_string();
     followup.claude_code_agent_id = Some("agent-360".to_string());
-    followup.human_prompt = "proxy tool result for 'mike_session_roster'".to_string();
+    followup.human_prompt = "weasel correction for 'probably'".to_string();
     insert(&handle, &followup, true).await?;
 
     let mut main_lane =
         crate::store::tests::make_test_request(Some(RequestId::from_raw(360_002)), &session_id);
     main_lane.turn_type = "tool_loop".to_string();
-    main_lane.human_prompt = "proxy tool result for 'mike_session_roster'".to_string();
+    main_lane.human_prompt = "weasel correction for 'probably'".to_string();
     insert(&handle, &main_lane, false).await?;
 
     let rows: Vec<(i64, Option<String>, String)> = sqlx::query_as(
