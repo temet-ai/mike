@@ -2,9 +2,12 @@
 	import { TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import CapabilityJobRows from './CapabilityJobRows.svelte';
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { summarizeCapability } from './capabilitySummary';
+	import { parseJobsDetail } from './capabilityJobs';
 	import SettingsSection from './SettingsSection.svelte';
 	import { StatusMark } from '$lib/components/ui/status-mark';
-	import type { CapabilityRow, CapabilityState } from '$lib/api/capabilities';
+	import type { CapabilityRow } from '$lib/api/capabilities';
 
 	interface Props {
 		capabilities: CapabilityRow[];
@@ -13,6 +16,8 @@
 	const { capabilities }: Props = $props();
 
 	// Active rows carry no mark: only the rows that differ say so.
+	let open = $state<Record<string, boolean>>({});
+
 	const MARK = {
 		degraded: { icon: TriangleAlert, tone: 'warning', label: 'degraded' },
 		inert: { icon: CircleDashed, tone: 'warning', label: 'inert' },
@@ -37,6 +42,12 @@
 
 	{#each capabilities as row (row.id)}
 		{@const configPage = CONFIG_PAGE[row.id]}
+		{@const summary = summarizeCapability(row.id, row.detail)}
+		{@const isJobs = row.id === 'scheduled_jobs'}
+		{@const isLease = row.id === 'llm_worker_lease'}
+		{@const failing = isJobs
+			? parseJobsDetail(row.detail, row.fix).filter((job) => job.status === 'failing')
+			: []}
 		<div
 			class="cap-row"
 			data-testid="capability-row"
@@ -45,24 +56,46 @@
 		>
 			<div class="cap-row-inner">
 				<div class="cap-body">
-					<div class="cap-label-line">
+					{#snippet headline()}
 						<span class="cap-label">{row.label}</span>
 						{#if row.state !== 'active'}
 							{@const mark = MARK[row.state]}
 							<StatusMark icon={mark.icon} tone={mark.tone} label={mark.label} />
 						{/if}
-					</div>
-					{#if row.id === 'llm_worker_lease' || row.id === 'scheduled_jobs'}
-						<CapabilityJobRows
-							kind={row.id === 'scheduled_jobs' ? 'jobs' : 'lease'}
-							detail={row.detail}
-							fix={row.fix}
-						/>
+						<span class="cap-summary">{summary ?? row.detail}</span>
+					{/snippet}
+					{#if summary !== null}
+						<button
+							type="button"
+							class="cap-head cap-head--toggle"
+							aria-expanded={open[row.id] === true}
+							onclick={() => (open[row.id] = !open[row.id])}
+						>
+							<DisclosureMarker open={open[row.id] === true} size={12} />
+							{@render headline()}
+						</button>
 					{:else}
-						<p class="cap-detail">{row.detail}</p>
+						<div class="cap-head">{@render headline()}</div>
 					{/if}
-					{#if row.state !== 'active' && row.fix && row.id !== 'scheduled_jobs'}
+					{#each failing as job (job.name)}
+						<p class="cap-fix">
+							<span class="cap-fix-lead">{job.name}:</span>
+							failing{job.fix ? ` — ${job.fix}` : ''}
+						</p>
+					{/each}
+					{#if row.state !== 'active' && row.fix && !isJobs}
 						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {row.fix}</p>
+					{/if}
+					{#if summary !== null && open[row.id]}
+						{#if isJobs || isLease}
+							<CapabilityJobRows
+								kind={isJobs ? 'jobs' : 'lease'}
+								detail={row.detail}
+								fix={row.fix}
+							/>
+						{:else}
+							<p class="cap-detail">{row.detail}</p>
+						{/if}
 					{/if}
 				</div>
 
@@ -79,7 +112,7 @@
 
 <style>
 	.cap-row {
-		padding: 12px 20px;
+		padding: 8px 16px;
 		border-bottom: 1px solid var(--border-subtle);
 		container-type: inline-size;
 	}
@@ -99,11 +132,32 @@
 		}
 	}
 
-	.cap-label-line {
+	.cap-head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-2);
+		column-gap: var(--space-2);
+		row-gap: 2px;
+		width: 100%;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		text-align: left;
+	}
+	.cap-head--toggle {
+		cursor: pointer;
+	}
+	.cap-head--toggle:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.cap-summary {
+		flex: 1 1 14rem;
+		min-width: 0;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.cap-body {

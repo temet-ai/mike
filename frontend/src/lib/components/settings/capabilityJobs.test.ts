@@ -42,3 +42,22 @@ describe('formatHeartbeat', () => {
 		expect(formatHeartbeat(875074)).toBe('10 d ago');
 	});
 });
+
+describe('summarizeCapability', () => {
+	it('reduces paragraph rows to their numbers and leaves short text alone', async () => {
+		const { summarizeCapability } = await import('./capabilitySummary');
+		expect(
+			summarizeCapability(
+				'db_cost',
+				'6 statement(s) over budget; mike spent 674 DB-seconds per hour over the last 65 min (alarm 900); 214 statements per proxied request; worst: x'
+			)
+		).toBe('6 over budget · 674 DB-s/h (alarm 900) · 214 statements per request');
+		expect(
+			summarizeCapability(
+				'thread_protocol',
+				'Last hour: 335 main and subagent requests, 325 linked to the response they continue. Last day: 86% linked.'
+			)
+		).toBe('325 of 335 linked, last hour · 86% linked last day');
+		expect(summarizeCapability('steering', 'Steering active')).toBeNull();
+	});
+});
