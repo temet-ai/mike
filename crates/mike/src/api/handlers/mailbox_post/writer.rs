@@ -13,7 +13,6 @@ use crate::api::handlers::{PostSessionMessageBody, PostSessionMessageResponse, t
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
-const ANSWER_BUDGET: Duration = Duration::from_millis(100);
 const RETRIES: u32 = 3;
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 
@@ -61,7 +60,8 @@ pub(super) async fn accept(
     if let Err(mpsc::error::SendError(queued)) = queue(state, &writer).send(queued) {
         return super::deliver_send(state, handle, &queued.job, &|| {}).await;
     }
-    match tokio::time::timeout(ANSWER_BUDGET, answer).await {
+    let budget = Duration::from_millis(state.config().mailbox_send_answer_ms);
+    match tokio::time::timeout(budget, answer).await {
         Ok(Ok(answered)) => answered,
         _ => Ok(accepted(state, handle, message_uuid, (to, liveness), from).await),
     }

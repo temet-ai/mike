@@ -10,9 +10,9 @@ use super::proxy_config_defaults::{
     default_db_connect_timeout_ms, default_mailbox_delivery_ttl_minutes,
     default_mailbox_max_deliveries_per_turn, default_mailbox_redelivery_backoff_base_secs,
     default_mailbox_redelivery_backoff_cap_secs, default_mailbox_redelivery_max_attempts,
-    default_mailbox_stale_minutes, default_max_in_flight, default_max_request_body_bytes,
-    default_max_response_body_bytes, default_max_store_bytes, default_spa_bind,
-    default_spa_origins, default_workspace_reap_interval_secs,
+    default_mailbox_send_answer_ms, default_mailbox_stale_minutes, default_max_in_flight,
+    default_max_request_body_bytes, default_max_response_body_bytes, default_max_store_bytes,
+    default_spa_bind, default_spa_origins, default_workspace_reap_interval_secs,
 };
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -129,6 +129,9 @@ pub struct ProxyConfig {
 
     #[serde(default = "default_mailbox_max_deliveries_per_turn")]
     pub mailbox_max_deliveries_per_turn: i64,
+
+    #[serde(default = "default_mailbox_send_answer_ms")]
+    pub mailbox_send_answer_ms: u64,
 
     #[serde(deserialize_with = "deserialize_permissive_bool")]
     pub mailbox_reject_send_to_ended_session: bool,
