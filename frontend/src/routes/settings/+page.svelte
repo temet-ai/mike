@@ -190,11 +190,7 @@
 	);
 	const globalFeatures = $derived(
 		features.filter(
-			(f) =>
-				f.scope === 'global' &&
-				!(f.key in OTHER_PAGE_FEATURES) &&
-				f.key in FEATURE_COPY &&
-				featureMatches(f.key)
+			(f) => f.scope === 'global' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f.key)
 		)
 	);
 	const otherPageGroups = $derived<{ page: string; href: OtherPageHref; features: FeatureDto[] }[]>(

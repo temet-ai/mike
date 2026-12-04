@@ -33,6 +33,10 @@ const PITCH_Y = 66;
 const CW = 150;
 const CH = 40;
 const TERM_HEAD_Y = 306;
+/** Space under a column's lowest content, and the height of its header and of a section label. */
+const FOOT_PAD = 20;
+const COLUMN_HEAD_H = 20;
+const SECTION_LABEL_H = 18;
 
 const REQUEST_VISUAL = ['r_capture', 'filters', 'composer', 'inject', 'compress'] as const;
 const RESPONSE_VISUAL = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'] as const;
@@ -71,6 +75,8 @@ export interface ColumnSpec {
 	readonly summary?: string;
 	readonly state?: ColumnState;
 	readonly control?: ColumnControl;
+	/** Where the column's frame ends: its lowest chip or section label plus the foot pad. */
+	readonly bottom: number;
 }
 
 export interface SectionSpec {
@@ -721,7 +727,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 
 	const upkeepChip = chips.find((c) => c.key === 'upkeep')!;
 	const footY = Math.max(toolsY + 52 + 40 + 18, upkeepChip.y + upkeepChip.h + 12);
-	const H = Math.max(footY + 20, 640);
+	const H = Math.max(footY + FOOT_PAD, 640);
 
 	const selectedActorId = opts.selected;
 	const selectedKey =
@@ -797,7 +803,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		footY
 	};
 
-	const columns: ColumnSpec[] = [
+	const columnDefs: Array<Omit<ColumnSpec, 'bottom'>> = [
 		{
 			key: 'session',
 			label: 'SESSION',
@@ -843,6 +849,18 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		},
 		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: 364 }
 	];
+
+	const columns: ColumnSpec[] = columnDefs.map((column) => {
+		const inColumn = (x: number): boolean => x >= column.x && x < column.x + column.w;
+		let lowest = COLUMN_HEAD_H;
+		for (const chip of chipsWithSelection) {
+			if (inColumn(chip.x)) lowest = Math.max(lowest, chip.y + chip.h);
+		}
+		for (const section of sections) {
+			if (section.columnKey === column.key) lowest = Math.max(lowest, section.y + SECTION_LABEL_H);
+		}
+		return { ...column, bottom: Math.min(H, lowest + FOOT_PAD) };
+	});
 
 	return {
 		input,

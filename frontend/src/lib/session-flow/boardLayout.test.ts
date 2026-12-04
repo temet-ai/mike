@@ -103,6 +103,28 @@ describe('buildBoardLayout — position stability', () => {
 	});
 });
 
+describe('buildBoardLayout — column frames', () => {
+	it('ends each column at its own lowest content plus the foot pad', () => {
+		const layout = layoutFor(fleetDataset(), peakMs);
+		for (const column of layout.columns) {
+			const lowest = Math.max(
+				...layout.chips
+					.filter((c) => c.x >= column.x && c.x < column.x + column.w)
+					.map((c) => c.y + c.h),
+				...layout.sections.filter((s) => s.columnKey === column.key).map((s) => s.y + 18),
+				20
+			);
+			expect(column.bottom, column.key).toBe(lowest + 20);
+			expect(column.bottom, column.key).toBeLessThanOrEqual(layout.H);
+		}
+	});
+
+	it('gives a column with fewer chips a shorter frame than the stage', () => {
+		const layout = layoutFor(miniDataset(3), 5_000);
+		expect(layout.columns.some((c) => c.bottom < layout.H)).toBe(true);
+	});
+});
+
 describe('buildBoardLayout — fleet fixture content', () => {
 	it('renders the full fixed topology: 4 outside + 15 service + 4 session + 24 agents + 5 tools', () => {
 		const layout = layoutFor(fleetDataset(), peakMs);

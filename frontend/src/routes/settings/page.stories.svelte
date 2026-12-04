@@ -16,7 +16,9 @@
 		{ key: 'harvester', enabled: true, scope: 'global', applies: 'on_restart' },
 		{ key: 'db_resync', enabled: true, scope: 'global', applies: 'on_restart' },
 		{ key: 'dossier_builder', enabled: true, scope: 'global', applies: 'immediate' },
-		{ key: 'fleet_auto_start', enabled: true, scope: 'global', applies: 'immediate' }
+		{ key: 'fleet_auto_start', enabled: true, scope: 'global', applies: 'immediate' },
+		{ key: 'turn_guard', enabled: false, scope: 'global', applies: 'immediate' },
+		{ key: 'wright', enabled: true, scope: 'global', applies: 'immediate' }
 	];
 
 	function meta(o: Partial<SettingMeta>): SettingMeta {
@@ -284,6 +286,8 @@
 			'starts a fleet as soon as its description is complete'
 		);
 		await expect(section?.textContent).toContain('mike fleet start');
+		await expect(section?.textContent).toContain('Turn guard');
+		await expect(section?.textContent).toContain('Wright');
 		const toggle = section?.querySelector('[role="switch"][aria-label^="fleet_auto_start"]');
 		await expect(toggle).not.toBeNull();
 		await expect(toggle?.getAttribute('aria-checked')).toBe('true');
@@ -352,7 +356,9 @@
 		);
 		await expect(canvasElement.textContent).toContain('Recall from project memory');
 		await expect(canvasElement.textContent).not.toContain('Agent lessons');
-		await expect(canvasElement.querySelector('.cfg-find-count')?.textContent).toContain('1 match');
+		await expect(
+			canvasElement.querySelector('.cfg-find-count')?.textContent?.replace(/\s+/g, ' ')
+		).toContain('1 match');
 
 		await userEvent.clear(find as Element);
 		await userEvent.type(find as Element, 'correction');
@@ -370,7 +376,9 @@
 		await userEvent.clear(find as Element);
 		await userEvent.type(find as Element, 'forbidden');
 		await waitFor(() =>
-			expect(canvasElement.querySelector('.cfg-find-count')?.textContent).toContain('1 match')
+			expect(
+				canvasElement.querySelector('.cfg-find-count')?.textContent?.replace(/\s+/g, ' ')
+			).toContain('1 match')
 		);
 		await expect(canvasElement.textContent).toContain('Live correction');
 

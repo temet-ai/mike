@@ -131,6 +131,84 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 			'tether adds the card of the work thread a prompt continues, and mike stops adding it for that session. No effect until card delivery ships.',
 		find: 'tether client serves stage memory keeper thread card'
 	},
+	self_identity_reminder: {
+		label: 'Session id reminder',
+		description:
+			'Tells each session its own session id and the mike tools that take it, so it can name itself to them.',
+		find: 'self identity session id reminder who am i'
+	},
+	workspace_briefing: {
+		label: 'Workspace briefing',
+		description:
+			'Tells each session which other sessions work in the same project, and its own name, role and goal.',
+		find: 'workspace briefing peers roster role goal name'
+	},
+	workspace_capture_registration: {
+		label: 'Roster registration',
+		description:
+			"Puts a session on its project's roster when mike captures its first request, so other sessions can find and mail it.",
+		find: 'workspace roster register capture registration peers'
+	},
+	channel_link_sweep: {
+		label: 'Remote Control channel links',
+		description:
+			'Links each running session to its Remote Control channel, so a message from the app reaches the right session.',
+		find: 'channel link sweep remote control phone app'
+	},
+	directive_proposer: {
+		label: 'Repeated-directive proposals',
+		description:
+			'Looks across sessions for directives you keep repeating and hand-backs, and records them as proposals for you to review.',
+		find: 'directive proposer rollup handback repeated asks'
+	},
+	judge_lessons: {
+		label: 'Lesson proposals and checks',
+		description:
+			'Proposes lessons from judged turns and checks whether the lessons a session was given helped; sends turn text to OpenRouter.',
+		find: 'judge lessons proposer supply verdict openrouter'
+	},
+	judge_worker: {
+		label: 'Turn judge',
+		description:
+			"Judges each finished turn (what the operator did next, what was delivered) with a model on OpenRouter, which receives the turn's text.",
+		find: 'judge worker turn verdict reaction delivery openrouter'
+	},
+	session_judge: {
+		label: 'Session judge',
+		description:
+			"Judges each session when it ends, with a model on OpenRouter, which receives the session's text; off, ended sessions stay unjudged.",
+		find: 'session judge end verdict openrouter'
+	},
+	launch_brief: {
+		label: 'Spawn briefs as mail',
+		description:
+			"Delivers a spawned session's long brief as mail from mike, kept until the session acknowledges it, instead of as a file.",
+		find: 'launch brief spawn mail file'
+	},
+	prompt_assistant: {
+		label: 'Prompt assistant',
+		description:
+			'Allows the prompt assistant, a local service that rewords captured system prompts on request; mike doctor warns if it is on and not answering.',
+		find: 'prompt assistant reword system prompt service'
+	},
+	retention_sweep: {
+		label: 'Retention sweep',
+		description:
+			'Periodically deletes expired sessions, orphaned messages and runtime observations under the retention settings; off, nothing is deleted.',
+		find: 'retention sweep expire delete cleanup'
+	},
+	turn_guard: {
+		label: 'Turn guard',
+		description:
+			'At the end of a turn, asks four guard questions and, once you promote one, appends a note or wakes the session; each starts in shadow.',
+		find: 'turn guard shadow append wake steerer'
+	},
+	wright: {
+		label: 'Wright',
+		description:
+			'Runs Wright, which checks mike for faults, finds the cause of each and files a finding or a repair.',
+		find: 'wright problems investigator checks'
+	},
 	memory_keeper: {
 		label: 'Work thread cards',
 		description:

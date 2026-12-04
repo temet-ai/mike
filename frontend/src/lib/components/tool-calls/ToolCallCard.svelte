@@ -177,38 +177,38 @@
 			denseIsError ? 'border-[var(--status-danger-border)]' : 'border-[var(--border-subtle)]',
 			cardExpanded ? 'bg-[var(--surface-2)]' : 'bg-[var(--surface-card)]'
 		)}
-		style="opacity: {dim ? 0.45 : 1};"
+		style="opacity: {dim ? 0.45 : 1}; container-type: inline-size; container-name: tool;"
 		data-motion="hover"
 		data-slot="timeline-tool-call"
 		data-request-id={tool?.request_id}
 	>
 		<button
 			type="button"
-			class="grid w-full grid-cols-[44px_26px_1fr_84px_18px] items-center gap-2.5 rounded-[2px] px-2.5 py-1.5 text-left hover:bg-[var(--surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
+			class="tcc-row grid w-full items-center gap-2.5 rounded-[2px] px-2.5 py-1.5 text-left hover:bg-[var(--surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
 			aria-expanded={cardExpanded}
 			aria-label={`${cardExpanded ? 'Collapse' : 'Expand'} ${effectiveName} call, request ${denseReqLabel}`}
 			onclick={toggleCard}
 		>
-			<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
+			<span class="tcc-req font-mono text-micro tabular-nums text-[var(--text-faint)]">
 				#{denseReqLabel}
 			</span>
 			<span
-				class="flex size-[22px] shrink-0 items-center justify-center rounded-[2px]"
+				class="tcc-icon flex size-[22px] shrink-0 items-center justify-center rounded-[2px]"
 				style="background: color-mix(in srgb, var({denseAccentVar}) 16%, transparent); color: var({denseAccentVar});"
 			>
 				<presentation.icon size={13} aria-hidden="true" />
 			</span>
-			<span class="flex min-w-0 items-baseline gap-2">
+			<span class="tcc-call flex min-w-0 items-baseline gap-2">
 				<span class="shrink-0 font-mono text-xs font-medium text-[var(--text-strong)]">
 					{effectiveName}
 				</span>
 				{#if denseTarget}
-					<span class="min-w-0 break-words font-mono text-xs text-[var(--text-2)]">
+					<span class="tcc-call__target min-w-0 break-words font-mono text-xs text-[var(--text-2)]">
 						{denseTarget}
 					</span>
 				{/if}
 			</span>
-			<span class="flex flex-col items-end gap-1">
+			<span class="tcc-size flex flex-col items-end gap-1">
 				<span class="font-mono text-micro tabular-nums text-[var(--text-2)]">
 					{denseBytesLabel}
 				</span>
@@ -221,7 +221,7 @@
 					></span>
 				</span>
 			</span>
-			<span class="flex justify-center text-[var(--text-faint)]">
+			<span class="tcc-mark flex justify-center text-[var(--text-faint)]">
 				{#if denseIsError}
 					<AlertTriangle size={13} class="text-[var(--status-danger-fg)]" aria-hidden="true" />
 				{:else if running}
@@ -236,7 +236,7 @@
 
 		{#if cardExpanded}
 			<div
-				class="flex flex-col gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 pl-[76px]"
+				class="flex flex-col gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 pl-[76px] tcc-expanded"
 			>
 				{#if denseInputText.length > 0}
 					<div>
@@ -587,5 +587,49 @@
 		color: var(--text-1);
 		white-space: pre;
 		word-break: normal;
+	}
+
+	.tcc-row {
+		grid-template-columns: 44px 26px minmax(0, 1fr) 84px 18px;
+		grid-template-areas: 'req icon call size mark';
+	}
+	.tcc-req {
+		grid-area: req;
+	}
+	.tcc-icon {
+		grid-area: icon;
+	}
+	.tcc-call {
+		grid-area: call;
+	}
+	.tcc-size {
+		grid-area: size;
+	}
+	.tcc-mark {
+		grid-area: mark;
+	}
+	@container tool (max-width: 36rem) {
+		.tcc-row {
+			grid-template-columns: 22px minmax(0, 1fr) auto 18px;
+			grid-template-areas:
+				'icon call call mark'
+				'. req size mark';
+			align-items: start;
+			row-gap: var(--space-1);
+		}
+		.tcc-call {
+			flex-wrap: wrap;
+		}
+		.tcc-call__target {
+			flex-basis: 100%;
+		}
+		.tcc-size {
+			flex-direction: row;
+			align-items: center;
+			gap: var(--space-2);
+		}
+		.tcc-expanded {
+			padding-left: var(--space-3);
+		}
 	}
 </style>

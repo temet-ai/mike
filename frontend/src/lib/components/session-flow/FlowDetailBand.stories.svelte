@@ -353,7 +353,10 @@
 	}}
 >
 	{#snippet template()}
-		<div data-design="funk" style="background: var(--surface-bg); padding: 16px; max-width: 420px;">
+		<div
+			data-design="funk"
+			style="background: var(--surface-bg); padding: 16px; max-width: 1100px;"
+		>
 			<FlowDetailBand
 				{dataset}
 				{selection}

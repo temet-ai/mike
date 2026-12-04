@@ -562,7 +562,7 @@
 					state={column.state}
 					control={column.control ?? 'none'}
 					onToggle={column.key === 'agents' ? toggleCollapsed : undefined}
-					height={layout.H}
+					height={column.bottom}
 				/>
 			</div>
 		{/each}

@@ -241,6 +241,10 @@
 		.command-trigger kbd {
 			display: none;
 		}
+		.topbar .mini-btn {
+			font-size: var(--text-sm);
+			min-height: var(--control-h);
+		}
 	}
 	@media (pointer: coarse) {
 		.mini-btn,

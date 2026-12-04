@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { getContext, untrack } from 'svelte';
+	import { getContext, untrack } from 'svelte';
 	import {
 		ChevronDown,
 		MessageSquare,
@@ -222,7 +222,12 @@
 	});
 </script>
 
-<div class="tc-elev" data-elevation="card" data-elevation-raise data-motion="hover">
+<div
+	class="tc-elev group/tc @container/tc"
+	data-elevation="card"
+	data-elevation-raise
+	data-motion="hover"
+>
 	<article
 		class={cn('tc', flash && 'tc--flash')}
 		style="--tc-accent: var({accentVar});"
@@ -233,72 +238,52 @@
 		data-augmented-ui="tl-clip br-clip border"
 	>
 		<header class="tc-header">
-			<div class="flex items-center gap-2.5 px-3 py-2">
-				<button
-					type="button"
-					class="group flex min-w-0 flex-1 items-center gap-2.5 text-left"
-					data-elevation-trigger
-					data-motion="hover"
-					aria-expanded={open}
-					aria-label={`${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
-					onclick={toggle}
+			<button
+				type="button"
+				class="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left"
+				data-elevation-trigger
+				data-motion="hover"
+				aria-expanded={open}
+				aria-label={`${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
+				onclick={toggle}
+			>
+				<DisclosureMarker {open} size={14} class="shrink-0" />
+				<span
+					class="font-display shrink-0 rounded-[2px] px-1.5 py-0.5 text-xs font-bold"
+					style="color: var(--tc-accent); background: color-mix(in srgb, var(--tc-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tc-accent) 30%, transparent);"
 				>
-					<DisclosureMarker {open} size={14} class="shrink-0" />
-					<span
-						class="font-display shrink-0 rounded-[2px] px-1.5 py-0.5 text-xs font-bold"
-						style="color: var(--tc-accent); background: color-mix(in srgb, var(--tc-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tc-accent) 30%, transparent);"
-						>{String(index).padStart(2, '0')}</span
-					>
-					{#if isTeammateMessage}
-						<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
-					{:else}
-						<MessageSquare
-							size={12}
-							class="shrink-0 text-[var(--data-teal-fg)]"
-							aria-hidden="true"
-						/>
-					{/if}
-					<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
-						{#if headerPreviewText.trim().length === 0}
-							<span class="font-mono text-xs italic text-[var(--text-faint)]"
-								>continuation — no operator message</span
-							>
-						{:else}
-							{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
-								{#if seg.mark}<mark
-										class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
-										>{seg.text}</mark
-									>{:else}{seg.text}{/if}
-							{/each}
-						{/if}
-					</span>
-				</button>
-				<Button
-					variant="outline"
-					size="sm"
-					class="shrink-0"
-					onclick={() => onOpenDrawer(turn.start_request_id, 'request')}>view request</Button
-				>
-				<span class="flex shrink-0 items-center gap-2.5">
-					<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">{whenLabel}</span
-					>
-					<span class="font-mono text-micro tabular-nums text-[var(--text-3)]">{totalTokens}</span>
-					<span
-						class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
-						style="color: var(--tc-accent);"
-					>
-						{outcomeLabel(outcome, live)}
-					</span>
-					<TurnVerdictChips {turn} />
+					{String(index).padStart(2, '0')}
 				</span>
-			</div>
+				{#if isTeammateMessage}
+					<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
+				{:else}
+					<MessageSquare size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
+				{/if}
+				<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
+					{#if headerPreviewText.trim().length === 0}
+						<span class="font-mono text-xs italic text-[var(--text-faint)]">
+							continuation — no operator message
+						</span>
+					{:else}
+						{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
+							{#if seg.mark}<mark
+									class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
+								>
+									{seg.text}
+								</mark>{:else}{seg.text}{/if}
+						{/each}
+					{/if}
+				</span>
+			</button>
 			<div class="flex flex-wrap items-center gap-2 px-3 pb-2 pl-9">
 				<button
 					type="button"
 					class="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
 					title={`Requests ${reqRange}`}
-					onclick={onJumpSelf}>{reqRange}</button
+					onclick={onJumpSelf}
 				>
+					{reqRange}
+				</button>
 				<PromptKindBadge kind={turn.prompt_kind} />
 				{#each catChips as chip (chip.cat)}
 					<span
@@ -320,6 +305,32 @@
 						{stats.errorCount} err
 					</span>
 				{/if}
+				<div class="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+					<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
+						{whenLabel}
+					</span>
+					<span class="font-mono text-micro tabular-nums text-[var(--text-3)]">{totalTokens}</span>
+					{#if live || (outcome !== 'unknown' && outcome !== '')}
+						<span
+							class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
+							style="color: var(--tc-accent);"
+						>
+							{outcomeLabel(outcome, live)}
+						</span>
+					{/if}
+					<TurnVerdictChips {turn} />
+					<Button
+						variant="outline"
+						size="sm"
+						class={cn(
+							'invisible group-hover/tc:visible group-focus-within/tc:visible',
+							open && 'visible'
+						)}
+						onclick={() => onOpenDrawer(turn.start_request_id, 'request')}
+					>
+						view request
+					</Button>
+				</div>
 			</div>
 		</header>
 
@@ -329,20 +340,20 @@
 					{#if reasoningState.kind === 'ready'}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-1.5 pl-9 text-left text-[var(--text-3)] hover:text-[var(--text-strong)]"
+							class="flex w-full items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-1.5 pl-9 @max-xl/tc:pl-3.5 text-left text-[var(--text-3)] hover:text-[var(--text-strong)]"
 							aria-expanded={reasoningOpen}
 							onclick={() => (reasoningOpen = !reasoningOpen)}
 						>
 							<DisclosureMarker open={reasoningOpen} size={11} />
 							<Brain size={11} class="text-[var(--status-steering-fg)]" aria-hidden="true" />
 							<span class="text-label tracking-wide">Reasoning</span>
-							<span class="text-micro text-[var(--text-faint)]"
-								>{reasoningState.text.length} chars</span
-							>
+							<span class="text-micro text-[var(--text-faint)]">
+								{reasoningState.text.length} chars
+							</span>
 						</button>
 						{#if reasoningOpen}
 							<div
-								class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-[52px]"
+								class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-[52px] @max-xl/tc:pl-3.5"
 							>
 								<p
 									class="m-0 whitespace-pre-wrap text-label italic leading-relaxed text-[var(--text-3)]"
@@ -354,13 +365,13 @@
 					{/if}
 
 					<div
-						class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9"
+						class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
 					>
 						<div class="mb-2 flex items-center gap-1.5">
 							<Wrench size={11} class="text-[var(--text-3)]" aria-hidden="true" />
-							<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
-								>Tools</span
-							>
+							<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]">
+								Tools
+							</span>
 							{#if toolSummary}
 								<span class="text-micro text-[var(--text-faint)]">{toolSummary}</span>
 							{/if}
@@ -413,13 +424,15 @@
 
 					{#if workflowRequestIds.length > 0}
 						<div
-							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9"
+							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
 						>
 							<div class="mb-2 flex items-center gap-1.5">
 								<Workflow size={11} class="text-[var(--text-3)]" aria-hidden="true" />
-								<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
-									>Workflow runs</span
+								<span
+									class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
 								>
+									Workflow runs
+								</span>
 							</div>
 							<div class="flex flex-col">
 								{#each workflowRequestIds as reqId (reqId)}
@@ -429,7 +442,7 @@
 						</div>
 					{/if}
 
-					<div class="px-3.5 py-2.5 pl-9">
+					<div class="px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5">
 						<div
 							class="mb-2 flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
 						>
@@ -441,8 +454,9 @@
 								class="ml-auto"
 								onclick={() =>
 									onOpenDrawer(turn.stop_request_id ?? turn.end_request_id, 'response')}
-								>view response</Button
 							>
+								view response
+							</Button>
 						</div>
 						{#if reply.show}
 							<div class="tc-reply text-[var(--text-1)]">
@@ -453,8 +467,9 @@
 										{#each highlightSegments(reply.text, query) as seg, i (i)}
 											{#if seg.mark}<mark
 													class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
-													>{seg.text}</mark
-												>{:else}{seg.text}{/if}
+												>
+													{seg.text}
+												</mark>{:else}{seg.text}{/if}
 										{/each}
 									</p>
 								{/if}
@@ -467,7 +482,7 @@
 						{/if}
 					</div>
 
-					<div class="border-t border-[var(--border-subtle)] px-3.5 py-2.5 pl-9">
+					<div class="border-t border-[var(--border-subtle)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5">
 						<GoldLabelControl
 							subject={{ kind: 'turn', turnId: turn.turn_id }}
 							sessionId={turn.session_id}
@@ -480,7 +495,7 @@
 		{:else}
 			<button
 				type="button"
-				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 text-left hover:bg-[var(--surface-2)]"
+				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 @max-xl/tc:pl-3.5 text-left hover:bg-[var(--surface-2)]"
 				aria-label={`Expand operator turn ${index} (reply preview)`}
 				onclick={toggle}
 			>

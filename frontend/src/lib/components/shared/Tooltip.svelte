@@ -95,6 +95,8 @@
 		padding: 0;
 		font: inherit;
 		color: inherit;
+		text-transform: inherit;
+		letter-spacing: inherit;
 	}
 	:global(.tooltip-trigger:focus-visible) {
 		outline: none;
@@ -105,5 +107,16 @@
 		outline: none;
 		box-shadow: 0 0 0 1px var(--interactive-focus-ring);
 		border-radius: 2px;
+	}
+
+	@media (max-width: 47.999rem), (pointer: coarse) {
+		:global(.tooltip-trigger) {
+			position: relative;
+		}
+		:global(.tooltip-trigger)::after {
+			content: '';
+			position: absolute;
+			inset: calc(-1 * var(--space-2));
+		}
 	}
 </style>

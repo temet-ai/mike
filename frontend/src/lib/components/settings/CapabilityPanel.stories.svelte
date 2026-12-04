@@ -69,14 +69,17 @@
 		const rows = canvasElement.querySelectorAll('[data-testid="capability-row"]');
 		await expect(rows.length, 'all four capability rows must render').toBe(4);
 
-		await expect(canvasElement.querySelector('.cap-badge--inert')?.textContent).toContain('Inert');
-		await expect(canvasElement.querySelector('.cap-badge--degraded')?.textContent).toContain(
-			'Degraded'
-		);
-		await expect(canvasElement.querySelector('.cap-badge--active')?.textContent).toContain(
-			'Active'
-		);
-		await expect(canvasElement.querySelector('.cap-badge--off')?.textContent).toContain('Off');
+		for (const el of Array.from(canvasElement.querySelectorAll<HTMLElement>('*'))) {
+			const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+			await expect(radius, 'no pills: no radius above 2px').toBeLessThanOrEqual(2);
+		}
+		for (const row of Array.from(canvasElement.querySelectorAll('[data-state="active"]'))) {
+			await expect(row.querySelector('[data-slot="status-mark"]')).toBeNull();
+		}
+		for (const state of ['off', 'degraded', 'inert']) {
+			const row = canvasElement.querySelector(`[data-state="${state}"]`);
+			await expect(row?.querySelectorAll('[data-slot="status-mark"]').length).toBe(1);
+		}
 
 		await expect(
 			canvas.getByText(

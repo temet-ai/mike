@@ -52,11 +52,12 @@
 		await expect(canvas.getByText('REPLAY')).toBeVisible();
 		await expect(canvas.queryByText('LIVE')).not.toBeInTheDocument();
 
-		// Board sits left of the Selected pane on desktop widths.
+		// Selected sits under the board at every width and is a one-line strip until a pick.
 		const selectedPane = canvasElement.querySelector('.flow-selected-pane')!;
 		await expect(
-			boardCard.getBoundingClientRect().right <= selectedPane.getBoundingClientRect().left
+			selectedPane.getBoundingClientRect().top >= boardCard.getBoundingClientRect().bottom - 1
 		).toBe(true);
+		await expect(selectedPane.getBoundingClientRect().height).toBeLessThanOrEqual(56);
 
 		await expect(canvas.getByText('Pick anything on the board')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Inspect Agent 1 · busy' }));

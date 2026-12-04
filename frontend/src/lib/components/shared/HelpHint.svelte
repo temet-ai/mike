@@ -63,4 +63,15 @@
 	:global(.help-hint-trigger:focus-visible) {
 		opacity: 1;
 	}
+
+	@media (max-width: 47.999rem), (pointer: coarse) {
+		:global(.help-hint-trigger) {
+			position: relative;
+		}
+		:global(.help-hint-trigger)::after {
+			content: '';
+			position: absolute;
+			inset: calc(-1 * var(--space-2));
+		}
+	}
 </style>

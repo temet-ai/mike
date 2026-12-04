@@ -57,13 +57,6 @@
 	<div class="cfg-toggle-body">
 		<div class="cfg-toggle-label-row">
 			<span class="cfg-toggle-name" class:cfg-toggle-name--off={!enabled}>{label}</span>
-			<span
-				class="cfg-toggle-state"
-				class:cfg-toggle-state--on={enabled}
-				class:cfg-toggle-state--off={!enabled}
-			>
-				{enabled ? 'ON' : 'OFF'}
-			</span>
 		</div>
 
 		<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>
@@ -124,7 +117,6 @@
 
 	.cfg-toggle-row--error {
 		background: var(--status-danger-bg);
-		box-shadow: inset 2px 0 0 0 var(--status-danger-border);
 	}
 
 	.cfg-toggle-body {
@@ -137,7 +129,8 @@
 
 	.cfg-toggle-label-row {
 		display: flex;
-		align-items: center;
+		flex-wrap: wrap;
+		align-items: baseline;
 		gap: 8px;
 	}
 
@@ -146,28 +139,12 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--text-strong);
-		flex-shrink: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.cfg-toggle-name--off {
 		color: var(--text-2);
-	}
-
-	.cfg-toggle-state {
-		font-family: inherit;
-		font-size: 10px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		flex-shrink: 0;
-	}
-
-	.cfg-toggle-state--on {
-		color: var(--status-success-fg);
-	}
-
-	.cfg-toggle-state--off {
-		color: var(--text-3);
 	}
 
 	.cfg-toggle-desc {

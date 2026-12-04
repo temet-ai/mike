@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { CircleCheck, TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
+	import { TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import SettingsSection from './SettingsSection.svelte';
+	import { StatusMark } from '$lib/components/ui/status-mark';
 	import type { CapabilityRow, CapabilityState } from '$lib/api/capabilities';
 
 	interface Props {
@@ -10,12 +11,12 @@
 
 	const { capabilities }: Props = $props();
 
-	const STATE_LABEL: Record<CapabilityState, string> = {
-		active: 'Active',
-		degraded: 'Degraded',
-		inert: 'Inert',
-		off: 'Off'
-	};
+	// Active rows carry no mark: only the rows that differ say so.
+	const MARK = {
+		degraded: { icon: TriangleAlert, tone: 'warning', label: 'degraded' },
+		inert: { icon: CircleDashed, tone: 'warning', label: 'inert' },
+		off: { icon: CircleOff, tone: 'quiet', label: 'off' }
+	} as const;
 
 	const CONFIG_PAGE: Record<
 		string,
@@ -29,9 +30,8 @@
 
 <SettingsSection title="Capability status" id="capability-status" testId="capability-panel">
 	{#snippet description()}
-		What each subsystem is actually doing right now, not just whether its toggle is on.
-		<strong>Inert</strong> means a feature reports enabled but isn't doing anything — usually a missing
-		credential or empty config.
+		What each subsystem is doing now. Rows without a mark are working; <strong>inert</strong> means a
+		feature reports enabled but does nothing, usually a missing credential or empty config.
 	{/snippet}
 
 	{#each capabilities as row (row.id)}
@@ -43,21 +43,14 @@
 			data-state={row.state}
 		>
 			<div class="cap-row-inner">
-				<span class="cap-badge cap-badge--{row.state}">
-					{#if row.state === 'active'}
-						<CircleCheck class="size-3" aria-hidden="true" />
-					{:else if row.state === 'degraded'}
-						<TriangleAlert class="size-3" aria-hidden="true" />
-					{:else if row.state === 'inert'}
-						<CircleDashed class="size-3" aria-hidden="true" />
-					{:else}
-						<CircleOff class="size-3" aria-hidden="true" />
-					{/if}
-					<span>{STATE_LABEL[row.state]}</span>
-				</span>
-
 				<div class="cap-body">
-					<span class="cap-label">{row.label}</span>
+					<div class="cap-label-line">
+						<span class="cap-label">{row.label}</span>
+						{#if row.state !== 'active'}
+							{@const mark = MARK[row.state]}
+							<StatusMark icon={mark.icon} tone={mark.tone} label={mark.label} />
+						{/if}
+					</div>
 					<p class="cap-detail">{row.detail}</p>
 					{#if row.state !== 'active' && row.fix}
 						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {row.fix}</p>
@@ -97,40 +90,11 @@
 		}
 	}
 
-	.cap-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		flex-shrink: 0;
-		margin-top: 1px;
-		padding: 2px 8px;
-		border-radius: 9999px;
-		font-size: 10px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-
-	.cap-badge--active {
-		background: var(--status-success-bg);
-		color: var(--status-success-fg);
-		box-shadow: inset 0 0 0 1px var(--status-success-border);
-	}
-	.cap-badge--degraded {
-		background: var(--status-warning-bg);
-		color: var(--status-warning-fg);
-		box-shadow: inset 0 0 0 1px var(--status-warning-border);
-	}
-	.cap-badge--inert {
-		background: transparent;
-		color: var(--status-warning-fg);
-		box-shadow: inset 0 0 0 1px var(--status-warning-border);
-		border: 1px dashed var(--status-warning-border);
-	}
-	.cap-badge--off {
-		background: var(--status-muted-bg);
-		color: var(--status-muted-fg);
-		box-shadow: inset 0 0 0 1px var(--status-muted-border);
+	.cap-label-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-2);
 	}
 
 	.cap-body {

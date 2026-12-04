@@ -1873,9 +1873,17 @@
 		transition: grid-template-columns 220ms ease-out;
 	}
 
-	.dn.col {
+	.app > .nav-slot {
 		position: sticky;
 		top: 44px;
+		align-self: start;
+		max-height: calc(100vh - 44px);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border-strong) transparent;
+	}
+	.dn.col {
 		align-self: start;
 		min-height: calc(100vh - 44px);
 		max-height: calc(100vh - 44px);

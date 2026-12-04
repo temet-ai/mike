@@ -105,8 +105,10 @@
 			{#if onRetry}<Button
 					variant="outline"
 					class="h-auto min-h-8 max-w-full whitespace-normal break-words"
-					onclick={onRetry}>Retry loading flow</Button
-				>{/if}
+					onclick={onRetry}
+				>
+					Retry loading flow
+				</Button>{/if}
 		</div>{/if}
 	{#if unavailable}
 		<p class="flow-status">
@@ -210,15 +212,5 @@
 		min-width: 0;
 		border-top: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-card);
-	}
-	@media (min-width: 860px) {
-		.flow-board-row {
-			grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
-			align-items: stretch;
-		}
-		.flow-selected-pane {
-			border-top: 0;
-			border-left: var(--hairline) solid var(--border-subtle);
-		}
 	}
 </style>

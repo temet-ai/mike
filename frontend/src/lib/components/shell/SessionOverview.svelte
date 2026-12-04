@@ -26,6 +26,7 @@
 	import SessionMetrics from '$lib/components/shell/SessionMetrics.svelte';
 	import type { AvgLatency } from '$lib/components/shell/SessionMetrics.svelte';
 	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
+	import { topGridPanels } from './sessionOverviewPanels';
 	import SessionOverviewSummary from '$lib/components/shell/SessionOverviewSummary.svelte';
 	import SessionControlsPanel from '$lib/components/shell/SessionControlsPanel.svelte';
 	import AnalysisToolsCard from '$lib/components/shell/AnalysisToolsCard.svelte';
@@ -196,6 +197,14 @@
 
 	const agentGroups = $derived.by(() => deriveAgentDispatchGroups(toolUses, requests));
 
+	const panels = $derived(
+		topGridPanels({
+			loading: toolUsesLoading,
+			error: toolUsesError,
+			changedFiles: changedFiles.length,
+			agentGroups: agentGroups.length
+		})
+	);
 	const totalDispatches = $derived(agentGroups.reduce((n, g) => n + g.events.length, 0));
 
 	let enrolments = $state<SessionEnrolmentRow[]>([]);
@@ -376,127 +385,124 @@
 
 						<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
 					</div>
-					<div class="s-tg-aside">
-						<SessionMetrics
-							{requestCount}
-							status={statusInfo}
-							models={modelRows}
-							tokenUsage={detail?.token_usage ?? null}
-							firstSeen={summary.first_seen}
-							lastSeen={summary.last_seen}
-							{avgLatency}
-							{promptKindCounts}
-							{outcomeCounts}
-							{validation}
-							{validationSince}
-							{now}
-						/>
-					</div>
-
-					<div class="s-tg-files">
-						<FilesChangedCard
-							files={changedFiles}
-							loading={toolUsesLoading}
-							error={toolUsesError}
-							onRetry={retryToolUses}
-						/>
-					</div>
-
-					<div class="s-tg-agents">
-						<div class="s-card s-card-no-pad edge edge-cyan">
-							<div class="s-card-hd panel-hd s-card-hd-pad">
-								<Users size={12} aria-hidden="true" />
-								Agents active
-								<span class="s-badge">{totalDispatches}</span>
-								{#if agentGroups.length > 0}
-									<span class="s-badge-note">· {agentGroups.length} types</span>
-								{/if}
-								<a
-									class="s-card-hd-link"
-									href={resolve(
-										(project
-											? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
-											: '/diagnostics/agent-dispatches') as
-											`/diagnostics/agent-dispatches?${string}` | '/diagnostics/agent-dispatches'
-									)}
-									aria-label="View all agent dispatches across sessions"
-								>
-									All →
-								</a>
-							</div>
-							{#if toolUsesError}
-								<div class="s-card-err-pad">
-									<LoadErrorBanner
-										title="Couldn't load tool uses"
-										detail={toolUsesError}
-										hint="Files changed and agents active are derived from the same fetch."
-										onRetry={retryToolUses}
-									/>
-								</div>
-							{:else if toolUsesLoading}
-								<div class="s-agent-skel">
-									<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
-									<div
-										class="s-skel-block s-skel-block--short"
-										data-motion="wait"
-										aria-hidden="true"
-									></div>
-								</div>
-							{:else if agentGroups.length === 0}
-								<div class="s-empty-inline s-empty-inline--pad">No agents dispatched</div>
-							{:else}
-								{#each agentGroups as group (group.subagentType)}
-									{@const fgVar = agentFgVar(group.subagentType)}
-									<div class="s-agent-group">
-										<div class="s-agent-type-row">
-											<span class="s-agent-type" style:color={fgVar ?? ''}>
-												{group.subagentType}
-											</span>
-											<span class="s-agent-count">
-												{group.events.length}
-												{group.events.length === 1 ? 'dispatch' : 'dispatches'}
-											</span>
-											{#if group.model}
-												<span class="s-agent-model">{group.model}</span>
-											{:else}
-												<span
-													class="s-agent-model s-agent-model-unknown"
-													title="Model unavailable — no subagent request matched this persona label"
-												>
-													—
-												</span>
-											{/if}
-											<span
-												class="s-agent-turns-dep"
-												title="View agent turns — requires per-request agent attribution (deferred, see dependency-findings.md §D2)"
-												aria-disabled="true"
-											>
-												turns ↗
-											</span>
-										</div>
-										<div class="s-dispatch-list">
-											{#each group.events as event, di (di)}
-												<div class="s-dispatch-item">
-													<a
-														href={resolve(
-															`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
-														)}
-														class="s-dispatch-link"
-														aria-label="Go to dispatch request #{event.requestId}"
-														title="Go to the request that issued this Task call"
-													>
-														#{event.requestId}
-													</a>
-													<div class="s-dispatch-desc">
-														{event.description ?? '(no description)'}
-													</div>
-												</div>
-											{/each}
-										</div>
-									</div>
-								{/each}
-							{/if}
+					<div class="s-tg-side">
+						<div class="s-tg-aside">
+							<SessionMetrics
+								{requestCount}
+								status={statusInfo}
+								models={modelRows}
+								tokenUsage={detail?.token_usage ?? null}
+								firstSeen={summary.first_seen}
+								lastSeen={summary.last_seen}
+								{avgLatency}
+								{promptKindCounts}
+								{outcomeCounts}
+								{validation}
+								{validationSince}
+								{now}
+							/>
 						</div>
+
+						{#if panels.files}
+							<div class="s-tg-files">
+								<FilesChangedCard
+									files={changedFiles}
+									loading={toolUsesLoading}
+									error={toolUsesError}
+									onRetry={retryToolUses}
+								/>
+							</div>
+						{/if}
+						{#if panels.agents}
+							<div class="s-tg-agents">
+								<div class="s-card s-card-no-pad edge edge-cyan">
+									<div class="s-card-hd panel-hd s-card-hd-pad">
+										<Users size={12} aria-hidden="true" />
+										Agents active
+										<span class="s-badge">{totalDispatches}</span>
+										{#if agentGroups.length > 1}
+											<span class="s-badge-note">· {agentGroups.length} types</span>
+										{/if}
+										<a
+											class="s-card-hd-link"
+											href={resolve(
+												(project
+													? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
+													: '/diagnostics/agent-dispatches') as
+													| `/diagnostics/agent-dispatches?${string}`
+													| '/diagnostics/agent-dispatches'
+											)}
+											aria-label="View all agent dispatches across sessions"
+										>
+											All →
+										</a>
+									</div>
+									{#if toolUsesError}
+										<div class="s-card-err-pad">
+											<LoadErrorBanner
+												title="Couldn't load tool uses"
+												detail={toolUsesError}
+												hint="Files changed and agents active are derived from the same fetch."
+												onRetry={retryToolUses}
+											/>
+										</div>
+									{:else if toolUsesLoading}
+										<div class="s-agent-skel">
+											<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
+											<div
+												class="s-skel-block s-skel-block--short"
+												data-motion="wait"
+												aria-hidden="true"
+											></div>
+										</div>
+									{:else}
+										{#each agentGroups as group (group.subagentType)}
+											{@const fgVar = agentFgVar(group.subagentType)}
+											<div class="s-agent-group">
+												<div class="s-agent-type-row">
+													<span class="s-agent-type" style:color={fgVar ?? ''}>
+														{group.subagentType}
+													</span>
+													<span class="s-agent-count">
+														{group.events.length}
+														{group.events.length === 1 ? 'dispatch' : 'dispatches'}
+													</span>
+													{#if group.model}
+														<span class="s-agent-model">{group.model}</span>
+													{:else}
+														<span
+															class="s-agent-model s-agent-model-unknown"
+															title="Model unavailable — no subagent request matched this persona label"
+														>
+															—
+														</span>
+													{/if}
+												</div>
+												<div class="s-dispatch-list">
+													{#each group.events as event, di (di)}
+														<div class="s-dispatch-item">
+															<a
+																href={resolve(
+																	`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
+																)}
+																class="s-dispatch-link"
+																aria-label="Go to dispatch request #{event.requestId}"
+																title="Go to the request that issued this Task call"
+															>
+																#{event.requestId}
+															</a>
+															<div class="s-dispatch-desc">
+																{event.description ?? '(no description)'}
+															</div>
+														</div>
+													{/each}
+												</div>
+											</div>
+										{/each}
+									{/if}
+								</div>
+							</div>
+						{/if}
 					</div>
 				</div>
 			{/if}
@@ -604,6 +610,9 @@
 	.s-tg-main > :global(* + *) {
 		margin-top: -1px;
 	}
+	.s-tg-side {
+		display: contents;
+	}
 	.s-tg-main > :global(:last-child),
 	.s-tg-aside > :global(:last-child),
 	.s-tg-files > :global(:last-child),
@@ -630,20 +639,25 @@
 		--edge-tl: 0px;
 	}
 
-	@media (min-width: 860px) {
+	@media (min-width: 860px) and (max-width: 1849.98px) {
 		.s-top-grid {
 			grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr);
-			grid-template-areas:
-				'main aside'
-				'files agents';
+			grid-template-areas: 'main side';
 		}
-		.s-tg-aside,
-		.s-tg-agents {
+		.s-tg-side {
+			grid-area: side;
+			display: flex;
+			flex-direction: column;
 			margin-left: -1px;
 		}
-		.s-tg-files,
-		.s-tg-agents {
+		.s-tg-side > :global(* + *) {
 			margin-top: -1px;
+		}
+		.s-tg-side > :global(:last-child) {
+			flex: 1 1 auto;
+		}
+		.s-tg-side > :global(:last-child) > :global(*) {
+			--edge-br: initial;
 		}
 	}
 
@@ -774,24 +788,16 @@
 		color: var(--text-faint);
 		font-style: italic;
 	}
-	.s-agent-turns-dep {
-		margin-left: auto;
-		font-size: 10px;
-		color: var(--text-faint);
-		cursor: not-allowed;
-		white-space: nowrap;
-	}
 	.s-dispatch-list {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		border-left: 2px solid var(--border-subtle);
-		padding-left: 10px;
 	}
 	.s-dispatch-item {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		column-gap: var(--space-2);
+		align-items: baseline;
 	}
 	.s-dispatch-link {
 		font-family: var(--font-mono-condensed);
@@ -800,7 +806,6 @@
 		text-decoration: underline;
 		text-decoration-color: var(--status-info-border);
 		text-underline-offset: 2px;
-		align-self: flex-start;
 	}
 	.s-dispatch-link:hover {
 		color: var(--text-strong);
@@ -819,13 +824,6 @@
 		word-break: break-word;
 	}
 
-	.s-empty-inline {
-		font-size: 11px;
-		color: var(--text-3);
-	}
-	.s-empty-inline--pad {
-		padding: 12px;
-	}
 	.s-card-err-pad {
 		padding: 12px;
 	}
