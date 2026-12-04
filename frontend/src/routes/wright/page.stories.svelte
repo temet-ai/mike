@@ -5,7 +5,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 -->
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
+	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import WrightPage from './+page.svelte';
 	import { openDialog } from '$lib/components/__fixtures__/dialogs';
 	import {
