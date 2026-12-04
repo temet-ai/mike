@@ -4,7 +4,8 @@ use super::support::{
 };
 
 #[tokio::test]
-async fn agent_id_workflow_prompt_is_attached_and_opens_no_turn() -> anyhow::Result<()> {
+async fn agent_id_workflow_prompt_without_its_workflow_call_takes_no_turn_and_opens_none()
+-> anyhow::Result<()> {
     let Some(stack) = Stack::start().await? else {
         return Ok(());
     };
@@ -26,15 +27,15 @@ async fn agent_id_workflow_prompt_is_attached_and_opens_no_turn() -> anyhow::Res
     let agent = &rows[1];
     assert_eq!(agent.turn_origin, "workflow_subagent");
     assert_eq!(agent.author, "agent");
-    assert_eq!(agent.operator_turn_id, Some(before[0].id));
+    assert_eq!(agent.operator_turn_id, None);
 
     let after = turns(&stack.pool, session).await?;
     assert_eq!(after.len(), 1, "agent prompt must open no row: {after:?}");
+    assert_eq!(after[0].id, before[0].id);
     assert!(
         after[0].is_open,
         "agent prompt must not close the open turn"
     );
-    assert_eq!(after[0].end_request_id, agent.id);
     stack.finish().await
 }
 
