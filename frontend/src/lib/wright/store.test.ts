@@ -198,3 +198,39 @@ describe('the open problems of a cause', () => {
 		expect(store.causeProblems[404]!.status).toBe('missing');
 	});
 });
+
+describe('the conversation', () => {
+	it('keeps a message sent while the first read of the conversation is still in flight', async () => {
+		installWrightFetch(normalScenario());
+		const real = globalThis.fetch;
+		let release: () => void = () => {};
+		let held = false;
+		// The first read of the messages answers late, with the conversation as it was before the send.
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const res = await real(input, init);
+			if (
+				String(input).startsWith('/api/wright/messages') &&
+				(init?.method ?? 'GET') === 'GET' &&
+				!held
+			) {
+				held = true;
+				await new Promise<void>((resolve) => (release = resolve));
+			}
+			return res;
+		}) as typeof fetch;
+
+		const store = createWrightStore();
+		const loading = store.loadAll();
+		await vi.waitFor(() => expect(held).toBe(true));
+		const sent = await store.send('And the launch fixer?');
+		expect(sent.ok).toBe(true);
+		release();
+		await loading;
+
+		expect(store.messages.rows.some((m) => m.id === sent.id)).toBe(true);
+		expect(store.messages.rows.map((m) => m.id)).toEqual(
+			[...store.messages.rows.map((m) => m.id)].sort((a, b) => a - b)
+		);
+		expect(store.pendingReply).toBe(true);
+	});
+});

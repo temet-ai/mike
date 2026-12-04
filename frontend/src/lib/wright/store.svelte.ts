@@ -218,11 +218,16 @@ export function createWrightStore() {
 	}
 
 	async function loadMessages(): Promise<void> {
+		const before = messages.rows.map((m) => m.id);
 		await fillFeed(messages, async () => {
 			const page = await allMessages(null);
-			pendingReply = page.pending_reply;
-			const last = page.messages.at(-1);
-			return { rows: page.messages, cursor: last?.id ?? null };
+			const inPage = page.messages.map((m) => m.id);
+			const arrived = messages.rows.filter((m) => !before.includes(m.id) && !inPage.includes(m.id));
+			// The page was read before those rows existed, so it also predates the pending reply they started.
+			pendingReply = page.pending_reply || arrived.length > 0;
+			// Rows that arrived meanwhile are newer than anything the page holds, so they go last.
+			const rows = [...page.messages, ...arrived];
+			return { rows, cursor: rows.at(-1)?.id ?? null };
 		});
 	}
 

@@ -9,6 +9,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	import WrightPage from './+page.svelte';
 	import { openDialog } from '$lib/components/__fixtures__/dialogs';
 	import {
+		ago,
 		CONFLICT_REASON,
 		emptyScenario,
 		installWrightFetch,
@@ -46,7 +47,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		...normalScenario(),
 		messages: [
 			...messages(),
-			messageFixture({ id: 5, body: 'Why is the checkpoint tool failing?' })
+			messageFixture({ id: 5, created_at: ago(1), body: 'Why is the checkpoint tool failing?' })
 		],
 		pending: true
 	};
