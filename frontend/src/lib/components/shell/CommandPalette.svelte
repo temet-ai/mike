@@ -150,11 +150,11 @@
 			icon: d.icon,
 			href: d.href
 		})),
-		...[...Object.values(FEATURE_COPY), ...Object.values(OTHER_PAGE_FEATURES)].map<Entry>((f) => ({
+		...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(([key, f]) => ({
 			kind: 'route',
-			id: `setting:${f.label}`,
+			id: `setting:${key}`,
 			section: 'pages',
-			title: f.label,
+			title: key.startsWith('client_serves_') ? `${f.label} · served by tether` : f.label,
 			description: f.description,
 			keywords: `settings switch ${f.find ?? ''}`,
 			icon: Settings,

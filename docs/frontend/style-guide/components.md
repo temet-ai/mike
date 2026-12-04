@@ -661,6 +661,9 @@ Props:
 - `error?: string | null`
 - `onSave?: (key: string, value: SettingValue) => void`
 - `compact?: boolean`
+- `baseApplies?: string`
+- `hideScope?: boolean`
+- `title?: string`
 
 Story: Routes/Settings/detail/SettingRow
 
