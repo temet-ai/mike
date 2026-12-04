@@ -298,9 +298,12 @@ leaves the request unchanged (`session_lessons_held_by_client` in the transforma
 manifest). The set of client sessions is marked before the route does anything that can
 wait, kept under its own lock, and rebuilt at startup from `memory.lesson_delivery_arms`
 (sessions whose client called in the last seven days), so a deploy does not send them back
-to proxy injection. The route answers in well under tether's 300 ms budget when the client
-sends `"card": false` (tether does: it shows no memory-keeper card, and choosing one is a
-model call). tether also declares, with `"lessons"` in the `serves` of
+to proxy injection. tether waits 600 ms for the route, which asks Jev the `lesson_supply`
+question about the lessons it picked (about 500 ms) and writes that decision's row after it
+has answered (`llm/decisions/deferred.rs`: retried, and logged as an error when it cannot be
+written). An answer after the wait reaches the running turn through tether's push stream
+rather than the next prompt. The client sends `"card": false` (tether shows no memory-keeper
+card, and choosing one is a model call). tether also declares, with `"lessons"` in the `serves` of
 `POST /api/sessions/{id}/context`, that it delivers the session's lessons
 (`memory.lesson_delivery_arms.declared_at`, rebuilt at startup). A declared session whose
 client never reached the lesson route is a client failure, not a proxy fallback: the stage

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use super::deferred::Unrecorded;
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
 use super::{Answer, DecisionRequest, Question};
 use crate::llm::OpenRouterClient;
@@ -105,43 +106,62 @@ impl Decider {
         subject: DecisionSubject,
         thresholds: Value,
     ) -> Asked {
+        let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
+        let expected = request.questions.len();
+        let now = std::time::Instant::now();
+        if let Some(refused) = breaker_open(now, expected) {
+            return refused;
+        }
+        let outcome = self.client.decide(&request, &context).await;
+        settle(now, expected, outcome.record_id, outcome.result)
+    }
+
+    pub async fn ask_unrecorded(
+        &self,
+        question_set: &'static str,
+        state: Value,
+        questions: BTreeMap<String, Question>,
+        subject: DecisionSubject,
+        thresholds: Value,
+    ) -> (Asked, Option<Unrecorded>) {
+        let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
+        let expected = request.questions.len();
+        let now = std::time::Instant::now();
+        if let Some(refused) = breaker_open(now, expected) {
+            return (refused, None);
+        }
+        let asked_at = chrono::Utc::now();
+        let (body, call, result) = self.client.decide_unrecorded(&request).await;
+        let asked = settle(now, expected, None, result);
+        let pending = Unrecorded {
+            persist: self.persist.clone(),
+            context,
+            request,
+            body,
+            call,
+            asked_at,
+            fail_open: asked.failed(),
+        };
+        (asked, Some(pending))
+    }
+
+    fn prepare(
+        &self,
+        question_set: &'static str,
+        state: Value,
+        questions: BTreeMap<String, Question>,
+        subject: DecisionSubject,
+        thresholds: Value,
+    ) -> (DecisionContext, DecisionRequest) {
         let mut context = DecisionContext::new(self.point, self.mode, question_set);
         context.subject = subject;
         context.thresholds = thresholds;
-        let expected = questions.len();
         let request = DecisionRequest {
             model: self.client.model().to_owned(),
             state,
             questions,
         };
-        let now = std::time::Instant::now();
-        if let super::breaker::Gate::Open { .. } = super::breaker::SHARED.gate(now) {
-            return Asked {
-                expected,
-                error: Some("decisions breaker open after repeated Jev failures".to_owned()),
-                ..Asked::default()
-            };
-        }
-        let outcome = self.client.decide(&request, &context).await;
-        match &outcome.result {
-            Ok(_) => super::breaker::SHARED.succeeded(),
-            Err(e) if breaks(e) => super::breaker::SHARED.failed(now),
-            Err(_) => {}
-        }
-        match outcome.result {
-            Ok(response) => Asked {
-                record_id: outcome.record_id,
-                answers: response.answers,
-                expected,
-                error: None,
-            },
-            Err(error) => Asked {
-                record_id: outcome.record_id,
-                expected,
-                error: Some(error.to_string()),
-                ..Asked::default()
-            },
-        }
+        (context, request)
     }
 
     pub async fn mark(&self, asked: &Asked, composed: Value, applied: &'static str) {
@@ -165,6 +185,44 @@ impl Decider {
         if let Some(id) = asked.record_id {
             record_outcome(&self.persist, id, label, source, evidence).await;
         }
+    }
+}
+
+fn breaker_open(now: std::time::Instant, expected: usize) -> Option<Asked> {
+    match super::breaker::SHARED.gate(now) {
+        super::breaker::Gate::Open { .. } => Some(Asked {
+            expected,
+            error: Some("decisions breaker open after repeated Jev failures".to_owned()),
+            ..Asked::default()
+        }),
+        _ => None,
+    }
+}
+
+fn settle(
+    now: std::time::Instant,
+    expected: usize,
+    record_id: Option<i64>,
+    result: Result<super::DecisionResponse, crate::llm::LlmError>,
+) -> Asked {
+    match &result {
+        Ok(_) => super::breaker::SHARED.succeeded(),
+        Err(e) if breaks(e) => super::breaker::SHARED.failed(now),
+        Err(_) => {}
+    }
+    match result {
+        Ok(response) => Asked {
+            record_id,
+            answers: response.answers,
+            expected,
+            error: None,
+        },
+        Err(error) => Asked {
+            record_id,
+            expected,
+            error: Some(error.to_string()),
+            ..Asked::default()
+        },
     }
 }
 

@@ -1,0 +1,83 @@
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+
+use super::DecisionRequest;
+use super::record::{Applied, CallResult, DecisionContext, DecisionSubject, RecordInsert};
+use crate::store::persistence::{PersistError, PersistHandle};
+
+const ATTEMPTS: u32 = 5;
+const FIRST_WAIT: Duration = Duration::from_millis(500);
+
+pub struct Unrecorded {
+    pub(super) persist: PersistHandle,
+    pub(super) context: DecisionContext,
+    pub(super) request: DecisionRequest,
+    pub(super) body: Value,
+    pub(super) call: CallResult,
+    pub(super) asked_at: DateTime<Utc>,
+    pub(super) fail_open: bool,
+}
+
+impl Unrecorded {
+    pub fn subject_mut(&mut self) -> &mut DecisionSubject {
+        &mut self.context.subject
+    }
+
+    pub async fn record(self, composed: Value, applied: &'static str) -> Option<i64> {
+        let mark = Applied {
+            composed,
+            applied,
+            fail_open: self.fail_open,
+        };
+        let questions = serde_json::to_value(&self.request.questions).unwrap_or(Value::Null);
+        let mut written = None;
+        let mut wait = FIRST_WAIT;
+        for attempt in 1..=ATTEMPTS {
+            match self.write(&questions, &mark, &mut written).await {
+                Ok(id) => return Some(id),
+                Err(error) if attempt < ATTEMPTS => {
+                    tracing::warn!(%error, point = self.context.point, attempt, "decisions: recording an answered decision failed; trying again");
+                    tokio::time::sleep(wait).await;
+                    wait *= 2;
+                }
+                Err(error) => {
+                    tracing::error!(%error, point = self.context.point, attempts = ATTEMPTS, record = ?written, "decisions: an answered decision was not recorded");
+                }
+            }
+        }
+        None
+    }
+
+    async fn write(
+        &self,
+        questions: &Value,
+        mark: &Applied,
+        written: &mut Option<i64>,
+    ) -> Result<i64, PersistError> {
+        let id = match *written {
+            Some(id) => id,
+            None => {
+                let row = RecordInsert {
+                    context: &self.context,
+                    model_requested: &self.request.model,
+                    state: &self.request.state,
+                    questions,
+                    request_body: &self.body,
+                    result: &self.call,
+                    created_at: Some(self.asked_at),
+                };
+                let id = super::store(&self.persist)
+                    .insert_decision_record(row)
+                    .await?;
+                *written = Some(id);
+                id
+            }
+        };
+        super::store(&self.persist)
+            .mark_decision_applied(id, mark, None)
+            .await?;
+        Ok(id)
+    }
+}

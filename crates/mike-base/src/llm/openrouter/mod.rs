@@ -54,6 +54,10 @@ const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(8);
 
+const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(30);
+
+const KEEP_ALIVE_ANSWER: Duration = Duration::from_secs(10);
+
 const MAX_ATTEMPTS: u32 = 3;
 
 const RETRY_BACKOFF: [Duration; 2] = [Duration::from_millis(250), Duration::from_millis(500)];
@@ -99,6 +103,11 @@ impl OpenRouterClient {
         limiter: Arc<CallLimiter>,
     ) -> Result<Self, LlmError> {
         let http = crate::http_client::builder("openrouter")
+            .pool_idle_timeout(None)
+            .tcp_keepalive(KEEP_ALIVE_EVERY)
+            .http2_keep_alive_interval(KEEP_ALIVE_EVERY)
+            .http2_keep_alive_timeout(KEEP_ALIVE_ANSWER)
+            .http2_keep_alive_while_idle(true)
             .build()
             .map_err(|e| LlmError::Transport(e.to_string()))?;
 

@@ -181,6 +181,7 @@ pub fn store(persist: &crate::store::persistence::PersistHandle) -> DecisionStor
 
 pub mod ambient;
 pub mod breaker;
+pub mod deferred;
 pub mod env;
 pub mod export;
 pub mod fleet_counts;
@@ -198,6 +199,8 @@ pub mod text;
 
 #[cfg(test)]
 mod operator_text_tests;
+#[cfg(test)]
+mod deferred_tests;
 #[cfg(test)]
 mod outcome_sync_anchor_tests;
 #[cfg(test)]

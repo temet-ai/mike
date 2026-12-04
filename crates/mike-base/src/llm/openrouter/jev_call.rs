@@ -99,6 +99,16 @@ impl OpenRouterClient {
         DecisionOutcome { record_id, result }
     }
 
+    pub async fn decide_unrecorded(
+        &self,
+        req: &DecisionRequest,
+    ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
+        let request = serde_json::to_value(req).unwrap_or(Value::Null);
+        let started = Instant::now();
+        let (call, result) = self.call_decision(req, &request, started).await;
+        (request, call, result)
+    }
+
     async fn call_decision(
         &self,
         req: &DecisionRequest,
