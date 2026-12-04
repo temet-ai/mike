@@ -24,6 +24,9 @@ pub mod turn_sweep;
 pub mod worker;
 
 #[cfg(test)]
+#[path = "tests/drift_job_tests.rs"]
+pub mod drift_job_tests;
+#[cfg(test)]
 #[path = "tests/facets_tests.rs"]
 pub mod facets_tests;
 #[cfg(test)]

@@ -13,6 +13,7 @@ const DRAIN_GRACE: Duration = Duration::from_secs(2);
 const TAIL_LINES: usize = 20;
 const LAUNCH: &str = r#"umask 077 && level="$1" && shift && exec nice -n "$level" "$@""#;
 const DATABASE_URL_VAR: &str = "MIKE_DATABASE_URL";
+pub(super) const SCHEMA_MISMATCH: &str = "database schema does not match this binary";
 
 static DATABASE_URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -35,6 +36,7 @@ pub(crate) enum RunResult {
     Signalled,
     TimedOut(Duration),
     Unrunnable(String),
+    SchemaMismatch(String),
 }
 
 impl RunResult {
@@ -42,12 +44,19 @@ impl RunResult {
         match self {
             Self::Succeeded => Some(0),
             Self::Alarmed(code) | Self::Exited(code) => Some(*code),
-            Self::Signalled | Self::TimedOut(_) | Self::Unrunnable(_) => None,
+            Self::Signalled
+            | Self::TimedOut(_)
+            | Self::Unrunnable(_)
+            | Self::SchemaMismatch(_) => None,
         }
     }
 
     pub(crate) fn completed(&self) -> bool {
         matches!(self, Self::Succeeded | Self::Alarmed(_))
+    }
+
+    pub(crate) fn waits_for_redeploy(&self) -> bool {
+        matches!(self, Self::SchemaMismatch(_))
     }
 
     pub(crate) fn describe(&self) -> String {
@@ -60,6 +69,9 @@ impl RunResult {
                 format!("ran past {} minutes and was stopped", limit.as_secs() / 60)
             }
             Self::Unrunnable(why) => format!("could not be run: {why}"),
+            Self::SchemaMismatch(refusal) => format!(
+                "did not run because this machine's mike binary and the database schema differ; redeploy this machine ({refusal})"
+            ),
         }
     }
 }
@@ -83,6 +95,16 @@ fn alarm_or_failure(result: RunResult, alarm_exit: Option<i32>) -> RunResult {
     match (result, alarm_exit) {
         (RunResult::Exited(code), Some(alarm)) if code == alarm => RunResult::Alarmed(code),
         (other, _) => other,
+    }
+}
+
+fn schema_mismatch(result: RunResult, tail: &[String]) -> RunResult {
+    if !matches!(result, RunResult::Exited(_)) {
+        return result;
+    }
+    match tail.iter().find(|line| line.contains(SCHEMA_MISMATCH)) {
+        Some(line) => RunResult::SchemaMismatch(line.trim().to_owned()),
+        None => result,
     }
 }
 
@@ -213,10 +235,11 @@ pub(super) async fn run_job(root: &Path, job: &Job) -> RunReport {
             _ = &mut collecting => waiting.await,
         }
     };
+    let tail = last_lines(out_ring, err_ring);
     RunReport {
-        result: alarm_or_failure(result, job.alarm_exit),
+        result: schema_mismatch(alarm_or_failure(result, job.alarm_exit), &tail),
         duration: started.elapsed(),
-        tail: last_lines(out_ring, err_ring),
+        tail,
     }
 }
 
@@ -410,6 +433,20 @@ mod tests {
         let report = run_job(dir.path(), &PROMOTE).await;
         assert_eq!(report.result, RunResult::Exited(1));
         assert!(!report.result.completed());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn promote_refused_by_a_newer_schema_waits_for_redeploy_not_failure() -> anyhow::Result<()>
+    {
+        let refusal = "Error: database schema does not match this binary (1 applied but absent from this binary: [20261202190000]); this command does not migrate";
+        let dir = promote_in(&format!("echo '{refusal}' >&2\nexit 1"))?;
+        let report = run_job(dir.path(), &PROMOTE).await;
+        assert_eq!(report.result, RunResult::SchemaMismatch(refusal.to_owned()));
+        assert!(report.result.waits_for_redeploy());
+        assert!(!report.result.completed());
+        assert_eq!(report.result.exit_code(), None);
+        assert!(report.result.describe().contains("redeploy this machine"));
         Ok(())
     }
 

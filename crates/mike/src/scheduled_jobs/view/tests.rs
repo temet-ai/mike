@@ -425,3 +425,20 @@ fn a_switched_off_job_without_a_scripts_folder_is_off() {
     status.enabled = false;
     assert_eq!(state_of(&PROMOTE, &status, at(14, 12, 0)), JobState::Off);
 }
+
+#[test]
+fn a_run_refused_by_a_newer_schema_is_unavailable_and_asks_for_a_redeploy() {
+    let mut status = ready();
+    status.last_started_at = Some(at(11, 6, 0));
+    status.last_run = Some(ran(
+        at(11, 6, 3),
+        RunResult::SchemaMismatch(
+            "Error: database schema does not match this binary (1 applied but absent from this binary: [20261202190000])".to_owned(),
+        ),
+    ));
+    let v = build_view(&PROMOTE, &status, None, at(11, 7, 0));
+    assert_eq!(v.state, JobState::Unavailable);
+    assert_eq!(v.consecutive_failures, 0);
+    assert!(v.detail.contains("20261202190000"), "{}", v.detail);
+    assert!(v.fix.contains("Deploy"), "{}", v.fix);
+}

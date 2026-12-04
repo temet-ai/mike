@@ -4,6 +4,7 @@ WITH items AS (
       JOIN memory.turn_facts f ON f.operator_turn_id = i.operator_turn_id
       JOIN memory.turn_facts pf ON pf.next_genuine_turn_id = i.operator_turn_id
      WHERE i.kind = 'turn_prompt' AND i.embedder_key = $1
+       AND i.effective_at >= $2::timestamptz - interval '35 days' AND i.effective_at < $2::timestamptz
        AND f.prompt_kind = 'genuine' AND f.session_class = 'operator'
        AND (EXISTS (
                SELECT 1 FROM eval.labels_as_of($2) l
@@ -23,4 +24,3 @@ SELECT count(*) FILTER (WHERE effective_at >= $2 - interval '7 days')::bigint AS
        count(*) FILTER (WHERE effective_at < $2 - interval '7 days')::bigint AS "n_baseline!",
        (sum(embedding) FILTER (WHERE effective_at < $2 - interval '7 days'))::text AS baseline_sum
   FROM items
- WHERE effective_at >= $2 - interval '35 days' AND effective_at < $2
