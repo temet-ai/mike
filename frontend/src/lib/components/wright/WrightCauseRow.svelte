@@ -195,11 +195,6 @@ in place. A waiting cause carries the warning border; the border is always reser
 	}
 </script>
 
-<!--
-	Drag and drop is one more way to do what Move up and Move down already do from the keyboard,
-	so the row itself is not given a role.
--->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <li
 	class="cause"
 	class:cause--waiting={waiting}
