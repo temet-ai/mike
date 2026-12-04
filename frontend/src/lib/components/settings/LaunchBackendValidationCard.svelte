@@ -200,9 +200,6 @@
 		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
-	.lbv-report__verdict--pass {
-		color: var(--status-success-fg);
-	}
 	.lbv-report__verdict--fail {
 		color: var(--status-danger-fg);
 	}
