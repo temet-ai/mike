@@ -332,6 +332,7 @@
 
 <style>
 	.spc-card {
+		container: spc / inline-size;
 		--edge: 6px;
 		--aug-tl: var(--edge);
 		background: var(--surface-card);
@@ -341,6 +342,8 @@
 	}
 	.spc-card-hd {
 		display: flex;
+		flex-wrap: wrap;
+		white-space: nowrap;
 		align-items: center;
 		gap: 6px;
 		padding: 12px 12px 10px;
@@ -570,6 +573,21 @@
 	}
 	.spc-block--instructions .spc-meta {
 		color: var(--text-2);
+	}
+	/* In a narrow card an instruction row is two lines: tag and badges, then the size, flush left. */
+	@container spc (max-width: 36rem) {
+		.spc-meta {
+			flex: 1 0 100%;
+			margin-left: 0;
+			padding-left: 18px;
+		}
+		/* The altered badge and the buttons drop under the row instead of squeezing it. */
+		.spc-row-wrap {
+			flex-wrap: wrap;
+		}
+		.spc-row-wrap > .spc-row {
+			flex: 1 0 100%;
+		}
 	}
 
 	.spc-body {

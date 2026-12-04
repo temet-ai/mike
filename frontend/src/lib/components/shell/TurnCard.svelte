@@ -536,6 +536,11 @@
 		background: var(--surface-card);
 		border-bottom: 1px solid var(--border-subtle);
 	}
+	@media (max-width: 37.499rem) {
+		.tc-header {
+			position: static;
+		}
+	}
 	.tc::after {
 		z-index: 11;
 		pointer-events: none;

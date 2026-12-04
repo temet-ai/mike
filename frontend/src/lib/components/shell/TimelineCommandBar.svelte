@@ -618,6 +618,12 @@
 		color: var(--text-1);
 	}
 
+	/* On a phone the toolbar scrolls with the page: stuck under the top bar it would take a third of the screen. */
+	@media (max-width: 37.499rem) {
+		.cb {
+			position: static;
+		}
+	}
 	.cb.docked {
 		background: var(--surface-card);
 		box-shadow:

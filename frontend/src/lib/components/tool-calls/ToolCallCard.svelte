@@ -203,7 +203,12 @@
 					{effectiveName}
 				</span>
 				{#if denseTarget}
-					<span class="tcc-call__target min-w-0 break-words font-mono text-xs text-[var(--text-2)]">
+					<span
+						class={cn(
+							'tcc-call__target min-w-0 break-words font-mono text-xs text-[var(--text-2)]',
+							!cardExpanded && 'tcc-call__target--clamped'
+						)}
+					>
 						{denseTarget}
 					</span>
 				{/if}
@@ -596,6 +601,15 @@
 	}
 	.tcc-icon {
 		grid-area: icon;
+	}
+	/* A collapsed row shows the first three lines of a long command; opening the row shows all of it. */
+	.tcc-call__target--clamped {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		overflow: hidden;
+		white-space: pre-wrap;
 	}
 	.tcc-call {
 		grid-area: call;

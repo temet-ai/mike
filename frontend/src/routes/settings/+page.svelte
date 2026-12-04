@@ -258,9 +258,10 @@
 	}}
 >
 	{#snippet lede()}
-		Features that apply to a session, and every other setting. The <span class="cfg-nowrap">
-			steerer<HelpHint slug="steerer" />,
-		</span> workers, embedding, knowledge sources, reranker and flagging have their own pages.
+		Features that apply to a session, and every other setting. The steerer, workers, embedding, knowledge sources, reranker and flagging have their own pages.<HelpHint
+			slug="steerer"
+			ariaLabel="What is the steerer?"
+		/>
 	{/snippet}
 
 	<div class="cfg-find">
@@ -401,14 +402,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-3);
-	}
-	.cfg-nowrap {
-		white-space: nowrap;
-	}
-	/* The hint sits on the text line and hugs the comma that follows it. */
-	.cfg-nowrap :global(.help-hint-trigger) {
-		vertical-align: text-bottom;
-		margin-right: -3px;
 	}
 	.cfg-find-count {
 		color: var(--text-3);

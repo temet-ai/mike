@@ -5,11 +5,13 @@
 	let {
 		children,
 		naturalWidth = 0,
-		naturalHeight = 0
+		naturalHeight = 0,
+		focusRequest = null
 	}: {
 		children: Snippet;
 		naturalWidth?: number;
 		naturalHeight?: number;
+		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
 	} = $props();
 
 	const MIN_ZOOM = 0.4;
@@ -81,21 +83,16 @@
 
 	let userZoom = $state<number | null>(null);
 	// A phone-width frame would fit the 1372px board at about a quarter scale, where the chip text is
-	// unreadable. It starts at 1:1 and pans sideways instead; Fit stays one tap away.
+	// unreadable, so it shows the board at 1:1 and pans sideways. This is computed, not latched: widen
+	// the window and the board fits again. Fit stays one tap away.
 	const NARROW_FRAME_PX = 700;
 	const narrow = $derived(frameW > 0 && frameW < NARROW_FRAME_PX);
-	let narrowStartApplied = false;
-	$effect(() => {
-		if (narrow && !narrowStartApplied && userZoom === null) {
-			narrowStartApplied = true;
-			userZoom = 1;
-		}
-	});
+	let fitForced = $state(false);
 	let panX = $state(0);
 	let panY = $state(0);
 
-	const isFit = $derived(userZoom === null);
-	const zoom = $derived(userZoom ?? fitScale);
+	const isFit = $derived(userZoom === null && (fitForced || !narrow));
+	const zoom = $derived(userZoom ?? (isFit ? fitScale : 1));
 	const zoomLabel = $derived(isFit ? 'Fit' : `${Math.round(zoom * 100)}%`);
 	const fitOffsetX = $derived(isFit ? Math.max(0, (frameW - naturalW * zoom) / 2) : 0);
 	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(maxHeightPx)));
@@ -107,6 +104,34 @@
 		const minY = Math.min(0, frameEl!.clientHeight - contentH);
 		return { x: clamp(nextX, minX, 0), y: clamp(nextY, minY, 0) };
 	}
+
+	$effect(() => {
+		if (isFit) {
+			panX = 0;
+			panY = 0;
+		}
+	});
+
+	let lastFocusN = 0;
+	$effect(() => {
+		const req = focusRequest;
+		if (!req || req.n === lastFocusN || !frameEl || isFit) return;
+		lastFocusN = req.n;
+		const margin = 12;
+		let x = panX;
+		let y = panY;
+		const left = req.x * zoom + x;
+		const right = (req.x + req.w) * zoom + x;
+		if (left < margin) x += margin - left;
+		else if (right > frameW - margin) x -= right - (frameW - margin);
+		const top = req.y * zoom + y;
+		const bottom = (req.y + req.h) * zoom + y;
+		if (top < margin) y += margin - top;
+		else if (bottom > frameEl.clientHeight - margin) y -= bottom - (frameEl.clientHeight - margin);
+		const clamped = clampPan(x, y, zoom);
+		panX = clamped.x;
+		panY = clamped.y;
+	});
 
 	function setZoom(next: number): void {
 		userZoom = round2(clamp(next, MIN_ZOOM, MAX_ZOOM));
@@ -125,6 +150,7 @@
 	}
 	function zoomFit(): void {
 		userZoom = null;
+		fitForced = true;
 		panX = 0;
 		panY = 0;
 	}

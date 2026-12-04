@@ -46,6 +46,8 @@
 		onToggleCollapsed?: () => void;
 		overlay?: readonly FlowLiveMark[];
 		naturalHeight?: number;
+		/** The chip just picked; the viewport pans to keep it on screen. */
+		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
 	}
 
 	let {
@@ -59,7 +61,8 @@
 		stageW = 1372,
 		onToggleCollapsed,
 		overlay = [],
-		naturalHeight = $bindable(0)
+		naturalHeight = $bindable(0),
+		focusRequest = $bindable(null)
 	}: Props = $props();
 
 	const analyzersObserved = $derived(
@@ -473,6 +476,9 @@
 		}
 		const actorId = maps.actorOfKey.get(chip.key);
 		if (actorId === undefined) return;
+		if (selectedActorId !== actorId) {
+			focusRequest = { x: chip.x, y: chip.y, w: chip.w, h: chip.h, n: (focusRequest?.n ?? 0) + 1 };
+		}
 		onSelect(selectedActorId === actorId ? null : { kind: 'actor', id: actorId });
 	}
 

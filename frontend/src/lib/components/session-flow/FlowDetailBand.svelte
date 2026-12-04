@@ -799,6 +799,7 @@
 				<span class="fdb-hint">Pick anything on the board</span>
 			</Tooltip>
 		{/if}
+		<span class="fdb-head__actions">
 		{#if canFollow}
 			<button
 				type="button"
@@ -812,6 +813,7 @@
 		{#if selection !== null}
 			<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
 		{/if}
+		</span>
 	</div>
 
 	{#if selection !== null && selectedActivity}
@@ -1097,6 +1099,11 @@
 			flex: 1 1 0;
 		}
 	}
+	.fdb-head__actions {
+		display: inline-flex;
+		gap: var(--space-2);
+		margin-left: auto;
+	}
 	.fdb-head {
 		display: flex;
 		align-items: center;
@@ -1310,7 +1317,7 @@
 		background: none;
 	}
 	.fdb-agent__main:only-child .fdb-usage__cell {
-		flex: 1 1 12rem;
+		flex: 1 1 8rem;
 		grid-column: auto;
 		box-shadow: inset 0 0 0 1px var(--border-default);
 	}
@@ -1373,6 +1380,8 @@
 		gap: var(--space-2);
 	}
 	.fdb-text__title {
+		flex-shrink: 0;
+		white-space: nowrap;
 		font-family: var(--font-mono);
 		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
@@ -1380,6 +1389,7 @@
 		color: var(--text-3);
 	}
 	.fdb-text__note {
+		min-width: 0;
 		font-family: var(--font-mono);
 		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);

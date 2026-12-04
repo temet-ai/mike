@@ -658,6 +658,7 @@
 
 	.requests-card__head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-3, 12px);
 		margin: 0 0 var(--space-3, 12px);
@@ -686,11 +687,15 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
-		height: 22px;
-		padding: 0 4px 0 8px;
+		min-height: 22px;
+		padding: 2px 4px 2px 8px;
 		background: var(--data-teal-bg);
 		font-family: var(--font-mono);
 		font-size: max(10.5px, var(--text-floor, 0px));
+	}
+	.requests-filter__label,
+	.requests-filter__count {
+		white-space: nowrap;
 	}
 	.requests-filter__label {
 		color: var(--data-teal-fg);
@@ -701,6 +706,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.requests-filter__clear {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -710,6 +716,12 @@
 		background: transparent;
 		color: var(--text-2);
 		cursor: pointer;
+	}
+	/* A 32px hit area around the 18px button. */
+	.requests-filter__clear::after {
+		content: '';
+		position: absolute;
+		inset: -7px;
 	}
 	.requests-filter__clear:hover {
 		color: var(--text-strong);

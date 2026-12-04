@@ -172,14 +172,13 @@
 				>
 					{setting.label}
 				</span>
-				{#if !compact}
-					<Badge variant={setting.scope === 'session' ? 'tag-amber' : 'tag-blue'}>
-						{scopeLabel}
-					</Badge>
+				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
+				{#if !compact && setting.scope === 'session'}
+					<Badge variant="tag-amber">{scopeLabel}</Badge>
 				{/if}
-				{#if applies}
+				{#if applies && setting.applies !== 'next_cycle'}
 					<Tooltip text={applies.detail}>
-						<Badge variant="tag-default">{applies.label}</Badge>
+						<span class="cfg-row-applies">{applies.label}</span>
 					</Tooltip>
 				{/if}
 			</div>
@@ -409,6 +408,10 @@
 	}
 
 	/* In the row's bottom padding, so saving never adds a line. */
+	.cfg-row-applies {
+		font-size: var(--text-xs);
+		color: var(--text-3);
+	}
 	.cfg-save-status {
 		position: absolute;
 		right: 20px;

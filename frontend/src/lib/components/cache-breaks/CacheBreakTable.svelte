@@ -182,6 +182,13 @@
 		color: var(--text-3);
 		overflow-wrap: anywhere;
 	}
+	/* Short values and links stay on one line, so the room goes to the cause. */
+	:global(.cbt .dt-cell[data-label='When']),
+	:global(.cbt .dt-cell[data-label='Gap']),
+	:global(.cbt .dt-cell[data-label='Tokens rewritten']),
+	:global(.cbt .dt-cell[data-label='Requests']) {
+		white-space: nowrap;
+	}
 	.cbt-link {
 		color: var(--interactive-active-fg);
 		text-decoration: none;

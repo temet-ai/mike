@@ -95,6 +95,7 @@
 
 	const BOARD_STAGE_W = 1372;
 	let boardHeight = $state(0);
+	let focusRequest = $state<{ x: number; y: number; w: number; h: number; n: number } | null>(null);
 
 	let filterActive = $state<Set<string>>(defaultLegend());
 </script>
@@ -152,7 +153,7 @@
 
 		<div class="flow-board-row">
 			<div class="flow-board-card edge" data-design="funk" aria-label="Board">
-				<FlowBoardViewport naturalWidth={BOARD_STAGE_W} naturalHeight={boardHeight}>
+				<FlowBoardViewport naturalWidth={BOARD_STAGE_W} naturalHeight={boardHeight} {focusRequest}>
 					<SessionFlowBoard
 						{dataset}
 						{scene}
@@ -165,6 +166,7 @@
 						{overlay}
 						stageW={BOARD_STAGE_W}
 						bind:naturalHeight={boardHeight}
+						bind:focusRequest
 					/>
 				</FlowBoardViewport>
 			</div>

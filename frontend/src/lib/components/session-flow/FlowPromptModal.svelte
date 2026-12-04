@@ -164,6 +164,23 @@
 		text-align: right;
 		white-space: nowrap;
 	}
+	@media (max-width: 35.999rem) {
+		.fpm-head {
+			flex-wrap: wrap;
+		}
+		.fpm-note {
+			flex: 1 0 100%;
+			order: 3;
+			white-space: normal;
+			text-align: left;
+		}
+		.fpm-foot {
+			flex-wrap: wrap;
+		}
+		.fpm-foot__note {
+			flex: 1 0 100%;
+		}
+	}
 	:global(.fpm-btn) {
 		--edge: 4px;
 		display: inline-flex;
