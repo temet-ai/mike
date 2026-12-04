@@ -4,7 +4,8 @@
 	import type { CalibrationResponse } from '$lib/api/crossSession';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import SettingsSection from './SettingsSection.svelte';
-	import { calibrationLines, sast } from './guardCalibration';
+	import { formatSastStamp } from '$lib/time';
+	import { calibrationLines, questionName, sharedByLines } from './guardCalibration';
 
 	let data = $state<CalibrationResponse | null>(null);
 	let loadError = $state<string | null>(null);
@@ -30,6 +31,19 @@
 				)
 			: []
 	);
+	const shared = $derived(sharedByLines(lines));
+
+	function meta(d: CalibrationResponse): string {
+		const { input_mode, threshold_mode } = d.snapshot.settings;
+		return [
+			input_mode === 'live' ? 'guard reads these' : 'guard ignores these',
+			threshold_mode === 'apply' ? 'thresholds set from labels' : 'thresholds fixed',
+			d.snapshot.rollup
+				? `rollup ${formatSastStamp(d.snapshot.rollup.finished_at)}`
+				: 'no rollup yet',
+			...(shared ? [shared.scope, `${shared.value} each`] : [])
+		].join(' · ');
+	}
 </script>
 
 <SettingsSection
@@ -40,12 +54,7 @@
 >
 	{#snippet action()}
 		{#if data}
-			<span class="gc-meta" data-calibration-modes>
-				blocks {data.snapshot.settings.input_mode} · thresholds {data.snapshot.settings
-					.threshold_mode} · {data.snapshot.rollup
-					? `rollup ${sast(data.snapshot.rollup.finished_at)}`
-					: 'no rollup yet'}
-			</span>
+			<span class="gc-meta" data-calibration-modes>{meta(data)}</span>
 		{/if}
 	{/snippet}
 	{#if loadError}
@@ -55,7 +64,7 @@
 	{:else if data}
 		{#each candidateRows(data) as row, i (i)}
 			<p class="gc-row" data-calibration-row={`${row.question}:${row.scope_kind}`}>
-				<span class="gc-question">{row.question}</span>
+				<span class="gc-question">{questionName(row.question)}</span>
 				<span class="gc-scope">{row.scope_kind}</span>
 				<span class="gc-value">
 					confirmed {row.k} of {row.n}{row.ci_low !== null && row.ci_high !== null
@@ -66,18 +75,28 @@
 		{/each}
 		{#each data.snapshot.thresholds as t (t.id)}
 			<p class="gc-row" data-threshold-row={t.id}>
-				<span class="gc-question">{t.question}</span>
+				<span class="gc-question">{questionName(t.question)}</span>
 				<span class="gc-scope">{t.scope}</span>
-				<span class="gc-value">threshold {t.applied_threshold} since {sast(t.computed_at)}</span>
+				<span class="gc-value">
+					threshold {t.applied_threshold} since {formatSastStamp(t.computed_at)}
+				</span>
 			</p>
 		{/each}
-		{#each lines as line (line.question + line.scope)}
-			<p class="gc-row" data-calibration-block>
-				<span class="gc-question">{line.question}</span>
-				<span class="gc-scope">{line.scope}</span>
-				<span class="gc-value">{line.value}</span>
-			</p>
-		{/each}
+		{#if shared}
+			<div class="gc-names" data-calibration-block>
+				{#each lines as line (line.question + line.scope)}
+					<span class="gc-question">{questionName(line.question)}</span>
+				{/each}
+			</div>
+		{:else}
+			{#each lines as line (line.question + line.scope)}
+				<p class="gc-row" data-calibration-block>
+					<span class="gc-question">{questionName(line.question)}</span>
+					<span class="gc-scope">{line.scope}</span>
+					<span class="gc-value">{line.value}</span>
+				</p>
+			{/each}
+		{/if}
 	{/if}
 </SettingsSection>
 
@@ -105,6 +124,12 @@
 	}
 	.gc-row:last-child {
 		border-bottom: none;
+	}
+	.gc-names {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+		gap: 10px 20px;
+		padding: 10px 20px;
 	}
 	.gc-question {
 		font-size: 13px;

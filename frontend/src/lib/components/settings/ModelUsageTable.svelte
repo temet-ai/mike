@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatClockAbsolute, formatCompactCount, formatRelative } from '$lib/time';
+	import { formatSastStamp, formatCompactCount, formatRelative } from '$lib/time';
 	import type { ModelUsageRow } from '$lib/api/usage';
 
 	interface Props {
@@ -88,7 +88,7 @@
 									<td class="mut-td mut-td--num" title={exact(row.cache_read_tokens)}
 										>{formatCompactCount(row.cache_read_tokens)}</td
 									>
-									<td class="mut-td mut-td--last" title={formatClockAbsolute(row.last_seen)}
+									<td class="mut-td mut-td--last" title={formatSastStamp(row.last_seen)}
 										>{formatRelative(row.last_seen)}</td
 									>
 								</tr>

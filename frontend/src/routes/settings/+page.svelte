@@ -12,6 +12,7 @@
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import CapabilityPanel from '$lib/components/settings/CapabilityPanel.svelte';
+	import ProviderModelsGrid from '$lib/components/settings/ProviderModelsGrid.svelte';
 	import LaunchBackendValidationCard from '$lib/components/settings/LaunchBackendValidationCard.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { resolve } from '$app/paths';
@@ -189,9 +190,23 @@
 			(f) => f.scope === 'session' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f.key)
 		)
 	);
+	const isTetherFeature = (key: string): boolean => key.startsWith('client_serves_');
 	const globalFeatures = $derived(
 		features.filter(
-			(f) => f.scope === 'global' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f.key)
+			(f) =>
+				f.scope === 'global' &&
+				!(f.key in OTHER_PAGE_FEATURES) &&
+				!isTetherFeature(f.key) &&
+				featureMatches(f.key)
+		)
+	);
+	const tetherFeatures = $derived(
+		features.filter(
+			(f) =>
+				f.scope === 'global' &&
+				!(f.key in OTHER_PAGE_FEATURES) &&
+				isTetherFeature(f.key) &&
+				featureMatches(f.key)
 		)
 	);
 	const otherPageGroups = $derived<{ page: string; href: OtherPageHref; features: FeatureDto[] }[]>(
@@ -233,6 +248,7 @@
 	const shownCount = $derived(
 		sessionFeatures.length +
 			globalFeatures.length +
+			tetherFeatures.length +
 			otherPageGroups.reduce((count, group) => count + group.features.length, 0) +
 			settingGroups.reduce((count, [, rows]) => count + rows.length, 0)
 	);
@@ -335,6 +351,32 @@
 		</SettingsSection>
 	{/if}
 
+	{#if tetherFeatures.length > 0}
+		<SettingsSection
+			title="Served by tether"
+			id="served-by-tether"
+			help="When tether is installed it adds these to a session itself. Each switch stops mike adding the same thing to that session's requests."
+		>
+			{#each tetherFeatures as feature (feature.key)}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
+				<FeatureToggleRow
+					name={feature.key}
+					label={copy.label}
+					description={copy.description}
+					hint={copy.hint}
+					enabled={feature.enabled}
+					loading={rowLoading[feature.key] ?? false}
+					error={rowError[feature.key] ?? null}
+					onToggle={(v) => void handleFeatureToggle(feature.key, v)}
+				/>
+			{/each}
+		</SettingsSection>
+	{/if}
+
 	{#each otherPageGroups as group (group.href)}
 		<SettingsSection title="{group.page} page" id="other-page-{toSlug(group.page)}">
 			{#snippet action()}
@@ -396,6 +438,19 @@
 					error={settingRowError}
 					onSave={(key, value) => void handleSettingSave(key, value)}
 				/>
+			{:else if group === 'LLM provider'}
+				<ProviderModelsGrid
+					title={group}
+					id={toSlug(group)}
+					settings={groupSettings}
+					loading={settingRowLoading}
+					error={settingRowError}
+					onSave={(key, value) => void handleSettingSave(key, value)}
+				>
+					{@render settingRows(
+						groupSettings.filter((s) => !s.key.startsWith('llm.provider_models.'))
+					)}
+				</ProviderModelsGrid>
 			{:else}
 				<SettingsSection title={group} id={toSlug(group)} level="h3">
 					{@render settingRows(groupSettings)}

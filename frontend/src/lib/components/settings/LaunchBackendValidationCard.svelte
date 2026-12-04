@@ -3,6 +3,8 @@
 	import { RefreshCw, CircleCheck, CircleX } from '@lucide/svelte';
 	import { getLaunchDoctor, LaunchApiError } from '$lib/api/launches';
 	import type { DoctorReport } from '$lib/api/launches';
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { viewDoctor } from './launchDoctorView';
 	import SettingsSection from './SettingsSection.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -18,6 +20,7 @@
 
 	const { backend, title = 'Launcher', id = 'launcher', level = 'h3', children }: Props = $props();
 
+	let passedOpen = $state(false);
 	let validating = $state(false);
 	let report = $state<DoctorReport | null>(null);
 	let error = $state<string | null>(null);
@@ -25,6 +28,7 @@
 	async function runValidate(): Promise<void> {
 		validating = true;
 		error = null;
+		passedOpen = false;
 		try {
 			report = await getLaunchDoctor();
 		} catch (err) {
@@ -34,6 +38,30 @@
 		}
 	}
 </script>
+
+{#snippet checkBody(check: DoctorReport['checks'][number])}
+	<span
+		class="lbv-check__icon"
+		class:lbv-check__icon--pass={check.passed}
+		class:lbv-check__icon--fail={!check.passed}
+	>
+		{#if check.passed}
+			<CircleCheck size={13} aria-hidden="true" />
+		{:else}
+			<CircleX size={13} aria-hidden="true" />
+		{/if}
+	</span>
+	<div class="lbv-check__body">
+		<span class="lbv-check__name">{check.name}</span>
+		<div class="lbv-check__detail"><MarkdownText text={check.detail} /></div>
+		{#if !check.passed && check.remedy}
+			<div class="lbv-check__remedy">
+				<span class="lbv-check__remedy-lead">Fix:</span>
+				<MarkdownText text={check.remedy} />
+			</div>
+		{/if}
+	</div>
+{/snippet}
 
 <SettingsSection
 	{title}
@@ -66,47 +94,48 @@
 					Validating {backend} — opening a scratch surface, running it, closing it.
 				</p>
 			{:else if report}
+				{@const view = viewDoctor(report)}
 				<div class="lbv-report">
-					<span
-						class="lbv-report__verdict"
-						class:lbv-report__verdict--pass={report.passed}
-						class:lbv-report__verdict--fail={!report.passed}
-					>
-						{#if report.passed}
-							<CircleCheck size={14} aria-hidden="true" />
-							<span>All checks passed</span>
-						{:else}
+					{#if view.failed.length > 0}
+						<span class="lbv-report__verdict lbv-report__verdict--fail">
 							<CircleX size={14} aria-hidden="true" />
-							<span>One or more checks failed</span>
+							<span>
+								{view.failed.length === 1
+									? '1 check failed'
+									: `${view.failed.length} checks failed`}
+							</span>
+						</span>
+						<ul class="lbv-checks" role="list">
+							{#each view.failed as check (check.name)}
+								<li class="lbv-check" data-passed="false">
+									{@render checkBody(check)}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if view.passed.length > 0}
+						{@const noun = view.passed.length === 1 ? 'check' : 'checks'}
+						<button
+							type="button"
+							class="lbv-passed-toggle"
+							class:lbv-passed-toggle--ok={view.failed.length === 0}
+							aria-expanded={passedOpen}
+							onclick={() => (passedOpen = !passedOpen)}
+						>
+							<DisclosureMarker open={passedOpen} size={12} />
+							{view.failed.length === 0 ? 'All ' : ''}{view.passed.length}
+							{noun} passed
+						</button>
+						{#if passedOpen}
+							<ul class="lbv-checks" role="list">
+								{#each view.passed as check (check.name)}
+									<li class="lbv-check" data-passed="true">
+										{@render checkBody(check)}
+									</li>
+								{/each}
+							</ul>
 						{/if}
-					</span>
-					<ul class="lbv-checks" role="list">
-						{#each report.checks as check (check.name)}
-							<li class="lbv-check" data-passed={check.passed}>
-								<span
-									class="lbv-check__icon"
-									class:lbv-check__icon--pass={check.passed}
-									class:lbv-check__icon--fail={!check.passed}
-								>
-									{#if check.passed}
-										<CircleCheck size={13} aria-hidden="true" />
-									{:else}
-										<CircleX size={13} aria-hidden="true" />
-									{/if}
-								</span>
-								<div class="lbv-check__body">
-									<span class="lbv-check__name">{check.name}</span>
-									<div class="lbv-check__detail"><MarkdownText text={check.detail} /></div>
-									{#if !check.passed && check.remedy}
-										<div class="lbv-check__remedy">
-											<span class="lbv-check__remedy-lead">Fix:</span>
-											<MarkdownText text={check.remedy} />
-										</div>
-									{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -178,6 +207,30 @@
 		color: var(--status-danger-fg);
 	}
 
+	.lbv-passed-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		font-family: inherit;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+	}
+	.lbv-passed-toggle--ok {
+		color: var(--status-success-fg);
+		font-weight: 600;
+	}
+	.lbv-passed-toggle:hover {
+		color: var(--text-strong);
+	}
+	.lbv-passed-toggle:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
 	.lbv-checks {
 		list-style: none;
 		margin: 0;

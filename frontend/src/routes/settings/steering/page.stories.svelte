@@ -447,7 +447,6 @@
 		await expect(canvasElement.textContent).toContain('Refocus');
 		await expect(canvasElement.textContent).toContain('Verifier');
 		await expect(canvasElement.querySelectorAll('[role="switch"]').length).toBeGreaterThan(0);
-		await expect(canvasElement.textContent).toContain('Global');
 		await expect(canvasElement.textContent).toContain('/Users/dev/projects/my-project');
 		await expect(canvasElement.textContent).toContain('openai/gpt-5.6-luna');
 		await expect(canvasElement.textContent).toContain('moonshotai/kimi-k2.7-code');
@@ -469,12 +468,8 @@
 			'openai/gpt-5.6-luna'
 		);
 
-		const modelBadges = canvasElement.querySelectorAll('.st-fleet-model-badge');
-		await expect(modelBadges.length).toBe(2);
-		await expect(Array.from(modelBadges).map((b) => b.textContent?.trim())).toEqual([
-			'inherit',
-			'override'
-		]);
+		// Only a steerer with its own model names it; the inheriting one shows nothing to repeat.
+		await expect(canvasElement.querySelectorAll('.st-fleet-model').length).toBe(1);
 		await expect(canvasElement.textContent).toContain('google/gemini-3.8-flash');
 
 		function openPicker(): HTMLElement {
@@ -547,14 +542,8 @@
 		).toBeNull();
 		await expect(canvasElement.querySelector('a[href*="/settings/workers"]')).not.toBeNull();
 
-		await expect(
-			canvasElement.querySelector(
-				'[aria-label="Turning it off takes about a minute, with no restart. Turning it back on needs a restart."]'
-			)
-		).not.toBeNull();
-		const steererSwitch = canvasElement.querySelector(
-			'button[aria-label="Enable Steerer — acts on live sessions"]'
-		);
+		await expect(canvasElement.querySelector('#steerer .cfg-sec-badge')?.textContent).toBeTruthy();
+		const steererSwitch = canvasElement.querySelector('button[aria-label="Enable steerer"]');
 		await expect(steererSwitch?.getAttribute('aria-checked')).toBe('true');
 
 		await expect(canvasElement.textContent).toContain('Refocus');
@@ -605,9 +594,7 @@
 		await expect(canvasElement.textContent).not.toContain('OpenRouter API key');
 		await expect(canvasElement.querySelector('.mt-now')).toBeNull();
 		await expect(
-			canvasElement
-				.querySelector('button[aria-label="Enable Steerer — acts on live sessions"]')
-				?.hasAttribute('disabled')
+			canvasElement.querySelector('button[aria-label="Enable steerer"]')?.hasAttribute('disabled')
 		).toBe(false);
 
 		// Browsing OpenRouter shows its paid catalogue but saves nothing.

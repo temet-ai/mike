@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import {
 		STALE_HEARTBEAT_SECONDS,
@@ -22,17 +23,6 @@
 
 	let ownOpen = $state(false);
 	let jobOpen = $state<Record<string, boolean>>({});
-
-	function sast(iso: string): string {
-		return `${new Date(iso).toLocaleString('en-GB', {
-			timeZone: 'Africa/Johannesburg',
-			day: 'numeric',
-			month: 'short',
-			hour: '2-digit',
-			minute: '2-digit',
-			hour12: false
-		})} SAST`;
-	}
 
 	const STATUS_TEXT = {
 		failing: 'Failing',
@@ -86,7 +76,9 @@
 					<span class="cj-value cj-status" class:cj-stale={job.status === 'failing'}>
 						{STATUS_TEXT[job.status]}
 					</span>
-					<span class="cj-value cj-time">{job.finishedAt ? sast(job.finishedAt) : ''}</span>
+					<span class="cj-value cj-time">
+						{job.finishedAt ? formatSastStamp(job.finishedAt) : ''}
+					</span>
 				</button>
 				{#if jobOpen[job.name]}
 					<p class="cj-raw">{job.text}</p>

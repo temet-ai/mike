@@ -58,13 +58,13 @@
 		{@const summary = summarizeCapability(row.id, row.detail)}
 		{@const isJobs = row.id === 'scheduled_jobs'}
 		{@const action = fixAction(row.id)}
-		{@const showFix = row.state !== 'active' && row.fix !== '' && !isJobs}
-		{@const howTo = showFix && action !== null && action.howTo !== false}
-		{@const expandable = summary !== null || howTo}
-		{@const isLease = row.id === 'llm_worker_lease'}
 		{@const failing = isJobs
 			? parseJobsDetail(row.detail, row.fix).filter((job) => job.status === 'failing')
 			: []}
+		{@const showFix = row.state !== 'active' && row.fix !== '' && (!isJobs || failing.length > 0)}
+		{@const howTo = showFix && action !== null && action.howTo !== false}
+		{@const expandable = summary !== null || howTo}
+		{@const isLease = row.id === 'llm_worker_lease'}
 		<div
 			class="cap-row"
 			data-testid="capability-row"
@@ -94,13 +94,6 @@
 					{:else}
 						<div class="cap-head">{@render headline()}</div>
 					{/if}
-					{#each failing as job (job.name)}
-						<p class="cap-fix">
-							<span class="cap-fix-lead">{job.name}:</span>
-							failing{#if job.fix}
-								&mdash; <MarkdownText text={shortFix(job.fix)} />{/if}
-						</p>
-					{/each}
 					{#if showFix}
 						<p class="cap-fix">
 							<span class="cap-fix-lead">Fix:</span>
@@ -124,7 +117,9 @@
 							<p class="cap-detail">{row.detail}</p>
 						{/if}
 						{#if howTo}
-							<div class="cap-detail cap-howto"><MarkdownText text={row.fix} /></div>
+							<div class="cap-detail cap-howto">
+								<MarkdownText text={action?.howToText ?? row.fix} />
+							</div>
 						{/if}
 					{/if}
 				</div>

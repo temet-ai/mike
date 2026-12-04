@@ -158,7 +158,7 @@
 </script>
 
 {#if jobs.length > 0}
-	<div data-slot="scheduled-jobs">
+	<div data-slot="scheduled-jobs" id="scheduled-jobs">
 		<SectionCard
 			title="Scheduled jobs"
 			description="What mike runs on a timer, and when. The nightly learning jobs run in order, each after the one before it."

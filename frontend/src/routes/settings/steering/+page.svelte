@@ -16,11 +16,11 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
-	import WorkerCard from '$lib/components/settings/WorkerCard.svelte';
+	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import ModelTable from '$lib/components/settings/ModelTable.svelte';
 	import ModelPickerPopover from '$lib/components/settings/ModelPickerPopover.svelte';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
-	import HelpHint from '$lib/components/shared/HelpHint.svelte';
+	import { helpFor } from '$lib/help/helpContent';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
@@ -30,7 +30,13 @@
 	import { getLlmProviders } from '$lib/api/setup';
 	import type { LlmProvider, LlmProvidersResponse } from '$lib/api/setup';
 	import { modelRefs, normalizeRef, providerOf, tierDefault } from '$lib/settings/setupModels';
-	import { getFeatures, getSettings, patchFeature, patchSetting } from '$lib/api/settings';
+	import {
+		getFeatures,
+		getSettings,
+		patchFeature,
+		patchSetting,
+		toggleAppliesNote
+	} from '$lib/api/settings';
 	import type { FeatureDto, SettingMeta, SettingValue } from '$lib/api/settings';
 	import { getOpenRouterUsage } from '$lib/api/usage';
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
@@ -475,16 +481,23 @@
 	{/if}
 
 	{#if steererFeature !== null}
-		<WorkerCard
-			name="steerer"
-			label="Steerer — acts on live sessions"
-			description={steererDescription}
-			applies={appliesFor('steerer')}
-			enabled={steererFeature.enabled}
-			disabled={steererGated}
-			onToggle={(v) => void handleFeatureToggle('steerer', v)}
-			accent="danger"
+		{@const applyNote = appliesFor('steerer') ? toggleAppliesNote(appliesFor('steerer')!) : null}
+		<SettingsSection
+			title="Steerer"
+			id="steerer"
+			badge={applyNote?.label}
+			help="{steererDescription} It acts on live sessions.{applyNote ? ` ${applyNote.detail}` : ''}"
 		>
+			{#snippet action()}
+				<Switch
+					bind:checked={
+						() => steererFeature.enabled,
+						() => void handleFeatureToggle('steerer', !steererFeature.enabled)
+					}
+					aria-label="Enable steerer"
+					disabled={steererGated}
+				/>
+			{/snippet}
 			{#if modelsLoadError !== null}
 				<div class="st-load-error" role="alert">
 					<p class="st-err-msg">Could not load models: {modelsLoadError}</p>
@@ -575,84 +588,71 @@
 				'steerer.refocus.debounce_turns'
 			])}
 			{#if usesOpenRouter}{@render cfg(['steerer.openrouter_api_key_env'])}{/if}
-		</WorkerCard>
+		</SettingsSection>
 		{#if steererGated}<p class="st-gate" role="note">{gateHint}</p>{/if}
 	{/if}
 
 	<PageAlarms home="steering" />
 
-	<div class="st-fleet-header">
-		<h2 class="st-subhead">Steerer fleet<HelpHint slug="fleet" /></h2>
-		<a href={resolve('steering/new?mode=blank')} class="st-fleet-create">
-			<Plus size={12} aria-hidden="true" />Create steerer
-		</a>
-	</div>
+	<SettingsSection title="Steerer fleet" id="steerer-fleet" help={helpFor('fleet')?.long}>
+		{#snippet action()}
+			<Button variant="outline" size="sm" href={resolve('steering/new?mode=blank')}>
+				<Plus size={12} aria-hidden="true" />Create steerer
+			</Button>
+		{/snippet}
+		{#if steerers.length > 0}
+			<div class="st-fleet-bulk">
+				<span class="st-fleet-bulk-label">Bulk model</span>
+				<ModelPickerPopover
+					currentValue=""
+					allowInherit
+					inheritLabel="(reset all to inherit default)"
+					triggerLabel={bulkModelLoading ? 'Applying' : 'Set all steerers to'}
+					disabled={bulkModelLoading}
+					onSelect={(id) => void handleBulkModel(id)}
+				/>
+				{#if bulkModelResult !== null}<span class="st-fleet-bulk-result">
+						{bulkModelResult}
+					</span>{/if}
+				{#if bulkModelError !== null}<span class="st-fleet-bulk-err" role="alert">
+						{bulkModelError}
+					</span>{/if}
+			</div>
+		{/if}
 
-	{#if steerers.length > 0}
-		<div class="st-fleet-bulk" data-augmented-ui="tl-clip br-clip border">
-			<span class="st-fleet-bulk-label">Bulk model</span>
-			<ModelPickerPopover
-				currentValue=""
-				allowInherit
-				inheritLabel="(reset all to inherit default)"
-				triggerLabel={bulkModelLoading ? 'Applying' : 'Set all steerers to'}
-				disabled={bulkModelLoading}
-				onSelect={(id) => void handleBulkModel(id)}
-			/>
-			{#if bulkModelResult !== null}<span class="st-fleet-bulk-result">{bulkModelResult}</span>{/if}
-			{#if bulkModelError !== null}<span class="st-fleet-bulk-err" role="alert">
-					{bulkModelError}
-				</span>{/if}
-		</div>
-	{/if}
-
-	{#if steerersLoadError !== null}
-		<div class="st-load-error" role="alert" data-augmented-ui="tl-clip br-clip border">
-			<p class="st-err-msg">Could not load steerers: {steerersLoadError}</p>
-			<span class="st-retry-backing">
-				<button
-					type="button"
-					class="st-retry"
-					data-augmented-ui="tr-clip bl-clip border"
-					onclick={() => void loadFleet()}
-				>
-					Retry
-				</button>
-			</span>
-		</div>
-	{:else if steerers.length === 0}
-		<div class="st-fleet-empty" data-augmented-ui="tl-clip br-clip border">
+		{#if steerersLoadError !== null}
+			<div class="st-load-error" role="alert">
+				<p class="st-err-msg">Could not load steerers: {steerersLoadError}</p>
+				<span class="st-retry-backing">
+					<button
+						type="button"
+						class="st-retry"
+						data-augmented-ui="tr-clip bl-clip border"
+						onclick={() => void loadFleet()}
+					>
+						Retry
+					</button>
+				</span>
+			</div>
+		{:else if steerers.length === 0}
 			<p class="st-fleet-empty-msg">
 				No steerers registered yet. Each one you create will inherit the default model above until
 				you give it its own.
 			</p>
-			<Button variant="outline" href={resolve('steering/new?mode=blank')}>
-				<Plus class="size-3.5" aria-hidden="true" />
-				<span>Create steerer</span>
-			</Button>
-		</div>
-	{:else}
-		<div class="st-fleet" data-augmented-ui="tl-clip br-clip border">
+		{:else}
 			{#each steerers as s (s.id)}
 				<div class="st-fleet-row">
 					<div class="st-fleet-info">
 						<span class="st-fleet-name">{s.display_name}</span>
-						{#if s.kind}<span class="st-fleet-kind">{s.kind}</span>{/if}
 						<span class="st-fleet-meta">
 							{triggerLabel(s.trigger_point)} · {invocationLabel(s.invocation)}
 						</span>
-						<span class="st-fleet-scope">{s.project_path ?? 'Global'}</span>
-						<Tooltip text={modelHierarchyHint(s)}>
-							<span class="st-fleet-model-group">
+						{#if s.project_path}<span class="st-fleet-scope">{s.project_path}</span>{/if}
+						{#if !isInherited(s)}
+							<Tooltip text={modelHierarchyHint(s)}>
 								<span class="st-fleet-model">{effectiveModel(s)}</span>
-								<span
-									class="st-fleet-model-badge"
-									class:st-fleet-model-badge--override={!isInherited(s)}
-								>
-									{isInherited(s) ? 'inherit' : 'override'}
-								</span>
-							</span>
-						</Tooltip>
+							</Tooltip>
+						{/if}
 					</div>
 					<div class="st-fleet-actions">
 						{#if fleetToggleError[s.id]}
@@ -665,26 +665,28 @@
 								<TriangleAlert size={12} aria-hidden="true" />
 							</span>
 						{/if}
-						<ModelPickerPopover
-							currentValue={s.model}
-							allowInherit
-							inheritLabel="(inherit default model)"
-							triggerLabel="Model"
-							disabled={fleetModelLoading[s.id] ?? false}
-							onSelect={(id) => void changeSteererModel(s, id)}
-						/>
+						<span class="st-fleet-hover">
+							<ModelPickerPopover
+								currentValue={s.model}
+								allowInherit
+								inheritLabel="(inherit default model)"
+								triggerLabel="Model"
+								disabled={fleetModelLoading[s.id] ?? false}
+								onSelect={(id) => void changeSteererModel(s, id)}
+							/>
+							<a href={resolve(`steering/${s.id}`)} class="st-fleet-edit">Edit</a>
+						</span>
 						<Switch
 							checked={s.enabled}
 							aria-label="{s.enabled ? 'Disable' : 'Enable'} {s.display_name}"
 							disabled={fleetToggleLoading[s.id] ?? false}
 							onclick={() => void toggleSteererEnabled(s)}
 						/>
-						<a href={resolve(`steering/${s.id}`)} class="st-fleet-edit">Edit</a>
 					</div>
 				</div>
 			{/each}
-		</div>
-	{/if}
+		{/if}
+	</SettingsSection>
 </SettingsPage>
 
 {#snippet cfg(keys: string[])}
@@ -705,15 +707,6 @@
 {/snippet}
 
 <style>
-	.st-subhead {
-		font-family: var(--font-display);
-		font-size: max(12px, var(--text-floor, 0px));
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--text-3);
-		margin: 6px 0 -4px;
-	}
 	.st-subsec-head {
 		font-family: var(--font-display);
 		font-size: max(11px, var(--text-floor, 0px));
@@ -721,8 +714,8 @@
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
-		padding-top: 8px;
-		border-top: 1px solid var(--border-subtle);
+		padding: 10px 20px 6px;
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.st-env {
 		--edge: 8px;
@@ -797,15 +790,13 @@
 	.st-cfg-list {
 		display: flex;
 		flex-direction: column;
-		border: 1px solid var(--border-default);
-		border-radius: 6px;
-		overflow: hidden;
-		background: var(--surface-card);
 	}
 	.st-model-block {
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
+		padding: 14px 20px;
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.st-model-label {
 		font-family: inherit;
@@ -833,52 +824,26 @@
 		line-height: 1.55;
 	}
 
-	.st-fleet-header {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-	}
-	.st-fleet-header .st-subhead {
-		flex: 1 1 auto;
-	}
-	.st-fleet-create {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		font-size: max(12px, var(--text-floor, 0px));
-		font-weight: 500;
-		color: var(--interactive-active-fg);
-		text-decoration: none;
-		white-space: nowrap;
-	}
-	.st-fleet-create:hover {
-		color: var(--text-strong);
-	}
-	.st-fleet {
-		--edge: 8px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: linear-gradient(
-			135deg,
-			var(--status-danger-fg) 0%,
-			var(--status-danger-border) 35%,
-			var(--border-default) 70%
-		);
-		display: flex;
-		flex-direction: column;
-		padding: calc(var(--edge) + 4px);
-		background: var(--surface-card);
-	}
 	.st-fleet-row {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 10px 14px;
+		padding: 10px 20px;
 		border-bottom: 1px solid var(--border-subtle);
 	}
 	.st-fleet-row:last-child {
 		border-bottom: none;
+	}
+	/* Model and Edit show on the row the pointer is over, and on any row holding keyboard focus. */
+	.st-fleet-hover {
+		display: inline-flex;
+		align-items: center;
+		gap: 10px;
+		opacity: 0;
+	}
+	.st-fleet-row:hover .st-fleet-hover,
+	.st-fleet-row:focus-within .st-fleet-hover {
+		opacity: 1;
 	}
 	.st-fleet-info {
 		display: flex;
@@ -894,28 +859,14 @@
 		color: var(--text-strong);
 		white-space: nowrap;
 	}
-	.st-fleet-kind {
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-3);
-		background: var(--surface-2);
-		border: 1px solid var(--border-subtle);
-		border-radius: 3px;
-		padding: 1px 5px;
-		white-space: nowrap;
-	}
 	.st-fleet-meta {
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-fleet-scope {
-		font-size: max(10px, var(--text-floor, 0px));
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
-		background: var(--surface-2);
-		border: 1px solid var(--border-subtle);
-		border-radius: 3px;
-		padding: 1px 5px;
-		white-space: nowrap;
 		overflow-wrap: anywhere;
 	}
 	.st-fleet-actions {
@@ -938,73 +889,28 @@
 		color: var(--status-danger-fg);
 		cursor: help;
 	}
-	.st-fleet-empty {
-		--edge: 8px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 12px;
-		text-align: center;
-		padding: calc(var(--edge) + 12px) calc(var(--edge) + 4px);
-		background: var(--surface-card);
-	}
 	.st-fleet-empty-msg {
 		margin: 0;
-		max-width: 46ch;
+		padding: 14px 20px;
 		font-size: 13px;
 		color: var(--text-3);
 		line-height: 1.6;
 	}
 
-	.st-fleet-model-group {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-	}
 	.st-fleet-model {
-		font-size: max(10px, var(--text-floor, 0px));
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		background: var(--surface-2);
-		border: 1px solid var(--border-subtle);
-		border-radius: 3px;
-		padding: 1px 5px;
-		white-space: nowrap;
 		overflow-wrap: anywhere;
-	}
-	.st-fleet-model-badge {
-		font-size: max(10px, var(--text-floor, 0px));
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		padding: 1px 5px;
-		border-radius: 3px;
-		border: 1px solid var(--status-muted-border);
-		color: var(--status-muted-fg);
-		background: var(--status-muted-bg);
-		white-space: nowrap;
-	}
-	.st-fleet-model-badge--override {
-		border-color: var(--status-steering-border);
-		color: var(--status-steering-fg);
-		background: var(--status-steering-bg);
 	}
 
 	.st-fleet-bulk {
-		--edge: 6px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
 		display: flex;
 		align-items: center;
 		gap: 10px;
 		flex-wrap: wrap;
-		padding: calc(var(--edge) + 2px) calc(var(--edge) + 6px);
-		background: var(--surface-card);
+		padding: 10px 20px;
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.st-fleet-bulk-label {
 		font-size: max(11px, var(--text-floor, 0px));

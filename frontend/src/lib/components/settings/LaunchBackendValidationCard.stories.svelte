@@ -97,7 +97,7 @@
 
 		await waitFor(
 			() => {
-				if (!canvasElement.textContent?.includes('One or more checks failed')) {
+				if (!canvasElement.textContent?.includes('1 check failed')) {
 					throw new Error('report not yet rendered');
 				}
 			},
@@ -107,7 +107,17 @@
 		await expect(canvasElement.textContent).toContain('sidecar');
 		await expect(canvasElement.textContent).toContain('http://127.0.0.1:9987 did not answer');
 		await expect(canvasElement.textContent).toContain('start proxy-forward');
+		// The passed checks are one line until it is opened; each probe/validate pair is one row.
+		await expect(canvasElement.textContent).toMatch(/9\s+checks passed/);
+		await expect(canvasElement.textContent).not.toContain('inspect api');
+		const passedToggle = Array.from(canvasElement.querySelectorAll('button')).find((b) =>
+			/checks passed/.test(b.textContent ?? '')
+		);
+		if (!passedToggle) throw new Error('passed-checks toggle not found');
+		await userEvent.click(passedToggle);
 		await expect(canvasElement.textContent).toContain('inspect api');
+		await expect(canvasElement.textContent).not.toContain('probe:');
+		await expect(canvasElement.textContent).not.toContain('last validation');
 
 		await expect(canvasElement.textContent).toMatch(/Running\s+backend/);
 		await expect(canvasElement.textContent).toContain('MIKE_LAUNCH_BACKEND');

@@ -46,7 +46,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	decisions: {
 		label: 'Jev decisions',
 		description:
-			"Asks Jev narrow questions at mike's decision points. Each point has its own mode under Decisions.",
+			"Asks Jev narrow questions at mike's decision points. Each point has its own mode in the Decision points section of Steering settings.",
 		find: 'jev typesafe openrouter pre-check precheck shadow hold nudge'
 	},
 	side_calls: {
@@ -69,69 +69,59 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		find: 'what changed git status file watcher who edited history'
 	},
 	client_serves_self_identity: {
-		label: 'tether adds the session id reminder',
-		description:
-			"tether adds the session's id and the mike tools to use it with; mike stops adding them for that session.",
+		label: 'Adds the session id reminder',
+		description: "Adds the session's id and the mike tools to use it with.",
 		find: 'tether client serves stage self identity'
 	},
 	client_serves_workspace_briefing: {
-		label: 'tether adds the workspace briefing',
-		description:
-			"tether adds the session's peers and its own name, role and goal; mike stops adding them for that session.",
+		label: 'Adds the workspace briefing',
+		description: "Adds the session's peers and its own name, role and goal.",
 		find: 'tether client serves stage briefing roster'
 	},
 	client_serves_change_record_tail: {
-		label: 'tether says what others changed',
-		description:
-			'tether adds what other sessions changed since the session last looked; mike stops adding it for that session.',
+		label: 'Says what others changed',
+		description: 'Adds what other sessions changed since the session last looked.',
 		find: 'tether client serves stage change tail'
 	},
 	client_serves_reminders: {
-		label: 'tether adds analyzer findings',
-		description:
-			"tether adds the findings from the session's last answer; mike stops adding them for that session.",
+		label: 'Adds analyzer findings',
+		description: "Adds the findings from the session's last answer.",
 		find: 'tether client serves stage reminders findings diagnostics'
 	},
 	client_serves_recall: {
-		label: 'tether answers recall requests',
-		description:
-			'tether adds the lessons for a topic the model asks to recall; mike stops adding them for that session.',
+		label: 'Answers recall requests',
+		description: 'Adds the lessons for a topic the model asks to recall.',
 		find: 'tether client serves stage recall mem'
 	},
 	client_serves_agent_lessons: {
-		label: 'tether gives subagents their lessons',
-		description:
-			'tether gives a subagent its agent lessons when it starts; mike stops adding them for that session.',
+		label: 'Gives subagents their lessons',
+		description: 'Gives a subagent its agent lessons when it starts.',
 		find: 'tether client serves stage agent lessons subagent'
 	},
 	client_serves_prompt_shaping: {
-		label: 'tether applies filter rules and compositions',
-		description:
-			"tether applies the project's filter rules, lazy sections and compositions; mike stops rewriting that session's requests.",
+		label: 'Applies filter rules and compositions',
+		description: "Applies the project's filter rules, lazy sections and compositions.",
 		find: 'tether client serves stage filter lazy sections compositions'
 	},
 	client_serves_weasel_guard: {
-		label: 'tether guards the words',
-		description:
-			"tether cuts the session's answers at the forbidden words; mike stops intercepting that session's answers.",
+		label: 'Guards the words',
+		description: "Cuts the session's answers at the forbidden words.",
 		find: 'tether client serves stage weasel intercept word guard'
 	},
 	client_serves_mail: {
-		label: 'tether delivers mail and launch briefs',
-		description:
-			"tether delivers the session's mike mail and launch briefs; mike stops adding them to that session's requests.",
+		label: 'Delivers mail and launch briefs',
+		description: "Delivers the session's mike mail and launch briefs.",
 		find: 'tether client serves stage mail mailbox launch brief'
 	},
 	client_serves_git_read_hint: {
-		label: 'tether gives the git read hint',
+		label: 'Gives the git read hint',
 		description:
-			"After a session reads git status, diff or log, tether points it at what other sessions changed; mike stops adding that hint to the session's requests.",
+			'After a session reads git status, diff or log, it points the session at what other sessions changed.',
 		find: 'tether client serves stage git read hint what changed'
 	},
 	client_serves_memory_keeper: {
-		label: 'tether gives the work thread card',
-		description:
-			'tether adds the card of the work thread a prompt continues, and mike stops adding it for that session.',
+		label: 'Gives the work thread card',
+		description: 'Adds the card of the work thread a prompt continues.',
 		find: 'tether client serves stage memory keeper thread card'
 	},
 	self_identity_reminder: {

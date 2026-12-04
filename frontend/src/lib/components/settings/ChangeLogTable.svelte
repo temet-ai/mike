@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import type { ChangeLogRow } from '$lib/api/configHistory';
 	import { VIA_WORDS } from '$lib/api/configHistory';
 
@@ -16,7 +17,7 @@
 	}
 
 	function when(iso: string): string {
-		return new Date(iso).toLocaleString();
+		return formatSastStamp(iso);
 	}
 </script>
 

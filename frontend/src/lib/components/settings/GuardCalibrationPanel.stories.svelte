@@ -69,8 +69,11 @@
 		await expect(canvasElement.querySelector('[data-threshold-row="5"]')?.textContent).toContain(
 			'0.8'
 		);
+		await expect(canvasElement.querySelector('[data-calibration-modes]')?.textContent).toContain(
+			'4 of 20 labelled each'
+		);
 		await expect(canvasElement.querySelector('[data-calibration-block]')?.textContent).toContain(
-			'4 of 20 labelled'
+			'Repeats a behaviour already corrected'
 		);
 	}}
 >

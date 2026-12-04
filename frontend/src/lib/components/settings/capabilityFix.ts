@@ -9,6 +9,8 @@ export interface FixAction {
 	href: string | null;
 	/** `false` when the proxy's text adds nothing to the label, so the row has no how-to to open. */
 	howTo?: boolean;
+	/** The how-to the opened row shows instead of the proxy's text, when that text names source files. */
+	howToText?: string;
 }
 
 const FIX_ACTIONS: Record<string, FixAction> = {
@@ -24,8 +26,15 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 	db_cost: { label: 'open the slow statements', href: '/api/db-cost' },
 	prompt_cache: { label: 'open Prompt cache', href: '/diagnostics/prompt-cache' },
 	thread_protocol: {
-		label: 'capture no longer matches how Claude Code sends conversations',
-		href: null
+		label: 'open Sessions',
+		href: '/sessions',
+		howToText:
+			'Claude Code changed how it sends conversations. Compare a recent request body with what capture expects of a continued conversation, then fix capture before the unlinked requests reach the stored deltas.'
+	},
+	scheduled_jobs: {
+		label: 'open Scheduled jobs',
+		href: '/#scheduled-jobs',
+		howTo: false
 	}
 };
 

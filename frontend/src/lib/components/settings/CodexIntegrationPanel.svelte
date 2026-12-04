@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import type { CodexIntegrationStatus, CodexRateLimitWindow } from '$lib/api/integrations';
 
 	interface Props {
@@ -20,7 +21,7 @@
 	}
 	function resetLabel(window: CodexRateLimitWindow | null | undefined): string {
 		if (!window?.resetsAt) return '';
-		return `Resets ${new Date(window.resetsAt * 1000).toLocaleString()}`;
+		return `Resets ${formatSastStamp(new Date(window.resetsAt * 1000).toISOString())}`;
 	}
 </script>
 

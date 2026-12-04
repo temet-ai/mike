@@ -5,20 +5,26 @@ export interface CalibrationLine {
 	value: string;
 }
 
-/** `2026-12-04T03:03:49Z` as `05:03 SAST, 4 Dec`. */
-export function sast(iso: string): string {
-	const date = new Date(iso);
-	if (Number.isNaN(date.getTime())) return iso;
-	const parts = new Intl.DateTimeFormat('en-GB', {
-		timeZone: 'Africa/Johannesburg',
-		day: 'numeric',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false
-	}).formatToParts(date);
-	const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
-	return `${get('hour')}:${get('minute')} SAST, ${get('day')} ${get('month')}`;
+/** What each guard question asks, in words; the code ids are the API's. */
+const QUESTION_NAMES: Record<string, string> = {
+	relapse: 'Repeats a behaviour already corrected',
+	unbacked_wait: 'Waits on something nothing will report back',
+	authorised_handback: 'Hands back a step already authorised',
+	unobserved_done: 'Says it is done without checking'
+};
+
+export function questionName(code: string | null): string {
+	if (code === null) return 'All questions';
+	return QUESTION_NAMES[code] ?? code.replaceAll('_', ' ');
+}
+
+/** The scope and value every line shares, or `null` when the lines differ and each row must say its own. */
+export function sharedByLines(lines: CalibrationLine[]): { scope: string; value: string } | null {
+	const first = lines[0];
+	if (!first) return null;
+	return lines.every((l) => l.scope === first.scope && l.value === first.value)
+		? { scope: first.scope, value: first.value }
+		: null;
 }
 
 const TOO_FEW = /^too few labelled candidates \((\d+), need (\d+)\)\.?$/;

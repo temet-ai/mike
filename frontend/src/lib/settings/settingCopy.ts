@@ -24,8 +24,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: 'An OpenRouter model, or codex/<model> to use the local Codex login. It must support structured output.'
 	},
 	'judge_worker.system_prompt': {
-		description:
-			'The instructions the turn judge follows, including every label it can return.',
+		description: 'The instructions the turn judge follows, including every label it can return.',
 		hint: 'A label removed from this text can no longer be produced. A changed prompt is stamped on each judgement as an id plus the first 12 characters of its sha256. Reset to default restores the built-in instructions.'
 	},
 	'session_judge.model': {
@@ -519,7 +518,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'decisions.turn_guard.hold_below': {
 		description:
-			'A fire whose combined pre-check score is below this is held; in shadow it is only marked.'
+			'Before sending a nudge the turn guard averages four answers about it. A nudge that scores below this is held back and not sent. In shadow mode it is sent anyway and marked as one that would have been held.'
 	},
 	'eval.alarm.label_mix.min_turns': {
 		description:
@@ -591,50 +590,6 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'lesson_relations.adjudicator_prompt': {
 		description: 'The instructions of the second model that checks each proposed relation.',
 		hint: 'A blank prompt falls back to the built-in text.'
-	},
-	'llm.provider_models.openrouter.fast': {
-		description:
-			'Model for the fast roles under openrouter: session judge, lesson proposer, relations adjudicator.'
-	},
-	'llm.provider_models.openrouter.standard': {
-		description: 'Model for the standard roles under openrouter: turn judge.'
-	},
-	'llm.provider_models.openrouter.strong': {
-		description:
-			'Model for the strong roles under openrouter: steerers, turn guard labeller, relations proposer.'
-	},
-	'llm.provider_models.claude.fast': {
-		description:
-			'Model for the fast roles under claude: session judge, lesson proposer, relations adjudicator.'
-	},
-	'llm.provider_models.claude.standard': {
-		description: 'Model for the standard roles under claude: turn judge.'
-	},
-	'llm.provider_models.claude.strong': {
-		description:
-			'Model for the strong roles under claude: steerers, turn guard labeller, relations proposer.'
-	},
-	'llm.provider_models.codex.fast': {
-		description:
-			'Model for the fast roles under codex: session judge, lesson proposer, relations adjudicator.'
-	},
-	'llm.provider_models.codex.standard': {
-		description: 'Model for the standard roles under codex: turn judge.'
-	},
-	'llm.provider_models.codex.strong': {
-		description:
-			'Model for the strong roles under codex: steerers, turn guard labeller, relations proposer.'
-	},
-	'llm.provider_models.agy.fast': {
-		description:
-			'Model for the fast roles under agy: session judge, lesson proposer, relations adjudicator.'
-	},
-	'llm.provider_models.agy.standard': {
-		description: 'Model for the standard roles under agy: turn judge.'
-	},
-	'llm.provider_models.agy.strong': {
-		description:
-			'Model for the strong roles under agy: steerers, turn guard labeller, relations proposer.'
 	},
 	'steerer.model': {
 		description:

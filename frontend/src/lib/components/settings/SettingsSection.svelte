@@ -121,11 +121,8 @@
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
 	}
+	/* A scope tag is plain text beside the title, not a box. */
 	.cfg-sec-badge {
-		display: inline-flex;
-		align-items: center;
-		padding: var(--space-1) var(--space-2);
-		border-radius: var(--r-tol);
 		font-family: var(--font-machine);
 		font-size: var(--text-xs);
 		text-transform: uppercase;
@@ -133,14 +130,10 @@
 		overflow-wrap: anywhere;
 	}
 	.cfg-sec-badge--session {
-		background: var(--status-info-bg);
-		color: var(--status-info-fg);
-		border: var(--hairline) solid var(--status-info-border);
+		color: var(--text-3);
 	}
 	.cfg-sec-badge--restart {
-		background: var(--status-warning-bg);
 		color: var(--status-warning-fg);
-		border: var(--hairline) solid var(--status-warning-border);
 	}
 	.cfg-sec-fill {
 		flex: 1 1 auto;
