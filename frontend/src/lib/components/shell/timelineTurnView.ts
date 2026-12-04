@@ -239,7 +239,7 @@ export interface DeliveryInfo {
 	bandId: number;
 	firstRequest: number | null;
 	lastRequest: number | null;
-	/** When the wire turn began (ISO). */
+	/** When the notice was delivered into the session (ISO): the push time, else when the wire turn began. */
 	at: string;
 	/** The text the proxy injected into the prompt for this delivery. */
 	wireText: string;
@@ -390,23 +390,50 @@ function normalizedNotice(text: string, ignoreTime: boolean): string {
 	return ignoreTime ? flat.replace(TIMESTAMP_RE, '<time>') : flat;
 }
 
+function pushTime(message: MailboxMessage): number | null {
+	const at = message.channel_delivered_at ?? message.consumed_at;
+	return at ? Date.parse(at) : null;
+}
+
 /**
- * The teammate-message turn that put this message's text on the wire: the first one at or after the
- * push whose injected text holds the message, word for word, or, failing that, with the instants it
- * quotes ignored. Matched by text, so a push answered a few requests late still lands on its turn.
+ * Where a message's turn can no longer be: the push of the next message with the same text (times
+ * ignored), which a later turn answers. Fixed by the inbox alone, so it does not move as earlier
+ * turns load and a message whose own turn is not loaded cannot claim a later copy's turn.
+ */
+function nextCopyPush(message: MailboxMessage, inbox: readonly MailboxMessage[]): number {
+	const own = pushTime(message);
+	if (own === null) return Number.POSITIVE_INFINITY;
+	const text = normalizedNotice(message.body, true);
+	let next = Number.POSITIVE_INFINITY;
+	for (const other of inbox) {
+		const at = pushTime(other);
+		if (at === null || at <= own + 5_000 || at >= next) continue;
+		if (normalizedNotice(other.body, true) === text) next = at;
+	}
+	return next;
+}
+
+/**
+ * The teammate-message turn that put this message's text on the wire: the first one from the push
+ * until the next copy's push whose injected text holds the message, word for word, or, failing that,
+ * with the instants it quotes ignored. Matched by text, so a push answered a few requests late still
+ * lands on its turn.
  */
 function deliveryTurnByText(
 	message: MailboxMessage,
 	teammateTurns: readonly OperatorTurnDto[],
-	claimed: ReadonlySet<number>
+	claimed: ReadonlySet<number>,
+	inbox: readonly MailboxMessage[]
 ): OperatorTurnDto | null {
 	const pushedAt = message.channel_delivered_at ?? message.consumed_at ?? message.queued_at;
 	const since = pushedAt ? Date.parse(pushedAt) - 5_000 : Number.NEGATIVE_INFINITY;
+	const until = nextCopyPush(message, inbox) - 5_000;
 	for (const ignoreTime of [false, true]) {
 		const body = normalizedNotice(message.body, ignoreTime);
 		if (body.length === 0) return null;
 		for (const turn of teammateTurns) {
-			if (Date.parse(turn.created_at) < since) continue;
+			const at = Date.parse(turn.created_at);
+			if (at < since || at >= until) continue;
 			if (ignoreTime && claimed.has(turn.turn_id)) continue;
 			if (normalizedNotice(turn.user_prompt, ignoreTime).includes(body)) return turn;
 		}
@@ -436,7 +463,7 @@ export function mergeMailboxRows(
 	let earlierUnloadedCount = 0;
 
 	for (const message of inboxMessages) {
-		const byText = deliveryTurnByText(message, teammateTurns, claimed);
+		const byText = deliveryTurnByText(message, teammateTurns, claimed, inboxMessages);
 		if (byText !== null) {
 			claimed.add(byText.turn_id);
 			const row: MailboxRow = { kind: 'mailbox', message, variant: 'delivered', turn: byText };
@@ -497,21 +524,6 @@ export function noticeSignature(message: MailboxMessage): string {
 	return `${message.from_session_uuid ?? ''}\u0001${body}`;
 }
 
-function deliverySignature(entry: DeliveryEntry): string {
-	return entry.mailbox.map((m) => noticeSignature(m.message)).join('\u0000');
-}
-
-/**
- * The instant a notice quotes ("idle since 2026-12-04 13:56:05 UTC") as an ISO time, so a card can show
- * it on the local clock; null when the notice quotes none.
- */
-export function quotedInstantIso(message: MailboxMessage): string | null {
-	const match = /(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,3})\d*)?(?: UTC|Z)/.exec(
-		message.body
-	);
-	return match ? `${match[1]}T${match[2]}.${(match[3] ?? '0').padEnd(3, '0')}Z` : null;
-}
-
 /** One card of a delivery: a notice, with every copy of it that arrived next to each other. */
 export interface NoticeFold {
 	message: MailboxMessage;
@@ -520,38 +532,44 @@ export interface NoticeFold {
 	copies: DeliveryInfo[];
 }
 
+/** The background job a notice names ("Background job b3tr9opx0 (...)"), when it names one. */
+export function noticeJobId(message: MailboxMessage): string | null {
+	return /Background job (\S+) \(/.exec(message.body)?.[1] ?? null;
+}
+
 /**
- * The cards of a delivery row. Cards that follow each other and match once times, job ids and agent ids
- * are ignored are one card, with each copy kept for its disclosure.
+ * The cards of a delivery row, one per kind of notice: every copy whose signature matches (times, job
+ * ids and agent ids ignored) folds into the first, with each copy kept for its disclosure. The row
+ * holds only deliveries and From mike lines, so the cards in it are neighbours.
  */
 export function foldDeliveryCards(row: DeliveryRow): NoticeFold[] {
-	const first = row.entries[0]!;
-	const folds: NoticeFold[] = [];
-	let lastSignature: string | null = null;
-	first.mailbox.forEach((card, i) => {
-		const signature = noticeSignature(card.message);
-		const copies: DeliveryInfo[] = row.entries.map((entry) => {
-			const mailboxRow = entry.mailbox[i] ?? card;
-			return {
-				message: mailboxRow.message,
-				bandId: entry.wire.turn.start_request_id,
+	const folds = new Map<string, NoticeFold>();
+	const repliedBands = new Set<number>();
+	for (const entry of row.entries) {
+		const bandId = entry.wire.turn.start_request_id;
+		const reply = replyView(entry.wire.turn).text;
+		for (const card of entry.mailbox) {
+			const message = card.message;
+			const copy: DeliveryInfo = {
+				message,
+				bandId,
 				firstRequest: entry.wire.firstRequestNumber,
 				lastRequest: entry.wire.lastRequestNumber,
-				at: entry.wire.turn.created_at,
+				at: message.channel_delivered_at ?? message.consumed_at ?? entry.wire.turn.created_at,
 				wireText: entry.wire.turn.user_prompt,
-				reply: replyView(entry.wire.turn).text
+				// A wire turn answers all its cards at once: its reply sits on the first copy that shows it.
+				reply: repliedBands.has(bandId) ? '' : reply
 			};
-		});
-		const previous = folds.at(-1);
-		if (previous && signature === lastSignature) {
-			previous.copies.push(...copies);
-			return;
+			repliedBands.add(bandId);
+			const signature = noticeSignature(message);
+			const fold = folds.get(signature);
+			if (fold) fold.copies.push(copy);
+			else folds.set(signature, { message, turn: card.turn, copies: [copy] });
 		}
-		lastSignature = signature;
-		folds.push({ message: card.message, turn: card.turn, copies });
-	});
-	for (const fold of folds) fold.copies.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-	return folds;
+	}
+	const out = [...folds.values()];
+	for (const fold of out) fold.copies.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+	return out;
 }
 
 /**
@@ -566,7 +584,10 @@ export function groupWireDeliveries(
 ): TimelineRow[] {
 	const out: TimelineRow[] = [];
 	let pending: MailboxRow[] = [];
+	/** Where the delivery row of the current run sits in `out`; a run holds only deliveries and From mike lines. */
+	let runAt = -1;
 	const flush = (): void => {
+		if (pending.length > 0) runAt = -1;
 		out.push(...pending);
 		pending = [];
 	};
@@ -584,19 +605,18 @@ export function groupWireDeliveries(
 		) {
 			const entry: DeliveryEntry = { mailbox: pending, wire: row };
 			pending = [];
-			const last = out.at(-1);
-			if (
-				last?.kind === 'delivery' &&
-				deliverySignature(last.entries[0]!) === deliverySignature(entry)
-			) {
-				out[out.length - 1] = { kind: 'delivery', entries: [...last.entries, entry] };
+			const run = runAt >= 0 ? out[runAt] : undefined;
+			if (run?.kind === 'delivery') {
+				out[runAt] = { kind: 'delivery', entries: [...run.entries, entry] };
 			} else {
+				runAt = out.length;
 				out.push({ kind: 'delivery', entries: [entry] });
 			}
 			if (didWork(row.turn)) out.push(row);
 			continue;
 		}
 		flush();
+		if (!(row.kind === 'turn' && row.turn.prompt_kind === 'teammate-message')) runAt = -1;
 		out.push(row);
 	}
 	flush();

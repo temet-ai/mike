@@ -4,6 +4,7 @@
 	import IncomingMailboxMessage from './IncomingMailboxMessage.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 	import type { MailboxMessage } from '$lib/api/mailbox';
+	import type { DeliveryInfo } from './timelineTurnView';
 
 	const SESSION_ID = 'sess-11111111-2222-3333-4444-555555555555';
 	const SENDER_ID = 'sess-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -40,6 +41,21 @@
 		delivery_attempts: 0,
 		status: 'pending'
 	};
+
+	const COPY_BODY = (job: string): string =>
+		`[mike work registry] Background job ${job} (Start the SPA dev server) is still running.`;
+	const COPIES: DeliveryInfo[] = [
+		{ job: 'b3tr9opx0', at: '2026-07-02T13:56:05Z', reply: 'Both servers are in use. Neither is hung.' },
+		{ job: 'b1mdfwbo1', at: '2026-07-02T17:33:25Z', reply: '' }
+	].map(({ job, at, reply }) => ({
+		message: { ...DELIVERED, message_uuid: `m-${job}`, body: COPY_BODY(job) },
+		bandId: job === 'b3tr9opx0' ? 2791 : 2816,
+		firstRequest: job === 'b3tr9opx0' ? 2791 : 2816,
+		lastRequest: job === 'b3tr9opx0' ? 2815 : 2833,
+		at,
+		wireText: COPY_BODY(job),
+		reply
+	}));
 
 	const { Story } = defineMeta({
 		title: 'Shell/IncomingMailboxMessage',
@@ -100,6 +116,33 @@
 				now={STATIC_NOW}
 				turnIndex={null}
 				query=""
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Repeated notice naming two jobs"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText(/same notice ×2/)).toBeInTheDocument();
+		await expect(canvas.getByText(/2 jobs: b3tr9opx0, b1mdfwbo1/)).toBeInTheDocument();
+		await expect(canvas.getByText(/15:56 to 19:33 SAST, 2 Jul/)).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
+		await waitFor(() => expect(canvas.getByText(/Both servers are in use/)).toBeVisible());
+		await expect(canvas.getAllByText(/· job b/)).toHaveLength(2);
+	}}
+>
+	{#snippet template()}
+		<div style="max-width: 640px; background: var(--surface-bg); padding: 16px;">
+			<IncomingMailboxMessage
+				message={COPIES[0]!.message}
+				variant="delivered"
+				sessionId={SESSION_ID}
+				now={STATIC_NOW}
+				turnIndex={null}
+				query=""
+				deliveries={COPIES}
 			/>
 		</div>
 	{/snippet}

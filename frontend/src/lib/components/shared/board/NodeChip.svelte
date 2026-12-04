@@ -206,6 +206,7 @@
 		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		min-width: 0;
-		white-space: nowrap;
+		/* A long state wraps at its spaces inside the chip rather than running past its edge. */
+		overflow-wrap: anywhere;
 	}
 </style>

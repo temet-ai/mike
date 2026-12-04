@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { Mail, Clock, ExternalLink } from '@lucide/svelte';
+	import { Mail, Clock, ExternalLink, CornerDownRight } from '@lucide/svelte';
 	import type { MailboxMessage } from '$lib/api/mailbox';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { shortSessionId } from '$lib/format';
-	import { formatClockLabel, formatRelative } from '$lib/time';
+	import { formatRelative, formatSastStamp } from '$lib/time';
 	import { plainPreview } from '$lib/markdown/simpleMarkdown';
 	import {
 		splitFirstLine,
 		highlightSegments,
-		quotedInstantIso,
+		noticeJobId,
 		type DeliveryInfo
 	} from './timelineTurnView';
 	import { cn } from '$lib/utils';
@@ -41,12 +41,21 @@
 	}: Props = $props();
 
 	const repeated = $derived(deliveries.length > 1);
-	/** When each copy happened, on the local clock: the instant it quotes, else when it was delivered; equal neighbours once. */
-	const copyClock = (d: DeliveryInfo): string =>
-		formatClockLabel(quotedInstantIso(d.message) ?? d.at, now);
-	const copyTimes = $derived(
-		deliveries.map(copyClock).filter((label, i, all) => i === 0 || label !== all[i - 1])
-	);
+	/** Each copy's own job, when the copies of this notice name more than one. */
+	const jobs = $derived([
+		...new Set(deliveries.map((d) => noticeJobId(d.message)).filter((j): j is string => j !== null))
+	]);
+	const sastClock = (iso: string): string => formatSastStamp(iso);
+	/** "20:52 SAST, 4 Dec" for one moment, "15:56 to 20:37 SAST, 4 Dec" for a span within a day. */
+	const deliverySpan = $derived.by((): string => {
+		if (!repeated) return '';
+		const first = sastClock(deliveries[0]!.at);
+		const last = sastClock(deliveries.at(-1)!.at);
+		if (first === last) return first;
+		const [firstClock, firstDay] = first.split(' SAST, ');
+		const lastDay = last.split(' SAST, ')[1];
+		return firstDay === lastDay ? `${firstClock} to ${last}` : `${first} to ${last}`;
+	});
 	/** Notices folded from one wire turn share it: one anchor per turn. */
 	const anchorIds = $derived([...new Set(deliveries.map((d) => d.bandId))]);
 	let wireOpen = $state(false);
@@ -110,8 +119,12 @@
 							{#if repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>same notice ×{deliveries.length}</span>
+								{#if jobs.length > 1}
+									<span class="im-meta__sep" aria-hidden="true">·</span>
+									<span>{jobs.length} jobs: {jobs.join(', ')}</span>
+								{/if}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
-								<span>{copyTimes.join(', ')}</span>
+								<span>{deliverySpan}</span>
 							{:else if turnIndex !== null}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>delivered into turn {String(turnIndex).padStart(2, '0')}</span>
@@ -171,16 +184,17 @@
 					{#each deliveries as delivery, i (i)}
 						<li>
 							<span class="im-deliveries__at">
-								{delivery.firstRequest === delivery.lastRequest
+								{sastClock(delivery.at)}
+								· {delivery.firstRequest === delivery.lastRequest
 									? `#${delivery.firstRequest}`
 									: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
-								· {copyClock(delivery)}
+								{#if jobs.length > 1}· job {noticeJobId(delivery.message)}{/if}
 							</span>
-							{#if delivery.message.body !== message.body}
-								<span class="im-deliveries__text">{delivery.message.body}</span>
-							{/if}
-							{#if delivery.reply.trim().length > 0 && deliveries.findIndex((d) => d.bandId === delivery.bandId) === i}
-								<span class="im-deliveries__reply">{plainPreview(delivery.reply)}</span>
+							{#if delivery.reply.trim().length > 0}
+								<span class="im-deliveries__reply">
+									<CornerDownRight size={11} aria-hidden="true" />
+									<span>{plainPreview(delivery.reply)}</span>
+								</span>
 							{/if}
 						</li>
 					{/each}
@@ -231,26 +245,28 @@
 	}
 	.im-deliveries li {
 		display: flex;
-		align-items: baseline;
-		gap: 10px;
+		flex-direction: column;
+		gap: 2px;
 	}
 	.im-deliveries__at {
 		flex-shrink: 0;
 		white-space: nowrap;
 	}
-	.im-deliveries__text {
-		min-width: 0;
+	.im-deliveries__reply {
+		display: flex;
+		align-items: flex-start;
+		gap: 6px;
+		padding-left: 12px;
 		font-family: var(--font-sans, sans-serif);
 		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-2);
+		line-height: 1.5;
+		color: var(--text-3);
 		overflow-wrap: anywhere;
 	}
-	.im-deliveries__reply {
-		min-width: 0;
-		font-family: var(--font-sans, sans-serif);
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-1);
-		overflow-wrap: anywhere;
+	.im-deliveries__reply :global(svg) {
+		flex-shrink: 0;
+		margin-top: 3px;
+		color: var(--tc-accent, var(--text-3));
 	}
 	.im-wire-btn {
 		padding: 2px 8px;

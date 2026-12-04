@@ -17,8 +17,7 @@ import {
 	groupWireDeliveries,
 	foldDeliveryCards,
 	agentsRunningByTurn,
-	noticeSignature,
-	quotedInstantIso,
+	noticeJobId,
 	mergeSteerRows,
 	shouldAutoLoadOlder,
 	splitFirstLine,
@@ -1238,13 +1237,43 @@ describe('foldDeliveryCards', () => {
 		expect(folds[0]?.message.message_uuid).toBe('a');
 	});
 
-	it('reads the instant a notice quotes as an ISO time', () => {
-		const message = mailboxMsg({
-			message_uuid: 'q',
-			body: 'idle since 2026-12-04 13:56:05.398350 UTC. If hung'
+	it('folds copies across From mike lines and names the delivery time, not the quoted one', () => {
+		const wireA = turn({ turn_id: 1, prompt_kind: 'teammate-message', start_request_id: 10 });
+		const wireB = turn({ turn_id: 2, prompt_kind: 'teammate-message', start_request_id: 20 });
+		const wireRow = (t: OperatorTurnDto): TurnRow => ({
+			kind: 'turn',
+			turn: t,
+			live: false,
+			firstRequestId: t.start_request_id,
+			firstRequestNumber: 1,
+			lastRequestNumber: 2
 		});
-		expect(quotedInstantIso(message)).toBe('2026-12-04T13:56:05.398Z');
-		expect(noticeSignature(message)).toContain('<time>');
+		const mbx = (uuid: string, body: string, t: OperatorTurnDto, at: string): TimelineRow => ({
+			kind: 'mailbox',
+			message: mailboxMsg({ message_uuid: uuid, body, channel_delivered_at: at }),
+			variant: 'delivered',
+			turn: t
+		});
+		const grouped = groupWireDeliveries(
+			[
+				mbx('a', 'The main thread has been idle since 2026-12-04 14:00:00 UTC', wireA, '2026-12-04T14:01:00Z'),
+				wireRow(wireA),
+				mbx('b', 'The main thread has been idle since 2026-12-04 15:00:00 UTC', wireB, '2026-12-04T15:01:00Z'),
+				wireRow(wireB)
+			],
+			() => true
+		);
+		expect(grouped.map((r) => r.kind)).toEqual(['delivery', 'turn', 'turn']);
+		const row = grouped[0];
+		const folds = row?.kind === 'delivery' ? foldDeliveryCards(row) : [];
+		expect(folds).toHaveLength(1);
+		expect(folds[0]?.copies.map((c) => c.at)).toEqual(['2026-12-04T14:01:00Z', '2026-12-04T15:01:00Z']);
+	});
+
+	it('names the job a notice is about', () => {
+		const message = mailboxMsg({ message_uuid: 'j', body: 'Background job b3tr9opx0 (Start it) is running' });
+		expect(noticeJobId(message)).toBe('b3tr9opx0');
+		expect(noticeJobId(mailboxMsg({ message_uuid: 'k', body: 'The main thread is idle' }))).toBeNull();
 	});
 });
 

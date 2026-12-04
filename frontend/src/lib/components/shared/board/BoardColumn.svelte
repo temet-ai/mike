@@ -11,6 +11,8 @@
 	interface Props {
 		label: string;
 		count?: number;
+		/** What the count leaves out, said beside it. */
+		note?: string;
 		summary?: string;
 		state?: ColumnState;
 		control?: ColumnControl;
@@ -22,6 +24,7 @@
 	let {
 		label,
 		count,
+		note,
 		summary,
 		state = 'quiet',
 		control = 'none',
@@ -46,6 +49,9 @@
 		<span class="board-column__label">{label}</span>
 		{#if count !== undefined}
 			<span class="board-column__count">{count}</span>
+		{/if}
+		{#if note}
+			<span class="board-column__note">{note}</span>
 		{/if}
 		{#if summary}
 			<span class="board-column__state" style="color: {summaryColor};">{summary}</span>
@@ -92,6 +98,7 @@
 	.board-column__label {
 		white-space: nowrap;
 	}
+	.board-column__note,
 	.board-column__count {
 		white-space: nowrap;
 		color: var(--text-3);

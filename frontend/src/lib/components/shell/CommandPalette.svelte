@@ -456,8 +456,54 @@
 		});
 	});
 
+	/**
+	 * The inspect API's `search` matches a whole session id or a title, never the start of an id, so an
+	 * id typed in part is matched here against the newest sessions, a few pages at a time and kept for a minute.
+	 */
+	const ID_PREFIX_RE = /^[0-9a-f]{4,}(?:-[0-9a-f]+)*$/i;
+	const ID_SCAN_PAGE = 200;
+	const ID_SCAN_PAGES = 5;
+	const ID_SCAN_TTL_MS = 60_000;
+	let idScan = $state<{ at: number; sessions: SessionSummary[] } | null>(null);
+	let idScanning: Promise<void> | null = null;
+
+	async function scanSessionIds(): Promise<void> {
+		if (idScan !== null && Date.now() - idScan.at < ID_SCAN_TTL_MS) return;
+		if (idScanning !== null) return idScanning;
+		idScanning = (async () => {
+			const all: SessionSummary[] = [];
+			try {
+				for (let page = 0; page < ID_SCAN_PAGES; page += 1) {
+					const rows = await listSessions({ offset: page * ID_SCAN_PAGE, limit: ID_SCAN_PAGE });
+					all.push(...rows);
+					if (rows.length < ID_SCAN_PAGE) break;
+				}
+				idScan = { at: Date.now(), sessions: all };
+			} catch {
+				idScan = { at: Date.now(), sessions: all };
+			} finally {
+				idScanning = null;
+			}
+		})();
+		return idScanning;
+	}
+
+	$effect(() => {
+		const q = queryTrimmed;
+		if (ID_PREFIX_RE.test(q)) untrack(() => void scanSessionIds());
+	});
+
+	const idPrefixHits = $derived.by<SessionSummary[]>(() => {
+		const q = queryTrimmed.toLowerCase();
+		if (!ID_PREFIX_RE.test(q) || idScan === null) return [];
+		return idScan.sessions.filter((sess) => sess.id.toLowerCase().startsWith(q));
+	});
+
 	const sessionHitEntries = $derived<Entry[]>(
-		sessionHits.map((sess) => {
+		[
+			...idPrefixHits,
+			...sessionHits.filter((hit) => !idPrefixHits.some((sess) => sess.id === hit.id))
+		].map((sess) => {
 			const title = shortSessionId(sess.id);
 			const descParts: string[] = [];
 			if (sess.project) descParts.push(sess.project);
@@ -505,12 +551,10 @@
 						entries: sessionEntries
 					});
 				}
-				if (fuzzyEntries.length > 0) {
-					sections.push({
-						id: 'pages',
-						label: `Results · ${fuzzyEntries.length}`,
-						entries: fuzzyEntries
-					});
+				for (const o of order) {
+					const entries = fuzzyEntries.filter((e) => e.section === o.id);
+					if (entries.length > 0)
+						sections.push({ id: o.id, label: `${o.label} · ${entries.length}`, entries });
 				}
 				return sections;
 			}
@@ -773,9 +817,7 @@
 												: entry.description}
 										</span>
 									</span>
-									{#if queryTrimmed.length > 0 && entry.section !== 'recent'}
-										<span class="cmdk-row-tag">{entry.section}</span>
-									{:else if entry.section === 'recent'}
+									{#if entry.section === 'recent'}
 										<Star class="size-3 cmdk-row-recent" aria-hidden="true" />
 									{/if}
 								</li>
@@ -952,17 +994,6 @@
 	.cmdk-row-desc {
 		font-size: var(--text-sm);
 		color: var(--text-2);
-	}
-	.cmdk-row-tag {
-		flex: 0 0 auto;
-		font-family: var(--font-machine);
-		font-size: var(--text-xs);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		color: var(--text-3);
-		padding: var(--space-1) var(--space-2);
-		border: 1px solid var(--border-subtle);
-		border-radius: var(--r-tol);
 	}
 	.cmdk-row :global(.cmdk-row-recent) {
 		flex: 0 0 auto;

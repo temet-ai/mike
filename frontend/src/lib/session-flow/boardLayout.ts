@@ -89,6 +89,8 @@ export interface ColumnSpec {
 	readonly x: number;
 	readonly w: number;
 	readonly count?: number;
+	/** What the count leaves out, said beside it. */
+	readonly note?: string;
 	readonly summary?: string;
 	readonly state?: ColumnState;
 	readonly control?: ColumnControl;
@@ -839,6 +841,10 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			x: A_X,
 			w: A_W,
 			count: dispatchedAgentCount(bornAgents),
+			note:
+				bornAgents.length > dispatchedAgentCount(bornAgents)
+					? `· ${bornAgents.length - dispatchedAgentCount(bornAgents)} WITH NO DISPATCH FOUND`
+					: undefined,
 			summary:
 				runningAgents > 0
 					? `${runningAgents} RUNNING${failedAgents > 0 ? ` · ${failedAgents} FAILED` : ''}`

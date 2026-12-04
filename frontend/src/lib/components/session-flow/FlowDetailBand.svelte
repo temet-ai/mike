@@ -34,8 +34,6 @@
 		agentModels,
 		agentStatusAt,
 		flowNowMs,
-		openRequestIsLive,
-		agentRequestSpan,
 		dispatchResultIsAnswer,
 		resultContentText,
 		toolCallCountsByName,
@@ -43,6 +41,7 @@
 		type AgentStatusEvidence
 	} from '$lib/session-flow/agentDetail';
 	import { activitiesOfActor } from '$lib/session-flow/actorActivities';
+	import { sessionRunStateAt } from '$lib/session-flow/sessionRunState';
 	import { fetchRequestDetails } from '$lib/session-flow/agentUsageFetch';
 	import { rolesOf, identityOf, nodeKindOf, type FlowRole } from '$lib/session-flow/roles';
 	import { formatClockAbsolute, formatCount, formatDuration, formatLocalClock } from '$lib/time';
@@ -188,7 +187,6 @@
 		return [];
 	});
 	const models = $derived(agentModels(dataset, relevantActorIds));
-	const span = $derived(agentRequestSpan(dataset, relevantActorIds));
 	const requestIds = $derived(requestIdsForActorIds(dataset, relevantActorIds));
 	const costUsd = $derived(agentCostUsd(dataset, relevantActorIds));
 
@@ -464,7 +462,7 @@
 			case 'stalled':
 				return view.open
 					? `request started ${clockOf(view.openSinceMs ?? view.startMs)} · no response recorded`
-					: `no answer recorded · last request ended ${view.endMs === null ? '' : clockOf(view.endMs)}`;
+					: `last request ended ${view.endMs === null ? '' : clockOf(view.endMs)}`;
 			case 'failed':
 				return `the dispatch returned an error · ${started}`;
 			default:
@@ -724,10 +722,14 @@
 			(!selectedActivity && !selectedLink && selection.kind !== 'source' && !panelIdentity)
 	);
 
+	/** The main session's state, by the one rule its board node and the metrics tile read. */
+	const coordinatorRunState = $derived(
+		sessionRunStateAt(dataset, agentEvidence, paneNowMs, paneNowMs)
+	);
+
 	const panelStatus = $derived.by((): AgentLiveStatus | null => {
 		if (selectedIdentity) return liveStatus;
-		if (isCoordinator)
-			return span.open && openRequestIsLive(span.openSinceMs, Date.now()) ? 'active' : 'idle';
+		if (isCoordinator) return coordinatorRunState.ownOpen > 0 ? 'active' : 'idle';
 		if (selectedActor) {
 			for (const actorId of relevantActorIds.length ? relevantActorIds : [selectedActor.id]) {
 				for (const activity of activitiesOfActor(dataset, actorId)) {
@@ -746,8 +748,7 @@
 	const panelStatusNote = $derived.by((): string => {
 		if (selectedIdentity) return statusNoteFor();
 		if (isCoordinator) {
-			if (span.open && openRequestIsLive(span.openSinceMs, Date.now()))
-				return 'a main-thread request is in flight';
+			if (coordinatorRunState.ownOpen > 0) return 'a main-thread request is in flight';
 			if (usageInfo.status === 'loaded' && usageInfo.lastRequestId !== null)
 				return `last request #${usageInfo.lastRequestId}`;
 			return '';
@@ -1002,7 +1003,7 @@
 							class="fdb-chip fdb-chip--{panelStatus}"
 							data-augmented-ui="tl-clip br-clip border"
 						>
-							{STATUS_LABEL[panelStatus]}
+							{isCoordinator ? coordinatorRunState.label : STATUS_LABEL[panelStatus]}
 						</span>
 					{/if}
 					{#if panelModel}

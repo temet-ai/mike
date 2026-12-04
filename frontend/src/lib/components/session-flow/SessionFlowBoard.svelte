@@ -573,6 +573,7 @@
 				<BoardColumn
 					label={column.label}
 					count={column.count}
+					note={column.note}
 					summary={column.summary}
 					state={column.state}
 					control={column.control ?? 'none'}

@@ -84,6 +84,10 @@
 	const coordinator = $derived(
 		[...dataset.actors.values()].find((actor) => actor.kind === 'session')
 	);
+	/** The coordinator's own name; the generic "Session" label says nothing beyond the page header. */
+	const namedCoordinator = $derived(
+		coordinator && coordinator.label.trim().toLowerCase() !== 'session' ? coordinator.label : null
+	);
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
 	const agentIdentities = $derived(buildAgentIdentities(dataset));
 	const agentIdentityCount = $derived(dispatchedAgentCount(agentIdentities));
@@ -140,7 +144,7 @@
 			startedAt={dataset.bounds ? new Date(dataset.bounds.startMs).toISOString() : null}
 			agentCount={agentIdentityCount}
 			undispatchedCount={agentIdentities.length - agentIdentityCount}
-			title={title ?? coordinator?.label ?? null}
+			title={title ?? namedCoordinator}
 			{timelineHref}
 			{loading}
 			{partial}
