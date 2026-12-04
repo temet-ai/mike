@@ -2563,7 +2563,7 @@ route, on the first request that carried it; a proxy-added item is recorded on e
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; set exactly for a lesson |
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE SET NULL; a card's thread when it named one |
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
-| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson |
+| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons whose `lesson_routes.decided_at` is no later than the session's `first_seen`, so the rules file the session loaded already held them |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
 | `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson (no lesson holdout, deterministic ranker), the keeper arm share for a card; CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |

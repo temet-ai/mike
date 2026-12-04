@@ -32,8 +32,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	mod_lesson_delivery: {
 		label: 'Lessons delivered by the mike mod',
 		description:
-			'The mike mod adds the lessons that fit a prompt when the prompt is sent, tags each with its lesson number, and Claude Code keeps them in the session from then on. mike stops adding lessons to a session once it holds tagged ones. One session in five keeps mike adding lessons, so the two ways can be compared; the memory.lesson_delivery_arms table records which way each session got. Applies to the next prompt, and only to sessions that have the mike mod loaded.',
-		find: 'lessons hook context transcript mod prompt submit control group experiment'
+			'The mike mod adds the lessons that fit a prompt once, tagged with their numbers, and mike stops adding lessons to that session.',
+		find: 'lessons hook context transcript mod tether prompt submit'
 	},
 	repeated_notices: {
 		label: 'Repeated notices',

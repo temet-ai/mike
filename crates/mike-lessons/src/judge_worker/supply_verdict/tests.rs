@@ -131,7 +131,7 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
 }
 
 #[tokio::test]
-async fn record_standing_lessons_near_turn_attaches_once_and_far_lesson_never() -> anyhow::Result<()>
+async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_session_start() -> anyhow::Result<()>
 {
     let f = Fixture::boot().await?;
     let pool = f.handle.pool();
@@ -192,6 +192,18 @@ async fn record_standing_lessons_near_turn_attaches_once_and_far_lesson_never() 
     let from = Utc::now() - Duration::days(3);
     let before = Utc::now() + Duration::hours(1);
 
+    let routed_after_start = f
+        .handle
+        .lessons()
+        .record_standing_lessons(from, before)
+        .await?;
+    sqlx::query(
+        "UPDATE memory.lesson_routes SET decided_at = now() - interval '1 day'
+          WHERE lesson_id = ANY($1)",
+    )
+    .bind(&f.lessons[..2])
+    .execute(pool)
+    .await?;
     let first = f
         .handle
         .lessons()
@@ -203,6 +215,10 @@ async fn record_standing_lessons_near_turn_attaches_once_and_far_lesson_never() 
         .record_standing_lessons(from, before)
         .await?;
 
+    assert_eq!(
+        routed_after_start, 0,
+        "a lesson routed standing after the session started was not in its rules file"
+    );
     assert_eq!(
         (first, second),
         (1, 0),
