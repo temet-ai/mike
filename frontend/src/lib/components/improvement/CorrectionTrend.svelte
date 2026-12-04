@@ -389,13 +389,13 @@ listed as links under the chart.
 	.ct-axis {
 		fill: var(--text-3);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.ct-end {
 		fill: var(--text-1);
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}

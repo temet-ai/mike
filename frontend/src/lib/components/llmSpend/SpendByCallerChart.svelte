@@ -285,7 +285,7 @@
 	}
 	.sc-empty {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sc-legend-groups {
@@ -306,7 +306,7 @@
 		border-left: none;
 	}
 	.sc-legend-caption {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -347,7 +347,7 @@
 		transition: height 150ms ease-out;
 	}
 	.sc-col-label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		white-space: nowrap;
 		height: 12px;
@@ -360,10 +360,10 @@
 	}
 	.sc-tip-day {
 		color: var(--text-strong);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.sc-tip-total {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sc-tip-group {
@@ -382,7 +382,7 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 8px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		color: var(--text-3);
@@ -404,7 +404,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 	}
 	.sc-tip-swatch {

@@ -575,7 +575,7 @@
 
 	.s-empty-note {
 		margin: 16px 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -724,19 +724,19 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.s-badge-note {
 		color: var(--text-faint);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: none;
 		letter-spacing: 0;
 	}
 	.s-card-hd-link {
 		margin-left: auto;
 		color: var(--status-info-fg);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: none;
 		letter-spacing: 0;
 		text-decoration: none;
@@ -776,17 +776,17 @@
 	}
 	.s-agent-type {
 		font-family: var(--font-mono-condensed);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-strong);
 	}
 	.s-agent-count {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.s-agent-model {
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		padding: 1px 6px;
@@ -809,7 +809,7 @@
 	}
 	.s-dispatch-link {
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		text-decoration: underline;
 		text-decoration-color: var(--status-info-border);
@@ -825,7 +825,7 @@
 		border-radius: 2px;
 	}
 	.s-dispatch-desc {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: anywhere;

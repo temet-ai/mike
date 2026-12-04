@@ -228,7 +228,7 @@
 		border-radius: 2px;
 		border: 1px solid transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		flex-shrink: 0;
@@ -242,7 +242,7 @@
 	}
 
 	.sos-score-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -279,7 +279,7 @@
 	}
 
 	.sos-section-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--text-3);
@@ -304,7 +304,7 @@
 		align-items: center;
 		gap: 5px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -314,7 +314,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 
 	.sos-meta__sep {
@@ -342,14 +342,14 @@
 
 	.sos-unj__label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 	}
 
 	.sos-unj__sub {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.5;
 	}

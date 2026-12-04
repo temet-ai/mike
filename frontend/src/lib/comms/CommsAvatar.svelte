@@ -101,6 +101,6 @@
 		width: 20px;
 		height: 20px;
 		border-radius: 3px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 	}
 </style>

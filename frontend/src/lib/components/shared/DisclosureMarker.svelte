@@ -13,8 +13,10 @@
 	class:dm--open={open}
 	data-motion="disclose-marker"
 	aria-hidden="true"
-	style="font-size: {size}px; width: {size}px">▸</span
+	style="font-size: max({size}px, var(--text-floor, 0px)); width: {size}px"
 >
+	▸
+</span>
 
 <style>
 	.dm {

@@ -86,7 +86,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2, 8px);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.board-column__count {

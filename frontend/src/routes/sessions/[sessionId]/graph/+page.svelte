@@ -180,7 +180,7 @@
 	}
 	.seg-subtitle {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 

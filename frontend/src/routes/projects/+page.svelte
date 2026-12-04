@@ -436,7 +436,7 @@
 
 	.pt-empty-hidden-note {
 		margin-top: 4px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 

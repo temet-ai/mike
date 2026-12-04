@@ -262,7 +262,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		box-sizing: border-box;
 	}
 	.mpp-search:focus {
@@ -273,7 +273,7 @@
 	.mpp-section-label {
 		padding: 6px 10px 2px;
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -295,7 +295,7 @@
 	}
 	.mpp-th {
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -327,7 +327,7 @@
 		border: none;
 		cursor: pointer;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-align: left;
 		color: var(--text-1);
 	}
@@ -354,7 +354,7 @@
 
 	.mpp-inuse {
 		justify-self: end;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -388,7 +388,7 @@
 		gap: 8px;
 		padding: 14px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.mpp-loading-dot {
@@ -406,7 +406,7 @@
 		gap: 8px;
 		padding: 16px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -414,7 +414,7 @@
 		margin: 0;
 		padding: 12px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 </style>

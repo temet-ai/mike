@@ -422,7 +422,7 @@
 		padding: 1px 6px;
 		border: 1px solid transparent;
 		border-radius: 2px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 	}

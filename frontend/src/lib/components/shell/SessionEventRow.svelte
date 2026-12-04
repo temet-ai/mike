@@ -122,9 +122,9 @@
 		<div class="ser-body">
 			{#each quotes as quoteText, i (i)}
 				<p class="ser-quote">
-					<span class="ser-quote-tag"
-						>{quotes.length > 1 ? `Injected prompt ${i + 1}` : 'Injected prompt'}</span
-					>
+					<span class="ser-quote-tag">
+						{quotes.length > 1 ? `Injected prompt ${i + 1}` : 'Injected prompt'}
+					</span>
 					<span class="ser-quote-text">
 						{#each highlightSegments(quoteText, query) as seg, j (j)}
 							{#if seg.mark}<mark class="ser-mark">{seg.text}</mark>{:else}{seg.text}{/if}
@@ -154,6 +154,7 @@
 	}
 	.ser-toggle {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		width: 100%;
@@ -187,7 +188,7 @@
 	.ser-label {
 		flex-shrink: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -195,18 +196,19 @@
 	}
 	.ser-sender {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 	}
 	.ser-meta {
 		display: inline-flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 6px;
-		flex-shrink: 0;
+		min-width: 0;
 		margin-left: auto;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 	.ser-sep {
@@ -231,7 +233,7 @@
 	.ser-result-tag {
 		flex-shrink: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -240,7 +242,7 @@
 	.ser-quote-text {
 		min-width: 0;
 		flex: 1;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 		white-space: pre-wrap;
@@ -250,7 +252,7 @@
 	.ser-result-text {
 		min-width: 0;
 		flex: 1;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: pre-wrap;
 		overflow-wrap: break-word;

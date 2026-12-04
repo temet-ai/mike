@@ -734,7 +734,7 @@
 	.pt-folder-last-seen,
 	.pt-row-counts {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -781,7 +781,7 @@
 
 	.pt-last-seen {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-3);
 	}
@@ -795,7 +795,7 @@
 	.pt-pinned-group-header {
 		margin: 6px 0 0 4px;
 		overflow-wrap: break-word;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -856,7 +856,7 @@
 
 	.pt-unknown-note {
 		margin-bottom: 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -914,7 +914,7 @@
 		min-width: 0;
 		flex: 1 1 auto;
 		overflow-wrap: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-3);
 	}

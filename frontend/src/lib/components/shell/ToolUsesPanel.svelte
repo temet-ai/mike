@@ -245,7 +245,7 @@
 	}
 	.tool-uses-status {
 		padding: 8px 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.tool-uses-status--error {
@@ -264,7 +264,7 @@
 		opacity: 0.4;
 	}
 	.tool-uses-empty__text {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.tool-uses-empty__sub {
 		font-size: var(--text-caption);

@@ -136,7 +136,7 @@
 	.mut-desc {
 		margin: 6px 0 0;
 		padding: 0 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -148,13 +148,13 @@
 
 	.mut-unavailable-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
 	.mut-loading {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -207,7 +207,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -227,14 +227,14 @@
 		border-collapse: collapse;
 		table-layout: auto;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.mut-th {
 		padding: 8px 12px;
 		text-align: right;
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;

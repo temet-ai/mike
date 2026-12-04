@@ -241,8 +241,8 @@
 		.command-trigger kbd {
 			display: none;
 		}
-		.topbar [aria-hidden='true'] {
-			font-size: var(--text-md);
+		.topbar .right > [aria-hidden='true'] {
+			display: none;
 		}
 		.topbar .mini-btn {
 			font-size: var(--text-md);

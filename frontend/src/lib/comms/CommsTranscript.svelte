@@ -728,7 +728,7 @@ import type { ResolvedPathname } from '$app/types';
 	.transcript__empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -855,7 +855,7 @@ import type { ResolvedPathname } from '$app/types';
 	.day-divider__label {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -981,14 +981,14 @@ import type { ResolvedPathname } from '$app/types';
 
 	.transcript-msg__status-text {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 	}
 
 	.transcript-msg__req {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-success-fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;
@@ -1003,7 +1003,7 @@ import type { ResolvedPathname } from '$app/types';
 	.transcript-msg__ack-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -1047,7 +1047,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 
@@ -1074,7 +1074,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-decoration: none;
 		cursor: pointer;
 		border: none;
@@ -1125,7 +1125,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.reply-target-chip span {
@@ -1185,7 +1185,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono, monospace);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		line-height: 14px;
 		text-align: center;
 	}
@@ -1202,7 +1202,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 
@@ -1213,7 +1213,7 @@ import type { ResolvedPathname } from '$app/types';
 
 	.ctx-picker {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1240,7 +1240,7 @@ import type { ResolvedPathname } from '$app/types';
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.ctx-picker__add {
@@ -1264,14 +1264,14 @@ import type { ResolvedPathname } from '$app/types';
 	.transcript-compose__notice {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 	}
 
 	.transcript-compose__error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 

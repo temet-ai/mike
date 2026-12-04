@@ -284,7 +284,7 @@
 		--aug-border-bg: var(--border-subtle);
 		padding: 1px 6px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: linear-gradient(0deg, var(--surface-2), var(--surface-2)), var(--surface-card);
 		text-decoration: none;
@@ -298,14 +298,14 @@
 
 	.ss-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.ss-desc {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: break-word;
@@ -328,7 +328,7 @@
 		border: none;
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 		transition: color var(--dur-1) var(--ease-snap);
@@ -373,7 +373,7 @@
 	.ss-event-time {
 		flex: 0 0 44px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 		align-self: center;
@@ -385,7 +385,7 @@
 		--aug-border-all: 1px;
 		padding: 1px 5px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 		flex-shrink: 0;
@@ -397,7 +397,7 @@
 
 	.ss-conf {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		flex-shrink: 0;
 		text-decoration: none;
@@ -408,7 +408,7 @@
 
 	.ss-event-reason {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -430,7 +430,7 @@
 		padding: 1px 5px;
 		background: var(--surface-card);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		font-weight: 600;
 		cursor: pointer;
@@ -464,7 +464,7 @@
 	.ss-payload-label {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -484,7 +484,7 @@
 		background: var(--surface-2);
 		border-left: 3px solid var(--status-steering-fg);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;

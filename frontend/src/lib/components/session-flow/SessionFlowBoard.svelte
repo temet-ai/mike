@@ -656,6 +656,6 @@
 		padding: var(--space-4, 16px);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 </style>

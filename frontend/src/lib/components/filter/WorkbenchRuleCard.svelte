@@ -342,7 +342,7 @@
 	}
 
 	.wb-edit-row__title {
-		font: 12px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(12px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-strong);
 		overflow-wrap: break-word;
 	}
@@ -350,7 +350,7 @@
 	.wb-edit-row__project {
 		flex-shrink: 0;
 		padding: 1px 6px;
-		font: 9px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(9px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 		border: 1px solid var(--border-default);
 		border-radius: 3px;
@@ -362,7 +362,7 @@
 	}
 
 	.wb-edit-row__where {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: break-word;
 	}
@@ -375,14 +375,14 @@
 	}
 
 	.wb-edit-row__confirm-label {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--status-danger-fg);
 	}
 
 	.wb-edit-row__confirm-btn {
 		height: 22px;
 		padding: 0 8px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
@@ -415,7 +415,7 @@
 	.wb-edit-row__before {
 		padding: 5px 7px;
 		border-left: 2px solid var(--border-strong);
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.55;
 		color: var(--text-3);
 		text-decoration: line-through;
@@ -428,7 +428,7 @@
 		padding: 5px 7px;
 		border-left: 2px solid var(--funk-green-border);
 		background: var(--funk-green-dim);
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -436,7 +436,7 @@
 	}
 
 	.wb-edit-row__reach {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: break-word;
 	}
@@ -450,7 +450,7 @@
 	.wb-edit-row__action {
 		height: 26px;
 		padding: 0 10px;
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
@@ -483,7 +483,7 @@
 
 	.wb-edit-row__scope-error {
 		margin: 0 10px 6px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 </style>

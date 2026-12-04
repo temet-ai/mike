@@ -373,7 +373,7 @@
 	.wb-pane-label {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -395,7 +395,7 @@
 	}
 
 	.wbl-status {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		line-height: 1.6;
 		margin: 12px 4px;
@@ -421,7 +421,7 @@
 
 	.wbl-retry-btn {
 		padding: 3px 10px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: transparent;
 		border: 1px dashed var(--border-default);
@@ -481,7 +481,7 @@
 	}
 
 	.wbl-model__meta {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -522,7 +522,7 @@
 		align-items: center;
 		flex-shrink: 0;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -534,7 +534,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -565,7 +565,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 6px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		border-radius: 3px;
@@ -586,7 +586,7 @@
 	}
 
 	.wbl-row__count {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -601,7 +601,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 6px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		border-radius: 3px;
 		color: var(--interactive-active-fg);
 		background: var(--interactive-active-bg);
@@ -614,14 +614,14 @@
 	}
 
 	.wbl-match-titles {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		overflow-wrap: break-word;
 	}
 
 	.wbl-rules__note {
 		margin: 0;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 		display: flex;
@@ -670,7 +670,7 @@
 		gap: 5px;
 		align-self: flex-start;
 		padding: 2px 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: transparent;
 		border: none;

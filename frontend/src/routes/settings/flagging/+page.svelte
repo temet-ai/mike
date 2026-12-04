@@ -299,7 +299,7 @@
 <style>
 	.st-subhead {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -308,7 +308,7 @@
 	}
 	.st-subhead-desc {
 		margin: 2px 0 -4px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 	}
@@ -338,13 +338,13 @@
 	}
 	.field-help {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 	}
 	.field-error {
 		margin: 4px 0 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}
@@ -361,19 +361,19 @@
 	}
 	.st-field-help {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 	}
 	.st-field-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		line-height: 1.5;
 	}
 	.st-row-error {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}

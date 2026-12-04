@@ -126,7 +126,7 @@
 	.peer-strip__empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -184,7 +184,7 @@
 		overflow-wrap: anywhere;
 		font-family: var(--font-display);
 		font-weight: 600;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-2);
 	}
@@ -205,7 +205,7 @@
 		column-gap: 4px;
 		overflow-wrap: anywhere;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 

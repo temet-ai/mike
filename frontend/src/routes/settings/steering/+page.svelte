@@ -714,7 +714,7 @@
 <style>
 	.st-subhead {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -723,7 +723,7 @@
 	}
 	.st-subsec-head {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -765,7 +765,7 @@
 		background: var(--status-success-fg);
 	}
 	.st-env-label {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		flex: 1 1 auto;
 		min-width: 0;
@@ -794,7 +794,7 @@
 	.st-gate {
 		margin: 0;
 		padding: 6px 12px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		background: var(--status-warning-bg);
 		border: 1px solid var(--status-warning-border);
@@ -816,7 +816,7 @@
 	}
 	.st-model-label {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -824,7 +824,7 @@
 	}
 	.st-model-why {
 		margin: -4px 0 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 	}
@@ -835,7 +835,7 @@
 	}
 	.st-model-err {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}
@@ -852,7 +852,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 500;
 		color: var(--interactive-active-fg);
 		text-decoration: none;
@@ -902,7 +902,7 @@
 		white-space: nowrap;
 	}
 	.st-fleet-kind {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -911,11 +911,11 @@
 		white-space: nowrap;
 	}
 	.st-fleet-meta {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-fleet-scope {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
 		background: var(--surface-2);
@@ -932,7 +932,7 @@
 		flex-shrink: 0;
 	}
 	.st-fleet-edit {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--interactive-active-fg);
 		text-decoration: none;
 	}
@@ -973,7 +973,7 @@
 		gap: 4px;
 	}
 	.st-fleet-model {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
 		background: var(--surface-2);
@@ -984,7 +984,7 @@
 		overflow-wrap: anywhere;
 	}
 	.st-fleet-model-badge {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		padding: 1px 5px;
@@ -1014,18 +1014,18 @@
 		background: var(--surface-card);
 	}
 	.st-fleet-bulk-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
 	}
 	.st-fleet-bulk-result {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-success-fg);
 	}
 	.st-fleet-bulk-err {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 

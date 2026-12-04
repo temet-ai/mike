@@ -151,7 +151,7 @@
 	.cfg-toggle-desc {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 		overflow-wrap: break-word;
@@ -165,7 +165,7 @@
 	.cfg-toggle-error {
 		margin: 6px 0 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;

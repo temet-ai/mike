@@ -190,7 +190,7 @@
 	}
 
 	.rebuilt-strip__label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		color: var(--status-muted-fg);
@@ -212,7 +212,7 @@
 	}
 
 	.removed-strip__label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		color: var(--status-warning-fg);
@@ -226,7 +226,7 @@
 
 	.removed-strip__toggle {
 		cursor: pointer;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
 	}

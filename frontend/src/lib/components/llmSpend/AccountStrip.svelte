@@ -170,7 +170,7 @@
 		align-items: center;
 		gap: 4px;
 		flex: 0 0 90px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -183,7 +183,7 @@
 		height: 13px;
 		border-radius: 50%;
 		border: 1px solid var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: help;
 	}
@@ -208,7 +208,7 @@
 		font-weight: 600;
 	}
 	.as-row-of {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		display: inline-flex;
 		align-items: center;
@@ -242,7 +242,7 @@
 		align-items: center;
 		padding: 2px 7px;
 		border-radius: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;

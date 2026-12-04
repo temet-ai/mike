@@ -127,7 +127,7 @@
 		gap: 8px;
 	}
 	.lbv-row__k {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -135,7 +135,7 @@
 	}
 	.lbv-row__v {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-default);
@@ -145,24 +145,24 @@
 
 	.lbv-note {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.lbv-status {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 	}
 	.lbv-error {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 		word-break: break-word;
 	}
 	.lbv-mismatch {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--status-warning-fg);
 		overflow-wrap: break-word;
@@ -194,7 +194,7 @@
 		align-items: center;
 		gap: 6px;
 		align-self: flex-start;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.lbv-report__verdict--pass {
@@ -242,13 +242,13 @@
 	}
 	.lbv-check__name {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-strong);
 	}
 	.lbv-check__detail {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		overflow-wrap: break-word;
@@ -256,7 +256,7 @@
 	}
 	.lbv-check__remedy {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		line-height: 1.5;
 		overflow-wrap: break-word;

@@ -484,8 +484,13 @@
 
 		const turn201 = canvasElement.querySelector('[data-band-id="201"]');
 		if (!turn201) throw new Error('Turn card for the kickoff request (201) did not render');
+		// On a narrow card a closed turn shows no view request; open it first.
+		const closedToggle = within(turn201 as HTMLElement).queryAllByRole('button', {
+			name: /^Expand operator turn/
+		})[0];
+		if (closedToggle) await userEvent.click(closedToggle);
 		await userEvent.click(
-			within(turn201 as HTMLElement).getByRole('button', { name: 'view request' })
+			await within(turn201 as HTMLElement).findByRole('button', { name: 'view request' })
 		);
 
 		await waitFor(() => {

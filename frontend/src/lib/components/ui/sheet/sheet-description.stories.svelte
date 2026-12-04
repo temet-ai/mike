@@ -317,10 +317,16 @@
 		if (!description) return;
 
 		const computedStyle = window.getComputedStyle(description);
+		// The token may be a max() with the phone floor, so resolve it the way the browser does.
+		const probe = document.createElement('span');
+		probe.style.fontSize = 'var(--text-xs)';
+		description.appendChild(probe);
+		const tokenSize = window.getComputedStyle(probe).fontSize;
+		probe.remove();
 		await expect(
 			computedStyle.fontSize,
 			'text-xs should resolve to the active FUNK text-xs token'
-		).toBe(computedStyle.getPropertyValue('--text-xs').trim());
+		).toBe(tokenSize);
 	}}
 >
 	{#snippet template()}

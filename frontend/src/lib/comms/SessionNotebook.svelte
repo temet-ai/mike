@@ -355,7 +355,7 @@
 	.snb-title {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -364,7 +364,7 @@
 
 	.snb-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -397,7 +397,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 
@@ -444,7 +444,7 @@
 
 	.snb-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -463,7 +463,7 @@
 		background: var(--surface-card);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.snb-textarea {
@@ -481,7 +481,7 @@
 	.snb-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -497,7 +497,7 @@
 		background: var(--surface-card);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 
@@ -545,7 +545,7 @@
 	.snb-status {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -583,7 +583,7 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
@@ -591,7 +591,7 @@
 	.snb-row__time {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -599,7 +599,7 @@
 		margin: 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-2);
 	}

@@ -257,7 +257,7 @@
 		display: block;
 		padding-right: 12px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-1);
 		white-space: normal;
@@ -271,7 +271,7 @@
 	.sfn-badge {
 		align-self: flex-start;
 		font-family: var(--font-mono, monospace);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sfn-badge--strong {
@@ -298,13 +298,13 @@
 		border-radius: var(--r-tol);
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 
 	.sfn-outcome {
 		display: block;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;

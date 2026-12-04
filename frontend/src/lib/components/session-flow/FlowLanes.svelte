@@ -303,11 +303,11 @@
 		height: 100%;
 	}
 	.flow-lanes__label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		fill: var(--text-3);
 	}
 	.flow-lanes__gap-label {
-		font-size: 8px;
+		font-size: max(8px, var(--text-floor, 0px));
 		fill: var(--text-3);
 	}
 	.flow-lanes:focus-visible {

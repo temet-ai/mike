@@ -66,7 +66,7 @@
 		border: 1px solid var(--agent-3-border);
 		border-radius: 2px;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;

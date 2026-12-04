@@ -264,7 +264,7 @@
 <style>
 	.wfv {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-bg);
 		border: 1px solid var(--border-subtle);
@@ -321,7 +321,7 @@
 		gap: 4px;
 		padding: 0 6px;
 		background: var(--surface-bg);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.03em;
 		color: var(--text-3);
@@ -502,7 +502,7 @@
 		align-items: center;
 		gap: 8px;
 		color: var(--text-3);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.wfv-expand {
@@ -510,7 +510,7 @@
 		background: transparent;
 		cursor: pointer;
 		font: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--interactive-active-fg);
 		text-decoration: underline;
 		padding: 0;

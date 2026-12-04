@@ -81,7 +81,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2, 8px);
-		font-size: 8px;
+		font-size: max(8px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.board-section__count {

@@ -53,7 +53,7 @@
 		align-items: center;
 		gap: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 	}
 
@@ -79,7 +79,7 @@
 		border: 1px solid var(--border-default);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 

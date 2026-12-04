@@ -64,7 +64,7 @@
 		color: var(--text-2);
 		text-decoration: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		transition: color var(--dur-1) var(--ease-snap);
 	}
 

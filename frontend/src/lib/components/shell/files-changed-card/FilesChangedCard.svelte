@@ -461,7 +461,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -575,7 +575,7 @@
 	.fc-file-name {
 		min-width: 0;
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.35;
 		overflow-wrap: anywhere;
 	}
@@ -602,7 +602,7 @@
 
 	.fc-empty {
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.fc-skeleton {

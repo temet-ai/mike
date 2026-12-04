@@ -350,7 +350,7 @@
 		border: 0;
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		cursor: pointer;
@@ -393,7 +393,7 @@
 		border: 0;
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		cursor: pointer;

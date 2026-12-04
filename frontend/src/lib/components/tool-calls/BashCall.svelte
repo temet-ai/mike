@@ -36,7 +36,7 @@
 		border-left: 2px solid var(--status-info-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		white-space: pre-wrap;
 		word-break: break-word;

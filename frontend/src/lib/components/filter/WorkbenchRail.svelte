@@ -60,7 +60,7 @@
 		transform: rotate(180deg);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		white-space: nowrap;

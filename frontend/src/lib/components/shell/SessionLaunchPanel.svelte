@@ -327,7 +327,7 @@
 
 	.slp-reason {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -350,7 +350,7 @@
 	}
 	.slp-error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -377,7 +377,7 @@
 
 	.slp-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 	}
@@ -401,7 +401,7 @@
 	}
 	.slp-note {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 

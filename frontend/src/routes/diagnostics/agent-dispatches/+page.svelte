@@ -412,7 +412,7 @@
 		border-radius: 0;
 		background: var(--surface-bg);
 		color: var(--text-1);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 	}
 	.ad-filter__input:focus-visible {
@@ -424,13 +424,13 @@
 	}
 	.ad-field-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 	}
 	.ad-field-error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--status-danger-fg);
 	}
@@ -467,7 +467,7 @@
 	}
 	.ad-status {
 		padding: 16px 18px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ad-list {
@@ -620,7 +620,7 @@
 		border-radius: 2px;
 	}
 	.ad-row__desc-preview {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		word-break: break-word;
 		overflow-wrap: anywhere;

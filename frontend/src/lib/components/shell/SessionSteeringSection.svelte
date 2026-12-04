@@ -652,7 +652,7 @@
 
 	.sss-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -672,7 +672,7 @@
 		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--status-steering-fg);
 		text-transform: uppercase;
@@ -722,7 +722,7 @@
 	.sss-empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		padding: 8px 0;
 	}
@@ -759,7 +759,7 @@
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 		transition: color var(--dur-1) var(--ease-snap);
@@ -793,7 +793,7 @@
 		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: pointer;
 	}
@@ -868,7 +868,7 @@
 	}
 
 	.sss-activity-hint {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		font-variant-numeric: tabular-nums;
 	}
@@ -876,7 +876,7 @@
 	.sss-loading {
 		margin: 0;
 		padding: 8px 12px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -904,7 +904,7 @@
 		--aug-border-all: 1px;
 		--aug-border-bg: var(--border-subtle);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		padding: calc(var(--edge) + 1px) calc(var(--edge) + 1px);
 		background: var(--surface-card);
@@ -926,7 +926,7 @@
 		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
 		background: var(--status-danger-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--status-danger-fg);
 		cursor: pointer;
@@ -963,14 +963,14 @@
 	.sss-panel-empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.sss-panel-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -996,7 +996,7 @@
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		text-decoration: none;
 		white-space: nowrap;
@@ -1025,7 +1025,7 @@
 
 	.sss-panel-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -1038,7 +1038,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.sss-panel-actions {
@@ -1060,7 +1060,7 @@
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--status-steering-fg);
 		cursor: pointer;
@@ -1088,7 +1088,7 @@
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 	}
@@ -1101,7 +1101,7 @@
 	.sss-inline-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 </style>

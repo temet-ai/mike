@@ -617,7 +617,7 @@
 		min-width: 0;
 		gap: 4px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -666,7 +666,7 @@
 	.requests-card__hd {
 		margin: 0;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -690,7 +690,7 @@
 		padding: 0 4px 0 8px;
 		background: var(--data-teal-bg);
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 	}
 	.requests-filter__label {
 		color: var(--data-teal-fg);
@@ -730,7 +730,7 @@
 
 	.flow-loading-hint {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}

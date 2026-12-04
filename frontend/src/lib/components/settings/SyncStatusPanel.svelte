@@ -138,7 +138,7 @@
 		padding: 2px 8px;
 		border-radius: 4px;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 	}
@@ -166,7 +166,7 @@
 	.sync-desc {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 		overflow-wrap: break-word;
@@ -182,7 +182,7 @@
 
 	.sync-row-label {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -205,7 +205,7 @@
 
 	.sync-row-iso {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -246,7 +246,7 @@
 
 	.sync-table-name {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -255,7 +255,7 @@
 
 	.sync-table-count {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-strong);
 		flex-shrink: 0;
@@ -265,7 +265,7 @@
 	.sync-note {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -292,7 +292,7 @@
 
 	.sync-error-label {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -302,7 +302,7 @@
 	.sync-error-msg {
 		margin: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;

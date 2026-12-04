@@ -505,7 +505,7 @@
 		background: var(--surface-2);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -522,7 +522,7 @@
 		border: none;
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 
@@ -541,7 +541,7 @@
 	.asb-group-explainer {
 		margin: 0 0 14px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-2);
 		max-width: 72ch;
@@ -599,7 +599,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		text-decoration: none;
@@ -625,7 +625,7 @@
 
 	.asb-model {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -642,7 +642,7 @@
 
 	.asb-event-tally {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -650,7 +650,7 @@
 	.asb-agent-desc {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: break-word;
@@ -669,7 +669,7 @@
 		border: none;
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 		align-self: flex-start;
@@ -714,7 +714,7 @@
 	.asb-event-time {
 		flex: 0 0 44px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 		align-self: center;
@@ -725,7 +725,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 		flex-shrink: 0;
@@ -737,7 +737,7 @@
 
 	.asb-event-conf {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		flex-shrink: 0;
 		text-decoration: none;
@@ -748,7 +748,7 @@
 
 	.asb-event-reason {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -764,7 +764,7 @@
 		border-radius: 2px;
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		font-weight: 600;
 		cursor: pointer;
@@ -793,7 +793,7 @@
 	.asb-payload-label {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -810,7 +810,7 @@
 		border-left: 3px solid var(--status-steering-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -821,7 +821,7 @@
 	.asb-empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 </style>

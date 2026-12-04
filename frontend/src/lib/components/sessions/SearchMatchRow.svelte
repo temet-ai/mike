@@ -77,7 +77,7 @@
 		border: 1px solid var(--border-subtle);
 		background: var(--surface-card);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 500;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
@@ -88,7 +88,7 @@
 	.sbm-text {
 		min-width: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		white-space: pre-wrap;
 		word-break: break-word;
@@ -113,12 +113,12 @@
 	}
 	.sbm-loc {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		white-space: nowrap;
 	}
 	.sbm-sep {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -138,7 +138,7 @@
 		background: var(--surface-card);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-decoration: none;
 		white-space: nowrap;
 	}

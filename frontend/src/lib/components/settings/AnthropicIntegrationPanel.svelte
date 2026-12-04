@@ -650,7 +650,7 @@
 	.ani-desc {
 		margin: 6px 0 0;
 		padding: 0 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -658,7 +658,7 @@
 	.ani-plain-msg {
 		margin: 0;
 		padding: 14px 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -706,7 +706,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -724,7 +724,7 @@
 	}
 	.ani-mode-title {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -770,13 +770,13 @@
 		accent-color: var(--interactive-active-fg);
 	}
 	.ani-mode-label {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 	}
 	.ani-mode-result {
 		margin: 0;
 		min-height: 15px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-3);
 		overflow-wrap: break-word;
@@ -822,7 +822,7 @@
 		margin-left: 6px;
 		padding: 1px 7px;
 		border-radius: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -833,7 +833,7 @@
 	.ani-cli-binary {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -849,7 +849,7 @@
 		align-items: center;
 		gap: 8px;
 		flex-wrap: wrap;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.ani-cli-login {
@@ -867,7 +867,7 @@
 	}
 	.ani-cli-login-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.55;
 	}
@@ -885,7 +885,7 @@
 		background: var(--surface-card);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-decoration: none;
 		transition: color 100ms ease-out;
@@ -904,7 +904,7 @@
 	}
 	.ani-cli-fallback {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -919,7 +919,7 @@
 		border-top: 1px solid var(--border-subtle);
 	}
 	.ani-keyform-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ani-keyform-row {
@@ -935,7 +935,7 @@
 		color: var(--text-1);
 		border-radius: 4px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		transition: border-color 100ms ease-out;
 	}
 	.ani-keyform-input:hover:not(:disabled) {
@@ -963,7 +963,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		cursor: pointer;
 		transition: color 100ms ease-out;
@@ -982,7 +982,7 @@
 	.ani-keyform-result {
 		margin: 0;
 		min-height: 15px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-3);
 		overflow-wrap: break-word;
@@ -1003,7 +1003,7 @@
 		padding: 0 16px 14px;
 	}
 	.ani-configured-item {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		display: inline-flex;
 		align-items: center;
@@ -1011,7 +1011,7 @@
 	}
 	.ani-key {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -1031,7 +1031,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -1046,7 +1046,7 @@
 	.ani-clear-error {
 		margin: 0;
 		padding: 0 16px 14px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}
@@ -1071,7 +1071,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		cursor: pointer;
 		transition: color 100ms ease-out;
@@ -1090,7 +1090,7 @@
 	.ani-test-result {
 		margin: 0;
 		min-height: 15px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-3);
 		overflow-wrap: break-word;

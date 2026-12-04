@@ -339,7 +339,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-decoration: none;
 		transition: color 100ms ease-out;
@@ -355,7 +355,7 @@
 	.ori-desc {
 		margin: 6px 0 0;
 		padding: 0 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -367,7 +367,7 @@
 		padding: 14px 16px;
 	}
 	.ori-keyform-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ori-keyform-row {
@@ -383,7 +383,7 @@
 		color: var(--text-1);
 		border-radius: 4px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		transition: border-color 100ms ease-out;
 	}
 	.ori-keyform-input:hover:not(:disabled) {
@@ -411,7 +411,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		cursor: pointer;
 		transition: color 100ms ease-out;
@@ -430,7 +430,7 @@
 	.ori-keyform-result {
 		margin: 0;
 		min-height: 15px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-3);
 		overflow-wrap: break-word;
@@ -449,7 +449,7 @@
 	}
 	.ori-plain-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -496,7 +496,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -520,7 +520,7 @@
 		word-break: break-word;
 	}
 	.ori-empty-link {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: underline;
 		text-underline-offset: 2px;
@@ -555,7 +555,7 @@
 		gap: 2px;
 	}
 	.ori-headline-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -569,7 +569,7 @@
 		letter-spacing: -0.01em;
 	}
 	.ori-headline-sub {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -587,7 +587,7 @@
 		min-width: 0;
 	}
 	.ori-tile-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -599,7 +599,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.ori-tile-hint {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -614,7 +614,7 @@
 		border-top: 1px solid var(--border-subtle);
 	}
 	.ori-meta-item {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		display: inline-flex;
 		align-items: center;
@@ -622,7 +622,7 @@
 	}
 	.ori-key {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -635,7 +635,7 @@
 		align-items: center;
 		padding: 2px 7px;
 		border-radius: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -655,7 +655,7 @@
 	}
 	.ori-models-title {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -664,7 +664,7 @@
 	}
 	.ori-models-desc {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -688,7 +688,7 @@
 	}
 	.ori-model-id {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -716,7 +716,7 @@
 		align-items: center;
 		padding: 2px 8px;
 		border-radius: 4px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);

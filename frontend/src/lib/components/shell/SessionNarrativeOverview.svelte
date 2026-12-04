@@ -50,7 +50,7 @@
 		margin: 0;
 		max-width: 92ch;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;

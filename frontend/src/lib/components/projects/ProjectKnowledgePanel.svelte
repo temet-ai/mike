@@ -236,7 +236,7 @@
 		background: var(--surface-1);
 		color: var(--text-strong);
 		padding: 7px 9px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-search button,
 	.pk-drawer__head button {
@@ -252,7 +252,7 @@
 	.pk-result__path,
 	.pk-drawer__meta {
 		color: var(--text-3);
-		font: 11px var(--font-mono, monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, monospace);
 	}
 	.pk-meta,
 	.pk-drawer__meta {
@@ -285,14 +285,14 @@
 	}
 	.pk-result__kind {
 		color: var(--status-info-fg);
-		font: 10px var(--font-mono, monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, monospace);
 		text-transform: uppercase;
 	}
 	.pk-result__title {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-result__path {
 		grid-column: 2;
@@ -306,11 +306,11 @@
 	.pk-more-error {
 		margin: 0;
 		color: var(--status-danger-fg);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-muted {
 		color: var(--text-3);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-drawer {
 		position: fixed;
@@ -340,7 +340,7 @@
 	.pk-drawer p {
 		margin: 0;
 		color: var(--text-3);
-		font: 11px var(--font-mono, monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, monospace);
 	}
 	.pk-drawer pre {
 		min-height: 0;
@@ -348,7 +348,7 @@
 		overflow: auto;
 		white-space: pre-wrap;
 		color: var(--text-1);
-		font: 12px/1.55 var(--font-mono, monospace);
+		font: max(12px, var(--text-floor, 0px))/1.55 var(--font-mono, monospace);
 	}
 	.pk-drawer__meta {
 		border-top: 1px solid var(--border-default);

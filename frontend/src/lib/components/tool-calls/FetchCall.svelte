@@ -61,7 +61,7 @@
 	}
 	.fetch-call__url {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--agent-4-fg);
 		word-break: break-all;
 		overflow-wrap: anywhere;
@@ -95,7 +95,7 @@
 	}
 	.fetch-call__prompt-text {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.55;
 		word-break: break-word;

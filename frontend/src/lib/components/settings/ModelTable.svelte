@@ -483,13 +483,13 @@
 
 	.mt-now__name {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
 	.mt-now__facts {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -500,7 +500,7 @@
 
 	.mt-now__missing {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 	}
 
@@ -515,7 +515,7 @@
 
 	.mt-now__saving {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -526,7 +526,7 @@
 		padding: 2px 7px;
 		border-radius: 3px;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--status-success-fg);
@@ -623,7 +623,7 @@
 		border: none;
 		outline: none;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		padding: 0;
 	}
@@ -648,14 +648,14 @@
 		border-collapse: collapse;
 		table-layout: auto;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.mt-th {
 		padding: 7px 12px;
 		text-align: left;
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -830,7 +830,7 @@
 
 	.mt-model-id {
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;
@@ -842,7 +842,7 @@
 
 	.mt-model-name {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		word-break: break-word;
 		overflow-wrap: break-word;
@@ -855,7 +855,7 @@
 	.mt-no-match-cell {
 		padding: 8px 12px;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -878,7 +878,7 @@
 		margin-top: 2px;
 		padding: 1px 5px;
 		border-radius: 3px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		border: 1px solid transparent;
 		white-space: nowrap;
 	}
@@ -922,7 +922,7 @@
 		display: inline-block;
 		padding: 1px 5px;
 		border-radius: 3px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: transparent;
 		border: 1px solid var(--border-subtle);
@@ -938,7 +938,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
@@ -946,7 +946,7 @@
 
 	.mt-inherit-label {
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-style: italic;
 	}
@@ -968,7 +968,7 @@
 		gap: 8px;
 		padding: 14px 16px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -987,7 +987,7 @@
 	.mt-empty-msg {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 		overflow-wrap: break-word;

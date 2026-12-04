@@ -675,7 +675,7 @@
 		max-width: min(300px, calc(100cqw - 20px));
 		padding: 6px 10px;
 		background: var(--surface-card);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.eg-toolbar__threshold {
@@ -699,7 +699,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--r-tol);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.eg-toolbar__btn:hover {
@@ -732,7 +732,7 @@
 		padding: 2px 8px;
 		background: var(--surface-2);
 		color: var(--status-info-fg);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.eg-caption-open:hover {
@@ -767,13 +767,13 @@
 		grid-template-columns: auto 1fr;
 		gap: 4px 8px;
 		margin: 0 0 var(--space-3, 12px);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.eg-details__grid dt {
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 	}
 	.eg-details__grid dd {
 		margin: 0;
@@ -791,7 +791,7 @@
 		border-radius: var(--r-tol);
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 	.eg-details__actions {
@@ -805,7 +805,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--r-tol);
 		color: var(--text-1);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		text-align: left;
 	}
@@ -818,7 +818,7 @@
 	}
 	.eg-details__hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}
@@ -831,7 +831,7 @@
 		align-items: center;
 		gap: 12px;
 		padding: 8px 4px 0;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		border-top: 1px solid var(--border-subtle);
 	}

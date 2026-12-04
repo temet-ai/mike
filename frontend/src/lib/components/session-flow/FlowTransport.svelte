@@ -160,12 +160,12 @@
 		gap: var(--space-2);
 	}
 	.flow-transport__speed-label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.flow-transport__speed select {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: var(--hairline) solid var(--border-default);
@@ -180,7 +180,7 @@
 		align-items: center;
 		padding: 2px 7px;
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 500;
 		letter-spacing: var(--track-machine, 0.04em);
 		text-transform: uppercase;

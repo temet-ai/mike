@@ -216,7 +216,7 @@
 
 	.im-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -233,7 +233,7 @@
 		gap: 4px;
 		flex-wrap: wrap;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -251,7 +251,7 @@
 		gap: 2px;
 		padding-left: 28px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 	}
 
@@ -271,20 +271,20 @@
 	.im-body-preview {
 		margin: 0;
 		overflow-wrap: anywhere;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 	}
 
 	.im-hint {
 		margin: 2px 0 0;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
 	.im-body-full {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		white-space: pre-wrap;

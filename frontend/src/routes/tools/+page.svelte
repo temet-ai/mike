@@ -520,7 +520,7 @@
 		border: 1px solid var(--border-default);
 		background: var(--surface-bg);
 		color: var(--text-1);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		appearance: none;
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23adb5be' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -563,7 +563,7 @@
 		align-items: center;
 		gap: 12px;
 		padding: 16px 18px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.tu-status--error {

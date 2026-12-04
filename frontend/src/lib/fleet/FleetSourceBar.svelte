@@ -266,7 +266,7 @@
 		align-items: center;
 		gap: 6px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.fleet-topbar__field select {
@@ -276,7 +276,7 @@
 		padding: 4px 8px;
 		color: var(--text-1);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.fleet-topbar__project-link {
 		display: inline-flex;
@@ -312,7 +312,7 @@
 		padding: 4px 24px 4px 8px;
 		color: var(--text-1);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.fleet-topbar__search::placeholder {
 		color: var(--text-faint);
@@ -351,7 +351,7 @@
 	.fleet-topbar__no-match,
 	.fleet-topbar__match-count {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -372,7 +372,7 @@
 		color: var(--text-2);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		font-weight: 600;
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		padding: 8px 16px;
 		cursor: pointer;
 		transition:

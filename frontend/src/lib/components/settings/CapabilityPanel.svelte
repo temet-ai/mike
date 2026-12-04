@@ -113,7 +113,7 @@
 	.cap-detail {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -122,7 +122,7 @@
 	.cap-fix {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -139,7 +139,7 @@
 		flex-shrink: 0;
 		margin-top: 1px;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--text-3);

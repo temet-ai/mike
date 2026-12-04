@@ -560,7 +560,7 @@
 	.tool-card__lazy-loading,
 	.tool-card__lazy-error {
 		padding: 10px 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 	}

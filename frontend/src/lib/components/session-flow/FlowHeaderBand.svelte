@@ -66,13 +66,13 @@
 <style>
 	.flow-header-band__meta {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}
 	.flow-header-band__loading {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		white-space: nowrap;
 	}

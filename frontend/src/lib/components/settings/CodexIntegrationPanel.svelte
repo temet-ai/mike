@@ -98,14 +98,14 @@
 	.warning {
 		margin: 6px 0 0;
 		color: var(--text-2);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 	.provider-badge {
 		padding: 4px 8px;
 		color: var(--status-success-fg);
 		border: 1px solid var(--status-success-border);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -127,7 +127,7 @@
 	}
 	.eyebrow {
 		color: var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -140,7 +140,7 @@
 	}
 	small {
 		color: var(--text-3);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 	.error {
 		display: flex;
@@ -149,7 +149,7 @@
 		gap: 14px;
 		margin-top: 16px;
 		color: var(--status-danger-fg);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.error button {
 		border: 1px solid var(--border-subtle);

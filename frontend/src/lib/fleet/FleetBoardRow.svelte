@@ -192,7 +192,7 @@
 	.flb-row__title {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		font-weight: 600;
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		overflow-wrap: break-word;
 	}
@@ -202,7 +202,7 @@
 	}
 	.flb-row__reason {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 	}
@@ -217,7 +217,7 @@
 		gap: 5px;
 		width: 140px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -248,7 +248,7 @@
 		width: 64px;
 		text-align: right;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -257,7 +257,7 @@
 		width: 68px;
 		text-align: right;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -265,7 +265,7 @@
 		flex: none;
 		width: 84px;
 		text-align: right;
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 

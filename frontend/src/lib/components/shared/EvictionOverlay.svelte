@@ -98,7 +98,7 @@
 		max-width: 320px;
 		padding: 10px 12px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: oklch(from var(--surface-bg) l c h / 0.92);
 		border: 1px solid var(--border-default);
@@ -110,7 +110,7 @@
 	}
 
 	.eviction-overlay__head {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);

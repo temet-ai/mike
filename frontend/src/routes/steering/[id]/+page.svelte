@@ -1814,7 +1814,7 @@ task is finished"></textarea>
 
 	.se-delete-confirm__msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-1);
 		line-height: 1.5;
@@ -1822,7 +1822,7 @@ task is finished"></textarea>
 
 	.se-delete-confirm__err {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--status-danger-fg);
 	}
@@ -1856,7 +1856,7 @@ task is finished"></textarea>
 		--aug-border-all: 1px;
 		--aug-border-bg: var(--border-default);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		color: var(--text-3);
@@ -1873,7 +1873,7 @@ task is finished"></textarea>
 		--aug-border-bg: var(--status-muted-border);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--status-muted-fg);
@@ -1899,7 +1899,7 @@ task is finished"></textarea>
 		align-items: center;
 		gap: 6px;
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 6px);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		font-weight: 500;
 		text-decoration: none;
@@ -1940,7 +1940,7 @@ task is finished"></textarea>
 	}
 
 	.se-guide-link {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 		text-decoration: none;
@@ -1992,7 +1992,7 @@ task is finished"></textarea>
 		padding: calc(var(--edge) + 7px) calc(var(--edge) + 9px);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 	}
@@ -2003,7 +2003,7 @@ task is finished"></textarea>
 		--aug-br: var(--edge);
 		--aug-border-all: 1px;
 		padding: calc(var(--edge) + 6px) calc(var(--edge) + 10px);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 
@@ -2066,7 +2066,7 @@ task is finished"></textarea>
 		--aug-border-bg: var(--status-danger-border);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--status-danger-fg);
@@ -2089,7 +2089,7 @@ task is finished"></textarea>
 
 	.se-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 		display: flex;
@@ -2110,14 +2110,14 @@ task is finished"></textarea>
 
 	.se-field-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
 
 	.se-field-error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--status-danger-fg);
 	}
@@ -2129,7 +2129,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		box-sizing: border-box;
 	}
@@ -2159,7 +2159,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		box-sizing: border-box;
 		resize: vertical;
@@ -2178,7 +2178,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		cursor: pointer;
 	}
@@ -2240,7 +2240,7 @@ task is finished"></textarea>
 
 	.se-toggle__label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -2269,7 +2269,7 @@ task is finished"></textarea>
 
 	.se-footer__note {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2289,7 +2289,7 @@ task is finished"></textarea>
 		border-radius: 3px;
 		background: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: default;
 	}
@@ -2318,7 +2318,7 @@ task is finished"></textarea>
 		flex-shrink: 0;
 		border: 1px solid var(--border-subtle);
 		border-radius: 50%;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 
@@ -2436,7 +2436,7 @@ task is finished"></textarea>
 		text-align: left;
 		width: 100%;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.gf-session-row:hover {
@@ -2476,14 +2476,14 @@ task is finished"></textarea>
 		margin: 0;
 		padding: 12px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.gf-search-status {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 	}
@@ -2526,7 +2526,7 @@ task is finished"></textarea>
 
 	.gf-overview-count {
 		margin: 0 0 8px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2545,7 +2545,7 @@ task is finished"></textarea>
 
 	.gf-turn__meta {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -2554,7 +2554,7 @@ task is finished"></textarea>
 
 	.gf-turn__prompt,
 	.gf-turn__response {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -2567,7 +2567,7 @@ task is finished"></textarea>
 
 	.gf-intent-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 		line-height: 1.5;
@@ -2586,7 +2586,7 @@ task is finished"></textarea>
 
 	.gf-assist-note {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
@@ -2614,7 +2614,7 @@ task is finished"></textarea>
 	}
 
 	.gf-assist-err-msg {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
@@ -2644,7 +2644,7 @@ task is finished"></textarea>
 		background: var(--surface-card);
 		border-bottom: 1px solid var(--border-subtle);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 	}
@@ -2684,7 +2684,7 @@ task is finished"></textarea>
 
 	.gf-rationale-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
@@ -2692,7 +2692,7 @@ task is finished"></textarea>
 	.gf-rationale-value {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		white-space: pre-wrap;
 	}
@@ -2700,7 +2700,7 @@ task is finished"></textarea>
 	.gf-rationale-why {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.5;
 	}
@@ -2732,7 +2732,7 @@ task is finished"></textarea>
 		--aug-border-all: 1px;
 		--aug-border-bg: var(--border-default);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 		padding: 3px 8px;
@@ -2772,23 +2772,23 @@ task is finished"></textarea>
 
 	.gf-radio-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
 
 	.gf-radio-desc {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
 	.gf-radio-hint {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.gf-radio-warn {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 	}
 
@@ -2806,7 +2806,7 @@ task is finished"></textarea>
 	.gf-escape {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2830,7 +2830,7 @@ task is finished"></textarea>
 		padding: 8px 12px;
 		border-bottom: 1px solid var(--border-subtle);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.gf-summary-row:last-child {
@@ -2866,7 +2866,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		padding: calc(var(--edge) + 9px) calc(var(--edge) + 11px);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -2887,6 +2887,6 @@ task is finished"></textarea>
 	.gf-what-next__note {
 		margin: 0;
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 </style>

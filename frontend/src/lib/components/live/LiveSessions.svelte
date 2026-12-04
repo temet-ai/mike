@@ -143,7 +143,7 @@
 		flex: 0 0 auto;
 		margin: 0;
 		padding: 12px 20px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
@@ -159,7 +159,7 @@
 
 	.ls-empty {
 		padding: 16px 20px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -227,18 +227,18 @@
 		overflow-wrap: anywhere;
 	}
 	.ls-name--title {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 500;
 		font-family: var(--font-sans);
 	}
 	.ls-name--mono {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.ls-ts {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}
@@ -248,7 +248,7 @@
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 

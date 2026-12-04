@@ -25,7 +25,7 @@
 <style>
 	.flow-filter-band__meta {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 </style>

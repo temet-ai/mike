@@ -122,7 +122,7 @@
 	.sab-hd {
 		margin: 0 0 3px;
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -132,7 +132,7 @@
 	.sab-desc {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -140,14 +140,14 @@
 	.sab-empty {
 		padding: 16px 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.sab-error {
 		padding: 16px 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -190,7 +190,7 @@
 		padding: 1px 7px;
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -199,13 +199,13 @@
 
 	.sab-analyzer {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.sab-req-link {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--interactive-active-fg);
 		text-decoration: none;
 	}
@@ -228,7 +228,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -239,7 +239,7 @@
 	.sab-advice {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		overflow-wrap: break-word;
@@ -248,7 +248,7 @@
 
 	.sab-other-hits {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -259,7 +259,7 @@
 
 	.sab-analysis-link {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		text-decoration: underline;
 		text-underline-offset: 2px;

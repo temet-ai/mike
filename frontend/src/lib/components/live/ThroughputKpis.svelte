@@ -75,7 +75,7 @@
 	}
 
 	.lp-kpi-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;

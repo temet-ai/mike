@@ -144,7 +144,7 @@
 		<span class="node-chip__text" style="padding-left: {plateWidth + 9}px;">
 			<span
 				class={isService ? 'machine node-chip__name' : 'node-chip__name'}
-				style="font-size: {nameSize}px; color: {nameColor};"
+				style="font-size: max({nameSize}px, var(--text-floor, 0px)); color: {nameColor};"
 			>
 				{name}
 			</span>
@@ -200,7 +200,7 @@
 		letter-spacing: 0.04em;
 	}
 	.node-chip__sub {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		white-space: nowrap;
 	}

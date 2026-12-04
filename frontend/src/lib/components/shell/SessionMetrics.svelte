@@ -347,7 +347,7 @@
 		gap: 4px;
 		flex: 0 0 auto;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: var(--track-machine, 0.08em);
 		color: var(--text-3);
@@ -415,7 +415,7 @@
 	}
 	.sm-v--clock {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.sm-arr {
@@ -424,7 +424,7 @@
 	}
 	.sm-u {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 400;
 		color: var(--text-3);
 		margin-left: 1px;
@@ -432,7 +432,7 @@
 
 	.sm-d {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		line-height: 1.4;
 		color: var(--text-faint);
 		font-variant-numeric: tabular-nums;
@@ -441,7 +441,7 @@
 
 	.sm-none {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -459,7 +459,7 @@
 		gap: 4px;
 		padding: 2px 7px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.sm-chip--ok {
@@ -523,7 +523,7 @@
 		gap: 4px;
 		padding: 1px 5px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		--aug-border-bg: var(--border-default);
 	}
 	.sm-outcome--accepted {
@@ -580,7 +580,7 @@
 		gap: 10px;
 		padding: 2px 0;
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.sm-model-name {

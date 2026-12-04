@@ -52,7 +52,7 @@
 	.generic-fields__val {
 		margin: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		word-break: break-word;
 		overflow-wrap: anywhere;

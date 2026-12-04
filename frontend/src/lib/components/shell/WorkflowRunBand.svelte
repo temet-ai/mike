@@ -449,7 +449,7 @@
 
 	.wf-status {
 		padding: 12px 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -464,7 +464,7 @@
 
 	.wf-description {
 		padding: 8px 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		border-bottom: 1px solid var(--border-subtle);
 		white-space: pre-wrap;
@@ -591,7 +591,7 @@
 	}
 
 	.wf-agent-summary {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -685,7 +685,7 @@
 
 	.wf-transcript__empty {
 		padding: 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}

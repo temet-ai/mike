@@ -159,7 +159,7 @@
 <style>
 	.flow-player-band__meta {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}
@@ -169,7 +169,7 @@
 		padding-left: 88px;
 		padding-right: 8px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		margin-top: var(--space-3);
 	}
@@ -181,7 +181,7 @@
 	.flow-player-band__caption,
 	.flow-player-band__footer {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		margin-top: var(--space-2);
 	}

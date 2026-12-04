@@ -92,13 +92,13 @@
 	}
 	.flow-markers__label {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: nowrap;
 	}
 	.flow-markers__clock {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		white-space: nowrap;
 	}

@@ -301,7 +301,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;

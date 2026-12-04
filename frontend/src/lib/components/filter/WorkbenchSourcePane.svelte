@@ -610,7 +610,7 @@
 	}
 
 	.wb-block-dropped-banner {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--status-danger-fg);
@@ -658,7 +658,7 @@
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.4;
 		cursor: pointer;
 	}
@@ -678,7 +678,7 @@
 		background: transparent;
 		border: 1px solid var(--funk-magenta-border);
 		color: var(--funk-magenta);
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		cursor: pointer;
 		transition: opacity 120ms ease;
 	}
@@ -689,7 +689,7 @@
 	}
 
 	.wb-empty-hint {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		font-style: italic;
 	}

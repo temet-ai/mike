@@ -650,7 +650,7 @@
 		border: 1px solid var(--border-subtle);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;

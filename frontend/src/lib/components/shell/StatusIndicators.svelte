@@ -325,7 +325,7 @@
 		align-items: center;
 		gap: 5px;
 		padding: 3px 8px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		line-height: 1;
 		border-radius: 2px;
 		background: transparent;
@@ -366,9 +366,15 @@
 		gap: 4px;
 		letter-spacing: 0.01em;
 	}
+	/* On a phone the top bar keeps one row: the word goes, the indicator and its name for screen readers stay. */
 	@media (max-width: 47.999rem) {
 		.status-label {
-			font-size: var(--text-md);
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 	}
 	.status-count {

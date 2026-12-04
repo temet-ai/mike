@@ -199,7 +199,7 @@
 	.mbx-empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		padding: 2px 0 4px;
 	}
@@ -221,7 +221,7 @@
 
 	.mbx-threads__title {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -250,14 +250,14 @@
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 	}
 
 	.mbx-thread-row__time {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -276,7 +276,7 @@
 		color: var(--text-2);
 		text-decoration: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		transition: color var(--dur-1) var(--ease-snap);
 	}

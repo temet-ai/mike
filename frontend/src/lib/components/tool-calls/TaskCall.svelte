@@ -58,7 +58,7 @@
 		white-space: nowrap;
 	}
 	.task-call__desc {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		font-weight: 500;
 		word-break: break-word;
@@ -84,7 +84,7 @@
 		border-left: 2px solid var(--data-teal-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;

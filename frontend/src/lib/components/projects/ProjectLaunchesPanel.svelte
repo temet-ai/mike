@@ -415,7 +415,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 	}
@@ -425,7 +425,7 @@
 
 	.plp-status {
 		padding: 8px 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -577,7 +577,7 @@
 	.plp-row__error {
 		margin: 0;
 		padding: 0 4px 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -620,13 +620,13 @@
 		min-width: 0;
 	}
 	.plp-cell__k {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
 	}
 	.plp-cell__v {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		overflow-wrap: anywhere;
 	}
@@ -644,13 +644,13 @@
 	}
 	.plp-note {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.plp-pre-text {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.55;
 		overflow-wrap: break-word;

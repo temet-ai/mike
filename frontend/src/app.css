@@ -961,8 +961,8 @@
 	--accent-primary: var(--funk-magenta);
 	--focus: var(--funk-blue);
 
-	--text-xs: 11px;
-	--text-sm: 12px;
+	--text-xs: max(11px, var(--text-floor, 0px));
+	--text-sm: max(12px, var(--text-floor, 0px));
 	--text-md: 13px;
 	--text-lg: 15px;
 	--text-xl: 20px;
@@ -1014,9 +1014,9 @@
 	--color-ring: var(--ring);
 	--radius: var(--radius);
 
-	--text-micro: 9px;
-	--text-caption: 10px;
-	--text-label: 11px;
+	--text-micro: max(9px, var(--text-floor, 0px));
+	--text-caption: max(10px, var(--text-floor, 0px));
+	--text-label: max(11px, var(--text-floor, 0px));
 	--tracking-kpi: 0.04em;
 
 	--font-display: var(--font-display);
@@ -1187,7 +1187,7 @@
 	border: 1px solid var(--border-subtle);
 	border-radius: 6px;
 	padding: 9px 12px;
-	font-size: 12px;
+	font-size: max(12px, var(--text-floor, 0px));
 	color: var(--text-1);
 }
 
@@ -1203,7 +1203,7 @@
 	align-items: center;
 	gap: 10px;
 	padding: 10px 12px;
-	font-size: 12px;
+	font-size: max(12px, var(--text-floor, 0px));
 	color: var(--text-1);
 	text-align: left;
 	position: sticky;
@@ -1231,7 +1231,7 @@
 	align-items: center;
 	gap: 10px;
 	padding: 7px 10px 7px 12px;
-	font-size: 12px;
+	font-size: max(12px, var(--text-floor, 0px));
 	color: var(--text-1);
 	background: transparent;
 	border-radius: 4px;
@@ -1873,12 +1873,6 @@
 		transition: grid-template-columns 220ms ease-out;
 	}
 
-	/* Phone text floor: the 9px micro size reads as the 13px medium size inside the shell. */
-	@media (max-width: 47.999rem) {
-		.shell {
-			--text-micro: var(--text-md);
-		}
-	}
 	.app > .nav-slot {
 		position: sticky;
 		top: 44px;
@@ -1923,7 +1917,7 @@
 	}
 	.rail-brand-wm {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		letter-spacing: 0.14em;
 		line-height: 1.35;
@@ -1947,7 +1941,7 @@
 		background: transparent;
 		border: 0;
 		border-radius: 5px;
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		cursor: pointer;
 		letter-spacing: 0.01em;
@@ -1962,7 +1956,7 @@
 	}
 	.rail-link.subtle {
 		color: var(--text-3);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 	.rail-link.active {
 		color: var(--interactive-active-fg);
@@ -1987,7 +1981,7 @@
 		box-shadow: 0 0 8px oklch(from var(--interactive-active-fg) l c h / 0.65);
 	}
 	.rail-link-count {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		padding: 1px 6px;
 		background: var(--surface-2);
@@ -2134,7 +2128,7 @@
 	}
 	.col-stub__label {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
 		writing-mode: vertical-rl;
@@ -2160,7 +2154,7 @@
 		margin: 0;
 	}
 	.col-head .count {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 	}
@@ -2243,7 +2237,7 @@
 		align-items: center;
 	}
 	.session-item .name {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		font-weight: 500;
 	}
@@ -2251,14 +2245,14 @@
 		color: var(--interactive-active-fg);
 	}
 	.session-item .ts {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.session-item .meta {
 		display: flex;
 		gap: 8px;
 		margin-top: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.session-item .meta .dot-sep {
@@ -2279,7 +2273,7 @@
 
 	.tl-bucket {
 		padding: 10px 14px 4px 20px;
-		font: 9px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(9px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -2343,7 +2337,7 @@
 		gap: 4px;
 		flex: 0 0 auto;
 		min-width: 36px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 		line-height: 1;
 	}
@@ -2352,7 +2346,7 @@
 		min-width: 0;
 	}
 	.tl-node .path {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-strong);
 		white-space: nowrap;
 		overflow: hidden;
@@ -2363,7 +2357,7 @@
 		flex-wrap: wrap;
 		gap: 6px;
 		margin-top: 3px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 	}
 	.tl-node .sub .sep {
@@ -2385,7 +2379,7 @@
 		gap: 4px;
 	}
 	.tl-node .dur .ms {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-1);
 		letter-spacing: -0.02em;
 		line-height: 1;
@@ -2438,7 +2432,7 @@
 	.detail-head .sub {
 		display: flex;
 		gap: 12px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		flex-wrap: wrap;
 	}
@@ -2461,7 +2455,7 @@
 		border-right: 0;
 	}
 	.metrics .k {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -2484,7 +2478,7 @@
 		color: var(--data-teal-fg);
 	}
 	.metrics .sub {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		margin-top: 3px;
 	}
@@ -2497,7 +2491,7 @@
 	}
 	.tab {
 		padding: 11px 14px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		border-bottom: 2px solid transparent;
 		cursor: pointer;
@@ -2516,7 +2510,7 @@
 		padding: 1px 6px;
 		background: var(--surface-2);
 		border-radius: 9999px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.tab.active .count {
@@ -2528,7 +2522,7 @@
 		padding: 18px 20px;
 	}
 	.section-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -2554,7 +2548,7 @@
 		border-bottom: 1px solid var(--border-subtle);
 	}
 	.code .lang {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
@@ -2564,7 +2558,7 @@
 		border: 0;
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.code .copy:hover {
@@ -2574,7 +2568,7 @@
 		margin: 0;
 		padding: 12px 14px;
 		overflow-x: auto;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.65;
 		color: var(--text-1);
 	}
@@ -2602,7 +2596,7 @@
 		border-radius: 6px;
 		background: var(--surface-card);
 		margin-bottom: 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.finding .sev {
 		width: 6px;
@@ -2646,7 +2640,7 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.topbar .endpoint {
@@ -2657,13 +2651,13 @@
 		padding: 2px 6px;
 		border-radius: 3px;
 		color: var(--text-strong);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 	.topbar .right {
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.live-indicator {
@@ -2681,7 +2675,7 @@
 
 	.mini-btn {
 		padding: 4px 9px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		background: transparent;
 		border: 1px solid var(--border-default);
@@ -2741,7 +2735,7 @@
 
 	.entity-name {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: none;
 		letter-spacing: normal;
@@ -3033,4 +3027,15 @@ button.funk-sec-hd:focus-visible {
 
 .funk-sec-body {
 	padding: 0 var(--space-4, 16px) var(--space-4, 16px);
+}
+
+/* Phone text floor: below 48rem no text is under 13px. The size tokens are max(size, floor), and every
+   hard-coded small size is written max(Npx, var(--text-floor, 0px)), so it rises too. */
+:root {
+	--text-floor: 0px;
+}
+@media (max-width: 47.999rem) {
+	:root {
+		--text-floor: 13px;
+	}
 }

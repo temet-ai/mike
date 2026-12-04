@@ -374,7 +374,7 @@
 		background: var(--status-success-fg);
 	}
 	.st-env-label {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		flex: 1 1 auto;
 		min-width: 0;
@@ -402,7 +402,7 @@
 	}
 	.st-sync-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-sync-msg--error {
@@ -410,7 +410,7 @@
 	}
 	.st-subsec-head {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;

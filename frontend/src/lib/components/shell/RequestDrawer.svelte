@@ -275,7 +275,7 @@
 		color: var(--text-1);
 	}
 	.drawer-sub {
-		font: 11px var(--font-mono);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono);
 		color: var(--text-2);
 		margin: 0;
 	}
@@ -289,7 +289,7 @@
 		gap: 14px;
 	}
 	.hint {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 		margin: 0;
@@ -317,7 +317,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.drawer-error__retry:hover {

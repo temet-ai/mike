@@ -310,13 +310,13 @@
 		height: 13px;
 		border-radius: 50%;
 		border: 1px solid var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: help;
 	}
 	.ct-empty {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ct-table-wrap {
@@ -327,12 +327,12 @@
 	.ct-table {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.ct-th {
 		padding: 8px 10px;
 		text-align: left;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;

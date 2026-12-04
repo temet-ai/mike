@@ -338,7 +338,7 @@
 	.spm-meta {
 		display: flex;
 		gap: var(--space-3, 12px);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -347,7 +347,7 @@
 	}
 	.spm-hint {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}
@@ -375,7 +375,7 @@
 	}
 	.spm-stat__l {
 		display: block;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -383,7 +383,7 @@
 	}
 	.spm-summary {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
 	}
@@ -396,7 +396,7 @@
 		border-right: 0;
 		border-bottom: 0;
 		text-align: left;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		cursor: pointer;
 	}

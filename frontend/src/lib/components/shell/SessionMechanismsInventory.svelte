@@ -751,7 +751,7 @@
 
 	.smi-top-label {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -761,7 +761,7 @@
 
 	.smi-top-summary {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -777,7 +777,7 @@
 	.smi-hd {
 		margin: 0 0 3px;
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -787,7 +787,7 @@
 	.smi-panel-desc {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -841,7 +841,7 @@
 
 	.smi-section-label {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -862,7 +862,7 @@
 		--aug-border-bg: var(--border-subtle);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: var(--surface-2);
 	}
@@ -880,7 +880,7 @@
 		--aug-border-bg: var(--status-warning-border);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		background: var(--status-warning-bg);
 		cursor: help;
@@ -899,7 +899,7 @@
 		--aug-border-bg: var(--border-subtle);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: var(--surface-2);
 	}
@@ -939,7 +939,7 @@
 		padding: 6px 14px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		text-decoration: none;
 		transition: color var(--dur-1) var(--ease-snap);
@@ -1056,14 +1056,14 @@
 
 	.smi-slug {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.smi-desc {
 		margin: 4px 0 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: break-word;
@@ -1082,7 +1082,7 @@
 		--aug-border-all: 1px;
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-decoration: none;
 		border-bottom: 1px dotted var(--border-default);
@@ -1104,7 +1104,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1126,7 +1126,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-warning-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1156,7 +1156,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-success-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		color: var(--status-success-fg);
@@ -1176,7 +1176,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1194,14 +1194,14 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-warning-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		cursor: help;
 	}
 
 	.smi-rule-kind {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1218,7 +1218,7 @@
 		--aug-border-bg: var(--border-default);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1230,7 +1230,7 @@
 
 	.smi-fired-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1241,7 +1241,7 @@
 
 	.smi-held-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -1253,7 +1253,7 @@
 
 	.smi-fd-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1264,20 +1264,20 @@
 
 	.smi-fd-delivered {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
 	.smi-zero-activity {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
 	.smi-stat {
 		display: block;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1295,7 +1295,7 @@
 
 	.smi-enrol-status--auto {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-steering-fg);
 		font-style: italic;
 	}
@@ -1311,7 +1311,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		color: var(--text-2);
 		cursor: pointer;
@@ -1344,7 +1344,7 @@
 	.smi-global-label {
 		display: block;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		text-align: center;
 		margin-top: 2px;
@@ -1375,7 +1375,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -1396,7 +1396,7 @@
 		display: inline-flex;
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1421,13 +1421,13 @@
 
 	.smi-enrol-time {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.smi-not-enrolled {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		margin-bottom: 4px;
 	}
@@ -1439,7 +1439,7 @@
 		padding: 3px 9px;
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 500;
 		cursor: pointer;
 		transition:
@@ -1489,7 +1489,7 @@
 
 	.smi-view-all-link {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		text-decoration: underline;
 		text-underline-offset: 2px;

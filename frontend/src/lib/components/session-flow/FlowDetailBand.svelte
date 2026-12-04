@@ -1114,7 +1114,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1142,7 +1142,7 @@
 	}
 	.fdb-event__kind {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -1155,7 +1155,7 @@
 		background: var(--surface-code);
 		border: var(--hairline) solid var(--border-subtle);
 		font-family: var(--font-mono);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -1188,7 +1188,7 @@
 	}
 	.fdb-kindline {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
@@ -1201,7 +1201,7 @@
 		overflow-wrap: anywhere;
 	}
 	.fdb-desc {
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.45;
 		color: var(--text-2);
 		overflow-wrap: anywhere;
@@ -1224,7 +1224,7 @@
 		height: 22px;
 		padding: 0 8px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1274,11 +1274,11 @@
 		color: var(--text-strong);
 		box-shadow: inset 0 0 0 1px var(--border-default);
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 	}
 	.fdb-note {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1289,7 +1289,7 @@
 	}
 	.fdb-usage__title {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -1324,7 +1324,7 @@
 	}
 	.fdb-usage__k {
 		font-family: var(--font-mono);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -1345,7 +1345,7 @@
 	}
 	.fdb-usage__d {
 		font-family: var(--font-mono);
-		font-size: 9.5px;
+		font-size: max(9.5px, var(--text-floor, 0px));
 		overflow-wrap: anywhere;
 		color: var(--text-faint);
 	}
@@ -1374,14 +1374,14 @@
 	}
 	.fdb-text__title {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
 	}
 	.fdb-text__note {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 	.fdb-spacer {
@@ -1406,7 +1406,7 @@
 		padding: 10px 12px;
 		background: var(--surface-code);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -1424,7 +1424,7 @@
 		background: var(--data-teal-bg);
 		color: var(--data-teal-fg);
 		font-family: var(--font-mono);
-		font-size: 9.5px;
+		font-size: max(9.5px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -1439,7 +1439,7 @@
 		border-top: 2px solid var(--status-success-fg);
 		background: var(--surface-2);
 		font-family: var(--font-mono);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -1465,7 +1465,7 @@
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.fdb-running__dot {
 		width: 6px;

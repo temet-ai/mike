@@ -176,7 +176,7 @@
 
 	.sm-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -189,7 +189,7 @@
 		gap: 6px;
 		flex-wrap: wrap;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -207,7 +207,7 @@
 		padding: 1px 6px;
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		flex-shrink: 0;
@@ -229,7 +229,7 @@
 	.sm-topic {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -243,7 +243,7 @@
 		flex-direction: column;
 		gap: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.sm-link {

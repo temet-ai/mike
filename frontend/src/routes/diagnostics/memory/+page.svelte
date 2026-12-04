@@ -575,7 +575,7 @@
 		display: grid;
 		grid-template-columns: 1fr auto;
 		gap: 4px 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		margin: 0;
 	}
 
@@ -617,7 +617,7 @@
 
 	.mem-subhead__title {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -641,7 +641,7 @@
 
 	.memory-table {
 		width: 100%;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		border-collapse: collapse;
 	}
 
@@ -652,7 +652,7 @@
 		padding: 6px 8px;
 		border-bottom: 1px solid var(--border-default);
 		text-transform: uppercase;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		position: sticky;
 		top: 0;
@@ -707,7 +707,7 @@
 		display: flex;
 		justify-content: space-between;
 		gap: 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		padding: 2px 0;
 	}

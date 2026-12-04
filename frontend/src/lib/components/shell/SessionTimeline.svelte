@@ -948,7 +948,7 @@
 	}
 
 	.session-timeline__hint {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 		padding: 16px;
@@ -963,13 +963,13 @@
 	.session-timeline__older-status__txt {
 		color: var(--text-3);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 	}
 	.session-timeline__sentinel-error {
 		color: var(--status-danger-fg);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono);
 		text-align: center;
 		max-width: 80%;

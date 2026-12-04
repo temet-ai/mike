@@ -151,7 +151,7 @@
 		background: var(--surface-bg);
 		color: var(--text-1);
 		font-family: var(--font-mono, ui-monospace, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		white-space: pre-wrap;
 		transition: border-color 100ms ease-out;
@@ -184,7 +184,7 @@
 
 	.pe-notice-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}
@@ -226,7 +226,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition:
 			color 100ms ease-out,
@@ -254,14 +254,14 @@
 	}
 
 	.pe-status {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.5;
 	}
 
 	.pe-count {
 		margin-left: auto;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}

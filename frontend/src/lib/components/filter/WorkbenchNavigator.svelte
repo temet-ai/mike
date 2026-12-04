@@ -313,7 +313,7 @@
 	.wb-pane-label {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -361,7 +361,7 @@
 		margin: 0;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -393,7 +393,7 @@
 		background: transparent;
 		border: none;
 		color: var(--text-2);
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		text-align: left;
 		cursor: pointer;
 		transition: color 120ms ease;
@@ -426,7 +426,7 @@
 		align-items: center;
 		flex-shrink: 0;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -451,7 +451,7 @@
 
 	.wbn-retry-btn {
 		padding: 3px 10px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: transparent;
 		border: 1px dashed var(--border-default);
@@ -487,7 +487,7 @@
 		align-items: center;
 		align-self: flex-start;
 		padding: 1px 6px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		border-radius: 3px;
@@ -507,7 +507,7 @@
 	}
 
 	.wbn-version-row__meta {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -526,7 +526,7 @@
 		gap: 5px;
 		align-self: flex-start;
 		padding: 2px 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: transparent;
 		border: none;
@@ -547,7 +547,7 @@
 		justify-content: space-between;
 		gap: 6px;
 		padding: 3px 6px;
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		text-decoration: none;
 		border-radius: 4px;

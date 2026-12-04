@@ -108,7 +108,7 @@
 		color: var(--agent-2-fg);
 	}
 	.todo-call__content {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		word-break: break-word;

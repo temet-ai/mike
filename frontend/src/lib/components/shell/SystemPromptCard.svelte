@@ -354,7 +354,7 @@
 		background: var(--surface-2);
 		box-shadow: inset 0 0 0 1px var(--border-subtle);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -398,7 +398,7 @@
 		border: none;
 		cursor: pointer;
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.spc-row:hover {
 		color: var(--text-2);
@@ -466,7 +466,7 @@
 		padding: 1px 6px;
 		border-radius: 2px;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		white-space: nowrap;
@@ -504,7 +504,7 @@
 		align-items: baseline;
 		gap: 0;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		white-space: nowrap;
 	}
 	.spc-pair-k {
@@ -527,7 +527,7 @@
 
 	.spc-identity-quote {
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-1);
 		overflow-wrap: anywhere;
@@ -538,7 +538,7 @@
 	.spc-meta {
 		margin-left: auto;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		white-space: nowrap;
 	}
@@ -546,7 +546,7 @@
 	.spc-raw-toggle {
 		margin-left: auto;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: nowrap;
 		letter-spacing: 0.04em;
@@ -580,7 +580,7 @@
 		margin: 0;
 		padding: 8px 12px 10px;
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-strong);
 		white-space: pre-wrap;
@@ -608,7 +608,7 @@
 		background: transparent;
 		color: var(--text-3);
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		cursor: pointer;

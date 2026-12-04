@@ -984,7 +984,7 @@
 		background: var(--surface-bg);
 		color: var(--text-1);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.wb-toolbar {
@@ -1021,7 +1021,7 @@
 
 	.wb-back-link {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: none;
 		white-space: nowrap;
@@ -1053,7 +1053,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 3px 7px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
 		white-space: nowrap;
@@ -1073,7 +1073,7 @@
 		border: none;
 		border-bottom: 2px solid transparent;
 		color: var(--text-2);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		white-space: nowrap;
 	}
@@ -1095,7 +1095,7 @@
 		padding: 0 8px;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		white-space: nowrap;
 	}
 
@@ -1103,7 +1103,7 @@
 		flex-shrink: 0;
 		height: 28px;
 		padding: 0 12px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 		background: transparent;
 		color: var(--text-2);
@@ -1179,7 +1179,7 @@
 	}
 
 	.wb-placeholder__hint {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		margin: 0;
 		max-width: 36rem;
@@ -1201,7 +1201,7 @@
 	.wb-available-class-link {
 		height: 26px;
 		padding: 0 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		background: transparent;
 		color: var(--funk-cyan);
@@ -1222,7 +1222,7 @@
 		gap: 6px;
 		margin: 0;
 		padding: 8px 18px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		border-bottom: 1px solid var(--border-subtle);
 	}

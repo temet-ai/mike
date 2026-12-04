@@ -143,7 +143,7 @@
 	}
 	.fpm-kind {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--ident-fg);
@@ -159,7 +159,7 @@
 	.fpm-note {
 		flex: 0 0 auto;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-align: right;
 		white-space: nowrap;
@@ -176,7 +176,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -206,7 +206,7 @@
 	.fpm-raw {
 		margin: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -218,7 +218,7 @@
 		gap: var(--space-2);
 		max-width: 72ch;
 		font-family: var(--font-mono);
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		line-height: 1.7;
 		color: var(--text-1);
 	}
@@ -234,7 +234,7 @@
 	}
 	.fpm-foot__note {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		flex: 1 1 auto;
 		min-width: 0;

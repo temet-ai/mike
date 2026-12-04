@@ -241,7 +241,7 @@
 	}
 	.peg-subtitle {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: anywhere;
 	}
@@ -287,7 +287,7 @@
 		display: block;
 		margin: 12px 0 8px;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -312,7 +312,7 @@
 		background: transparent;
 		border: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		text-align: left;
 		cursor: pointer;
