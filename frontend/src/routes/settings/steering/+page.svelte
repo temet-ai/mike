@@ -23,6 +23,7 @@
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { Switch } from '$lib/components/ui/switch';
 	import { Select, type SelectOption } from '$lib/components/ui/select';
 	import { Plus, TriangleAlert } from '@lucide/svelte';
 	import { ApiError } from '$lib/api';
@@ -454,24 +455,24 @@
 			<div class="st-env-status" aria-live="polite">
 				<span class="st-env-dot" class:st-env-dot--ok={openrouterConfigured} aria-hidden="true"
 				></span>
-				<span class="st-env-label"
-					>OpenRouter API key:
+				<span class="st-env-label">
+					OpenRouter API key:
 					{#if openrouterUsageError !== null}
 						<span class="st-env-missing">could not check ({openrouterUsageError})</span>
 					{:else if openrouterUsage === null}
 						<span class="st-env-missing">checking…</span>
 					{:else if openrouterConfigured}
-						<span class="st-env-ok"
-							>configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-								>manage in Integrations</a
-							></span
-						>
+						<span class="st-env-ok">
+							configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+								manage in Integrations
+							</a>
+						</span>
 					{:else}
-						<span class="st-env-missing"
-							>not configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-								>set it up in Integrations</a
-							></span
-						>
+						<span class="st-env-missing">
+							not configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+								set it up in Integrations
+							</a>
+						</span>
 					{/if}
 				</span>
 			</div>
@@ -492,14 +493,16 @@
 			{#if modelsLoadError !== null}
 				<div class="st-load-error" role="alert">
 					<p class="st-err-msg">Could not load models: {modelsLoadError}</p>
-					<span class="st-retry-backing"
-						><button
+					<span class="st-retry-backing">
+						<button
 							type="button"
 							class="st-retry"
 							data-augmented-ui="tr-clip bl-clip border"
-							onclick={() => void loadModels()}>Retry</button
-						></span
-					>
+							onclick={() => void loadModels()}
+						>
+							Retry
+						</button>
+					</span>
 				</div>
 			{/if}
 			<div class="st-model-block">
@@ -585,9 +588,9 @@
 
 	<div class="st-fleet-header">
 		<h2 class="st-subhead">Steerer fleet<HelpHint slug="fleet" /></h2>
-		<a href={resolve('steering/new?mode=blank')} class="st-fleet-create"
-			><Plus size={12} aria-hidden="true" />Create steerer</a
-		>
+		<a href={resolve('steering/new?mode=blank')} class="st-fleet-create">
+			<Plus size={12} aria-hidden="true" />Create steerer
+		</a>
 	</div>
 
 	{#if steerers.length > 0}
@@ -602,23 +605,25 @@
 				onSelect={(id) => void handleBulkModel(id)}
 			/>
 			{#if bulkModelResult !== null}<span class="st-fleet-bulk-result">{bulkModelResult}</span>{/if}
-			{#if bulkModelError !== null}<span class="st-fleet-bulk-err" role="alert"
-					>{bulkModelError}</span
-				>{/if}
+			{#if bulkModelError !== null}<span class="st-fleet-bulk-err" role="alert">
+					{bulkModelError}
+				</span>{/if}
 		</div>
 	{/if}
 
 	{#if steerersLoadError !== null}
 		<div class="st-load-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 			<p class="st-err-msg">Could not load steerers: {steerersLoadError}</p>
-			<span class="st-retry-backing"
-				><button
+			<span class="st-retry-backing">
+				<button
 					type="button"
 					class="st-retry"
 					data-augmented-ui="tr-clip bl-clip border"
-					onclick={() => void loadFleet()}>Retry</button
-				></span
-			>
+					onclick={() => void loadFleet()}
+				>
+					Retry
+				</button>
+			</span>
 		</div>
 	{:else if steerers.length === 0}
 		<div class="st-fleet-empty" data-augmented-ui="tl-clip br-clip border">
@@ -638,9 +643,9 @@
 					<div class="st-fleet-info">
 						<span class="st-fleet-name">{s.display_name}</span>
 						{#if s.kind}<span class="st-fleet-kind">{s.kind}</span>{/if}
-						<span class="st-fleet-meta"
-							>{triggerLabel(s.trigger_point)} · {invocationLabel(s.invocation)}</span
-						>
+						<span class="st-fleet-meta">
+							{triggerLabel(s.trigger_point)} · {invocationLabel(s.invocation)}
+						</span>
 						<span class="st-fleet-scope">{s.project_path ?? 'Global'}</span>
 						<Tooltip text={modelHierarchyHint(s)}>
 							<span class="st-fleet-model-group">
@@ -656,14 +661,14 @@
 					</div>
 					<div class="st-fleet-actions">
 						{#if fleetToggleError[s.id]}
-							<span class="st-fleet-err" role="alert" title={fleetToggleError[s.id] ?? ''}
-								><TriangleAlert size={12} aria-hidden="true" /></span
-							>
+							<span class="st-fleet-err" role="alert" title={fleetToggleError[s.id] ?? ''}>
+								<TriangleAlert size={12} aria-hidden="true" />
+							</span>
 						{/if}
 						{#if fleetModelError[s.id]}
-							<span class="st-fleet-err" role="alert" title={fleetModelError[s.id] ?? ''}
-								><TriangleAlert size={12} aria-hidden="true" /></span
-							>
+							<span class="st-fleet-err" role="alert" title={fleetModelError[s.id] ?? ''}>
+								<TriangleAlert size={12} aria-hidden="true" />
+							</span>
 						{/if}
 						<ModelPickerPopover
 							currentValue={s.model}
@@ -673,19 +678,12 @@
 							disabled={fleetModelLoading[s.id] ?? false}
 							onSelect={(id) => void changeSteererModel(s, id)}
 						/>
-						<button
-							type="button"
-							class="st-ftoggle"
-							class:st-ftoggle--on={s.enabled}
-							aria-pressed={s.enabled}
+						<Switch
+							checked={s.enabled}
 							aria-label="{s.enabled ? 'Disable' : 'Enable'} {s.display_name}"
 							disabled={fleetToggleLoading[s.id] ?? false}
 							onclick={() => void toggleSteererEnabled(s)}
-						>
-							<span class="st-ftoggle__track" aria-hidden="true">
-								<span class="st-ftoggle__thumb"></span>
-							</span>
-						</button>
+						/>
 						<a href={resolve(`steering/${s.id}`)} class="st-fleet-edit">Edit</a>
 					</div>
 				</div>
@@ -1027,58 +1025,5 @@
 	.st-fleet-bulk-err {
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
-	}
-
-	.st-ftoggle {
-		background: none;
-		border: none;
-		cursor: pointer;
-		padding: 2px;
-		display: inline-flex;
-		align-items: center;
-		border-radius: 4px;
-	}
-	.st-ftoggle:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
-	.st-ftoggle:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
-	}
-	.st-ftoggle__track {
-		display: block;
-		position: relative;
-		width: 28px;
-		height: 16px;
-		border-radius: 8px;
-		background: var(--surface-2);
-		border: 1px solid var(--border-subtle);
-		transition:
-			background 0.15s,
-			border-color 0.15s;
-	}
-	.st-ftoggle--on .st-ftoggle__track {
-		background: var(--status-success-bg);
-		border-color: var(--status-success-fg);
-		box-shadow: 0 0 0 1px var(--status-success-border);
-	}
-	.st-ftoggle__thumb {
-		display: block;
-		position: absolute;
-		top: 2px;
-		left: 2px;
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		background: var(--text-3);
-		transition:
-			transform 0.15s,
-			background 0.15s;
-	}
-	.st-ftoggle--on .st-ftoggle__thumb {
-		transform: translateX(12px);
-		background: var(--status-success-fg);
-		box-shadow: 0 0 5px var(--status-success-border);
 	}
 </style>

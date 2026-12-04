@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
 	import FeatureToggleRow from '$lib/components/settings/FeatureToggleRow.svelte';
+	import BudgetSharesGrid from '$lib/components/settings/BudgetSharesGrid.svelte';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import CapabilityPanel from '$lib/components/settings/CapabilityPanel.svelte';
@@ -20,6 +21,7 @@
 	import { getCapabilities } from '$lib/api/capabilities';
 	import type { CapabilityRow } from '$lib/api/capabilities';
 	import type { SettingsPageData } from './+page';
+	import { SETTING_COPY } from '$lib/settings/settingCopy';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import type { OtherPageHref } from '$lib/settings/featureCopy';
 
@@ -373,15 +375,30 @@
 					<LaunchBackendValidationCard backend={backendSetting.value} />
 				{/if}
 			{/if}
-			<SettingsSection title={group} id={toSlug(group)} level="h3">
-				{#each groupSettings as setting (setting.key)}
-					<SettingRow
-						{setting}
-						loading={settingRowLoading[setting.key] ?? false}
-						error={settingRowError[setting.key] ?? null}
+			{@const isBudget = group === 'LLM budget'}
+			<SettingsSection
+				title={group}
+				id={toSlug(group)}
+				level="h3"
+				help={isBudget ? SETTING_COPY[groupSettings[0]?.key ?? '']?.hint : undefined}
+			>
+				{#if isBudget}
+					<BudgetSharesGrid
+						settings={groupSettings}
+						loading={settingRowLoading}
+						error={settingRowError}
 						onSave={(key, value) => void handleSettingSave(key, value)}
 					/>
-				{/each}
+				{:else}
+					{#each groupSettings as setting (setting.key)}
+						<SettingRow
+							{setting}
+							loading={settingRowLoading[setting.key] ?? false}
+							error={settingRowError[setting.key] ?? null}
+							onSave={(key, value) => void handleSettingSave(key, value)}
+						/>
+					{/each}
+				{/if}
 			</SettingsSection>
 		{/each}
 	{/if}

@@ -81,7 +81,7 @@
 	play={async ({ canvasElement }) => {
 		await expect(canvasElement.textContent).toContain('none');
 		await expect(canvasElement.textContent).toContain('Not validated this session');
-		await expect(canvasElement.textContent).not.toMatch(/running\s+right\s+now/);
+		await expect(canvasElement.textContent).not.toMatch(/Running\s+backend/);
 
 		const validateButton = Array.from(canvasElement.querySelectorAll('button')).find(
 			(b) => b.textContent?.trim() === 'Validate'
@@ -109,7 +109,7 @@
 		await expect(canvasElement.textContent).toContain('start proxy-forward');
 		await expect(canvasElement.textContent).toContain('inspect api');
 
-		await expect(canvasElement.textContent).toMatch(/running\s+right\s+now/);
+		await expect(canvasElement.textContent).toMatch(/Running\s+backend/);
 		await expect(canvasElement.textContent).toContain('MIKE_LAUNCH_BACKEND');
 	}}
 >

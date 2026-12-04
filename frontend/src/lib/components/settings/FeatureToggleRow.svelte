@@ -47,13 +47,6 @@
 	class:cfg-toggle-row--error={error !== null}
 	role={error !== null ? 'alert' : undefined}
 >
-	<Switch
-		bind:checked={() => enabled, () => handleClick()}
-		aria-label="{name}: {description}"
-		aria-describedby={error !== null ? errorId : undefined}
-		disabled={loading || disabled}
-	/>
-
 	<div class="cfg-toggle-body">
 		<div class="cfg-toggle-label-row">
 			<span class="cfg-toggle-name" class:cfg-toggle-name--off={!enabled}>{label}</span>
@@ -83,6 +76,15 @@
 				{error}
 			</p>
 		{/if}
+	</div>
+
+	<div class="cfg-toggle-control">
+		<Switch
+			bind:checked={() => enabled, () => handleClick()}
+			aria-label="{name}: {description}"
+			aria-describedby={error !== null ? errorId : undefined}
+			disabled={loading || disabled}
+		/>
 	</div>
 </div>
 
@@ -118,6 +120,13 @@
 
 	.cfg-toggle-row--error {
 		background: var(--status-danger-bg);
+	}
+
+	.cfg-toggle-control {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		padding-top: 2px;
 	}
 
 	.cfg-toggle-body {

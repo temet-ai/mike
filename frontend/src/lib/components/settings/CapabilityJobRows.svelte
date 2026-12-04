@@ -20,7 +20,6 @@
 	const otherJobs = $derived(lease.filter((entry) => entry.machine !== null));
 	const jobs = $derived(kind === 'jobs' ? parseJobsDetail(detail, fix) : []);
 
-	let rawOpen = $state(false);
 	let ownOpen = $state(false);
 	let jobOpen = $state<Record<string, boolean>>({});
 
@@ -67,7 +66,6 @@
 				{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
 				<div class="cj-line cj-lease">
 					<span class="cj-name cj-mono">{entry.job}</span>
-					<span class="cj-value cj-mono">{entry.machine}</span>
 					<span class="cj-value" class:cj-stale={stale}>
 						{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
 					</span>
@@ -86,28 +84,17 @@
 						{job.name}
 					</span>
 					<span class="cj-value cj-status" class:cj-stale={job.status === 'failing'}>
-						{STATUS_TEXT[job.status]}{job.machine ? ` ${job.machine}` : ''}
+						{STATUS_TEXT[job.status]}
 					</span>
 					<span class="cj-value cj-time">{job.finishedAt ? sast(job.finishedAt) : ''}</span>
 				</button>
-				{#if job.status === 'failing' && job.fix}
-					<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {job.fix}</p>
-				{/if}
 				{#if jobOpen[job.name]}
 					<p class="cj-raw">{job.text}</p>
+					{#if job.status === 'failing' && job.fix}
+						<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {job.fix}</p>
+					{/if}
 				{/if}
 			{/each}
-		{/if}
-		<button
-			type="button"
-			class="cj-line cj-toggle cj-rawtoggle"
-			aria-expanded={rawOpen}
-			onclick={() => (rawOpen = !rawOpen)}
-		>
-			<span class="cj-name"><DisclosureMarker open={rawOpen} size={12} /> Raw text</span>
-		</button>
-		{#if rawOpen}
-			<p class="cj-raw">{detail}</p>
 		{/if}
 	</div>
 {/if}
@@ -142,7 +129,7 @@
 		outline-offset: 2px;
 	}
 	.cj-lease {
-		grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem;
+		grid-template-columns: minmax(0, 1fr) 5.5rem;
 	}
 	.cj-job {
 		grid-template-columns: minmax(0, 1fr) auto auto;

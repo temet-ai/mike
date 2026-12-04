@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { RefreshCw, CircleCheck, CircleX, SquareTerminal } from '@lucide/svelte';
+	import { RefreshCw, CircleCheck, CircleX } from '@lucide/svelte';
 	import { getLaunchDoctor, LaunchApiError } from '$lib/api/launches';
 	import type { DoctorReport } from '$lib/api/launches';
-	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import SettingsSection from './SettingsSection.svelte';
 	import { Button } from '$lib/components/ui/button';
 
 	interface Props {
@@ -28,98 +28,94 @@
 	}
 </script>
 
-<div data-reveal>
-	<SectionCard
-		title="Terminal launch backend"
-		titleIcon={SquareTerminal}
-		titleTooltip="Live validation of the chosen backend — opens and closes a real scratch terminal surface, so it takes a few seconds."
-		collapsible={false}
-	>
-		{#snippet headerActions()}
-			<Button variant="outline" size="sm" disabled={validating} onclick={() => void runValidate()}>
-				<RefreshCw size={13} aria-hidden="true" class={validating ? 'lbv-spin' : undefined} />
-				{validating ? 'Validating...' : 'Validate'}
-			</Button>
-		{/snippet}
+<SettingsSection
+	title="Terminal launch backend"
+	id="terminal-launch-backend"
+	level="h3"
+	help="Live validation of the chosen backend. It opens and closes a real scratch terminal surface, so it takes a few seconds."
+>
+	{#snippet action()}
+		<Button variant="outline" size="sm" disabled={validating} onclick={() => void runValidate()}>
+			<RefreshCw size={13} aria-hidden="true" class={validating ? 'lbv-spin' : undefined} />
+			{validating ? 'Validating...' : 'Validate'}
+		</Button>
+	{/snippet}
 
-		<div class="lbv-body">
-			<div class="lbv-row">
-				<span class="lbv-row__k">Configured backend</span>
-				<code class="lbv-row__v">{backend}</code>
-			</div>
-			{#if report && report.backend !== backend}
-				<p class="lbv-mismatch" role="status">
-					The settings catalogue shows <code>{backend}</code> because nothing has been written
-					through <code>/settings</code> for this key yet, but the backend actually running right
-					now — and the one just validated — is <code>{report.backend}</code> (set via
-					<code>MIKE_LAUNCH_BACKEND</code> or a CLI flag). Editing the field above only takes effect after
-					a restart; it will not change which backend the check above just ran against.
-				</p>
-			{/if}
-
-			{#if error}
-				<p class="lbv-error" role="alert">{error}</p>
-			{/if}
-
-			{#if validating}
-				<p class="lbv-status" role="status" aria-live="polite">
-					Validating {backend} — opening a scratch surface, running it, closing it.
-				</p>
-			{:else if report}
-				<div class="lbv-report">
-					<span
-						class="lbv-report__verdict"
-						class:lbv-report__verdict--pass={report.passed}
-						class:lbv-report__verdict--fail={!report.passed}
-					>
-						{#if report.passed}
-							<CircleCheck size={14} aria-hidden="true" />
-							<span>All checks passed</span>
-						{:else}
-							<CircleX size={14} aria-hidden="true" />
-							<span>One or more checks failed</span>
-						{/if}
-					</span>
-					<ul class="lbv-checks" role="list">
-						{#each report.checks as check (check.name)}
-							<li class="lbv-check" data-passed={check.passed}>
-								<span
-									class="lbv-check__icon"
-									class:lbv-check__icon--pass={check.passed}
-									class:lbv-check__icon--fail={!check.passed}
-								>
-									{#if check.passed}
-										<CircleCheck size={13} aria-hidden="true" />
-									{:else}
-										<CircleX size={13} aria-hidden="true" />
-									{/if}
-								</span>
-								<div class="lbv-check__body">
-									<span class="lbv-check__name">{check.name}</span>
-									<p class="lbv-check__detail">{check.detail}</p>
-									{#if !check.passed && check.remedy}
-										<p class="lbv-check__remedy">
-											<span class="lbv-check__remedy-lead">Fix:</span>
-											{check.remedy}
-										</p>
-									{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
-				</div>
-			{:else}
-				<p class="lbv-note">Not validated this session.</p>
-			{/if}
+	<div class="lbv-body">
+		<div class="lbv-row">
+			<span class="lbv-row__k">Configured backend</span>
+			<code class="lbv-row__v">{backend}</code>
 		</div>
-	</SectionCard>
-</div>
+		{#if report && report.backend !== backend}
+			<p class="lbv-mismatch" role="status">
+				Running backend: <code>{report.backend}</code> (set by <code>MIKE_LAUNCH_BACKEND</code> or a
+				flag). The setting <code>{backend}</code> applies after a restart.
+			</p>
+		{/if}
+
+		{#if error}
+			<p class="lbv-error" role="alert">{error}</p>
+		{/if}
+
+		{#if validating}
+			<p class="lbv-status" role="status" aria-live="polite">
+				Validating {backend} — opening a scratch surface, running it, closing it.
+			</p>
+		{:else if report}
+			<div class="lbv-report">
+				<span
+					class="lbv-report__verdict"
+					class:lbv-report__verdict--pass={report.passed}
+					class:lbv-report__verdict--fail={!report.passed}
+				>
+					{#if report.passed}
+						<CircleCheck size={14} aria-hidden="true" />
+						<span>All checks passed</span>
+					{:else}
+						<CircleX size={14} aria-hidden="true" />
+						<span>One or more checks failed</span>
+					{/if}
+				</span>
+				<ul class="lbv-checks" role="list">
+					{#each report.checks as check (check.name)}
+						<li class="lbv-check" data-passed={check.passed}>
+							<span
+								class="lbv-check__icon"
+								class:lbv-check__icon--pass={check.passed}
+								class:lbv-check__icon--fail={!check.passed}
+							>
+								{#if check.passed}
+									<CircleCheck size={13} aria-hidden="true" />
+								{:else}
+									<CircleX size={13} aria-hidden="true" />
+								{/if}
+							</span>
+							<div class="lbv-check__body">
+								<span class="lbv-check__name">{check.name}</span>
+								<p class="lbv-check__detail">{check.detail}</p>
+								{#if !check.passed && check.remedy}
+									<p class="lbv-check__remedy">
+										<span class="lbv-check__remedy-lead">Fix:</span>
+										{check.remedy}
+									</p>
+								{/if}
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{:else}
+			<p class="lbv-note">Not validated this session.</p>
+		{/if}
+	</div>
+</SettingsSection>
 
 <style>
 	.lbv-body {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+		padding: 14px 20px;
 	}
 	.lbv-row {
 		display: flex;

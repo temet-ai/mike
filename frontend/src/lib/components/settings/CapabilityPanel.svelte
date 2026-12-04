@@ -15,6 +15,16 @@
 
 	const { capabilities }: Props = $props();
 
+	/** The summary line names one action; the long explanation stays in the opened detail. */
+	function shortFix(fix: string): string {
+		const first = fix.split(/\.\s|;\s/)[0] ?? fix;
+		return first
+			.replace(/\s+by hand/, '')
+			.replace(/\s+in \/(?:\S+\/)*([\w-]+)/, ' in $1')
+			.replace(/\s+(to see the failure|for the full report)\.?$/, '')
+			.replace(/\.$/, '');
+	}
+
 	// Active rows carry no mark: only the rows that differ say so.
 	let open = $state<Record<string, boolean>>({});
 
@@ -80,11 +90,11 @@
 					{#each failing as job (job.name)}
 						<p class="cap-fix">
 							<span class="cap-fix-lead">{job.name}:</span>
-							failing{job.fix ? ` — ${job.fix}` : ''}
+							failing{job.fix ? ` — ${shortFix(job.fix)}` : ''}
 						</p>
 					{/each}
 					{#if row.state !== 'active' && row.fix && !isJobs}
-						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {row.fix}</p>
+						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {shortFix(row.fix)}</p>
 					{/if}
 					{#if summary !== null && open[row.id]}
 						{#if isJobs || isLease}

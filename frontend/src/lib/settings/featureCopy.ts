@@ -26,7 +26,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	native_peer_mail: {
 		label: 'Mail as messages from other sessions',
 		description:
-			"Delivers mail from another session the way Claude Code delivers a message from one of your other sessions: a one-line preview naming the sender, and the full text for Claude with the sender's name and an address to reply to. Off, mail arrives as a mike channel message. Applies to the next message.",
+			'Delivers mail as a message from another session, naming the sender. Off, it arrives as a mike channel message.',
 		find: 'cross-session native peer SendMessage inbox socket mail channel'
 	},
 	mod_lesson_delivery: {
@@ -38,19 +38,19 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	repeated_notices: {
 		label: 'Repeated notices',
 		description:
-			'Claude Code adds the same notice to every message another session or mike sends to a session, and the same closing sentence to every message you send while a session is working. When on, a session is sent each of them once and later copies are removed before a request is sent. New sessions pick this up when they start; running ones when the proxy restarts. The full original is always captured.',
+			'Sends each repeated Claude Code notice to a session once and removes later copies. The original is always captured.',
 		find: 'disclaimer permission laundering not from your user mid-turn message wrapper'
 	},
 	decisions: {
 		label: 'Jev decisions',
 		description:
-			"Asks Jev (typesafe/jev-1.14 on OpenRouter) narrow typed questions at mike's decision points, starting with whether a turn-guard nudge is worth sending. It sends the operator's ask, the end of the assistant's final message and the facts about what changed to OpenRouter. Each point has its own mode under Decisions (off, shadow or on); in shadow the answers are only recorded. When a call fails or there is no OpenRouter key, mike behaves as if this were off. Applies to the next decision.",
+			"Asks Jev narrow questions at mike's decision points. Each point has its own mode under Decisions.",
 		find: 'jev typesafe openrouter pre-check precheck shadow hold nudge'
 	},
 	side_calls: {
 		label: 'Side calls',
 		description:
-			"Fills each interactive session's roster row (name, goal, next steps) from its last few turns with a small call on a cheap model, so sessions don't do it themselves. Models are tried in the order under Side calls: a local server first (no cost, nothing leaves your machines), then OpenRouter or Claude only within an hourly cap. A goal a session wrote itself is never replaced. Applies on the next pass.",
+			"Fills each session's roster name, goal and next steps from its last turns with a small model call.",
 		find: 'side call bookkeeping roster goal next steps gemma local haiku'
 	},
 	conditions: {
@@ -62,67 +62,67 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	change_record: {
 		label: 'Record of what changed',
 		description:
-			'Keeps one record of what happens in each checkout a session is working in: every file change with the session that made it and what the file held before, every commit and push, and the notes, mail and check results that name those files. Nothing a session sends or receives is changed. Off, nothing is recorded.',
+			'Records every file change, commit and push in each checkout a session works in, with the session that made it.',
 		find: 'what changed git status file watcher who edited history'
 	},
 	client_serves_self_identity: {
 		label: 'tether adds the session id reminder',
 		description:
-			"tether adds the session's id and the mike tools to use it with; mike stops adding them for that session. Off, mike adds them.",
+			"tether adds the session's id and the mike tools to use it with; mike stops adding them for that session.",
 		find: 'tether client serves stage self identity'
 	},
 	client_serves_workspace_briefing: {
 		label: 'tether adds the workspace briefing',
 		description:
-			"tether adds the session's peers and its own name, role and goal; mike stops adding them for that session. Off, mike adds them.",
+			"tether adds the session's peers and its own name, role and goal; mike stops adding them for that session.",
 		find: 'tether client serves stage briefing roster'
 	},
 	client_serves_change_record_tail: {
 		label: 'tether says what others changed',
 		description:
-			'tether adds what other sessions changed since the session last looked; mike stops adding it for that session. Off, mike adds it.',
+			'tether adds what other sessions changed since the session last looked; mike stops adding it for that session.',
 		find: 'tether client serves stage change tail'
 	},
 	client_serves_reminders: {
 		label: 'tether adds analyzer findings',
 		description:
-			"tether adds the findings from the session's last answer; mike stops adding them for that session. Off, mike adds them.",
+			"tether adds the findings from the session's last answer; mike stops adding them for that session.",
 		find: 'tether client serves stage reminders findings diagnostics'
 	},
 	client_serves_recall: {
 		label: 'tether answers recall requests',
 		description:
-			'tether adds the lessons for a topic the model asks to recall; mike stops adding them for that session. Off, mike adds them.',
+			'tether adds the lessons for a topic the model asks to recall; mike stops adding them for that session.',
 		find: 'tether client serves stage recall mem'
 	},
 	client_serves_agent_lessons: {
 		label: 'tether gives subagents their lessons',
 		description:
-			'tether gives a subagent its agent lessons when it starts; mike stops adding them for that session. Off, mike adds them.',
+			'tether gives a subagent its agent lessons when it starts; mike stops adding them for that session.',
 		find: 'tether client serves stage agent lessons subagent'
 	},
 	client_serves_prompt_shaping: {
 		label: 'tether applies filter rules and compositions',
 		description:
-			"tether applies the project's filter rules, lazy sections and compositions; mike stops rewriting that session's requests. Off, mike rewrites them.",
+			"tether applies the project's filter rules, lazy sections and compositions; mike stops rewriting that session's requests.",
 		find: 'tether client serves stage filter lazy sections compositions'
 	},
 	client_serves_weasel_guard: {
 		label: 'tether guards the words',
 		description:
-			"tether cuts the session's answers at the forbidden words; mike stops intercepting that session's answers. Off, mike intercepts them.",
+			"tether cuts the session's answers at the forbidden words; mike stops intercepting that session's answers.",
 		find: 'tether client serves stage weasel intercept word guard'
 	},
 	client_serves_mail: {
 		label: 'tether delivers mail and launch briefs',
 		description:
-			"tether delivers the session's mike mail and launch briefs; mike stops adding them to that session's requests. Off, mike adds them.",
+			"tether delivers the session's mike mail and launch briefs; mike stops adding them to that session's requests.",
 		find: 'tether client serves stage mail mailbox launch brief'
 	},
 	client_serves_git_read_hint: {
 		label: 'tether gives the git read hint',
 		description:
-			"After a session reads git status, diff or log, tether points it at what other sessions changed; mike stops adding that hint to the session's requests. Off, mike adds it.",
+			"After a session reads git status, diff or log, tether points it at what other sessions changed; mike stops adding that hint to the session's requests.",
 		find: 'tether client serves stage git read hint what changed'
 	},
 	client_serves_memory_keeper: {
@@ -218,7 +218,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	change_record_tail: {
 		label: 'Say what changed on answers',
 		description:
-			'Adds a few lines saying what other sessions changed since a session last looked to the answers it already gets when it commits or asks for a check. Needs the record of what changed. Off, answers are exactly as they were.',
+			'Adds a few lines saying what other sessions changed since a session last looked to the answers it already gets when it commits or asks for a check. Needs the record of what changed.',
 		find: 'since you last looked what changed tail'
 	},
 	code_scan: {

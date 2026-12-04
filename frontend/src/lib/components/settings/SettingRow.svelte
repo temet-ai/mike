@@ -7,6 +7,8 @@
 	import StringListControl from './StringListControl.svelte';
 	import PromptEditor from './PromptEditor.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
+	import { SETTING_COPY } from '$lib/settings/settingCopy';
 	import { untrack } from 'svelte';
 
 	interface Props {
@@ -117,6 +119,8 @@
 		onSave?.(setting.key, text);
 	}
 
+	const copy = $derived(SETTING_COPY[setting.key]);
+	const description = $derived(copy?.description ?? setting.description);
 	const scopeLabel = $derived(setting.scope === 'session' ? 'session' : 'global');
 	const APPLIES: Record<string, { label: string; detail: string }> = {
 		on_restart: { label: 'On restart', detail: 'A change applies when mike restarts.' },
@@ -172,6 +176,9 @@
 				>
 					{setting.label}
 				</span>
+				{#if copy?.hint}
+					<TitleHint text={copy.hint} label="About {setting.label}" size={13} />
+				{/if}
 				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
 				{#if !compact && setting.scope === 'session'}
 					<Badge variant="tag-amber">{scopeLabel}</Badge>
@@ -183,7 +190,7 @@
 				{/if}
 			</div>
 
-			<p class="cfg-row-desc">{setting.description}</p>
+			<p class="cfg-row-desc">{description}</p>
 
 			<p
 				class="cfg-save-status"
@@ -212,7 +219,7 @@
 			{#if setting.kind === 'bool'}
 				<Switch
 					bind:checked={() => boolEnabled, () => handleBoolToggle()}
-					aria-label="{setting.label}: {setting.description}"
+					aria-label="{setting.label}: {description}"
 					aria-describedby={error !== null ? errorId : undefined}
 					disabled={loading || disabled}
 				/>

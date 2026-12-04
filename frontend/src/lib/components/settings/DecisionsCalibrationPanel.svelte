@@ -338,11 +338,9 @@
 															text="Held nudges that were labelled wrong, so the hold was correct."
 														>
 															{#snippet child({ props })}
-																<span class="dcp-tip" {...props}
-																	>{right.counts}{right.interval === ''
-																		? ''
-																		: ` ${right.interval}`}</span
-																>
+																<span class="dcp-tip" {...props}>
+																	{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
+																</span>
 															{/snippet}
 														</Tooltip>
 													{:else}
@@ -394,7 +392,12 @@
 															<dt>Labels per day</dt>
 															<dd>{score.labels_per_day.toFixed(1)}</dd>
 															<dt>Labels short of the minimum</dt>
-															<dd>{score.labels_short}{#if score.labels_short > 0}: collect them now with <code>mike decisions replay --point {score.counts.point}</code>{/if}</dd>
+															<dd>
+																{score.labels_short}{#if score.labels_short > 0}: collect them now
+																	with <code>
+																		mike decisions replay --point {score.counts.point}
+																	</code>{/if}
+															</dd>
 															<dt>Schema errors</dt>
 															<dd>{score.counts.schema_errors}</dd>
 															<dt>Refused</dt>
@@ -490,7 +493,7 @@
 		color: var(--text-3);
 	}
 	.dcp-scroll {
-		--dcp-cols: minmax(15rem, 1.8fr) 7rem 4.5rem 4.5rem 5.5rem 4.5rem 10rem 6rem 5.5rem;
+		--dcp-cols: minmax(13rem, 1.6fr) 5.5rem 4rem 4rem 5rem 3.75rem 8.5rem 4.5rem 4.5rem;
 		--dcp-fg: var(--text-1);
 		overflow-x: auto;
 		min-width: 0;
@@ -499,7 +502,7 @@
 		--dcp-fg: var(--text-3);
 	}
 	.dcp-table {
-		min-width: 62rem;
+		min-width: 53rem;
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
 		font-variant-numeric: tabular-nums;
