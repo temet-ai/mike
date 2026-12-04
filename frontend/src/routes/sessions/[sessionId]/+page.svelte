@@ -57,13 +57,23 @@
 
 	let pageScrollEl = $state<HTMLElement | undefined>(undefined);
 
-	const sessionTitle = $derived(
+	// The id appears once, in the subtitle: with no title, folder or project to name the session the
+	// heading says so instead of repeating the id.
+	const sessionLoaded = $derived(detailStore.detail?.summary != null);
+	const sessionName = $derived(
 		sessionDisplayName({
 			id: page.params.sessionId ?? '',
 			title: detailStore.detail?.summary?.title,
 			cwd: detailStore.detail?.summary?.cwd,
 			project: detailStore.detail?.summary?.project
 		})
+	);
+	const sessionTitle = $derived(
+		sessionName === shortSessionId(page.params.sessionId ?? '')
+			? sessionLoaded
+				? 'Untitled session'
+				: 'Loading session'
+			: sessionName
 	);
 
 	const sessionId = $derived(page.params.sessionId ?? '');

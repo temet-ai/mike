@@ -166,6 +166,11 @@ export function dispatchesLoaded(dataset: FlowDataset): boolean {
 	return dataset.coverage.size === 0 || dataset.coverage.get('dispatches')?.exhausted === true;
 }
 
+/** Whether every tool record was fetched; while not, a tool count of 0 would only mean "not loaded". */
+export function toolsLoaded(dataset: FlowDataset): boolean {
+	return dataset.coverage.size === 0 || dataset.coverage.get('tools')?.exhausted === true;
+}
+
 export interface AgentCountSummary {
 	/** What the count counts: dispatched agents when dispatches are loaded, otherwise every agent found. */
 	label: 'AGENTS DISPATCHED' | 'AGENTS';

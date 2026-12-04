@@ -8,6 +8,7 @@ import {
 	buildGroups,
 	agentCountSummary,
 	dispatchesLoaded,
+	toolsLoaded,
 	toolFamilyOf,
 	type FlowAgentIdentity
 } from './grouping';
@@ -893,6 +894,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		(sum, k) => sum + toolOpen(k),
 		0
 	);
+	const toolsAreLoaded = toolsLoaded(dataset);
 	const sections: SectionSpec[] = [
 		{ key: 'terminal', columnKey: 'session', label: 'TERMINAL', y: TERM_HEAD_Y },
 		{
@@ -901,9 +903,13 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			label: 'TOOLS · COMPUTER USE · MCP SERVERS',
 			y: toolHeadY,
 			inset: 14,
-			count: toolsShown,
-			summary: totalToolsOpen > 0 ? `${totalToolsOpen} IN FLIGHT` : undefined,
-			state: totalToolsOpen > 0 ? 'busy' : 'quiet'
+			count: toolsAreLoaded ? toolsShown : undefined,
+			summary: !toolsAreLoaded
+				? 'NOT LOADED'
+				: totalToolsOpen > 0
+					? `${totalToolsOpen} IN FLIGHT`
+					: undefined,
+			state: toolsAreLoaded && totalToolsOpen > 0 ? 'busy' : 'quiet'
 		},
 		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: BACKGROUND_HEAD_Y }
 	];

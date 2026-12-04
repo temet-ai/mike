@@ -111,6 +111,27 @@ describe('buildBoardLayout — position stability', () => {
 	});
 });
 
+describe('buildBoardLayout — tools count while tool records are unloaded', () => {
+	it('says not loaded instead of 0, and counts once the tools type is exhausted', () => {
+		const unloaded = layoutFor(miniDataset(3), 5_000).sections.find((s) => s.key === 'tools')!;
+		expect(unloaded.count).toBeUndefined();
+		expect(unloaded.summary).toBe('NOT LOADED');
+		const base = miniDataset(3);
+		const loaded = layoutFor(
+			normalizeFlowDataset({
+				sessionId: FLOW_SESSION_ID,
+				actors: [...base.actors.values()],
+				activities: [...base.activities.values()],
+				relationships: [],
+				coverage: [flowCoverage(), flowCoverage({ component: 'tools' })]
+			}),
+			5_000
+		).sections.find((s) => s.key === 'tools')!;
+		expect(loaded.count).toBeDefined();
+		expect(loaded.summary).not.toBe('NOT LOADED');
+	});
+});
+
 describe('buildBoardLayout — wide enough for the text floor', () => {
 	it.each([3, 33])(
 		'gives every mike-column node 150px and keeps nodes inside their column with %i agents',
