@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
 	import PageAlarms from '$lib/components/settings/PageAlarms.svelte';
 	import GuardQuestionsPanel from '$lib/components/settings/GuardQuestionsPanel.svelte';
@@ -609,7 +610,7 @@
 			<div class="st-subsec-head">
 				<span>Refocus</span>
 				<Tooltip text={SETTING_APPLIES['on_restart']?.detail ?? ''}>
-					<span class="applies-tag">{SETTING_APPLIES['on_restart']?.label}</span>
+					<AppliesTag>{SETTING_APPLIES['on_restart']?.label}</AppliesTag>
 				</Tooltip>
 			</div>
 			{@render cfg(

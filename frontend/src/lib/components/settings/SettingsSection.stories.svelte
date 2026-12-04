@@ -58,9 +58,9 @@
 		await expect(heading?.querySelector('a')?.getAttribute('href')).toBe('#session-features');
 		await expect(body!.getAttribute('aria-labelledby')).toBe(heading!.id);
 
-		await expect(canvasElement.querySelector('.cfg-sec-head .applies-tag')?.textContent).toContain(
-			'Applies to new sessions'
-		);
+		await expect(
+			canvasElement.querySelector('.cfg-sec-head [data-slot="applies-tag"]')?.textContent
+		).toContain('Applies to new sessions');
 		const lede = canvasElement.querySelector('.cfg-sec-desc');
 		await expect(body!.contains(lede), 'the lede lives inside the card').toBe(true);
 	}}

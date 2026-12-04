@@ -37,7 +37,14 @@
 			});
 	});
 	const ownJobs = $derived(lease.filter((entry) => entry.machine === null));
-	const otherJobs = $derived(lease.filter((entry) => entry.machine !== null));
+	/** The jobs other machines hold, one group per machine, in the order the server lists them. */
+	const otherMachines = $derived.by(() => {
+		const machines = [...new Set(lease.flatMap((e) => (e.machine === null ? [] : [e.machine])))];
+		return machines.map((machine) => ({
+			machine,
+			entries: lease.filter((e) => e.machine === machine)
+		}));
+	});
 	const jobs = $derived(kind === 'jobs' ? parseJobsDetail(detail, fix) : []);
 
 	let ownOpen = $state(false);
@@ -76,18 +83,26 @@
 					</p>
 				{/if}
 			{/if}
-			{#each otherJobs as entry (entry.job)}
-				{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
-				<div class="cj-line cj-lease">
-					<Tooltip text={entry.job}>
-						{#snippet child({ props })}
-							<span {...props} class="cj-name">{leaseJobName(entry.job, scheduledNames)}</span>
-						{/snippet}
-					</Tooltip>
-					<span class="cj-value" class:cj-stale={stale}>
-						{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
-					</span>
+			{#each otherMachines as group (group.machine)}
+				<div class="cj-line cj-group">
+					<span class="cj-name">Machine {group.machine}</span>
+					<span class="cj-value">{group.entries.length} jobs</span>
 				</div>
+				{#each group.entries as entry (entry.job)}
+					{@const stale = (entry.heartbeatSeconds ?? 0) > STALE_HEARTBEAT_SECONDS}
+					<div class="cj-line cj-lease">
+						<Tooltip text={entry.job}>
+							{#snippet child({ props })}
+								<span {...props} class="cj-name cj-indent">
+									{leaseJobName(entry.job, scheduledNames)}
+								</span>
+							{/snippet}
+						</Tooltip>
+						<span class="cj-value" class:cj-stale={stale}>
+							{formatHeartbeat(entry.heartbeatSeconds ?? 0)}
+						</span>
+					</div>
+				{/each}
 			{/each}
 		{:else}
 			{#each jobs as job (job.name)}
@@ -150,6 +165,14 @@
 	.cj-toggle:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
+	}
+	.cj-group {
+		grid-template-columns: minmax(0, 1fr) auto;
+		margin-top: var(--space-1);
+		color: var(--text-1);
+	}
+	.cj-indent {
+		padding-left: var(--space-4);
 	}
 	.cj-lease {
 		grid-template-columns: minmax(0, 1fr) 5.5rem;

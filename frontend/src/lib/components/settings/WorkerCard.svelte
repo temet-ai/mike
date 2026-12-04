@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import { toggleAppliesNote } from '$lib/api/settings';
@@ -91,12 +92,12 @@
 				{/if}
 				{#if rowsNote}
 					<Tooltip text={rowsNote.detail}>
-						<span class="applies-tag">Settings: {rowsNote.label.toLowerCase()}</span>
+						<AppliesTag>Settings: {rowsNote.label.toLowerCase()}</AppliesTag>
 					</Tooltip>
 				{/if}
 				{#if appliesNote}
 					<Tooltip text={appliesNote.detail}>
-						<span class="applies-tag">{appliesNote.label}</span>
+						<AppliesTag>{appliesNote.label}</AppliesTag>
 					</Tooltip>
 				{/if}
 				<Switch

@@ -3029,16 +3029,6 @@ button.funk-sec-hd:focus-visible {
 	padding: 0 var(--space-4, 16px) var(--space-4, 16px);
 }
 
-/* When a change takes effect ("On restart", "Per session"): one plain-text style wherever it is shown. */
-.applies-tag {
-	font-family: var(--font-body, inherit);
-	font-size: max(12px, var(--text-floor, 0px));
-	font-weight: 400;
-	text-transform: none;
-	letter-spacing: 0;
-	color: var(--text-3);
-}
-
 /* Phone text floor: below 48rem no text is under 13px. The size tokens are max(size, floor), and every
    hard-coded small size is written max(Npx, var(--text-floor, 0px)), so it rises too. */
 :root {

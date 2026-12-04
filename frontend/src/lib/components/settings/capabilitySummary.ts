@@ -1,3 +1,4 @@
+import { REMOVED_LEASE_JOBS } from './leaseJobNames';
 import { STALE_HEARTBEAT_SECONDS, parseJobsDetail, parseLeaseDetail } from './capabilityJobs';
 
 /**
@@ -9,7 +10,7 @@ export function summarizeCapability(id: string, detail: string): string | null {
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	switch (id) {
 		case 'llm_worker_lease': {
-			const entries = parseLeaseDetail(detail);
+			const entries = parseLeaseDetail(detail).filter((e) => !REMOVED_LEASE_JOBS.has(e.job));
 			if (entries.length === 0) return null;
 			const own = entries.filter((e) => e.machine === null).length;
 			const other = entries.length - own;

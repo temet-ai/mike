@@ -5,6 +5,7 @@
 	import type { CalibrationResponse } from '$lib/api/crossSession';
 	import { projectDisplayName } from '$lib/components/filter/WorkbenchProjectPicker.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import { formatSastStamp } from '$lib/time';
@@ -23,7 +24,12 @@
 		scopeTip?: string;
 		value: string;
 		sort: number;
+		/** Labelled and confirmed counts of a project line, which the fold sums. */
+		project?: { k: number; n: number };
 	}
+
+	/** A project with fewer labels than this folds into one line under its question. */
+	const MIN_PROJECT_LABELS = 5;
 
 	let data = $state<CalibrationResponse | null>(null);
 	let loadError = $state<string | null>(null);
@@ -78,7 +84,8 @@
 				scope: name,
 				scopeTip: isProject && id !== null ? `Project id ${id}` : undefined,
 				value: `${confirmedText(row)}${needs}`,
-				sort: isProject ? 1000 - row.n : -1
+				sort: isProject ? 1000 - row.n : -1,
+				project: isProject ? { k: row.k, n: row.n } : undefined
 			});
 		}
 		if (!rows.some((r) => r.scope_kind !== 'project') && line) {
@@ -115,9 +122,27 @@
 		const order = [...QUESTION_ORDER, ...[...asked].filter((q) => !QUESTION_ORDER.includes(q))];
 		return order
 			.filter((q) => asked.has(q))
-			.map((question) => ({ question, entries: entriesFor(d, question) }))
-			.filter((g) => g.entries.length > 0);
+			.map((question) => {
+				const all = entriesFor(d, question);
+				const folded = all.filter((e) => e.project && e.project.n < MIN_PROJECT_LABELS);
+				return {
+					question,
+					entries: all.filter((e) => !folded.includes(e)),
+					folded,
+					foldText: foldText(folded)
+				};
+			})
+			.filter((g) => g.entries.length > 0 || g.folded.length > 0);
 	});
+
+	function foldText(folded: Entry[]): string {
+		const k = folded.reduce((sum, e) => sum + (e.project?.k ?? 0), 0);
+		const n = folded.reduce((sum, e) => sum + (e.project?.n ?? 0), 0);
+		const word = folded.length === 1 ? 'project' : 'projects';
+		return `${folded.length} more ${word} · ${k} of ${n} confirmed`;
+	}
+
+	let foldOpen = $state<Record<string, boolean>>({});
 
 	function meta(d: CalibrationResponse): string {
 		const { input_mode, threshold_mode, calibration_min_labelled } = d.snapshot.settings;
@@ -132,6 +157,23 @@
 		].join(' · ');
 	}
 </script>
+
+{#snippet rows(question: string, list: Entry[])}
+	{#each list as entry (entry.key)}
+		<p class="gc-row" data-calibration-row={`${question}:${entry.key}`}>
+			{#if entry.scopeTip}
+				<Tooltip text={entry.scopeTip}>
+					{#snippet child({ props })}
+						<span class="gc-scope" {...props}>{entry.scope}</span>
+					{/snippet}
+				</Tooltip>
+			{:else}
+				<span class="gc-scope">{entry.scope}</span>
+			{/if}
+			<span class="gc-value">{entry.value}</span>
+		</p>
+	{/each}
+{/snippet}
 
 <SettingsSection
 	title="Guard calibration"
@@ -150,26 +192,28 @@
 		</div>
 	{:else if data}
 		{#each groups as group (group.question)}
+			{@const open = foldOpen[group.question] === true}
 			<div class="gc-group" data-calibration-group={group.question}>
 				<Tooltip text={group.question}>
 					{#snippet child({ props })}
 						<h3 class="gc-question" {...props}>{questionName(group.question)}</h3>
 					{/snippet}
 				</Tooltip>
-				{#each group.entries as entry (entry.key)}
-					<p class="gc-row" data-calibration-row={`${group.question}:${entry.key}`}>
-						{#if entry.scopeTip}
-							<Tooltip text={entry.scopeTip}>
-								{#snippet child({ props })}
-									<span class="gc-scope" {...props}>{entry.scope}</span>
-								{/snippet}
-							</Tooltip>
-						{:else}
-							<span class="gc-scope">{entry.scope}</span>
-						{/if}
-						<span class="gc-value">{entry.value}</span>
-					</p>
-				{/each}
+				{@render rows(group.question, group.entries)}
+				{#if group.folded.length > 0}
+					<button
+						type="button"
+						class="gc-fold"
+						aria-expanded={open}
+						onclick={() => (foldOpen[group.question] = !open)}
+					>
+						<DisclosureMarker {open} size={12} />
+						{group.foldText}
+					</button>
+					{#if open}
+						{@render rows(group.question, group.folded)}
+					{/if}
+				{/if}
 			</div>
 		{/each}
 		{#if rates}
@@ -214,6 +258,25 @@
 		align-items: baseline;
 		gap: 12px;
 		margin: 0;
+	}
+	.gc-fold {
+		display: inline-flex;
+		align-items: baseline;
+		gap: var(--space-1);
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		font: inherit;
+		color: var(--text-3);
+		cursor: pointer;
+	}
+	.gc-fold:hover {
+		color: var(--text-strong);
+	}
+	.gc-fold:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 	.gc-scope {
 		color: var(--text-3);

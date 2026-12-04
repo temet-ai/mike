@@ -99,13 +99,16 @@
 				</p>
 			{/if}
 			{#if expandable && open[row.id]}
-				{#if summary !== null}<p class="cap-banner__detail">{row.detail}</p>{/if}
+				{#if summary !== null && row.id !== 'db_cost'}<p class="cap-banner__detail">
+						{row.detail}
+					</p>{/if}
 				{#if howTo}
-					<div class="cap-banner__detail cap-banner__howto">
-						<MarkdownText text={action?.howToText ?? row.fix} />
-					</div>
 					{#if row.id === 'db_cost'}
 						<DbCostStatement detail={row.detail} />
+					{:else}
+						<div class="cap-banner__detail cap-banner__howto">
+							<MarkdownText text={action?.howToText ?? row.fix} />
+						</div>
 					{/if}
 				{/if}
 			{/if}

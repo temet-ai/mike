@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import type { Snippet } from 'svelte';
 	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 
@@ -52,7 +53,7 @@
 			{/if}
 		</span>
 		{#if badge}
-			<span class="applies-tag" data-variant={badgeVariant}>{badge}</span>
+			<AppliesTag data-variant={badgeVariant}>{badge}</AppliesTag>
 		{/if}
 		<span class="cfg-sec-fill"></span>
 		{#if action}

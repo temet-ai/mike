@@ -123,15 +123,16 @@
 								detail={row.detail}
 								fix={row.fix}
 							/>
-						{:else if summary !== null}
+						{:else if summary !== null && row.id !== 'db_cost'}
 							<p class="cap-detail">{detail}</p>
 						{/if}
 						{#if howTo}
-							<div class="cap-detail cap-howto">
-								<MarkdownText text={localiseUtc(action?.howToText ?? row.fix)} />
-							</div>
 							{#if row.id === 'db_cost'}
 								<DbCostStatement detail={row.detail} />
+							{:else}
+								<div class="cap-detail cap-howto">
+									<MarkdownText text={localiseUtc(action?.howToText ?? row.fix)} />
+								</div>
 							{/if}
 						{/if}
 					{/if}

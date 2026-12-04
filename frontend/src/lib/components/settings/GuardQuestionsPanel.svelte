@@ -112,6 +112,26 @@
 		});
 	}
 
+	/** One line for a value every question shares; a question shows it itself only where it differs. */
+	const sharedCounts = $derived.by(() => {
+		const qs = summary?.questions ?? [];
+		const first = qs[0]?.counts_24h;
+		if (
+			!first ||
+			qs.some(
+				(q) => q.counts_24h.rows !== first.rows || q.counts_24h.would_fire !== first.would_fire
+			)
+		)
+			return null;
+		return `last 24 h: ${first.rows} checked, ${first.would_fire} would have fired`;
+	});
+	const sharedEffect = $derived.by(() => {
+		const sts = (summary?.questions ?? []).map((q) => statusFor(q.question));
+		if (sts.length === 0 || sts.some((st) => st === null)) return null;
+		const texts = new Set(sts.map((st) => effectText(st!.effect.status)));
+		return texts.size === 1 ? [...texts][0]! : null;
+	});
+
 	function metricsFor(question: string) {
 		return (metrics?.metrics ?? []).filter((m) => m.question === question);
 	}
@@ -168,14 +188,17 @@
 		</div>
 	{:else if summary}
 		{#if metrics}
-			<p
-				class="gq-line gq-audit"
-				class:gq-audit--fires={metrics.audit.audit_set_fires > 0}
-				data-guard-audit
-			>
-				{metrics.audit.audit_set_fires} would have fired on {metrics.audit.audit_set_sessions} seat and
-				template sessions since {formatSastDay(metrics.since)}
-			</p>
+			<div class="gq-audit">
+				<p class="gq-line" class:gq-audit--fires={metrics.audit.audit_set_fires > 0} data-guard-audit>
+					{metrics.audit.audit_set_fires} would have fired on {metrics.audit.audit_set_sessions} seat and
+					template sessions since {formatSastDay(metrics.since)}
+				</p>
+				{#if sharedCounts || sharedEffect}
+					<p class="gq-line">
+						{[sharedCounts, sharedEffect].filter(Boolean).join(' · ')}
+					</p>
+				{/if}
+			</div>
 		{/if}
 		{#each summary.questions as q (q.question)}
 			{@const st = statusFor(q.question)}
@@ -210,9 +233,11 @@
 								</span>
 							{/snippet}
 						</Tooltip>
-						<span class="gq-line">
-							last 24 h: {q.counts_24h.rows} checked, {q.counts_24h.would_fire} would have fired
-						</span>
+						{#if sharedCounts === null}
+							<span class="gq-line gq-counts">
+								last 24 h: {q.counts_24h.rows} checked, {q.counts_24h.would_fire} would have fired
+							</span>
+						{/if}
 					</span>
 					<span class="gq-end">
 						{#if st && (st.policy.mode === 'append' || st.policy.mode === 'wake')}
@@ -294,9 +319,10 @@
 								/>
 								<span class="gq-line">%</span>
 								<span class="gq-line gq-stats">
-									{st.live.arms.treated} treated, {st.live.arms.holdback} held back · {effectText(
-										st.effect.status
-									)}
+									{st.live.arms.treated} treated, {st.live.arms.holdback} held back{sharedEffect ===
+									null
+										? ` · ${effectText(st.effect.status)}`
+										: ''}
 									· {st.promotions.length}
 									{st.promotions.length === 1 ? 'mode change' : 'mode changes'}
 								</span>
@@ -363,6 +389,9 @@
 		cursor: help;
 	}
 	.gq-audit {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 		padding: 10px 20px;
 		border-bottom: 1px solid var(--border-subtle);
 		color: var(--text-3);
@@ -414,10 +443,13 @@
 		margin-inline-start: 16px;
 	}
 	.gq-mode-cell {
+		grid-column: 2;
 		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 4px;
+		align-items: center;
+		gap: 12px;
+	}
+	.gq-counts {
+		white-space: nowrap;
 	}
 	.gq-end {
 		grid-column: 3;

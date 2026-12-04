@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select } from '$lib/components/ui/select';
 	import Field from '$lib/components/ui/field/field.svelte';
@@ -177,12 +178,12 @@
 				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
 				{#if !compact && !hideScope && setting.scope === 'session'}
 					<Tooltip text="Each session keeps its own value.">
-						<span class="applies-tag">Per session</span>
+						<AppliesTag>Per session</AppliesTag>
 					</Tooltip>
 				{/if}
 				{#if applies && setting.applies !== baseApplies}
 					<Tooltip text={applies.detail}>
-						<span class="applies-tag">{applies.label}</span>
+						<AppliesTag>{applies.label}</AppliesTag>
 					</Tooltip>
 				{/if}
 			</div>

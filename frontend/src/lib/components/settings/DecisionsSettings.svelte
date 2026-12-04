@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import type { FeatureDto, SettingValue } from '$lib/api/settings';
 	import { FEATURE_COPY } from '$lib/settings/featureCopy';
 	import FeatureToggleRow from './FeatureToggleRow.svelte';
@@ -43,7 +44,7 @@
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">
 	{#snippet action()}
 		<Tooltip text="A change applies to the next decision; nothing needs a restart.">
-			<span class="applies-tag">Next decision</span>
+			<AppliesTag>Next decision</AppliesTag>
 		</Tooltip>
 	{/snippet}
 	{#if feature !== null}
@@ -66,5 +67,3 @@
 		/>
 	{/each}
 </SettingsSection>
-
-
