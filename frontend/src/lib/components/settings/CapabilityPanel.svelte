@@ -8,6 +8,8 @@
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { resolveAppPath } from '$lib/resolveHref';
 	import { parseJobsDetail } from './capabilityJobs';
+	import { localiseUtc } from './capabilityTime';
+	import DbCostStatement from './DbCostStatement.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import type { CapabilityRow } from '$lib/api/capabilities';
@@ -65,6 +67,7 @@
 		{@const howTo = showFix && action !== null && action.howTo !== false}
 		{@const expandable = summary !== null || howTo}
 		{@const isLease = row.id === 'llm_worker_lease'}
+		{@const detail = localiseUtc(row.detail)}
 		<div
 			class="cap-row"
 			data-testid="capability-row"
@@ -79,7 +82,7 @@
 							{@const mark = MARK[row.state]}
 							<StatusMark icon={mark.icon} tone={mark.tone} label={mark.label} />
 						{/if}
-						<span class="cap-summary">{summary ?? row.detail}</span>
+						<span class="cap-summary">{summary ?? detail}</span>
 					{/snippet}
 					{#if expandable}
 						<button
@@ -121,12 +124,15 @@
 								fix={row.fix}
 							/>
 						{:else if summary !== null}
-							<p class="cap-detail">{row.detail}</p>
+							<p class="cap-detail">{detail}</p>
 						{/if}
 						{#if howTo}
 							<div class="cap-detail cap-howto">
-								<MarkdownText text={action?.howToText ?? row.fix} />
+								<MarkdownText text={localiseUtc(action?.howToText ?? row.fix)} />
 							</div>
+							{#if row.id === 'db_cost'}
+								<DbCostStatement detail={row.detail} />
+							{/if}
 						{/if}
 					{/if}
 				</div>

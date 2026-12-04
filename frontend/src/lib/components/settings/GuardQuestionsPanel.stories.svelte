@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, waitFor, within } from 'storybook/test';
+	import { expect, userEvent, waitFor, within } from 'storybook/test';
 	import GuardQuestionsPanel from './GuardQuestionsPanel.svelte';
 	import { stubFetchJsonRouter, typed, type TypedBody } from '$lib/test-support/storyFetchStubs';
 	import type { GuardMetrics, GuardQuestion, GuardQuestionDto, GuardSummary } from '$lib/api/guard';
@@ -100,14 +100,14 @@
 		await waitFor(() =>
 			expect(canvasElement.querySelectorAll('[data-guard-question]').length).toBe(4)
 		);
-		await expect(canvas.getByText('waiting on live reaction verdicts (JC12)')).toBeTruthy();
+		await expect(canvas.getByText('Repeats a behaviour already corrected')).toBeTruthy();
 		const wakeOption = canvasElement.querySelector(
 			'[data-guard-question="relapse"] option[value="wake"]'
 		);
 		await expect(wakeOption?.hasAttribute('disabled')).toBe(true);
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-guard-audit]')?.textContent ?? '').toContain(
-				'0 would-fires'
+				'0 would have fired'
 			)
 		);
 		await expect(
@@ -116,10 +116,20 @@
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-guard-promotion="relapse"]')).not.toBeNull()
 		);
-		const promote = [
-			...canvasElement.querySelectorAll('[data-guard-promotion="relapse"] button')
-		].find((b) => b.textContent?.includes('Promote to wake'));
-		await expect(promote?.hasAttribute('disabled')).toBe(true);
+		const wake = canvasElement.querySelector(
+			'[data-guard-promotion="relapse"] [data-gate-target="wake"]'
+		);
+		await expect(wake?.textContent ?? '').toContain('needs 40 labels, has 12');
+		// The override reason appears only after Promote is pressed on a failing gate.
+		await expect(
+			canvasElement.querySelector('[data-guard-promotion] input[aria-label^="Override"]')
+		).toBeNull();
+		await userEvent.click(within(wake as HTMLElement).getByRole('button', { name: /^promote/i }));
+		await waitFor(() =>
+			expect(
+				canvasElement.querySelector('[data-guard-promotion] input[aria-label^="Override"]')
+			).not.toBeNull()
+		);
 	}}
 >
 	{#snippet template()}

@@ -68,7 +68,7 @@
 		{
 			key: 'mode',
 			label: 'Mode',
-			tip: 'On acts on the answer. Shadow records it only. Off does not call Jev.',
+			tip: 'A blank cell means on: it acts on the answer. Shadow records it only. Off does not call Jev. Hover or focus a row to change its mode.',
 			numeric: false
 		},
 		{ key: 'calls', label: 'Calls', tip: 'Calls in the window.', numeric: true },
@@ -300,8 +300,16 @@
 													</Tooltip>
 												</button>
 											</span>
-											<span class="dcp-cell dcp-mode" role="cell">
+											<span
+												class="dcp-cell dcp-mode"
+												class:dcp-mode--show={err !== null || isSaving(row.point)}
+												role="cell"
+											>
 												{#if modeIsSetting(row)}
+													<!-- Only a row that is not on says its mode; the select shows on hover or focus. -->
+													<span class="dcp-mode__text" aria-hidden="true">
+														{modeOf(row) === 'on' ? '' : modeOf(row)}
+													</span>
 													<Select
 														class="dcp-select"
 														aria-label="{rowLabel(row)} mode"
@@ -604,10 +612,30 @@
 		color: var(--funk-cyan);
 	}
 	.dcp-mode {
+		display: grid;
+		align-items: center;
 		padding: 0 var(--space-1);
+	}
+	.dcp-mode > :global(*) {
+		grid-area: 1 / 1;
+	}
+	.dcp-mode__text {
+		padding-inline: calc(var(--edge-sm) + var(--space-1));
+		color: var(--text-1);
 	}
 	.dcp-mode :global(.dcp-select) {
 		width: 100%;
+		opacity: 0;
+	}
+	.dcp-data:hover .dcp-mode :global(.dcp-select),
+	.dcp-data:focus-within .dcp-mode :global(.dcp-select),
+	.dcp-mode--show :global(.dcp-select) {
+		opacity: 1;
+	}
+	.dcp-data:hover .dcp-mode__text,
+	.dcp-data:focus-within .dcp-mode__text,
+	.dcp-mode--show .dcp-mode__text {
+		visibility: hidden;
 	}
 	.dcp-mode :global(.dcp-select .sel__frame:has(select[data-invalid])) {
 		--edge-line: var(--status-danger-border);

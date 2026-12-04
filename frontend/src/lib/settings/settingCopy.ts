@@ -4,7 +4,7 @@
  * Times are South African Standard Time (SAST, UTC+2).
  */
 export interface SettingCopy {
-	/** Replaces the server's label, for one that names a clock zone other than SAST. */
+	/** Replaces the server's label: one that names a clock zone other than SAST, or a job the Scheduled jobs panel names differently. */
 	label?: string;
 	description: string;
 	hint?: string;
@@ -228,6 +228,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: 'Least used means fewest loads in the last 30 days. If every existing skill is under a week old, the new one is held back.'
 	},
 	'learning_promote.enabled': {
+		label: 'Learning promotion',
 		description:
 			'Hourly at :30 from 22:30 to 05:30 SAST: turn accepted lessons into project rules and skills.',
 		hint: 'Runs scripts/learning-promote (mike learning promote) from the checkout the proxy started in. It writes .claude/rules/mike-lessons.md and skills into project checkouts on this machine, makes no LLM call and sends nothing off the machine. Each machine runs its own.'
@@ -237,6 +238,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: 'Runs scripts/learning-audit --weekly --sync with read-only queries and writes the report under artifacts/learning-audit. One machine per database runs it. No LLM call; nothing leaves the machine.'
 	},
 	'lessons_commit.enabled': {
+		label: 'Lesson file commit',
 		description:
 			'Daily between 03:30 and 05:59 SAST: commit the lesson files the knowledge collector wrote.',
 		hint: 'Runs scripts/lessons-commit. It commits .claude/lessons only on main and only while no other git operation is running. It never fetches or pushes, and makes no LLM call, so each machine runs its own.'
@@ -247,6 +249,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: 'Runs scripts/usage-audit.sh against the capture database and writes a report under ~/.local/state/mike-audit. An alarm (exit code 1) shows as the job’s detail, not as a failure. One machine per database runs it. No LLM call; nothing leaves the machine.'
 	},
 	'lesson_relations_job.enabled': {
+		label: 'Lesson relation detector',
 		description: 'Daily between 00:00 and 01:59 SAST: find contradictions between lessons.',
 		hint: 'Runs scripts/lesson-relations (mike detect-lesson-relations), which sends pairs of lessons to the models set under Lesson relations, and only when lesson_relations.enabled is on. The nightly consolidation retires the older lesson of each confirmed contradiction. One machine per database runs it.'
 	},

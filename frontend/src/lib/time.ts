@@ -118,6 +118,17 @@ export function formatSastStamp(iso: string | null | undefined): string {
 	return `${clock} SAST, ${day}`;
 }
 
+/** "20 Nov": the South African calendar day of an ISO instant. */
+export function formatSastDay(iso: string | null | undefined): string {
+	const d = parseIso(iso);
+	if (!d) return 'Unknown';
+	return d.toLocaleDateString('en-GB', {
+		timeZone: 'Africa/Johannesburg',
+		day: 'numeric',
+		month: 'short'
+	});
+}
+
 export function formatClockAbsolute(iso: string | null | undefined): string {
 	const d = parseIso(iso);
 	if (!d) return '';

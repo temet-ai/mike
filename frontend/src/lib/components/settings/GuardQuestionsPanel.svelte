@@ -8,6 +8,10 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select } from '$lib/components/ui/select';
 	import Field from '$lib/components/ui/field/field.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { formatSastDay } from '$lib/time';
+	import { effectText, readGate } from './guardGate';
+	import { questionName } from './guardCalibration';
 	import {
 		WRITABLE_MODES,
 		formatRate,
@@ -36,6 +40,8 @@
 	let promotion = $state<SteerQuestionsResponse | null>(null);
 	let overrideReason = $state<Record<string, string>>({});
 	let holdbackInput = $state<Record<string, string>>({});
+	/** A failing gate shows its override reason only after Promote is pressed on that target. */
+	let overriding = $state<Record<string, boolean>>({});
 
 	async function load(): Promise<void> {
 		try {
@@ -86,6 +92,7 @@
 
 	function promoteTo(question: string, target: string): Promise<void> {
 		const id = promotion?.steerer_id ?? 0;
+		overriding[`${question}:${target}`] = false;
 		return act(question, () => promoteQuestion(id, question, target, overrideReason[question]));
 	}
 
@@ -99,7 +106,10 @@
 	function saveHoldback(question: string): Promise<void> {
 		const id = promotion?.steerer_id ?? 0;
 		const raw = (holdbackInput[question] ?? '').trim();
-		return act(question, () => setHoldback(id, question, raw === '' ? null : Number(raw)));
+		return act(question, async () => {
+			await setHoldback(id, question, raw === '' ? null : Number(raw));
+			delete holdbackInput[question];
+		});
 	}
 
 	function metricsFor(question: string) {
@@ -119,9 +129,15 @@
 >
 	{#snippet action()}
 		{#if summary}
-			<span class="gq-versions">
-				{summary.rubric_version} · {summary.gate_version} · labeller {summary.labeller.state}
-			</span>
+			<Tooltip
+				text="Rubric {summary.rubric_version}, gate {summary.gate_version}, labeller {summary.labeller_version}."
+			>
+				{#snippet child({ props })}
+					<span class="gq-versions" {...props}>
+						Labeller {summary!.labeller.state.replaceAll('_', ' ')}
+					</span>
+				{/snippet}
+			</Tooltip>
 			<Switch
 				bind:checked={() => summary!.enabled, () => void toggle()}
 				aria-label="Turn guard"
@@ -157,91 +173,145 @@
 				class:gq-audit--fires={metrics.audit.audit_set_fires > 0}
 				data-guard-audit
 			>
-				{metrics.audit.audit_set_fires} would-fires on {metrics.audit.audit_set_sessions} seat and template
-				sessions since {metrics.since.split('T')[0]}
+				{metrics.audit.audit_set_fires} would have fired on {metrics.audit.audit_set_sessions} seat and
+				template sessions since {formatSastDay(metrics.since)}
 			</p>
 		{/if}
 		{#each summary.questions as q (q.question)}
+			{@const st = statusFor(q.question)}
 			<article class="gq-q" data-guard-question={q.question}>
 				<div class="gq-head">
-					<span class="gq-name">{q.question.replaceAll('_', ' ')}</span>
-					<Select
-						class="gq-mode"
-						aria-label={`Mode for ${q.question}`}
-						value={q.mode}
-						options={MODES.map((m) => ({
-							value: m,
-							label: WRITABLE_MODES.includes(m) ? m : `${m} (JC17)`,
-							disabled: !WRITABLE_MODES.includes(m)
-						}))}
-						onchange={(e) =>
-							void changeMode(
-								q.question,
-								(e.currentTarget as HTMLSelectElement).value as GuardMode
-							)}
-					/>
-					<span class="gq-line">{q.dependency_state}</span>
-				</div>
-				<p class="gq-line">
-					last 24 h: {q.counts_24h.rows} evaluations, {q.counts_24h.would_fire} would-fire · threshold
-					{q.confidence_threshold}
-					· bar {q.bar}
-				</p>
-				{#each metricsFor(q.question) as m (m.trigger_point)}
-					<p class="gq-line" data-guard-metric={`${m.question}:${m.trigger_point}`}>
-						{m.trigger_point}: precision {formatRate(m.precision)} · recall
-						{m.recall === null ? 'n/a' : `${Math.round(m.recall * 100)}%`} · labelled {m.funnel
-							.labelled} of {m.funnel.rows}
-					</p>
-				{/each}
-				{#if statusFor(q.question)}
-					{@const st = statusFor(q.question)!}
-					<div class="gq-actions" data-guard-promotion={q.question}>
-						{#each st.bar.targets as target (target)}
-							{@const g = st.gate[target]}
-							<span class="gq-line" data-gate-target={target}>
-								{target}: {g?.passes
-									? 'gate passes'
-									: `gate fails (${(g?.reasons ?? []).join('; ')})`}
-							</span>
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={!g?.passes && !(overrideReason[q.question] ?? '').trim()}
-								onclick={() => void promoteTo(q.question, target)}
-							>
-								Promote to {target}
-							</Button>
-						{/each}
-						<Field
-							class="gq-reason"
-							placeholder="Override reason"
-							aria-label={`Override reason for ${q.question}`}
-							bind:value={
-								() => overrideReason[q.question] ?? '', (v) => (overrideReason[q.question] = v)
-							}
-						/>
-						{#if st.policy.mode === 'append' || st.policy.mode === 'wake'}
+					<Tooltip
+						text="{q.question} (confidence {q.confidence_threshold ??
+							'default'}, promotion bar {q.bar}). {q.dependency_state}."
+					>
+						{#snippet child({ props })}
+							<span class="gq-name" {...props}>{questionName(q.question)}</span>
+						{/snippet}
+					</Tooltip>
+					<span class="gq-mode-cell">
+						<Tooltip text="Append and wake are set with Promote below, not here (JC17).">
+							{#snippet child({ props })}
+								<span {...props}>
+									<Select
+										class="gq-mode"
+										aria-label={`Mode for ${questionName(q.question)}`}
+										value={q.mode}
+										options={MODES.map((m) => ({
+											value: m,
+											disabled: !WRITABLE_MODES.includes(m)
+										}))}
+										onchange={(e) =>
+											void changeMode(
+												q.question,
+												(e.currentTarget as HTMLSelectElement).value as GuardMode
+											)}
+									/>
+								</span>
+							{/snippet}
+						</Tooltip>
+						<span class="gq-line">
+							last 24 h: {q.counts_24h.rows} checked, {q.counts_24h.would_fire} would have fired
+						</span>
+					</span>
+					<span class="gq-end">
+						{#if st && (st.policy.mode === 'append' || st.policy.mode === 'wake')}
 							<Button variant="outline" size="sm" onclick={() => void demoteToShadow(q.question)}>
 								Demote to shadow
 							</Button>
 						{/if}
-						<Field
-							class="gq-holdback"
-							placeholder={String(st.effective_holdback_pct)}
-							aria-label={`Holdback percent for ${q.question}`}
-							bind:value={
-								() => holdbackInput[q.question] ?? '', (v) => (holdbackInput[q.question] = v)
-							}
-						/>
-						<Button variant="outline" size="sm" onclick={() => void saveHoldback(q.question)}>
-							Set holdback
-						</Button>
-						<span class="gq-line">
-							arms {st.live.arms.treated} treated / {st.live.arms.holdback} held back · effect {st
-								.effect.status}
-							· {st.promotions.length} promotion changes
-						</span>
+					</span>
+				</div>
+				{#each metricsFor(q.question) as m (m.trigger_point)}
+					<p class="gq-line gq-wide" data-guard-metric={`${m.question}:${m.trigger_point}`}>
+						{m.trigger_point.replaceAll('_', ' ')}: precision {formatRate(m.precision)} · recall
+						{m.recall === null ? 'not measured yet' : `${Math.round(m.recall * 100)}%`} · labelled {m
+							.funnel.labelled} of {m.funnel.rows}
+					</p>
+				{/each}
+				{#if st}
+					<div class="gq-actions" data-guard-promotion={q.question}>
+						{#each st.bar.targets as target (target)}
+							{@const gate = readGate(st.gate[target])}
+							{@const key = `${q.question}:${target}`}
+							<div class="gq-row" data-gate-target={target}>
+								<Tooltip text={gate.tip}>
+									{#snippet child({ props })}
+										<span class="gq-line gq-wide" {...props}>
+											{target[0]!.toUpperCase() + target.slice(1)}: {gate.text}
+										</span>
+									{/snippet}
+								</Tooltip>
+								<span class="gq-end">
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label={`Promote ${questionName(q.question)} to ${target}`}
+										onclick={() =>
+											gate.passes
+												? void promoteTo(q.question, target)
+												: (overriding[key] = !overriding[key])}
+									>
+										Promote
+									</Button>
+								</span>
+							</div>
+							{#if overriding[key] && !gate.passes}
+								<div class="gq-row gq-override">
+									<Field
+										class="gq-reason"
+										label="Override reason"
+										aria-label={`Override reason for ${questionName(q.question)} to ${target}`}
+										bind:value={
+											() => overrideReason[q.question] ?? '',
+											(v) => (overrideReason[q.question] = v)
+										}
+									/>
+									<span class="gq-end">
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={!(overrideReason[q.question] ?? '').trim()}
+											onclick={() => void promoteTo(q.question, target)}
+										>
+											Promote anyway
+										</Button>
+									</span>
+								</div>
+							{/if}
+						{/each}
+						<div class="gq-row">
+							<span class="gq-hold">
+								<Field
+									class="gq-holdback"
+									label="Holdback"
+									aria-label={`Holdback percent for ${questionName(q.question)}`}
+									inputmode="numeric"
+									bind:value={
+										() => holdbackInput[q.question] ?? String(st.effective_holdback_pct),
+										(v) => (holdbackInput[q.question] = v)
+									}
+								/>
+								<span class="gq-line">%</span>
+								<span class="gq-line">
+									{st.live.arms.treated} treated, {st.live.arms.holdback} held back · {effectText(
+										st.effect.status
+									)}
+									· {st.promotions.length} mode changes
+								</span>
+							</span>
+							<span class="gq-end">
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={(holdbackInput[q.question] ?? String(st.effective_holdback_pct)) ===
+										String(st.effective_holdback_pct)}
+									onclick={() => void saveHoldback(q.question)}
+								>
+									Set
+								</Button>
+							</span>
+						</div>
 					</div>
 				{/if}
 				{#if rowError[q.question]}
@@ -288,6 +358,8 @@
 	}
 	.gq-versions {
 		color: var(--text-3);
+		margin-inline-end: 12px;
+		cursor: help;
 	}
 	.gq-audit {
 		padding: 10px 20px;
@@ -298,6 +370,7 @@
 		color: var(--status-danger-fg);
 	}
 	.gq-q {
+		--gq-cols: minmax(14rem, 20rem) minmax(0, 1fr) 11rem;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
@@ -305,25 +378,61 @@
 		border-bottom: 1px solid var(--border-subtle);
 	}
 	.gq-head,
+	.gq-row {
+		display: grid;
+		grid-template-columns: var(--gq-cols);
+		align-items: center;
+		gap: 8px 12px;
+	}
 	.gq-actions {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.gq-wide,
+	.gq-hold,
+	.gq-row :global(.gq-reason) {
+		grid-column: 1 / 3;
+	}
+	.gq-hold {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px 12px;
+		gap: 4px 4px;
+	}
+	.gq-mode-cell {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+	}
+	.gq-end {
+		grid-column: 3;
+		justify-self: end;
 	}
 	.gq-name {
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--text-strong);
+		cursor: help;
 	}
 	.gq-q :global(.gq-mode) {
 		inline-size: 9rem;
 	}
 	.gq-q :global(.gq-reason) {
-		inline-size: 12rem;
+		flex-direction: row;
+		align-items: center;
+		gap: 12px;
+		max-inline-size: 36rem;
 	}
 	.gq-q :global(.gq-holdback) {
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+	}
+	.gq-q :global(.gq-holdback .fld__frame) {
 		inline-size: 4.5rem;
+		flex: 0 0 4.5rem;
 	}
 	.gq-error {
 		margin: 0;

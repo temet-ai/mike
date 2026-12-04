@@ -36,7 +36,7 @@ export interface GroupMark {
 
 /**
  * What a group of rows shares, so the section header says it once and only the rows that differ
- * mark themselves: every row per session, or three or more rows (more than half) with the same
+ * mark themselves: every row per session, or two or more rows (more than half) with the same
  * unusual timing.
  */
 export function groupMark(rows: SettingMeta[]): GroupMark {
@@ -49,7 +49,7 @@ export function groupMark(rows: SettingMeta[]): GroupMark {
 	for (const r of rows) counts.set(r.applies, (counts.get(r.applies) ?? 0) + 1);
 	for (const [applies, n] of counts) {
 		const known = SETTING_APPLIES[applies];
-		if (applies !== DEFAULT_APPLIES && known && n >= 3 && n * 2 > rows.length) {
+		if (applies !== DEFAULT_APPLIES && known && n >= 2 && n * 2 > rows.length) {
 			return { badge: known.label, baseApplies: applies, hideScope: false };
 		}
 	}

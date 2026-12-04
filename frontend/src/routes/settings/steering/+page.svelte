@@ -341,6 +341,29 @@
 		return inv === 'pattern' ? 'pattern pre-filter' : 'every turn';
 	}
 
+	/** What every steerer shares, said once in the section header; a row names only what differs. */
+	const fleetTriggers = $derived(new Set(steerers.map((s) => triggerLabel(s.trigger_point))));
+	const commonTrigger = $derived(fleetTriggers.size === 1 ? [...fleetTriggers][0]! : null);
+	const commonInvocation = $derived.by(() => {
+		const counts: Record<string, number> = {};
+		for (const s of steerers) {
+			const label = invocationLabel(s.invocation);
+			counts[label] = (counts[label] ?? 0) + 1;
+		}
+		const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+		return top && top[1] * 2 > steerers.length ? top[0] : null;
+	});
+	function fleetMeta(s: SteererDto): string {
+		const trigger = triggerLabel(s.trigger_point);
+		const invocation = invocationLabel(s.invocation);
+		return [
+			trigger === commonTrigger ? null : trigger,
+			invocation === commonInvocation ? null : invocation
+		]
+			.filter((part): part is string => part !== null)
+			.join(' · ');
+	}
+
 	const byKey = $derived(new Map(settings.map((s) => [s.key, s])));
 	const featureByKey = $derived(new Map(features.map((f) => [f.key, f])));
 	const steererFeature = $derived(featureByKey.get('steerer') ?? null);
@@ -611,6 +634,13 @@
 
 	<SettingsSection title="Steerer fleet" id="steerer-fleet" help={helpFor('fleet')?.long}>
 		{#snippet action()}
+			{#if commonTrigger !== null || commonInvocation !== null}
+				<Tooltip text="When each steerer runs. A row names its own timing only when it differs.">
+					<span class="st-fleet-common">
+						{[commonTrigger, commonInvocation].filter(Boolean).join(' · ')}
+					</span>
+				</Tooltip>
+			{/if}
 			<Button variant="outline" size="sm" href={resolve('steering/new?mode=blank')}>
 				<Plus size={12} aria-hidden="true" />Create steerer
 			</Button>
@@ -659,9 +689,9 @@
 				<div class="st-fleet-row">
 					<div class="st-fleet-info">
 						<span class="st-fleet-name">{s.display_name}</span>
-						<span class="st-fleet-meta">
-							{triggerLabel(s.trigger_point)} · {invocationLabel(s.invocation)}
-						</span>
+						{#if fleetMeta(s) !== ''}
+							<span class="st-fleet-meta">{fleetMeta(s)}</span>
+						{/if}
 						{#if s.project_path}<span class="st-fleet-scope">{s.project_path}</span>{/if}
 						{#if !isInherited(s)}
 							<Tooltip text={modelHierarchyHint(s)}>
@@ -899,6 +929,12 @@
 		font-weight: 600;
 		color: var(--text-strong);
 		white-space: nowrap;
+	}
+	.st-fleet-common {
+		margin-inline-end: var(--space-3);
+		font-size: max(11px, var(--text-floor, 0px));
+		color: var(--text-3);
+		cursor: help;
 	}
 	.st-fleet-meta {
 		font-size: max(11px, var(--text-floor, 0px));

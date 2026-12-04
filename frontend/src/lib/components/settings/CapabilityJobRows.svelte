@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatSastStamp } from '$lib/time';
+	import { localiseUtc } from './capabilityTime';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import {
 		STALE_HEARTBEAT_SECONDS,
@@ -33,8 +34,11 @@
 </script>
 
 {#if lease.length === 0 && jobs.length === 0}
-	<p class="cj-raw">{detail}</p>
-	{#if fix}<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {fix}</p>{/if}
+	<p class="cj-raw">{localiseUtc(detail)}</p>
+	{#if fix}<p class="cj-fix">
+			<span class="cj-fix-lead">Fix:</span>
+			{localiseUtc(fix)}
+		</p>{/if}
 {:else}
 	<div class="cj" data-slot="capability-job-rows">
 		{#if kind === 'lease'}
@@ -81,9 +85,12 @@
 					</span>
 				</button>
 				{#if jobOpen[job.name]}
-					<p class="cj-raw">{job.text}</p>
+					<p class="cj-raw">{localiseUtc(job.text)}</p>
 					{#if job.status === 'failing' && job.fix}
-						<p class="cj-fix"><span class="cj-fix-lead">Fix:</span> {job.fix}</p>
+						<p class="cj-fix">
+							<span class="cj-fix-lead">Fix:</span>
+							{localiseUtc(job.fix)}
+						</p>
 					{/if}
 				{/if}
 			{/each}

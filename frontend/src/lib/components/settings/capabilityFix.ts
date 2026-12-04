@@ -27,7 +27,7 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 		label: 'see how to cut the cost',
 		href: null,
 		howToText:
-			'Run EXPLAIN (ANALYZE, BUFFERS, IO) on the worst statement named in the row and fix its plan, its poll rate or its cache. The budgets are the [db_cost] section of config.toml.'
+			'Run EXPLAIN (ANALYZE, BUFFERS, IO) on the worst statement, shown below, and fix its plan, its poll rate or its cache. The budgets are the [db_cost] section of config.toml.'
 	},
 	prompt_cache: { label: 'open Prompt cache', href: '/diagnostics/prompt-cache' },
 	thread_protocol: {

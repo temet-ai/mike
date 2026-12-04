@@ -26,3 +26,18 @@ export async function getCapabilities(): Promise<CapabilityRow[]> {
 		return data.capabilities ?? [];
 	});
 }
+
+interface DbCostReport {
+	report?: { offenders?: { queryid: string; query: string }[] };
+}
+
+/** The SQL of one over-budget statement, from `/api/db-cost`; `null` when the report no longer lists it. */
+export async function getDbCostStatement(queryId: string): Promise<string | null> {
+	const path = '/api/db-cost';
+	const res = await fetch(path, { headers: { accept: 'application/json' } });
+	if (!res.ok) {
+		throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
+	}
+	const data = (await res.json()) as DbCostReport;
+	return data.report?.offenders?.find((o) => o.queryid === queryId)?.query ?? null;
+}

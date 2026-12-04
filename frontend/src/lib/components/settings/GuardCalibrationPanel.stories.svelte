@@ -7,7 +7,7 @@
 
 	const DATA: CalibrationResponse = {
 		snapshot: {
-			settings: { input_mode: 'off', threshold_mode: 'off', calibration_min_labelled: 20 },
+			settings: { input_mode: 'live', threshold_mode: 'apply', calibration_min_labelled: 20 },
 			rollup: { id: 31, finished_at: '2026-09-24T03:00:00Z' },
 			rows: [
 				{
@@ -59,22 +59,23 @@
 	]}
 	play={async ({ canvasElement }) => {
 		await waitFor(() =>
-			expect(
-				canvasElement.querySelector('[data-calibration-row="unbacked_wait:global"]')
-			).not.toBeNull()
+			expect(canvasElement.querySelector('[data-calibration-group="unbacked_wait"]')).not.toBeNull()
 		);
-		await expect(canvasElement.querySelector('[data-calibration-row]')?.textContent).toContain(
-			'confirmed 9 of 10'
-		);
-		await expect(canvasElement.querySelector('[data-threshold-row="5"]')?.textContent).toContain(
-			'0.8'
-		);
+		await expect(
+			canvasElement.querySelector('[data-calibration-group="unbacked_wait"]')?.textContent
+		).toContain('confirmed 9 of 10');
+		await expect(
+			canvasElement.querySelector('[data-calibration-row="unbacked_wait:threshold:5"]')?.textContent
+		).toContain('0.8');
 		await expect(canvasElement.querySelector('[data-calibration-modes]')?.textContent).toContain(
-			'4 of 20 per question'
+			'20 labels needed per question'
 		);
-		await expect(canvasElement.querySelector('[data-calibration-block]')?.textContent).toContain(
-			'Repeats a behaviour already corrected'
-		);
+		await expect(
+			canvasElement.querySelector('[data-calibration-group="relapse"]')?.textContent
+		).toContain('Repeats a behaviour already corrected');
+		await expect(
+			canvasElement.querySelector('[data-calibration-group="relapse"]')?.textContent
+		).toContain('4 of 20 labels needed');
 	}}
 >
 	{#snippet template()}
