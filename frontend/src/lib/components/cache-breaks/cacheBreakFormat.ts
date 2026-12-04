@@ -97,6 +97,13 @@ function list(values: string[] | undefined): string[] {
 }
 
 /** Short facts the scanner found about one break, for the line under its cause. */
+function filterChange(from: string | null | undefined, to: string | null | undefined): string {
+	if (from && to) return `${from} → ${to}`;
+	if (to) return `set to ${to}`;
+	if (from) return `${from} removed`;
+	return 'changed';
+}
+
 export function detailNotes(detail: CacheBreakDetail | null | undefined): string[] {
 	if (!detail) return [];
 	const notes: string[] = [];
@@ -105,7 +112,7 @@ export function detailNotes(detail: CacheBreakDetail | null | undefined): string
 	if (added.length > 0) notes.push(`tools added: ${added.join(', ')}`);
 	if (removed.length > 0) notes.push(`tools removed: ${removed.join(', ')}`);
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
-		notes.push(`filter ${detail.filter_from ?? '—'} → ${detail.filter_to ?? '—'}`);
+		notes.push(`filter ${filterChange(detail.filter_from, detail.filter_to)}`);
 	}
 	const stages = list(detail.applied_stages);
 	if (stages.length > 0) notes.push(`stages applied: ${stages.join(', ')}`);
@@ -130,7 +137,7 @@ export function detailNoteParts(detail: CacheBreakDetail | null | undefined): De
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
 		parts.push({
 			lead: 'filter',
-			items: [`${detail.filter_from ?? '—'} → ${detail.filter_to ?? '—'}`]
+			items: [filterChange(detail.filter_from, detail.filter_to)]
 		});
 	}
 	const stages = list(detail.applied_stages);
