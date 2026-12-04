@@ -2548,7 +2548,7 @@ route, score and chance `memory.supplied_items` copies for a card.
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE CASCADE; NULL for a control-arm session or a prompt that resolved to no thread |
 | `content_hash` | `TEXT NULL` | `work.thread_cards.content_hash` of the card supplied; not indexed |
 | `carrier` | `TEXT NOT NULL` | CHECK `tether`, `mod`, `proxy` |
-| `arm` | `TEXT NOT NULL` | CHECK `keeper`, `control` |
+| `arm` | `TEXT NOT NULL` | CHECK `keeper`, `control`; `control` rows are from the holdout that ended on 2026-12-04, and every new row is `keeper` |
 | `resolution` | `TEXT NOT NULL` | CHECK `one`, `several`, `none` |
 | `signals` | `JSONB NOT NULL DEFAULT '{}'` | The resolver signals behind the resolution |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -2583,7 +2583,7 @@ route, on the first request that carried it; a proxy-added item is recorded on e
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons whose `lesson_routes.decided_at` is no later than the session's `first_seen`, so the rules file the session loaded already held them |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson (no lesson holdout, deterministic ranker), the keeper arm share for a card; CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 

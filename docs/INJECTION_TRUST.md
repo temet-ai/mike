@@ -326,10 +326,10 @@ hook for this refresh path to run. Retention is bounded by the existing relevanc
 budgets; it does not remove older lesson text from a retained transcript.
 
 When the recall injector withholds a lesson because its procedure is installed as a skill,
-the mod arm can receive up to three relevant topic pointers. These identify a skill to load;
+the client can receive up to three relevant topic pointers. These identify a skill to load;
 they do not establish that it was loaded or followed. Selection downweights terms shared
-by many candidate lessons and accounts for lesson length. Both mechanisms remain behind
-the existing delivery toggles and holdback.
+by many candidate lessons and accounts for lesson length. Both mechanisms are behind the
+delivery toggles; no session is held back from either.
 
 `GET /api/improvement/actions?include_exposures=true` (or the existing
 `get_improvement_effects` tool with `include_exposures`) returns separate measurement

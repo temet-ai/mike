@@ -4,7 +4,6 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use chrono::Duration;
 
-use super::super::arm::{KeeperArm, arm_for};
 use super::super::block::{KEEPER_MARKER_OPEN, KEEPER_SOURCE};
 use super::super::resolve::ThreadFacts;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
@@ -46,14 +45,8 @@ fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     }
 }
 
-fn session_in(arm: KeeperArm) -> Result<Uuid> {
-    for n in 0..1000_u128 {
-        let id = Uuid::from_u128(n + 1);
-        if arm_for(&id.to_string()) == arm {
-            return Ok(id);
-        }
-    }
-    bail!("no session in arm {arm:?} among 1000 ids")
+fn a_session() -> Uuid {
+    Uuid::from_u128(1)
 }
 
 fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
@@ -71,7 +64,7 @@ fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
 
 #[test]
 fn supply_continue_prompt_with_linked_thread_returns_its_card_in_the_wrapper() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![
         entry("alpha", Some(me), "implementing"),
         entry("beta", None, "active"),
@@ -97,27 +90,26 @@ fn supply_continue_prompt_with_linked_thread_returns_its_card_in_the_wrapper() -
     assert_eq!(record.block_hash.as_deref(), Some(block.hash.as_str()));
     assert_eq!(record.card_text.as_deref(), Some(block.text.as_str()));
     assert!(record.score.is_some_and(|s| s > 0.0));
-    assert!((record.chance - 0.8).abs() < 1e-9);
+    assert!((record.chance - 1.0).abs() < 1e-9);
     Ok(())
 }
 
 #[test]
-fn supply_control_arm_session_gets_no_block_but_is_recorded() -> Result<()> {
-    let me = session_in(KeeperArm::Control)?;
-    let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
-    let out = supply(&snap, &request(me, Some("continue")));
-    assert!(out.block.is_none());
-    let Some(record) = out.record else {
-        bail!("expected a record")
-    };
-    assert_eq!(record.arm, KeeperArm::Control);
-    assert_eq!(record.resolution, "one");
+fn supply_every_session_gets_the_card_none_is_held_back() -> Result<()> {
+    for n in 1..=50_u128 {
+        let me = Uuid::from_u128(n * 7919);
+        let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
+        let out = supply(&snap, &request(me, Some("continue")));
+        if out.block.is_none() {
+            bail!("session {me} got no card")
+        }
+    }
     Ok(())
 }
 
 #[test]
 fn supply_two_linked_threads_return_the_several_list_with_references() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![
         entry("alpha", Some(me), "implementing"),
         entry("beta", Some(me), "review"),
@@ -142,7 +134,7 @@ fn supply_two_linked_threads_return_the_several_list_with_references() -> Result
 
 #[test]
 fn supply_unknown_project_returns_nothing_and_records_nothing() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
     let mut req = request(me, Some("continue"));
     req.project_path = "/elsewhere";
@@ -152,7 +144,7 @@ fn supply_unknown_project_returns_nothing_and_records_nothing() -> Result<()> {
 
 #[test]
 fn supply_no_prompt_with_linked_thread_returns_its_card() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
     let out = supply(&snap, &request(me, None));
     assert!(out.block.is_some_and(|b| b.text.contains("`alpha`")));
@@ -161,7 +153,7 @@ fn supply_no_prompt_with_linked_thread_returns_its_card() -> Result<()> {
 
 #[test]
 fn supply_closed_thread_is_not_supplied() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![entry("alpha", Some(me), "done")]);
     let out = supply(&snap, &request(me, Some("continue")));
     assert!(out.block.is_none());
@@ -171,7 +163,7 @@ fn supply_closed_thread_is_not_supplied() -> Result<()> {
 
 #[test]
 fn supply_same_snapshot_and_prompt_give_byte_identical_blocks() -> Result<()> {
-    let me = session_in(KeeperArm::Keeper)?;
+    let me = a_session();
     let snap = snapshot(vec![
         entry("alpha", Some(me), "implementing"),
         entry("beta", Some(me), "review"),

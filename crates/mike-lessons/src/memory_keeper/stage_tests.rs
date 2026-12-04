@@ -6,7 +6,6 @@ use bytes::Bytes;
 use chrono::Utc;
 use serde_json::json;
 
-use super::super::arm::{KeeperArm, arm_for};
 use super::super::resolve::ThreadFacts;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
 use super::*;
@@ -18,16 +17,8 @@ use crate::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 
 const ROOT: &str = "/work/stage-app";
 
-fn session_in(arm: KeeperArm) -> Result<Uuid> {
-    nth_session_in(arm, 0)
-}
-
-fn nth_session_in(arm: KeeperArm, skip: usize) -> Result<Uuid> {
-    (1..2000_u128)
-        .map(|n| Uuid::from_u128(n * 7919))
-        .filter(|id| arm_for(&id.to_string()) == arm)
-        .nth(skip)
-        .ok_or_else(|| anyhow::anyhow!("no session in arm {arm:?}"))
+fn nth_session(n: u128) -> Uuid {
+    Uuid::from_u128((n + 1) * 7919)
 }
 
 fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
@@ -99,7 +90,7 @@ async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
 
 #[tokio::test]
 async fn apply_continue_prompt_appends_the_card_to_the_last_user_turn() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let out = run_stage(session, "can we continue with the open epic").await?;
     assert!(out.filter_applied());
     let text = String::from_utf8_lossy(out.body()).into_owned();
@@ -110,7 +101,7 @@ async fn apply_continue_prompt_appends_the_card_to_the_last_user_turn() -> Resul
 
 #[tokio::test]
 async fn apply_same_prompt_twice_gives_byte_identical_bodies() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let first = run_stage(session, "where are we").await?;
     let second = run_stage(session, "where are we").await?;
     assert_eq!(first.body(), second.body());
@@ -119,7 +110,7 @@ async fn apply_same_prompt_twice_gives_byte_identical_bodies() -> Result<()> {
 
 #[tokio::test]
 async fn apply_body_already_carrying_a_card_marker_is_left_unchanged() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let out = run_stage(session, "continue [keeper:abcdef012345] earlier card").await?;
     assert!(!out.filter_applied());
     Ok(())
@@ -127,16 +118,8 @@ async fn apply_body_already_carrying_a_card_marker_is_left_unchanged() -> Result
 
 #[tokio::test]
 async fn apply_session_served_by_a_client_is_left_unchanged() -> Result<()> {
-    let session = nth_session_in(KeeperArm::Keeper, 1)?;
+    let session = nth_session(1);
     crate::client_stages::declare(&session.to_string(), &[crate::client_stages::MEMORY_KEEPER]);
-    let out = run_stage(session, "continue").await?;
-    assert!(!out.filter_applied());
-    Ok(())
-}
-
-#[tokio::test]
-async fn apply_control_arm_session_is_left_unchanged() -> Result<()> {
-    let session = session_in(KeeperArm::Control)?;
     let out = run_stage(session, "continue").await?;
     assert!(!out.filter_applied());
     Ok(())
