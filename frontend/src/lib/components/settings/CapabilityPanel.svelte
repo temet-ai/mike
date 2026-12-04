@@ -102,7 +102,14 @@
 							{:else if action.href !== null}
 								<a class="cap-fix-link" href={resolveAppPath(action.href)}>{action.label}</a>
 							{:else}
-								{action.label}
+								<button
+									type="button"
+									class="cap-fix-link cap-fix-button"
+									aria-expanded={open[row.id] === true}
+									onclick={() => (open[row.id] = !open[row.id])}
+								>
+									{action.label}
+								</button>
 							{/if}
 						</p>
 					{/if}
@@ -223,6 +230,13 @@
 		color: inherit;
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+	.cap-fix-button {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		font: inherit;
+		cursor: pointer;
 	}
 	.cap-fix-link:hover {
 		color: var(--interactive-active-fg);

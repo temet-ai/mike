@@ -275,16 +275,17 @@
 				class:st-env-dot--warn={anthropicAccessLabel !== null && !anthropicAccessOk}
 				aria-hidden="true"
 			></span>
-			<span class="st-env-label"
-				>{selectedProvider === 'codex' ? 'Codex' : 'Anthropic'} access for the prompt assistant: {#if anthropicAccessLabel === null}<span
-						class="st-env-pending">checking</span
-					>{:else if anthropicAccessOk}<span class="st-env-ok">{anthropicAccessLabel}</span
-					>{:else}<span class="st-env-warn">{anthropicAccessLabel}</span>{/if}
+			<span class="st-env-label">
+				{selectedProvider === 'codex' ? 'Codex' : 'Anthropic'} access for the prompt assistant: {#if anthropicAccessLabel === null}<span
+						class="st-env-pending"
+					>
+						checking
+					</span>{:else if anthropicAccessOk}<span class="st-env-ok">
+						{anthropicAccessLabel}
+					</span>{:else}<span class="st-env-warn">{anthropicAccessLabel}</span>{/if}
 				—
-				<a href={resolve(`/settings/integrations#${selectedProvider}`)}
-					>change in Integrations</a
-				></span
-			>
+				<a href={resolve(`/settings/integrations#${selectedProvider}`)}>change in Integrations</a>
+			</span>
 		</div>
 		{#if healthError !== null}
 			<p class="st-env-note st-env-note--error">Could not reach the assistant: {healthError}</p>
@@ -298,6 +299,7 @@
 		label="Prompt assistant — rewords prompts in the filter workbench"
 		description="The chat under Your edits in the filter workbench. Turning it off hides the chat; your edits stay."
 		applies={appliesFor('prompt_assistant')}
+		rowsApply="next_message"
 		enabled={featureEnabled('prompt_assistant')}
 		onToggle={(v) => void handleFeatureToggle('prompt_assistant', v)}
 		error={rowError['prompt_assistant'] ?? null}
@@ -340,6 +342,7 @@
 			{#if s}
 				<SettingRow
 					setting={s}
+					baseApplies="next_message"
 					loading={settingRowLoading[key] ?? false}
 					error={settingRowError[key] ?? null}
 					onSave={(k, v) => void handleSettingSave(k, v)}

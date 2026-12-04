@@ -35,13 +35,14 @@
 
 	function meta(d: CalibrationResponse): string {
 		const { input_mode, threshold_mode } = d.snapshot.settings;
+		const labelled = shared?.value.replace(/ labelled$/, ' per question');
 		return [
-			input_mode === 'live' ? 'guard reads these' : 'guard ignores these',
-			threshold_mode === 'apply' ? 'thresholds set from labels' : 'thresholds fixed',
+			input_mode === 'live' ? 'Used by the guard' : 'Not used by the guard',
+			`${threshold_mode === 'apply' ? 'thresholds from your labels' : 'thresholds fixed'}${labelled ? `: ${labelled}` : ''}`,
 			d.snapshot.rollup
-				? `rollup ${formatSastStamp(d.snapshot.rollup.finished_at)}`
+				? `last rollup ${formatSastStamp(d.snapshot.rollup.finished_at)}`
 				: 'no rollup yet',
-			...(shared ? [shared.scope, `${shared.value} each`] : [])
+			...(shared && shared.scope !== 'all projects' ? [shared.scope] : [])
 		].join(' · ');
 	}
 </script>

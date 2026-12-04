@@ -454,9 +454,11 @@
 			0
 		);
 
-		await expect(canvasElement.textContent).toContain('Which model judges each turn');
+		await expect(canvasElement.querySelector('#steerer .st-model-label')?.textContent).toBe(
+			'Model'
+		);
 		await expect(canvasElement.textContent).toContain(
-			'Every turn of an enrolled session is sent to this model.'
+			'Judges every turn of an enrolled session, billed per call through OpenRouter.'
 		);
 		const nowBanner = canvasElement.querySelector('.mt-now');
 		await expect(nowBanner).not.toBeNull();
@@ -542,14 +544,15 @@
 		).toBeNull();
 		await expect(canvasElement.querySelector('a[href*="/settings/workers"]')).not.toBeNull();
 
-		await expect(canvasElement.querySelector('#steerer .cfg-sec-badge')?.textContent).toBeTruthy();
+		await expect(canvasElement.querySelector('#steerer .cfg-sec-badge')).toBeNull();
 		const steererSwitch = canvasElement.querySelector('button[aria-label="Enable steerer"]');
 		await expect(steererSwitch?.getAttribute('aria-checked')).toBe('true');
 
 		await expect(canvasElement.textContent).toContain('Refocus');
-		await expect(canvasElement.textContent).toContain('Refocus: enabled');
-		await expect(canvasElement.textContent).toContain('Refocus: confidence threshold');
-		await expect(canvasElement.textContent).toContain('Refocus: debounce turns');
+		await expect(canvasElement.querySelector('.st-subsec-tag')?.textContent).toBe('On restart');
+		await expect(canvasElement.textContent).toContain('Confidence threshold');
+		await expect(canvasElement.textContent).toContain('Debounce turns');
+		await expect(canvasElement.textContent).not.toContain('Refocus: ');
 		await expect(canvasElement.textContent).not.toContain('Correction classifier');
 		await expect(canvasElement.textContent).toContain('OpenRouter API key env var');
 		const keyEnvInput = canvasElement.querySelector(
@@ -588,7 +591,7 @@
 			.getAllByLabelText('Model')
 			.find((el): el is HTMLSelectElement => el instanceof HTMLSelectElement);
 		await expect(modelSelect?.value).toBe('claude/sonnet');
-		await expect(canvasElement.textContent).toContain('runs on your own Claude plan');
+		await expect(canvasElement.textContent).toContain('on your own Claude plan');
 		await expect(canvasElement.textContent).not.toContain('billed per call');
 		await expect(canvasElement.textContent).not.toContain('Needs an OpenRouter key');
 		await expect(canvasElement.textContent).not.toContain('OpenRouter API key');

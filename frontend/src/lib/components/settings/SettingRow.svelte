@@ -9,6 +9,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import { SETTING_COPY } from '$lib/settings/settingCopy';
+	import { DEFAULT_APPLIES, SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import { untrack } from 'svelte';
 
 	interface Props {
@@ -18,6 +19,12 @@
 		error?: string | null;
 		onSave?: (key: string, value: SettingValue) => void;
 		compact?: boolean;
+		/** The timing the section header already states; the row marks itself only when it differs. */
+		baseApplies?: string;
+		/** The section header already says these are per-session settings. */
+		hideScope?: boolean;
+		/** Replaces the setting's own label where the section's sub-heading already names the group. */
+		title?: string;
 	}
 
 	let {
@@ -26,7 +33,10 @@
 		disabled = false,
 		error = null,
 		onSave,
-		compact = false
+		compact = false,
+		baseApplies = DEFAULT_APPLIES,
+		hideScope = false,
+		title
 	}: Props = $props();
 
 	let localValue = $derived<SettingValue>(setting.value);
@@ -121,25 +131,9 @@
 
 	const copy = $derived(SETTING_COPY[setting.key]);
 	const description = $derived(copy?.description ?? setting.description);
-	const label = $derived(copy?.label ?? setting.label);
+	const label = $derived(title ?? copy?.label ?? setting.label);
 	const plainDescription = $derived(description.replaceAll('`', ''));
-	const APPLIES: Record<string, { label: string; detail: string }> = {
-		on_restart: { label: 'On restart', detail: 'A change applies when mike restarts.' },
-		next_cycle: {
-			label: 'Next cycle',
-			detail: "A change applies on the worker's next cycle, with no restart."
-		},
-		next_message: {
-			label: 'Next message',
-			detail: 'A change applies to the next message you send, with no restart.'
-		},
-		next_conversation: {
-			label: 'Next conversation',
-			detail:
-				'A change applies to the next conversation you start. One already open keeps what it started with.'
-		}
-	};
-	const applies = $derived(APPLIES[setting.applies] ?? null);
+	const applies = $derived(SETTING_APPLIES[setting.applies] ?? null);
 
 	const boolEnabled = $derived(setting.kind === 'bool' ? (localValue as boolean) : false);
 
@@ -181,12 +175,12 @@
 					<TitleHint text={copy.hint} label="About {label}" size={13} />
 				{/if}
 				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
-				{#if !compact && setting.scope === 'session'}
+				{#if !compact && !hideScope && setting.scope === 'session'}
 					<Tooltip text="Each session keeps its own value.">
 						<span class="cfg-row-applies">Per session</span>
 					</Tooltip>
 				{/if}
-				{#if applies && setting.applies !== 'next_cycle'}
+				{#if applies && setting.applies !== baseApplies}
 					<Tooltip text={applies.detail}>
 						<span class="cfg-row-applies">{applies.label}</span>
 					</Tooltip>

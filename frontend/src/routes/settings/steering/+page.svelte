@@ -22,6 +22,7 @@
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
 	import { helpFor } from '$lib/help/helpContent';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import { Button } from '$lib/components/ui/button';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select, type SelectOption } from '$lib/components/ui/select';
@@ -485,7 +486,6 @@
 		<SettingsSection
 			title="Steerer"
 			id="steerer"
-			badge={applyNote?.label}
 			help="{steererDescription} It acts on live sessions.{applyNote ? ` ${applyNote.detail}` : ''}"
 		>
 			{#snippet action()}
@@ -514,51 +514,53 @@
 				</div>
 			{/if}
 			<div class="st-model-block">
-				<span class="st-model-label">Which model judges each turn</span>
-				<p class="st-model-why">
-					Every turn of an enrolled session is sent to this model. It decides whether the session
-					has drifted from what you asked for, and writes the nudge that gets injected back into the
-					session.
-					{#if usesOpenRouter}
-						It runs through OpenRouter and is billed per call, so the input and output prices in the
-						list are what each check costs you. Choosing a model from the list moves the steerer to
-						OpenRouter.
-					{:else}
-						It runs on your own {providerLabel} plan, so it needs no OpenRouter key.
+				<div class="st-model-row">
+					<div class="st-model-meta">
+						<span class="st-model-label">Model</span>
+						<p class="st-model-why">
+							{#if usesOpenRouter}
+								Judges every turn of an enrolled session, billed per call through OpenRouter.
+							{:else}
+								Judges every turn of an enrolled session, on your own {providerLabel} plan.
+							{/if}
+						</p>
+					</div>
+					{#if providers !== null}
+						<div class="st-model-pickers">
+							<Select
+								label="Provider"
+								value={shownProvider}
+								options={providerOptions}
+								disabled={steererGated || (settingRowLoading['steerer.model'] ?? false)}
+								onchange={(event) =>
+									changeProvider((event.currentTarget as HTMLSelectElement).value)}
+							/>
+							{#if !usesOpenRouter}
+								<Select
+									label="Model"
+									value={storedProvider === shownProvider ? storedModel : ''}
+									options={modelOptions}
+									disabled={settingRowLoading['steerer.model'] ?? false}
+									onchange={(event) =>
+										void handleSettingSave(
+											'steerer.model',
+											normalizeRef(shownProvider, (event.currentTarget as HTMLSelectElement).value)
+										)}
+								/>
+							{/if}
+						</div>
 					{/if}
-				</p>
+				</div>
 				{#if providers === null}
-					<p class="st-model-err" role={providersError === null ? undefined : 'alert'}>
+					<p
+						class={providersError === null ? 'st-model-why' : 'st-model-err'}
+						role={providersError === null ? undefined : 'alert'}
+					>
 						{providersError === null
 							? 'Checking the providers on this machine…'
 							: `Could not load the providers on this machine: ${providersError}`}
+						{#if storedModel !== ''}Current model: <code>{storedModel}</code>{/if}
 					</p>
-					{#if storedModel !== ''}<p class="st-model-why">
-							Current model: <code>{storedModel}</code>
-						</p>{/if}
-				{:else}
-					<div class="st-model-pickers">
-						<Select
-							label="Provider"
-							value={shownProvider}
-							options={providerOptions}
-							disabled={steererGated || (settingRowLoading['steerer.model'] ?? false)}
-							onchange={(event) => changeProvider((event.currentTarget as HTMLSelectElement).value)}
-						/>
-						{#if !usesOpenRouter}
-							<Select
-								label="Model"
-								value={storedProvider === shownProvider ? storedModel : ''}
-								options={modelOptions}
-								disabled={settingRowLoading['steerer.model'] ?? false}
-								onchange={(event) =>
-									void handleSettingSave(
-										'steerer.model',
-										normalizeRef(shownProvider, (event.currentTarget as HTMLSelectElement).value)
-									)}
-							/>
-						{/if}
-					</div>
 				{/if}
 				{#if usesOpenRouter}
 					<ModelTable
@@ -581,12 +583,25 @@
 				'steerer.quiet_period_secs',
 				'steerer.quiescence_minutes'
 			])}
-			<div class="st-subsec-head">Refocus</div>
-			{@render cfg([
-				'steerer.refocus.enabled',
-				'steerer.refocus.confidence_threshold',
-				'steerer.refocus.debounce_turns'
-			])}
+			<div class="st-subsec-head">
+				<span>Refocus</span>
+				<Tooltip text={SETTING_APPLIES['on_restart']?.detail ?? ''}>
+					<span class="st-subsec-tag">{SETTING_APPLIES['on_restart']?.label}</span>
+				</Tooltip>
+			</div>
+			{@render cfg(
+				[
+					'steerer.refocus.enabled',
+					'steerer.refocus.confidence_threshold',
+					'steerer.refocus.debounce_turns'
+				],
+				'on_restart',
+				{
+					'steerer.refocus.enabled': 'Enabled',
+					'steerer.refocus.confidence_threshold': 'Confidence threshold',
+					'steerer.refocus.debounce_turns': 'Debounce turns'
+				}
+			)}
 			{#if usesOpenRouter}{@render cfg(['steerer.openrouter_api_key_env'])}{/if}
 		</SettingsSection>
 		{#if steererGated}<p class="st-gate" role="note">{gateHint}</p>{/if}
@@ -689,13 +704,15 @@
 	</SettingsSection>
 </SettingsPage>
 
-{#snippet cfg(keys: string[])}
+{#snippet cfg(keys: string[], baseApplies?: string, titles?: Record<string, string>)}
 	<div class="st-cfg-list">
 		{#each keys as key (key)}
 			{@const s = byKey.get(key)}
 			{#if s}
 				<SettingRow
 					setting={s}
+					{baseApplies}
+					title={titles?.[key]}
 					loading={settingRowLoading[key] ?? false}
 					error={settingRowError[key] ?? null}
 					disabled={steererGated}
@@ -708,6 +725,10 @@
 
 <style>
 	.st-subsec-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
 		font-family: var(--font-display);
 		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
@@ -716,6 +737,14 @@
 		color: var(--text-3);
 		padding: 10px 20px 6px;
 		border-bottom: 1px solid var(--border-subtle);
+	}
+	.st-subsec-tag {
+		font-family: var(--font-body, inherit);
+		font-size: var(--text-xs);
+		font-weight: 400;
+		text-transform: none;
+		letter-spacing: 0;
+		color: var(--text-3);
 	}
 	.st-env {
 		--edge: 8px;
@@ -798,16 +827,27 @@
 		padding: 14px 20px;
 		border-bottom: 1px solid var(--border-subtle);
 	}
+	.st-model-row {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+	}
+	.st-model-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		flex: 1 1 0;
+		min-width: 0;
+	}
 	.st-model-label {
 		font-family: inherit;
-		font-size: max(11px, var(--text-floor, 0px));
+		font-size: 13px;
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
 		color: var(--text-strong);
 	}
 	.st-model-why {
-		margin: -4px 0 0;
+		margin: 0;
 		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
@@ -815,6 +855,7 @@
 	.st-model-pickers {
 		display: flex;
 		flex-wrap: wrap;
+		flex-shrink: 0;
 		gap: 12px;
 	}
 	.st-model-err {

@@ -5,7 +5,7 @@
  */
 export interface FixAction {
 	label: string;
-	/** An app route or an API path; `null` when the action is a command to run. */
+	/** An app route; `null` when the action is the row's own how-to, which the Fix line opens. */
 	href: string | null;
 	/** `false` when the proxy's text adds nothing to the label, so the row has no how-to to open. */
 	howTo?: boolean;
@@ -23,11 +23,16 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 		label: 'check the steerer model in Steering settings',
 		href: '/settings/steering'
 	},
-	db_cost: { label: 'open the slow statements', href: '/api/db-cost' },
+	db_cost: {
+		label: 'see how to cut the cost',
+		href: null,
+		howToText:
+			'Run EXPLAIN (ANALYZE, BUFFERS, IO) on the worst statement named in the row and fix its plan, its poll rate or its cache. The budgets are the [db_cost] section of config.toml.'
+	},
 	prompt_cache: { label: 'open Prompt cache', href: '/diagnostics/prompt-cache' },
 	thread_protocol: {
-		label: 'open Sessions',
-		href: '/sessions',
+		label: 'see what to check',
+		href: null,
 		howToText:
 			'Claude Code changed how it sends conversations. Compare a recent request body with what capture expects of a continued conversation, then fix capture before the unlinked requests reach the stored deltas.'
 	},

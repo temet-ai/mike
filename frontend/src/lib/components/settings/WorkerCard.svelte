@@ -3,6 +3,7 @@
 	import * as RadioGroup from '$lib/components/ui/radio-group';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import { toggleAppliesNote } from '$lib/api/settings';
+	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import type { Snippet } from 'svelte';
 	import SectionCard, { type SectionCardAccent } from '$lib/components/detail/SectionCard.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -40,6 +41,8 @@
 		accent?: WorkerCardAccent;
 		error?: string | null;
 		applies?: string | null;
+		/** When a change to the settings inside the card applies, stated once in the header. */
+		rowsApply?: string | null;
 	}
 
 	let {
@@ -56,7 +59,8 @@
 		children: extraContent,
 		accent = 'info',
 		error = null,
-		applies
+		applies,
+		rowsApply = null
 	}: Props = $props();
 
 	const hasBody = $derived(models.length > 0 || config.length > 0 || extraContent !== undefined);
@@ -68,6 +72,7 @@
 	}
 
 	const appliesNote = $derived(applies ? toggleAppliesNote(applies) : null);
+	const rowsNote = $derived(rowsApply ? (SETTING_APPLIES[rowsApply] ?? null) : null);
 </script>
 
 <div data-reveal>
@@ -84,6 +89,11 @@
 			<div class="wc-actions">
 				{#if error !== null}
 					<p class="wc__error" role="alert">{error}</p>
+				{/if}
+				{#if rowsNote}
+					<Tooltip text={rowsNote.detail}>
+						<Badge variant="tag-default">Settings: {rowsNote.label.toLowerCase()}</Badge>
+					</Tooltip>
 				{/if}
 				{#if appliesNote}
 					<Tooltip text={appliesNote.detail}>
@@ -134,8 +144,9 @@
 											type="button"
 											class="wc-cfg-help"
 											aria-label={`About ${c.label}`}
-											><Info size={13} aria-hidden="true" /></button
 										>
+											<Info size={13} aria-hidden="true" />
+										</button>
 									{/snippet}
 								</Tooltip>
 							{/if}

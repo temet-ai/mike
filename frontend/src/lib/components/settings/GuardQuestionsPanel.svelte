@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { TriangleAlert } from '@lucide/svelte';
+	import { ApiError } from '$lib/api';
 	import SettingsSection from './SettingsSection.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -28,6 +30,8 @@
 	let summary = $state<GuardSummary | null>(null);
 	let metrics = $state<GuardMetrics | null>(null);
 	let loadError = $state<string | null>(null);
+	/** The proxy answers 404 when no `turn-guard` steerer row exists; Retry cannot change that. */
+	let rowMissing = $state(false);
 	let rowError = $state<Record<string, string | null>>({});
 	let promotion = $state<SteerQuestionsResponse | null>(null);
 	let overrideReason = $state<Record<string, string>>({});
@@ -39,7 +43,9 @@
 			metrics = await getGuardMetrics();
 			promotion = await getSteerQuestions().catch(() => null);
 			loadError = null;
+			rowMissing = false;
 		} catch (e) {
+			rowMissing = e instanceof ApiError && e.status === 404;
 			loadError = e instanceof Error ? e.message : String(e);
 		}
 	}
@@ -123,7 +129,20 @@
 			/>
 		{/if}
 	{/snippet}
-	{#if loadError}
+	{#if rowMissing}
+		<div class="gq-pad gq-missing" data-guard-missing role="status">
+			<TriangleAlert class="gq-missing-icon" size={14} aria-hidden="true" />
+			<div>
+				<p class="gq-missing-title">
+					No turn-guard steerer exists, so there are no guard questions.
+				</p>
+				<p class="gq-line">
+					The proxy creates it only in its database migrations, and a migration skips a name that
+					was deleted. Restore the row in the database, then reload this page.
+				</p>
+			</div>
+		</div>
+	{:else if loadError}
 		<div class="gq-pad">
 			<LoadErrorBanner
 				title="Could not load the guard"
@@ -239,6 +258,22 @@
 </SettingsSection>
 
 <style>
+	.gq-missing {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--space-2);
+	}
+	.gq-missing :global(.gq-missing-icon) {
+		flex-shrink: 0;
+		margin-top: 3px;
+		color: var(--status-warning-fg);
+	}
+	.gq-missing-title {
+		margin: 0;
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--status-warning-fg);
+	}
 	.gq-pad {
 		padding: var(--space-3) calc(var(--edge-md) + var(--space-2));
 	}

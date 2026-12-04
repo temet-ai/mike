@@ -10,6 +10,7 @@
 	import FeatureToggleRow from '$lib/components/settings/FeatureToggleRow.svelte';
 	import BudgetSharesGrid from '$lib/components/settings/BudgetSharesGrid.svelte';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
+	import { groupMark, type GroupMark } from '$lib/settings/settingApplies';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import CapabilityPanel from '$lib/components/settings/CapabilityPanel.svelte';
 	import ProviderModelsGrid from '$lib/components/settings/ProviderModelsGrid.svelte';
@@ -402,7 +403,7 @@
 		<section id="configuration-catalogue" aria-label="Every setting" data-reveal>
 			<PageIntro
 				title="Every setting"
-				hint="Changes apply on the next cycle unless the row says Next message or On restart."
+				hint="Changes apply on the next cycle unless the section or a row says otherwise."
 			/>
 		</section>
 	{/if}
@@ -452,18 +453,27 @@
 					)}
 				</ProviderModelsGrid>
 			{:else}
-				<SettingsSection title={group} id={toSlug(group)} level="h3">
-					{@render settingRows(groupSettings)}
+				{@const mark = groupMark(groupSettings)}
+				<SettingsSection
+					title={group}
+					id={toSlug(group)}
+					level="h3"
+					badge={mark.badge ?? undefined}
+					badgeVariant={mark.baseApplies === 'on_restart' ? 'restart' : 'session'}
+				>
+					{@render settingRows(groupSettings, mark)}
 				</SettingsSection>
 			{/if}
 		{/each}
 	{/if}
 </SettingsPage>
 
-{#snippet settingRows(rows: SettingMeta[])}
+{#snippet settingRows(rows: SettingMeta[], mark?: GroupMark)}
 	{#each rows as setting (setting.key)}
 		<SettingRow
 			{setting}
+			baseApplies={mark?.baseApplies}
+			hideScope={mark?.hideScope}
 			loading={settingRowLoading[setting.key] ?? false}
 			error={settingRowError[setting.key] ?? null}
 			onSave={(key, value) => void handleSettingSave(key, value)}

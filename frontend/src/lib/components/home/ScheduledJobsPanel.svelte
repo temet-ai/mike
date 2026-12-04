@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { ApiError } from '$lib/api';
 	import { patchSetting } from '$lib/api/settings';
@@ -111,6 +111,15 @@
 		arm();
 	}
 
+	// A link to /#scheduled-jobs lands before the panel exists, so the browser finds no target.
+	// Scroll once, when the first jobs have rendered.
+	let scrolledToHash = false;
+	$effect(() => {
+		if (scrolledToHash || jobs.length === 0 || window.location.hash !== '#scheduled-jobs') return;
+		scrolledToHash = true;
+		void tick().then(() => document.getElementById('scheduled-jobs')?.scrollIntoView());
+	});
+
 	onMount(() => {
 		alive = true;
 		void refresh();
@@ -166,10 +175,10 @@
 		>
 			{#snippet headerActions()}
 				{#if response?.machine_name}
-					<span class="sj-machine" data-slot="scheduled-jobs-machine"
-						>{response.machine_name}{#if stale}
-							<span class="sj-stale" data-slot="scheduled-jobs-stale"> · {stale}</span>{/if}</span
-					>
+					<span class="sj-machine" data-slot="scheduled-jobs-machine">
+						{response.machine_name}{#if stale}
+							<span class="sj-stale" data-slot="scheduled-jobs-stale"> · {stale}</span>{/if}
+					</span>
 				{/if}
 			{/snippet}
 			<div class="sj-wrap">

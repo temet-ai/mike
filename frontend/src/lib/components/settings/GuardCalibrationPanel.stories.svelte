@@ -70,7 +70,7 @@
 			'0.8'
 		);
 		await expect(canvasElement.querySelector('[data-calibration-modes]')?.textContent).toContain(
-			'4 of 20 labelled each'
+			'4 of 20 per question'
 		);
 		await expect(canvasElement.querySelector('[data-calibration-block]')?.textContent).toContain(
 			'Repeats a behaviour already corrected'

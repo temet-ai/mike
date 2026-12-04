@@ -59,9 +59,11 @@
 			{/if}
 		</div>
 
-		<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>
-			{description}
-		</p>
+		{#if description !== ''}
+			<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>
+				{description}
+			</p>
+		{/if}
 
 		<p
 			class="cfg-save-status"
