@@ -69,7 +69,7 @@ async fn assert_title_search_isolates_known_session(
     Ok(())
 }
 
-async fn assert_id_search_is_exact_full_uuid_only(
+async fn assert_id_search_matches_full_uuid_and_prefix(
     client: &reqwest::Client,
     inspect_url: &str,
     known_session: &str,
@@ -115,9 +115,14 @@ async fn assert_id_search_is_exact_full_uuid_only(
         .filter_map(|r| r.get("id").and_then(|v| v.as_str().map(str::to_string)))
         .collect();
     assert!(
-        !by_prefix_ids.contains(&known_session.to_string()),
-        "an 8-char session_id prefix must NOT match (exact full-UUID only)"
+        by_prefix_ids.contains(&known_session.to_string()),
+        "an 8-char session_id prefix must find the session it starts"
     );
+    assert!(
+        !by_prefix_ids.contains(&other_session.to_string()),
+        "an 8-char session_id prefix must not return a session it does not start"
+    );
+
     Ok(())
 }
 
@@ -173,8 +178,13 @@ async fn list_sessions_search_matches_title_and_session_id() -> anyhow::Result<(
         &other_session,
     )
     .await?;
-    assert_id_search_is_exact_full_uuid_only(&client, &inspect_url, &known_session, &other_session)
-        .await?;
+    assert_id_search_matches_full_uuid_and_prefix(
+        &client,
+        &inspect_url,
+        &known_session,
+        &other_session,
+    )
+    .await?;
     assert_empty_search_equals_unfiltered(&client, &inspect_url).await?;
 
     shutdown.cancel();
