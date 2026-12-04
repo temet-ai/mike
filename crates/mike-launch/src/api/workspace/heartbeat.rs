@@ -13,6 +13,8 @@ use crate::web_base::{persist_error_response, persist_unavailable_response};
 #[derive(Debug, Deserialize)]
 pub struct HeartbeatRequestBody {
     pub session_id: Uuid,
+    #[serde(default)]
+    pub serves: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -32,6 +34,11 @@ pub async fn heartbeat(
     State(state): State<BaseState>,
     Json(body): Json<HeartbeatRequestBody>,
 ) -> Result<Json<HeartbeatResponseDto>, Response> {
+    crate::client_stages::declare_from_client(
+        &state,
+        &body.session_id.to_string(),
+        body.serves.iter().map(String::as_str),
+    );
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };

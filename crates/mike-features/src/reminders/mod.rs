@@ -15,6 +15,8 @@ pub mod workspace_briefing;
 #[cfg(test)]
 pub mod appender_tests;
 #[cfg(test)]
+pub mod client_context_findings_tests;
+#[cfg(test)]
 pub mod client_context_tests;
 #[cfg(test)]
 pub mod fork_prefix_tests;

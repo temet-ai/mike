@@ -1,7 +1,4 @@
-use std::sync::LazyLock;
-
 use bytes::Bytes;
-use dashmap::DashSet;
 use serde_json::Value;
 
 use crate::conversation::EarlierTurns;
@@ -15,7 +12,6 @@ use super::seat_role::{SeatRole, seat_role};
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
 use super::{RemindersOutcome, try_append_reminder};
 
-const MAX_TRACKED_SESSIONS: usize = 4096;
 const READ_SUBCOMMANDS: [&str; 3] = ["status", "diff", "log"];
 
 const HINT: &str = "To see what other sessions changed in this checkout, call `what_changed` (view=changes) instead of git status/diff/log; view=mine lists your own uncommitted paths and whether the check ran after your last change.";
@@ -32,8 +28,6 @@ const GIT_READ_HINT_CODES: StageManifestCodes = StageManifestCodes {
     source_finding_ids_are_lesson_ids: false,
 };
 
-static SERVED_BY_CLIENT: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
-
 pub async fn hand_over(state: &AppState, session_id: &str) -> Option<ContextBlock> {
     let toggles = state.feature_toggle_overlay.load();
     if !toggles.change_record || !toggles.client_serves_git_read_hint {
@@ -42,10 +36,11 @@ pub async fn hand_over(state: &AppState, session_id: &str) -> Option<ContextBloc
     if seat_role(state, session_id).await == SeatRole::Template {
         return None;
     }
-    if SERVED_BY_CLIENT.len() >= MAX_TRACKED_SESSIONS {
-        SERVED_BY_CLIENT.clear();
-    }
-    SERVED_BY_CLIENT.insert(session_id.to_owned());
+    crate::client_stages::declare_from_client(
+        state,
+        session_id,
+        [crate::client_stages::GIT_READ_HINT],
+    );
     Some(ContextBlock {
         stage: "git_read_hint",
         text: hint_text(),
@@ -136,7 +131,11 @@ impl RequestStage for GitReadHintStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if SERVED_BY_CLIENT.contains(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::GIT_READ_HINT,
+        ) {
             body.record_unchanged(
                 "git_read_hint",
                 "git_read_hint",

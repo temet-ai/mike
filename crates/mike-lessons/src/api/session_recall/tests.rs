@@ -7,7 +7,11 @@ use uuid::Uuid;
 
 use super::{RecallRequest, post_session_recall};
 use crate::config::ProxyConfig;
-use crate::recall_injector::{RecallInjectorConfig, answer_recall, is_served};
+use crate::recall_injector::{RecallInjectorConfig, answer_recall};
+
+fn is_served(id: &str) -> bool {
+    crate::client_stages::serves(id, crate::client_stages::RECALL)
+}
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support;

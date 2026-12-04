@@ -48,7 +48,11 @@ async fn context_answers_the_identity_block_tagged_with_its_stage() -> anyhow::R
     };
     assert_eq!(block.stage, "self_identity");
     assert!(block.text.contains(&id));
-    assert!(state.self_identity_served.contains(&id));
+    assert!(crate::client_stages::left_to_client(
+        &state,
+        &id,
+        crate::client_stages::SELF_IDENTITY
+    ));
     Ok(())
 }
 
@@ -76,8 +80,15 @@ async fn context_while_the_pool_is_stalled_answers_inside_the_prompt_budget() ->
     eprintln!("context during a 3 s pool stall answered in {elapsed:?}");
     assert!(answer.is_ok());
     assert!(elapsed < Duration::from_millis(300), "{elapsed:?}");
-    assert!(!state.change_record_tail_served.contains(&id));
-    assert!(!state.workspace_briefing_served.contains(&id));
+    for stage in [
+        crate::client_stages::CHANGE_RECORD_TAIL,
+        crate::client_stages::WORKSPACE_BRIEFING,
+    ] {
+        assert!(
+            crate::client_stages::left_to_client(&state, &id, stage),
+            "{stage} is declared before the gather, so a stalled pool cannot leave the proxy unaware"
+        );
+    }
     stall.await?;
     state.shutdown().cancel();
     db.cleanup().await

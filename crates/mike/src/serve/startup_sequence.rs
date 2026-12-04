@@ -15,6 +15,8 @@ pub(super) async fn run_startup_sequence(state: &AppState) {
 
     crate::startup::run_startup_session_sweep(state).await;
 
+    crate::startup::run_client_stages_reload(state).await;
+
     crate::startup::run_mailbox_reload(state).await;
 
     crate::startup::run_composable_session_warmup(state).await;

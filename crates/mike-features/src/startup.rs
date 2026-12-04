@@ -124,6 +124,27 @@ fn log_startup_session_sweep_failed(e: &PersistError) {
     );
 }
 
+const CLIENT_STAGES_RELOAD_DAYS: i64 = 7;
+
+pub async fn run_client_stages_reload(state: &crate::state::AppState) {
+    let Some(persist) = state.persist() else {
+        return;
+    };
+    let since = chrono::Utc::now() - chrono::Duration::days(CLIENT_STAGES_RELOAD_DAYS);
+    match crate::client_stages::reload(persist, since).await {
+        Ok(sessions) => log_client_stages_reloaded(sessions),
+        Err(error) => log_client_stages_reload_failed(&error),
+    }
+}
+
+fn log_client_stages_reloaded(sessions: usize) {
+    tracing::info!(sessions, "client stages reloaded");
+}
+
+fn log_client_stages_reload_failed(error: &PersistError) {
+    tracing::warn!(%error, "client stages: reload failed");
+}
+
 const MAILBOX_RELOAD_LIMIT: i64 = 256;
 
 const MAILBOX_STALE_CLAIM_AFTER: chrono::Duration = chrono::Duration::minutes(5);

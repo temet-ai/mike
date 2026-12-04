@@ -8,6 +8,7 @@ pub mod capture_support;
 mod capture_write_memo;
 pub mod change_log;
 pub mod change_record;
+pub mod client_stages;
 pub mod composition_usage;
 #[cfg(test)]
 pub mod connect_existing_tests;

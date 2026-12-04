@@ -12,7 +12,7 @@ use crate::launch::seat_fact::{SeatRole, seat_role};
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::reminders::client_context::{
-    ContextBlock, findings_ready_within_budget, prompt_context,
+    ContextBlock, declare_context_client, findings_ready_within_budget, prompt_context,
 };
 use crate::reminders::git_read_hint;
 use crate::state::AppState;
@@ -44,6 +44,7 @@ pub(crate) async fn post_session_context(
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
     let (mut blocks, findings_ready) = tokio::join!(
         prompt_context(&state, session, &id, &request.project),
         findings_ready_within_budget(&state, &id),

@@ -282,6 +282,24 @@ analyzer (a category analyzer or `weasel_intercept`), overlaid on top of
   serves the "all overrides for this session" lookup via its leftmost column, so no separate
   `session_id`-only index is needed.
 
+### `sessions.client_stages`
+
+Added in migration `20261204100000_session_client_stages.sql` (temet-ai/mike#611). Which injection
+stages a session's client (tether) serves itself, as the client declared them. Keyed on the session
+UUID with no foreign key, because tether declares at session start, before mike has captured a
+request. Written by `client_stages::declare_from_client` (spawned, after the in-memory set is
+updated) and read once at startup (`run_client_stages_reload`, last 7 days).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID PRIMARY KEY` | The Claude Code session id |
+| `stages` | `TEXT[] NOT NULL` | Stage names (`self_identity`, `workspace_briefing`, `change_record_tail`, `reminders`, `git_read_hint`, `memory_keeper`, `recall`, `weasel_guard`); a new declaration adds to the set |
+| `declared_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | First declaration |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Last declaration that added a stage |
+
+**Indexes:**
+- `idx_client_stages_updated_at`: `(updated_at DESC)` — the startup reload's window
+
 ---
 
 ## Domain: `runtime`

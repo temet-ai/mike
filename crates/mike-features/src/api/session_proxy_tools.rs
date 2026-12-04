@@ -79,7 +79,7 @@ pub async fn post_weasel_guard(
 ) -> Result<StatusCode, StatusCode> {
     parse_session(&id)?;
     crate::api::client_serves::require_client_serves(&state, "client_serves_weasel_guard")?;
-    crate::weasel_intercept::evidence::mark_guarded_by_client(&id);
+    crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::WEASEL_GUARD]);
     Ok(StatusCode::NO_CONTENT)
 }
 

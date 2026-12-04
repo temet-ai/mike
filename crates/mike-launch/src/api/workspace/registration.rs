@@ -46,6 +46,8 @@ pub struct RegisterRequestBody {
     pub instructions: Option<String>,
     #[serde(default)]
     pub pid: Option<i32>,
+    #[serde(default)]
+    pub serves: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,10 +64,19 @@ pub struct RegisterResponseDto {
     flow_admission: FlowAdmissionDto,
 }
 
+fn declare_client_stages(state: &LaunchState, body: &RegisterRequestBody) {
+    crate::client_stages::declare_from_client(
+        state,
+        &body.session_id.to_string(),
+        body.serves.iter().map(String::as_str),
+    );
+}
+
 pub async fn register_session(
     State(state): State<LaunchState>,
     Json(body): Json<RegisterRequestBody>,
 ) -> Result<Json<RegisterResponseDto>, Response> {
+    declare_client_stages(&state, &body);
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };

@@ -19,7 +19,11 @@ impl RequestStage for RecallInjectorStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if recall_injector::is_served(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::RECALL,
+        ) {
             body.decline(
                 "recall_injector",
                 "recall_served_by_client",
@@ -256,6 +260,7 @@ mod tests {
     async fn apply_stands_aside_only_for_the_session_the_client_took() -> anyhow::Result<()> {
         let state =
             crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+        crate::state::serve_every_stage_for_tests(&state);
         let served = uuid::Uuid::new_v4().to_string();
         let other = uuid::Uuid::new_v4().to_string();
         let raw = serde_json::to_vec(&serde_json::json!({
@@ -263,7 +268,7 @@ mod tests {
                 {"role": "assistant", "content": "<mem:recall topic=\"x\"/>"}
             ]
         }))?;
-        recall_injector::mark_served(&served);
+        crate::client_stages::declare(&served, &[crate::client_stages::RECALL]);
         assert_eq!(
             recall_reason(&state, &served, &raw).await,
             "recall_served_by_client"

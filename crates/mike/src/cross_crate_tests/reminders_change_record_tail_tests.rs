@@ -244,6 +244,7 @@ async fn context_tail_advances_the_cursor_once_and_the_stage_stands_aside() -> a
     let me = seat.me.to_string();
     seat.i_edit("src/ctx.rs").await?;
     seat.other_edits("src/ctx.rs").await?;
+    crate::reminders::client_context::declare_context_client(&state, &me, std::iter::empty());
     prompt_context_within(&state, seat.me, &me, &seat.checkout, UNBOUNDED).await;
 
     seat.other_edits("src/ctx.rs").await?;

@@ -3,7 +3,6 @@ use uuid::Uuid;
 
 use super::block::Block;
 use super::record::spawn_record;
-use super::served::mark_served;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
 use crate::state::AppState;
 
@@ -44,7 +43,11 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         spawn_record(state.persist().cloned(), record);
     }
     let block = outcome.block?;
-    mark_served(&ask.session.to_string());
+    crate::client_stages::declare_from_client(
+        state,
+        &ask.session.to_string(),
+        [crate::client_stages::MEMORY_KEEPER],
+    );
     Some(block)
 }
 

@@ -27,7 +27,10 @@ pub fn tail_reminder_text(lines: &[String]) -> String {
         text.push_str("\n- ");
         text.push_str(line);
     }
-    crate::wire::system_reminder::block(crate::wire::system_reminder::Producer::ChangeRecordTail, &text)
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::ChangeRecordTail,
+        &text,
+    )
 }
 
 pub async fn tail_reminder(
@@ -64,7 +67,11 @@ impl RequestStage for ChangeRecordTailStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if ctx.state.change_record_tail_served.contains(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::CHANGE_RECORD_TAIL,
+        ) {
             body.record_unchanged(
                 "change_record_tail",
                 "change_record_tail",

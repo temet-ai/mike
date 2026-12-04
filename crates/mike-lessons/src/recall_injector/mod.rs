@@ -33,17 +33,6 @@ use crate::store::persistence::PersistHandle;
 pub use crate::store::persistence::lessons::LessonRow;
 pub use parser::scan_recall_tags;
 
-static SERVED_BY_CLIENT: std::sync::LazyLock<dashmap::DashSet<String>> =
-    std::sync::LazyLock::new(dashmap::DashSet::new);
-
-pub fn mark_served(session_id: &str) {
-    SERVED_BY_CLIENT.insert(session_id.to_owned());
-}
-
-pub fn is_served(session_id: &str) -> bool {
-    SERVED_BY_CLIENT.contains(session_id)
-}
-
 pub use crate::lessons_settings::RecallInjectorConfig;
 
 #[derive(Debug)]

@@ -79,12 +79,6 @@ pub struct AppState {
 
     pub workspace_roster_deliveries: Arc<crate::api::workspace::RosterDeliveries>,
 
-    pub workspace_briefing_served: Arc<dashmap::DashSet<String>>,
-
-    pub self_identity_served: Arc<dashmap::DashSet<String>>,
-
-    pub change_record_tail_served: Arc<dashmap::DashSet<String>>,
-
     pub model_catalogue: Arc<crate::steerer::model_catalogue::ModelCatalogue>,
 
     pub openrouter_usage_cache: Arc<crate::api::usage::OpenRouterUsageCache>,

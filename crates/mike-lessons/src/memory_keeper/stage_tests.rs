@@ -8,7 +8,6 @@ use serde_json::json;
 
 use super::super::arm::{KeeperArm, arm_for};
 use super::super::resolve::ThreadFacts;
-use super::super::served::mark_served;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
 use super::*;
 use crate::extract::request::TurnOrigin;
@@ -73,6 +72,7 @@ fn body(prompt: &str) -> Result<Vec<u8>> {
 async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
+    crate::state::serve_every_stage_for_tests(&state);
     state
         .keeper_snapshot
         .store(Arc::new(snapshot_with_linked(session)));
@@ -128,7 +128,7 @@ async fn apply_body_already_carrying_a_card_marker_is_left_unchanged() -> Result
 #[tokio::test]
 async fn apply_session_served_by_a_client_is_left_unchanged() -> Result<()> {
     let session = nth_session_in(KeeperArm::Keeper, 1)?;
-    mark_served(&session.to_string());
+    crate::client_stages::declare(&session.to_string(), &[crate::client_stages::MEMORY_KEEPER]);
     let out = run_stage(session, "continue").await?;
     assert!(!out.filter_applied());
     Ok(())

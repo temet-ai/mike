@@ -1,8 +1,6 @@
 use std::future::Future;
-use std::sync::LazyLock;
 use std::time::Duration;
 
-use dashmap::DashSet;
 use serde::Serialize;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -31,10 +29,23 @@ pub struct ContextBlock {
 const CONTEXT_BUDGET: Duration = Duration::from_millis(200);
 const FINDINGS_READY_BUDGET: Duration = Duration::from_millis(50);
 
-static REMINDERS_SERVED: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
+pub const IMPLIED_STAGES: [&str; 4] = [
+    crate::client_stages::SELF_IDENTITY,
+    crate::client_stages::WORKSPACE_BRIEFING,
+    crate::client_stages::CHANGE_RECORD_TAIL,
+    crate::client_stages::REMINDERS,
+];
 
-pub fn reminders_served_by_client(session_id: &str) -> bool {
-    REMINDERS_SERVED.contains(session_id)
+pub fn declare_context_client<'a>(
+    state: &AppState,
+    session_id: &str,
+    serves: impl IntoIterator<Item = &'a str>,
+) {
+    crate::client_stages::declare_from_client(
+        state,
+        session_id,
+        IMPLIED_STAGES.into_iter().chain(serves),
+    );
 }
 
 pub fn client_text_reached(body: &[u8], text: &str, earlier: &EarlierTurns) -> bool {
@@ -132,23 +143,20 @@ pub async fn prompt_context_within(
     let toggles = state.resolve_session_toggles(session_id);
     let serves_identity = toggles.self_identity_reminder
         && crate::state::client_serves(state, "client_serves_self_identity");
-    if serves_identity && gathered.role != Some(SeatRole::Template) {
-        state.self_identity_served.insert(session_id.to_owned());
-    }
-    if !matches!(gathered.role, Some(SeatRole::Plain | SeatRole::Fork)) {
-        return Vec::new();
-    }
     let mut blocks = Vec::new();
-    if serves_identity && !crate::explained::given(session_id, crate::explained::SELF_IDENTITY) {
+    if serves_identity
+        && gathered.role != Some(SeatRole::Template)
+        && !crate::explained::given(session_id, crate::explained::SELF_IDENTITY)
+    {
         blocks.push(ContextBlock {
             stage: "self_identity",
             text: self_identity_text(session_id),
         });
     }
+    if !matches!(gathered.role, Some(SeatRole::Plain | SeatRole::Fork)) {
+        return blocks;
+    }
     if let Some((mut briefing, roster)) = gathered.briefing {
-        state
-            .workspace_briefing_served
-            .insert(session_id.to_owned());
         let roster_text = client_roster_text(state, session_id, &roster);
         if briefing.protocol {
             briefing.roster = roster_text;
@@ -156,16 +164,12 @@ pub async fn prompt_context_within(
         blocks.extend(briefing_blocks(&briefing));
     }
     if let Some(lines) = gathered.tail {
-        state
-            .change_record_tail_served
-            .insert(session_id.to_owned());
         blocks.extend(lines.map(|lines| ContextBlock {
             stage: "change_record_tail",
             text: tail_reminder_text(&lines),
         }));
     }
     if let Some(text) = gathered.findings {
-        REMINDERS_SERVED.insert(session_id.to_owned());
         blocks.push(ContextBlock {
             stage: "reminders",
             text,

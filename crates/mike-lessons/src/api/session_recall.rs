@@ -68,7 +68,7 @@ pub async fn post_session_recall(
         }
         None => RecallAnswer::default(),
     };
-    recall_injector::mark_served(&id);
+    crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::RECALL]);
     Ok(Json(RecallResponse {
         topics: request.topics,
         lesson_ids: answer.lesson_ids,

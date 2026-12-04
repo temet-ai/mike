@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use super::block::{Block, KEEPER_MARKER_OPEN};
 use super::record::spawn_record;
-use super::served::served_by_client;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
 use crate::conversation::EarlierTurns;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
@@ -34,7 +33,12 @@ impl RequestStage for MemoryKeeperStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if served_by_client(ctx.session_id) || carries_marker_with(body.body(), body.earlier()) {
+        let served = crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::MEMORY_KEEPER,
+        );
+        if served || carries_marker_with(body.body(), body.earlier()) {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_served_by_client");
             return;
         }

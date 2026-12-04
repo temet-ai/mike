@@ -217,6 +217,18 @@ impl RequestStage for WorkspaceBriefingStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::WORKSPACE_BRIEFING,
+        ) {
+            body.record_unchanged(
+                "workspace_briefing",
+                "workspace_briefing",
+                "workspace_briefing_served_by_client",
+            );
+            return;
+        }
         let role = super::seat_role::seat_role(ctx.state, ctx.session_id).await;
         if role == super::seat_role::SeatRole::Template {
             body.record_unchanged(

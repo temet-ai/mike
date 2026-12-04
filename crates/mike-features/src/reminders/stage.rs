@@ -138,7 +138,11 @@ impl RequestStage for SelfIdentityStage {
 }
 
 fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Option<&'static str> {
-    if ctx.state.self_identity_served.contains(ctx.session_id) {
+    if crate::client_stages::left_to_client(
+        ctx.state,
+        ctx.session_id,
+        crate::client_stages::SELF_IDENTITY,
+    ) {
         return Some("self_identity_served_by_client");
     }
     let id_line = format!(
@@ -167,7 +171,11 @@ impl RequestStage for RemindersStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if super::client_context::reminders_served_by_client(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::REMINDERS,
+        ) {
             body.record_unchanged("reminders", "reminders", "reminders_served_by_client");
             return;
         }
