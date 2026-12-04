@@ -37,3 +37,33 @@ export async function getTurnVerdicts(turnId: number): Promise<TurnVerdictsPage>
 	}
 	return (await res.json()) as TurnVerdictsPage;
 }
+
+/** One session-judge verdict. Wire shape follows crates/mike-features/src/store/persistence/session_end/reads.rs. */
+export interface SessionVerdict {
+	id: number;
+	outcome: string;
+	quality_score: number | null;
+	rationale: string | null;
+	judge_model: string;
+	rubric_version: number;
+	judged_at: string;
+	mode: string;
+	bundle_id: number | null;
+	end_label: string | null;
+	failure_tags: string[];
+}
+
+export interface SessionVerdictsPage {
+	session_id: string;
+	total: number;
+	verdicts: SessionVerdict[];
+}
+
+export async function getSessionVerdicts(sessionId: string): Promise<SessionVerdictsPage> {
+	const path = `/api/sessions/${encodeURIComponent(sessionId)}/verdicts`;
+	const res = await fetch(path, { headers: { accept: 'application/json' } });
+	if (!res.ok) {
+		throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
+	}
+	return (await res.json()) as SessionVerdictsPage;
+}

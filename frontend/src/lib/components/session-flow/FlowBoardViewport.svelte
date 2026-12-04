@@ -80,6 +80,17 @@
 	});
 
 	let userZoom = $state<number | null>(null);
+	// A phone-width frame would fit the 1372px board at about a quarter scale, where the chip text is
+	// unreadable. It starts at 1:1 and pans sideways instead; Fit stays one tap away.
+	const NARROW_FRAME_PX = 700;
+	const narrow = $derived(frameW > 0 && frameW < NARROW_FRAME_PX);
+	let narrowStartApplied = false;
+	$effect(() => {
+		if (narrow && !narrowStartApplied && userZoom === null) {
+			narrowStartApplied = true;
+			userZoom = 1;
+		}
+	});
 	let panX = $state(0);
 	let panY = $state(0);
 
@@ -190,6 +201,7 @@
 		bind:this={frameEl}
 		style="height: {frameHeightPx}px;"
 		data-dragging={dragging || undefined}
+		data-narrow={narrow || undefined}
 		onwheel={handleWheel}
 		onpointerdown={handlePointerDown}
 		onpointermove={handlePointerMove}
@@ -242,6 +254,9 @@
 		overflow: hidden;
 		background: var(--surface-card);
 		touch-action: none;
+	}
+	.fbv-frame[data-narrow] {
+		touch-action: pan-y;
 	}
 	.fbv-frame[data-dragging] {
 		cursor: grabbing;

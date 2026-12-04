@@ -84,6 +84,12 @@
 		height: 10px;
 		background: var(--border-strong);
 	}
+	.flow-markers__label,
+	.flow-markers__clock {
+		position: relative;
+		z-index: 1;
+		background: var(--surface-card);
+	}
 	.flow-markers__label {
 		font-family: var(--font-mono);
 		font-size: 11px;

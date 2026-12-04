@@ -1873,10 +1873,10 @@
 		transition: grid-template-columns 220ms ease-out;
 	}
 
-	/* Phone text floor: the 9px micro size reads as the 12px small size inside the shell. */
+	/* Phone text floor: the 9px micro size reads as the 13px medium size inside the shell. */
 	@media (max-width: 47.999rem) {
 		.shell {
-			--text-micro: var(--text-sm);
+			--text-micro: var(--text-md);
 		}
 	}
 	.app > .nav-slot {

@@ -95,8 +95,12 @@
 </DataTable>
 
 <style>
-	/* A phone shows each break as a stacked card: one labelled line per column. */
-	@media (max-width: 47.999rem) {
+	/* Beside a narrow card each break is four lines: when · kind · where, the cause, the numbers, the links.
+	   It follows the card's width, not the window's. */
+	:global(.cbt) {
+		container-type: inline-size;
+	}
+	@container (max-width: 40rem) {
 		:global(.cbt .dt thead) {
 			position: absolute;
 			width: 1px;
@@ -105,29 +109,63 @@
 			clip-path: inset(50%);
 		}
 		:global(.cbt .dt),
-		:global(.cbt .dt tbody),
-		:global(.cbt .dt-row) {
+		:global(.cbt .dt tbody) {
 			display: block;
 		}
 		:global(.cbt .dt-row) {
-			padding: var(--space-2) 0;
+			display: flex;
+			flex-wrap: wrap;
+			column-gap: var(--space-2);
+			padding: var(--space-2) var(--space-3);
 			border-bottom: var(--hairline) solid var(--border-default);
 		}
 		:global(.cbt .dt-cell) {
-			display: flex;
-			justify-content: space-between;
-			gap: var(--space-3);
+			display: block;
+			padding: 0;
 			border-bottom: 0;
 			text-align: left;
 		}
-		:global(.cbt .dt-cell)::before {
-			content: attr(data-label);
-			flex: 0 0 7rem;
+		:global(.cbt .dt-cell[data-label='When']),
+		:global(.cbt .dt-cell[data-label='Session']) {
+			order: 1;
+		}
+		:global(.cbt .dt-cell[data-label='Kind']) {
+			order: 2;
+		}
+		:global(.cbt .dt-cell[data-label='Where']) {
+			order: 3;
+		}
+		:global(.cbt .dt-cell[data-label='Cause']) {
+			order: 4;
+			flex: 1 0 100%;
+		}
+		:global(.cbt .dt-cell[data-label='Tokens rewritten']) {
+			order: 5;
+		}
+		:global(.cbt .dt-cell[data-label='Gap']) {
+			order: 6;
+		}
+		:global(.cbt .dt-cell[data-label='Requests']) {
+			order: 7;
+			flex: 1 0 100%;
+		}
+		:global(.cbt .dt-cell[data-label='Kind'])::before,
+		:global(.cbt .dt-cell[data-label='Where'])::before,
+		:global(.cbt .dt-cell[data-label='Gap'])::before {
+			content: '\00b7\00a0';
 			color: var(--text-3);
 		}
-		:global(.cbt .dt-cell > *) {
-			min-width: 0;
-			text-align: right;
+		:global(.cbt .dt-cell[data-label='Gap'])::before {
+			content: '\00b7\00a0gap\00a0';
+		}
+		:global(.cbt .dt-cell[data-label='Tokens rewritten'])::after {
+			content: '\00a0tokens';
+			color: var(--text-3);
+		}
+		:global(.cbt .dt-cell[data-label='Requests']) .cbt-requests {
+			flex-direction: row;
+			flex-wrap: wrap;
+			column-gap: var(--space-3);
 		}
 	}
 	.cbt-cause,

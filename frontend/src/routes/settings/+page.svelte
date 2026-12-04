@@ -405,6 +405,11 @@
 	.cfg-nowrap {
 		white-space: nowrap;
 	}
+	/* The hint sits on the text line and hugs the comma that follows it. */
+	.cfg-nowrap :global(.help-hint-trigger) {
+		vertical-align: text-bottom;
+		margin-right: -3px;
+	}
 	.cfg-find-count {
 		color: var(--text-3);
 		font-size: var(--text-xs);

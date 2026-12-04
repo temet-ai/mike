@@ -242,7 +242,7 @@
 			display: none;
 		}
 		.topbar .mini-btn {
-			font-size: var(--text-sm);
+			font-size: var(--text-md);
 			min-height: var(--control-h);
 		}
 		/* Pause, refresh, theme and help are icons on a phone; Tooltip and aria-label keep their names. */

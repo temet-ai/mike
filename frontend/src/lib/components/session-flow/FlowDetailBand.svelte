@@ -799,6 +799,16 @@
 				<span class="fdb-hint">Pick anything on the board</span>
 			</Tooltip>
 		{/if}
+		{#if canFollow}
+			<button
+				type="button"
+				class="fdb-btn"
+				aria-pressed={followId === selectedActor!.id}
+				onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
+			>
+				{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
+			</button>
+		{/if}
 		{#if selection !== null}
 			<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
 		{/if}
@@ -967,16 +977,6 @@
 							<ArrowUpRight size={11} aria-hidden="true" />
 						</button>
 					{/if}
-					{#if canFollow}
-						<button
-							type="button"
-							class="fdb-btn"
-							aria-pressed={followId === selectedActor!.id}
-							onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
-						>
-							{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
-						</button>
-					{/if}
 				</div>
 			</div>
 
@@ -1014,8 +1014,16 @@
 								<span class="fdb-spacer"></span>
 								{#if answerPanel.note}<span class="fdb-text__note">{answerPanel.note}</span>{/if}
 							</div>
-							<button type="button" class="fdb-answer__body" onclick={() => openModal('answer')}>
-								{answerPanel.text}
+							<button
+								type="button"
+								class="fdb-answer__body"
+								onclick={() => openModal('answer')}
+								aria-label="Open the full {answerPanel.title}"
+							>
+								<span class="fdb-answer__text">{answerPanel.text}</span>
+								<span class="fdb-text__readfull">
+									<Maximize2 size={10} aria-hidden="true" />Read full
+								</span>
 							</button>
 						</div>
 					{:else if panelStatus === 'active'}
@@ -1293,6 +1301,19 @@
 		background: var(--border-default);
 		padding: var(--hairline);
 	}
+	/* With no text beside it the usage runs full width: tiles wrap and stretch, no tile sits alone. */
+	.fdb-agent__main:only-child .fdb-usage__grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		padding: 0;
+		background: none;
+	}
+	.fdb-agent__main:only-child .fdb-usage__cell {
+		flex: 1 1 12rem;
+		grid-column: auto;
+		box-shadow: inset 0 0 0 1px var(--border-default);
+	}
 	.fdb-usage__cell {
 		display: flex;
 		flex-direction: column;
@@ -1425,6 +1446,15 @@
 		overflow-wrap: anywhere;
 		text-align: left;
 		cursor: zoom-in;
+		position: relative;
+	}
+	/* Same height as the prompt above it; the whole answer opens with Read full. */
+	.fdb-answer__text {
+		display: block;
+		max-height: 150px;
+		overflow: hidden;
+		-webkit-mask-image: linear-gradient(#000 62%, transparent);
+		mask-image: linear-gradient(#000 62%, transparent);
 	}
 
 	.fdb-running {
