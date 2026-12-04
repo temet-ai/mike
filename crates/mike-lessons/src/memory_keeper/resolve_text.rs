@@ -73,7 +73,7 @@ impl Text {
     }
 }
 
-const HARNESS_TAGS: &[&str] = &["system-reminder", "task-notification"];
+const HARNESS_TAGS: &[&str] = &[crate::wire::system_reminder::TAG, "task-notification"];
 
 pub fn operator_text(prompt: &str) -> Option<String> {
     let mut text = prompt.to_owned();

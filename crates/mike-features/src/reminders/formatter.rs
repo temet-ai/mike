@@ -1,4 +1,5 @@
 use crate::store::models::Diagnostic;
+use crate::wire::system_reminder::{Producer, block};
 
 pub fn build_reminder_text(findings: &[Diagnostic]) -> Option<String> {
     if findings.is_empty() {
@@ -6,7 +7,6 @@ pub fn build_reminder_text(findings: &[Diagnostic]) -> Option<String> {
     }
 
     let mut out = String::new();
-    out.push_str("<system-reminder source=\"proxy-reminders\">\n");
     out.push_str("Your previous response contained anti-patterns flagged by the proxy:\n");
     for diag in findings {
         let matched = sanitize_for_inline(&diag.matched_text);
@@ -18,10 +18,9 @@ pub fn build_reminder_text(findings: &[Diagnostic]) -> Option<String> {
         out.push('\n');
     }
     out.push_str(
-        "Restate with appropriate confidence, or declare `Blocked: <reason>` if uncertain.\n",
+        "Restate with appropriate confidence, or declare `Blocked: <reason>` if uncertain.",
     );
-    out.push_str("</system-reminder>");
-    Some(out)
+    Some(block(Producer::Diagnostics, &out))
 }
 
 pub fn build_lessons_reminder_text(lessons: &[(String, String)]) -> Option<String> {
@@ -30,8 +29,6 @@ pub fn build_lessons_reminder_text(lessons: &[(String, String)]) -> Option<Strin
     }
 
     let mut out = String::new();
-    out.push_str(LESSON_REMINDER_OPEN_TAG);
-    out.push('\n');
     out.push_str("Lessons recorded from prior sessions:\n");
     for (kind, text) in lessons {
         let kind_s = sanitize_for_inline(kind);
@@ -42,13 +39,9 @@ pub fn build_lessons_reminder_text(lessons: &[(String, String)]) -> Option<Strin
         out.push_str(text_trimmed);
         out.push('\n');
     }
-    out.push_str(SYSTEM_REMINDER_CLOSE_TAG);
-    Some(out)
+    out.pop();
+    Some(block(Producer::Lessons, &out))
 }
-
-pub const LESSON_REMINDER_OPEN_TAG: &str = "<system-reminder source=\"proxy-lessons\">";
-
-pub const SYSTEM_REMINDER_CLOSE_TAG: &str = "</system-reminder>";
 
 pub fn sanitize_for_inline(s: &str) -> String {
     let trimmed = s.trim();

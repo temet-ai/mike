@@ -1,7 +1,7 @@
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::models::ReminderSource;
 use crate::store::models::RequestId;
-use crate::store::models::{SELF_IDENTITY_ID_LINE, SELF_IDENTITY_MARKER};
+use crate::store::models::SELF_IDENTITY_ID_LINE;
 
 use super::{RemindersOutcome, push_or_append_reminder};
 
@@ -34,8 +34,9 @@ pub async fn apply_self_identity(req: SelfIdentityRequest<'_>) -> RemindersOutco
 }
 
 pub fn self_identity_text(session_id: &str) -> String {
-    format!(
-        "<system-reminder source=\"{SELF_IDENTITY_MARKER}\">\n{SELF_IDENTITY_ID_LINE}{session_id}\n</system-reminder>"
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::SelfIdentity,
+        &format!("{SELF_IDENTITY_ID_LINE}{session_id}"),
     )
 }
 

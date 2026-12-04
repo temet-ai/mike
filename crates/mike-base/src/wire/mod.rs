@@ -8,5 +8,6 @@ pub mod prompt_classify;
 pub mod read_dedup;
 pub mod sse_message;
 pub mod steering_block;
+pub mod system_reminder;
 pub mod text_span;
 pub mod volatile;

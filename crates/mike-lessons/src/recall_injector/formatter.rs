@@ -1,11 +1,12 @@
 use crate::store::persistence::lessons::LessonRow;
+use crate::wire::system_reminder::{Producer, block};
 
 pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<String> {
     if rows.is_empty() {
         return None;
     }
 
-    let mut out = String::from("<system-reminder>\nRecalled project memory:");
+    let mut out = String::new();
 
     let requested_topics: std::collections::HashSet<&str> =
         topics.iter().map(|s| s.as_str()).collect();
@@ -25,13 +26,14 @@ pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<S
         }
     }
 
-    out.push_str("\n</system-reminder>");
-
-    if out == "<system-reminder>\nRecalled project memory:\n</system-reminder>" {
+    if out.is_empty() {
         return None;
     }
 
-    Some(out)
+    Some(block(
+        Producer::Recall,
+        &format!("Recalled project memory:{out}"),
+    ))
 }
 
 pub const MEMORY_TAG_GRAMMAR: &str = "Write <mem:recall topic=\"X\"/> in the last reply of a turn and topic X's stored text is added to your next turn; a topic made into a skill is also in this session's skill catalog. To record a rule for later sessions without a tool call, write <mem:update topic=\"X\" kind=\"correction|convention|warning|preference\">the rule</mem:update> in the last reply of a turn; it is stored as a lesson on topic X. Both are read only from that reply: text before a tool call does not carry them.";
@@ -54,12 +56,7 @@ pub fn memory_note(topics: &[String], explain: bool) -> Option<String> {
     if explain {
         lines.push(MEMORY_TAG_GRAMMAR.to_owned());
     }
-    (!lines.is_empty()).then(|| {
-        format!(
-            "<system-reminder>\n{}\n</system-reminder>",
-            lines.join("\n")
-        )
-    })
+    (!lines.is_empty()).then(|| block(Producer::MemoryNote, &lines.join("\n")))
 }
 
 pub fn memory_note_for(session: &str, topics: &[String]) -> Option<String> {

@@ -2,7 +2,7 @@
 title: "Injection trust in Claude Code and Codex"
 status: active
 created: 2026-09-29
-updated: 2026-11-24
+updated: 2026-12-04
 summary: Source framing, transcript persistence, and delivery evidence for Mike context in Claude Code and Codex.
 ---
 
@@ -378,6 +378,17 @@ the call is refused from a `command.run` hook ("it would wait on the turn this
 hook is holding"), and it works from `turn.complete`; a first prompt that
 starts with `/goal` arms it too. The judge reads only the conversation, so a
 goal whose evidence lives in a note or a file is never met.
+
+## Writing a `<system-reminder>` block
+
+Build every block with `wire::system_reminder::block(Producer::…, body)` in
+`crates/mike-base/src/wire/system_reminder.rs`. Use `inline_block` only for the
+steering note, which has no newlines. The `Producer` enum lists every part of mike
+that writes a block, with the `source=` attribute each one carries. To find every
+place that writes one kind of block, search for its `Producer::` variant. Parsers
+read the tag through the module's `OPEN`, `OPEN_PREFIX`, `CLOSE` and `TAG`
+constants. A test in `system_reminder_tests.rs` fails when a non-test Rust file
+writes the tag by hand.
 
 ## Checking a route yourself
 

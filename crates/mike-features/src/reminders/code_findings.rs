@@ -75,9 +75,9 @@ pub fn note_text(notes: &[CodeNote]) -> String {
 }
 
 pub fn reminder_text(notes: &[CodeNote]) -> String {
-    format!(
-        "<system-reminder>\n{}\n</system-reminder>",
-        note_text(notes)
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::CodeFindings,
+        &note_text(notes),
     )
 }
 

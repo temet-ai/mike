@@ -22,14 +22,12 @@ const CHANGE_RECORD_TAIL_CODES: StageManifestCodes = StageManifestCodes {
 };
 
 pub fn tail_reminder_text(lines: &[String]) -> String {
-    let mut text = format!("<system-reminder>\n{TAIL_HEADING}\n");
+    let mut text = TAIL_HEADING.to_owned();
     for line in lines {
-        text.push_str("- ");
+        text.push_str("\n- ");
         text.push_str(line);
-        text.push('\n');
     }
-    text.push_str("</system-reminder>");
-    text
+    crate::wire::system_reminder::block(crate::wire::system_reminder::Producer::ChangeRecordTail, &text)
 }
 
 pub async fn tail_reminder(

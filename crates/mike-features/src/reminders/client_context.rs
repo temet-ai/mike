@@ -188,9 +188,9 @@ pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {
     if briefing.protocol {
         blocks.push(ContextBlock {
             stage: "workspace_protocol",
-            text: format!(
-                "<system-reminder source=\"proxy-workspace-protocol\">\n{}\n</system-reminder>",
-                protocol_text(briefing.fleet_seat)
+            text: crate::wire::system_reminder::block(
+                crate::wire::system_reminder::Producer::WorkspaceProtocol,
+                &protocol_text(briefing.fleet_seat),
             ),
         });
     }

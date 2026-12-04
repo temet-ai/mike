@@ -1,9 +1,13 @@
 use crate::wire::manifest::sha256_hex;
+use crate::wire::system_reminder::{Producer, block};
 
 use super::resolve::{Pick, Resolution};
 use super::snapshot::ProjectThreads;
 
-pub const KEEPER_SOURCE: &str = "memory-keeper";
+pub const KEEPER_SOURCE: &str = match Producer::MemoryKeeper.source() {
+    Some(source) => source,
+    None => "",
+};
 pub const KEEPER_MARKER_OPEN: &str = "[keeper:";
 const HASH_CHARS: usize = 12;
 const SUMMARY_CHARS: usize = 120;
@@ -21,9 +25,7 @@ pub fn render(threads: &ProjectThreads, resolution: &Resolution) -> Option<Block
         Resolution::None => return None,
     };
     let hash = short_hash(&body);
-    let text = format!(
-        "<system-reminder source=\"{KEEPER_SOURCE}\">\n{KEEPER_MARKER_OPEN}{hash}]\n{body}\n</system-reminder>"
-    );
+    let text = block(Producer::MemoryKeeper, &format!("{KEEPER_MARKER_OPEN}{hash}]\n{body}"));
     Some(Block { text, hash })
 }
 

@@ -1,6 +1,7 @@
 use serde_json::Value;
 
-use super::formatter::{LESSON_REMINDER_OPEN_TAG, SYSTEM_REMINDER_CLOSE_TAG, sanitize_for_inline};
+use super::formatter::sanitize_for_inline;
+use crate::wire::system_reminder::{CLOSE, Producer};
 
 pub struct LessonMatchCandidate {
     pub id: i64,
@@ -36,10 +37,10 @@ fn collect_blocks_from_value(value: &Value, out: &mut Vec<String>) {
 
 fn collect_blocks_from_str(s: &str, out: &mut Vec<String>) {
     let trimmed = s.trim();
-    let Some(after_open) = trimmed.strip_prefix(LESSON_REMINDER_OPEN_TAG) else {
+    let Some(after_open) = trimmed.strip_prefix(Producer::Lessons.open_tag().as_str()) else {
         return;
     };
-    let Some(close_at) = after_open.find(SYSTEM_REMINDER_CLOSE_TAG) else {
+    let Some(close_at) = after_open.find(CLOSE) else {
         return;
     };
     out.push(after_open[..close_at].to_string());

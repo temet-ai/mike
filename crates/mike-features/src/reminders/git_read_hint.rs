@@ -18,7 +18,11 @@ use super::{RemindersOutcome, try_append_reminder};
 const MAX_TRACKED_SESSIONS: usize = 4096;
 const READ_SUBCOMMANDS: [&str; 3] = ["status", "diff", "log"];
 
-const HINT_TEXT: &str = "<system-reminder>\nTo see what other sessions changed in this checkout, call `what_changed` (view=changes) instead of git status/diff/log; view=mine lists your own uncommitted paths and whether the check ran after your last change.\n</system-reminder>";
+const HINT: &str = "To see what other sessions changed in this checkout, call `what_changed` (view=changes) instead of git status/diff/log; view=mine lists your own uncommitted paths and whether the check ran after your last change.";
+
+fn hint_text() -> String {
+    crate::wire::system_reminder::block(crate::wire::system_reminder::Producer::GitReadHint, HINT)
+}
 
 const GIT_READ_HINT_CODES: StageManifestCodes = StageManifestCodes {
     stage: "git_read_hint",
@@ -44,7 +48,7 @@ pub async fn hand_over(state: &AppState, session_id: &str) -> Option<ContextBloc
     SERVED_BY_CLIENT.insert(session_id.to_owned());
     Some(ContextBlock {
         stage: "git_read_hint",
-        text: HINT_TEXT.to_owned(),
+        text: hint_text(),
     })
 }
 
@@ -112,7 +116,7 @@ pub fn hint_reminder(
     try_append_reminder(
         body_bytes,
         ReminderSource::Diagnostic,
-        HINT_TEXT.to_owned(),
+        hint_text(),
         Vec::new(),
         0,
         request_id,
@@ -164,7 +168,7 @@ impl RequestStage for GitReadHintStage {
                 new_bytes: new_bytes.as_ref(),
                 targets: Vec::new(),
                 reason_code: "git_read_hint_injected",
-                detail: Some(format!("injected {} bytes", HINT_TEXT.len())),
+                detail: Some(format!("injected {} bytes", hint_text().len())),
             },
         );
     }

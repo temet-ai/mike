@@ -90,9 +90,9 @@ impl MailboxEnvelope<'_> {
     }
 
     pub fn render_as(&self, sender: Option<&str>) -> String {
-        format!(
-            "<system-reminder>\n{}\n</system-reminder>",
-            self.letter_as(sender)
+        crate::wire::system_reminder::block(
+            crate::wire::system_reminder::Producer::Mail,
+            &self.letter_as(sender),
         )
     }
 

@@ -4,7 +4,7 @@ pub const MIKE_SENDER: &str = "mike";
 
 pub fn is_mail_text(text: &str) -> bool {
     text.lines().any(|line| {
-        line.trim_start_matches("<system-reminder>")
+        line.trim_start_matches(super::system_reminder::OPEN)
             .strip_prefix(MAIL_LEAD)
             .and_then(|rest| rest.split_once(": "))
             .is_some_and(|(who, _)| {

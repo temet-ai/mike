@@ -2,8 +2,7 @@ use crate::wire::mail_text::MAIL_LEAD;
 
 const CHANNEL_SOURCE: &str = "<channel source=";
 const PEER_LEAD: &str = "Another Claude session sent a message";
-const REMINDER_OPEN: &str = "<system-reminder";
-const REMINDER_CLOSE: &str = "</system-reminder";
+use crate::wire::system_reminder::{CLOSE_PREFIX as REMINDER_CLOSE, OPEN_PREFIX as REMINDER_OPEN};
 
 pub fn is_injected(text: &str) -> bool {
     let trimmed = text.trim_start();

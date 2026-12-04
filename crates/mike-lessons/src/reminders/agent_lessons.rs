@@ -141,7 +141,6 @@ fn build_agent_lessons_reminder_text(
     }
     let label = sanitize_persona_label(persona);
     let mut out = String::new();
-    out.push_str("<system-reminder source=\"proxy-agent-lessons\">\n");
     out.push_str(&format!(
         "Lessons recorded for agent \"{label}\" from prior sessions:\n"
     ));
@@ -153,8 +152,11 @@ fn build_agent_lessons_reminder_text(
         out.push_str(text.trim());
         out.push('\n');
     }
-    out.push_str("</system-reminder>");
-    Some(out)
+    out.pop();
+    Some(crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::AgentLessons,
+        &out,
+    ))
 }
 
 fn sanitize_persona_label(s: &str) -> String {

@@ -27,8 +27,7 @@ pub const NO_AT: f64 = 0.3;
 pub const APPLIES_AT: f64 = 0.5;
 
 const CARD_TAGS: [&str; 3] = ["[thread:", "[entry:", "[keeper:"];
-const REMINDER_OPEN: &str = "<system-reminder";
-const REMINDER_CLOSE: &str = "</system-reminder>";
+use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN_PREFIX as REMINDER_OPEN};
 const CHANNEL_OPEN: &str = "<channel ";
 const CHANNEL_CLOSE: &str = "</channel>";
 

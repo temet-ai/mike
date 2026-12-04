@@ -1,7 +1,7 @@
 use crate::wire::machine_text;
 
 const BLOCK_TAGS: [&str; 4] = [
-    "system-reminder",
+    crate::wire::system_reminder::TAG,
     "task-notification",
     "channel",
     "local-command-",

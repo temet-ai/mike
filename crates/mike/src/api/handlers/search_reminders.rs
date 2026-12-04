@@ -1,5 +1,4 @@
-const REMINDER_OPEN: &str = "<system-reminder>";
-const REMINDER_CLOSE: &str = "</system-reminder>";
+use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN as REMINDER_OPEN};
 
 pub(super) fn reminder_spans(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();

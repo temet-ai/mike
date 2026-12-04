@@ -70,8 +70,7 @@ pub fn digest(candidate: &RosterCandidate, turns: &[RecentTurn]) -> String {
 }
 
 pub fn strip_reminders(text: &str) -> String {
-    const OPEN: &str = "<system-reminder";
-    const CLOSE: &str = "</system-reminder>";
+    use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX as OPEN};
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(OPEN) {

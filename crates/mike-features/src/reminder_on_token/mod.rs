@@ -102,7 +102,10 @@ fn replace_block(value: &mut Value, msg_idx: usize, block_idx: usize, answer: &s
     if let Some(block) = block_mut(value, msg_idx, block_idx).and_then(Value::as_object_mut) {
         block.insert(
             "text".to_string(),
-            Value::String(format!("<system-reminder>\n{answer}\n</system-reminder>")),
+            Value::String(crate::wire::system_reminder::block(
+                crate::wire::system_reminder::Producer::HookAnswer,
+                answer,
+            )),
         );
     }
 }
@@ -128,11 +131,11 @@ fn strip_block(value: &mut Value, msg_idx: usize, block_idx: usize, text: &str, 
 fn is_empty_hook_shell(text: &str) -> bool {
     let mut inner = text.trim();
     inner = inner
-        .strip_prefix("<system-reminder>")
+        .strip_prefix(crate::wire::system_reminder::OPEN)
         .unwrap_or(inner)
         .trim();
     inner = inner
-        .strip_suffix("</system-reminder>")
+        .strip_suffix(crate::wire::system_reminder::CLOSE)
         .unwrap_or(inner)
         .trim();
     if let Some(pos) = inner.find("hook additional context:") {

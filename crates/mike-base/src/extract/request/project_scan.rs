@@ -102,8 +102,7 @@ pub fn trusted_working_directory_sources<'a>(
 }
 
 fn system_reminder_blocks(s: &str) -> Vec<&str> {
-    const OPEN: &str = "<system-reminder>";
-    const CLOSE: &str = "</system-reminder>";
+    use crate::wire::system_reminder::{CLOSE, OPEN};
     let mut out = Vec::new();
     let mut remaining = s;
     while let Some(start) = remaining.find(OPEN) {

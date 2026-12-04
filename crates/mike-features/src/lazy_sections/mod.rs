@@ -181,7 +181,10 @@ fn strip_section(body: &mut Value, heading: &str, stub: &str) -> Option<String> 
 fn wrap_reminder(token: &str, body: &str) -> String {
     match bare_tag_name(token) {
         Some(tag) => format!("<{tag}>\n{body}\n</{tag}>"),
-        None => format!("<system-reminder>\n{body}\n</system-reminder>"),
+        None => crate::wire::system_reminder::block(
+            crate::wire::system_reminder::Producer::LazySection,
+            body,
+        ),
     }
 }
 

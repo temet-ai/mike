@@ -17,7 +17,11 @@ use crate::wire::manifest::AppliedStage;
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
 use super::{PushOrAppendRequest, RemindersOutcome, push_or_append_reminder};
 
-const BRIEFING_SOURCE: &str = "proxy-workspace-briefing";
+const BRIEFING_SOURCE: &str =
+    match crate::wire::system_reminder::Producer::WorkspaceBriefing.source() {
+        Some(source) => source,
+        None => "",
+    };
 
 const WORKSPACE_BRIEFING_CODES: StageManifestCodes = StageManifestCodes {
     stage: "workspace_briefing",
@@ -190,9 +194,9 @@ pub async fn path_on_machine(
 }
 
 pub fn briefing_reminder(text: &str) -> String {
-    format!(
-        "<system-reminder source=\"{BRIEFING_SOURCE}\">\n{}\n</system-reminder>",
-        text.trim_end()
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::WorkspaceBriefing,
+        text.trim_end(),
     )
 }
 
