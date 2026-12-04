@@ -44,7 +44,8 @@
 
 	const JOB_WHAT: Record<string, string> = {
 		b3tr9opx0: 'Start the SPA dev server',
-		b1mdfwbo1: 'Run the Storybook tests'
+		b1mdfwbo1: 'Run the Storybook tests',
+		b9kk2q7z1: 'Build the frontend'
 	};
 	const COPY_BODY = (job: string): string =>
 		`[mike work registry] Background job ${job} (${JOB_WHAT[job]}) is still running.`;
@@ -65,6 +66,16 @@
 		reply
 	}));
 
+	const SAME_TIME_JOBS = ['b3tr9opx0', 'b1mdfwbo1', 'b9kk2q7z1'];
+	const SAME_TIME: DeliveryInfo[] = SAME_TIME_JOBS.map((job) => ({
+		message: { ...DELIVERED, message_uuid: `m-${job}`, body: COPY_BODY(job) },
+		bandId: 4579,
+		firstRequest: 4579,
+		lastRequest: 4581,
+		at: '2026-07-02T20:48:00Z',
+		wireText: COPY_BODY(job),
+		reply: ''
+	}));
 	const { Story } = defineMeta({
 		title: 'Shell/IncomingMailboxMessage',
 		component: IncomingMailboxMessage,
@@ -135,7 +146,7 @@
 	name="Repeated notice naming two jobs"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/2 notices · 2 jobs: b3tr9opx0, b1mdfwbo1/)).toBeInTheDocument();
+		await expect(canvas.getByText('2 notices · 2 jobs')).toBeInTheDocument();
 		await expect(canvas.getByText(/15:56 to 19:33 SAST, 2 Jul/)).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
 		await waitFor(() => expect(canvas.getByText(/Both servers are in use/)).toBeVisible());
@@ -154,6 +165,33 @@
 				turnIndex={null}
 				query=""
 				deliveries={COPIES}
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Folded notices sharing one time and request range"
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('3 notices · 3 jobs')).toBeInTheDocument();
+		// The shared time and range are in the header once.
+		await expect(canvas.getAllByText(/4579/)).toHaveLength(1);
+		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
+		await waitFor(() => expect(canvas.getAllByText(/^job b/)).toHaveLength(3));
+		await expect(canvas.queryAllByText(/#4579/)).toHaveLength(1);
+		await expect(canvas.queryAllByText(/SAST/)).toHaveLength(1);
+	}}
+>
+	{#snippet template()}
+		<div style="max-width: 640px; background: var(--surface-bg); padding: 16px;">
+			<IncomingMailboxMessage
+				message={SAME_TIME[0]!.message}
+				variant="delivered"
+				sessionId={SESSION_ID}
+				now={STATIC_NOW}
+				turnIndex={null}
+				query=""
+				deliveries={SAME_TIME}
 			/>
 		</div>
 	{/snippet}

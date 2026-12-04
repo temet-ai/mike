@@ -45,8 +45,8 @@
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	const hasPrompt = $derived(prompt.length > 0);
-	const headline = $derived(hasTitle ? (s.title ?? '') : hasPrompt ? prompt : shortSessionId(s.id));
-	const headlineIsId = $derived(!hasTitle && !hasPrompt);
+	const headline = $derived(hasTitle ? (s.title ?? '') : hasPrompt ? prompt : 'No title');
+	const headlineIsPlaceholder = $derived(!hasTitle && !hasPrompt);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
 	const dm = $derived(detail);
 	const dmReady = $derived(dm !== undefined && !dm.loading && !dm.error);
@@ -102,7 +102,9 @@
 			{/snippet}
 		</Tooltip>
 		<span class="ssn-headline">
-			<span class="ssn-headline-text" class:ssn-headline-text--id={headlineIsId}>{headline}</span>
+			<span class="ssn-headline-text" class:ssn-headline-text--placeholder={headlineIsPlaceholder}>
+				{headline}
+			</span>
 			{#if pendingInboxCount > 0}
 				<Tooltip
 					text={`${pendingInboxCount} pending ${pendingInboxCount === 1 ? 'message' : 'messages'} waiting for delivery to this session`}
@@ -116,15 +118,17 @@
 				</Tooltip>
 			{/if}
 		</span>
-		<span class="ssn-req"
-			>{formatCount(s.request_count)} <span class="ssn-req-unit">req</span></span
-		>
-		<span class="ssn-clock ssn-clock--first" title={formatClockAbsolute(s.first_seen)}
-			><span class="ssn-clock-label">Started</span> {formatClockLabel(s.first_seen, now)}</span
-		>
-		<span class="ssn-clock ssn-clock--last" title={formatClockAbsolute(s.last_seen)}
-			><span class="ssn-clock-label">Active</span> {formatClockLabel(s.last_seen, now)}</span
-		>
+		<span class="ssn-req">
+			{formatCount(s.request_count)} <span class="ssn-req-unit">req</span>
+		</span>
+		<span class="ssn-clock ssn-clock--first" title={formatClockAbsolute(s.first_seen)}>
+			<span class="ssn-clock-label">Started</span>
+			{formatClockLabel(s.first_seen, now)}
+		</span>
+		<span class="ssn-clock ssn-clock--last" title={formatClockAbsolute(s.last_seen)}>
+			<span class="ssn-clock-label">Active</span>
+			{formatClockLabel(s.last_seen, now)}
+		</span>
 		<span class="ssn-id-cell">
 			<span class="ssn-id-text">{shortSessionId(s.id)}</span>
 			<span class="ssn-id-text-full">{s.id}</span>
@@ -147,17 +151,18 @@
 				<span>STATUS <b class="ssn-detail-{status.kind}">{status.label}</b></span>
 				<span>IN <b>{dmReady ? formatCount(dm?.inTokens ?? null) : '—'}</b></span>
 				<span>OUT <b>{dmReady ? formatCount(dm?.outTokens ?? null) : '—'}</b></span>
-				<span
-					>CACHE <b class="ssn-detail-cache"
-						>{dmReady && dm?.cachePct !== null ? `${dm?.cachePct}%` : '—'}</b
-					></span
-				>
-				<span
-					>COST
-					<b title={costTitle}>{dmReady ? dm?.costStr : '—'}</b
-					>{#if dmReady && dm?.costEstimated && dm.costStr !== '—'}
-						<i class="ssn-detail-cost-note">estimate</i>{/if}</span
-				>
+				<span>
+					CACHE <b class="ssn-detail-cache">
+						{dmReady && dm?.cachePct !== null ? `${dm?.cachePct}%` : '—'}
+					</b>
+				</span>
+				<span>
+					COST
+					<b title={costTitle}>
+						{dmReady ? dm?.costStr : '—'}
+					</b>{#if dmReady && dm?.costEstimated && dm.costStr !== '—'}
+						<i class="ssn-detail-cost-note">estimate</i>{/if}
+				</span>
 				<span>STOP <b class="ssn-detail-{status.kind}">{stopDisplay}</b></span>
 			</div>
 		</div>
@@ -293,8 +298,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.ssn-headline-text--id {
-		font-family: var(--font-mono);
+	/* A session with no title or prompt: the id is in its own column, not repeated here. */
+	.ssn-headline-text--placeholder {
 		font-weight: 400;
 		color: var(--text-3);
 	}

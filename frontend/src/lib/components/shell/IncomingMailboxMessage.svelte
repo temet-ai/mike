@@ -57,6 +57,25 @@
 		const lastDay = last.split(' SAST, ')[1];
 		return firstDay === lastDay ? `${firstClock} to ${last}` : `${first} to ${last}`;
 	});
+	const rangeOf = (d: DeliveryInfo): string =>
+		d.firstRequest === d.lastRequest
+			? `#${d.firstRequest}`
+			: `#${d.firstRequest}–#${d.lastRequest}`;
+	/** Time and request range that every copy shares are said once in the header, not on every line. */
+	const sharedAt = $derived(repeated && new Set(deliveries.map((d) => sastClock(d.at))).size === 1);
+	const sharedRange = $derived(
+		repeated && new Set(deliveries.map((d) => rangeOf(d))).size === 1
+			? rangeOf(deliveries[0]!)
+			: null
+	);
+	/** What one delivery line says that the header does not. */
+	function deliveryLine(d: DeliveryInfo): string {
+		const parts: string[] = [];
+		if (!sharedAt) parts.push(sastClock(d.at));
+		if (sharedRange === null) parts.push(rangeOf(d));
+		if (jobs.length > 1) parts.push(jobLine(d.message));
+		return parts.join(' · ');
+	}
 	function jobLine(m: MailboxMessage): string {
 		const what = noticeJobDescription(m);
 		return `job ${noticeJobId(m) ?? '?'}${what ? ` (${what})` : ''}`;
@@ -126,12 +145,16 @@
 							{#if repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								{#if jobs.length > 1}
-									<span>{deliveries.length} notices · {jobs.length} jobs: {jobs.join(', ')}</span>
+									<span>{deliveries.length} notices · {jobs.length} jobs</span>
 								{:else}
 									<span>same notice ×{deliveries.length}</span>
 								{/if}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>{deliverySpan}</span>
+								{#if sharedRange !== null}
+									<span class="im-meta__sep" aria-hidden="true">·</span>
+									<span>{sharedRange}</span>
+								{/if}
 							{:else}
 								{#if singleAt}
 									<span class="im-meta__sep" aria-hidden="true">·</span>
@@ -191,14 +214,9 @@
 			<div class="im-extra">
 				<ul class="im-deliveries" aria-label="Deliveries of this notice and the replies">
 					{#each deliveries as delivery, i (i)}
+						{@const line = deliveryLine(delivery)}
 						<li>
-							<span class="im-deliveries__at">
-								{sastClock(delivery.at)}
-								· {delivery.firstRequest === delivery.lastRequest
-									? `#${delivery.firstRequest}`
-									: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
-								{#if jobs.length > 1}· {jobLine(delivery.message)}{/if}
-							</span>
+							{#if line}<span class="im-deliveries__at">{line}</span>{/if}
 							{#if delivery.reply.trim().length > 0}
 								<span class="im-deliveries__reply">
 									<CornerDownRight size={11} aria-hidden="true" />

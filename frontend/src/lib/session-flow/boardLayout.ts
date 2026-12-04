@@ -6,7 +6,8 @@ import { bornAtMs } from './born';
 import {
 	buildAgentIdentities,
 	buildGroups,
-	dispatchedAgentCount,
+	agentCountSummary,
+	dispatchesLoaded,
 	toolFamilyOf,
 	type FlowAgentIdentity
 } from './grouping';
@@ -66,6 +67,9 @@ const MIN_AGENT_ROWS = 3;
 const FOOT_PAD = 20;
 const COLUMN_HEAD_H = 20;
 const SECTION_LABEL_H = 18;
+/** Space between a group label and the first node under it. */
+const SECTION_GAP = 8;
+const BACKGROUND_HEAD_Y = 364;
 
 const REQUEST_VISUAL = ['r_capture', 'filters', 'composer', 'inject', 'compress'] as const;
 const RESPONSE_VISUAL = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'] as const;
@@ -522,7 +526,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 
 	const REQ_X = STRIP_X + 22;
 	const RES_X = REQ_X + SVC_W + 8;
-	const BG_X = STRIP_X + (STRIP_W - SVC_W) / 2;
+	/** The background nodes start at the same left edge as the request column above them. */
+	const BG_X = REQ_X;
 	REQUEST_VISUAL.forEach((key, i) => {
 		const content = serviceChipContent(
 			dataset,
@@ -576,7 +581,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			kind: 'service',
 			icon: serviceIcon(key),
 			x: BG_X,
-			y: 380 + i * 48,
+			y: BACKGROUND_HEAD_Y + SECTION_LABEL_H + SECTION_GAP + i * 48,
 			w: SVC_W,
 			h: SVC_H,
 			name: SERVICE_NAME[key],
@@ -638,9 +643,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'terminal',
 		icon: 'terminal',
 		x: S_NODE_X,
-		y: TERM_HEAD_Y + 18,
+		y: TERM_HEAD_Y + SECTION_LABEL_H + SECTION_GAP,
 		w: S_NODE_W,
-		h: 36,
+		h: 48,
 		name: 'Terminal · claude',
 		sub: 'OPERATOR',
 		state: 'plain'
@@ -839,6 +844,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		footY
 	};
 
+	const agentCounts = agentCountSummary(bornAgents, dispatchesLoaded(dataset));
 	const columnDefs: Array<Omit<ColumnSpec, 'bottom'>> = [
 		{
 			key: 'session',
@@ -854,14 +860,11 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		},
 		{
 			key: 'agents',
-			label: 'AGENTS DISPATCHED',
+			label: agentCounts.label,
 			x: A_X,
 			w: A_W,
-			count: dispatchedAgentCount(bornAgents),
-			note:
-				bornAgents.length > dispatchedAgentCount(bornAgents)
-					? `· ${bornAgents.length - dispatchedAgentCount(bornAgents)} WITH NO DISPATCH FOUND`
-					: undefined,
+			count: agentCounts.count,
+			note: agentCounts.note,
 			summary:
 				runningAgents > 0
 					? `${runningAgents} RUNNING${failedAgents > 0 ? ` · ${failedAgents} FAILED` : ''}`
@@ -887,7 +890,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			summary: totalToolsOpen > 0 ? `${totalToolsOpen} IN FLIGHT` : undefined,
 			state: totalToolsOpen > 0 ? 'busy' : 'quiet'
 		},
-		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: 364 }
+		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: BACKGROUND_HEAD_Y }
 	];
 
 	const columns: ColumnSpec[] = columnDefs.map((column) => {

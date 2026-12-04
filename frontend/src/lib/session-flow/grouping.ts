@@ -157,6 +157,39 @@ export function dispatchedAgentCount(identities: readonly FlowAgentIdentity[]): 
 	return identities.filter((identity) => identity.dispatchActorId !== null).length;
 }
 
+/**
+ * Whether the dispatch records are all read. Without them an agent cannot be matched to its
+ * dispatch, so a count of "agents with no dispatch found" would be false. A dataset with no
+ * coverage at all (a fixture, a hand-built dataset) is taken as complete.
+ */
+export function dispatchesLoaded(dataset: FlowDataset): boolean {
+	return dataset.coverage.size === 0 || dataset.coverage.get('dispatches')?.exhausted === true;
+}
+
+export interface AgentCountSummary {
+	/** What the count counts: dispatched agents when dispatches are loaded, otherwise every agent found. */
+	label: 'AGENTS DISPATCHED' | 'AGENTS';
+	count: number;
+	/** The qualifier after the count: unmatched agents, or that dispatches are not loaded. */
+	note: string | undefined;
+}
+
+/** The one counting rule for the board column and the header: never "no dispatch found" while unloaded. */
+export function agentCountSummary(
+	identities: readonly FlowAgentIdentity[],
+	dispatchesAreLoaded: boolean
+): AgentCountSummary {
+	if (!dispatchesAreLoaded)
+		return { label: 'AGENTS', count: identities.length, note: '· DISPATCHES NOT LOADED' };
+	const dispatched = dispatchedAgentCount(identities);
+	const unmatched = identities.length - dispatched;
+	return {
+		label: 'AGENTS DISPATCHED',
+		count: dispatched,
+		note: unmatched > 0 ? `· ${unmatched} WITH NO DISPATCH FOUND` : undefined
+	};
+}
+
 export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentIdentity[] {
 	const dispatches = [...dataset.actors.values()].filter(
 		(actor) => actor.kind === 'unresolved_dispatch'

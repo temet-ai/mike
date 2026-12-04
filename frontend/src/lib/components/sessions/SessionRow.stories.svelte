@@ -119,3 +119,27 @@
 		<SessionRowHarness {...args} />
 	{/snippet}
 </Story>
+
+<Story
+	name="No title or prompt"
+	args={{
+		session: buildSessionSummary({
+			id: '0a09ce94-0000-0000-0000-000000000002',
+			project: '/Users/dev/alpha',
+			title: null,
+			originating_operator_prompt: null,
+			request_count: 3,
+			first_seen: '2026-06-20T09:00:00Z',
+			last_seen: '2026-06-20T09:45:00Z'
+		}),
+		now: STATIC_NOW,
+		detail: DETAIL
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText('No title')).toBeInTheDocument();
+		// The id appears once, in its own column.
+		await expect(canvasElement.querySelectorAll('.ssn-id-text').length).toBe(1);
+		await expect(canvas.queryAllByText('0a09ce94')).toHaveLength(1);
+	}}
+/>

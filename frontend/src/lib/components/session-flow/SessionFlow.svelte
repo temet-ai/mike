@@ -49,7 +49,11 @@
 	import FlowBoardViewport from './FlowBoardViewport.svelte';
 	import FlowFilterBand from './FlowFilterBand.svelte';
 	import FlowDetailBand from './FlowDetailBand.svelte';
-	import { buildAgentIdentities, dispatchedAgentCount } from '$lib/session-flow/grouping';
+	import {
+		agentCountSummary,
+		buildAgentIdentities,
+		dispatchesLoaded
+	} from '$lib/session-flow/grouping';
 	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
 	import { defaultLegend } from '$lib/session-flow/legendEntries';
 
@@ -91,7 +95,7 @@
 	);
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
 	const agentIdentities = $derived(buildAgentIdentities(dataset));
-	const agentIdentityCount = $derived(dispatchedAgentCount(agentIdentities));
+	const agentCounts = $derived(agentCountSummary(agentIdentities, dispatchesLoaded(dataset)));
 	const ownAgentStatus = createAgentStatusEvidence();
 	const agentStatus = $derived(sharedAgentStatus ?? ownAgentStatus);
 	$effect(() => {
@@ -143,8 +147,9 @@
 			sessionId={dataset.sessionId}
 			peerId={peer?.id ?? null}
 			startedAt={dataset.bounds ? new Date(dataset.bounds.startMs).toISOString() : null}
-			agentCount={agentIdentityCount}
-			undispatchedCount={agentIdentities.length - agentIdentityCount}
+			agentCount={agentCounts.count}
+			agentsLabel={agentCounts.label}
+			agentsNote={agentCounts.note}
 			title={title ?? namedCoordinator}
 			{timelineHref}
 			{loading}

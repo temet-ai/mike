@@ -9,7 +9,13 @@ import {
 	flowCoverage,
 	flowTime
 } from './__fixtures__/sessionFlow';
-import { createSessionFlowStore, type FlowLiveMark } from './sessionFlowStore.svelte';
+import {
+	createSessionFlowStore,
+	FLOW_COMPONENTS,
+	type FlowLiveMark
+} from './sessionFlowStore.svelte';
+import { normalizeFlowDataset } from './projection';
+import { agentCountSummary, buildAgentIdentities, dispatchesLoaded } from './grouping';
 function deferred<T>() {
 	let resolve!: (value: T) => void, reject!: (reason: Error) => void;
 	const promise = new Promise<T>((yes, no) => {
@@ -269,6 +275,47 @@ describe('session-flow convergent store', () => {
 		expect(await store.loadEarlier('requests')).toBe('bounded');
 		expect(fetchPage).toHaveBeenCalledTimes(2);
 		store.dispose();
+	});
+	it('loads the small dispatch records before the large histories, so a browser limit cannot drop them', async () => {
+		expect(FLOW_COMPONENTS.indexOf('dispatches')).toBe(0);
+		const fetchPage = vi.fn<FetchSessionFlowPage>(async ({ component }) =>
+			component === 'dispatches'
+				? page(['d1', 'd2'], { coverage: flowCoverage({ component }) })
+				: page(['r1', 'r2', 'r3', 'r4'], { coverage: flowCoverage({ component }) })
+		);
+		const store = createSessionFlowStore({ fetchPage, limits: { activities: 3 } });
+		await store.load(session);
+		expect(fetchPage.mock.calls[0]?.[0].component).toBe('dispatches');
+		expect(store.coverage.get('dispatches')?.exhausted).toBe(true);
+		expect(ids(store)).toEqual(expect.arrayContaining(['d1', 'd2']));
+		expect(store.partial).not.toBeNull();
+		expect(dispatchesLoaded(store.dataset)).toBe(true);
+		store.dispose();
+	});
+	it('never counts agents as "no dispatch found" while dispatches are not loaded', () => {
+		const agents = buildAgentIdentities(
+			normalizeFlowDataset({
+				sessionId: session,
+				actors: [flowActor('w1'), flowActor('w2')]
+			})
+		);
+		expect(agents).toHaveLength(2);
+		expect(agentCountSummary(agents, true)).toMatchObject({
+			label: 'AGENTS DISPATCHED',
+			count: 0,
+			note: '· 2 WITH NO DISPATCH FOUND'
+		});
+		expect(agentCountSummary(agents, false)).toEqual({
+			label: 'AGENTS',
+			count: 2,
+			note: '· DISPATCHES NOT LOADED'
+		});
+		const unloaded = normalizeFlowDataset({
+			sessionId: session,
+			coverage: [flowCoverage({ component: 'dispatches', exhausted: false })]
+		});
+		expect(dispatchesLoaded(unloaded)).toBe(false);
+		expect(dispatchesLoaded(normalizeFlowDataset({ sessionId: session }))).toBe(true);
 	});
 	it('keeps component replacement isolated and exhausted loadEarlier makes no request', async () => {
 		let version = 0;

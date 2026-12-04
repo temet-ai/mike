@@ -8,9 +8,14 @@ import type { SessionFlowRelationship } from '$lib/api/generated/SessionFlowRela
 import { normalizeFlowDataset, preferFlowActivity } from './projection';
 import type { FlowDataset } from './types';
 
+/**
+ * Record types in load order. The browser limits (activities, actors) are shared by all types, so
+ * whatever loads last is what a limit drops: small types the page's counts depend on (dispatches)
+ * go first, the large paged histories (requests, tools, results) after.
+ */
 export const FLOW_COMPONENTS = [
-	'requests',
 	'dispatches',
+	'requests',
 	'tools',
 	'results',
 	'messages',

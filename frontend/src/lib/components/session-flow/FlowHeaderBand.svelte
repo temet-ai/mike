@@ -12,7 +12,8 @@
 		peerId,
 		startedAt,
 		agentCount,
-		undispatchedCount = 0,
+		agentsLabel = 'AGENTS DISPATCHED',
+		agentsNote,
 		title,
 		timelineHref,
 		partial = null
@@ -22,10 +23,11 @@
 		sessionId: string;
 		peerId: string | null;
 		startedAt: string | null;
-		/** Agents whose dispatch is recorded. */
 		agentCount: number;
-		/** Agents found with no recorded dispatch; not counted as dispatched. */
-		undispatchedCount?: number;
+		/** What the count counts; see agentCountSummary. */
+		agentsLabel?: 'AGENTS DISPATCHED' | 'AGENTS';
+		/** The qualifier after the count (unmatched agents, or dispatches not loaded). */
+		agentsNote?: string;
 		title: string | null;
 		timelineHref: ResolvedPathname;
 		partial?: FlowPartialLoad | null;
@@ -40,12 +42,12 @@
 		return `${day} ${month} ${d.getFullYear()}`;
 	}
 
-	const agentsLabel = $derived(
-		`${agentCount} ${agentCount === 1 ? 'AGENT' : 'AGENTS'} DISPATCHED` +
-			(undispatchedCount > 0 ? ` · ${undispatchedCount} WITH NO DISPATCH FOUND` : '')
+	const agentsText = $derived(
+		`${agentCount} ${agentCount === 1 ? 'AGENT' : 'AGENTS'}${agentsLabel === 'AGENTS' ? '' : ' DISPATCHED'}` +
+			(agentsNote ? ` ${agentsNote}` : '')
 	);
 	const identityLine = $derived(
-		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentsLabel}`
+		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentsText}`
 	);
 </script>
 
@@ -57,7 +59,7 @@
 	description={embedded ? undefined : (title ?? undefined)}
 >
 	{#snippet headerActions()}
-		<span class="flow-header-band__meta">{embedded ? agentsLabel : identityLine}</span>
+		<span class="flow-header-band__meta">{embedded ? agentsText : identityLine}</span>
 		<span class="flow-header-band__status">
 			<span class="flow-header-band__loading" role="status" aria-live="polite">
 				<span class:invisible={!loading}>Loading flow data…</span>
@@ -93,7 +95,7 @@
 		justify-items: end;
 		align-items: center;
 	}
-	.flow-header-band__status > * {
+	.flow-header-band__status > :global(*) {
 		grid-area: 1 / 1;
 	}
 	.flow-header-band__tag {

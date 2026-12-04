@@ -45,7 +45,7 @@
 		peerId: null,
 		startedAt: '2026-09-10T12:00:00Z',
 		agentCount: 0,
-		undispatchedCount: 1,
+		agentsNote: '· 1 WITH NO DISPATCH FOUND',
 		title: null,
 		partial: {
 			complete: 11,
@@ -72,5 +72,30 @@
 		await expect(Math.abs(link.top + link.height / 2 - (tag.top + tag.height / 2))).toBeLessThan(
 			12
 		);
+	}}
+/>
+
+<Story
+	name="Partly loaded, dispatches not loaded"
+	args={{
+		sessionId: FLEET_SESSION_ID,
+		peerId: null,
+		startedAt: '2026-09-10T12:00:00Z',
+		agentCount: 37,
+		agentsLabel: 'AGENTS',
+		agentsNote: '· DISPATCHES NOT LOADED',
+		title: null,
+		partial: {
+			complete: 5,
+			total: 14,
+			reasons: ['Browser data limit reached; remaining coverage is unloaded']
+		},
+		timelineHref: resolve(
+			`sessions/${FLEET_SESSION_ID}?view=requests` as `sessions/${string}?${string}`
+		)
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText(/37 agents · dispatches not loaded/i)).toBeVisible();
+		await expect(canvas.queryByText(/no dispatch found/i)).not.toBeInTheDocument();
 	}}
 />
