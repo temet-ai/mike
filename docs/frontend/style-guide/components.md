@@ -537,6 +537,7 @@ Props:
 - `accent: DestinationGroupAccent`
 - `title: string`
 - `purpose: string`
+- `columns?: 3 | 4`
 - `children: Snippet`
 
 Story: Home/DestinationGroup
@@ -556,6 +557,7 @@ Props:
 - `stat?: LiveStat`
 - `openHref: DestinationOpenHref`
 - `howItWorksHref?: DestinationHowItWorksHref`
+- `wide?: boolean`
 
 Story: Home/DestinationCard
 
