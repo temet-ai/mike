@@ -410,3 +410,31 @@ fn turn_origin_primary_for_plain_tool_loop_without_marker() {
     );
     assert_eq!(origin, TurnOrigin::Primary);
 }
+
+const GOALS_MAIN_SYSTEM: &str = "x-anthropic-billing-header: cc_version=2.1.331; cc_entrypoint=cli;\nYou are Claude Code, Anthropic's official CLI for Claude.\nYou are an agent working with the user toward their goals, using the tools available to you.";
+
+#[test]
+fn subagent_persona_goals_main_agent_line_returns_none() {
+    assert_eq!(extract_subagent_persona(GOALS_MAIN_SYSTEM), None);
+}
+
+#[test]
+fn turn_origin_goals_main_agent_after_stub_established_none_is_primary() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "hello"},
+            {"role": "assistant", "content": "hi"},
+            {"role": "user", "content": "Summarize the conversation so far"}
+        ]
+    });
+    let turn_type = extract_turn_type(&body);
+    let origin = extract_turn_origin(
+        &body,
+        Some(GOALS_MAIN_SYSTEM),
+        Some("claude-opus-5-5"),
+        &turn_type,
+        true,
+        None,
+    );
+    assert_eq!(origin, TurnOrigin::Primary);
+}
