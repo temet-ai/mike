@@ -23,6 +23,8 @@ pub mod fork_prefix_tests;
 #[cfg(test)]
 pub mod git_read_hint_tests;
 #[cfg(test)]
+mod identity_once_tests;
+#[cfg(test)]
 pub mod reminders_stage_tests;
 #[cfg(test)]
 pub mod self_identity_stage_tests;

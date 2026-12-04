@@ -9,7 +9,17 @@ pub struct SessionGoal {
     pub role: Option<String>,
     pub display_name: Option<String>,
     pub instructions: Option<String>,
+    pub goal_source: Option<String>,
 }
+
+type GoalRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 struct SessionGoalMemo(Memo<Option<SessionGoal>>);
 
@@ -103,22 +113,26 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         session_uuid: uuid::Uuid,
     ) -> Result<Option<SessionGoal>, PersistError> {
         crate::metrics::time_db("get_session_goal", async move {
-            let row = sqlx::query!(
-                r#"SELECT sg.goal, sg.next_steps, sg.role, sg.display_name, sg.instructions
-                     FROM sessions.session_goals sg
-                     JOIN sessions.sessions s ON s.id = sg.session_id
-                    WHERE s.session_uuid = $1"#,
-                session_uuid,
+            let row: Option<GoalRow> = sqlx::query_as(
+                r"SELECT sg.goal, sg.next_steps, sg.role, sg.display_name, sg.instructions,
+                         sg.goal_source
+                    FROM sessions.session_goals sg
+                    JOIN sessions.sessions s ON s.id = sg.session_id
+                   WHERE s.session_uuid = $1",
             )
+            .bind(session_uuid)
             .fetch_optional(&self.pool)
             .await?;
-            Ok(row.map(|r| SessionGoal {
-                goal: r.goal,
-                next_steps: r.next_steps,
-                role: r.role,
-                display_name: r.display_name,
-                instructions: r.instructions,
-            }))
+            Ok(row.map(
+                |(goal, next_steps, role, display_name, instructions, goal_source)| SessionGoal {
+                    goal,
+                    next_steps,
+                    role,
+                    display_name,
+                    instructions,
+                    goal_source,
+                },
+            ))
         })
         .await
     }

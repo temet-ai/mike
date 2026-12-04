@@ -171,7 +171,7 @@ pub async fn prompt_context_within(
         if briefing.protocol {
             briefing.roster = roster_text;
         }
-        blocks.extend(briefing_blocks(&briefing));
+        blocks.extend(briefing_blocks(session_id, &briefing));
     }
     if let Some(lines) = gathered.tail {
         blocks.extend(lines.map(|lines| ContextBlock {
@@ -209,7 +209,7 @@ fn client_roster_text(state: &AppState, session_id: &str, roster: &[RosterEntryD
         .unwrap_or_default()
 }
 
-pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {
+pub fn briefing_blocks(session_id: &str, briefing: &Briefing) -> Vec<ContextBlock> {
     let mut blocks = Vec::new();
     if briefing.protocol {
         blocks.push(ContextBlock {
@@ -220,10 +220,7 @@ pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {
             ),
         });
     }
-    blocks.push(ContextBlock {
-        stage: "workspace_identity",
-        text: identity_reminder(&briefing.identity),
-    });
+    blocks.extend(workspace_identity_block(session_id, briefing));
     if !briefing.roster.trim().is_empty() {
         blocks.push(ContextBlock {
             stage: "workspace_briefing",
@@ -231,6 +228,21 @@ pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {
         });
     }
     blocks
+}
+
+pub fn workspace_identity_block(session_id: &str, briefing: &Briefing) -> Option<ContextBlock> {
+    let mut text = identity_reminder(&briefing.identity);
+    if crate::held_blocks::holds_text(session_id, &text) == Some(true) {
+        return None;
+    }
+    if !briefing.summary.trim().is_empty() {
+        text.push('\n');
+        text.push_str(&identity_reminder(&briefing.summary));
+    }
+    Some(ContextBlock {
+        stage: "workspace_identity",
+        text,
+    })
 }
 
 pub async fn findings_ready_within_budget(state: &AppState, session_id: &str) -> bool {

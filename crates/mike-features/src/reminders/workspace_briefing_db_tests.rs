@@ -236,7 +236,8 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
     let (briefing, _) = super::render_workspace_briefing(&env.state, &session_id, &project_path)
         .await
         .map_err(|_| anyhow::anyhow!("the briefing must render for a fresh session"))?;
-    let expected = crate::reminders::client_context::briefing_blocks(&briefing);
+    let expected =
+        crate::reminders::client_context::briefing_blocks(&Uuid::new_v4().to_string(), &briefing);
     assert_eq!(blocks, expected);
     let stage_text = expected
         .iter()
