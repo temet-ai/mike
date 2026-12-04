@@ -11,7 +11,13 @@
 	import { fixSegments } from './fixLinks';
 	import { sastText, windowRange, type Segment } from './jobClock';
 	import ScheduledJobLane from './ScheduledJobLane.svelte';
-	import { fixText, namedCauseFix, rowView, runsOnAnotherMachine } from './scheduledJobs';
+	import {
+		openAlarmCount,
+		fixText,
+		namedCauseFix,
+		rowView,
+		runsOnAnotherMachine
+	} from './scheduledJobs';
 	import { lastRunFailed } from '$lib/scheduledJobStatus';
 
 	interface Props {
@@ -70,9 +76,10 @@
 	const stamp = (iso: string | null): string => (iso ? formatSastStamp(iso) : '—');
 	/** The in-app pages a fix names; its text shows through the markdown renderer. */
 	const cause = $derived(namedCauseFix(job));
+	const alarms = $derived(openAlarmCount(job));
 	/** The cause the server names is the fix; the job's generic how-to moves behind a hint on Output. */
-	const fixLine = $derived(cause ?? (job.fix ? fixText(job.fix) : null));
-	const howTo = $derived(cause !== null && job.fix ? fixText(job.fix) : null);
+	const fixLine = $derived(cause ?? (alarms === null && job.fix ? fixText(job.fix) : null));
+	const howTo = $derived((cause !== null || alarms !== null) && job.fix ? fixText(job.fix) : null);
 	const showFailures = $derived(!(job.consecutive_failures === 0 && lastRunFailed(job)));
 	const fixLinks = $derived(
 		fixSegments(fixLine ?? '').filter((segment) => segment.kind === 'link' && !segment.external)
@@ -185,7 +192,12 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if fixLine}
+			{#if alarms !== null && fixLine === null}
+				<div class="sj-fix">
+					Fix: clear the {alarms} open {alarms === 1 ? 'alarm' : 'alarms'} in
+					<a class="sj-link" href={resolve('/settings/workers')}>Workers settings</a>
+				</div>
+			{:else if fixLine}
 				<div class="sj-fix">
 					<MarkdownText text={sastText(fixLine)} />
 					{#if fixLinks.length > 0}
@@ -258,7 +270,10 @@
 				<pre
 					class="sj-output"
 					tabindex="0"
-					data-slot="scheduled-job-output">{job.last_output_tail}</pre>
+					data-slot="scheduled-job-output">{#each fixSegments(job.last_output_tail) as part, i (i)}{#if part.kind === 'link' && !part.external}<a
+								class="sj-link"
+								href={part.href}>{part.text}</a
+							>{:else}{part.text}{/if}{/each}</pre>
 			{:else}
 				<p class="sj-description">No output was captured.</p>
 			{/if}

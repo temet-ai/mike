@@ -31,7 +31,7 @@
 	import { listSessions, ApiError } from '$lib/api';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
-	import { SETTINGS_DESTINATIONS } from '$lib/settings/destinations';
+	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
 	import { NAV, type NavHref } from './destinationNav';
@@ -148,7 +148,9 @@
 			section: 'settings',
 			title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
 			description:
-				d.href === '/settings' ? 'General settings and switches' : (NAV_HINTS.get(d.href) ?? ''),
+				d.href === '/settings'
+					? 'General settings and switches'
+					: (NAV_HINTS.get(d.href) ?? SETTINGS_HINTS[d.href] ?? ''),
 			keywords: 'settings',
 			icon: d.icon,
 			href: d.href

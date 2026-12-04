@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import CapabilityJobRows from './CapabilityJobRows.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
-	import { summarizeCapability } from './capabilitySummary';
+	import { summarizeCapability, openDetail } from './capabilitySummary';
 	import { fixAction } from './capabilityFix';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { resolveAppPath } from '$lib/resolveHref';
@@ -124,7 +124,7 @@
 								fix={row.fix}
 							/>
 						{:else if summary !== null && row.id !== 'db_cost'}
-							<p class="cap-detail">{detail}</p>
+							<p class="cap-detail">{localiseUtc(openDetail(row.id, row.detail))}</p>
 						{/if}
 						{#if howTo}
 							{#if row.id === 'db_cost'}

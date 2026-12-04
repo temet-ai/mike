@@ -16,6 +16,7 @@ import {
 	groupJobs,
 	jobStatus,
 	namedCauseFix,
+	openAlarmCount,
 	relativeTime,
 	rowView,
 	runsOnAnotherMachine
@@ -248,5 +249,18 @@ describe('namedCauseFix and fixText', () => {
 		expect(fixText('Read the alarm lines in the detail, then run it.')).toBe(
 			'Read the alarm lines in Output, then run it.'
 		);
+	});
+});
+
+describe('openAlarmCount', () => {
+	const detail = 'The run raised an alarm.';
+	it('counts the output lines that point at Workers settings', () => {
+		const out = 'a - see /settings/workers\nb - see /settings/workers\nfull report: /x';
+		expect(openAlarmCount({ detail, last_output_tail: out })).toBe(2);
+	});
+	it('is null for a run that raised no alarm', () => {
+		expect(
+			openAlarmCount({ detail: 'failed', last_output_tail: 'see /settings/workers' })
+		).toBeNull();
 	});
 });

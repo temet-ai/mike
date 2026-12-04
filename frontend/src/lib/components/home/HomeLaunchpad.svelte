@@ -29,7 +29,6 @@
 <section class="launchpad" data-slot="home-launchpad" aria-labelledby="launchpad-title">
 	<div class="launchpad-heading" data-reveal>
 		<h2 id="launchpad-title">Where do you want to go?</h2>
-		<span>Pick a task. Follow the trail.</span>
 	</div>
 	<div class="launchpad-grid">
 		{#each paths as path, index (path.href)}
@@ -41,9 +40,9 @@
 				data-augmented-ui="tl-clip br-clip border"
 			>
 				<div class="launch-meta">
-					<span class="launch-icon"><path.icon class="size-5" aria-hidden="true" /></span><span
-						>0{index + 1} / {path.label}</span
-					><ArrowUpRight class="launch-arrow size-4" data-motion="hover" aria-hidden="true" />
+					<span class="launch-icon"><path.icon class="size-5" aria-hidden="true" /></span><span>
+						0{index + 1} / {path.label}
+					</span><ArrowUpRight class="launch-arrow size-4" data-motion="hover" aria-hidden="true" />
 				</div>
 				<h3>{path.title}</h3>
 				<p>{path.detail}</p>
@@ -69,10 +68,6 @@
 		margin: 0;
 		font: var(--weight-display) var(--text-xl) var(--font-display);
 		color: var(--text-1);
-	}
-	.launchpad-heading > span {
-		font-size: var(--text-sm);
-		color: var(--text-3);
 	}
 	.launchpad-grid {
 		display: grid;

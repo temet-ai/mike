@@ -8,7 +8,7 @@
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import DbCostStatement from '$lib/components/settings/DbCostStatement.svelte';
 	import { fixAction } from '$lib/components/settings/capabilityFix';
-	import { summarizeCapability } from '$lib/components/settings/capabilitySummary';
+	import { summarizeCapability, openDetail } from '$lib/components/settings/capabilitySummary';
 	import { resolveAppPath } from '$lib/resolveHref';
 	import { shortFix } from './fixLinks';
 
@@ -100,7 +100,7 @@
 			{/if}
 			{#if expandable && open[row.id]}
 				{#if summary !== null && row.id !== 'db_cost'}<p class="cap-banner__detail">
-						{row.detail}
+						{openDetail(row.id, row.detail)}
 					</p>{/if}
 				{#if howTo}
 					{#if row.id === 'db_cost'}

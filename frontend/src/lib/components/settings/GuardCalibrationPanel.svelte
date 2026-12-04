@@ -78,12 +78,11 @@
 			const name = isProject
 				? ((id !== null ? projectNames[id] : undefined) ?? 'Unlisted project')
 				: 'All projects';
-			const needs = !isProject && line?.tooFew ? ` · needs ${line.tooFew.need} labels` : '';
 			out.push({
 				key: `${row.scope_kind}:${id ?? 'all'}`,
 				scope: name,
 				scopeTip: isProject && id !== null ? `Project id ${id}` : undefined,
-				value: `${confirmedText(row)}${needs}`,
+				value: confirmedText(row),
 				sort: isProject ? 1000 - row.n : -1,
 				project: isProject ? { k: row.k, n: row.n } : undefined
 			});
@@ -94,7 +93,7 @@
 				scope: 'All projects',
 				value: line.tooFew
 					? line.tooFew.have === 0
-						? `no labels yet, needs ${line.tooFew.need}`
+						? 'no labels yet'
 						: `${line.tooFew.have} of ${line.tooFew.need} labels needed`
 					: line.result,
 				sort: -1

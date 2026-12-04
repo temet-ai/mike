@@ -87,3 +87,29 @@ export function summarizeCapability(id: string, detail: string): string | null {
 			return null;
 	}
 }
+
+/**
+ * What an opened row adds under its headline: the headline's own numbers are not repeated. Rows
+ * without an entry show the full text.
+ */
+export function openDetail(id: string, detail: string): string {
+	if (id !== 'thread_protocol') return detail;
+	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
+	const problems = detail.includes('Last hour:') ? (detail.split(/\.?\s*Last hour:/)[0] ?? '') : '';
+	const found = problems
+		.split('; ')
+		.map((p) => p.trim())
+		.filter((p) => p !== '')
+		.map((p) => {
+			const unthreaded = /^(\d+) tool-loop request/.exec(p);
+			return unthreaded ? `${unthreaded[1]} without a thread` : p;
+		});
+	const continues = n(/(\d+) continues/);
+	const resends = n(/(\d+) full re-sends/);
+	const parts = [
+		...found,
+		continues !== null ? `${continues} continues` : null,
+		resends !== null ? `${resends} full re-sends` : null
+	].filter((p): p is string => p !== null);
+	return parts.length > 0 ? parts.join(' · ') : detail;
+}

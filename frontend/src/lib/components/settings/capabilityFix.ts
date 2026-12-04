@@ -31,10 +31,10 @@ const FIX_ACTIONS: Record<string, FixAction> = {
 	},
 	prompt_cache: { label: 'open Prompt cache', href: '/diagnostics/prompt-cache' },
 	thread_protocol: {
-		label: 'see what to check',
+		label: 'compare a recent request body with what capture expects',
 		href: null,
 		howToText:
-			'Claude Code changed how it sends conversations. Compare a recent request body with what capture expects of a continued conversation, then fix capture before the unlinked requests reach the stored deltas.'
+			'Claude Code changed how it sends conversations: a continued conversation now carries only its new messages and a previous_message_id. Check a request without a thread against that, then fix capture before the unlinked requests reach the stored deltas.'
 	},
 	scheduled_jobs: {
 		label: 'open Scheduled jobs',

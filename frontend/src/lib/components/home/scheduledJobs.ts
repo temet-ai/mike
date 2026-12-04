@@ -301,6 +301,19 @@ export function namedCauseFix(job: Pick<ScheduledJob, 'detail'>): string | null 
 	return `Fix: ${(found[2] ?? '').trim()}; ${reason}`;
 }
 
+/**
+ * How many alarms a run that raised alarms and still wrote its report left open: the output lines that
+ * point at the Workers settings page. Null when the run raised none.
+ */
+export function openAlarmCount(
+	job: Pick<ScheduledJob, 'detail' | 'last_output_tail'>
+): number | null {
+	if (!/raised an alarm/.test(job.detail ?? '')) return null;
+	const lines = (job.last_output_tail ?? '').split('\n');
+	const count = lines.filter((l) => l.includes('see /settings/workers')).length;
+	return count > 0 ? count : null;
+}
+
 /** The server's how-to names "the detail", which a row no longer shows; its alarm lines are in Output. */
 export function fixText(fix: string): string {
 	return fix.replace(/\bin the detail\b/g, 'in Output');
