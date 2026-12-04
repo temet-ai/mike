@@ -122,6 +122,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         earlier,
     });
     pipeline::run(&pipeline::stages_after_steerer(), &stage_ctx, &mut body).await;
+    pipeline::held::observe(&stage_ctx, &mut body);
     let pipeline::StageBodyParts {
         body: post_filter_body,
         filter_applied,

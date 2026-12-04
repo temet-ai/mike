@@ -18,6 +18,7 @@ pub mod explained;
 pub mod extract;
 pub mod feature_toggles;
 pub mod finding;
+pub mod held_blocks;
 pub mod http_client;
 pub mod in_flight;
 pub mod lesson_cache;

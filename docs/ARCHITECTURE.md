@@ -355,6 +355,16 @@ Since Claude Code 2.1.278 a request may carry `thread: {type: create|continue, p
 
 For anything but `WholeBody` and `Chain` a background task rebuilds the chain from the database (`conversation/restore.rs`, `persistence/conversation_reads.rs`: per step the body as mike sent it, from `fetch_request_sent_body_by_id`, plus `assemble_message_json`; it follows `predecessor_request_id` only where `predecessor_rule` is `thread_link`) so the next request has it; a failed rebuild is not retried for 10 minutes. Stages that add text when a marker is absent from the conversation (`needs_whole_history`: lessons, agent lessons, recall, memory keeper, self identity, workspace briefing, reminders) are skipped by `pipeline::run` with outcome `history_unknown` unless the history is `WholeBody` or `Chain`, so a restart or a gap never makes them inject twice. `GET /api/requests/{id}/body/conversation` returns the sent body with the earlier turns spliced in.
 
+### 4.9 Repeated blocks (temet-ai/mike#613)
+
+After the stages run, `pipeline/held.rs` reads the forwarded body of every request on the session's own lane and records each `<system-reminder source="...">` block in it (`crates/mike-base/src/held_blocks/`). It reads the raw form and the form Claude Code escapes hook output into (`&lt;system-reminder source="...">`), so tether's blocks count as well as the proxy's. A block is keyed on its source and the SHA-256 of its trimmed inner text. A block that is in the client's original bytes is carried by the client; one only in the forwarded bytes, by the proxy.
+
+What a session holds is kept per thread root: the latest request with `thread.type` `create`, or with no `thread` field. That is the session's first request, or the first request after a compaction, which carries the summary and the messages Claude Code kept. A create request's earlier messages seed the set (carrier `context`), and its last user turn is what this request delivers. A continue request adds its blocks to the root it continues. A block that arrives while the session already holds the same source and content under the same root is a repeat. The request's manifest gets a `held_blocks` row with reason `injection_repeat` and the repeats in its parameters.
+
+A create request that does not open with the compaction summary is a re-create: Claude Code sends the whole conversation again after the server thread expired. The API binds each thinking block to the exact prefix it was produced under, so every block the session held must come back at the same place, or the thinking after it is dropped. A block the previous root held that the re-create does not carry is recorded as a replay miss (carrier `missed`, manifest reason `injection_replay_missed`).
+
+Each request's blocks are written to `requests.injected_blocks` from a spawned task. A continue request that arrives after a restart, before its root is in memory, loads the latest root from that table in the background and is recorded then. The Wright check `injection_repeats` (cadence `regular`) groups the last 24 hours of repeats and replay misses by source and carrier.
+
 ## 5. Data Model
 
 Postgres is the source of truth for terminal traffic. The in-memory `RequestStore` is a live-capture staging pool — it holds in-flight stream state until snapshot, then the entry is removed.

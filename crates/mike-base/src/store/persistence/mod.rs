@@ -24,6 +24,7 @@ pub mod file_writes;
 pub mod flow_capture_admission;
 pub mod fresh_marks;
 pub mod generation_memo;
+pub mod held_blocks;
 pub mod id_cache;
 pub mod id_resolvers;
 pub mod judge_ownership;

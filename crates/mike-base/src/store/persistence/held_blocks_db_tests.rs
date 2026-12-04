@@ -1,0 +1,62 @@
+use uuid::Uuid;
+
+use crate::held_blocks::{BlockKey, Carrier, Delivered};
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::test_support::acquire_ephemeral_db;
+
+fn delivered(source: &str, sha: &str, carrier: Carrier, repeat_of: Option<u64>) -> Delivered {
+    Delivered {
+        key: BlockKey {
+            source: source.to_owned(),
+            sha256: sha.to_owned(),
+        },
+        carrier,
+        repeat_of,
+    }
+}
+
+#[tokio::test]
+async fn latest_held_blocks_reads_only_the_newest_root() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        anyhow::bail!("MIKE_TEST_ADMIN_URL required");
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let session = Uuid::new_v4();
+    handle
+        .record_injected_blocks(
+            session,
+            10,
+            10,
+            &[delivered("a", "1", Carrier::Proxy, None)],
+        )
+        .await?;
+    handle
+        .record_injected_blocks(
+            session,
+            60,
+            60,
+            &[
+                delivered("b", "2", Carrier::Client, None),
+                delivered("b", "2", Carrier::Proxy, Some(60)),
+            ],
+        )
+        .await?;
+    let Some(rows) = handle.latest_held_blocks(session).await? else {
+        anyhow::bail!("no held rows for the session");
+    };
+    assert_eq!(rows.root, 60);
+    assert_eq!(rows.held.len(), 1);
+    assert_eq!(rows.held[0].0.source, "b");
+    assert_eq!(rows.held[0].1, 60);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn latest_held_blocks_for_an_unseen_session_is_none() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        anyhow::bail!("MIKE_TEST_ADMIN_URL required");
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    assert!(handle.latest_held_blocks(Uuid::new_v4()).await?.is_none());
+    db.cleanup().await
+}

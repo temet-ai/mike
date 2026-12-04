@@ -300,6 +300,32 @@ updated) and read once at startup (`run_client_stages_reload`, last 7 days).
 **Indexes:**
 - `idx_client_stages_updated_at`: `(updated_at DESC)` — the startup reload's window
 
+### `requests.injected_blocks`
+
+Added in migration `20261204110000_injected_blocks.sql` (temet-ai/mike#613). Every source-tagged
+`<system-reminder source="...">` block in a forwarded main-lane request, raw or escaped as Claude Code
+writes hook output, with the sender that placed it. Written from a spawned task by
+`pipeline::held::observe` (`crates/mike-features/src/pipeline/held.rs`); read back for one session
+by `latest_held_blocks` when a continue request arrives before its thread root is in memory, and by
+the Wright check `injection_repeats` (migration `20261204110001`). No foreign keys: rows are written
+off the request path, before or after the request row.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `session_uuid` | `UUID NOT NULL` | The Claude Code session id |
+| `request_id` | `BIGINT NOT NULL` | The request that carried the block |
+| `root_request_id` | `BIGINT NOT NULL` | The thread root: the session's first request or the latest create request; `0` when the root was not known yet |
+| `source` | `TEXT NOT NULL` | The block's `source` attribute |
+| `content_sha256` | `TEXT NOT NULL` | SHA-256 of the block's trimmed inner text, unescaped |
+| `carrier` | `TEXT NOT NULL` | `proxy`, `client`, `context` (earlier messages of a create request) or `missed` (held by the previous root, not replayed by a re-create) |
+| `repeat_of_request_id` | `BIGINT NULL` | For a repeat, the request that first carried the same block under the same root; for `missed`, the request that first carried it |
+| `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:**
+- `idx_injected_blocks_session_root`: `(session_uuid, root_request_id)` — the restore read
+- `idx_injected_blocks_repeats`: `(seen_at DESC) WHERE repeat_of_request_id IS NOT NULL` — the Wright check
+
 ---
 
 ## Domain: `runtime`
