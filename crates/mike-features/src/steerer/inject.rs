@@ -17,7 +17,7 @@ mod tests {
     #[test]
     fn build_steering_block_wraps_inner() {
         let result = build_steering_block("hello");
-        assert!(result.starts_with("<system-reminder>"));
+        assert!(result.starts_with("<system-reminder source=\"proxy-steering\">"));
         assert!(result.ends_with("</system-reminder>"));
         assert!(result.contains("hello"));
     }
@@ -57,6 +57,6 @@ mod tests {
     fn build_steering_block_frame_stays_short_next_to_its_payload() {
         let inner = "show the test output";
         let frame_len = build_steering_block(inner).len() - inner.len();
-        assert!(frame_len < 160, "steering frame grew to {frame_len} bytes");
+        assert!(frame_len < 185, "steering frame grew to {frame_len} bytes");
     }
 }

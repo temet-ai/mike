@@ -83,7 +83,7 @@ export interface ParsedSystemPrompt {
 	agentSystemPrompt: string | null;
 }
 
-const REMINDER_WRAPPER = /^<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>\s*$/;
+const REMINDER_WRAPPER = /^<system-reminder(?:\s[^>]*)?>\n?([\s\S]*?)\n?<\/system-reminder>\s*$/;
 
 function stripReminderWrapper(text: string): { inner: string; wrapped: boolean } {
 	const match = REMINDER_WRAPPER.exec(text);

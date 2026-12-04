@@ -387,11 +387,43 @@ goal whose evidence lives in a note or a file is never met.
 Build every block with `wire::system_reminder::block(Producer::…, body)` in
 `crates/mike-base/src/wire/system_reminder.rs`. Use `inline_block` only for the
 steering note, which has no newlines. The `Producer` enum lists every part of mike
-that writes a block, with the `source=` attribute each one carries. To find every
-place that writes one kind of block, search for its `Producer::` variant. Parsers
-read the tag through the module's `OPEN`, `OPEN_PREFIX`, `CLOSE` and `TAG`
-constants. A test in `system_reminder_tests.rs` fails when a non-test Rust file
-writes the tag by hand.
+that writes a block. Each block names its producer in a `source=` attribute, so a
+block in a captured request can be traced to the code that wrote it:
+
+| Producer | `source` |
+|---|---|
+| `AgentLessons` | `proxy-agent-lessons` |
+| `ChangeRecordTail` | `proxy-change-record-tail` |
+| `CodeFindings` | `proxy-code-findings` |
+| `Diagnostics` | `proxy-reminders` |
+| `GitReadHint` | `proxy-git-read-hint` |
+| `HookAnswer` | `proxy-hook-answer` |
+| `LazySection` | `proxy-lazy-section` |
+| `Lessons` | `proxy-lessons` |
+| `Mail` | `proxy-mail` |
+| `MemoryKeeper` | `memory-keeper` |
+| `MemoryNote` | `proxy-memory-note` |
+| `Recall` | `proxy-recall` |
+| `SelfIdentity` | `proxy-self-identity` |
+| `Steering` | `proxy-steering` |
+| `WorkspaceBriefing` | `proxy-workspace-briefing` |
+| `WorkspaceIdentity` | `proxy-workspace-identity` |
+| `WorkspaceProtocol` | `proxy-workspace-protocol` |
+
+To find every place that writes one kind of block, search for its `Producer::`
+variant.
+
+Read blocks with the same module. `blocks(text)` returns each block with its
+`source` (`None` for Claude Code's own bare blocks), its body and its byte span.
+`whole(text)` reads text that is exactly one block. `without_blocks` and
+`without_closed_blocks` remove blocks from text, and `open_tag_len` and `find_open`
+match an opening tag with or without attributes. A reader that trusts only Claude
+Code's harness, such as the working-directory scan in `extract/request/project_scan.rs`,
+keeps the blocks whose `source` is `None`. A test in `system_reminder_tests.rs`
+fails when a non-test Rust file writes the tag by hand.
+
+The SPA and the fleet-comms mod match the opening tag with
+`<system-reminder(?:\s[^>]*)?>`, so they read bare and sourced blocks alike.
 
 ## Checking a route yourself
 

@@ -172,7 +172,7 @@ async fn tail_reminder_names_what_others_changed_once_and_then_nothing() -> anyh
     else {
         anyhow::bail!("expected the reminder after another seat's change");
     };
-    assert!(reminder_text.starts_with(&format!("<system-reminder>\n{TAIL_HEADING}\n- ")));
+    assert!(reminder_text.starts_with(&format!("<system-reminder source=\"proxy-change-record-tail\">\n{TAIL_HEADING}\n- ")));
     assert!(reminder_text.contains("src/second.rs"), "{reminder_text}");
     assert!(!reminder_text.contains("src/first.rs"), "{reminder_text}");
     let sent = String::from_utf8(body)?;
@@ -203,7 +203,7 @@ fn tail_reminder_text_lists_each_line_under_the_heading() {
     let text = tail_reminder_text(&["a edited x".to_owned(), "b wrote y".to_owned()]);
     assert_eq!(
         text,
-        "<system-reminder>\nWhat others changed since you last looked:\n- a edited x\n- b wrote y\n</system-reminder>"
+        "<system-reminder source=\"proxy-change-record-tail\">\nWhat others changed since you last looked:\n- a edited x\n- b wrote y\n</system-reminder>"
     );
 }
 

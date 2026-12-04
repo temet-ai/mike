@@ -196,12 +196,9 @@ async fn claim_block(
 }
 
 fn unwrapped(payload: &str) -> &str {
-    use crate::wire::system_reminder::{CLOSE, OPEN};
-    payload
-        .strip_prefix(OPEN)
-        .and_then(|rest| rest.strip_prefix('\n'))
-        .and_then(|rest| rest.strip_suffix(CLOSE))
-        .and_then(|rest| rest.strip_suffix('\n'))
+    crate::wire::system_reminder::whole(payload)
+        .and_then(|block| block.body.strip_prefix('\n'))
+        .and_then(|body| body.strip_suffix('\n'))
         .unwrap_or(payload)
 }
 

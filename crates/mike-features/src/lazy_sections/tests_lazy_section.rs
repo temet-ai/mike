@@ -127,7 +127,7 @@ fn trigger_in_history_strips_and_injects() -> anyhow::Result<()> {
     let reminder = content[1]["text"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("reminder text must be string"))?;
-    assert!(reminder.starts_with("<system-reminder>\n"));
+    assert!(reminder.starts_with("<system-reminder source=\"proxy-lazy-section\">\n"));
     assert!(reminder.ends_with("\n</system-reminder>"));
     assert!(
         reminder.contains("Never guess tab ids."),
@@ -160,7 +160,7 @@ fn tag_marker_wraps_reminder_in_matching_tag() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("reminder text must be string"))?;
     assert!(reminder.starts_with("<chrome>\n"), "got: {reminder}");
     assert!(reminder.ends_with("\n</chrome>"), "got: {reminder}");
-    assert!(!reminder.contains("<system-reminder>"));
+    assert!(!reminder.contains("<system-reminder"));
     Ok(())
 }
 

@@ -17,11 +17,8 @@ use crate::wire::manifest::AppliedStage;
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
 use super::{PushOrAppendRequest, RemindersOutcome, push_or_append_reminder};
 
-const BRIEFING_SOURCE: &str =
-    match crate::wire::system_reminder::Producer::WorkspaceBriefing.source() {
-        Some(source) => source,
-        None => "",
-    };
+const BRIEFING_SOURCE: &str = crate::wire::system_reminder::Producer::WorkspaceBriefing.source();
+const IDENTITY_SOURCE: &str = crate::wire::system_reminder::Producer::WorkspaceIdentity.source();
 
 const WORKSPACE_BRIEFING_CODES: StageManifestCodes = StageManifestCodes {
     stage: "workspace_briefing",
@@ -85,8 +82,9 @@ pub async fn apply_workspace_briefing(
             Ok(rendered) => rendered,
             Err(early) => return early,
         };
-    let roster_in_body =
-        super::client_context::client_text_reached(body_bytes, BRIEFING_SOURCE, earlier);
+    let roster_in_body = [BRIEFING_SOURCE, IDENTITY_SOURCE]
+        .iter()
+        .any(|source| super::client_context::client_text_reached(body_bytes, source, earlier));
     let delivery = state.workspace_roster_deliveries.next_for_proxy(
         session_id,
         roster_in_body,
@@ -196,6 +194,13 @@ pub async fn path_on_machine(
 pub fn briefing_reminder(text: &str) -> String {
     crate::wire::system_reminder::block(
         crate::wire::system_reminder::Producer::WorkspaceBriefing,
+        text.trim_end(),
+    )
+}
+
+pub fn identity_reminder(text: &str) -> String {
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::WorkspaceIdentity,
         text.trim_end(),
     )
 }

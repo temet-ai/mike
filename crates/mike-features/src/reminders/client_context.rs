@@ -18,7 +18,7 @@ use super::formatter::build_reminder_text;
 use super::latest_findings;
 use super::seat_role::{SeatRole, seat_role};
 use super::self_identity::self_identity_text;
-use super::workspace_briefing::{briefing_reminder, render_workspace_briefing};
+use super::workspace_briefing::{briefing_reminder, identity_reminder, render_workspace_briefing};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct ContextBlock {
@@ -200,7 +200,7 @@ pub fn briefing_blocks(briefing: &Briefing) -> Vec<ContextBlock> {
     }
     blocks.push(ContextBlock {
         stage: "workspace_identity",
-        text: briefing_reminder(&briefing.identity),
+        text: identity_reminder(&briefing.identity),
     });
     if !briefing.roster.trim().is_empty() {
         blocks.push(ContextBlock {

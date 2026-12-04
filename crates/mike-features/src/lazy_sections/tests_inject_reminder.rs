@@ -205,7 +205,7 @@ fn inject_reminder_non_tag_marker_uses_default_wrapper() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("reminder text must be string"))?;
     assert_eq!(
         reminder,
-        format!("<system-reminder>\n{REMINDER_BODY}\n</system-reminder>")
+        format!("<system-reminder source=\"proxy-lazy-section\">\n{REMINDER_BODY}\n</system-reminder>")
     );
     Ok(())
 }

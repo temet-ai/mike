@@ -105,7 +105,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("format_recall_reminder returned None"))?;
         assert!(result.contains("Use :6666"));
         assert!(result.contains("Export MIKE_TEST_ADMIN_URL"));
-        assert!(result.starts_with("<system-reminder>"));
+        assert!(result.starts_with("<system-reminder source=\"proxy-recall\">"));
         assert!(result.ends_with("</system-reminder>"));
         assert!(result.contains("Use :6666, not the old bootstrap default :5440"));
         Ok(())
@@ -166,7 +166,7 @@ mod tests {
         let second = memory_note_for("memory-note-once", &topics(&["a", "b"])).unwrap_or_default();
         assert_eq!(
             second,
-            "<system-reminder>\nProject memory topics relevant here: b.\n</system-reminder>"
+            "<system-reminder source=\"proxy-memory-note\">\nProject memory topics relevant here: b.\n</system-reminder>"
         );
         assert!(memory_note_for("memory-note-once", &topics(&["b"])).is_none());
     }

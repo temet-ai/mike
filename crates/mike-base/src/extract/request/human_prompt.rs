@@ -38,7 +38,7 @@ pub fn extract_human_prompt(body: &Value) -> String {
     }
 
     let raw = extract_text_from_content(content);
-    let stripped = strip_xml_tag(&raw, crate::wire::system_reminder::TAG);
+    let stripped = crate::wire::system_reminder::without_closed_blocks(&raw);
     let stripped = strip_xml_tag(&stripped, "user-prompt-submit-hook");
     let task_notification_fallback =
         xml_tag_content(&stripped, "task-notification").and_then(task_notification_fallback);

@@ -49,7 +49,7 @@ async fn assert_subagent_turn_skips_mailbox_injection(
     let subagent_forwarded: Value = serde_json::from_slice(&received[expected_received - 1].body)?;
     let subagent_last_block = last_block_text(&subagent_forwarded)?;
     assert!(
-        !subagent_last_block.contains("<system-reminder>"),
+        !subagent_last_block.contains("<system-reminder"),
         "subagent turn must NOT receive a system-reminder block; got: {subagent_last_block}"
     );
     assert!(
@@ -96,7 +96,7 @@ async fn assert_primary_turn_delivers_mailbox_envelope(
     let primary_forwarded: Value = serde_json::from_slice(&received[expected_received - 1].body)?;
     let primary_last_block = last_block_text(&primary_forwarded)?;
     assert!(
-        primary_last_block.contains("<system-reminder>"),
+        primary_last_block.contains("<system-reminder source=\"proxy-mail\">"),
         "primary turn must receive the mailbox system-reminder block; got: {primary_last_block}"
     );
     assert!(
@@ -233,7 +233,7 @@ async fn mailbox_reminder_skipped_on_workflow_subagent_tool_loop_turn() -> anyho
     );
     let forwarded_text = String::from_utf8_lossy(&received[1].body).into_owned();
     assert!(
-        !forwarded_text.contains("<system-reminder>"),
+        !forwarded_text.contains("<system-reminder"),
         "workflow-subagent tool_loop turn must NOT receive a system-reminder block; got: {forwarded_text}"
     );
     assert!(

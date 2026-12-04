@@ -3,18 +3,10 @@ use std::path::{Path, PathBuf};
 use super::*;
 
 #[test]
-fn block_without_source_puts_the_body_on_its_own_lines() {
+fn block_puts_the_body_on_its_own_lines_under_the_producers_source() {
     assert_eq!(
         block(Producer::Mail, "hello"),
-        "<system-reminder>\nhello\n</system-reminder>"
-    );
-}
-
-#[test]
-fn block_with_source_names_the_producer_in_the_open_tag() {
-    assert_eq!(
-        block(Producer::SelfIdentity, "id"),
-        "<system-reminder source=\"proxy-self-identity\">\nid\n</system-reminder>"
+        "<system-reminder source=\"proxy-mail\">\nhello\n</system-reminder>"
     );
 }
 
@@ -22,15 +14,63 @@ fn block_with_source_names_the_producer_in_the_open_tag() {
 fn inline_block_adds_no_newlines() {
     assert_eq!(
         inline_block(Producer::Steering, "note"),
-        "<system-reminder>note</system-reminder>"
+        "<system-reminder source=\"proxy-steering\">note</system-reminder>"
     );
 }
 
 #[test]
 fn producer_sources_are_unique() {
-    let sources: Vec<&str> = Producer::ALL.iter().filter_map(|p| p.source()).collect();
+    let sources: Vec<&str> = Producer::ALL.iter().map(|p| p.source()).collect();
     let unique: std::collections::HashSet<&&str> = sources.iter().collect();
     assert_eq!(sources.len(), unique.len());
+}
+
+#[test]
+fn every_block_reads_back_with_its_producers_source_and_body() {
+    for producer in Producer::ALL {
+        let text = block(producer, "body");
+        let read = whole(&text);
+        assert_eq!(read.map(|b| b.source), Some(Some(producer.source())), "{producer:?}");
+        assert_eq!(read.map(|b| b.body), Some("\nbody\n"), "{producer:?}");
+    }
+}
+
+#[test]
+fn blocks_reads_bare_and_sourced_blocks_in_order() {
+    let text = "a <system-reminder>x</system-reminder> b <system-reminder source=\"proxy-recall\">y</system-reminder> c";
+    let found = blocks(text);
+    assert_eq!(found.len(), 2);
+    assert_eq!((found[0].source, found[0].body), (None, "x"));
+    assert_eq!((found[1].source, found[1].body), (Some("proxy-recall"), "y"));
+    assert_eq!(&text[found[1].start..found[1].end], "<system-reminder source=\"proxy-recall\">y</system-reminder>");
+}
+
+#[test]
+fn blocks_unclosed_block_runs_to_the_end() {
+    let found = blocks("ask <system-reminder>never closed");
+    assert_eq!(found.len(), 1);
+    assert!(!found[0].closed);
+    assert_eq!(found[0].body, "never closed");
+}
+
+#[test]
+fn open_tag_len_rejects_a_longer_tag_name() {
+    assert_eq!(open_tag_len("<system-reminders>x"), None);
+    assert_eq!(open_tag_len("<system-reminder>x"), Some(OPEN.len()));
+    assert_eq!(find_open("<system-reminders> <system-reminder a=\"b\">"), Some((19, 23)));
+}
+
+#[test]
+fn without_blocks_drops_an_unclosed_tail_and_without_closed_blocks_keeps_it() {
+    let text = "keep <system-reminder source=\"proxy-mail\">x</system-reminder> and <system-reminder>tail";
+    assert_eq!(without_blocks(text), "keep  and ");
+    assert_eq!(without_closed_blocks(text), "keep  and <system-reminder>tail");
+}
+
+#[test]
+fn whole_refuses_text_around_the_block() {
+    assert!(whole("x <system-reminder>y</system-reminder>").is_none());
+    assert!(whole("<system-reminder>y</system-reminder> x").is_none());
 }
 
 fn workspace_crates() -> PathBuf {

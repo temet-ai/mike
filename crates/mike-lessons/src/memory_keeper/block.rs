@@ -4,10 +4,7 @@ use crate::wire::system_reminder::{Producer, block};
 use super::resolve::{Pick, Resolution};
 use super::snapshot::ProjectThreads;
 
-pub const KEEPER_SOURCE: &str = match Producer::MemoryKeeper.source() {
-    Some(source) => source,
-    None => "",
-};
+pub const KEEPER_SOURCE: &str = Producer::MemoryKeeper.source();
 pub const KEEPER_MARKER_OPEN: &str = "[keeper:";
 const HASH_CHARS: usize = 12;
 const SUMMARY_CHARS: usize = 120;

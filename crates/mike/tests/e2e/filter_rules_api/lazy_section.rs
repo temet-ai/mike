@@ -143,7 +143,7 @@ async fn lazy_section_request_1_stripped_original_preserved() -> anyhow::Result<
         "cache_control preserved on the stripped block"
     );
     assert!(
-        !serde_json::to_string(&upstream)?.contains("<system-reminder>"),
+        !serde_json::to_string(&upstream)?.contains("<system-reminder"),
         "no injection without a trigger"
     );
 
@@ -269,7 +269,7 @@ async fn lazy_section_trigger_injects_once_per_context_window() -> anyhow::Resul
     let reminder_2 = content_2[1]["text"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("reminder text must be string"))?;
-    assert!(reminder_2.starts_with("<system-reminder>\n"));
+    assert!(reminder_2.starts_with("<system-reminder source=\"proxy-lazy-section\">\n"));
     assert!(
         reminder_2.contains("Never guess tab ids."),
         "FULL section text injected"
@@ -284,7 +284,7 @@ async fn lazy_section_trigger_injects_once_per_context_window() -> anyhow::Resul
     );
     let serialized_3 = serde_json::to_string(&upstream_3)?;
     assert_eq!(
-        serialized_3.matches("<system-reminder>").count(),
+        serialized_3.matches("<system-reminder").count(),
         1,
         "once-per-window: no re-injection once the marker is no longer the latest assistant turn"
     );

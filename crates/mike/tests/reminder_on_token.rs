@@ -84,7 +84,7 @@ async fn r2_hit_replaces_hook_block_and_strips_token() -> anyhow::Result<()> {
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("content[1].text is not a string"))?;
     assert_eq!(
-        text.matches("<system-reminder>").count(),
+        text.matches("<system-reminder").count(),
         1,
         "exactly one <system-reminder> shell, no double-wrap"
     );
@@ -115,7 +115,7 @@ async fn toggle_off_strips_and_drops_empty_shell() -> anyhow::Result<()> {
         "empty hook shell dropped, tool_result remains"
     );
     assert!(
-        !String::from_utf8_lossy(&new_body).contains("<system-reminder>"),
+        !String::from_utf8_lossy(&new_body).contains("<system-reminder"),
         "no residual empty <system-reminder> shell may be forwarded"
     );
     Ok(())

@@ -102,20 +102,11 @@ pub fn trusted_working_directory_sources<'a>(
 }
 
 fn system_reminder_blocks(s: &str) -> Vec<&str> {
-    use crate::wire::system_reminder::{CLOSE, OPEN};
-    let mut out = Vec::new();
-    let mut remaining = s;
-    while let Some(start) = remaining.find(OPEN) {
-        let after_open = &remaining[start + OPEN.len()..];
-        match after_open.find(CLOSE) {
-            Some(end) => {
-                out.push(&after_open[..end]);
-                remaining = &after_open[end + CLOSE.len()..];
-            }
-            None => break,
-        }
-    }
-    out
+    crate::wire::system_reminder::blocks(s)
+        .into_iter()
+        .filter(|block| block.closed && block.source.is_none())
+        .map(|block| block.body)
+        .collect()
 }
 
 pub fn has_unsafe_path_chars(root: &str) -> bool {

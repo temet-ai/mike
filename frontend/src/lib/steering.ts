@@ -64,7 +64,8 @@ export function interventionStatus(
 	return row.sent_at ? 'fired' : 'pending';
 }
 
-export const STEERING_PREFIX = "<system-reminder>Steering note from the operator's proxy:\n\n";
+export const STEERING_PREFIX =
+	'<system-reminder source="proxy-steering">Steering note from the operator\'s proxy:\n\n';
 export const STEERING_SUFFIX =
 	'\n\nIf it is already done or does not apply, say so in a line.</system-reminder>';
 

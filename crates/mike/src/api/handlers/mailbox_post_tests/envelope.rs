@@ -28,7 +28,7 @@ async fn the_envelope_names_a_fleet_seat_and_its_task() -> anyhow::Result<()> {
     assert_eq!(
         envelope,
         format!(
-            "<system-reminder>\nMail from worker-T1 (task T1, session {from}): please look at the mail path\n</system-reminder>",
+            "<system-reminder source=\"proxy-mail\">\nMail from worker-T1 (task T1, session {from}): please look at the mail path\n</system-reminder>",
             from = f.t1.session
         )
     );

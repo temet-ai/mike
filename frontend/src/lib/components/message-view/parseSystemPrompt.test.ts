@@ -95,6 +95,14 @@ describe('parseReminders', () => {
 		expect(out.totalBlocks).toBe(0);
 	});
 
+	it('reads a block whose opening tag names its source', () => {
+		const out = parseReminders(
+			['<system-reminder source="proxy-recall">\nRecalled project memory:\n- a\n</system-reminder>'],
+			null
+		);
+		expect(out.totalBlocks).toBe(1);
+	});
+
 	it('classifies the request-#270 shape correctly', () => {
 		const blocks = [
 			BLOCK_HOOKS_START,

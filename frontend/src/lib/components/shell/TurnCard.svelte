@@ -121,7 +121,7 @@
 
 	const displayPrompt = $derived(
 		turn.user_prompt
-			.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
+			.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g, '')
 			.replace(
 				/<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>[\s\S]*?<\/[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>|<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\s*\/>/g,
 				''

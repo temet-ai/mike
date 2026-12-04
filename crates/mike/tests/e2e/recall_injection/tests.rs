@@ -90,7 +90,7 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        block_text.contains("<system-reminder>"),
+        block_text.contains("<system-reminder source=\"proxy-recall\">"),
         "forwarded body must carry <system-reminder> block; got: {block_text}"
     );
     assert!(
@@ -183,7 +183,7 @@ async fn recall_injection_disabled_forwards_body_unchanged() -> anyhow::Result<(
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        !block_text.contains("<system-reminder>"),
+        !block_text.contains("<system-reminder"),
         "disabled recall injector must NOT append a system-reminder; got: {block_text}"
     );
     assert!(
@@ -252,7 +252,7 @@ async fn recall_injection_no_matching_lesson_forwards_unchanged() -> anyhow::Res
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        !block_text.contains("<system-reminder>"),
+        !block_text.contains("<system-reminder"),
         "no matching lesson must not produce a system-reminder; got: {block_text}"
     );
 

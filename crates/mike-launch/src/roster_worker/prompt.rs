@@ -70,20 +70,10 @@ pub fn digest(candidate: &RosterCandidate, turns: &[RecentTurn]) -> String {
 }
 
 pub fn strip_reminders(text: &str) -> String {
-    use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX as OPEN};
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find(OPEN) {
-        out.push_str(&rest[..start]);
-        match rest[start..].find(CLOSE) {
-            Some(end) => rest = &rest[start + end + CLOSE.len()..],
-            None => {
-                rest = "";
-            }
-        }
-    }
-    out.push_str(rest);
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::wire::system_reminder::without_blocks(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn clean(answer: RosterAnswer) -> Option<RosterFields> {

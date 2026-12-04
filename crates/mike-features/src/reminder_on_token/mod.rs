@@ -130,9 +130,8 @@ fn strip_block(value: &mut Value, msg_idx: usize, block_idx: usize, text: &str, 
 
 fn is_empty_hook_shell(text: &str) -> bool {
     let mut inner = text.trim();
-    inner = inner
-        .strip_prefix(crate::wire::system_reminder::OPEN)
-        .unwrap_or(inner)
+    inner = crate::wire::system_reminder::open_tag_len(inner)
+        .map_or(inner, |len| &inner[len..])
         .trim();
     inner = inner
         .strip_suffix(crate::wire::system_reminder::CLOSE)
@@ -261,9 +260,9 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("content[1].text is not a string"))?;
         assert_eq!(
             text,
-            "<system-reminder>\nRESOLVED ANSWER\n</system-reminder>"
+            "<system-reminder source=\"proxy-hook-answer\">\nRESOLVED ANSWER\n</system-reminder>"
         );
-        assert_eq!(text.matches("<system-reminder>").count(), 1);
+        assert_eq!(text.matches("<system-reminder").count(), 1);
         assert_eq!(content[1]["cache_control"]["ttl"], "1h");
         Ok(())
     }
