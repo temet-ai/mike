@@ -5,7 +5,7 @@
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { disclose } from '$lib/components/ui/motion';
-	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import { Info } from '@lucide/svelte';
 
 	export type SectionCardAccent = 'info' | 'danger' | 'teal';
@@ -99,9 +99,7 @@
 					</h3>
 				{/if}
 				{#if titleTooltip}
-					<Tooltip text={titleTooltip}>
-						<Info size={12} aria-hidden="true" class="dsc-title-help" />
-					</Tooltip>
+					<TitleHint text={titleTooltip} label="Explanation" size={12} />
 				{/if}
 			</div>
 			{#if headerActions}
@@ -185,11 +183,6 @@
 
 	.dsc-card--static {
 		padding: var(--edge-pad, calc(var(--edge) + 4px));
-	}
-
-	:global(.dsc-title-help) {
-		color: var(--text-faint);
-		flex-shrink: 0;
 	}
 
 	.dsc-description {

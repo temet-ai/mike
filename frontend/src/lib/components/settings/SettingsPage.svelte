@@ -9,6 +9,7 @@
 		title: string;
 		current: string;
 		lede?: Snippet;
+		hint?: string;
 		loadErrors?: (string | null)[];
 		onRetry?: () => void;
 		wide?: boolean;
@@ -19,6 +20,7 @@
 		title,
 		current,
 		lede,
+		hint,
 		loadErrors = [],
 		onRetry,
 		wide = false,
@@ -35,7 +37,7 @@
 		{#if lede}
 			<PageIntro {title} level="h1">{@render lede()}</PageIntro>
 		{:else}
-			<PageIntro {title} level="h1" />
+			<PageIntro {title} level="h1" {hint} />
 		{/if}
 		<SettingsNavigation {current} />
 		{#if failures.length > 0}

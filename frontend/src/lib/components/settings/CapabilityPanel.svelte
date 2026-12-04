@@ -34,12 +34,12 @@
 	};
 </script>
 
-<SettingsSection title="Capability status" id="capability-status" testId="capability-panel">
-	{#snippet description()}
-		What each subsystem is doing now. Rows without a mark are working; <strong>inert</strong> means a
-		feature reports enabled but does nothing, usually a missing credential or empty config.
-	{/snippet}
-
+<SettingsSection
+	title="Capability status"
+	id="capability-status"
+	testId="capability-panel"
+	help="What each subsystem is doing now. Rows without a mark are working; inert means a feature reports enabled but does nothing, usually a missing credential or empty config."
+>
 	{#each capabilities as row (row.id)}
 		{@const configPage = CONFIG_PAGE[row.id]}
 		{@const summary = summarizeCapability(row.id, row.detail)}

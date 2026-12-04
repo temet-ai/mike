@@ -32,7 +32,7 @@
 	<SectionCard
 		title="Terminal launch backend"
 		titleIcon={SquareTerminal}
-		description="Live validation of the chosen backend — opens and closes a real scratch terminal surface, so it takes a few seconds."
+		titleTooltip="Live validation of the chosen backend — opens and closes a real scratch terminal surface, so it takes a few seconds."
 		collapsible={false}
 	>
 		{#snippet headerActions()}
@@ -109,7 +109,7 @@
 					</ul>
 				</div>
 			{:else}
-				<p class="lbv-note">Not validated this session — click Validate to run a live check.</p>
+				<p class="lbv-note">Not validated this session.</p>
 			{/if}
 		</div>
 	</SectionCard>

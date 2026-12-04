@@ -12,7 +12,6 @@
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import CapabilityPanel from '$lib/components/settings/CapabilityPanel.svelte';
 	import LaunchBackendValidationCard from '$lib/components/settings/LaunchBackendValidationCard.svelte';
-	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api';
@@ -246,6 +245,7 @@
 <SettingsPage
 	title="General settings"
 	current="/settings"
+	hint="Features that apply to a session, and every other setting. The steerer, workers, embedding, knowledge sources, reranker and flagging have their own pages."
 	loadErrors={[
 		capabilitiesLoadError === null ? null : `Capability status: ${capabilitiesLoadError}`,
 		loadError === null ? null : `Session features: ${loadError}`,
@@ -257,14 +257,6 @@
 		if (settingsLoadError !== null) void loadSettings();
 	}}
 >
-	{#snippet lede()}
-		Features that apply to a session, and every other setting. The steerer, workers, embedding,
-		knowledge sources, reranker and flagging have their own pages.<HelpHint
-			slug="steerer"
-			ariaLabel="What is the steerer?"
-		/>
-	{/snippet}
-
 	<div class="cfg-find">
 		<SearchField
 			bind:value={settingQuery}
@@ -355,7 +347,7 @@
 		<section id="configuration-catalogue" aria-label="Every setting" data-reveal>
 			<PageIntro
 				title="Every setting"
-				description="Changes apply on the next cycle unless the row says Next message or On restart."
+				hint="Changes apply on the next cycle unless the row says Next message or On restart."
 			/>
 		</section>
 	{/if}

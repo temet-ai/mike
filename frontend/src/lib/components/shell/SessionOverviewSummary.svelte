@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CircleDashed } from '@lucide/svelte';
 	import GoldLabelControl from '$lib/components/eval/GoldLabelControl.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import SessionEndChip from './SessionEndChip.svelte';
 
 	export interface SessionQualityDto {
@@ -93,10 +94,11 @@
 					<CircleDashed size={16} class="sos-unj__icon" aria-hidden="true" />
 					<div class="sos-unj__text">
 						<span class="sos-unj__label">Session not yet judged</span>
-						<span class="sos-unj__sub">
-							The session judge has not yet evaluated this session. Verdicts are produced after the
-							session closes.
-						</span>
+						<TitleHint
+							text="The session judge has not yet evaluated this session. Verdicts are produced after the session closes."
+							label="About session judging"
+							size={13}
+						/>
 					</div>
 				</div>
 			{:else}
@@ -336,8 +338,8 @@
 
 	.sos-unj__text {
 		display: flex;
-		flex-direction: column;
-		gap: 4px;
+		align-items: center;
+		gap: var(--space-2);
 	}
 
 	.sos-unj__label {
@@ -345,12 +347,5 @@
 		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
-	}
-
-	.sos-unj__sub {
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-3);
-		line-height: 1.5;
 	}
 </style>

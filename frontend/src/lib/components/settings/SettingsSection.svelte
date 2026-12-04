@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 
 	interface Props {
 		title: string;
@@ -8,6 +9,7 @@
 		badge?: string;
 		badgeVariant?: 'session' | 'restart';
 		description?: Snippet;
+		help?: string;
 		action?: Snippet;
 		testId?: string;
 		children: Snippet;
@@ -20,6 +22,7 @@
 		badge,
 		badgeVariant = 'session',
 		description,
+		help,
 		action,
 		testId,
 		children
@@ -36,13 +39,18 @@
 	data-reveal
 >
 	<div class="cfg-sec-head">
-		<svelte:element this={level} class="cfg-sec-title" id={headingId}>
-			{#if id}
-				<a href="#{id}" class="cfg-sec-anchor">{title}</a>
-			{:else}
-				{title}
+		<span class="cfg-sec-titleline">
+			<svelte:element this={level} class="cfg-sec-title" id={headingId}>
+				{#if id}
+					<a href="#{id}" class="cfg-sec-anchor">{title}</a>
+				{:else}
+					{title}
+				{/if}
+			</svelte:element>
+			{#if help}
+				<TitleHint text={help} label="About {title}" size={13} />
 			{/if}
-		</svelte:element>
+		</span>
 		{#if badge}
 			<span class="cfg-sec-badge cfg-sec-badge--{badgeVariant}">{badge}</span>
 		{/if}
@@ -73,6 +81,12 @@
 		background: var(--surface-card);
 		padding: var(--hairline);
 		scroll-margin-top: var(--space-8);
+	}
+	.cfg-sec-titleline {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
 	}
 	.cfg-sec-head {
 		display: flex;
