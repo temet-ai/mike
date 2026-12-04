@@ -182,13 +182,13 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	launch_brief: {
 		label: 'Spawn briefs as mail',
 		description:
-			"Delivers a spawned session's long brief as mail from mike, kept until the session acknowledges it, instead of as a file.",
-		find: 'launch brief spawn mail file'
+			"Also mails a spawned session's brief from mike, besides storing it as a session note; the mail counts as read once it reaches the session.",
+		find: 'launch brief spawn mail note'
 	},
 	prompt_assistant: {
 		label: 'Prompt assistant',
 		description:
-			'Allows the prompt assistant, a local service that rewords captured system prompts on request; mike doctor warns if it is on and not answering.',
+			'Says whether the prompt assistant, a local service that rewords captured system prompts on request, should be running; mike doctor warns when it is on and nothing answers.',
 		find: 'prompt assistant reword system prompt service'
 	},
 	retention_sweep: {
