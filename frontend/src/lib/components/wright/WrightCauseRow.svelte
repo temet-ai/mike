@@ -6,7 +6,8 @@ A line under the resource says where the cause belongs: its area, its group, whe
 whether the operator moved it and how many causes were merged into it. Clicking the row opens it.
 The operator's actions (pin, move up and down, reset, group, a checkbox to select) sit beside the
 toggle, never inside it, and keep their slots whether or not they apply, so a state change repaints
-in place. A waiting cause carries the warning border; the border is always reserved.
+in place. A waiting cause carries the warning border only when most of the queue is not waiting.
+Unpaired, the checkbox, grip and actions are left out; paired, they show on hover or focus.
 -->
 <script lang="ts">
 	import {
@@ -129,7 +130,10 @@ in place. A waiting cause carries the warning border; the border is always reser
 	const reached = $derived(causeState(cause, waitedHours));
 	const badge = $derived(causeBadge(reached));
 	const Glyph = $derived(GLYPH[reached]);
-	const waiting = $derived(reached === 'waiting');
+	/** Waiting is marked only on a row that differs: when most of the queue is waiting the section's count says so. */
+	const waiting = $derived(reached === 'waiting' && reached !== unmarkedState);
+	/** Unpaired, every action is off and the page says why once: the row shows none of them. */
+	const readonly = $derived(disabledReason !== null);
 	const area = $derived(causeArea(cause));
 	const moved = $derived(isMoved(cause));
 	const off = $derived(disabledReason !== null || busy);
@@ -198,6 +202,7 @@ in place. A waiting cause carries the warning border; the border is always reser
 <li
 	class="cause"
 	class:cause--waiting={waiting}
+	class:cause--readonly={readonly}
 	class:cause--selected={selected}
 	class:cause--dragging={dragging}
 	id="cause-{cause.cause_id}"
@@ -209,25 +214,27 @@ in place. A waiting cause carries the warning border; the border is always reser
 	ondrop={dropOnRow}
 >
 	<div class="cause__main">
-		<span class="cause__select">
-			{#if onSelect}
-				<Checkbox checked={selected} onchange={(event) => onSelect(event.currentTarget.checked)}>
-					{#snippet label()}
-						<span class="sr-only">Select {cause.check_name}</span>
-					{/snippet}
-				</Checkbox>
-			{/if}
-		</span>
-		<span
-			class="cause__grip"
-			class:cause__grip--on={draggable && !off}
-			{draggable}
-			ondragstart={startDrag}
-			ondragend={endDrag}
-			aria-hidden="true"
-		>
-			<GripVertical size={14} aria-hidden="true" />
-		</span>
+		{#if !readonly}
+			<span class="cause__select">
+				{#if onSelect}
+					<Checkbox checked={selected} onchange={(event) => onSelect(event.currentTarget.checked)}>
+						{#snippet label()}
+							<span class="sr-only">Select {cause.check_name}</span>
+						{/snippet}
+					</Checkbox>
+				{/if}
+			</span>
+			<span
+				class="cause__grip"
+				class:cause__grip--on={draggable && !off}
+				{draggable}
+				ondragstart={startDrag}
+				ondragend={endDrag}
+				aria-hidden="true"
+			>
+				<GripVertical size={14} aria-hidden="true" />
+			</span>
+		{/if}
 		<button
 			type="button"
 			class="cause__toggle"
@@ -278,63 +285,65 @@ in place. A waiting cause carries the warning border; the border is always reser
 				{metaLine}
 			</span>
 		</button>
-		<div class="cause__actions" role="group" aria-label="Actions for {cause.check_name}">
-			<Button
-				variant="ghost"
-				size="icon"
-				class="cause__act"
-				aria-label="{cause.pinned ? 'Unpin' : 'Pin'} {cause.check_name}"
-				title={disabledReason ?? (cause.pinned ? 'Unpin' : 'Pin')}
-				disabled={off || onPin === undefined}
-				onclick={() => onPin?.(!cause.pinned)}
-			>
-				{#if cause.pinned}<PinOff aria-hidden="true" />{:else}<Pin aria-hidden="true" />{/if}
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="cause__act"
-				aria-label="Move {cause.check_name} up"
-				title={disabledReason ?? 'Move up'}
-				disabled={off || !canMoveUp || onMove === undefined}
-				onclick={() => onMove?.('up')}
-			>
-				<ArrowUp aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="cause__act"
-				aria-label="Move {cause.check_name} down"
-				title={disabledReason ?? 'Move down'}
-				disabled={off || !canMoveDown || onMove === undefined}
-				onclick={() => onMove?.('down')}
-			>
-				<ArrowDown aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="cause__act {moved ? '' : 'cause__act--idle'}"
-				aria-label="Reset the order of {cause.check_name}"
-				title={disabledReason ?? 'Reset order'}
-				disabled={off || !moved || onReset === undefined}
-				onclick={() => onReset?.()}
-			>
-				<RotateCcw aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="cause__act"
-				aria-label="Add {cause.check_name} to a group"
-				title={disabledReason ?? 'Add to group'}
-				disabled={off || onGroup === undefined}
-				onclick={() => onGroup?.()}
-			>
-				<FolderPlus aria-hidden="true" />
-			</Button>
-		</div>
+		{#if !readonly}
+			<div class="cause__actions" role="group" aria-label="Actions for {cause.check_name}">
+				<Button
+					variant="ghost"
+					size="icon"
+					class="cause__act"
+					aria-label="{cause.pinned ? 'Unpin' : 'Pin'} {cause.check_name}"
+					title={disabledReason ?? (cause.pinned ? 'Unpin' : 'Pin')}
+					disabled={off || onPin === undefined}
+					onclick={() => onPin?.(!cause.pinned)}
+				>
+					{#if cause.pinned}<PinOff aria-hidden="true" />{:else}<Pin aria-hidden="true" />{/if}
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					class="cause__act"
+					aria-label="Move {cause.check_name} up"
+					title={disabledReason ?? 'Move up'}
+					disabled={off || !canMoveUp || onMove === undefined}
+					onclick={() => onMove?.('up')}
+				>
+					<ArrowUp aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					class="cause__act"
+					aria-label="Move {cause.check_name} down"
+					title={disabledReason ?? 'Move down'}
+					disabled={off || !canMoveDown || onMove === undefined}
+					onclick={() => onMove?.('down')}
+				>
+					<ArrowDown aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					class="cause__act {moved ? '' : 'cause__act--idle'}"
+					aria-label="Reset the order of {cause.check_name}"
+					title={disabledReason ?? 'Reset order'}
+					disabled={off || !moved || onReset === undefined}
+					onclick={() => onReset?.()}
+				>
+					<RotateCcw aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon"
+					class="cause__act"
+					aria-label="Add {cause.check_name} to a group"
+					title={disabledReason ?? 'Add to group'}
+					disabled={off || onGroup === undefined}
+					onclick={() => onGroup?.()}
+				>
+					<FolderPlus aria-hidden="true" />
+				</Button>
+			</div>
+		{/if}
 	</div>
 	<div class="cause__links">
 		<LinkChipRow items={links} label="Links for cause {cause.cause_id}" />
@@ -368,6 +377,12 @@ in place. A waiting cause carries the warning border; the border is always reser
 		gap: var(--space-1);
 		padding: var(--space-3) var(--space-2);
 		scroll-margin-top: var(--space-6);
+		/* The checkbox and grip columns; the detail and the links line up with the text after them. */
+		--cause-gutter: calc(1.25rem + 1rem + var(--space-2) * 2);
+	}
+
+	.cause--readonly {
+		--cause-gutter: 0px;
 	}
 
 	.cause:not(:first-child) {
@@ -402,6 +417,27 @@ in place. A waiting cause carries the warning border; the border is always reser
 		grid-template-columns: 1.25rem 1rem minmax(0, 1fr) auto;
 		column-gap: var(--space-2);
 		align-items: start;
+	}
+
+	.cause--readonly .cause__main {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* The actions show on the row's hover or keyboard focus and keep their space, so nothing moves. */
+	.cause__select,
+	.cause__grip,
+	.cause__actions {
+		opacity: 0;
+	}
+
+	.cause:hover .cause__select,
+	.cause:hover .cause__grip,
+	.cause:hover .cause__actions,
+	.cause:focus-within .cause__select,
+	.cause:focus-within .cause__grip,
+	.cause:focus-within .cause__actions,
+	.cause--selected .cause__select {
+		opacity: 1;
 	}
 
 	.cause__select {
@@ -533,7 +569,7 @@ in place. A waiting cause carries the warning border; the border is always reser
 	.cause__links {
 		/* Reserved for one row of chips: a state that adds a link does not move the rows below. */
 		min-block-size: 1.5rem;
-		padding-inline-start: calc(1.25rem + 1rem + var(--space-2) * 2);
+		padding-inline-start: var(--cause-gutter);
 	}
 
 	.cause__detail {
@@ -541,7 +577,7 @@ in place. A waiting cause carries the warning border; the border is always reser
 		flex-direction: column;
 		gap: var(--space-3);
 		padding-top: var(--space-2);
-		padding-inline-start: calc(1.25rem + 1rem + var(--space-2) * 2);
+		padding-inline-start: var(--cause-gutter);
 	}
 
 	.cause__section {

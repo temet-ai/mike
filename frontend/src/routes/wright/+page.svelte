@@ -31,7 +31,13 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		storeOperatorToken
 	} from '$lib/wright/pairing';
 	import { causeBadge, causeState, commonCauseState } from '$lib/wright/causes';
-	import { FOLLOWUP_FILTERS, commonState, followupBadge, groupByDay } from '$lib/wright/present';
+	import {
+		FOLLOWUP_FILTERS,
+		commonState,
+		dayAndTime,
+		followupBadge,
+		groupByDay
+	} from '$lib/wright/present';
 	import { createWrightStore } from '$lib/wright/store.svelte';
 	import { proxyEvents } from '$lib/ws.svelte';
 
@@ -72,6 +78,11 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	const commonCause = $derived(commonCauseState(store.causes.rows, store.waitedHours));
 	const causeMeta = $derived(
 		`${waitingCauses > 0 ? `${waitingCauses} waiting · ` : commonCause !== null ? `${store.causes.rows.filter((c) => causeState(c, store.waitedHours) === commonCause).length} ${causeBadge(commonCause).label.toLowerCase()} · ` : ''}${store.causes.rows.length} ${store.causes.rows.length === 1 ? 'cause' : 'causes'}`
+	);
+	/** When the open problems were last seen, if most share it: the section's count says it once. */
+	const commonSeen = $derived(commonState(store.open.rows.map((p) => dayAndTime(p.last_seen_at))));
+	const openMeta = $derived(
+		`${store.open.total ?? store.open.rows.length} open${commonSeen !== null ? ` · checked ${commonSeen.replace(/^Today /, '')}` : ''}`
 	);
 	const commonFollowup = $derived(commonState(store.followups.rows.map((f) => f.state)));
 	const stuckFollowups = $derived(store.followups.rows.filter((f) => f.state === 'stuck').length);
@@ -145,7 +156,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	feed: Feed<WrightProblem>,
 	empty: string,
 	onMore: () => void,
-	unmarked: 'open' | 'healthy'
+	unmarked: 'open' | 'healthy',
+	seen: string | null = null
 )}
 	{#if feed.status === 'loading'}
 		<WrightNote>Loading.</WrightNote>
@@ -165,6 +177,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 				<WrightProblemRow
 					{problem}
 					unmarkedState={unmarked}
+					commonLastSeen={seen}
 					requestOpen={requestedProblem === problem.id}
 					onOpen={(id) => void store.loadDetail(id)}
 				>
@@ -314,7 +327,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<WrightBand
 						id="open"
 						label="Open now"
-						meta="{store.open.total ?? store.open.rows.length} open"
+						meta={openMeta}
 						held={store.open.held.length}
 						onShowHeld={store.showHeldOpen}
 					>
@@ -322,7 +335,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 							store.open,
 							'Nothing open. Wright checks every hour, and straight away when something fails.',
 							() => void store.moreOpen(),
-							'open'
+							'open',
+							commonSeen
 						)}
 					</WrightBand>
 

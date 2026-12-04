@@ -31,7 +31,7 @@
 	import { listSessions, ApiError } from '$lib/api';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
-	import { sessionDisplayName } from '$lib/sessionName';
+	import { folderName, sessionDisplayName, sessionWhere } from '$lib/sessionName';
 	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
@@ -431,7 +431,7 @@
 
 	$effect(() => {
 		const q = queryTrimmed;
-		if (ID_PREFIX_RE.test(q)) untrack(() => void scanSessionIds());
+		if (q.length >= SESSION_SEARCH_MIN_QUERY) untrack(() => void scanSessionIds());
 	});
 
 	const idPrefixHits = $derived.by<SessionSummary[]>(() => {
@@ -440,10 +440,29 @@
 		return idScan.sessions.filter((sess) => sess.id.toLowerCase().startsWith(q));
 	});
 
+	/**
+	 * Sessions whose display name or working folder holds every word of the query. The API's `search`
+	 * sees titles and ids only, so a session called after its folder ("ask-kit") is found here.
+	 */
+	const nameHits = $derived.by<SessionSummary[]>(() => {
+		const tokens = queryTrimmed.toLowerCase().split(/\s+/).filter(Boolean);
+		if (tokens.length === 0 || idScan === null) return [];
+		return idScan.sessions
+			.filter((sess) => {
+				const hay =
+					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${folderName(sess.project) ?? ''}`.toLowerCase();
+				return tokens.every((t) => hay.includes(t));
+			})
+			.slice(0, SESSION_SEARCH_MAX_HITS);
+	});
+
 	/** Where in a session a free-text query matched, for sessions the API returned that are not an id match. */
 	function contentMatch(sess: SessionSummary, q: string): string | undefined {
 		const needle = q.toLowerCase();
 		if (sess.title?.toLowerCase().includes(needle)) return undefined;
+		if (sessionDisplayName(sess).toLowerCase().includes(needle)) return undefined;
+		if (folderName(sessionWhere(sess))?.toLowerCase().includes(needle))
+			return `“${q}” in the folder`;
 		if (sess.originating_operator_prompt?.toLowerCase().includes(needle)) {
 			return `“${q}” in the first prompt`;
 		}
@@ -456,14 +475,18 @@
 	const sessionHitEntries = $derived<Entry[]>(
 		[
 			...idPrefixHits,
-			...sessionHits.filter((hit) => !idPrefixHits.some((sess) => sess.id === hit.id))
+			...[...sessionHits, ...nameHits].filter(
+				(hit, i, all) =>
+					!idPrefixHits.some((sess) => sess.id === hit.id) &&
+					all.findIndex((other) => other.id === hit.id) === i
+			)
 		].map((sess) => {
 			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
 			const where = sess.cwd ?? sess.project;
 			const name = sessionDisplayName(sess);
 			const descParts: string[] = [];
 			if (name !== shortSessionId(sess.id)) descParts.push(shortSessionId(sess.id));
-			if (where && sess.title) descParts.push(where);
+			if (where && name !== folderName(where)) descParts.push(where);
 			descParts.push(`${sess.request_count} request${sess.request_count === 1 ? '' : 's'}`);
 			return {
 				kind: 'route',
@@ -520,9 +543,8 @@
 		const hay = (e: Entry) => `${e.title} ${e.description} ${e.keywords ?? ''}`.toLowerCase();
 		const strict = entries.filter((e) => tokens.every((t) => hay(e).includes(t)));
 		if (strict.length === 0) {
-			return match(q, entries, (e) => `${e.title} ${e.description} ${e.keywords ?? ''}`).map(
-				(r) => r.item
-			);
+			// Scattered letters only rescue a misspelt title; they never list a setting by its description.
+			return match(q, entries, (e) => e.title).map((r) => r.item);
 		}
 		return strict
 			.map((e, i) => ({ e, i, t: titleTier(q, e) }))

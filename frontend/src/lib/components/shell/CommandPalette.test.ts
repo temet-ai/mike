@@ -81,6 +81,13 @@ async function renderPalette(): Promise<HTMLInputElement> {
 	return input as HTMLInputElement;
 }
 
+/** The calls that carry a search query; the name scan lists sessions page by page without one. */
+function searchCalls(): unknown[][] {
+	return apiMock.listSessions.mock.calls.filter(
+		(call) => (call[0] as { search?: string } | undefined)?.search !== undefined
+	);
+}
+
 describe('CommandPalette — session search (Phase A4)', () => {
 	it('does not search for one-character or whitespace-only queries', async () => {
 		const input = await renderPalette();
@@ -88,7 +95,7 @@ describe('CommandPalette — session search (Phase A4)', () => {
 			typeQuery(input, query);
 			await vi.advanceTimersByTimeAsync(500);
 		}
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 	});
 
 	it('calls listSessions with the trimmed query and bounded limit after 200ms', async () => {
@@ -97,10 +104,10 @@ describe('CommandPalette — session search (Phase A4)', () => {
 		const input = await renderPalette();
 		typeQuery(input, '  pro  ');
 		await vi.advanceTimersByTimeAsync(100);
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 
 		await vi.advanceTimersByTimeAsync(200);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 		expect(apiMock.listSessions).toHaveBeenCalledWith({
 			search: 'pro',
 			limit: 50
@@ -118,16 +125,16 @@ describe('CommandPalette — session search (Phase A4)', () => {
 		typeQuery(input, 'pro');
 		await vi.advanceTimersByTimeAsync(50);
 		typeQuery(input, 'proj');
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 
 		await vi.advanceTimersByTimeAsync(250);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 		expect(apiMock.listSessions).toHaveBeenCalledWith({
 			search: 'proj',
 			limit: 50
 		});
 		await vi.advanceTimersByTimeAsync(2_000);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 	});
 
 	it('drops below-gate queries WITHOUT firing listSessions, even after a prior >=2 hit', async () => {
@@ -137,15 +144,15 @@ describe('CommandPalette — session search (Phase A4)', () => {
 
 		typeQuery(input, 'pr');
 		await vi.advanceTimersByTimeAsync(250);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 
 		typeQuery(input, 'p');
 		await vi.advanceTimersByTimeAsync(500);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 
 		typeQuery(input, '');
 		await vi.advanceTimersByTimeAsync(500);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 	});
 });
 

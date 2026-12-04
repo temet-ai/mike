@@ -212,21 +212,14 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 	loaders={[setup(normalScenario(), false)]}
 	play={async ({ canvas }) => {
 		const queue = await canvas.findByRole('region', { name: 'Triage queue' });
-		await waitFor(() =>
-			expect(within(queue).getAllByRole('button', { name: /^Pin / })).not.toHaveLength(0)
-		);
-		// The reason is on the page once, and every action is off.
+		// The reason is on the page once; the rows carry none of the actions it rules out.
 		await expect(
-			within(queue).getByText(/This browser is not paired, so you can read the queue/)
+			await within(queue).findByText(/This browser is not paired, so you can read the queue/)
 		).toBeVisible();
-		for (const button of within(queue).getAllByRole('button', { name: /^(Pin|Add) / })) {
-			await expect(button).toBeDisabled();
-		}
-		// Selecting is only a choice on the page, so it works; what it leads to is off.
-		await userEvent.click(within(queue).getByRole('checkbox', { name: 'Select undelivered_mail' }));
-		await userEvent.click(within(queue).getByRole('checkbox', { name: 'Select log_warnings' }));
-		await expect(within(queue).getByRole('button', { name: 'Merge into' })).toBeDisabled();
-		await expect(within(queue).getByRole('button', { name: 'Group' })).toBeDisabled();
+		await expect(
+			within(queue).queryAllByRole('button', { name: /^(Pin|Add|Move|Reset) / })
+		).toHaveLength(0);
+		await expect(within(queue).queryAllByRole('checkbox')).toHaveLength(0);
 		// Reading still works: the view switch and a row open.
 		await userEvent.click(within(queue).getByRole('tab', { name: 'By area' }));
 		await expect(within(queue).getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0);

@@ -78,7 +78,7 @@
 					onclick={() => (ownOpen = !ownOpen)}
 				>
 					<span class="cj-name"><DisclosureMarker open={ownOpen} size={12} /> {ownName}</span>
-					<span class="cj-value">{ownJobs.length} jobs</span>
+					<span class="cj-value">{ownJobs.length} {ownJobs.length === 1 ? 'job' : 'jobs'}</span>
 				</button>
 				{#if ownOpen}
 					<p class="cj-raw cj-prose">
@@ -97,7 +97,10 @@
 						<DisclosureMarker open={machineOpen[group.machine] === true} size={12} />
 						Machine {group.machine}
 					</span>
-					<span class="cj-value">{group.entries.length} jobs</span>
+					<span class="cj-value">
+						{group.entries.length}
+						{group.entries.length === 1 ? 'job' : 'jobs'}
+					</span>
 				</button>
 				{#if machineOpen[group.machine]}
 					{#each group.entries as entry (entry.job)}

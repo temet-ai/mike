@@ -10,6 +10,8 @@
 		problem: WrightProblem;
 		/** The state the section is named for ("Open now"): its rows carry no badge for it. */
 		unmarkedState?: 'open' | 'healthy' | null;
+		/** When most rows of the list were last seen: the section's count says it, so a row names its own time only when it differs. */
+		commonLastSeen?: string | null;
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
 		/** Called the first time the detail opens, so the page can load it. */
@@ -18,7 +20,14 @@
 		children?: Snippet;
 	}
 
-	const { problem, unmarkedState = null, requestOpen = false, onOpen, children }: Props = $props();
+	const {
+		problem,
+		unmarkedState = null,
+		commonLastSeen = null,
+		requestOpen = false,
+		onOpen,
+		children
+	}: Props = $props();
 
 	let open = $state(false);
 
@@ -35,6 +44,8 @@
 	});
 
 	const healthy = $derived(problem.state === 'healthy');
+	const lastSeen = $derived(dayAndTime(problem.last_seen_at));
+	const shownText = $derived(problem.statement ?? problem.resource);
 	const figures = $derived(evidenceFigures(problem.latest_evidence));
 	const links = $derived<LinkChip[]>(
 		problemLinks(problem).map((link) => ({
@@ -65,11 +76,11 @@
 				</span>
 			{/if}
 		</span>
-		<span class="problem__resource">{problem.resource}</span>
+		<span class="problem__resource" title={shownText}>{shownText}</span>
 		<span class="problem__meta">
 			Opened {dayAndTime(problem.opened_at)}
 			{#if healthy && problem.healthy_at}· healthy {dayAndTime(problem.healthy_at)}
-			{:else}· last seen {dayAndTime(problem.last_seen_at)}{/if}
+			{:else if lastSeen !== commonLastSeen}· last seen {lastSeen}{/if}
 			· {problem.episodes}
 			{problem.episodes === 1 ? 'episode' : 'episodes'}
 		</span>
@@ -106,6 +117,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
+		min-width: 0;
 		padding: 0;
 		border: 0;
 		background: transparent;
@@ -147,8 +159,10 @@
 		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--text-1);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
 	}
 
 	.problem__meta {
