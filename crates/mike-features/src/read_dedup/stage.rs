@@ -376,8 +376,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_continuation_without_rebuilt_turns_pairs_results_with_the_continued_reply()
-    -> anyhow::Result<()> {
+    async fn apply_continuation_pairs_results_with_the_continued_reply() -> anyhow::Result<()> {
         let config = crate::config::ProxyConfig::for_tests_in_memory();
         let state = crate::state::AppState::new(config).await?;
         let session = "session-read-dedup-continued-reply-test";
@@ -412,7 +411,6 @@ mod tests {
             "messages": [result("t2")]
         }))?;
         let mut body = StageBody::new(Bytes::from(continued), "orig".into())
-            .with_earlier(crate::conversation::EarlierTurns::unavailable())
             .with_reply(crate::conversation::ContinuedReply::from_value(&read("t2")));
 
         ReadDedupStage.apply(&ctx, &mut body).await;

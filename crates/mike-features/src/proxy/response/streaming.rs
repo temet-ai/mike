@@ -190,7 +190,7 @@ fn spawn_parser_keeping_reply(
         )
         .await;
         if let Some(reply) = reply {
-            store.write().await.remember_reply(request_id, &reply);
+            store.write().await.remember_reply(&reply);
         }
     });
 }

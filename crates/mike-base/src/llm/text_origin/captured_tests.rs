@@ -19,12 +19,9 @@ fn store_with_history() -> RequestStore {
         complete: true,
     }];
     store.insert(first);
-    store.remember_reply(
-        RequestId::from_raw(8_001),
-        &json!({"id": "msg_8001", "role": "assistant", "content": [
-            {"type": "text", "text": "Scheduled; I will look again at six."}
-        ]}),
-    );
+    store.remember_reply(&json!({"id": "msg_8001", "role": "assistant", "content": [
+        {"type": "text", "text": "Scheduled; I will look again at six."}
+    ]}));
     store
 }
 

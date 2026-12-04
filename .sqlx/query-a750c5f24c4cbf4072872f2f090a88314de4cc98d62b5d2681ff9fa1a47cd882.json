@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.lesson_holdings\n                      (session_uuid, lesson_id, revision, route, block_source, block_sha256)\n                  SELECT $1::text::uuid, l.id, u.revision, $2, $5, $6\n                    FROM UNNEST($3::bigint[], $4::int[]) AS u(lesson_id, revision)\n                    JOIN memory.lessons l ON l.id = u.lesson_id\n                  ON CONFLICT (session_uuid, lesson_id) DO UPDATE SET\n                     revision = EXCLUDED.revision,\n                     route = EXCLUDED.route,\n                     block_source = EXCLUDED.block_source,\n                     block_sha256 = EXCLUDED.block_sha256,\n                     held_at = now()\n                   WHERE memory.lesson_holdings.revision IS DISTINCT FROM EXCLUDED.revision\n                      OR memory.lesson_holdings.block_sha256 IS DISTINCT FROM EXCLUDED.block_sha256",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8Array",
+        "Int4Array",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a750c5f24c4cbf4072872f2f090a88314de4cc98d62b5d2681ff9fa1a47cd882"
+}

@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::conversation::{ContinuedReply, EarlierTurns};
+use crate::conversation::ContinuedReply;
 use crate::extract::request::TurnOrigin;
 use crate::feature_toggles::ResolvedToggles;
 use crate::filter::FilterConfig;
@@ -29,7 +29,6 @@ pub struct StageBody {
     firing_rule_ids: Vec<i64>,
     injected_lesson_ids: Vec<i64>,
     manifest: ManifestBuilder,
-    earlier: EarlierTurns,
     reply: ContinuedReply,
 }
 
@@ -43,18 +42,8 @@ impl StageBody {
             firing_rule_ids: Vec::new(),
             injected_lesson_ids: Vec::new(),
             manifest: ManifestBuilder::new(original_sha256),
-            earlier: EarlierTurns::whole_body(),
             reply: ContinuedReply::none(),
         }
-    }
-
-    pub fn with_earlier(mut self, earlier: EarlierTurns) -> Self {
-        self.earlier = earlier;
-        self
-    }
-
-    pub fn earlier(&self) -> &EarlierTurns {
-        &self.earlier
     }
 
     pub fn with_reply(mut self, reply: ContinuedReply) -> Self {
@@ -170,7 +159,6 @@ impl StageBody {
             firing_rule_ids: self.firing_rule_ids,
             injected_lesson_ids: self.injected_lesson_ids,
             manifest: self.manifest,
-            earlier: self.earlier,
             reply: self.reply,
         }
     }
@@ -184,7 +172,6 @@ impl StageBody {
             firing_rule_ids: parts.firing_rule_ids,
             injected_lesson_ids: parts.injected_lesson_ids,
             manifest: parts.manifest,
-            earlier: parts.earlier,
             reply: parts.reply,
         }
     }
@@ -198,7 +185,6 @@ pub struct StageBodyParts {
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
     pub manifest: ManifestBuilder,
-    pub earlier: EarlierTurns,
     pub reply: ContinuedReply,
 }
 
@@ -221,10 +207,6 @@ pub trait RequestStage: Send + Sync {
     fn name(&self) -> &'static str;
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool;
-
-    fn needs_whole_history(&self) -> bool {
-        false
-    }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody);
 }
@@ -302,18 +284,12 @@ pub async fn run(stages: &[Box<dyn RequestStage>], ctx: &StageContext<'_>, body:
         if !stage.enabled(ctx) {
             continue;
         }
-        if stage.needs_whole_history() && !body.earlier().is_complete() {
-            body.record_unchanged(stage.name(), stage.name(), HISTORY_UNKNOWN);
-            continue;
-        }
         let first = body.manifest.stage_count();
         let started = std::time::Instant::now();
         stage.apply(ctx, body).await;
         body.stamp_duration_since(first, started);
     }
 }
-
-pub const HISTORY_UNKNOWN: &str = "history_unknown";
 
 #[cfg(test)]
 pub mod stage_body_tests;

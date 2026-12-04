@@ -8,7 +8,6 @@ use uuid::Uuid;
 use crate::api::client_serves::by_deadline;
 use crate::api::workspace::roster::RosterEntryDto;
 use crate::api::workspace::{Briefing, protocol_text};
-use crate::conversation::EarlierTurns;
 use crate::launch::session_tail::session_tail_lines;
 use crate::state::AppState;
 use crate::store::updater::analysis_completed;
@@ -48,10 +47,9 @@ pub fn declare_context_client<'a>(
     );
 }
 
-pub fn client_text_reached(body: &[u8], text: &str, earlier: &EarlierTurns) -> bool {
+pub fn client_text_reached(body: &[u8], text: &str) -> bool {
     let needle = text.as_bytes();
-    (!needle.is_empty() && body.windows(needle.len()).any(|window| window == needle))
-        || earlier.contains_text(text)
+    !needle.is_empty() && body.windows(needle.len()).any(|window| window == needle)
 }
 
 struct Gathered {

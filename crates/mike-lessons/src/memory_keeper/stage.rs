@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::block::{Block, KEEPER_MARKER_OPEN};
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
-use crate::conversation::EarlierTurns;
+use crate::held_blocks::InContext;
 use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons_query::{captured_prompts, recent_user_prompts};
@@ -23,10 +23,6 @@ impl RequestStage for MemoryKeeperStage {
         STAGE
     }
 
-    fn needs_whole_history(&self) -> bool {
-        true
-    }
-
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
         ctx.state.feature_toggle_overlay.load().memory_keeper
             && is_session_own_lane(ctx)
@@ -39,13 +35,18 @@ impl RequestStage for MemoryKeeperStage {
             ctx.session_id,
             crate::client_stages::MEMORY_KEEPER,
         );
-        let held = crate::held_blocks::holds_source(
+        let held = crate::held_blocks::in_context(
             ctx.session_id,
             crate::wire::system_reminder::Producer::MemoryKeeper.source(),
-        )
-        .unwrap_or_else(|| carries_marker_with(body.body(), body.earlier()));
-        if served || held || carries_marker(body.body()) {
+            body.body(),
+            KEEPER_MARKER_OPEN,
+        );
+        if served || held == InContext::Held || carries_marker(body.body()) {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_served_by_client");
+            return;
+        }
+        if held == InContext::Unknown {
+            body.record_unchanged(STAGE, STAGE, "memory_keeper_record_unknown");
             return;
         }
         let Ok(session) = Uuid::parse_str(ctx.session_id) else {
@@ -91,10 +92,6 @@ impl RequestStage for MemoryKeeperStage {
     }
 }
 
-fn carries_marker_with(body: &[u8], earlier: &EarlierTurns) -> bool {
-    carries_marker(body) || earlier.contains_text(KEEPER_MARKER_OPEN)
-}
-
 fn carries_marker(body: &[u8]) -> bool {
     let marker = KEEPER_MARKER_OPEN.as_bytes();
     body.windows(marker.len()).any(|window| window == marker)
@@ -134,7 +131,3 @@ async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Bloc
 #[cfg(test)]
 #[path = "stage_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "earlier_tests.rs"]
-mod earlier_tests;

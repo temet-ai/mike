@@ -1,3 +1,4 @@
+mod in_context;
 pub mod scan;
 mod sent;
 
@@ -6,6 +7,7 @@ use std::sync::LazyLock;
 
 use dashmap::DashMap;
 
+pub use in_context::{InContext, in_context};
 pub use scan::{BlockKey, Thread};
 pub use sent::note_sent;
 

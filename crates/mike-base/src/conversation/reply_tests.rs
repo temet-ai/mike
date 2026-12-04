@@ -2,7 +2,6 @@ use serde_json::json;
 
 use super::ContinuedReply;
 use crate::store::RequestStore;
-use crate::store::models::RequestId;
 use crate::store::tests::small_policy;
 
 fn continue_body(previous: &str) -> Vec<u8> {
@@ -23,7 +22,7 @@ fn continued_reply_previous_message_in_reply_map_is_found_without_its_request() 
     let reply = json!({"id": "msg_7", "role": "assistant", "content": [
         {"type": "text", "text": "done <mem:recall topic=\"x\"/>"}
     ]});
-    store.remember_reply(RequestId::from_raw(70), &reply);
+    store.remember_reply(&reply);
 
     let found = store.continued_reply(&continue_body("msg_7"));
 
@@ -38,10 +37,7 @@ fn continued_reply_previous_message_in_reply_map_is_found_without_its_request() 
 #[test]
 fn continued_reply_body_without_continue_thread_is_none() {
     let mut store = RequestStore::new(small_policy(10));
-    store.remember_reply(
-        RequestId::from_raw(71),
-        &json!({"id": "msg_9", "role": "assistant", "content": []}),
-    );
+    store.remember_reply(&json!({"id": "msg_9", "role": "assistant", "content": []}));
     let create = json!({
         "thread": {"type": "create"},
         "messages": [{"role": "user", "content": "hi"}]

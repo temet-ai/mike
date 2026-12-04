@@ -73,10 +73,6 @@ impl RequestStage for SelfIdentityStage {
         "self_identity"
     }
 
-    fn needs_whole_history(&self) -> bool {
-        true
-    }
-
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
         ctx.session_toggles.self_identity_reminder && is_session_own_lane(ctx) && !ctx.is_tool_loop
     }
@@ -149,14 +145,16 @@ fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Optio
         crate::store::models::SELF_IDENTITY_ID_LINE,
         ctx.session_id
     );
-    crate::held_blocks::holds_source(
+    match crate::held_blocks::in_context(
         ctx.session_id,
         crate::wire::system_reminder::Producer::SelfIdentity.source(),
-    )
-    .unwrap_or_else(|| {
-        super::client_context::client_text_reached(body.body(), &id_line, body.earlier())
-    })
-    .then_some("self_identity_already_in_conversation")
+        body.body(),
+        &id_line,
+    ) {
+        crate::held_blocks::InContext::Held => Some("self_identity_already_in_conversation"),
+        crate::held_blocks::InContext::Unknown => Some("self_identity_record_unknown"),
+        crate::held_blocks::InContext::NotHeld => None,
+    }
 }
 
 pub struct RemindersStage;

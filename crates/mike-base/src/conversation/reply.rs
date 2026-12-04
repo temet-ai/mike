@@ -87,7 +87,7 @@ impl RequestStore {
         ThreadLink::from_body(body)
             .filter(ThreadLink::continues)
             .and_then(|link| link.previous_message_id)
-            .and_then(|id| self.held_conversations.reply_for_message(&id))
+            .and_then(|id| self.held_replies.get(&id))
             .map_or_else(ContinuedReply::none, ContinuedReply::from_message)
     }
 }

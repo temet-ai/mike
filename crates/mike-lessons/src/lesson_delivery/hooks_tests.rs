@@ -1,8 +1,7 @@
 use bytes::Bytes;
 use serde_json::json;
 
-use super::Lessons;
-use crate::conversation::{ContinuedReply, EarlierTurns};
+use crate::conversation::ContinuedReply;
 use crate::extract::request::TurnOrigin;
 use crate::feature_toggles::ResolvedToggles;
 use crate::filter::FilterConfig;
@@ -10,21 +9,8 @@ use crate::lesson_worker::LessonSnapshot;
 use crate::pipeline::{self, RequestStage, StageBody};
 use crate::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 
-#[test]
-fn registry_stages_needing_the_rebuilt_turns_are_only_the_held_block_readers() {
-    let waiting: Vec<&str> = pipeline::registry(&Lessons)
-        .iter()
-        .filter(|stage| stage.needs_whole_history())
-        .map(|stage| stage.name())
-        .collect();
-    assert_eq!(
-        waiting,
-        vec!["memory_keeper", "self_identity", "workspace_briefing"]
-    );
-}
-
 #[tokio::test]
-async fn run_continuation_without_rebuilt_turns_runs_recall_and_reminders_on_the_reply()
+async fn run_continuation_runs_recall_and_reminders_on_the_reply_and_self_identity_on_the_record()
 -> anyhow::Result<()> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
@@ -33,6 +19,7 @@ async fn run_continuation_without_rebuilt_turns_runs_recall_and_reminders_on_the
     let mut toggles: ResolvedToggles = (*state.resolve_session_toggles(&session)).clone();
     toggles.recall_injector = true;
     toggles.reminders = true;
+    toggles.self_identity_reminder = true;
     let filter_cfg = FilterConfig::default();
     let lessons = LessonSnapshot::default();
     let origin = TurnOrigin::Primary;
@@ -55,12 +42,11 @@ async fn run_continuation_without_rebuilt_turns_runs_recall_and_reminders_on_the
         ContinuedReply::from_value(&json!({"id": "msg_1", "role": "assistant", "content": [
             {"type": "text", "text": "checking <mem:recall topic=\"deploy\"/>"}
         ]}));
-    let mut body = StageBody::new(Bytes::from(continuation), "orig".to_owned())
-        .with_earlier(EarlierTurns::unavailable())
-        .with_reply(reply);
+    let mut body = StageBody::new(Bytes::from(continuation), "orig".to_owned()).with_reply(reply);
     let stages: Vec<Box<dyn RequestStage>> = vec![
         Box::new(crate::recall_injector::stage::RecallInjectorStage),
         Box::new(crate::reminders::stage::RemindersStage),
+        Box::new(crate::reminders::stage::SelfIdentityStage),
     ];
 
     pipeline::run(&stages, &ctx, &mut body).await;
@@ -72,17 +58,15 @@ async fn run_continuation_without_rebuilt_turns_runs_recall_and_reminders_on_the
         .map(|s| (s.stage.as_ref(), s.reason_code.as_ref()))
         .collect();
     assert!(
-        reasons
-            .iter()
-            .all(|(_, reason)| *reason != pipeline::HISTORY_UNKNOWN),
-        "{reasons:?}"
-    );
-    assert!(
         reasons.contains(&("recall_injector", "recall_no_persist")),
         "{reasons:?}"
     );
     assert!(
         reasons.iter().any(|(stage, _)| *stage == "reminders"),
+        "{reasons:?}"
+    );
+    assert!(
+        reasons.contains(&("self_identity", "self_identity_record_unknown")),
         "{reasons:?}"
     );
     Ok(())
