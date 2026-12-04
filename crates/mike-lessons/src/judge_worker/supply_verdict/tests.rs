@@ -381,3 +381,44 @@ fn standing_window_reads_only_turns_closed_since_the_last_covered_pass() -> anyh
     assert_eq!(standing_window(now, Some(ahead)), (lookback, before));
     Ok(())
 }
+
+fn every_tick() -> Vec<super::Tick> {
+    use super::{Pass, Tick};
+    let all = [Tick::Off, Tick::NotLeader, Tick::NoClient, Tick::Ran(Pass::default())];
+    for tick in all {
+        match tick {
+            Tick::Off | Tick::NotLeader | Tick::NoClient | Tick::Ran(_) => {}
+        }
+    }
+    all.to_vec()
+}
+
+#[test]
+fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_traffic()
+-> anyhow::Result<()> {
+    use super::{Tick, closed_gate, skip_of};
+    use crate::memory_workers::Skip;
+
+    assert_eq!(closed_gate(true, true), None);
+    assert_eq!(closed_gate(false, true), Some(Tick::Off));
+    assert_eq!(closed_gate(false, false), Some(Tick::Off));
+    assert_eq!(closed_gate(true, false), Some(Tick::NotLeader));
+
+    for tick in every_tick() {
+        let skip = skip_of(tick).err();
+        anyhow::ensure!(
+            !matches!(skip, Some(Skip::Busy | Skip::OutsideWindow)),
+            "supply verdicts are side calls on the steerer key; {tick:?} must not wait on operator idleness or a night window"
+        );
+    }
+
+    let passes_per_day = 86_400 / i64::try_from(super::TICK_INTERVAL.as_secs())?;
+    let busy_day_supplies = 1_076;
+    anyhow::ensure!(
+        super::BATCH * passes_per_day >= 2 * busy_day_supplies,
+        "{} passes of {} cannot keep up with {busy_day_supplies} supplies a day",
+        passes_per_day,
+        super::BATCH
+    );
+    Ok(())
+}
