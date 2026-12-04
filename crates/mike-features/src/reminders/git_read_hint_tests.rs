@@ -99,7 +99,7 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
         &crate::conversation::WHOLE_BODY,
         RequestId::next(),
     );
-    assert!(matches!(second, RemindersOutcome::Unchanged));
+    assert!(matches!(second, RemindersOutcome::Suppressed { .. }));
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn hint_returns_only_after_a_compaction() {
         panic!("expected the hint on the first git read");
     };
     crate::held_blocks::observe(&session, 500, &body, &sent);
-    assert!(matches!(hint(), RemindersOutcome::Unchanged));
+    assert!(matches!(hint(), RemindersOutcome::Suppressed { .. }));
     let compacted = serde_json::json!({
         "thread": {"type": "create"},
         "messages": [{"role": "user", "content": "This session is being continued from a previous conversation."}]

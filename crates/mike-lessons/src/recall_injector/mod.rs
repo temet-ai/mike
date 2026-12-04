@@ -20,6 +20,7 @@ use bytes::Bytes;
 use serde_json::Value;
 
 use crate::conversation::{EarlierTurns, WHOLE_BODY};
+use crate::injection::Refusal;
 use crate::lazy_sections::has_thinking_blocks;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Decider;
@@ -127,7 +128,7 @@ pub async fn apply_recall_injection_with(
 
     let probe = SystemReminder {
         source: ReminderSource::Recall,
-        payload: reminder_text.clone(),
+        payload: reminder_text,
     };
     let admission = push_deps.gate.admit(session_id, &probe);
     if admission.suppression_reason().is_some() {
@@ -140,11 +141,22 @@ pub async fn apply_recall_injection_with(
         return RecallOutcome::Declined("recall_delivered_out_of_band");
     }
 
-    let outcome = inject_recall_reminder(raw, topics, all_rows, reminder_text, request_id);
-    if matches!(outcome, RecallOutcome::Injected { .. }) {
-        push_deps.gate.record_delivery(session_id, &probe);
-    }
-    outcome
+    inject_recall_reminder(
+        RecallTarget {
+            session_id,
+            raw,
+            request_id,
+        },
+        &probe,
+        topics,
+        all_rows,
+    )
+}
+
+struct RecallTarget<'a> {
+    session_id: &'a str,
+    raw: &'a [u8],
+    request_id: RequestId,
 }
 
 struct SupplyFloor<'a> {
@@ -261,29 +273,30 @@ fn order_by_requested_topics(topics: &[String], rows: Vec<LessonRow>) -> Vec<Les
 }
 
 fn inject_recall_reminder(
-    raw: &[u8],
+    target: RecallTarget<'_>,
+    reminder: &SystemReminder,
     topics: Vec<String>,
     all_rows: Vec<LessonRow>,
-    reminder_text: String,
-    request_id: RequestId,
 ) -> RecallOutcome {
-    let mut post = Bytes::from(raw.to_vec());
+    let mut post = Bytes::from(target.raw.to_vec());
     let mut stored: Option<Bytes> = None;
     let mut applied = false;
-    let reminder = SystemReminder {
-        source: ReminderSource::Recall,
-        payload: reminder_text,
-    };
-    if !inject_system_reminder(
-        &reminder,
+    let injected = inject_system_reminder(
+        target.session_id,
+        reminder,
         &mut InjectBookkeeping {
             post_filter_body: &mut post,
             filtered_stored: &mut stored,
             filter_applied: &mut applied,
-            request_id,
+            request_id: target.request_id,
         },
-    ) {
-        return RecallOutcome::Declined("recall_inject_failed");
+    );
+    match injected {
+        Ok(()) => {}
+        Err(Refusal::Suppressed(_)) => {
+            return RecallOutcome::Declined("recall_gate_suppressed_already_held");
+        }
+        Err(Refusal::NoUserTurn) => return RecallOutcome::Declined("recall_inject_failed"),
     }
 
     let lesson_count = all_rows.len();

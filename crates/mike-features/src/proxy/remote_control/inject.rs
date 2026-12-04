@@ -107,7 +107,7 @@ pub fn push_source(source: &ReminderSource) -> Option<PushSource> {
         ReminderSource::Lesson => PushSource::Lesson,
         ReminderSource::Recall => PushSource::Recall,
         ReminderSource::SelfIdentity => return None,
-        ReminderSource::WorkspaceBriefing => return None,
+        ReminderSource::WorkspaceBriefing | ReminderSource::MemoryKeeper => return None,
     })
 }
 

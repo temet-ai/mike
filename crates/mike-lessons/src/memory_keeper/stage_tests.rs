@@ -83,7 +83,9 @@ async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
         is_tool_loop: false,
         subagent_persona: None,
     });
-    let mut stage_body = StageBody::new(Bytes::from(body(prompt)?), "orig".to_owned());
+    let raw = body(prompt)?;
+    crate::held_blocks::begin(&id, 1, &raw);
+    let mut stage_body = StageBody::new(Bytes::from(raw), "orig".to_owned());
     MemoryKeeperStage.apply(&ctx, &mut stage_body).await;
     Ok(stage_body)
 }

@@ -14,6 +14,7 @@ pub enum ReminderSource {
     Recall,
     SelfIdentity,
     WorkspaceBriefing,
+    MemoryKeeper,
     SessionMailbox {
         message_uuid: uuid::Uuid,
         from_session_uuid: Option<String>,

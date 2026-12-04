@@ -6,9 +6,10 @@ use super::block::{Block, KEEPER_MARKER_OPEN};
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
 use crate::conversation::EarlierTurns;
+use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::appender::append_block_to_last_user_message;
 use crate::reminders::session_lessons_query::recent_user_prompts;
+use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::AppliedStage;
 
 pub const STAGE: &str = "memory_keeper";
@@ -54,12 +55,22 @@ impl RequestStage for MemoryKeeperStage {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_nothing_to_supply");
             return;
         };
-        let Some(new_body) =
-            append_block_to_last_user_message(body.body(), &block.text, ctx.request_id)
-        else {
-            body.record_unchanged(STAGE, STAGE, "memory_keeper_no_user_turn");
-            return;
+        let card = SystemReminder {
+            source: ReminderSource::MemoryKeeper,
+            payload: block.text.clone(),
         };
+        let new_body =
+            match crate::injection::append(ctx.session_id, &card, body.body(), ctx.request_id) {
+                Ok(new_body) => new_body,
+                Err(Refusal::Suppressed(_)) => {
+                    body.record_unchanged(STAGE, STAGE, "memory_keeper_card_already_held");
+                    return;
+                }
+                Err(Refusal::NoUserTurn) => {
+                    body.record_unchanged(STAGE, STAGE, "memory_keeper_no_user_turn");
+                    return;
+                }
+            };
         let new_bytes = Bytes::from(new_body);
         body.rewrite(
             new_bytes.clone(),

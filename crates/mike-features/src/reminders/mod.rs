@@ -38,6 +38,7 @@ pub mod workspace_briefing_stage_tests;
 pub use crate::features_settings::RemindersConfig;
 pub use self_identity::{SelfIdentityRequest, apply_self_identity};
 
+use crate::injection::Refusal;
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 
@@ -110,52 +111,51 @@ pub async fn push_or_append_reminder(req: PushOrAppendRequest<'_>) -> RemindersO
             source_request_id,
         };
     }
-    let outcome = try_append_reminder(
-        body_bytes,
+    try_append_reminder(
+        AppendTarget {
+            session_id,
+            body_bytes,
+            request_id,
+        },
         source,
         reminder_text,
         source_finding_ids,
         source_request_id,
-        request_id,
-    );
-    if matches!(outcome, RemindersOutcome::Appended { .. }) {
-        push_deps.gate.record_delivery(session_id, &probe);
-    }
-    outcome
+    )
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AppendTarget<'a> {
+    pub session_id: &'a str,
+    pub body_bytes: &'a [u8],
+    pub request_id: RequestId,
 }
 
 fn try_append_reminder(
-    body_bytes: &[u8],
+    target: AppendTarget<'_>,
     source: ReminderSource,
     reminder_text: String,
     source_finding_ids: Vec<i64>,
     source_request_id: u64,
-    request_id: RequestId,
 ) -> RemindersOutcome {
-    let mut post = bytes::Bytes::from(body_bytes.to_vec());
-    let mut stored: Option<bytes::Bytes> = None;
-    let mut applied = false;
     let reminder = SystemReminder {
         source,
-        payload: reminder_text.clone(),
+        payload: reminder_text,
     };
-    if !inject::inject_system_reminder(
+    match crate::injection::append(
+        target.session_id,
         &reminder,
-        &mut inject::InjectBookkeeping {
-            post_filter_body: &mut post,
-            filtered_stored: &mut stored,
-            filter_applied: &mut applied,
-            request_id,
-        },
+        target.body_bytes,
+        target.request_id,
     ) {
-        return RemindersOutcome::Unchanged;
-    }
-
-    RemindersOutcome::Appended {
-        body: post.to_vec(),
-        reminder_text,
-        source_finding_ids,
-        source_request_id,
+        Ok(body) => RemindersOutcome::Appended {
+            body,
+            reminder_text: reminder.payload,
+            source_finding_ids,
+            source_request_id,
+        },
+        Err(Refusal::Suppressed(reason)) => RemindersOutcome::Suppressed { reason },
+        Err(Refusal::NoUserTurn) => RemindersOutcome::Unchanged,
     }
 }
 

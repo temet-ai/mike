@@ -9,7 +9,7 @@ use crate::wire::manifest::AppliedStage;
 
 use super::seat_role::{SeatRole, seat_role};
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
-use super::{RemindersOutcome, try_append_reminder};
+use super::{AppendTarget, RemindersOutcome, try_append_reminder};
 
 pub const TAIL_HEADING: &str = "What others changed since you last looked:";
 
@@ -42,13 +42,17 @@ pub async fn tail_reminder(
     let Some(lines) = session_tail_lines(persist, session).await else {
         return RemindersOutcome::Unchanged;
     };
+    let session_id = session.to_string();
     try_append_reminder(
-        body_bytes,
+        AppendTarget {
+            session_id: &session_id,
+            body_bytes,
+            request_id,
+        },
         ReminderSource::Diagnostic,
         tail_reminder_text(&lines),
         Vec::new(),
         0,
-        request_id,
     )
 }
 

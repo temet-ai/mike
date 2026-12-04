@@ -10,7 +10,7 @@ use crate::wire::manifest::AppliedStage;
 use super::client_context::ContextBlock;
 use super::seat_role::{SeatRole, seat_role};
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
-use super::{RemindersOutcome, try_append_reminder};
+use super::{AppendTarget, RemindersOutcome, try_append_reminder};
 
 const READ_SUBCOMMANDS: [&str; 3] = ["status", "diff", "log"];
 
@@ -103,26 +103,20 @@ pub fn hint_reminder(
     earlier: &EarlierTurns,
     request_id: RequestId,
 ) -> RemindersOutcome {
-    if last_turn_read_git(body_bytes, earlier).is_none()
-        || crate::held_blocks::holds_source(
-            session_id,
-            crate::wire::system_reminder::Producer::GitReadHint.source(),
-        ) == Some(true)
-    {
+    if last_turn_read_git(body_bytes, earlier).is_none() {
         return RemindersOutcome::Unchanged;
     }
-    let outcome = try_append_reminder(
-        body_bytes,
+    try_append_reminder(
+        AppendTarget {
+            session_id,
+            body_bytes,
+            request_id,
+        },
         ReminderSource::Diagnostic,
         hint_text(),
         Vec::new(),
         0,
-        request_id,
-    );
-    if let RemindersOutcome::Appended { reminder_text, .. } = &outcome {
-        crate::held_blocks::note_sent(session_id, reminder_text);
-    }
-    outcome
+    )
 }
 
 pub struct GitReadHintStage;

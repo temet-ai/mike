@@ -43,6 +43,7 @@ pub fn policy_for(source: &ReminderSource) -> InjectionPolicy {
             may_wake: false,
         },
         ReminderSource::WorkspaceBriefing => proxy_authored_context("workspace_briefing"),
+        ReminderSource::MemoryKeeper => proxy_authored_context("memory_keeper"),
     }
 }
 
@@ -82,6 +83,7 @@ mod tests {
             ReminderSource::Recall,
             ReminderSource::Diagnostic,
             ReminderSource::WorkspaceBriefing,
+            ReminderSource::MemoryKeeper,
         ] {
             let policy = policy_for(&source);
             assert!(
@@ -132,6 +134,7 @@ mod tests {
             ReminderSource::Diagnostic,
             ReminderSource::SelfIdentity,
             ReminderSource::WorkspaceBriefing,
+            ReminderSource::MemoryKeeper,
         ]
         .iter()
         .map(|source| policy_for(source).source_kind)
@@ -145,7 +148,8 @@ mod tests {
                 "recall",
                 "diagnostic",
                 "self_identity",
-                "workspace_briefing"
+                "workspace_briefing",
+                "memory_keeper"
             ]
         );
     }

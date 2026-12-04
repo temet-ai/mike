@@ -2,6 +2,8 @@ pub mod admission;
 pub mod policy;
 
 #[cfg(test)]
+mod delivery_point_tests;
+#[cfg(test)]
 pub mod gate_tests;
 
 use std::time::{Duration, Instant};
@@ -9,7 +11,7 @@ use std::time::{Duration, Instant};
 use dashmap::DashMap;
 
 use crate::store::RequestStore;
-use crate::store::models::{ReminderSource, SELF_IDENTITY_ID_LINE, SystemReminder};
+use crate::store::models::{ReminderSource, RequestId, SELF_IDENTITY_ID_LINE, SystemReminder};
 
 pub use admission::{ALREADY_HELD, ALREADY_IN_REQUEST, Admission};
 pub use policy::{InjectionPolicy, RepeatRule, policy_for};
@@ -34,23 +36,10 @@ impl InjectionGate {
         reminder: &SystemReminder,
         body_bytes: &[u8],
     ) -> Admission {
-        let policy = policy_for(&reminder.source);
-        match policy.repeat {
-            RepeatRule::OncePerSessionPerContent => {
-                if held(session_id, reminder) {
-                    return Admission::Suppressed(ALREADY_HELD);
-                }
-            }
-            RepeatRule::WhenAbsentFromRequest => {
-                if marker_present_in_request(reminder, body_bytes) {
-                    return Admission::Suppressed(ALREADY_IN_REQUEST);
-                }
-                if held(session_id, reminder) {
-                    return Admission::Suppressed(ALREADY_HELD);
-                }
-            }
-            RepeatRule::Always => {}
+        if let Some(reason) = suppression(session_id, reminder, body_bytes) {
+            return Admission::Suppressed(reason);
         }
+        let policy = policy_for(&reminder.source);
         if !policy.may_wake {
             return Admission::DeliverAppendOnly;
         }
@@ -90,6 +79,49 @@ impl InjectionGate {
             Instant::now() - age - Duration::from_secs(1),
         );
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Suppressed(&'static str),
+    NoUserTurn,
+}
+
+pub fn suppression(
+    session_id: &str,
+    reminder: &SystemReminder,
+    body_bytes: &[u8],
+) -> Option<&'static str> {
+    match policy_for(&reminder.source).repeat {
+        RepeatRule::OncePerSessionPerContent => held(session_id, reminder).then_some(ALREADY_HELD),
+        RepeatRule::WhenAbsentFromRequest => {
+            if marker_present_in_request(reminder, body_bytes) {
+                Some(ALREADY_IN_REQUEST)
+            } else {
+                held(session_id, reminder).then_some(ALREADY_HELD)
+            }
+        }
+        RepeatRule::Always => None,
+    }
+}
+
+pub fn append(
+    session_id: &str,
+    reminder: &SystemReminder,
+    body_bytes: &[u8],
+    request_id: RequestId,
+) -> Result<Vec<u8>, Refusal> {
+    if let Some(reason) = suppression(session_id, reminder, body_bytes) {
+        return Err(Refusal::Suppressed(reason));
+    }
+    let appended = crate::reminders::appender::append_block_to_last_user_message(
+        body_bytes,
+        &reminder.payload,
+        request_id,
+    )
+    .ok_or(Refusal::NoUserTurn)?;
+    crate::held_blocks::note_sent(session_id, &reminder.payload);
+    Ok(appended)
 }
 
 pub fn enqueue_if_admitted(
