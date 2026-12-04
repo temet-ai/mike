@@ -50,11 +50,20 @@
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	/** The session's one name (title, else its folder), the same as the palette and the page header. */
 	const displayName = $derived(sessionDisplayName(s));
-	/** No title, and the name would only repeat the id column or the group heading: say "untitled" once, faintly. */
-	const headlineIsPlaceholder = $derived(
+	/** No title, and the name would only repeat the id column or the group heading. */
+	const nameIsRedundant = $derived(
 		!hasTitle && (displayName === shortSessionId(s.id) || groupNames.includes(displayName))
 	);
-	const headline = $derived(headlineIsPlaceholder ? 'untitled' : displayName);
+	/** An unnamed row shows its first prompt line; with no prompt either, the cell stays empty. */
+	const headline = $derived(
+		nameIsRedundant
+			? (prompt
+					.split('\n')
+					.find((l) => l.trim().length > 0)
+					?.trim() ?? '')
+			: displayName
+	);
+	const headlineIsPlaceholder = $derived(nameIsRedundant && headline.length > 0);
 	/** Only a row that needs a look carries a status square: error, streaming or live. */
 	const showStatusDot = $derived(status.kind !== 'complete' || isLive);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
@@ -97,7 +106,7 @@
 	<a
 		href={resolve(`sessions/${encodeURIComponent(s.id)}` as const)}
 		class="ssn-row"
-		aria-label={`${headline}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
+		aria-label={`${headline || displayName}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
 	>
 		{#if showStatusDot}
 			<Tooltip text={status.label}>
@@ -315,7 +324,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	/* A session with no title or prompt: the id is in its own column, not repeated here. */
+	/* A session with no title: its first prompt line, faint; the id is in its own column. */
 	.ssn-headline-text--placeholder {
 		font-weight: 400;
 		color: var(--text-3);

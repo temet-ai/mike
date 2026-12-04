@@ -3,6 +3,7 @@ import { CACHE_BREAK_GROUPS, buildCacheBreak } from '$lib/test-support/cacheBrea
 import {
 	causeLabel,
 	detailNotes,
+	detailNoteParts,
 	formatGap,
 	groupLabel,
 	locationLabel,
@@ -79,5 +80,16 @@ describe('formatting', () => {
 			'message 7'
 		]);
 		expect(detailNotes({})).toEqual([]);
+	});
+
+	it('keeps each tool name as its own item', () => {
+		expect(
+			detailNoteParts({ tools_added: ['mcp__a__b_c', 'mcp__a__d'], filter_to: 'y', message: 3 })
+		).toEqual([
+			{ lead: 'tools added:', items: ['mcp__a__b_c', 'mcp__a__d'] },
+			{ lead: 'filter', items: ['— → y'] },
+			{ lead: 'message 3', items: [] }
+		]);
+		expect(detailNoteParts(null)).toEqual([]);
 	});
 });

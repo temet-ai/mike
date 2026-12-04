@@ -28,8 +28,8 @@
 	import TimeSpentPanel from '$lib/components/sessions/TimeSpentPanel.svelte';
 	import { createDetailMetricsLoader } from '$lib/components/sessions/detailMetrics.svelte';
 	import { listProjects } from '$lib/api';
-	import { getScheduledJobs } from '$lib/api/scheduledJobs';
-	import { projectGroupName, isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
+	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
+	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
@@ -254,11 +254,8 @@
 		colorClass: string;
 	}
 
-	let customNames = $state<Record<string, string>>({});
-	let thisMachineUuid = $state<string | null>(null);
-	function groupName(path: string): string {
-		return projectGroupName(path, customNames[path], thisMachineUuid);
-	}
+	const naming = createProjectNaming();
+	const groupName = naming.groupName;
 
 	const searchProjectRows = $derived.by((): SearchProjectGroupRow[] => {
 		if (searchResultRows.length === 0) return [];
@@ -383,9 +380,6 @@
 	onMount(() => {
 		void listProjects()
 			.then((rows) => {
-				customNames = Object.fromEntries(
-					rows.flatMap((p) => (p.custom_name ? [[p.project_path, p.custom_name]] : []))
-				);
 				timeSpentProjects = rows.map((p) => ({
 					value: p.project_path,
 					label: p.custom_name ?? p.project_path.split('/').filter(Boolean).pop() ?? p.project_path
@@ -393,16 +387,6 @@
 			})
 			.catch(() => {
 				timeSpentProjects = [];
-			});
-	});
-
-	onMount(() => {
-		void getScheduledJobs()
-			.then((r) => {
-				thisMachineUuid = r.machine_uuid;
-			})
-			.catch(() => {
-				thisMachineUuid = null;
 			});
 	});
 

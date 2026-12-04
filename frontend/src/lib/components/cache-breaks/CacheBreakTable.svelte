@@ -12,7 +12,7 @@
 	import {
 		COLUMN_TOOLTIPS,
 		causeLabel,
-		detailNotes,
+		detailNoteParts,
 		formatGap,
 		formatTokens,
 		locationLabel
@@ -69,7 +69,7 @@
 <DataTable {label} {columns} class="cbt">
 	<tbody>
 		{#each breaks as item (item.id)}
-			{@const notes = detailNotes(item.detail)}
+			{@const notes = detailNoteParts(item.detail)}
 			<Row data-break-id={item.id}>
 				<Cell mono data-label="When">
 					<time datetime={item.occurred_at} title={item.occurred_at}>
@@ -82,7 +82,9 @@
 							class="cbt-link cbt-session"
 							href={sessionHref(item.session_id)}
 							title={sessionName(item)}
-						>{sessionName(item)}</a>
+						>
+							{sessionName(item)}
+						</a>
 					</Cell>
 				{/if}
 				{#if kindColumn}
@@ -91,8 +93,14 @@
 				<Cell data-label="Cause">
 					<span class="cbt-cause">
 						<span class="cbt-mono">{causeLabel(item)}</span>
-						{#each notes as note (note)}
-							<span class="cbt-note">{note}</span>
+						{#each notes as note (note.lead)}
+							<span class="cbt-note">
+								{note.lead}{#each note.items as name, i (name)}{i === 0 ? ' ' : ' '}<span
+										class="cbt-name"
+									>
+										{name}
+									</span>{i < note.items.length - 1 ? ',' : ''}{/each}
+							</span>
 						{/each}
 					</span>
 				</Cell>
@@ -200,11 +208,26 @@
 	}
 	.cbt-mono {
 		font-family: var(--font-mono, monospace);
+		white-space: nowrap;
+	}
+	:global(.cbt .dt-cell[data-label='Cause']) {
+		min-width: 28ch;
+	}
+	/* The numbers are short, so the header wraps instead of widening the column. */
+	:global(.cbt th[data-align='end'] .dt-th) {
+		white-space: normal;
+		text-align: right;
+	}
+	:global(.cbt th[data-align='end'] .dt-th > span:first-child) {
+		max-width: 8ch;
 	}
 	.cbt-note {
 		font-size: var(--text-caption);
 		color: var(--text-3);
-		overflow-wrap: anywhere;
+	}
+	/* A tool or stage name stays whole; a line breaks only after a comma. */
+	.cbt-name {
+		white-space: nowrap;
 	}
 	/* Kind never breaks a word; a session title wraps at spaces only, in a column wide enough for a short title on one line. */
 	:global(.cbt .dt-cell[data-label='Kind']) {
@@ -218,8 +241,8 @@
 	}
 	/* A session is one line; the full title is the link's hover text. */
 	:global(.cbt .dt-cell[data-label='Session']) {
-		min-width: 24ch;
-		max-width: 32ch;
+		min-width: 22ch;
+		max-width: 26ch;
 	}
 	.cbt-session {
 		display: block;

@@ -112,3 +112,30 @@ export function detailNotes(detail: CacheBreakDetail | null | undefined): string
 	if (typeof detail.message === 'number') notes.push(`message ${detail.message}`);
 	return notes;
 }
+
+/** One fact under a cause: a lead-in and the names it lists, each of which stays whole on a line. */
+export interface DetailNotePart {
+	lead: string;
+	items: string[];
+}
+
+/** The same facts as `detailNotes`, with each tool, stage or value kept as its own item. */
+export function detailNoteParts(detail: CacheBreakDetail | null | undefined): DetailNotePart[] {
+	if (!detail) return [];
+	const parts: DetailNotePart[] = [];
+	const added = list(detail.tools_added);
+	const removed = list(detail.tools_removed);
+	if (added.length > 0) parts.push({ lead: 'tools added:', items: added });
+	if (removed.length > 0) parts.push({ lead: 'tools removed:', items: removed });
+	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
+		parts.push({
+			lead: 'filter',
+			items: [`${detail.filter_from ?? '—'} → ${detail.filter_to ?? '—'}`]
+		});
+	}
+	const stages = list(detail.applied_stages);
+	if (stages.length > 0) parts.push({ lead: 'stages applied:', items: stages });
+	if (typeof detail.message === 'number')
+		parts.push({ lead: `message ${detail.message}`, items: [] });
+	return parts;
+}
