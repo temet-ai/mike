@@ -296,8 +296,9 @@ an explicit sender is marked `from_unverified: true`. A process ID is used only
 when that session has primary-turn activity, and is also marked unverified.
 Process identity is never grounds for refusing an explicit sender: a harness
 process can carry a different ID from the conversation.
-Two backstops sit in the proxy: the self-identity reminder is
-re-injected whenever its id line is missing from the outbound request, and
+Two backstops sit in the proxy: the one-line self-identity reminder is
+added when neither tether nor the conversation already carries the session's
+id line, and
 response analysis queues a correction into the session's next turn when a mail
 call names another session as the caller's own.
 

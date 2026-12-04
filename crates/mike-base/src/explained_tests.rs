@@ -59,3 +59,11 @@ fn observe_body_continued_thread_is_not_a_compaction() {
     );
     assert!(!first_time("explained-thread", MEMORY_TAGS));
 }
+
+#[test]
+fn given_reports_what_was_handed_out_without_handing_it_out() {
+    assert!(!given("explained-given", SELF_IDENTITY));
+    assert!(!given("explained-given", SELF_IDENTITY));
+    assert!(first_time("explained-given", SELF_IDENTITY));
+    assert!(given("explained-given", SELF_IDENTITY));
+}

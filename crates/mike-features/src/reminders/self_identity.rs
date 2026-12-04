@@ -25,12 +25,7 @@ pub async fn apply_self_identity(req: SelfIdentityRequest<'_>) -> RemindersOutco
         session_id,
         body_bytes,
         source: ReminderSource::SelfIdentity,
-        reminder_text: if crate::explained::first_time(session_id, crate::explained::SELF_IDENTITY)
-        {
-            build_self_identity_reminder_text(session_id)
-        } else {
-            self_identity_id_line(session_id)
-        },
+        reminder_text: self_identity_text(session_id),
         source_finding_ids: Vec::new(),
         source_request_id: 0,
         request_id,
@@ -38,39 +33,9 @@ pub async fn apply_self_identity(req: SelfIdentityRequest<'_>) -> RemindersOutco
     .await
 }
 
-pub fn self_identity_id_line(session_id: &str) -> String {
+pub fn self_identity_text(session_id: &str) -> String {
     format!(
         "<system-reminder source=\"{SELF_IDENTITY_MARKER}\">\n{SELF_IDENTITY_ID_LINE}{session_id}\n</system-reminder>"
-    )
-}
-
-pub fn build_self_identity_reminder_text(session_id: &str) -> String {
-    format!(
-        "<system-reminder source=\"{SELF_IDENTITY_MARKER}\">\n\
-{SELF_IDENTITY_ID_LINE}{session_id}\n\
-When the user refers to \"this session\" or asks what the session id is, this is the value.\n\
-\n\
-Pass this exact id as `session_id` to the mike workspace tools that act on your own behalf:\n\
-workspace_heartbeat (renew your lease and read your inbox), send_session_message (pass\n\
-`request_reply: true` to have it filled in for you, or pass `from` with this exact id),\n\
-register_workspace_session, set_session_goal, ack_session_message and\n\
-end_workspace_registration. Never guess or reuse a peer's id for those calls.\n\
-\n\
-This id is the conversation id, not necessarily a harness process id: an id you see inside a\n\
-filesystem path this process wrote (for example a /tmp/claude-* directory, a task-output file\n\
-path, or a scratchpad directory) can belong to the harness process rather than to this\n\
-conversation, and the two are not always the same value. For mailbox addressing (`session_id`,\n\
-`from`, or a peer lookup), always use the id named at the top of this reminder, never one\n\
-scraped from a filesystem path.\n\
-\n\
-Artifact-frontmatter convention: when you create or contribute to an artifact .md document\n\
-(a design doc, ADR, strategy doc, spec, or worklog — a deliverable, not throwaway scratch),\n\
-record this session_id in the document's YAML frontmatter as a block-style session_id list.\n\
-Do NOT add frontmatter to conventional repo files that render raw at host roots — README,\n\
-CHANGELOG, LICENSE, CONTRIBUTING — leave those plain. Append this id only if it is not already\n\
-present, and never overwrite or remove existing ids — multiple sessions contribute to the\n\
-same document over time.\n\
-</system-reminder>"
     )
 }
 
@@ -91,20 +56,11 @@ mod tests {
     }
 
     #[test]
-    fn reminder_text_names_the_session_id_and_the_workspace_tools() {
-        let text = build_self_identity_reminder_text("abc-123");
-        assert!(text.starts_with("<system-reminder source=\"proxy-self-identity\">"));
-        assert!(text.ends_with("</system-reminder>"));
-        assert!(text.contains("session_id is: abc-123"));
-        assert!(text.contains("workspace_heartbeat"));
-        assert!(text.contains("send_session_message"));
-        assert!(text.contains("register_workspace_session"));
-        assert!(text.contains("set_session_goal"));
-        assert!(text.contains("ack_session_message"));
-        assert!(text.contains("end_workspace_registration"));
-        assert!(text.contains("request_reply"));
-        assert!(text.contains("/tmp/claude-*"));
-        assert!(text.contains("harness process"));
+    fn self_identity_text_is_one_line_naming_the_session_id() {
+        assert_eq!(
+            self_identity_text("abc-123"),
+            "<system-reminder source=\"proxy-self-identity\">\nThis Claude Code session's session_id is: abc-123\n</system-reminder>"
+        );
     }
 
     #[tokio::test]
@@ -132,29 +88,6 @@ mod tests {
         let new_body_str = String::from_utf8(new_body)?;
         assert!(new_body_str.contains("test-session-id"));
         Ok(())
-    }
-
-    #[tokio::test]
-    async fn the_explanation_goes_once_and_later_turns_carry_only_the_id_line() {
-        let body = user_turn_body();
-        let text = || async {
-            match apply_self_identity(SelfIdentityRequest {
-                body_bytes: &body,
-                session_id: "identity-once",
-                request_id: RequestId::next(),
-                push_deps: &noop_push_deps(),
-            })
-            .await
-            {
-                RemindersOutcome::Appended { reminder_text, .. } => reminder_text,
-                _ => String::new(),
-            }
-        };
-        assert!(text().await.contains("workspace_heartbeat"));
-        assert_eq!(
-            text().await,
-            "<system-reminder source=\"proxy-self-identity\">\nThis Claude Code session's session_id is: identity-once\n</system-reminder>"
-        );
     }
 
     #[tokio::test]

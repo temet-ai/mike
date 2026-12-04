@@ -35,7 +35,7 @@ fn the_briefing_hands_its_standing_protocol_over_as_a_fixed_block_of_its_own() {
     );
 }
 use super::formatter::build_reminder_text;
-use super::self_identity::build_self_identity_reminder_text;
+use super::self_identity::self_identity_text;
 use super::stage::{RemindersStage, SelfIdentityStage};
 use super::stage_test_support::{
     StageCtxFixture, make_ctx, mk_finding, sample_request, user_turn_body,
@@ -122,7 +122,7 @@ async fn prompt_context_identity_text_equals_the_stage_builder() -> anyhow::Resu
         blocks,
         vec![ContextBlock {
             stage: "self_identity",
-            text: build_self_identity_reminder_text(&id),
+            text: self_identity_text(&id),
         }]
     );
     Ok(())
@@ -171,7 +171,7 @@ async fn self_identity_stage_stands_aside_after_context_served() -> anyhow::Resu
     let session = Uuid::new_v4();
     let id = session.to_string();
     prompt_context(&state, session, &id, "/tmp/proj").await;
-    let raw = body_carrying(&build_self_identity_reminder_text(&id))?;
+    let raw = body_carrying(&self_identity_text(&id))?;
     let body = apply_with_body(&state, &id, &SelfIdentityStage, raw).await?;
     assert!(!body.filter_applied());
     assert_eq!(reason_code(body), "self_identity_served_by_client");
@@ -193,15 +193,39 @@ async fn self_identity_stage_stands_aside_on_a_continuation_after_context_served
 }
 
 #[tokio::test]
-async fn self_identity_stage_injects_when_the_client_answer_never_reached_the_request()
--> anyhow::Result<()> {
+async fn self_identity_stage_client_answer_missed_the_request_stands_aside() -> anyhow::Result<()>
+{
     let state = state_with_identity_toggle(true).await?;
     let session = Uuid::new_v4();
     let id = session.to_string();
     prompt_context(&state, session, &id, "/tmp/proj").await;
     let body = apply_with(&state, &id, &SelfIdentityStage).await?;
-    assert!(body.filter_applied());
-    assert_eq!(reason_code(body), "self_identity_injected");
+    assert!(!body.filter_applied());
+    assert_eq!(reason_code(body), "self_identity_served_by_client");
+    Ok(())
+}
+
+#[tokio::test]
+async fn prompt_context_after_the_proxy_sent_the_identity_leaves_it_out() -> anyhow::Result<()> {
+    let state = state_with_identity_toggle(true).await?;
+    let session = Uuid::new_v4();
+    let id = session.to_string();
+    let injected = apply_with(&state, &id, &SelfIdentityStage).await?;
+    assert_eq!(reason_code(injected), "self_identity_injected");
+    let blocks = prompt_context(&state, session, &id, "/tmp/proj").await;
+    assert!(blocks.iter().all(|block| block.stage != "self_identity"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn self_identity_stage_conversation_already_carries_the_id_stands_aside()
+-> anyhow::Result<()> {
+    let state = state_with_identity_toggle(true).await?;
+    let id = Uuid::new_v4().to_string();
+    let raw = body_carrying(&self_identity_text(&id))?;
+    let body = apply_with_body(&state, &id, &SelfIdentityStage, raw).await?;
+    assert!(!body.filter_applied());
+    assert_eq!(reason_code(body), "self_identity_already_in_conversation");
     Ok(())
 }
 

@@ -124,7 +124,7 @@ async fn self_identity_apply_injects_on_first_request_and_skips_while_marker_sti
     assert_eq!(suppressed.stages[0].stage, "self_identity");
     assert_eq!(suppressed.stages[0].outcome, StageOutcome::Unchanged);
     assert_eq!(
-        suppressed.stages[0].reason_code, "self_identity_suppressed_already_in_request",
+        suppressed.stages[0].reason_code, "self_identity_already_in_conversation",
         "a suppressed duplicate must be distinguishable in the manifest from a stage with nothing to say"
     );
     Ok(())

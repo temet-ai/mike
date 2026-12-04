@@ -49,6 +49,12 @@ pub fn first_time(session: &str, what: &str) -> bool {
     entry(session).given.insert(what.to_owned())
 }
 
+pub fn given(session: &str, what: &str) -> bool {
+    SESSIONS
+        .get(session)
+        .is_some_and(|seen| seen.given.contains(what))
+}
+
 pub fn new_topics(session: &str, topics: &[String]) -> Vec<String> {
     topics
         .iter()

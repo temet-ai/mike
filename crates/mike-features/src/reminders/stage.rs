@@ -82,21 +82,8 @@ impl RequestStage for SelfIdentityStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if ctx.state.self_identity_served.contains(ctx.session_id)
-            && super::client_context::client_reached_session(
-                body.body(),
-                &format!(
-                    "{}{}",
-                    crate::store::models::SELF_IDENTITY_ID_LINE,
-                    ctx.session_id
-                ),
-            )
-        {
-            body.record_unchanged(
-                "self_identity",
-                "self_identity",
-                "self_identity_served_by_client",
-            );
+        if let Some(reason_code) = self_identity_stands_aside(ctx, body) {
+            body.record_unchanged("self_identity", "self_identity", reason_code);
             return;
         }
         let role = super::seat_role::seat_role(ctx.state, ctx.session_id).await;
@@ -126,6 +113,7 @@ impl RequestStage for SelfIdentityStage {
             record_outcome_without_body_change(body, &SELF_IDENTITY_CODES, &outcome);
             return;
         };
+        crate::explained::first_time(ctx.session_id, crate::explained::SELF_IDENTITY);
         let new_bytes = Bytes::from(new_body);
         tracing::debug!(
             request_id = %ctx.request_id,
@@ -147,6 +135,19 @@ impl RequestStage for SelfIdentityStage {
             },
         );
     }
+}
+
+fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Option<&'static str> {
+    if ctx.state.self_identity_served.contains(ctx.session_id) {
+        return Some("self_identity_served_by_client");
+    }
+    let id_line = format!(
+        "{}{}",
+        crate::store::models::SELF_IDENTITY_ID_LINE,
+        ctx.session_id
+    );
+    super::client_context::client_text_reached(body.body(), &id_line, body.earlier())
+        .then_some("self_identity_already_in_conversation")
 }
 
 pub struct RemindersStage;
