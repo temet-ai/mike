@@ -16,7 +16,6 @@
 		heading,
 		note,
 		text,
-		footerNote,
 		openLabel = null,
 		onOpenDispatch = null
 	}: {
@@ -28,7 +27,6 @@
 		heading: string;
 		note: string;
 		text: string;
-		footerNote: string;
 		openLabel?: string | null;
 		onOpenDispatch?: (() => void) | null;
 	} = $props();
@@ -84,22 +82,21 @@
 				{/if}
 			</div>
 
-			<div class="fpm-foot">
-				<span class="fpm-foot__note">{footerNote} · Esc or click outside to close</span>
-				{#if openLabel && onOpenDispatch}
+			{#if openLabel && onOpenDispatch}
+				<div class="fpm-foot">
 					<button type="button" class="fpm-btn" onclick={onOpenDispatch}>
 						Open {openLabel}
 						<ArrowUpRight size={11} aria-hidden="true" />
 					</button>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</DialogPrimitive.Content>
 	</Dialog.Portal>
 </Dialog.Root>
 
 <style>
 	:global([data-slot='dialog-content'].fpm-content) {
-		width: min(860px, calc(100vw - 2 * var(--space-4)));
+		width: min(640px, calc(100vw - 2 * var(--space-4)));
 		max-width: none;
 		padding: 0;
 		display: flex;
@@ -181,9 +178,6 @@
 		.fpm-foot {
 			flex-wrap: wrap;
 		}
-		.fpm-foot__note {
-			flex: 1 0 100%;
-		}
 	}
 	:global(.fpm-btn) {
 		--edge: 4px;
@@ -238,7 +232,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-		max-width: 72ch;
 		font-family: var(--font-mono);
 		font-size: max(12.5px, var(--text-floor, 0px));
 		line-height: 1.7;
@@ -251,14 +244,8 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
+		justify-content: flex-end;
 		padding: var(--space-3) var(--space-4);
 		border-top: var(--hairline) solid var(--border-subtle);
-	}
-	.fpm-foot__note {
-		font-family: var(--font-mono);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-3);
-		flex: 1 1 auto;
-		min-width: 0;
 	}
 </style>

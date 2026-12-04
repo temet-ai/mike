@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { splitResultImages, formatImageBytes } from './resultImages';
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
 	import { AlertTriangle, Braces, ChevronRight, Loader } from '@lucide/svelte';
@@ -105,7 +106,15 @@
 		denseBytes === null ? (running ? '…' : '—') : formatBytes(denseBytes)
 	);
 	const denseInputText = $derived(tool ? toolInputText(tool) : '');
-	const denseResultText = $derived(tool ? toolResultText(tool) : null);
+	const denseSplit = $derived(splitResultImages(tool?.result?.content));
+	const denseImages = $derived(denseSplit.images);
+	const denseResultText = $derived.by((): string | null => {
+		if (!tool || !tool.result) return null;
+		if (denseImages.length === 0) return toolResultText(tool);
+		return denseSplit.rest === null
+			? ''
+			: toolResultText({ ...tool, result: { ...tool.result, content: denseSplit.rest } });
+	});
 
 	let cardExpanded = $state(untrack(() => (dense ? false : !collapsible)));
 	$effect(() => {
@@ -275,11 +284,23 @@
 					>
 						{denseIsError ? 'ERROR' : 'RESULT'}
 					</div>
+					{#each denseImages as image, i (i)}
+						<figure class="m-0 mb-2">
+							<img
+								src={image.src}
+								alt={`${image.type} image returned by ${tool?.tool_name ?? 'the tool'}`}
+								class="block h-auto max-w-[480px] border border-[var(--border-subtle)]"
+							/>
+							<figcaption class="mt-1 font-mono text-micro text-[var(--text-faint)]">
+								{image.type} image · {formatImageBytes(image.bytes)}
+							</figcaption>
+						</figure>
+					{/each}
 					{#if denseResultText === null}
 						<p class="font-mono text-label italic text-[var(--text-faint)]">
 							{running ? 'running…' : 'no result captured'}
 						</p>
-					{:else}
+					{:else if denseResultText.length > 0}
 						<pre
 							class={cn(
 								'max-h-[280px] overflow-auto whitespace-pre-wrap break-words font-mono text-label leading-relaxed',
@@ -625,7 +646,8 @@
 		-webkit-line-clamp: 3;
 		line-clamp: 3;
 		overflow: hidden;
-		white-space: pre-wrap;
+		/* Newlines collapse to spaces so a cut command ends mid-line, never on a lone ellipsis row. */
+		white-space: normal;
 	}
 	.tcc-call {
 		grid-area: call;

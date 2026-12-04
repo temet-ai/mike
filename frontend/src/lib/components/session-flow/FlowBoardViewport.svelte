@@ -94,6 +94,10 @@
 	const isFit = $derived(userZoom === null && (fitForced || !narrow));
 	const zoom = $derived(userZoom ?? (isFit ? fitScale : 1));
 	const zoomLabel = $derived(isFit ? 'Fit' : `${Math.round(zoom * 100)}%`);
+	// The board is drawn at its natural size and scaled to fit, so text sized max(Npx, var(--text-floor))
+	// would shrink with it. Raising the floor by the inverse scale keeps every label at least 9px on screen.
+	const MIN_SCREEN_TEXT_PX = 9;
+	const textFloorPx = $derived(round2(MIN_SCREEN_TEXT_PX / Math.min(zoom, 1)));
 	const fitOffsetX = $derived(isFit ? Math.max(0, (frameW - naturalW * zoom) / 2) : 0);
 	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(maxHeightPx)));
 
@@ -238,7 +242,7 @@
 		<div
 			class="fbv-inner"
 			style="transform: translate({panX +
-				fitOffsetX}px, {panY}px) scale({zoom}); transform-origin: 0 0;"
+				fitOffsetX}px, {panY}px) scale({zoom}); transform-origin: 0 0; --text-floor: {textFloorPx}px;"
 		>
 			<div class="fbv-measure" bind:this={measureEl}>
 				{@render children()}

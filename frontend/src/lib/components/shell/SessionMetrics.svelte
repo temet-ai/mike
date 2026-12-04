@@ -156,11 +156,11 @@
 					<span class="sm-none">no usage reported</span>
 				{:else}
 					<span class="sm-v sm-v--magenta">{formatCount(totalTokens)}</span>
-					<span class="sm-d"
-						>{formatCount(tokenUsage?.input_tokens ?? 0)} in · {formatCount(
+					<span class="sm-d">
+						{formatCount(tokenUsage?.input_tokens ?? 0)} in · {formatCount(
 							tokenUsage?.output_tokens ?? 0
-						)} out</span
-					>
+						)} out
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -172,11 +172,11 @@
 					<span class="sm-none">no usage reported</span>
 				{:else}
 					<span class="sm-v">{cacheShare}<span class="sm-u">%</span></span>
-					<span class="sm-d"
-						>{formatCount(tokenUsage?.cache_read_tokens ?? 0)} read · {formatCount(
+					<span class="sm-d">
+						{formatCount(tokenUsage?.cache_read_tokens ?? 0)} read · {formatCount(
 							tokenUsage?.cache_write_tokens ?? 0
-						)} written</span
-					>
+						)} written
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -185,16 +185,18 @@
 			<dt class="sm-k">
 				<Tooltip
 					text="First to last captured request in this session, and the elapsed time between them."
-					>Span</Tooltip
 				>
+					Span
+				</Tooltip>
 			</dt>
 			<dd class="sm-val">
-				<span class="sm-v sm-v--clock"
-					>{fmtClock(firstSeen)} <span class="sm-arr">→</span> {fmtClock(lastSeen)}</span
-				>
-				<span class="sm-d"
-					>{spanMs !== null && spanMs > 0 ? formatDuration(spanMs) : 'single instant'}</span
-				>
+				<span class="sm-v sm-v--clock">
+					{fmtClock(firstSeen)} <span class="sm-arr">→</span>
+					{fmtClock(lastSeen)}
+				</span>
+				<span class="sm-d">
+					{spanMs !== null && spanMs > 0 ? formatDuration(spanMs) : 'single instant'}
+				</span>
 			</dd>
 		</div>
 
@@ -202,18 +204,19 @@
 			<dt class="sm-k">
 				<Tooltip
 					text="Mean time from request sent to response complete, over the requests loaded here."
-					>Avg latency</Tooltip
 				>
+					Avg latency
+				</Tooltip>
 			</dt>
 			<dd class="sm-val">
 				{#if latency === null}
 					<span class="sm-none">no completed requests</span>
 				{:else}
 					<span class="sm-v">{latency.value}<span class="sm-u">{latency.unit}</span></span>
-					<span class="sm-d"
-						>{#if avgLatency?.partial}last{:else}over{/if}
-						{formatCount(avgLatency?.sampleCount ?? 0)} requests</span
-					>
+					<span class="sm-d">
+						{#if avgLatency?.partial}last{:else}over{/if}
+						{formatCount(avgLatency?.sampleCount ?? 0)} requests
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -223,10 +226,10 @@
 			<dd class="sm-val">
 				<span class="sm-v">{formatCount(operatorAsks)}</span>
 				{#if otherKinds.length > 0}
-					<span class="sm-d"
-						>{#each otherKinds as k, i (k.kind)}{i > 0 ? ' · ' : ''}{k.count}
-							{plural(k.count, KIND_LABELS[k.kind] ?? k.kind)}{/each}</span
-					>
+					<span class="sm-d">
+						{#each otherKinds as k, i (k.kind)}{i > 0 ? ' · ' : ''}{k.count}
+							{plural(k.count, KIND_LABELS[k.kind] ?? k.kind)}{/each}
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -311,6 +314,8 @@
 	.sm-card {
 		--edge: 10px;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
 	}
 
 	.sm-card-heading {
@@ -320,13 +325,18 @@
 		margin-bottom: 6px;
 	}
 
+	/* In a stretched card the rows share the spare height instead of leaving a gap under the models. */
 	.sm-rows {
 		margin: 0;
+		flex: 1 1 auto;
+		display: flex;
+		flex-direction: column;
 	}
 
 	.sm-row {
 		display: flex;
-		align-items: baseline;
+		flex: 1 1 auto;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 		padding: 4px 0;

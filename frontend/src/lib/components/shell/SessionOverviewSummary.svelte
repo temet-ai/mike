@@ -93,10 +93,10 @@
 				<div class="sos-unj">
 					<CircleDashed size={16} class="sos-unj__icon" aria-hidden="true" />
 					<div class="sos-unj__text">
-						<span class="sos-unj__label">Session not yet judged</span>
+						<span class="sos-unj__label panel-hd">Session not yet judged</span>
 						<TitleHint
 							text="The session judge has not yet evaluated this session. Verdicts are produced after the session closes."
-							label="About session judging"
+							title="Session not yet judged"
 							size={13}
 						/>
 					</div>
@@ -343,9 +343,6 @@
 	}
 
 	.sos-unj__label {
-		font-family: var(--font-mono, monospace);
-		font-size: max(12px, var(--text-floor, 0px));
-		font-weight: 600;
 		color: var(--text-2);
 	}
 </style>

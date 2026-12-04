@@ -379,13 +379,7 @@
 			{#if !hasRequests && !detail?.observation && !detail?.captures_available}
 				<p class="s-empty-note">No requests captured yet.</p>
 			{:else if hasRequests}
-				<div class="s-top-grid">
-					<div class="s-tg-main">
-						<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
-
-						<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
-					</div>
-
+				{#snippet metricsBlock()}
 					<div class="s-tg-aside">
 						<SessionMetrics
 							{requestCount}
@@ -402,107 +396,122 @@
 							{now}
 						/>
 					</div>
+				{/snippet}
+				<div class="s-top-grid">
+					<div class="s-tg-col">
+						<div class="s-tg-main">
+							<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
 
-					{#if panels.files}
-						<div class="s-tg-files">
-							<FilesChangedCard
-								files={changedFiles}
-								loading={toolUsesLoading}
-								error={toolUsesError}
-								onRetry={retryToolUses}
-							/>
+							<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
 						</div>
-					{/if}
 
-					{#if panels.agents}
-						<div class="s-tg-agents">
-							<div class="s-card s-card-no-pad edge edge-cyan">
-								<div class="s-card-hd panel-hd s-card-hd-pad">
-									<Users size={12} aria-hidden="true" />
-									Agents active
-									<span class="s-badge">{totalDispatches}</span>
-									{#if agentGroups.length > 1}
-										<span class="s-badge-note">· {agentGroups.length} types</span>
-									{/if}
-									<a
-										class="s-card-hd-link"
-										href={resolve(
-											(project
-												? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
-												: '/diagnostics/agent-dispatches') as
-												`/diagnostics/agent-dispatches?${string}` | '/diagnostics/agent-dispatches'
-										)}
-										aria-label="View all agent dispatches across sessions"
-									>
-										All →
-									</a>
-								</div>
-								{#if toolUsesError}
-									<div class="s-card-err-pad">
-										<LoadErrorBanner
-											title="Couldn't load tool uses"
-											detail={toolUsesError}
-											hint="Files changed and agents active are derived from the same fetch."
-											onRetry={retryToolUses}
-										/>
-									</div>
-								{:else if toolUsesLoading}
-									<div class="s-agent-skel">
-										<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
-										<div
-											class="s-skel-block s-skel-block--short"
-											data-motion="wait"
-											aria-hidden="true"
-										></div>
-									</div>
-								{:else}
-									{#each agentGroups as group (group.subagentType)}
-										{@const fgVar = agentFgVar(group.subagentType)}
-										<div class="s-agent-group">
-											<div class="s-agent-type-row">
-												<span class="s-agent-type" style:color={fgVar ?? ''}>
-													{group.subagentType}
-												</span>
-												<span class="s-agent-count">
-													{group.events.length}
-													{group.events.length === 1 ? 'dispatch' : 'dispatches'}
-												</span>
-												{#if group.model}
-													<span class="s-agent-model">{group.model}</span>
-												{:else}
-													<span
-														class="s-agent-model s-agent-model-unknown"
-														title="Model unavailable — no subagent request matched this persona label"
-													>
-														—
-													</span>
-												{/if}
-											</div>
-											<div class="s-dispatch-list">
-												{#each group.events as event, di (di)}
-													<div class="s-dispatch-item">
-														<a
-															href={resolve(
-																`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
-															)}
-															class="s-dispatch-link"
-															aria-label="Go to dispatch request #{event.requestId}"
-															title="Go to the request that issued this Task call"
-														>
-															#{event.requestId}
-														</a>
-														<div class="s-dispatch-desc">
-															{event.description ?? '(no description)'}
-														</div>
-													</div>
-												{/each}
-											</div>
-										</div>
-									{/each}
-								{/if}
+						{#if panels.agents}{@render metricsBlock()}{/if}
+					</div>
+
+					<div class="s-tg-col">
+						{#if !panels.agents}{@render metricsBlock()}{/if}
+						{#if panels.files}
+							<div class="s-tg-files">
+								<FilesChangedCard
+									files={changedFiles}
+									loading={toolUsesLoading}
+									error={toolUsesError}
+									onRetry={retryToolUses}
+								/>
 							</div>
-						</div>
-					{/if}
+						{/if}
+
+						{#if panels.agents}
+							<div class="s-tg-agents">
+								<div class="s-card s-card-no-pad edge edge-cyan">
+									<div class="s-card-hd panel-hd s-card-hd-pad">
+										<Users size={12} aria-hidden="true" />
+										Agents active
+										<span class="s-badge">{totalDispatches}</span>
+										{#if agentGroups.length > 1}
+											<span class="s-badge-note">· {agentGroups.length} types</span>
+										{/if}
+										<a
+											class="s-card-hd-link"
+											href={resolve(
+												(project
+													? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
+													: '/diagnostics/agent-dispatches') as
+													| `/diagnostics/agent-dispatches?${string}`
+													| '/diagnostics/agent-dispatches'
+											)}
+											aria-label="View all agent dispatches across sessions"
+										>
+											All →
+										</a>
+									</div>
+									{#if toolUsesError}
+										<div class="s-card-err-pad">
+											<LoadErrorBanner
+												title="Couldn't load tool uses"
+												detail={toolUsesError}
+												hint="Files changed and agents active are derived from the same fetch."
+												onRetry={retryToolUses}
+											/>
+										</div>
+									{:else if toolUsesLoading}
+										<div class="s-agent-skel">
+											<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
+											<div
+												class="s-skel-block s-skel-block--short"
+												data-motion="wait"
+												aria-hidden="true"
+											></div>
+										</div>
+									{:else}
+										{#each agentGroups as group (group.subagentType)}
+											{@const fgVar = agentFgVar(group.subagentType)}
+											<div class="s-agent-group">
+												<div class="s-agent-type-row">
+													<span class="s-agent-type" style:color={fgVar ?? ''}>
+														{group.subagentType}
+													</span>
+													<span class="s-agent-count">
+														{group.events.length}
+														{group.events.length === 1 ? 'dispatch' : 'dispatches'}
+													</span>
+													{#if group.model}
+														<span class="s-agent-model">{group.model}</span>
+													{:else}
+														<span
+															class="s-agent-model s-agent-model-unknown"
+															title="Model unavailable — no subagent request matched this persona label"
+														>
+															—
+														</span>
+													{/if}
+												</div>
+												<div class="s-dispatch-list">
+													{#each group.events as event, di (di)}
+														<div class="s-dispatch-item">
+															<a
+																href={resolve(
+																	`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
+																)}
+																class="s-dispatch-link"
+																aria-label="Go to dispatch request #{event.requestId}"
+																title="Go to the request that issued this Task call"
+															>
+																#{event.requestId}
+															</a>
+															<div class="s-dispatch-desc">
+																{event.description ?? '(no description)'}
+															</div>
+														</div>
+													{/each}
+												</div>
+											</div>
+										{/each}
+									{/if}
+								</div>
+							</div>
+						{/if}
+					</div>
 				</div>
 			{/if}
 		</div>
@@ -585,6 +594,9 @@
 		grid-template-areas: 'main' 'aside' 'files' 'agents';
 		flex: 0 0 auto;
 	}
+	.s-tg-col {
+		display: contents;
+	}
 	.s-tg-main {
 		grid-area: main;
 	}
@@ -636,24 +648,26 @@
 	}
 
 	@media (min-width: 860px) and (max-width: 1849.98px) {
-		/* Two columns the browser balances: each card stays whole, the columns end together. */
+		/* Two columns that end together: the last card of the shorter column stretches to meet the other. */
 		.s-top-grid {
-			display: block;
-			column-count: 2;
-			column-gap: 0;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-areas: none;
+			align-items: stretch;
 		}
-		.s-tg-main {
-			display: contents;
+		.s-tg-col {
+			display: flex;
+			flex-direction: column;
+			min-width: 0;
 		}
-		.s-tg-main > :global(*),
+		.s-tg-main,
 		.s-tg-aside,
 		.s-tg-files,
 		.s-tg-agents {
-			break-inside: avoid;
+			grid-area: auto;
 			margin-bottom: -1px;
 		}
-		.s-tg-main > :global(* + *) {
-			margin-top: 0;
+		.s-tg-col > :global(:last-child) {
+			flex: 1 1 auto;
 		}
 		.s-tg-main > :global(:last-child) {
 			--edge-tl: initial;

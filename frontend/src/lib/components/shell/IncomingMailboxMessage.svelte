@@ -33,7 +33,7 @@
 
 	const bodyPreview = $derived(splitFirstLine(message.body));
 	const senderShort = $derived(
-		message.from_session_uuid ? shortSessionId(message.from_session_uuid) : '—'
+		message.from_session_uuid ? shortSessionId(message.from_session_uuid) : 'mike'
 	);
 	const queuedLabel = $derived(message.status === 'claimed' ? 'claiming' : 'pending');
 </script>
@@ -74,16 +74,18 @@
 					<span class="im-meta">
 						<span title={message.from_session_uuid ?? ''}>from {senderShort}</span>
 						{#if variant === 'delivered'}
-							<span class="im-meta__sep" aria-hidden="true">·</span>
-							<span>
-								delivered into turn {turnIndex !== null ? String(turnIndex).padStart(2, '0') : '—'}
-							</span>
-							{#if message.sent_request_id !== null}
-								<span class="im-meta__sep" aria-hidden="true">→</span>
-								<span class="im-meta__req">#{message.sent_request_id}</span>
+							{#if turnIndex !== null}
+								<span class="im-meta__sep" aria-hidden="true">·</span>
+								<span>delivered into turn {String(turnIndex).padStart(2, '0')}</span>
 							{/if}
-							<span class="im-meta__sep" aria-hidden="true">·</span>
-							<span title={message.sent_at ?? ''}>{formatRelative(message.sent_at, now)}</span>
+							{#if message.sent_request_id !== null}
+								<span class="im-meta__sep" aria-hidden="true">·</span>
+								<span class="im-meta__req">request #{message.sent_request_id}</span>
+							{/if}
+							{#if message.sent_at}
+								<span class="im-meta__sep" aria-hidden="true">·</span>
+								<span title={message.sent_at}>{formatRelative(message.sent_at, now)}</span>
+							{/if}
 						{:else}
 							<span class="im-meta__sep" aria-hidden="true">·</span>
 							<span title={message.queued_at}>

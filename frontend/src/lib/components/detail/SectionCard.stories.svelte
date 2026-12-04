@@ -56,7 +56,7 @@
 			canvas.getByText('This description stays visible even when locked.')
 		).toBeInTheDocument();
 
-		const tooltipToggle = canvas.getByRole('button', { name: /explained section/i });
+		const tooltipToggle = canvas.getByRole('button', { name: /^explained section$/i });
 		const tooltipRow = tooltipToggle.parentElement;
 		const infoIcon = tooltipRow?.querySelector('[data-slot="title-hint"]') ?? null;
 		expect(infoIcon).toBeInTheDocument();

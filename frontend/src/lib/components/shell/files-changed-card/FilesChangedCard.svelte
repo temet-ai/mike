@@ -539,7 +539,7 @@
 		padding: 3px 6px;
 		border: 0;
 		border-radius: 2px;
-		background: color-mix(in oklch, var(--surface-card) 84%, var(--surface-bg) 16%);
+		background: color-mix(in oklab, var(--surface-card) 84%, var(--surface-bg) 16%);
 		color: var(--text-2);
 		font: inherit;
 		text-align: left;
@@ -547,7 +547,7 @@
 	}
 
 	.fc-directory-button:hover {
-		background: color-mix(in oklch, var(--surface-card) 72%, var(--surface-2) 28%);
+		background: color-mix(in oklab, var(--surface-card) 72%, var(--surface-2) 28%);
 		color: var(--text-1);
 	}
 

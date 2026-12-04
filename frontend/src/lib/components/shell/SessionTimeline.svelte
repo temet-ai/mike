@@ -272,6 +272,20 @@
 		return turnIndexById.get(turn.turn_id) ?? 1;
 	}
 
+	/** No request has started or finished for a while, so a request still marked in flight was never closed. */
+	const SESSION_QUIET_MS = 10 * 60 * 1000;
+	const sessionQuiet = $derived.by(() => {
+		let latest = 0;
+		for (const b of bands) {
+			latest = Math.max(
+				latest,
+				Date.parse(b.created_at) || 0,
+				b.completed_at ? Date.parse(b.completed_at) || 0 : 0
+			);
+		}
+		return latest > 0 && now - latest > SESSION_QUIET_MS;
+	});
+
 	const latestTurnId = $derived(
 		operatorTurns.filter((t) => !isEventPromptKind(t.prompt_kind)).at(-1)?.turn_id ?? null
 	);
@@ -497,7 +511,9 @@
 
 	let hkOpen = $state<Set<number>>(new Set());
 	function toggleHk(anchorId: number): void {
-		hkOpen = new Set(hkOpen.has(anchorId) ? [...hkOpen].filter((v) => v !== anchorId) : [...hkOpen, anchorId]);
+		hkOpen = new Set(
+			hkOpen.has(anchorId) ? [...hkOpen].filter((v) => v !== anchorId) : [...hkOpen, anchorId]
+		);
 	}
 
 	let flashAnchorId = $state<number | null>(null);
@@ -831,10 +847,10 @@
 					{#if loadingOlder}
 						<span class="session-timeline__older-status__txt">Loading earlier requests…</span>
 					{:else if olderCeilingReached}
-						<span class="session-timeline__older-status__txt"
-							>The most recent {loadedRequestCount.toLocaleString('en-US')} requests are loaded. Earlier
-							ones are not shown here.</span
-						>
+						<span class="session-timeline__older-status__txt">
+							The most recent {loadedRequestCount.toLocaleString('en-US')} requests are loaded. Earlier
+							ones are not shown here.
+						</span>
 					{:else}
 						<span class="session-timeline__older-status__txt">Scroll up for earlier requests</span>
 					{/if}
@@ -883,7 +899,8 @@
 							index={turnIndexOf(row.turn)}
 							toolCalls={toolUsesByTurnId.get(row.turn.turn_id) ?? []}
 							ledgerUnavailable={toolUsesLoadError !== null}
-							live={row.live}
+							live={row.live && !sessionQuiet}
+							stalled={row.live && sessionQuiet}
 							{now}
 							defaultExpanded={defaultExpandedFor(row.turn)}
 							query={lowerQuery}
@@ -912,7 +929,7 @@
 							variant={row.variant}
 							sessionId={detailStore.currentId ?? ''}
 							{now}
-							turnIndex={row.turn ? turnIndexOf(row.turn) : null}
+							turnIndex={row.turn ? (turnIndexById.get(row.turn.turn_id) ?? null) : null}
 							query={lowerQuery}
 						/>
 					{:else if row.kind === 'steer'}

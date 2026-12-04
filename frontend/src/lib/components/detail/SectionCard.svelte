@@ -99,7 +99,7 @@
 					</h3>
 				{/if}
 				{#if titleTooltip}
-					<TitleHint text={titleTooltip} label="Explanation" size={12} />
+					<TitleHint text={titleTooltip} {title} size={12} />
 				{/if}
 			</div>
 			{#if headerActions}

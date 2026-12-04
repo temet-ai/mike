@@ -241,7 +241,7 @@
 	{#if observed}
 		<SectionCard
 			title="Runtime observation"
-			titleTooltip="Activity metadata is independent of diagnostic wire capture; missing measurements remain unknown."
+			titleTooltip="Facts about this session's runtime activity: turns, tools and commands. Measurements that were not recorded are left out."
 		>
 			{#snippet headerActions()}
 				<Button

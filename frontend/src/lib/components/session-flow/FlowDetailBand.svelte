@@ -520,8 +520,7 @@
 				key: 'tools',
 				label: 'Tool calls',
 				value: formatCount(total),
-				detail: toolCallCounts.map((t) => `${t.count} ${t.name}`).join(' · '),
-				span: 2
+				detail: toolCallCounts.map((t) => `${t.count} ${t.name}`).join(' · ')
 			});
 		}
 		if (costUsd !== null) {
@@ -672,6 +671,11 @@
 		return null;
 	});
 
+	const agentPaneShown = $derived(
+		panelIdentity != null &&
+			!(selection !== null && (selectedActivity || selection.kind === 'source' || selectedLink))
+	);
+
 	const showHint = $derived(
 		selection === null ||
 			(!selectedActivity && !selectedLink && selection.kind !== 'source' && !panelIdentity)
@@ -820,6 +824,12 @@
 			</Tooltip>
 		{/if}
 		<span class="fdb-head__actions">
+			{#if agentPaneShown && openTarget.requestId !== null}
+				<button type="button" class="fdb-btn" onclick={openTargetDrawer}>
+					Open {openTarget.label}
+					<ArrowUpRight size={11} aria-hidden="true" />
+				</button>
+			{/if}
 			{#if canFollow}
 				<button
 					type="button"
@@ -947,13 +957,6 @@
 							class="fdb-chip fdb-chip--{panelStatus}"
 							data-augmented-ui="tl-clip br-clip border"
 						>
-							{#if panelStatus === 'active'}
-								<span class="fdb-chip__dots" aria-hidden="true">
-									<span data-motion="wait wait-march">·</span><span data-motion="wait wait-march">
-										·
-									</span><span data-motion="wait wait-march">·</span>
-								</span>
-							{/if}
 							{STATUS_LABEL[panelStatus]}
 						</span>
 					{/if}
@@ -990,15 +993,6 @@
 							</div>
 						{/each}
 					</div>
-				</div>
-
-				<div class="fdb-actions">
-					{#if openTarget.requestId !== null}
-						<button type="button" class="fdb-btn" onclick={openTargetDrawer}>
-							Open {openTarget.label}
-							<ArrowUpRight size={11} aria-hidden="true" />
-						</button>
-					{/if}
 				</div>
 			</div>
 
@@ -1063,10 +1057,7 @@
 						</div>
 					{:else if panelStatus === 'active'}
 						<Tooltip text="Still working. Its answer lands here when it finishes.">
-							<div class="fdb-running">
-								<span class="fdb-running__dot" aria-hidden="true"></span>
-								Still working
-							</div>
+							<div class="fdb-running">Still working</div>
 						</Tooltip>
 					{/if}
 				</div>
@@ -1085,11 +1076,6 @@
 		heading={panelIdentity.desc || panelIdentity.name}
 		note={modalPanel.note}
 		text={modalPanel.text}
-		footerNote={selectedIdentity
-			? 'Sent by the main session when it dispatched this agent'
-			: isCoordinator
-				? 'The most recent prompt on the main thread'
-				: 'The most recent call captured for this tool'}
 		openLabel={openTarget.requestId !== null ? openTarget.label : null}
 		onOpenDispatch={openTarget.requestId !== null ? openTargetDrawer : null}
 	/>
@@ -1303,10 +1289,6 @@
 		font-style: italic;
 		--aug-border-bg: var(--border-default);
 	}
-	.fdb-chip__dots {
-		display: inline-flex;
-		gap: 2px;
-	}
 	.fdb-modelchip {
 		display: inline-flex;
 		align-items: center;
@@ -1512,13 +1494,6 @@
 		color: var(--status-info-fg);
 		font-family: var(--font-mono);
 		font-size: max(11px, var(--text-floor, 0px));
-	}
-	.fdb-running__dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: currentColor;
-		box-shadow: 0 0 8px currentColor;
 	}
 
 	.fdb-actions {

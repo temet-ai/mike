@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { getContext, untrack } from 'svelte';
-	import { MessageSquare, Bot, CornerDownRight, Brain, Wrench, Workflow } from '@lucide/svelte';
+	import {
+		MessageSquare,
+		Bot,
+		Bell,
+		CornerDownRight,
+		Brain,
+		Wrench,
+		Workflow
+	} from '@lucide/svelte';
 	import type { OperatorTurnDto, ToolUseDto } from '$lib/types';
 	import { cn } from '$lib/utils';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
@@ -13,6 +21,7 @@
 	import GoldLabelControl from '$lib/components/eval/GoldLabelControl.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
 	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
@@ -42,6 +51,8 @@
 		toolCalls: ToolUseDto[];
 		ledgerUnavailable: boolean;
 		live: boolean;
+		/** The request was still marked in flight, but the session has been quiet for a long time. */
+		stalled?: boolean;
 		now: number;
 		defaultExpanded: boolean;
 		query: string;
@@ -63,6 +74,7 @@
 		toolCalls,
 		ledgerUnavailable,
 		live,
+		stalled = false,
 		now,
 		defaultExpanded,
 		query,
@@ -104,6 +116,7 @@
 	// The outcome word is left out while the turn is in review, and when the reaction chip says the same word.
 	const showOutcome = $derived(
 		live ||
+			stalled ||
 			(outcome !== 'unknown' && outcome !== '' && turn.reaction?.replaceAll('_', ' ') !== outcome)
 	);
 	const accentVar = $derived(outcomeColorVar(outcome, live));
@@ -135,7 +148,6 @@
 	const headerPreviewText = $derived(
 		isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first
 	);
-	const emptyPreview = $derived(headerPreviewText.trim().length === 0);
 	/** A turn with no operator text is titled by what authored it, so the kind is not shown a second time as a tag. */
 	const kindTitle = $derived.by((): string | null => {
 		const kind = turn.prompt_kind;
@@ -146,7 +158,10 @@
 	});
 
 	const reply = $derived(replyView(turn));
-	const replyPreview = $derived(splitFirstLine(reply.text));
+	/** Newlines become spaces so the two-line clamp shows text, not a lone ellipsis on a third line. */
+	const replyPreviewText = $derived(reply.text.replace(/\s+/g, ' ').trim());
+	/** A turn authored by the harness gets one header line: its reply is the title. */
+	const compact = $derived(kindTitle !== null);
 
 	const stats = $derived(computeTurnToolStats(toolCalls));
 	const ledgerState = $derived(
@@ -164,10 +179,18 @@
 			}));
 	});
 	const fileCount = $derived(filesTouchedOf(turn).length);
-	const toolSummary = $derived(
-		`${turn.tool_call_count} tool call${turn.tool_call_count === 1 ? '' : 's'}` +
-			(fileCount > 0 ? ` · ${fileCount} file${fileCount === 1 ? '' : 's'} changed` : '')
-	);
+	const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+	// The turn's stored count also includes the calls of agents it dispatched; the rows listed are this session's own.
+	const toolSummary = $derived.by(() => {
+		const here = toolCalls.length;
+		const total = turn.tool_call_count;
+		let head: string;
+		if (here === 0) head = plural(total, 'tool call');
+		else if (total > here)
+			head = `${plural(here, 'tool call')} here · ${total - here} in its agents`;
+		else head = plural(here, 'tool call');
+		return head + (fileCount > 0 ? ` · ${plural(fileCount, 'file')} changed` : '');
+	});
 
 	let showAllTools = $state(false);
 	const SHOWN_CAP = 24;
@@ -244,10 +267,12 @@
 		data-outcome={outcome}
 		data-augmented-ui="tl-clip br-clip border"
 	>
-		<header class="tc-header">
+		<header class={cn('tc-header', compact && 'tc-header--compact')}>
 			<button
 				type="button"
-				class="group flex w-full min-w-0 items-center gap-2.5 px-3 py-2 text-left"
+				class="group flex min-w-0 items-center gap-2.5 px-3 py-2 text-left"
+				class:flex-1={compact}
+				class:w-full={!compact}
 				data-elevation-trigger
 				data-motion="hover"
 				aria-expanded={open}
@@ -261,28 +286,50 @@
 				>
 					{String(index).padStart(2, '0')}
 				</span>
-				{#if isTeammateMessage}
-					<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
+				{#if compact}
+					<Tooltip text={kindTitle ?? ''}>
+						{#snippet child({ props })}
+							<span {...props} class="inline-flex shrink-0" role="img" aria-label={kindTitle}>
+								<Bell size={12} class="text-[var(--text-3)]" aria-hidden="true" />
+							</span>
+						{/snippet}
+					</Tooltip>
+					<span class="tc-compact-title min-w-0 flex-1 text-xs text-[var(--text-3)]">
+						{replyPreviewText.length > 0 ? replyPreviewText : (kindTitle ?? '')}
+					</span>
 				{:else}
-					<MessageSquare size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
-				{/if}
-				<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
-					{#if headerPreviewText.trim().length === 0}
-						<span class="font-mono text-xs text-[var(--text-3)]">
-							{kindTitle ?? 'continuation — no operator message'}
-						</span>
+					{#if isTeammateMessage}
+						<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
 					{:else}
-						{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
-							{#if seg.mark}<mark
-									class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
-								>
-									{seg.text}
-								</mark>{:else}{seg.text}{/if}
-						{/each}
+						<MessageSquare
+							size={12}
+							class="shrink-0 text-[var(--data-teal-fg)]"
+							aria-hidden="true"
+						/>
 					{/if}
-				</span>
+					<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
+						{#if headerPreviewText.trim().length === 0}
+							<span class="font-mono text-xs text-[var(--text-3)]">
+								{kindTitle ?? 'continuation — no operator message'}
+							</span>
+						{:else}
+							{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
+								{#if seg.mark}<mark
+										class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
+									>
+										{seg.text}
+									</mark>{:else}{seg.text}{/if}
+							{/each}
+						{/if}
+					</span>
+				{/if}
 			</button>
-			<div class="flex flex-wrap items-center gap-2 px-3 pb-2 pl-9">
+			<div
+				class={cn(
+					'flex flex-wrap items-center gap-2 px-3',
+					compact ? 'shrink-0 py-2' : 'pb-2 pl-9'
+				)}
+			>
 				<button
 					type="button"
 					class="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
@@ -291,7 +338,7 @@
 				>
 					{reqRange}
 				</button>
-				{#if !(emptyPreview && kindTitle)}<PromptKindBadge kind={turn.prompt_kind} />{/if}
+				{#if !compact}<PromptKindBadge kind={turn.prompt_kind} />{/if}
 				{#each catChips as chip (chip.cat)}
 					<span
 						class="inline-flex items-center gap-1 font-mono text-micro tabular-nums text-[var(--text-3)]"
@@ -312,7 +359,7 @@
 						{stats.errorCount} err
 					</span>
 				{/if}
-				<div class="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+				<div class={cn('flex flex-wrap items-center justify-end gap-2.5', !compact && 'ml-auto')}>
 					<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
 						{whenLabel}
 					</span>
@@ -322,7 +369,7 @@
 							class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
 							style="color: var(--tc-accent);"
 						>
-							{outcomeLabel(outcome, live)}
+							{stalled ? 'no response recorded' : outcomeLabel(outcome, live)}
 						</span>
 					{/if}
 					<TurnVerdictChips {turn} />
@@ -499,7 +546,7 @@
 					</div>
 				</div>
 			</div>
-		{:else}
+		{:else if !compact}
 			<button
 				type="button"
 				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 @max-xl/tc:pl-3.5 text-left hover:bg-[var(--surface-2)]"
@@ -512,7 +559,7 @@
 					aria-hidden="true"
 				/>
 				<p class="tc-reply-preview m-0 text-label leading-normal text-[var(--text-3)]">
-					{replyPreview.first.length > 0 ? replyPreview.first : '(no reply yet)'}
+					{replyPreviewText.length > 0 ? replyPreviewText : '(no reply yet)'}
 				</p>
 			</button>
 		{/if}
@@ -560,10 +607,17 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.tc-reply-preview {
-		display: block;
-		max-height: calc(2 * 1.6 * var(--text-label, 11px));
+	.tc-reply-preview,
+	.tc-compact-title {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		overflow: hidden;
+	}
+	.tc-header--compact {
+		display: flex;
+		align-items: center;
 	}
 	.tc-reply {
 		max-width: 92ch;

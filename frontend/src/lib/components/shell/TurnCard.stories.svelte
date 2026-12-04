@@ -215,7 +215,7 @@
 		await userEvent.click(canvas.getByTitle(/requests #6/i));
 		await expect(args.onJumpSelf).toHaveBeenCalled();
 
-		await expect(canvas.getByText('TEAMMATE MSG')).toBeInTheDocument();
+		await expect(canvas.getByText('TEAMMATE MESSAGE')).toBeInTheDocument();
 		await expect(canvas.getByText('phase-a-reducer')).toBeInTheDocument();
 		await expect(canvas.queryByText(/Injected prompt/i)).not.toBeInTheDocument();
 

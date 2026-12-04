@@ -38,7 +38,7 @@
 				{title}
 			</svelte:element>
 			{#if hint}
-				<TitleHint text={hint} label="About {title}" />
+				<TitleHint text={hint} {title} />
 			{/if}
 		</div>
 		{#if children}
@@ -100,7 +100,7 @@
 		gap: var(--space-2);
 		min-width: 0;
 	}
-		.pi-title {
+	.pi-title {
 		margin: 0;
 		font-family: var(--font-display);
 		font-size: var(--text-2xl);
