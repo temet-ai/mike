@@ -28,7 +28,7 @@
 		const pre = canvasElement.querySelector('pre.isc-steer__pre');
 		await expect(pre).toBeTruthy();
 		await expect(pre?.textContent).toContain(
-			"<system-reminder>Steering note from the operator's proxy:"
+			'<system-reminder source="proxy-steering">Steering note from the operator\'s proxy:'
 		);
 		await expect(pre?.textContent).toContain(
 			'You claimed the fix is done, but no test output was shown - run the tests and show the output.'

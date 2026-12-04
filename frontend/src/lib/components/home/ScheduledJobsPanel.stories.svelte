@@ -167,7 +167,7 @@
 		) as HTMLElement;
 		await expect(pct(relations, 'left')).toBeCloseTo(41.67, 1);
 		await expect(pct(relations, 'width')).toBeCloseTo(8.33, 1);
-		await expect(canvas.getAllByText('ok')).toHaveLength(10);
+		await expect(canvas.getAllByText('ok')).toHaveLength(ids.length);
 		await expectGridInsideLanes(canvasElement);
 		const loopLinks = canvas.getAllByRole('link', { name: 'See it in the loop' });
 		await expect(loopLinks).toHaveLength(6);
