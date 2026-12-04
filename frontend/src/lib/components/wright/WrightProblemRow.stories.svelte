@@ -50,3 +50,22 @@
 		</ul>
 	{/snippet}
 </Story>
+
+<Story
+	name="State named by the list"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.queryByText('Open')).toBeNull();
+		await expect(canvas.getByText('Healthy')).toBeVisible();
+	}}
+>
+	{#snippet template()}
+		<ul
+			class="edge"
+			style="list-style: none; margin: 0; padding: 0; --edge-surface: var(--surface-card);"
+		>
+			<WrightProblemRow problem={OPEN} unmarkedState="open" />
+			<WrightProblemRow problem={HEALTHY} unmarkedState="open" />
+		</ul>
+	{/snippet}
+</Story>

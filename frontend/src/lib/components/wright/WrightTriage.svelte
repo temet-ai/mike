@@ -20,6 +20,7 @@ holds it still while Wright refreshes and reorders it after an action.
 	import * as Tabs from '$lib/components/ui/tabs';
 	import {
 		canMove,
+		commonCauseState,
 		dropStep,
 		moveStep,
 		problemsText,
@@ -144,6 +145,8 @@ holds it still while Wright refreshes and reorders it after an action.
 		if (priority !== null) void onMove(id, priority);
 	}
 
+	const unmarkedState = $derived(commonCauseState(causes, waitedHours));
+
 	let dragging = $state<number | null>(null);
 	let drop = $state<{ id: number; edge: DropEdge } | null>(null);
 
@@ -174,6 +177,7 @@ holds it still while Wright refreshes and reorders it after an action.
 	<WrightCauseRow
 		{cause}
 		{waitedHours}
+		{unmarkedState}
 		disabledReason={reason}
 		{busy}
 		selected={selectedIds.includes(cause.cause_id)}

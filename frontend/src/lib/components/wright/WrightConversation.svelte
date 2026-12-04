@@ -139,7 +139,7 @@
 				onscroll={onScroll}
 				aria-label="Conversation with Wright"
 			>
-				{#each groups as group (group.rows[0].id)}
+				{#each groups as group (group.rows[0]?.id ?? group.day)}
 					<li class="convo__day" aria-hidden="true">
 						<span class="convo__day-label">{group.day}</span>
 					</li>

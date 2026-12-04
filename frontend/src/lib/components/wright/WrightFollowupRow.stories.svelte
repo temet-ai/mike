@@ -263,3 +263,20 @@
 		</ul>
 	{/snippet}
 </Story>
+
+<Story
+	name="State named by the list"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.queryByText('Not filed')).toBeNull();
+		await expect(canvas.queryByText('No issue yet.')).toBeNull();
+		await expect(canvas.getByText('Stuck')).toBeVisible();
+	}}
+>
+	{#snippet template()}
+		<ul class="edge" style={frame}>
+			<WrightFollowupRow followup={byState('open')} {limits} unmarkedState="open" />
+			<WrightFollowupRow followup={STUCK} {limits} unmarkedState="open" />
+		</ul>
+	{/snippet}
+</Story>

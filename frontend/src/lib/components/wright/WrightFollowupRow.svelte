@@ -9,7 +9,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	import { isExternalHref } from '$lib/resolveHref';
 	import { CircleDot, ExternalLink, FileSearch, Link, Wrench } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import type { FollowupLimits, WrightFollowup } from '$lib/api/wright';
+	import type { FollowupLimits, FollowupState, WrightFollowup } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -27,12 +27,15 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 		followup: WrightFollowup;
 		/** The flow's limits, once loaded: they put "of 3" after the attempt and the daily caps in tooltips. */
 		limits?: FollowupLimits | null;
+		/** The state most rows of the list are in: the section's count names it, so its rows carry no badge and no state sentence. */
+		unmarkedState?: FollowupState | null;
 	}
 
-	const { followup, limits = null }: Props = $props();
+	const { followup, limits = null, unmarkedState = null }: Props = $props();
 
 	let open = $state(false);
 
+	const unmarked = $derived(followup.state === unmarkedState);
 	const stuck = $derived(followup.state === 'stuck');
 	const badge = $derived(followupBadge(followup.state));
 	const issueUrl = $derived(
@@ -95,18 +98,22 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	>
 		<span class="followup__head">
 			<span class="followup__title">{followup.title}</span>
-			<span class="followup__badge">
-				<Tooltip text={followupTooltip(followup.state, limits)}>
-					{#snippet child({ props })}
-						<span {...props}><Badge variant={badge.variant}>{badge.label}</Badge></span>
-					{/snippet}
-				</Tooltip>
-			</span>
+			{#if !unmarked}
+				<span class="followup__badge">
+					<Tooltip text={followupTooltip(followup.state, limits)}>
+						{#snippet child({ props })}
+							<span {...props}><Badge variant={badge.variant}>{badge.label}</Badge></span>
+						{/snippet}
+					</Tooltip>
+				</span>
+			{/if}
 		</span>
 		<span class="followup__meta">{followupMeta(followup)}</span>
-		<span class="followup__line" class:followup__line--stuck={stuck}>
-			{followupLine(followup, limits)}
-		</span>
+		{#if !(unmarked && followup.state === 'open')}
+			<span class="followup__line" class:followup__line--stuck={stuck}>
+				{followupLine(followup, limits)}
+			</span>
+		{/if}
 	</button>
 	<div class="followup__links">
 		<div class="followup__chips">

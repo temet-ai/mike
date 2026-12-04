@@ -55,6 +55,8 @@ in place. A waiting cause carries the warning border; the border is always reser
 		cause: WrightCause;
 		/** A cause nothing has answered for this long is "waiting": the one the operator must see. */
 		waitedHours: number;
+		/** The state most rows of the list are in: the section's count names it, so this row carries no badge for it. */
+		unmarkedState?: CauseState | null;
 		/** Why the operator's actions are off (this browser is not paired); null when they are on. */
 		disabledReason?: string | null;
 		/** An action is on its way: the actions wait for it. */
@@ -86,6 +88,7 @@ in place. A waiting cause carries the warning border; the border is always reser
 	const {
 		cause,
 		waitedHours,
+		unmarkedState = null,
 		disabledReason = null,
 		busy = false,
 		selected = false,
@@ -239,20 +242,22 @@ in place. A waiting cause carries the warning border; the border is always reser
 		>
 			<span class="cause__head">
 				<span class="cause__title">{cause.check_name}</span>
-				<span class="cause__badge">
-					<Tooltip text={causeTooltip(reached, waitedHours)}>
-						{#snippet child({ props })}
-							<span {...props}>
-								<Badge variant={badge.variant}>
-									<span class="cause__state">
-										<Glyph size={11} aria-hidden="true" />
-										{badge.label}
-									</span>
-								</Badge>
-							</span>
-						{/snippet}
-					</Tooltip>
-				</span>
+				{#if reached !== unmarkedState}
+					<span class="cause__badge">
+						<Tooltip text={causeTooltip(reached, waitedHours)}>
+							{#snippet child({ props })}
+								<span {...props}>
+									<Badge variant={badge.variant}>
+										<span class="cause__state">
+											<Glyph size={11} aria-hidden="true" />
+											{badge.label}
+										</span>
+									</Badge>
+								</span>
+							{/snippet}
+						</Tooltip>
+					</span>
+				{/if}
 			</span>
 			<span class="cause__resource" title={cause.resource}>{cause.resource}</span>
 			<span class="cause__tags">

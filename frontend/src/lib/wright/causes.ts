@@ -1,4 +1,5 @@
 import type { NotInvestigatedBecause, WrightCause } from '$lib/api/wright';
+import { commonState } from '$lib/wright/present';
 
 /**
  * What the Triage queue says about the causes the API ranks. Pure functions, so the wording and
@@ -39,6 +40,15 @@ export function causeState(
 	const opened = Date.parse(cause.opened_at);
 	if (!Number.isNaN(opened) && now - opened > waitedHours * HOUR_MS) return 'waiting';
 	return 'queued';
+}
+
+/** The state most of the queue is in; its rows go unmarked and the section's count names it. */
+export function commonCauseState(
+	causes: readonly WrightCause[],
+	waitedHours: number,
+	now: number = Date.now()
+): CauseState | null {
+	return commonState(causes.map((c) => causeState(c, waitedHours, now)));
 }
 
 /** What the state means, for the badge's tooltip. */

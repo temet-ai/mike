@@ -7,6 +7,8 @@
 		isUngrouped: boolean;
 		name: string;
 		path: string;
+		/** A machine's or named project's `machine:<uuid>` key is not a folder, so no path line. */
+		pathHidden?: boolean;
 		sessions: SessionSummary[];
 		colorClass: string;
 	}
@@ -96,7 +98,7 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path}
+			{#if group.path && !group.pathHidden}
 				<span class="ssn-project-path">{group.path}</span>
 			{/if}
 			<span class="ssn-project-fill"></span>

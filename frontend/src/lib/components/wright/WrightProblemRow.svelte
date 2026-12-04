@@ -8,6 +8,8 @@
 
 	interface Props {
 		problem: WrightProblem;
+		/** The state the section is named for ("Open now"): its rows carry no badge for it. */
+		unmarkedState?: 'open' | 'healthy' | null;
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
 		/** Called the first time the detail opens, so the page can load it. */
@@ -16,7 +18,7 @@
 		children?: Snippet;
 	}
 
-	const { problem, requestOpen = false, onOpen, children }: Props = $props();
+	const { problem, unmarkedState = null, requestOpen = false, onOpen, children }: Props = $props();
 
 	let open = $state(false);
 
@@ -55,11 +57,13 @@
 	>
 		<span class="problem__head">
 			<span class="problem__title">{problemTitle(problem.check_name)}</span>
-			<span class="problem__badge">
-				<Badge variant={healthy ? 'chip-active' : 'chip-warning'}
-					>{healthy ? 'Healthy' : 'Open'}</Badge
-				>
-			</span>
+			{#if (healthy ? 'healthy' : 'open') !== unmarkedState}
+				<span class="problem__badge">
+					<Badge variant={healthy ? 'chip-active' : 'chip-warning'}>
+						{healthy ? 'Healthy' : 'Open'}
+					</Badge>
+				</span>
+			{/if}
 		</span>
 		<span class="problem__resource">{problem.resource}</span>
 		<span class="problem__meta">

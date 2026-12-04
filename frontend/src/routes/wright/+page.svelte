@@ -30,8 +30,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		readOperatorToken,
 		storeOperatorToken
 	} from '$lib/wright/pairing';
-	import { causeState } from '$lib/wright/causes';
-	import { FOLLOWUP_FILTERS, groupByDay } from '$lib/wright/present';
+	import { causeBadge, causeState, commonCauseState } from '$lib/wright/causes';
+	import { FOLLOWUP_FILTERS, commonState, followupBadge, groupByDay } from '$lib/wright/present';
 	import { createWrightStore } from '$lib/wright/store.svelte';
 	import { proxyEvents } from '$lib/ws.svelte';
 
@@ -68,15 +68,24 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	const waitingCauses = $derived(
 		store.causes.rows.filter((c) => causeState(c, store.waitedHours) === 'waiting').length
 	);
+	/** The queue's usual state is named here once; only the rows that differ carry a badge. */
+	const commonCause = $derived(commonCauseState(store.causes.rows, store.waitedHours));
 	const causeMeta = $derived(
-		`${waitingCauses > 0 ? `${waitingCauses} waiting · ` : ''}${store.causes.rows.length} ${store.causes.rows.length === 1 ? 'cause' : 'causes'}`
+		`${waitingCauses > 0 ? `${waitingCauses} waiting · ` : commonCause !== null ? `${store.causes.rows.filter((c) => causeState(c, store.waitedHours) === commonCause).length} ${causeBadge(commonCause).label.toLowerCase()} · ` : ''}${store.causes.rows.length} ${store.causes.rows.length === 1 ? 'cause' : 'causes'}`
 	);
+	const commonFollowup = $derived(commonState(store.followups.rows.map((f) => f.state)));
 	const stuckFollowups = $derived(store.followups.rows.filter((f) => f.state === 'stuck').length);
-	const followupMeta = $derived(
-		stuckFollowups > 0
-			? `${stuckFollowups} stuck · ${store.followups.rows.length} listed`
-			: `${store.followups.rows.length} listed`
-	);
+	const followupMeta = $derived.by(() => {
+		const rows = store.followups.rows;
+		const parts: string[] = [];
+		if (stuckFollowups > 0 && commonFollowup !== 'stuck') parts.push(`${stuckFollowups} stuck`);
+		if (commonFollowup !== null) {
+			const n = rows.filter((f) => f.state === commonFollowup).length;
+			parts.push(`${n} ${followupBadge(commonFollowup).label.toLowerCase()}`);
+		}
+		parts.push(`${rows.length} listed`);
+		return parts.join(' · ');
+	});
 	const actionDays = $derived(groupByDay(store.actions.rows, (a) => a.created_at));
 
 	function readHash(): void {
@@ -132,7 +141,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	});
 </script>
 
-{#snippet problemList(feed: Feed<WrightProblem>, empty: string, onMore: () => void)}
+{#snippet problemList(
+	feed: Feed<WrightProblem>,
+	empty: string,
+	onMore: () => void,
+	unmarked: 'open' | 'healthy'
+)}
 	{#if feed.status === 'loading'}
 		<WrightNote>Loading.</WrightNote>
 	{:else if feed.status === 'error'}
@@ -150,6 +164,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 			{#each feed.rows as problem (problem.id)}
 				<WrightProblemRow
 					{problem}
+					unmarkedState={unmarked}
 					requestOpen={requestedProblem === problem.id}
 					onOpen={(id) => void store.loadDetail(id)}
 				>
@@ -232,7 +247,11 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	{:else}
 		<ul class="wr-rows" role="list">
 			{#each store.followups.rows as followup (followup.id)}
-				<WrightFollowupRow {followup} limits={store.followupLimits} />
+				<WrightFollowupRow
+					{followup}
+					limits={store.followupLimits}
+					unmarkedState={commonFollowup}
+				/>
 			{/each}
 		</ul>
 		{#if store.followups.cursor !== null}
@@ -302,7 +321,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						{@render problemList(
 							store.open,
 							'Nothing open. Wright checks every hour, and straight away when something fails.',
-							() => void store.moreOpen()
+							() => void store.moreOpen(),
+							'open'
 						)}
 					</WrightBand>
 
@@ -338,7 +358,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						{@render problemList(
 							store.earlier,
 							'Nothing has healed yet.',
-							() => void store.moreEarlier()
+							() => void store.moreEarlier(),
+							'healthy'
 						)}
 					</WrightBand>
 

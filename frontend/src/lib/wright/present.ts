@@ -230,7 +230,7 @@ export function repairSteps(state: RepairState): RepairStep[] {
 export const REPAIR_STOPPED: Partial<Record<RepairState, string>> = {
 	gate_failed: 'The push hook failed on this change, so it was not landed.',
 	refused: 'Refused: the change touches something Wright may not change.',
-	dropped: 'Taken off the day\'s branch before it landed.',
+	dropped: "Taken off the day's branch before it landed.",
 	ineffective: 'Deployed, but the problem came back or never went away.'
 };
 
@@ -482,6 +482,17 @@ export function findingEvidenceRef(kind: string, ref: string): EvidenceRef {
 		default:
 			return { text };
 	}
+}
+
+/**
+ * The state more than half of a list's rows are in. A row in that state carries no badge, since
+ * the section's own count names it once; only the rows that differ are marked.
+ */
+export function commonState<T extends string>(states: readonly T[]): T | null {
+	const counts = new Map<T, number>();
+	for (const s of states) counts.set(s, (counts.get(s) ?? 0) + 1);
+	for (const [state, n] of counts) if (n * 2 > states.length) return state;
+	return null;
 }
 
 export const GITHUB_COMMIT = 'https://github.com/temet-ai/mike/commit/';

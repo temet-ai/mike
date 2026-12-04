@@ -2,7 +2,10 @@
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
 	import type { CacheBreak } from '$lib/api/cacheBreaks';
-	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName } from '$lib/sessionName';
+	import { getContext } from 'svelte';
+	import { SESSION_LIST_STORE_KEY } from '$lib/context-keys';
+	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import { formatClockLabel } from '$lib/time';
 	import { Root as DataTable, Row, Cell } from '$lib/components/ui/data-table';
 	import type { DataTableColumn } from '$lib/components/ui/data-table';
@@ -23,6 +26,19 @@
 	}
 
 	let { breaks, now, showSession = false, label = 'Cache breaks' }: Props = $props();
+
+	const sessionStore = getContext<SessionListStore | undefined>(SESSION_LIST_STORE_KEY);
+
+	/** The title, else the folder of the session's cwd when the session list has it, else the short id. */
+	function sessionName(item: CacheBreak): string {
+		const known = sessionStore?.searchSessionById(item.session_id) ?? null;
+		return sessionDisplayName({
+			id: item.session_id,
+			title: item.session_title ?? known?.title ?? null,
+			cwd: known?.cwd ?? null,
+			project: known?.project ?? null
+		});
+	}
 
 	const columns = $derived<DataTableColumn[]>([
 		{ key: 'when', label: 'When' },
@@ -58,9 +74,7 @@
 				</Cell>
 				{#if showSession}
 					<Cell data-label="Session">
-						<a class="cbt-link" href={sessionHref(item.session_id)}>
-							{item.session_title ?? shortSessionId(item.session_id)}
-						</a>
+						<a class="cbt-link" href={sessionHref(item.session_id)}>{sessionName(item)}</a>
 					</Cell>
 				{/if}
 				<Cell mono data-label="Kind">{item.kind}</Cell>
@@ -181,6 +195,20 @@
 		font-size: var(--text-caption);
 		color: var(--text-3);
 		overflow-wrap: anywhere;
+	}
+	/* Kind never breaks a word; a session title wraps at spaces only, in a column wide enough for a short title on one line. */
+	:global(.cbt .dt-cell[data-label='Kind']) {
+		white-space: nowrap;
+		min-width: 7ch;
+	}
+	/* Where wraps between words only: "continuation" is the longest. */
+	:global(.cbt .dt-cell[data-label='Where']) {
+		min-width: 13ch;
+	}
+	:global(.cbt .dt-cell[data-label='Session']) {
+		min-width: 28ch;
+		max-width: 36ch;
+		overflow-wrap: break-word;
 	}
 	/* Short values and links stay on one line, so the room goes to the cause. */
 	:global(.cbt .dt-cell[data-label='When']),
