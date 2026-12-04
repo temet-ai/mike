@@ -6,7 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::proxy_tools::answer::{ProxyToolCall, answer_tool_call};
-use crate::proxy_tools::{client, declare, is_proxy_tool};
+use crate::proxy_tools::{declare, is_proxy_tool};
 use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
@@ -31,7 +31,6 @@ pub async fn get_proxy_tools(
 ) -> Result<Json<ToolsResponse>, StatusCode> {
     parse_session(&id)?;
     crate::api::client_serves::require_client_serves(&state, "client_serves_proxy_tools")?;
-    client::mark_served(&id);
     Ok(Json(ToolsResponse {
         tools: declare::declared_tool_values(),
     }))

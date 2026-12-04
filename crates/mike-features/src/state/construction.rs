@@ -127,7 +127,6 @@ impl AppState {
             injection_gate,
             session_toggle_cache: Arc::new(dashmap::DashMap::new()),
             channel_link_attempted: Arc::new(dashmap::DashMap::new()),
-            sessions_with_mike_tools: Arc::new(dashmap::DashSet::new()),
             workspace_registration_cells: Arc::new(dashmap::DashMap::new()),
             workspace_roster_deliveries: Arc::default(),
             workspace_briefing_served: Arc::new(dashmap::DashSet::new()),

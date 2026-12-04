@@ -1,5 +1,4 @@
 pub mod answer;
-pub mod client;
 pub mod declare;
 pub mod roster;
 pub mod scanner;

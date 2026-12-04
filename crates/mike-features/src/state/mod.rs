@@ -71,7 +71,6 @@ pub struct AppState {
     pub session_toggle_cache: SessionToggleCache,
 
     pub channel_link_attempted: Arc<crate::channel_link_sweep::link::ChannelLinkProgress>,
-    pub sessions_with_mike_tools: Arc<crate::proxy_tools::session::SessionsWithMikeTools>,
 
     pub injection_gate: Arc<crate::injection::InjectionGate>,
 

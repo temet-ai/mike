@@ -1,131 +1,121 @@
-use dashmap::DashSet;
-use serde_json::value::RawValue;
+use std::borrow::Cow;
 
-pub type SessionsWithMikeTools = DashSet<String>;
+use super::catalogue;
 
-pub fn session_brought_its_own(
-    known: &SessionsWithMikeTools,
-    session_id: &str,
-    body: &[u8],
-) -> bool {
-    if known.contains(session_id) {
-        return true;
-    }
-    if !names_every_mcp_tool(body) {
-        return false;
-    }
-    known.insert(session_id.to_owned());
-    true
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Client,
+    McpServer,
+    Nobody,
 }
 
 #[derive(serde::Deserialize)]
 struct Head<'a> {
     #[serde(borrow, default)]
-    tools: Option<&'a RawValue>,
+    tools: Vec<ToolHead<'a>>,
+}
+
+#[derive(serde::Deserialize)]
+struct ToolHead<'a> {
     #[serde(borrow, default)]
-    messages: Vec<&'a RawValue>,
+    name: Option<Cow<'a, str>>,
+    #[serde(default)]
+    defer_loading: bool,
 }
 
-fn names_every_mcp_tool(body: &[u8]) -> bool {
+pub fn holder(body: &[u8], client_serves: bool) -> Holder {
     let Ok(head) = serde_json::from_slice::<Head<'_>>(body) else {
-        return false;
+        return Holder::Nobody;
     };
-    let parts: Vec<&[u8]> = head
+    let loaded: Vec<&str> = head
         .tools
-        .into_iter()
-        .chain(head.messages.first().copied())
-        .map(|raw| raw.get().as_bytes())
+        .iter()
+        .filter(|tool| !tool.defer_loading)
+        .filter_map(|tool| tool.name.as_deref())
         .collect();
-    super::catalogue()
-        .iter()
-        .all(|tool| parts.iter().any(|part| names_mcp_tool(part, tool.mcp_tool)))
+    let lists_every = |pick: fn(&super::ProxyTool) -> &'static str| {
+        catalogue()
+            .iter()
+            .all(|tool| loaded.iter().any(|name| is_mcp_tool(name, pick(tool))))
+    };
+    if client_serves && lists_every(|tool| tool.name) {
+        return Holder::Client;
+    }
+    if lists_every(|tool| tool.mcp_tool) {
+        return Holder::McpServer;
+    }
+    Holder::Nobody
 }
 
-fn names_mcp_tool(body: &[u8], mcp_tool: &str) -> bool {
-    let suffix = format!("__{mcp_tool}");
-    let suffix = suffix.as_bytes();
-    body.windows(suffix.len())
-        .enumerate()
-        .any(|(at, window)| window == suffix && follows_an_mcp_server_name(&body[..at]))
-}
-
-fn follows_an_mcp_server_name(before: &[u8]) -> bool {
-    const PREFIX: &[u8] = b"mcp__";
-    let server_len = before
-        .iter()
-        .rev()
-        .take_while(|b| b.is_ascii_alphanumeric() || **b == b'-' || **b == b'_')
-        .count();
-    let name = &before[before.len() - server_len..];
-    name.windows(PREFIX.len())
-        .position(|window| window == PREFIX)
-        .is_some_and(|at| at + PREFIX.len() < name.len())
+fn is_mcp_tool(name: &str, tool: &str) -> bool {
+    name.strip_prefix("mcp__")
+        .and_then(|rest| rest.strip_suffix(tool))
+        .and_then(|server| server.strip_suffix("__"))
+        .is_some_and(|server| !server.is_empty())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const LOADED: &[u8] =
+    const MCP_LOADED: &[u8] =
         br#"{"messages":[],"tools":[{"name":"Read"},{"name":"mcp__mike__get_workspace_roster"}]}"#;
-    const DEFERRED: &[u8] = br#"{"messages":[{"role":"user","content":"deferred tools: mcp__mike__get_request\nmcp__mike__get_workspace_roster\nmcp__storybook__preview-stories"}],"tools":[{"name":"ToolSearch"}]}"#;
+    const MCP_DEFERRED: &[u8] = br#"{"messages":[{"role":"user","content":"deferred tools: mcp__mike__get_workspace_roster"}],"tools":[{"name":"ToolSearch"},{"name":"mcp__mike__get_workspace_roster","defer_loading":true}]}"#;
+    const TETHER: &[u8] = br#"{"messages":[],"tools":[{"name":"Read"},{"name":"mcp__tether__mike_session_roster"}]}"#;
     const WITHOUT: &[u8] =
         br#"{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"Read"}]}"#;
 
     #[test]
-    fn a_session_whose_tool_list_carries_the_mcp_tool_brought_its_own() {
-        let known = SessionsWithMikeTools::new();
-        assert!(session_brought_its_own(&known, "s1", LOADED));
+    fn holder_loaded_mcp_tool_is_the_mcp_server() {
+        assert_eq!(holder(MCP_LOADED, true), Holder::McpServer);
     }
 
     #[test]
-    fn a_session_that_lists_the_mcp_tool_as_loadable_brought_its_own() {
-        let known = SessionsWithMikeTools::new();
-        assert!(session_brought_its_own(&known, "s1", DEFERRED));
+    fn holder_deferred_or_listed_mcp_tool_is_nobody() {
+        assert_eq!(holder(MCP_DEFERRED, true), Holder::Nobody);
     }
 
     #[test]
-    fn a_session_without_the_mcp_server_did_not() {
-        let known = SessionsWithMikeTools::new();
-        assert!(!session_brought_its_own(&known, "s1", WITHOUT));
-        assert!(known.is_empty());
+    fn holder_without_any_copy_is_nobody() {
+        assert_eq!(holder(WITHOUT, true), Holder::Nobody);
     }
 
     #[test]
-    fn once_seen_the_session_is_remembered_for_bodies_that_no_longer_name_the_tool() {
-        let known = SessionsWithMikeTools::new();
-        assert!(session_brought_its_own(&known, "s1", DEFERRED));
-        assert!(session_brought_its_own(&known, "s1", WITHOUT));
+    fn holder_client_copy_with_toggle_on_is_the_client() {
+        assert_eq!(holder(TETHER, true), Holder::Client);
     }
 
     #[test]
-    fn one_session_bringing_its_own_says_nothing_about_another() {
-        let known = SessionsWithMikeTools::new();
-        assert!(session_brought_its_own(&known, "s1", LOADED));
-        assert!(!session_brought_its_own(&known, "s2", WITHOUT));
+    fn holder_client_copy_with_toggle_off_is_nobody() {
+        assert_eq!(holder(TETHER, false), Holder::Nobody);
     }
 
     #[test]
-    fn a_tool_listing_later_in_the_history_does_not_count() {
-        let known = SessionsWithMikeTools::new();
-        let body = br#"{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"deferred tools: mcp__mike__get_workspace_roster"}],"tools":[{"name":"ToolSearch"}]}"#;
-        assert!(
-            !session_brought_its_own(&known, "fork", body),
-            "a fork of a session mike declared for keeps the declaration"
-        );
+    fn holder_deferred_client_copy_is_nobody() {
+        let body = br#"{"tools":[{"name":"mcp__tether__mike_session_roster","defer_loading":true}]}"#;
+        assert_eq!(holder(body, true), Holder::Nobody);
     }
 
     #[test]
-    fn any_server_name_counts_not_only_mike() {
-        let known = SessionsWithMikeTools::new();
+    fn holder_continuation_without_tools_is_nobody() {
+        let body = br#"{"messages":[{"role":"user","content":"mcp__tether__mike_session_roster"}],"thread":{"type":"continue"}}"#;
+        assert_eq!(holder(body, true), Holder::Nobody);
+    }
+
+    #[test]
+    fn holder_any_server_name_counts() {
         let body = br#"{"tools":[{"name":"mcp__mike-local__get_workspace_roster"}]}"#;
-        assert!(session_brought_its_own(&known, "s1", body));
+        assert_eq!(holder(body, true), Holder::McpServer);
     }
 
     #[test]
-    fn the_bare_tool_name_in_prose_is_not_a_tool_the_session_has() {
-        let known = SessionsWithMikeTools::new();
-        let body = br#"{"messages":[{"role":"user","content":"call get_workspace_roster or my__get_workspace_roster"}],"tools":[]}"#;
-        assert!(!session_brought_its_own(&known, "s1", body));
+    fn holder_bare_or_serverless_name_is_nobody() {
+        let body = br#"{"tools":[{"name":"get_workspace_roster"},{"name":"mcp____get_workspace_roster"},{"name":"mike_session_roster"}]}"#;
+        assert_eq!(holder(body, true), Holder::Nobody);
+    }
+
+    #[test]
+    fn holder_unparseable_body_is_nobody() {
+        assert_eq!(holder(b"not json", true), Holder::Nobody);
     }
 }

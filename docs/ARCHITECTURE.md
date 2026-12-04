@@ -338,7 +338,7 @@ A client such as tether can take a stage over for one session: it reads from a m
 | `git_read_hint` | `/context` with `serves: ["git_read_hint"]`, block `git_read_hint` (the hint's text; tether gives it after a main-loop Bash git read) | `client_serves_git_read_hint` | `git_read_hint_served_by_client` | |
 | `steerer` (drain: mailbox and launch briefs) | `POST /api/sessions/{id}/mail/claim` | `client_serves_mail` | `mailbox_served_by_client` | steerer notes still drain: they are mike's own |
 | `repeated_notices`, `read_dedup` | none | none | none | they rewrite the request's history, which only the wire carries |
-| `proxy_tools` | `GET /api/sessions/{id}/proxy-tools`, calls through `POST /api/sessions/{id}/proxy-tools/{name}` | `client_serves_proxy_tools` | `proxy_tools_served_by_client` | |
+| `proxy_tools` | `GET /api/sessions/{id}/proxy-tools`, calls through `POST /api/sessions/{id}/proxy-tools/{name}` | `client_serves_proxy_tools` | `proxy_tools_served_by_client` when the request's always-loaded tools carry the client's copy (`mcp__<server>__mike_session_roster`). The stage decides from each request's tools alone, with no mark, so the tools it sends cannot change within a session or across a restart: a changed tools array fails a thread continuation (`thread_fingerprint_mismatch`) and makes the API drop every earlier thinking block (`input_transformations`, `prefix_binding_mismatch`) | |
 | compositions (`compose_prompt`, before the pipeline) | none: tether applies none | none | none | they replace Claude Code's own system blocks, which only the wire carries |
 | `weasel_intercept` (response side) | `POST /api/sessions/{id}/weasel-guard` | `client_serves_weasel_guard` | `weasel_served_by_client`, at request time | |
 

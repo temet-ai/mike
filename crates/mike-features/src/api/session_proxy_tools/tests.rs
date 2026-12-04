@@ -9,7 +9,7 @@ use super::{NO_PROJECT_ANSWER, get_proxy_tools, post_proxy_tool, post_weasel_gua
 use crate::config::ProxyConfig;
 use crate::feature_toggles::ResolvedToggles;
 use crate::proxy_tools::answer::{ProxyToolCall, answer_tool_call};
-use crate::proxy_tools::{client, declare, roster};
+use crate::proxy_tools::{declare, roster};
 use crate::state::AppState;
 use crate::weasel_intercept::evidence::weasel_armed;
 
@@ -42,17 +42,14 @@ async fn non_uuid_session_is_400_on_every_route() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn listed_tools_equal_the_declared_ones_and_mark_the_session() -> anyhow::Result<()> {
+async fn get_proxy_tools_lists_the_declared_tools() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let id = Uuid::new_v4().to_string();
-    assert!(!client::served_by_client(&id));
-    let Ok(Json(answer)) = get_proxy_tools(State(state), Path(id.clone())).await else {
+    let Ok(Json(answer)) = get_proxy_tools(State(state), Path(id)).await else {
         anyhow::bail!("a UUID session must be answered");
     };
     assert_eq!(answer.tools, declare::declared_tool_values());
-    assert!(client::served_by_client(&id));
-    assert!(!client::served_by_client(&Uuid::new_v4().to_string()));
     Ok(())
 }
 
