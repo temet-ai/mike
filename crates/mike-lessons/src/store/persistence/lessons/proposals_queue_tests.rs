@@ -333,6 +333,7 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
         url: "http://127.0.0.1:1".to_owned(),
         model: "test".to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let semantic = crate::semantic::SemanticConfig::default();
     let settings = ProposerSettings::default();

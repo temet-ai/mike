@@ -49,6 +49,7 @@ fn embedding() -> EmbeddingService {
         url: "http://127.0.0.1:9".to_owned(),
         model: format!("vector-gate-{}", uuid::Uuid::new_v4()),
         chunk_max_chars: 80,
+        allow_remote: false,
     })
 }
 

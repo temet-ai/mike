@@ -8,7 +8,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::outcome;
 
-const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 async fn refresh_outcomes(
     relevance: &LessonRelevance,

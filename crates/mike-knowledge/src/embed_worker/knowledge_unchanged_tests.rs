@@ -64,6 +64,7 @@ async fn a_requeued_item_whose_body_is_unchanged_is_not_embedded_again() -> anyh
         url: server.uri(),
         model: format!("unchanged-{}", Uuid::new_v4()),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
 
     sweep(&handle, &service, &mut breaker()).await?;

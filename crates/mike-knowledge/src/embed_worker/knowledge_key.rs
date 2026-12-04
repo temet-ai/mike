@@ -98,6 +98,7 @@ mod tests {
             url: url.into(),
             model: model.into(),
             chunk_max_chars: chunk,
+            allow_remote: false,
         })
     }
 

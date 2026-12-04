@@ -33,6 +33,7 @@ async fn embedder(model: &str) -> (MockServer, EmbeddingService) {
         url: server.uri(),
         model: model.into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     (server, service)
 }

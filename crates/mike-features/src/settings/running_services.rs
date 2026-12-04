@@ -26,7 +26,7 @@ fn apply_stored_row(
     embedding: &EmbeddingService,
     rerank: &RerankService,
 ) -> bool {
-    if key.starts_with("embedding.") {
+    if key.starts_with("embedding.") || key == crate::analysis::embeddings::ALLOW_REMOTE_SETTING {
         return embedding.apply_stored_setting(key, value);
     }
     if key.starts_with("rerank.") || key.starts_with("search.ranking.") {

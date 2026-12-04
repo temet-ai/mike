@@ -51,6 +51,7 @@ pub(super) async fn embed_once(url: &str, model: &str) -> Result<usize, String> 
         enabled: true,
         url: url.to_string(),
         model: model.to_string(),
+        allow_remote: true,
         ..EmbeddingConfig::default()
     });
     service

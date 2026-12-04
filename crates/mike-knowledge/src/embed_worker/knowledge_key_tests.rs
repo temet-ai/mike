@@ -29,6 +29,7 @@ fn loopback_service() -> EmbeddingService {
         url: LOOPBACK.into(),
         model: MODEL.into(),
         chunk_max_chars: 1024,
+        allow_remote: false,
     })
 }
 
@@ -162,6 +163,7 @@ async fn rekey_with_unversioned_v2_rows_leaves_them_for_the_worker_to_redo() -> 
         url: LOOPBACK.into(),
         model: "embeddinggemma".into(),
         chunk_max_chars: 1024,
+        allow_remote: false,
     });
     let old_key = unversioned_v2_key("embeddinggemma", 1024);
     assert_ne!(old_key, model_key(&service));

@@ -133,7 +133,9 @@ impl SemanticCli {
         let persist = super::eval::connect(cli, write).await?;
         let rows = persist.fetch_settings().await?;
         let embedding = EmbeddingService::new(&config.embedding);
-        for (key, value) in rows.iter().filter(|(k, _)| k.starts_with("embedding.")) {
+        for (key, value) in rows.iter().filter(|(k, _)| {
+            k.starts_with("embedding.") || k == crate::analysis::embeddings::ALLOW_REMOTE_SETTING
+        }) {
             embedding.apply_setting(key, value);
         }
         Ok(Self {

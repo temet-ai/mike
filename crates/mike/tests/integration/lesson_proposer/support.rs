@@ -188,6 +188,7 @@ impl Rig {
             url: embedding_server.uri(),
             model: "nomic-embed-text-v1.5".to_owned(),
             chunk_max_chars: 1500,
+            allow_remote: false,
         });
         Ok(Self {
             llm_server,

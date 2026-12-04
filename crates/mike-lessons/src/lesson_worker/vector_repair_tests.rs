@@ -35,6 +35,7 @@ fn service_with(server: &MockServer, model: &str) -> EmbeddingService {
         url: server.uri(),
         model: model.to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     })
 }
 

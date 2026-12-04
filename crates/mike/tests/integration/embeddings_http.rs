@@ -10,6 +10,7 @@ fn make_service(url: &str) -> EmbeddingService {
         url: url.to_string(),
         model: "nomic-embed-text-v1.5".to_string(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     })
 }
 
@@ -19,6 +20,7 @@ fn disabled_service() -> EmbeddingService {
         url: "http://127.0.0.1:7997".to_string(),
         model: "nomic-embed-text-v1.5".to_string(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     })
 }
 

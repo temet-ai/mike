@@ -178,6 +178,7 @@ pub async fn embedding_server() -> (MockServer, EmbeddingService) {
         url: server.uri(),
         model: "test-model".into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     (server, service)
 }
@@ -214,6 +215,7 @@ async fn verify_retry(
         url: server.uri(),
         model: "new-model".into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     assert_eq!(
         handle

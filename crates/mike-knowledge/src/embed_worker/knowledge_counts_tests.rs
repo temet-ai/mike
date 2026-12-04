@@ -20,6 +20,7 @@ fn service_at(server: &MockServer) -> EmbeddingService {
         url: server.uri(),
         model: format!("counts-{}", Uuid::new_v4()),
         chunk_max_chars: 80,
+        allow_remote: false,
     })
 }
 
@@ -69,6 +70,7 @@ async fn knowledge_state_counts_track_ready_and_current_failures() -> anyhow::Re
         url: failing.uri(),
         model: service.model_name(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     scan(&handle, location, 1, "Revised evidence").await?;
     let report = sweep(&handle, &broken, &mut breaker())
