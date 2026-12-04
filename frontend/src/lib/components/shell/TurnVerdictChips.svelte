@@ -2,13 +2,9 @@
 	import type { OperatorTurnDto } from '$lib/types';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
-	import {
-		verdictSource,
-		sourceTip,
-		reactionTip,
-		deliveryTip,
-		verdictHistoryHref
-	} from './turnVerdictChips';
+	import * as Popover from '$lib/components/ui/popover';
+	import TurnVerdictHistory from './TurnVerdictHistory.svelte';
+	import { verdictSource, sourceTip, reactionTip, deliveryTip } from './turnVerdictChips';
 
 	let { turn }: { turn: OperatorTurnDto } = $props();
 
@@ -60,25 +56,34 @@
 <span class="inline-flex items-center gap-1" data-verdict-source={source}>
 	{#each chips as chip, i (chip.axis)}
 		{#if i === 0}
-			<Tooltip text={chip.tip + HISTORY_TIP}>
-				{#snippet child({ props })}
-					<a
-						{...props}
-						class="group/vh inline-flex rounded-[2px] outline-none focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-						href={verdictHistoryHref(turn.turn_id)}
-						target="_blank"
-						rel="external noopener noreferrer"
-					>
-						<Badge
-							variant={chip.active ? 'chip-active' : 'chip-muted'}
-							class="group-hover/vh:border-[var(--interactive-active-border)] group-hover/vh:text-[var(--interactive-active-fg)]"
-							data-verdict-axis={chip.axis}
-						>
-							{chip.text}
-						</Badge>
-					</a>
-				{/snippet}
-			</Tooltip>
+			<Popover.Root>
+				<Tooltip text={chip.tip + HISTORY_TIP}>
+					{#snippet child({ props: tooltipProps })}
+						<Popover.Trigger>
+							{#snippet child({ props: triggerProps })}
+								<button
+									{...tooltipProps}
+									{...triggerProps}
+									type="button"
+									class="group/vh inline-flex rounded-[2px] outline-none focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
+									aria-label="{chip.text}: open the verdict history"
+								>
+									<Badge
+										variant={chip.active ? 'chip-active' : 'chip-muted'}
+										class="group-hover/vh:border-[var(--interactive-active-border)] group-hover/vh:text-[var(--interactive-active-fg)]"
+										data-verdict-axis={chip.axis}
+									>
+										{chip.text}
+									</Badge>
+								</button>
+							{/snippet}
+						</Popover.Trigger>
+					{/snippet}
+				</Tooltip>
+				<Popover.Content align="end" class="w-[min(26rem,calc(100vw-2rem))] p-3">
+					<TurnVerdictHistory turnId={turn.turn_id} />
+				</Popover.Content>
+			</Popover.Root>
 		{:else}
 			<Tooltip text={chip.tip}>
 				<Badge variant={chip.active ? 'chip-active' : 'chip-muted'} data-verdict-axis={chip.axis}>

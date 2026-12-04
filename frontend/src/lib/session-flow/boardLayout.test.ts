@@ -84,7 +84,7 @@ describe('buildBoardLayout — position stability', () => {
 		expect(rectsByKey(selected.chips)).toEqual(rectsByKey(unselected.chips));
 	});
 
-	it('appends a chip and moves nothing else when an agent joins within the reserved 8-row grid', () => {
+	it('appends a chip and moves nothing else when an agent joins within the reserved 3-row grid', () => {
 		const before = layoutFor(miniDataset(3), 5_000);
 		const after = layoutFor(miniDataset(4), 5_000);
 		expect(after.chips.length).toBe(before.chips.length + 1);
@@ -95,11 +95,18 @@ describe('buildBoardLayout — position stability', () => {
 		}
 	});
 
-	it('reserves the fixed 3x8 grid capacity regardless of a smaller roster', () => {
+	it("puts the tools section under the roster's own lowest agent row, not a reserved block", () => {
 		const small = layoutFor(miniDataset(3), 5_000);
 		const full = layoutFor(fleetDataset(), peakMs);
-		expect(small.H).toBe(full.H);
-		expect(rectsByKey(small.chips).get('shell')).toEqual(rectsByKey(full.chips).get('shell'));
+		const smallShell = rectsByKey(small.chips).get('shell')!;
+		const fullShell = rectsByKey(full.chips).get('shell')!;
+		expect(smallShell.y).toBeLessThan(fullShell.y);
+		const lowestAgent = Math.max(
+			...small.chips.filter((c) => /^w\d+$/.test(c.key)).map((c) => c.y + c.h)
+		);
+		const toolsHead = small.sections.find((s) => s.key === 'tools')!;
+		// Three rows stay reserved: the tools head follows them, not the old block of eight.
+		expect(toolsHead.y - lowestAgent).toBeLessThan(160);
 	});
 });
 

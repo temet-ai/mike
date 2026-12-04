@@ -276,6 +276,8 @@
 		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
+		/* Tap-target halos on the right edge must not widen the page; clip is not a scroll container. */
+		overflow-x: clip;
 	}
 	.skip-link {
 		position: fixed;

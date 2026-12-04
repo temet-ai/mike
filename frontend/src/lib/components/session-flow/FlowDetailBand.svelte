@@ -892,129 +892,140 @@
 		</div>
 	{:else if panelIdentity}
 		<div class="fdb-agent">
-			<div class="fdb-identity">
-				<span
-					class="fdb-plate"
-					style="background: var(--ident-{panelIdentity.family}-fill); color: var(--ident-{panelIdentity.family}-fg); box-shadow: inset 0 0 0 1px var(--ident-{panelIdentity.family}-line);"
-				>
-					{#if PanelIcon}<PanelIcon size={20} />{/if}
-				</span>
-				<div class="fdb-identity__text">
-					<span class="fdb-kindline" style="color: var(--ident-{panelIdentity.family}-fg);">
-						{panelIdentity.kindLabel}
-					</span>
-					<span class="fdb-name">{panelIdentity.name}</span>
-					{#if panelIdentity.desc}<span class="fdb-desc">{panelIdentity.desc}</span>{/if}
-				</div>
-			</div>
-
-			<div class="fdb-statusrow">
-				{#if panelStatus}
-					<span class="fdb-chip fdb-chip--{panelStatus}" data-augmented-ui="tl-clip br-clip border">
-						{#if panelStatus === 'active'}
-							<span class="fdb-chip__dots" aria-hidden="true">
-								<span data-motion="wait wait-march">·</span><span data-motion="wait wait-march">
-									·
-								</span><span data-motion="wait wait-march">·</span>
-							</span>
-						{/if}
-						{STATUS_LABEL[panelStatus]}
-					</span>
-				{/if}
-				{#if panelModel}
-					<span class="fdb-modelchip">{panelModel}</span>
-				{/if}
-				{#if panelStatusNote}<span class="fdb-note">{panelStatusNote}</span>{/if}
-			</div>
-
-			<div class="fdb-usage">
-				<span class="fdb-usage__title">
-					{selectedIdentity
-						? panelStatus === 'active'
-							? 'Usage so far'
-							: 'Usage'
-						: isCoordinator
-							? 'Main thread only'
-							: 'Calls'}
-				</span>
-				<div class="fdb-usage__grid">
-					{#each selectedIdentity ? agentUsageRows : isCoordinator ? mainUsageRows : groupUsageRows as row (row.key)}
-						<div
-							class="fdb-usage__cell"
-							style={row.span ? `grid-column: span ${row.span};` : undefined}
-						>
-							<span class="fdb-usage__k">{row.label}</span>
-							<span class="fdb-usage__v {row.valueClass ?? ''}">{row.value}</span>
-							<span class="fdb-usage__d">{row.detail}</span>
-							{#if row.meterPct !== undefined}
-								<span class="fdb-usage__meter"><span style="width: {row.meterPct}%;"></span></span>
-							{/if}
-						</div>
-					{/each}
-				</div>
-			</div>
-
-			{#if promptPanel}
-				<div class="fdb-text">
-					<div class="fdb-text__head">
-						<span class="fdb-text__title">{promptPanel.title}</span>
-						{#if promptPanel.note}<span class="fdb-text__note">{promptPanel.note}</span>{/if}
-						<span class="fdb-spacer"></span>
-						<CopyIconButton
-							getText={() => promptPanel!.text}
-							label="Copy {promptPanel.title.toLowerCase()}"
-						/>
-					</div>
-					<button
-						type="button"
-						class="fdb-text__preview"
-						onclick={() => openModal('prompt')}
-						aria-label="Open the full {promptPanel.title}"
+			<div class="fdb-agent__main">
+				<div class="fdb-identity">
+					<span
+						class="fdb-plate"
+						style="background: var(--ident-{panelIdentity.family}-fill); color: var(--ident-{panelIdentity.family}-fg); box-shadow: inset 0 0 0 1px var(--ident-{panelIdentity.family}-line);"
 					>
-						<pre class="fdb-text__pre">{promptPanel.text}</pre>
-						<span class="fdb-text__readfull">
-							<Maximize2 size={10} aria-hidden="true" />Read full
+						{#if PanelIcon}<PanelIcon size={20} />{/if}
+					</span>
+					<div class="fdb-identity__text">
+						<span class="fdb-kindline" style="color: var(--ident-{panelIdentity.family}-fg);">
+							{panelIdentity.kindLabel}
 						</span>
-					</button>
-				</div>
-			{/if}
-
-			{#if answerPanel}
-				<div class="fdb-answer">
-					<div class="fdb-text__head">
-						<span class="fdb-text__title">{answerPanel.title}</span>
-						<span class="fdb-spacer"></span>
-						{#if answerPanel.note}<span class="fdb-text__note">{answerPanel.note}</span>{/if}
+						<span class="fdb-name">{panelIdentity.name}</span>
+						{#if panelIdentity.desc}<span class="fdb-desc">{panelIdentity.desc}</span>{/if}
 					</div>
-					<button type="button" class="fdb-answer__body" onclick={() => openModal('answer')}>
-						{answerPanel.text}
-					</button>
 				</div>
-			{:else if panelStatus === 'active'}
-				<div class="fdb-running">
-					<span class="fdb-running__dot" aria-hidden="true"></span>
-					Still working · its answer lands here when it finishes
+
+				<div class="fdb-statusrow">
+					{#if panelStatus}
+						<span
+							class="fdb-chip fdb-chip--{panelStatus}"
+							data-augmented-ui="tl-clip br-clip border"
+						>
+							{#if panelStatus === 'active'}
+								<span class="fdb-chip__dots" aria-hidden="true">
+									<span data-motion="wait wait-march">·</span><span data-motion="wait wait-march">
+										·
+									</span><span data-motion="wait wait-march">·</span>
+								</span>
+							{/if}
+							{STATUS_LABEL[panelStatus]}
+						</span>
+					{/if}
+					{#if panelModel}
+						<span class="fdb-modelchip">{panelModel}</span>
+					{/if}
+					{#if panelStatusNote}<span class="fdb-note">{panelStatusNote}</span>{/if}
+				</div>
+
+				<div class="fdb-usage">
+					<span class="fdb-usage__title">
+						{selectedIdentity
+							? panelStatus === 'active'
+								? 'Usage so far'
+								: 'Usage'
+							: isCoordinator
+								? 'Main thread only'
+								: 'Calls'}
+					</span>
+					<div class="fdb-usage__grid">
+						{#each selectedIdentity ? agentUsageRows : isCoordinator ? mainUsageRows : groupUsageRows as row (row.key)}
+							<div
+								class="fdb-usage__cell"
+								style={row.span ? `grid-column: span ${row.span};` : undefined}
+							>
+								<span class="fdb-usage__k">{row.label}</span>
+								<span class="fdb-usage__v {row.valueClass ?? ''}">{row.value}</span>
+								<span class="fdb-usage__d">{row.detail}</span>
+								{#if row.meterPct !== undefined}
+									<span class="fdb-usage__meter">
+										<span style="width: {row.meterPct}%;"></span>
+									</span>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				</div>
+
+				<div class="fdb-actions">
+					{#if openTarget.requestId !== null}
+						<button type="button" class="fdb-btn" onclick={openTargetDrawer}>
+							Open {openTarget.label}
+							<ArrowUpRight size={11} aria-hidden="true" />
+						</button>
+					{/if}
+					{#if canFollow}
+						<button
+							type="button"
+							class="fdb-btn"
+							aria-pressed={followId === selectedActor!.id}
+							onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
+						>
+							{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
+						</button>
+					{/if}
+				</div>
+			</div>
+
+			{#if promptPanel || answerPanel || panelStatus === 'active'}
+				<div class="fdb-agent__side">
+					{#if promptPanel}
+						<div class="fdb-text">
+							<div class="fdb-text__head">
+								<span class="fdb-text__title">{promptPanel.title}</span>
+								{#if promptPanel.note}<span class="fdb-text__note">{promptPanel.note}</span>{/if}
+								<span class="fdb-spacer"></span>
+								<CopyIconButton
+									getText={() => promptPanel!.text}
+									label="Copy {promptPanel.title.toLowerCase()}"
+								/>
+							</div>
+							<button
+								type="button"
+								class="fdb-text__preview"
+								onclick={() => openModal('prompt')}
+								aria-label="Open the full {promptPanel.title}"
+							>
+								<pre class="fdb-text__pre">{promptPanel.text}</pre>
+								<span class="fdb-text__readfull">
+									<Maximize2 size={10} aria-hidden="true" />Read full
+								</span>
+							</button>
+						</div>
+					{/if}
+
+					{#if answerPanel}
+						<div class="fdb-answer">
+							<div class="fdb-text__head">
+								<span class="fdb-text__title">{answerPanel.title}</span>
+								<span class="fdb-spacer"></span>
+								{#if answerPanel.note}<span class="fdb-text__note">{answerPanel.note}</span>{/if}
+							</div>
+							<button type="button" class="fdb-answer__body" onclick={() => openModal('answer')}>
+								{answerPanel.text}
+							</button>
+						</div>
+					{:else if panelStatus === 'active'}
+						<div class="fdb-running">
+							<span class="fdb-running__dot" aria-hidden="true"></span>
+							Still working · its answer lands here when it finishes
+						</div>
+					{/if}
 				</div>
 			{/if}
-
-			<div class="fdb-actions">
-				{#if openTarget.requestId !== null}
-					<button type="button" class="fdb-btn" onclick={openTargetDrawer}>
-						Open {openTarget.label}
-						<ArrowUpRight size={11} aria-hidden="true" />
-					</button>
-				{/if}
-				{#if canFollow}
-					<button
-						type="button"
-						class="fdb-btn"
-						aria-pressed={followId === selectedActor!.id}
-						onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
-					>
-						{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
-					</button>
-				{/if}
-			</div>
 		</div>
 	{/if}
 </section>
@@ -1054,25 +1065,28 @@
 		gap: var(--space-3);
 		min-width: 0;
 	}
+	.fdb-agent__main,
+	.fdb-agent__side {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+	}
 	@container (min-width: 48rem) {
 		.fdb-agent {
-			display: grid;
-			grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
-			grid-auto-flow: row dense;
-			column-gap: var(--space-5);
-			row-gap: var(--space-3);
-			align-items: start;
+			flex-direction: row;
+			align-items: flex-start;
+			gap: var(--space-5);
 		}
-		.fdb-agent > .fdb-identity,
-		.fdb-agent > .fdb-statusrow,
-		.fdb-agent > .fdb-usage,
-		.fdb-agent > .fdb-actions {
-			grid-column: 1;
+		/* Two independent columns: the identity column keeps its width only when there is text beside it. */
+		.fdb-agent__main {
+			flex: 0 1 22rem;
 		}
-		.fdb-agent > .fdb-text,
-		.fdb-agent > .fdb-answer,
-		.fdb-agent > .fdb-running {
-			grid-column: 2;
+		.fdb-agent__main:only-child {
+			flex: 1 1 auto;
+		}
+		.fdb-agent__side {
+			flex: 1 1 0;
 		}
 	}
 	.fdb-head {
@@ -1311,9 +1325,7 @@
 	.fdb-usage__d {
 		font-family: var(--font-mono);
 		font-size: 9.5px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		overflow-wrap: anywhere;
 		color: var(--text-faint);
 	}
 	.fdb-usage__meter {

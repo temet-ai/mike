@@ -5,7 +5,7 @@ import {
 	fleetDataset,
 	peakMs
 } from './__fixtures__/fleet';
-import { buildMarkers } from './markers';
+import { buildMarkers, markerLabelExtent } from './markers';
 
 const WIDTH = 1000;
 
@@ -50,6 +50,19 @@ describe('session-flow markers', () => {
 		for (const marker of buildMarkers(fleetDataset(), WIDTH)) {
 			expect(marker.x).toBeGreaterThanOrEqual(0);
 			expect(marker.x).toBeLessThanOrEqual(WIDTH);
+		}
+	});
+
+	it('never lets two labels in one row overlap, even on a phone-width board', () => {
+		const narrow = 240;
+		const markers = buildMarkers(fleetDataset(), narrow);
+		for (const a of markers) {
+			for (const b of markers) {
+				if (a === b || a.row !== b.row) continue;
+				const [al, ar] = markerLabelExtent(a.x, a.label, narrow);
+				const [bl, br] = markerLabelExtent(b.x, b.label, narrow);
+				expect(ar <= bl || br <= al, `${a.id} vs ${b.id}`).toBe(true);
+			}
 		}
 	});
 });

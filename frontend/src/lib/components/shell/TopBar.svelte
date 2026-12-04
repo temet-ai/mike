@@ -91,10 +91,10 @@
 				>
 					{#if shellState.paused}
 						<Play class="size-3" aria-hidden="true" />
-						<span>resume</span>
+						<span class="tb-label">resume</span>
 					{:else}
 						<Pause class="size-3" aria-hidden="true" />
-						<span>pause</span>
+						<span class="tb-label">pause</span>
 					{/if}
 				</button>
 			{/snippet}
@@ -104,7 +104,7 @@
 			{#snippet child({ props })}
 				<button {...props} type="button" class="mini-btn" onclick={onRefresh}>
 					<RefreshCw class="size-3" aria-hidden="true" />
-					<span>refresh</span>
+					<span class="tb-label">refresh</span>
 				</button>
 			{/snippet}
 		</Tooltip>
@@ -123,7 +123,7 @@
 								aria-label="Choose colour theme"
 							>
 								<Palette class="size-3" aria-hidden="true" />
-								<span>theme</span>
+								<span class="tb-label">theme</span>
 							</button>
 						{/snippet}
 					</Popover.Trigger>
@@ -162,7 +162,7 @@
 					aria-pressed={shellState.helpDrawerOpen}
 				>
 					<HelpCircle class="size-3" aria-hidden="true" />
-					<span>help</span>
+					<span class="tb-label">help</span>
 				</button>
 			{/snippet}
 		</Tooltip>
@@ -244,6 +244,20 @@
 		.topbar .mini-btn {
 			font-size: var(--text-sm);
 			min-height: var(--control-h);
+		}
+		/* Pause, refresh, theme and help are icons on a phone; Tooltip and aria-label keep their names. */
+		.topbar .mini-btn .tb-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+		.topbar .right .mini-btn {
+			position: relative;
+			min-width: var(--control-h);
+			justify-content: center;
 		}
 	}
 	@media (pointer: coarse) {

@@ -181,12 +181,13 @@
 		}
 		await expect(within(narrow).queryByText(/verdict history/i)).not.toBeInTheDocument();
 		await expect(within(narrow).queryByText(/in review/i)).not.toBeInTheDocument();
+		// On a narrow card a closed turn gives view request no slot at all; an open one shows it.
 		const viewRequest = within(narrow).getByText('view request').closest('button')!;
-		await expect(getComputedStyle(viewRequest).visibility).toBe('hidden');
-		narrow.querySelector<HTMLElement>('[data-elevation-trigger]')!.focus();
-		await waitFor(async () => {
-			await expect(getComputedStyle(viewRequest).visibility).toBe('visible');
-		});
+		await expect(getComputedStyle(viewRequest).display).toBe('none');
+		const wideViewRequest = within(wide).getAllByRole('button', { name: 'view request' })[0]!;
+		await expect(getComputedStyle(wideViewRequest).visibility).toBe('visible');
+		// No outcome word is repeated beside a reaction chip with the same word.
+		await expect(within(narrow).queryByText(/^unknown$/i)).not.toBeInTheDocument();
 
 		await expect(canvas.getByText('Tools')).toBeInTheDocument();
 		await expect(canvas.getByText('Reply')).toBeInTheDocument();

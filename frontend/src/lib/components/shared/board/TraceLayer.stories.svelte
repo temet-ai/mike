@@ -83,7 +83,7 @@
 		const litPaths = canvasElement.querySelectorAll('.trace-layer__lit--top path');
 		await expect(litPaths[0]?.getAttribute('d')).toContain('A 4 4');
 
-		const rect = canvasElement.querySelector('.trace-layer__pads rect');
+		const rect = canvasElement.querySelector('.trace-layer__pads rect:not(.trace-layer__extent)');
 		await expect(rect?.getAttribute('width')).toBe('9');
 
 		const canvas = within(canvasElement);

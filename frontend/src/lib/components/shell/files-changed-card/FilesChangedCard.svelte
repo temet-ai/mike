@@ -385,8 +385,9 @@
 							<span
 								class="fc-fact fc-fact--commit"
 								class:fc-fact--uncommitted={fact?.committed === false}
-								>{fact ? commitLabel(fact.committed) : '—'}</span
 							>
+								{fact ? commitLabel(fact.committed) : '—'}
+							</span>
 						{/if}
 					</li>
 				{:else}
@@ -482,6 +483,13 @@
 		background: var(--surface-bg);
 		color: var(--text-3);
 		cursor: pointer;
+	}
+
+	@media (max-width: 47.999rem), (pointer: coarse) {
+		.fc-tree-action {
+			width: var(--control-h);
+			height: var(--control-h);
+		}
 	}
 
 	.fc-tree-action:hover:not(:disabled) {

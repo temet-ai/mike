@@ -88,6 +88,7 @@
 
 <style>
 	.cfg-toggle-row {
+		position: relative;
 		display: flex;
 		align-items: flex-start;
 		gap: 16px;
@@ -171,8 +172,11 @@
 		word-break: break-word;
 	}
 
+	/* Sits in the row's bottom padding, so a save never adds a line or moves the description. */
 	.cfg-save-status {
-		min-height: 1.55em;
+		position: absolute;
+		right: 20px;
+		bottom: 2px;
 		margin: 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);

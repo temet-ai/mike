@@ -173,9 +173,9 @@
 					{setting.label}
 				</span>
 				{#if !compact}
-					<Badge variant={setting.scope === 'session' ? 'tag-amber' : 'tag-blue'}
-						>{scopeLabel}</Badge
-					>
+					<Badge variant={setting.scope === 'session' ? 'tag-amber' : 'tag-blue'}>
+						{scopeLabel}
+					</Badge>
 				{/if}
 				{#if applies}
 					<Tooltip text={applies.detail}>
@@ -217,13 +217,6 @@
 					aria-describedby={error !== null ? errorId : undefined}
 					disabled={loading || disabled}
 				/>
-				<span
-					class="cfg-switch-label"
-					class:cfg-switch-label--on={boolEnabled}
-					class:cfg-switch-label--off={!boolEnabled}
-				>
-					{boolEnabled ? 'ON' : 'OFF'}
-				</span>
 			{:else if setting.kind === 'int' || setting.kind === 'float'}
 				<Field
 					type="number"
@@ -304,6 +297,7 @@
 
 <style>
 	.cfg-row {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
@@ -414,8 +408,11 @@
 		padding-top: 4px;
 	}
 
+	/* In the row's bottom padding, so saving never adds a line. */
 	.cfg-save-status {
-		min-height: 1.55em;
+		position: absolute;
+		right: 20px;
+		bottom: 0;
 		margin: 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);

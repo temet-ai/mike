@@ -41,7 +41,9 @@
 	const expanded = $derived(control === 'collapse');
 </script>
 
-<div class="board-column" style="height: {height}px;">
+<div class="board-column">
+	<!-- The frame is decoration drawn behind the board's chips; the column's own box is its caption band. -->
+	<div class="board-column__frame" style="height: {height}px;" aria-hidden="true"></div>
 	<div class="board-column__caption machine">
 		<span class="board-column__label">{label}</span>
 		{#if count !== undefined}
@@ -74,6 +76,11 @@
 	.board-column {
 		position: relative;
 		width: 100%;
+		height: var(--space-8);
+	}
+	.board-column__frame {
+		position: absolute;
+		inset: 0 0 auto;
 		background: var(--surface-scaffold);
 		border-left: 1px solid var(--border-default);
 		border-right: 1px solid var(--border-default);

@@ -101,8 +101,6 @@
 				</div>
 			{:else}
 				{@const accent = outcomeAccent(quality.outcome)}
-				<div class="sos-rail" style="background: {accent.fg};" aria-hidden="true"></div>
-
 				<div class="sos-body">
 					<div class="sos-top">
 						<span
@@ -158,8 +156,9 @@
 							<span
 								class="sos-meta__chip"
 								title="The judge configuration that produced this verdict"
-								>bundle #{quality.bundle_id}</span
 							>
+								bundle #{quality.bundle_id}
+							</span>
 							<span class="sos-meta__sep" aria-hidden="true">·</span>
 						{/if}
 						{#if quality.rubric_version}
@@ -203,11 +202,6 @@
 	.sos-label {
 		border-top: 1px solid var(--border-subtle);
 		padding: var(--space-3) var(--space-4);
-	}
-
-	.sos-rail {
-		flex: 0 0 4px;
-		min-height: 100%;
 	}
 
 	.sos-body {

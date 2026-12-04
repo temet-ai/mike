@@ -1,14 +1,6 @@
 <script lang="ts">
 	import { getContext, untrack } from 'svelte';
-	import {
-		ChevronDown,
-		MessageSquare,
-		Bot,
-		CornerDownRight,
-		Brain,
-		Wrench,
-		Workflow
-	} from '@lucide/svelte';
+	import { MessageSquare, Bot, CornerDownRight, Brain, Wrench, Workflow } from '@lucide/svelte';
 	import type { OperatorTurnDto, ToolUseDto } from '$lib/types';
 	import { cn } from '$lib/utils';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
@@ -108,6 +100,11 @@
 	});
 
 	const outcome = $derived(turn.outcome);
+	// The outcome word is left out while the turn is in review, and when the reaction chip says the same word.
+	const showOutcome = $derived(
+		live ||
+			(outcome !== 'unknown' && outcome !== '' && turn.reaction?.replaceAll('_', ' ') !== outcome)
+	);
 	const accentVar = $derived(outcomeColorVar(outcome, live));
 	const totalTokens = $derived(
 		formatTokenCount(turn.total_input_tokens) +
@@ -310,7 +307,7 @@
 						{whenLabel}
 					</span>
 					<span class="font-mono text-micro tabular-nums text-[var(--text-3)]">{totalTokens}</span>
-					{#if live || (outcome !== 'unknown' && outcome !== '')}
+					{#if showOutcome}
 						<span
 							class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
 							style="color: var(--tc-accent);"
@@ -323,8 +320,8 @@
 						variant="outline"
 						size="sm"
 						class={cn(
-							'invisible group-hover/tc:visible group-focus-within/tc:visible',
-							open && 'visible'
+							'invisible group-hover/tc:visible group-focus-within/tc:visible @max-xl/tc:hidden',
+							open && 'visible @max-xl/tc:inline-flex'
 						)}
 						onclick={() => onOpenDrawer(turn.start_request_id, 'request')}
 					>
@@ -414,7 +411,7 @@
 										data-augmented-ui="tr-clip bl-clip border"
 										onclick={() => (showAllTools = true)}
 									>
-										<ChevronDown size={12} aria-hidden="true" />
+										<DisclosureMarker open={false} size={12} />
 										Show all {toolCalls.length} tool calls
 									</button>
 								</span>

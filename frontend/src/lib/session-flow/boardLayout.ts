@@ -33,6 +33,7 @@ const PITCH_Y = 66;
 const CW = 150;
 const CH = 40;
 const TERM_HEAD_Y = 306;
+const MIN_AGENT_ROWS = 3;
 /** Space under a column's lowest content, and the height of its header and of a section label. */
 const FOOT_PAD = 20;
 const COLUMN_HEAD_H = 20;
@@ -623,7 +624,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		state: 'plain'
 	});
 
-	const rows = Math.max(8, Math.ceil(agentIdentities.length / COLS));
+	// Three rows are reserved (nine agents join without moving anything); the tools section follows the
+	// agents' own last row from there, not a block of eight.
+	const rows = Math.max(MIN_AGENT_ROWS, Math.ceil(agentIdentities.length / COLS));
 	const agentSince = agentIdentities.map((identity) => bornOf(identity));
 	const bornAgents = agentIdentities.filter((_identity, i) => bornBy(agentSince[i]!));
 	let busyAgents = 0;

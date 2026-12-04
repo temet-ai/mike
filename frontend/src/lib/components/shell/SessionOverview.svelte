@@ -380,10 +380,22 @@
 				<p class="s-empty-note">No requests captured yet.</p>
 			{:else if hasRequests}
 				<div class="s-top-grid">
-					<div class="s-tg-main">
-						<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
+					<div class="s-tg-left">
+						<div class="s-tg-main">
+							<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
 
-						<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
+							<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
+						</div>
+						{#if panels.files}
+							<div class="s-tg-files">
+								<FilesChangedCard
+									files={changedFiles}
+									loading={toolUsesLoading}
+									error={toolUsesError}
+									onRetry={retryToolUses}
+								/>
+							</div>
+						{/if}
 					</div>
 					<div class="s-tg-side">
 						<div class="s-tg-aside">
@@ -402,17 +414,6 @@
 								{now}
 							/>
 						</div>
-
-						{#if panels.files}
-							<div class="s-tg-files">
-								<FilesChangedCard
-									files={changedFiles}
-									loading={toolUsesLoading}
-									error={toolUsesError}
-									onRetry={retryToolUses}
-								/>
-							</div>
-						{/if}
 						{#if panels.agents}
 							<div class="s-tg-agents">
 								<div class="s-card s-card-no-pad edge edge-cyan">
@@ -610,6 +611,7 @@
 	.s-tg-main > :global(* + *) {
 		margin-top: -1px;
 	}
+	.s-tg-left,
 	.s-tg-side {
 		display: contents;
 	}
@@ -642,22 +644,31 @@
 	@media (min-width: 860px) and (max-width: 1849.98px) {
 		.s-top-grid {
 			grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr);
-			grid-template-areas: 'main side';
+			grid-template-areas: 'left side';
+		}
+		.s-tg-left,
+		.s-tg-side {
+			display: flex;
+			flex-direction: column;
+		}
+		.s-tg-left {
+			grid-area: left;
 		}
 		.s-tg-side {
 			grid-area: side;
-			display: flex;
-			flex-direction: column;
 			margin-left: -1px;
 		}
+		.s-tg-left > :global(* + *),
 		.s-tg-side > :global(* + *) {
 			margin-top: -1px;
 		}
+		.s-tg-left > :global(*),
+		.s-tg-side > :global(*) {
+			flex: 0 0 auto;
+		}
+		.s-tg-left > :global(:last-child),
 		.s-tg-side > :global(:last-child) {
 			flex: 1 1 auto;
-		}
-		.s-tg-side > :global(:last-child) > :global(*) {
-			--edge-br: initial;
 		}
 	}
 
@@ -741,6 +752,14 @@
 		letter-spacing: 0;
 		text-decoration: none;
 		white-space: nowrap;
+	}
+	@media (max-width: 47.999rem) {
+		.s-card-hd-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--control-h);
+			padding-inline: var(--space-2);
+		}
 	}
 	.s-card-hd-link:hover {
 		color: var(--text-strong);

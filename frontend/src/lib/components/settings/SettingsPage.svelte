@@ -63,4 +63,12 @@
 	.settings-page[data-wide] {
 		max-width: 1100px;
 	}
+	@media (min-width: 1500px) {
+		.settings-page {
+			max-width: 1240px;
+		}
+		.settings-page[data-wide] {
+			max-width: 1480px;
+		}
+	}
 </style>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
-	import { AlertTriangle, Braces, ChevronDown, ChevronUp, Loader } from '@lucide/svelte';
+	import { AlertTriangle, Braces, Loader } from '@lucide/svelte';
 	import { classify, KIND_PRESENTATION, parseMcpName, type ToolKind } from './toolRegistry';
 	import BashCall from './BashCall.svelte';
 	import ReadCall from './ReadCall.svelte';
@@ -226,10 +226,8 @@
 					<AlertTriangle size={13} class="text-[var(--status-danger-fg)]" aria-hidden="true" />
 				{:else if running}
 					<Loader size={13} data-motion="wait wait-spin" aria-hidden="true" />
-				{:else if cardExpanded}
-					<ChevronUp size={13} aria-hidden="true" />
 				{:else}
-					<ChevronDown size={13} aria-hidden="true" />
+					<DisclosureMarker open={cardExpanded} size={13} />
 				{/if}
 			</span>
 		</button>

@@ -183,9 +183,11 @@
 	{/if}
 {/snippet}
 
+<!-- Each layer group spans the whole stage (an unpainted extent rect), so the layers share one extent however few traces are lit. -->
 <svg class="trace-layer" {width} {height} viewBox="0 0 {width} {height}">
 	{#if showBottom}
 		<g class="trace-layer__silk" aria-hidden="true">
+			<rect class="trace-layer__extent" {width} {height} fill="none" pointer-events="none" />
 			{#each silk as route (route.key)}
 				<path
 					d={tracePath(route.points, CHAMFER)}
@@ -198,6 +200,7 @@
 			{/each}
 		</g>
 		<g class="trace-layer__lit trace-layer__lit--bottom">
+			<rect class="trace-layer__extent" {width} {height} fill="none" pointer-events="none" />
 			{#each bottomLit as t (t.key)}
 				{@render lit(t)}
 			{/each}
@@ -205,12 +208,14 @@
 	{/if}
 	{#if showTop}
 		<g class="trace-layer__lit trace-layer__lit--top">
+			<rect class="trace-layer__extent" {width} {height} fill="none" pointer-events="none" />
 			{#each topLit as t (t.key)}
 				{@render lit(t)}
 			{/each}
 		</g>
 	{/if}
 	<g class="trace-layer__pads" aria-hidden="true">
+		<rect class="trace-layer__extent" {width} {height} fill="none" pointer-events="none" />
 		{#if showBottom}
 			{#each bottomPads as p, i (i)}
 				<circle

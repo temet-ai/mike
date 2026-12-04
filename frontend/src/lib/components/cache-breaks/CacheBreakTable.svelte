@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import type { CacheBreak } from '$lib/api/cacheBreaks';
 	import { shortSessionId } from '$lib/format';
 	import { formatClockLabel } from '$lib/time';
@@ -46,25 +46,25 @@ import type { ResolvedPathname } from '$app/types';
 	}
 </script>
 
-<DataTable {label} {columns}>
+<DataTable {label} {columns} class="cbt">
 	<tbody>
 		{#each breaks as item (item.id)}
 			{@const notes = detailNotes(item.detail)}
 			<Row data-break-id={item.id}>
-				<Cell mono>
-					<time datetime={item.occurred_at} title={item.occurred_at}
-						>{formatClockLabel(item.occurred_at, now)}</time
-					>
+				<Cell mono data-label="When">
+					<time datetime={item.occurred_at} title={item.occurred_at}>
+						{formatClockLabel(item.occurred_at, now)}
+					</time>
 				</Cell>
 				{#if showSession}
-					<Cell>
-						<a class="cbt-link" href={sessionHref(item.session_id)}
-							>{item.session_title ?? shortSessionId(item.session_id)}</a
-						>
+					<Cell data-label="Session">
+						<a class="cbt-link" href={sessionHref(item.session_id)}>
+							{item.session_title ?? shortSessionId(item.session_id)}
+						</a>
 					</Cell>
 				{/if}
-				<Cell mono>{item.kind}</Cell>
-				<Cell>
+				<Cell mono data-label="Kind">{item.kind}</Cell>
+				<Cell data-label="Cause">
 					<span class="cbt-cause">
 						<span class="cbt-mono">{causeLabel(item)}</span>
 						{#each notes as note (note)}
@@ -72,18 +72,20 @@ import type { ResolvedPathname } from '$app/types';
 						{/each}
 					</span>
 				</Cell>
-				<Cell mono>{locationLabel(item.location)}</Cell>
-				<Cell align="end" mono>{formatTokens(item.tokens_rewritten)}</Cell>
-				<Cell align="end" mono>{formatGap(item.gap_seconds)}</Cell>
-				<Cell mono>
+				<Cell mono data-label="Where">{locationLabel(item.location)}</Cell>
+				<Cell align="end" mono data-label="Tokens rewritten">
+					{formatTokens(item.tokens_rewritten)}
+				</Cell>
+				<Cell align="end" mono data-label="Gap">{formatGap(item.gap_seconds)}</Cell>
+				<Cell mono data-label="Requests">
 					<span class="cbt-requests">
-						<a class="cbt-link" href={requestHref(item.session_id, item.request_id)}
-							>request #{item.request_id}</a
-						>
+						<a class="cbt-link" href={requestHref(item.session_id, item.request_id)}>
+							request #{item.request_id}
+						</a>
 						{#if item.source_request_id !== null}
-							<a class="cbt-link" href={requestHref(item.session_id, item.source_request_id)}
-								>source #{item.source_request_id}</a
-							>
+							<a class="cbt-link" href={requestHref(item.session_id, item.source_request_id)}>
+								source #{item.source_request_id}
+							</a>
 						{/if}
 					</span>
 				</Cell>
@@ -93,6 +95,41 @@ import type { ResolvedPathname } from '$app/types';
 </DataTable>
 
 <style>
+	/* A phone shows each break as a stacked card: one labelled line per column. */
+	@media (max-width: 47.999rem) {
+		:global(.cbt .dt thead) {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+		:global(.cbt .dt),
+		:global(.cbt .dt tbody),
+		:global(.cbt .dt-row) {
+			display: block;
+		}
+		:global(.cbt .dt-row) {
+			padding: var(--space-2) 0;
+			border-bottom: var(--hairline) solid var(--border-default);
+		}
+		:global(.cbt .dt-cell) {
+			display: flex;
+			justify-content: space-between;
+			gap: var(--space-3);
+			border-bottom: 0;
+			text-align: left;
+		}
+		:global(.cbt .dt-cell)::before {
+			content: attr(data-label);
+			flex: 0 0 7rem;
+			color: var(--text-3);
+		}
+		:global(.cbt .dt-cell > *) {
+			min-width: 0;
+			text-align: right;
+		}
+	}
 	.cbt-cause,
 	.cbt-requests {
 		display: flex;
