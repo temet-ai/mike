@@ -36,6 +36,10 @@ async fn agent_id_workflow_prompt_without_its_workflow_call_takes_no_turn_and_op
         after[0].is_open,
         "agent prompt must not close the open turn"
     );
+    assert_ne!(
+        after[0].end_request_id, agent.id,
+        "a request outside the turn must not extend it"
+    );
     stack.finish().await
 }
 
