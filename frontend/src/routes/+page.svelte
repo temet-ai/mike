@@ -239,11 +239,13 @@
 						'Jump from a session or tool call to the project it came from'
 					]}
 					openHref="/projects"
+					wide
 				/>
 			</DestinationGroup>
 
 			<DestinationGroup
 				accent="levers"
+				columns={4}
 				title="Levers"
 				purpose="Change the traffic — these act on requests as they pass through."
 			>
@@ -293,6 +295,7 @@
 
 			<DestinationGroup
 				accent="system"
+				columns={4}
 				title="System"
 				purpose="Keep it running — memory, configuration, and help."
 			>

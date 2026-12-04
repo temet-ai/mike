@@ -56,7 +56,7 @@
 		await expect(canvas.getByRole('heading', { name: 'Levers' })).toBeInTheDocument();
 		await expect(canvas.getByRole('heading', { name: 'System' })).toBeInTheDocument();
 
-		await expect(canvas.getAllByRole('link', { name: /open/i })).toHaveLength(13);
+		await expect(canvas.getAllByRole('link', { name: /open/i })).toHaveLength(14);
 
 		const panels = canvasElement.querySelectorAll<HTMLElement>('.dg');
 		await expect(panels).toHaveLength(3);
@@ -131,7 +131,7 @@
 		const insightGrid = insightEl.querySelector<HTMLElement>('.dg-grid');
 		if (!insightGrid) throw new Error('expected Insight .dg-grid');
 		const insightCards = Array.from(insightGrid.querySelectorAll<HTMLElement>('.dc'));
-		await expect(insightCards).toHaveLength(6);
+		await expect(insightCards).toHaveLength(7);
 		const insightRects = insightCards.map((c) => c.getBoundingClientRect());
 		const sessions = insightRects[0]!;
 		const analysis = insightRects[1]!;
@@ -139,16 +139,28 @@
 		const agents = insightRects[3]!;
 		const tools = insightRects[4]!;
 		const diagnostics = insightRects[5]!;
+		const projects = insightRects[6]!;
+		const gridRect = insightGrid.getBoundingClientRect();
 		await expect(Math.abs(analysis.left - sessions.right)).toBeLessThan(1);
-		await expect(Math.abs(prompts.top - sessions.bottom)).toBeLessThan(1);
-		await expect(Math.abs(tools.top - prompts.bottom)).toBeLessThan(1);
-		await expect(Math.abs(agents.top - analysis.bottom)).toBeLessThan(1);
-		await expect(Math.abs(diagnostics.top - agents.bottom)).toBeLessThan(1);
+		await expect(Math.abs(prompts.left - analysis.right)).toBeLessThan(1);
+		await expect(Math.abs(agents.top - sessions.bottom)).toBeLessThan(1);
+		await expect(Math.abs(tools.top - analysis.bottom)).toBeLessThan(1);
+		await expect(Math.abs(diagnostics.top - prompts.bottom)).toBeLessThan(1);
+		await expect(Math.abs(projects.top - agents.bottom)).toBeLessThan(1);
+		await expect(Math.abs(projects.left - gridRect.left)).toBeLessThan(1);
+		await expect(Math.abs(projects.right - gridRect.right)).toBeLessThan(1);
+		const leversGrid = leversEl.querySelector<HTMLElement>('.dg-grid');
+		const leversCards = Array.from(leversGrid?.querySelectorAll<HTMLElement>('.dc') ?? []);
+		await expect(leversCards).toHaveLength(4);
+		const leversTops = new Set(leversCards.map((c) => Math.round(c.getBoundingClientRect().top)));
+		await expect(leversTops.size).toBe(1);
 
 		await expect(insightCards[0]?.hasAttribute('data-edge-tl-free')).toBe(true);
 		await expect(insightCards[0]?.hasAttribute('data-edge-br-free')).toBe(false);
 		await expect(insightCards[5]?.hasAttribute('data-edge-tl-free')).toBe(false);
-		await expect(insightCards[5]?.hasAttribute('data-edge-br-free')).toBe(true);
+		await expect(insightCards[5]?.hasAttribute('data-edge-br-free')).toBe(false);
+		await expect(insightCards[6]?.hasAttribute('data-edge-tl-free')).toBe(false);
+		await expect(insightCards[6]?.hasAttribute('data-edge-br-free')).toBe(true);
 		await expect(insightCards[1]?.hasAttribute('data-edge-tl-free')).toBe(false);
 		await expect(insightCards[1]?.hasAttribute('data-edge-br-free')).toBe(false);
 		await expect(
@@ -257,10 +269,19 @@
 						why={['Check capture integrity after an upgrade', 'Find what is bloating the store']}
 						openHref="/diagnostics"
 					/>
+					<DestinationCard
+						group="insight"
+						tag="Projects"
+						whatItIs="Every codebase or workspace this has captured traffic for."
+						why={['See how many sessions came from a project', 'Jump to the project of a session']}
+						openHref="/projects"
+						wide
+					/>
 				</DestinationGroup>
 
 				<DestinationGroup
 					accent="levers"
+					columns={4}
 					title="Levers"
 					purpose="Change the traffic — these act on requests as they pass through."
 				>

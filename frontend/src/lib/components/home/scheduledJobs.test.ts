@@ -7,6 +7,7 @@ import {
 	hoverSegments,
 	offsetMinutes,
 	runStrip,
+	sastText,
 	spanSegments,
 	windowShape
 } from './jobClock';
@@ -70,7 +71,7 @@ describe('jobStatus', () => {
 });
 
 describe('rowView', () => {
-	it('reads last ran and next in local time', () => {
+	it('reads last ran and next on the South African clock', () => {
 		const view = rowView(job(), ctx);
 		expect(view.lastRan).toBe('ran 3h ago · on schedule');
 		expect(view.next).toBe('next 14:00 · in 2h');
@@ -193,19 +194,27 @@ describe('jobClock', () => {
 
 	it('describes a lane in words', () => {
 		expect(describeLane(realJob('lesson_relations'), NOW, TIME_ZONE)).toBe(
-			'Starts once a day between 22:00 and 23:59 UTC (00:00 and 01:59 local). Last run 22:00–22:06 UTC, on schedule, exit 0.'
+			'Starts once a day between 00:00 and 01:59 SAST. Last run 00:00–00:06 SAST, on schedule, exit 0.'
 		);
 		expect(describeLane(realJob('learning_audit'), NOW, TIME_ZONE)).toContain(
-			'Starts once on Monday between 01:00 and 06:59 UTC (03:00 and 08:59 local).'
+			'Starts once on Monday between 03:00 and 08:59 SAST.'
 		);
 		expect(describeLane(realJob('cargo_sweep'), NOW, TIME_ZONE)).toBe(
-			'Starts at 00:00, 06:00, 12:00 and 18:00 UTC (02:00, 08:00, 14:00 and 20:00 local). Last run 06:00–06:02 UTC, on schedule, exit 0.'
+			'Starts at 02:00, 08:00, 14:00 and 20:00 SAST. Last run 08:00–08:02 SAST, on schedule, exit 0.'
 		);
 		expect(describeLane(realJob('learning_promote'), NOW, TIME_ZONE)).toContain(
-			'Starts hourly at :30 from 20:30 to 03:30 UTC (22:30 to 05:30 local).'
+			'Starts hourly at :30 from 22:30 to 05:30 SAST.'
 		);
 		expect(describeLane(job({ window: null }), NOW, TIME_ZONE)).toBe(
 			'No schedule window reported.'
+		);
+	});
+});
+
+describe('sastText', () => {
+	it('puts a quoted UTC time on the South African clock', () => {
+		expect(sastText('finished 2026-12-04 03:30 UTC, next 2026-12-04 04:00:12 UTC')).toBe(
+			'finished 05:30 SAST, 4 Dec, next 06:00 SAST, 4 Dec'
 		);
 	});
 });

@@ -13,7 +13,7 @@ import {
 import type { ScheduledJob, ScheduledJobGroup } from '$lib/api/scheduledJobs';
 import type { StatusMarkTone } from '$lib/components/ui/status-mark';
 import { formatRelative, parseIso } from '$lib/time';
-import { localClock, windowStart, zonedParts } from './jobClock';
+import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
 
 export type JobStatus =
 	| 'unavailable'
@@ -188,7 +188,7 @@ function statusTip(job: ScheduledJob, status: JobStatus, ctx: RowContext): strin
 		case 'running': {
 			const since = parseIso(job.running_since ?? job.last_started_at);
 			return since
-				? `Running since ${localClock(since.getTime(), ctx.timeZone)} local.`
+				? `Running since ${localClock(since.getTime(), ctx.timeZone)} ${zoneName(ctx.timeZone, ctx.now)}.`
 				: 'Running now.';
 		}
 		case 'queued':

@@ -144,8 +144,7 @@
 		await expect(canvasElement.querySelector('[aria-expanded="true"]')).toBeNull();
 		const text = (slot: string): (string | null)[] =>
 			[...canvasElement.querySelectorAll(`[data-slot="${slot}"]`)].map((el) => el.textContent);
-		await expect(text('axis-utc')).toEqual(['12', '15', '18', '21', '00', '03', '06', '09', '12']);
-		await expect(text('axis-local')).toEqual([
+		await expect(text('axis-label')).toEqual([
 			'14',
 			'17',
 			'20',
@@ -156,6 +155,9 @@
 			'11',
 			'14'
 		]);
+		await expect(
+			canvasElement.querySelector('[data-slot="scheduled-jobs-legend"]')
+		).toHaveTextContent('SAST');
 		const now = canvasElement.querySelector('[data-slot="scheduled-jobs-now"]') as HTMLElement;
 		await expect(pct(now, 'left')).toBeCloseTo(89.58, 1);
 		const audit = row(canvasElement, 'learning_audit').querySelector(
@@ -709,11 +711,11 @@
 		const panel = canvasElement.querySelector('[data-slot="scheduled-jobs"]') as HTMLElement;
 		await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
 		await expectGridInsideLanes(canvasElement);
-		const visible = [...canvasElement.querySelectorAll('[data-slot="axis-utc"]')].filter(
+		const visible = [...canvasElement.querySelectorAll('[data-slot="axis-label"]')].filter(
 			(el) => getComputedStyle(el).display !== 'none'
 		);
-		await expect(visible.map((el) => el.textContent)).toEqual(['12', '18', '00', '06', '12']);
-		const axisLeft = box(canvasElement.querySelector('.sj-label-row--utc') as HTMLElement).left;
+		await expect(visible.map((el) => el.textContent)).toEqual(['14', '20', '02', '08', '14']);
+		const axisLeft = box(canvasElement.querySelector('.sj-label-row') as HTMLElement).left;
 		for (const lane of canvasElement.querySelectorAll('[data-slot="scheduled-job-lane"]')) {
 			await expect(box(lane).left).toBeCloseTo(axisLeft, 0);
 		}

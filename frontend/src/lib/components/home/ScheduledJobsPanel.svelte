@@ -7,7 +7,7 @@
 	import type { ScheduledJob, ScheduledJobsResponse } from '$lib/api/scheduledJobs';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import type { Segment } from './jobClock';
-	import { localClock } from './jobClock';
+	import { SAST_ZONE, localClock, zoneName } from './jobClock';
 	import ScheduledJobRow from './ScheduledJobRow.svelte';
 	import ScheduledJobsAxis from './ScheduledJobsAxis.svelte';
 	import { groupJobs, isBusy, rowView } from './scheduledJobs';
@@ -23,7 +23,7 @@
 		setEnabled?: (key: string, on: boolean) => Promise<void>;
 		/** How often to refresh while a job is queued or running. */
 		busyPollMs?: number;
-		/** The zone the local clock shows; the browser's by default. */
+		/** The zone every time shows in; South African time by default. */
 		timeZone?: string;
 	}
 
@@ -36,7 +36,7 @@
 			await patchSetting(key, on, 'Scheduled jobs panel on Home');
 		},
 		busyPollMs = 2_000,
-		timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+		timeZone = SAST_ZONE
 	}: Props = $props();
 
 	const NOT_ACCEPTED = 'The proxy did not accept the request.';
@@ -61,7 +61,7 @@
 	const groups = $derived(groupJobs(jobs));
 	const stale = $derived(
 		refreshFailed && lastGoodAt !== null
-			? `not refreshed since ${localClock(lastGoodAt, timeZone)}`
+			? `not refreshed since ${localClock(lastGoodAt, timeZone)} ${zoneName(timeZone, lastGoodAt)}`
 			: null
 	);
 

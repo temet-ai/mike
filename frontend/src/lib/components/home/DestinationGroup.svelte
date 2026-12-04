@@ -6,10 +6,12 @@
 		accent: DestinationGroupAccent;
 		title: string;
 		purpose: string;
+		/** Cards per row: 4 for a group of four, 3 when a wide last card closes the grid. */
+		columns?: 3 | 4;
 		children: Snippet;
 	}
 
-	const { accent, title, purpose, children }: Props = $props();
+	const { accent, title, purpose, columns = 3, children }: Props = $props();
 
 	function measureGridEdges(grid: HTMLElement) {
 		const cards = Array.from(grid.children) as HTMLElement[];
@@ -96,7 +98,7 @@
 		</span>
 		<p class="dg-purpose">{purpose}</p>
 	</header>
-	<div class="dg-grid" use:gridEdgeAction>
+	<div class="dg-grid" style="--dg-cols: {columns};" use:gridEdgeAction>
 		{@render children()}
 	</div>
 </section>
@@ -159,7 +161,7 @@
 
 	.dg-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
+		grid-template-columns: repeat(var(--dg-cols), minmax(0, 1fr));
 		gap: 0;
 		align-items: stretch;
 	}

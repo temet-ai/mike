@@ -1,7 +1,10 @@
 import type { ScheduledJob, ScheduledJobWindow } from '$lib/api/scheduledJobs';
-import { parseIso } from '$lib/time';
+import { formatSastStamp, parseIso } from '$lib/time';
 
-/** The axis runs from 12:00 UTC to 12:00 UTC, so the nightly chain sits unbroken in the middle. */
+/** Every time on Home reads on the South African clock. */
+export const SAST_ZONE = 'Africa/Johannesburg';
+
+/** The axis runs from 12:00 UTC to 12:00 UTC (14:00 to 14:00 SAST), so the nightly chain sits unbroken in the middle. */
 export const AXIS_START_MIN = 12 * 60;
 const DAY_MIN = 24 * 60;
 const HOUR_MS = 3_600_000;
@@ -138,11 +141,6 @@ export function zonedParts(ms: number, timeZone: string): ZonedParts {
 	};
 }
 
-export const utcClock = (ms: number): string => {
-	const d = new Date(ms);
-	return clock(d.getUTCHours(), d.getUTCMinutes());
-};
-
 export function localClock(ms: number, timeZone: string): string {
 	const p = zonedParts(ms, timeZone);
 	return clock(p.hour, p.minute);
@@ -170,31 +168,29 @@ function atUtc(now: number, hour: number, minute: number): number {
 	return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour, minute);
 }
 
+/** "SAST" for the South African zone, the offset ("UTC+1") for any other. */
+export function zoneName(timeZone: string, now: number): string {
+	return timeZone === SAST_ZONE ? 'SAST' : offsetLabel(offsetMinutes(now, timeZone));
+}
+
 export interface AxisLabel {
-	utc: string;
-	local: string;
+	label: string;
 	percent: number;
 }
 
 export function axisLabels(now: number, timeZone: string, ticks: readonly number[]): AxisLabel[] {
 	return ticks.map((hour, i) => ({
-		utc: pad2(hour),
-		local: pad2(zonedParts(atUtc(now, hour, 0), timeZone).hour),
+		label: pad2(zonedParts(atUtc(now, hour, 0), timeZone).hour),
 		percent: (i / (ticks.length - 1)) * 100
 	}));
 }
 
-/** "22:00 UTC" for a UTC clock and "00:00 UTC · 02:00 local" style text for a moment. */
-export function stampText(iso: string | null, timeZone: string, withLocal: boolean): string {
-	const parsed = parseIso(iso);
-	if (!parsed) return '—';
-	const ms = parsed.getTime();
-	const u = zonedParts(ms, 'UTC');
-	const date = `${u.year}-${pad2(u.month)}-${pad2(u.day)}`;
-	const utc = `${date} ${clock(u.hour, u.minute)}:${pad2(u.second)} UTC`;
-	if (!withLocal) return utc;
-	const l = zonedParts(ms, timeZone);
-	return `${utc} · ${clock(l.hour, l.minute)}:${pad2(l.second)} local`;
+/** Times quoted in a job's own text ("2026-12-04 03:30 UTC") on the South African clock. */
+export function sastText(text: string): string {
+	return text.replace(
+		/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})? UTC/g,
+		(_, date: string, time: string) => formatSastStamp(`${date}T${time}:00Z`)
+	);
 }
 
 function listJoin(items: readonly string[]): string {
@@ -203,43 +199,28 @@ function listJoin(items: readonly string[]): string {
 	return `${items.filter((_, i) => i < lastIndex).join(', ')} and ${items[lastIndex] ?? ''}`;
 }
 
-/** "22:00–23:59 UTC · 00:00–01:59 local" for a bar window; the lane label for others. */
-export function windowRange(
-	window: ScheduledJobWindow,
-	now: number,
-	timeZone: string,
-	withLocal: boolean
-): string {
+/** "22:30–05:30 SAST" for a window. */
+export function windowRange(window: ScheduledJobWindow, now: number, timeZone: string): string {
 	const [first, last] = windowEnds(window);
-	const isTicks = window.period === 'hour';
-	const endMinute = isTicks ? window.minute : 59;
-	const utc = `${clock(first, window.minute)}–${clock(last, endMinute)} UTC`;
-	if (!withLocal) return utc;
+	const endMinute = window.period === 'hour' ? window.minute : 59;
 	const from = localClock(atUtc(now, first, window.minute), timeZone);
 	const to = localClock(atUtc(now, last, endMinute), timeZone);
-	return `${utc} · ${from}–${to} local`;
+	return `${from}–${to} ${zoneName(timeZone, now)}`;
 }
 
 function describeWindow(window: ScheduledJobWindow, now: number, timeZone: string): string {
-	const showLocal = offsetMinutes(now, timeZone) !== 0;
-	const local = (items: string[], joiner: (xs: string[]) => string): string =>
-		showLocal ? ` (${joiner(items)} local)` : '';
+	const zone = zoneName(timeZone, now);
 	const [first, last] = windowEnds(window);
 	const at = (h: number, m: number): string => localClock(atUtc(now, h, m), timeZone);
 	if (window.period === 'hour') {
 		if (window.hours_utc.length <= 4) {
-			const utc = window.hours_utc.map((h) => clock(h, window.minute));
-			const loc = window.hours_utc.map((h) => at(h, window.minute));
-			return `Starts at ${listJoin(utc)} UTC${local(loc, listJoin)}.`;
+			const times = window.hours_utc.map((h) => at(h, window.minute));
+			return `Starts at ${listJoin(times)} ${zone}.`;
 		}
-		const range = `${clock(first, window.minute)} to ${clock(last, window.minute)}`;
-		const loc = `${at(first, window.minute)} to ${at(last, window.minute)}`;
-		return `Starts hourly at :${pad2(window.minute)} from ${range} UTC${local([loc], (x) => x[0] ?? '')}.`;
+		return `Starts hourly at :${pad2(window.minute)} from ${at(first, window.minute)} to ${at(last, window.minute)} ${zone}.`;
 	}
-	const span = `${clock(first, window.minute)} and ${clock(last, 59)}`;
-	const locSpan = `${at(first, window.minute)} and ${at(last, 59)}`;
 	const when = window.period === 'week' ? `on ${weekdayName(window.weekday)}` : 'a day';
-	return `Starts once ${when} between ${span} UTC${local([locSpan], (x) => x[0] ?? '')}.`;
+	return `Starts once ${when} between ${at(first, window.minute)} and ${at(last, 59)} ${zone}.`;
 }
 
 const WEEKDAYS: Record<string, string> = {
@@ -284,6 +265,7 @@ export function runStrip(job: ScheduledJob, now: number): RunStrip | null {
 export function describeLane(job: ScheduledJob, now: number, timeZone: string): string {
 	if (!job.window || job.window.hours_utc.length === 0) return 'No schedule window reported.';
 	const head = describeWindow(job.window, now, timeZone);
+	const zone = zoneName(timeZone, now);
 	const by =
 		job.last_trigger === 'manual'
 			? ', by hand'
@@ -294,13 +276,12 @@ export function describeLane(job: ScheduledJob, now: number, timeZone: string): 
 	if (!strip) return `${head} No run in the last 24 hours.`;
 	if (strip.kind === 'live') {
 		const since = parseIso(job.running_since ?? job.last_started_at);
-		return `${head} Running since ${utcClock(since?.getTime() ?? now)} UTC${by}.`;
+		return `${head} Running since ${localClock(since?.getTime() ?? now, timeZone)} ${zone}${by}.`;
 	}
 	const start = parseIso(job.last_started_at);
 	const finished = parseIso(job.last_finished_at);
-	const span = finished
-		? `${utcClock(start?.getTime() ?? now)}–${utcClock(finished.getTime())}`
-		: utcClock(start?.getTime() ?? now);
+	const startText = localClock(start?.getTime() ?? now, timeZone);
+	const span = finished ? `${startText}–${localClock(finished.getTime(), timeZone)}` : startText;
 	const exit = job.last_exit_code === null ? '' : `, exit ${job.last_exit_code}`;
-	return `${head} Last run ${span} UTC${by}${exit}.`;
+	return `${head} Last run ${span} ${zone}${by}${exit}.`;
 }

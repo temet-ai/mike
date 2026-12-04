@@ -2,12 +2,14 @@
 	import { Play } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import type { ScheduledJob } from '$lib/api/scheduledJobs';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { formatSastStamp } from '$lib/time';
 	import { Button } from '$lib/components/ui/button';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import { Switch } from '$lib/components/ui/switch';
 	import { fixSegments } from './fixLinks';
-	import { offsetMinutes, stampText, windowRange, type Segment } from './jobClock';
+	import { sastText, windowRange, type Segment } from './jobClock';
 	import ScheduledJobLane from './ScheduledJobLane.svelte';
 	import { rowView, runsOnAnotherMachine } from './scheduledJobs';
 
@@ -61,11 +63,13 @@
 				? 'Runs on its schedule. Turn off to stop scheduled runs.'
 				: 'Turn on to run on its schedule again.'
 	);
-	const showLocal = $derived(offsetMinutes(now, timeZone) !== 0);
 	const windowText = $derived(
-		job.window && job.window.hours_utc.length > 0
-			? windowRange(job.window, now, timeZone, showLocal)
-			: '—'
+		job.window && job.window.hours_utc.length > 0 ? windowRange(job.window, now, timeZone) : '—'
+	);
+	const stamp = (iso: string | null): string => (iso ? formatSastStamp(iso) : '—');
+	/** The in-app pages a fix names; its text shows through the markdown renderer. */
+	const fixLinks = $derived(
+		fixSegments(job.fix).filter((segment) => segment.kind === 'link' && !segment.external)
 	);
 	const remote = $derived(runsOnAnotherMachine(job, machineUuid));
 	const startedBy = $derived(
@@ -83,6 +87,7 @@
 	data-state={job.state}
 	data-status={view.status}
 	data-open={open ? '' : undefined}
+	data-attention={view.attention ? '' : undefined}
 >
 	<div class="sj-name-cell">
 		<button
@@ -92,12 +97,14 @@
 			data-motion="hover press"
 			aria-expanded={open}
 			aria-controls={detailId}
-			onclick={onToggle}>{job.label}</button
+			onclick={onToggle}
 		>
+			{job.label}
+		</button>
 		{#if job.group === 'learning_and_memory'}
-			<a class="sj-loop-link" data-slot="scheduled-job-loop-link" href={resolve('/memory')}
-				>See it in the loop</a
-			>
+			<a class="sj-loop-link" data-slot="scheduled-job-loop-link" href={resolve('/memory')}>
+				See it in the loop
+			</a>
 		{/if}
 	</div>
 	<span class="sj-status">
@@ -129,8 +136,9 @@
 	<div class="sj-when" data-slot="scheduled-job-when">
 		<span class="sj-when-last" data-slot="scheduled-job-last">{view.lastRan}</span>
 		{#if alert}
-			<span class="sj-when-next sj-error" role="alert" data-slot="scheduled-job-error">{alert}</span
-			>
+			<span class="sj-when-next sj-error" role="alert" data-slot="scheduled-job-error">
+				{alert}
+			</span>
 		{:else}
 			<span class="sj-when-next" data-slot="scheduled-job-next">{view.next}</span>
 		{/if}
@@ -171,39 +179,35 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if job.detail}<p class="sj-detail">{job.detail}</p>{/if}
-			{#if job.fix}
-				<p class="sj-fix">
-					{#each fixSegments(job.fix) as segment, i (i)}
-						{#if segment.kind === 'link'}
-							{#if segment.external}
-								<a
-									class="sj-link"
-									href={segment.href}
-									target="_blank"
-									rel="external noopener noreferrer">{segment.text}</a
-								>
-							{:else}
-								<a class="sj-link" href={segment.href}>{segment.text}</a>
-							{/if}
-						{:else}
-							{segment.text}
-						{/if}
-					{/each}
-				</p>
+			{#if job.detail}
+				<div class="sj-detail"><MarkdownText text={sastText(job.detail)} /></div>
 			{/if}
-			{#if job.description}<p class="sj-description">{job.description}</p>{/if}
+			{#if job.fix}
+				<div class="sj-fix">
+					<MarkdownText text={sastText(job.fix)} />
+					{#if fixLinks.length > 0}
+						<p class="sj-fix-links">
+							{#each fixLinks as link, i (i)}
+								{#if link.kind === 'link' && !link.external}
+									<a class="sj-link" href={link.href}>{link.text}</a>
+								{/if}
+							{/each}
+						</p>
+					{/if}
+				</div>
+			{/if}
+			{#if job.description}
+				<div class="sj-description"><MarkdownText text={job.description} /></div>
+			{/if}
 			<dl class="sj-facts">
-				<dt>Schedule</dt>
-				<dd>{job.schedule || '—'}</dd>
 				<dt>Window</dt>
 				<dd data-slot="scheduled-job-window">{windowText}</dd>
 				<dt>Started by</dt>
 				<dd>{startedBy}</dd>
 				<dt>Last started</dt>
-				<dd>{stampText(job.last_started_at, timeZone, showLocal)}</dd>
+				<dd>{stamp(job.last_started_at)}</dd>
 				<dt>Last finished</dt>
-				<dd>{stampText(job.last_finished_at, timeZone, showLocal)}</dd>
+				<dd>{stamp(job.last_finished_at)}</dd>
 				<dt>Exit code</dt>
 				<dd data-slot="scheduled-job-exit">{job.last_exit_code ?? '—'}</dd>
 				<dt>Failures in a row</dt>
@@ -267,6 +271,11 @@
 	}
 	.sj-loop-link:hover {
 		color: var(--text-1);
+	}
+	/* Row actions show on hover or keyboard focus; Run now stays on a row that asks for a look. */
+	.sj-row:not(:hover, :focus-within) .sj-loop-link,
+	.sj-row:not(:hover, :focus-within, [data-attention]) .sj-run {
+		opacity: 0;
 	}
 	.sj-loop-link:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
@@ -369,6 +378,12 @@
 	.sj-fix {
 		color: var(--text-1);
 		font-weight: var(--weight-medium);
+	}
+	.sj-fix-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
+		margin: var(--space-1) 0 0;
 	}
 	.sj-link {
 		color: inherit;

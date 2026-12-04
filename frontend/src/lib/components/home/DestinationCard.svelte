@@ -40,9 +40,20 @@
 		stat?: LiveStat;
 		openHref: DestinationOpenHref;
 		howItWorksHref?: DestinationHowItWorksHref;
+		/** One line across the whole row: tag, description and links, without the example list. */
+		wide?: boolean;
 	}
 
-	const { group, tag, whatItIs, why, stat, openHref, howItWorksHref }: Props = $props();
+	const {
+		group,
+		tag,
+		whatItIs,
+		why,
+		stat,
+		openHref,
+		howItWorksHref,
+		wide = false
+	}: Props = $props();
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
 		levers: {
@@ -74,6 +85,7 @@
 <div
 	class="dc"
 	data-slot="destination-card"
+	data-wide={wide ? '' : undefined}
 	data-motion="hover"
 	data-augmented-ui="tl-clip br-clip border"
 	style="--acc-fg: {accent.fg}; --acc-bg: {accent.bg}; --acc-border: {accent.border}; --aug-border-bg: linear-gradient(135deg, {accent.fg} 0%, {accent.border} 35%, var(--border-default) 70%);"
@@ -81,13 +93,15 @@
 	<span class="dc-tag-backing">
 		<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
 	</span>
-	<div class="dc-rule" aria-hidden="true"></div>
+	{#if !wide}<div class="dc-rule" aria-hidden="true"></div>{/if}
 	<p class="dc-what">{whatItIs}</p>
-	<ul class="dc-why">
-		{#each why as bullet (bullet)}
-			<li>{bullet}</li>
-		{/each}
-	</ul>
+	{#if !wide}
+		<ul class="dc-why">
+			{#each why as bullet (bullet)}
+				<li>{bullet}</li>
+			{/each}
+		</ul>
+	{/if}
 	{#if stat}
 		<p class="dc-stat"><strong>{stat.value}</strong> {stat.label}</p>
 	{/if}
@@ -105,8 +119,10 @@
 				class="dc-learn-link"
 				data-motion="hover"
 				href={resolveStatic(howItWorksHref)}
-				aria-label={`How ${tag} works`}>How it works</a
+				aria-label={`How ${tag} works`}
 			>
+				How it works
+			</a>
 		{/if}
 	</div>
 </div>
@@ -125,6 +141,21 @@
 		background: var(--surface-card);
 		padding: calc(var(--edge-tl) + var(--space-1)) calc(var(--edge-br) + var(--space-1))
 			calc(var(--edge-br) + var(--space-1)) calc(var(--edge-tl) + var(--space-1));
+	}
+	.dc[data-wide] {
+		grid-column: 1 / -1;
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-4);
+	}
+	.dc[data-wide] .dc-what {
+		flex: 1 1 0;
+	}
+	.dc[data-wide] .dc-learn {
+		margin-top: 0;
+		padding-top: 0;
+		border-top: 0;
+		flex-wrap: nowrap;
 	}
 	.dc:focus-within {
 		transform: translateY(calc(-1 * var(--space-1)));

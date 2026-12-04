@@ -1,6 +1,5 @@
 <script lang="ts">
-	import Tooltip from '$lib/components/shared/Tooltip.svelte';
-	import { AXIS_TICKS_WIDE, axisLabels, offsetLabel, offsetMinutes } from './jobClock';
+	import { AXIS_TICKS_WIDE, axisLabels, zoneName } from './jobClock';
 
 	interface Props {
 		now: number;
@@ -10,9 +9,6 @@
 	const { now, timeZone }: Props = $props();
 
 	const labels = $derived(axisLabels(now, timeZone, AXIS_TICKS_WIDE));
-	const offset = $derived(offsetMinutes(now, timeZone));
-	const showLocal = $derived(offset !== 0);
-	const zoneTip = $derived(`Your browser's time zone: ${timeZone}, ${offsetLabel(offset)}.`);
 
 	function tickClass(i: number): string {
 		return i === 0
@@ -24,39 +20,20 @@
 </script>
 
 <div class="sj-axis" data-slot="scheduled-jobs-axis">
-	<div class="sj-legend" data-slot="scheduled-jobs-legend">
-		<span>UTC</span>
-		{#if showLocal}
-			<Tooltip text={zoneTip}>
-				{#snippet child({ props })}
-					<span {...props} class="sj-legend-local">local</span>
-				{/snippet}
-			</Tooltip>
-		{/if}
-	</div>
+	<div class="sj-legend" data-slot="scheduled-jobs-legend">{zoneName(timeZone, now)}</div>
 	<div class="sj-labels">
-		<div class="sj-label-row sj-label-row--utc">
+		<div class="sj-label-row">
 			{#each labels as label, i (i)}
 				<span
 					class={tickClass(i)}
 					data-odd={i % 2 === 1 ? '' : undefined}
-					data-slot="axis-utc"
-					style="left: {label.percent}%">{label.utc}</span
+					data-slot="axis-label"
+					style="left: {label.percent}%"
 				>
+					{label.label}
+				</span>
 			{/each}
 		</div>
-		{#if showLocal}
-			<div class="sj-label-row sj-label-row--local">
-				{#each labels as label, i (i)}
-					<span
-						class={tickClass(i)}
-						data-odd={i % 2 === 1 ? '' : undefined}
-						data-slot="axis-local"
-						style="left: {label.percent}%">{label.local}</span
-					>
-				{/each}
-			</div>
-		{/if}
 	</div>
 </div>
 
@@ -76,9 +53,6 @@
 		gap: var(--space-2);
 		color: var(--text-2);
 	}
-	.sj-legend-local {
-		color: var(--text-3);
-	}
 	.sj-labels {
 		display: flex;
 		flex-direction: column;
@@ -86,12 +60,7 @@
 	.sj-label-row {
 		position: relative;
 		height: 14px;
-	}
-	.sj-label-row--utc {
 		color: var(--text-2);
-	}
-	.sj-label-row--local {
-		color: var(--text-3);
 	}
 	.sj-tick {
 		position: absolute;
@@ -121,8 +90,6 @@
 		.sj-legend {
 			grid-column: 1 / 3;
 			justify-self: end;
-			flex-direction: column;
-			gap: 0;
 			text-align: right;
 		}
 		.sj-labels {
