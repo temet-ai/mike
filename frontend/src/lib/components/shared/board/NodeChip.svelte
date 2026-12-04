@@ -125,6 +125,7 @@
 		class={cn('node-chip__shape', shape.cuts === 4 ? 'edge edge-4' : 'edge')}
 		style="position: absolute; inset: 0; width: 100%; height: 100%; --edge: {shape.edge}; --edge-pad: 0px; --edge-line: {ringToken}; --edge-surface: {fillToken};"
 		aria-label="Inspect {name} · {state}"
+		title={name}
 		aria-pressed={selected}
 		onclick={select}
 	>
@@ -192,16 +193,25 @@
 	.node-chip__name {
 		font-family: var(--font-mono);
 		line-height: 1.2;
-		overflow-wrap: break-word;
-		white-space: normal;
+		/* A chip is a fixed-size node: the name stays on one line at the phone text floor. The full name
+		   is the chip's tooltip and accessible name, and heads the Selected pane when it is picked. */
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.node-chip__name.machine {
+		overflow: visible;
+		text-overflow: clip;
 		white-space: nowrap;
 		letter-spacing: 0.04em;
 	}
 	.node-chip__sub {
 		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 </style>
