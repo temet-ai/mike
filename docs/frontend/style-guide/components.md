@@ -484,6 +484,7 @@ Props:
 - `onHoverIntent: (sessionId: string) => void`
 - `onHoverCancel: (sessionId: string) => void`
 - `onTogglePin: (session: SessionSummary) => void`
+- `groupNames?: readonly (string | null | undefined)[]`
 - `matchInfo?: SessionMatchInfo | null`
 - `matchExpanded?: boolean`
 - `onToggleMatchExpand?: (sessionId: string) => void`
