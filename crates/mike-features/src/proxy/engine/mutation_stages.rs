@@ -23,7 +23,6 @@ pub struct MutationOutcome {
     pub injected_lesson_ids: Vec<i64>,
     pub manifest: ManifestBuilder,
     pub injected_reminders: Vec<SystemReminder>,
-    pub proxy_tools_declared: bool,
 }
 
 fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
@@ -34,7 +33,6 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         injected_lesson_ids: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
         injected_reminders: Vec::new(),
-        proxy_tools_declared: false,
     }
 }
 
@@ -137,7 +135,6 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
-        proxy_tools_declared: manifest.applied("proxy_tools"),
         manifest,
         injected_reminders,
     }

@@ -13,7 +13,6 @@ fn feature_toggles_mutation_and_egress_default_off() {
     assert!(!t.session_judge);
     assert!(!t.agent_lessons);
     assert!(!t.self_identity_reminder);
-    assert!(!t.proxy_tools);
     assert!(!t.workspace_briefing);
 }
 
@@ -83,7 +82,6 @@ fn get_toggle_enabled_roundtrips() {
         agent_lessons: false,
         retention_sweep: true,
         channel_link_sweep: true,
-        proxy_tools: false,
         workspace_capture_registration: true,
         self_identity_reminder: false,
         workspace_briefing: true,
@@ -236,7 +234,6 @@ fn toggle_meta_covers_all_keys() {
             "client_serves_mail",
             "client_serves_memory_keeper",
             "client_serves_prompt_shaping",
-            "client_serves_proxy_tools",
             "client_serves_recall",
             "client_serves_reminders",
             "client_serves_self_identity",
@@ -260,7 +257,6 @@ fn toggle_meta_covers_all_keys() {
             "mod_lesson_delivery",
             "native_peer_mail",
             "prompt_assistant",
-            "proxy_tools",
             "recall_injector",
             "reminder_on_token",
             "reminders",
@@ -359,7 +355,6 @@ fn overlay_with_mixed_toggles() -> FeatureToggles {
         agent_lessons: true,
         retention_sweep: true,
         channel_link_sweep: true,
-        proxy_tools: true,
         workspace_capture_registration: false,
         self_identity_reminder: false,
         workspace_briefing: false,

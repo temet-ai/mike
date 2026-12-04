@@ -10,14 +10,14 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/sessions/{id}/proxy-tools",
         Coverage::Exempt {
-            reason: "called by tether to fetch the tools the proxy would declare into the session's requests; the proxy then stops declaring them for that session",
+            reason: "called by tether to fetch the definition of mike_session_roster, which tether registers in the session from its first request",
         },
     ),
     route(
         "POST",
         "/api/sessions/{id}/proxy-tools/{name}",
         Coverage::Exempt {
-            reason: "called by tether to answer a proxy-tool call the model made, with the handler the in-stream tool loop uses",
+            reason: "called by tether to answer the model's mike_session_roster call from mike's roster",
         },
     ),
     route(

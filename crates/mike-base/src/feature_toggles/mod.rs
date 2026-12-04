@@ -47,8 +47,6 @@ pub struct FeatureToggles {
 
     pub channel_link_sweep: bool,
 
-    pub proxy_tools: bool,
-
     pub workspace_capture_registration: bool,
 
     pub self_identity_reminder: bool,
@@ -121,8 +119,6 @@ pub struct FeatureToggles {
     #[serde(default)]
     pub client_serves_prompt_shaping: bool,
     #[serde(default)]
-    pub client_serves_proxy_tools: bool,
-    #[serde(default)]
     pub client_serves_weasel_guard: bool,
     #[serde(default)]
     pub client_serves_mail: bool,
@@ -153,7 +149,6 @@ impl Default for FeatureToggles {
             agent_lessons: false,
             retention_sweep: true,
             channel_link_sweep: true,
-            proxy_tools: false,
             workspace_capture_registration: true,
             self_identity_reminder: false,
             workspace_briefing: false,
@@ -185,7 +180,6 @@ impl Default for FeatureToggles {
             client_serves_recall: false,
             client_serves_agent_lessons: false,
             client_serves_prompt_shaping: false,
-            client_serves_proxy_tools: false,
             client_serves_weasel_guard: false,
             client_serves_mail: false,
             client_serves_git_read_hint: false,
@@ -200,7 +194,6 @@ pub struct ResolvedToggles {
     pub recall_injector: bool,
     pub weasel_intercept: bool,
     pub agent_lessons: bool,
-    pub proxy_tools: bool,
     pub workspace_capture_registration: bool,
     pub self_identity_reminder: bool,
     pub workspace_briefing: bool,
@@ -215,7 +208,6 @@ impl ResolvedToggles {
             recall_injector: overlay.recall_injector,
             weasel_intercept: overlay.weasel_intercept,
             agent_lessons: overlay.agent_lessons,
-            proxy_tools: overlay.proxy_tools,
             workspace_capture_registration: overlay.workspace_capture_registration,
             self_identity_reminder: overlay.self_identity_reminder,
             workspace_briefing: overlay.workspace_briefing,
@@ -266,7 +258,6 @@ pub fn get_toggle_enabled(toggles: &FeatureToggles, key: &str) -> Option<bool> {
         "mod_lesson_delivery" => Some(toggles.mod_lesson_delivery),
         "native_peer_mail" => Some(toggles.native_peer_mail),
         "prompt_assistant" => Some(toggles.prompt_assistant),
-        "proxy_tools" => Some(toggles.proxy_tools),
         "recall_injector" => Some(toggles.recall_injector),
         "reminder_on_token" => Some(toggles.reminder_on_token),
         "reminders" => Some(toggles.reminders),
@@ -297,7 +288,6 @@ pub fn client_serves_mut<'a>(toggles: &'a mut FeatureToggles, key: &str) -> Opti
         "client_serves_recall" => &mut toggles.client_serves_recall,
         "client_serves_agent_lessons" => &mut toggles.client_serves_agent_lessons,
         "client_serves_prompt_shaping" => &mut toggles.client_serves_prompt_shaping,
-        "client_serves_proxy_tools" => &mut toggles.client_serves_proxy_tools,
         "client_serves_weasel_guard" => &mut toggles.client_serves_weasel_guard,
         "client_serves_mail" => &mut toggles.client_serves_mail,
         "client_serves_git_read_hint" => &mut toggles.client_serves_git_read_hint,
@@ -334,7 +324,6 @@ pub fn set_toggle_enabled(
         "mod_lesson_delivery" => updated.mod_lesson_delivery = enabled,
         "native_peer_mail" => updated.native_peer_mail = enabled,
         "prompt_assistant" => updated.prompt_assistant = enabled,
-        "proxy_tools" => updated.proxy_tools = enabled,
         "recall_injector" => updated.recall_injector = enabled,
         "reminder_on_token" => updated.reminder_on_token = enabled,
         "reminders" => updated.reminders = enabled,

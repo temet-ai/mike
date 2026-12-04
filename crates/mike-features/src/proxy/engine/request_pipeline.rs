@@ -46,7 +46,6 @@ pub async fn run_request_pipeline(
         injected_lesson_ids,
         mut manifest,
         injected_reminders,
-        proxy_tools_declared,
     } = mutation_stages::run_mutation_stages(MutationStageParams {
         state,
         body_bytes: &body_bytes,
@@ -118,7 +117,7 @@ pub async fn run_request_pipeline(
         session_toggles,
         tail,
         (observed_composition_applied, composed_system_text),
-        (carrier_eligible, proxy_tools_declared),
+        carrier_eligible,
     ))
 }
 
@@ -127,7 +126,7 @@ fn continue_with(
     session_toggles: Arc<ResolvedToggles>,
     tail: capture_register::CapturedPipelineTail,
     (observed_composition_applied, composed_system_text): (bool, Option<String>),
-    (carrier_eligible, proxy_tools_declared): (bool, bool),
+    carrier_eligible: bool,
 ) -> PipelineOutcome {
     PipelineOutcome::Continue(Box::new(PipelineResult {
         parts,
@@ -140,9 +139,7 @@ fn continue_with(
         injected_reminders: tail.injected_reminders,
         observed_composition_applied,
         composed_system_text,
-        project_path: tail.project_path,
         carrier_eligible,
-        proxy_tools_declared,
     }))
 }
 

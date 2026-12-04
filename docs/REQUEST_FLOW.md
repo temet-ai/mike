@@ -15,9 +15,9 @@ This doc maps the runtime behaviour of the proxy bind (`:9988`) and the inspect 
 ## At a glance
 
 - **Proxy bind** — `proxy_router` (`crates/mike/src/app.rs`) routes both `/v1/{*rest}` and `/v2/{*rest}` to one catch-all `proxy_handler`, which orchestrates `proxy::engine`: `accept` → `run_request_pipeline` → `forward_to_upstream` → `finalize_and_respond`. `run_request_pipeline` runs the eighteen stages of `pipeline::STAGE_ORDER` with the steerer drain spliced in the middle, then the composer, then the DB stub insert — and only then does `proxy_handler` send upstream. Header masking and captured-header caps apply only to the inspection projection; the inbound body size limit and ordinary forwarding-header rules still apply.
-- **Ordered mutation stages** — `pipeline::STAGE_ORDER` (`crates/mike-features/src/pipeline/mod.rs`) is `filter`, `reminder_on_token`, `lazy_sections`, `recall_injector`, `lessons`, `memory_keeper`, `self_identity`, `workspace_briefing`, `agent_lessons`, `reminders`, `change_record_tail`, `code_findings`, `git_read_hint`, `steerer`, `repeated_notices`, `read_dedup`, `proxy_tools`, `proxy_tool_thread`. `run_mutation_stages` (`proxy/engine/mutation_stages.rs`) executes `stages_before_steerer()`, then the steerer/mailbox queue drain, then `stages_after_steerer()`.
+- **Ordered mutation stages** — `pipeline::STAGE_ORDER` (`crates/mike-features/src/pipeline/mod.rs`) is `filter`, `reminder_on_token`, `lazy_sections`, `recall_injector`, `lessons`, `memory_keeper`, `self_identity`, `workspace_briefing`, `agent_lessons`, `reminders`, `change_record_tail`, `code_findings`, `git_read_hint`, `steerer`, `repeated_notices`, `read_dedup`, `correction_thread`. `run_mutation_stages` (`proxy/engine/mutation_stages.rs`) executes `stages_before_steerer()`, then the steerer/mailbox queue drain, then `stages_after_steerer()`.
 - **Two-phase DB write** — `capture::insert_stub_and_mint_id` fires inside `capture_and_register` to create the parent FK row **before** the upstream request is built; `snapshot_terminal` (`insert_request_initial` idempotent + `snapshot_request` terminal transaction) fires at stream completion, writing response metadata and the terminal response row. Content-block FK writes land between the two phases. Tool call rows (`tools.uses`) are written per-event via `write_tool_use_row` in `spawn_store_updater` when `ToolUseEnd` fires — before the terminal snapshot.
-- **Two response-replacing branches** — `forward_streaming` (`proxy/response/streaming.rs`) buffers the SSE stream whenever `weasel_armed || tool_loop_armed`, where `tool_loop_armed` means the `proxy_tools` stage added a tool to this request. Weasel discards the model's answer on a forbidden-word hit and re-asks upstream; `proxy_tools` answers a `mike_*` tool call inside the proxy and re-asks upstream with the result. Both stream the *second* upstream answer to the client.
+- **One response-replacing branch** — `forward_streaming` (`proxy/response/streaming.rs`) buffers the SSE stream only when `weasel_armed`. Weasel cuts the model's answer at a forbidden phrase and re-asks upstream; the *second* upstream answer continues the client's message.
 - **agent_instances capture** — `snapshot_terminal` calls `create_instances_for_dispatches` (Phase 14) on orchestrator primary turns to create `agent_instances` rows and back-fill unbound sub-agent requests.
 - **Async capture pipeline** — the SSE parser task accumulates events, updates the in-memory `InterceptedRequest`, flushes terminal metadata to `requests.requests` and `responses.responses`, and Postgres `NOTIFY proxy.row_changed` propagates to the inspect bind via the LISTEN task spawned at startup.
 - **Inspect API `/api/*`** — REST + WebSocket, mounted on the inspect bind (`:9989`) and merged into the SPA bind (`:9990`) by `spa_router`. Reads use Postgres, including inline request bytes, normalized messages/tools and sent patches, and response content blocks. Compacted requests and streamed responses can be reconstructed; see the fidelity notes below. WebSocket subscribers receive `ProxyEvent::*` from the same channel that the capture pipeline feeds. There is no authentication on either bind; see [`SECURITY.md`](SECURITY.md).
@@ -50,7 +50,7 @@ flowchart TB
     R5 --> R6["engine::run_request_pipeline"]
     R6 --> R6a["run_mutation_stages — stages_before_steerer()\nfilter · reminder_on_token · lazy_sections\nrecall_injector · lessons · memory_keeper · self_identity\nworkspace_briefing · agent_lessons · reminders\nchange_record_tail · code_findings · git_read_hint"]
     R6a --> R7b["steerer::stage::drain\nsteerer + mailbox reminder queue"]
-    R7b --> R6c["stages_after_steerer()\nrepeated_notices · read_dedup · proxy_tools\nproxy_tool_thread"]
+    R7b --> R6c["stages_after_steerer()\nrepeated_notices · read_dedup\ncorrection_thread"]
     R6c --> R8["guards::compose_and_guard\ncompose_prompt::stage::run\n+ cache-scope tripwire"]
     R8 --> R8c{"capture admission\nthrottled by memory pressure?"}
     R8c -- "yes, and body unmutated" --> RNC
@@ -59,7 +59,7 @@ flowchart TB
     R9b --> R10["engine::forward_to_upstream\nbuild URL · filter headers · send\nrecord HISTOGRAM_UPSTREAM_LATENCY"]
     R10 --> R11["engine::finalize_and_respond"]
     R11 --> R13{content-type?}
-    R13 -- "text/event-stream" --> R14{"weasel_armed\n|| tool_loop_armed?"}
+    R13 -- "text/event-stream" --> R14{"weasel_armed?"}
     R13 -- "json or other" --> R15["buffer upstream response\n429/500/529 byte-identical\ncomplete_non_streaming → snapshot_terminal"]
     R14 -- "no" --> R16["plain tee → channel\nspawn run_parser + spawn_store_updater"]
     R14 -- "yes" --> R17["run_buffered_forwarder"]
@@ -71,15 +71,13 @@ flowchart TB
   end
 
   %% ─── Gated-forwarder path ──────────────────────────────────────────────
-  subgraph Weasel["run_gated_forwarder (weasel_intercept armed, or a tool was added to this request)"]
+  subgraph Weasel["run_gated_forwarder (weasel_intercept armed)"]
     direction TB
     W1["SseFramer splits upstream bytes into frames\nall bytes also go to parser_tx for capture"]
     W1 --> W3{StreamGate::admit}
     W3 -- "Forward" --> W4["frames → body_tx → client, as they arrive\nnewest text held by a few characters"]
     W3 -- "Cut::Word" --> W5["correction::run_weasel_correction\nbuild correction body from the text so far"]
-    W3 -- "Cut::ToolCall" --> P5["proxy_tool::run_proxy_tool_loop\nanswer_tool_call inside the proxy\nbuild_followup_body with the tool result"]
     W5 --> W6["close the client's open block\nmint follow-up request id\ninsert follow-up InterceptedRequest + stub"]
-    P5 --> W6
     W6 --> W8["mark_intercepted on original request\nintercepted=true · correction_request_id"]
     W8 --> W9["send follow-up upstream\nrest of the first answer drains to capture"]
     W9 --> W10["spawn_stitched_tee → body_tx\nspawn run_parser + spawn_store_updater"]
@@ -155,7 +153,7 @@ Where each gate lives — some stages answer `enabled()` from the resolved sessi
 | `steerer` | drain runs on Primary/PrimaryFirst; reminder producers have their own gates; delivery checks source policy, staleness and mailbox claims | autonomous steering off; explicit mailbox delivery does not require it |
 | `repeated_notices` | `repeated_notices` toggle and session own lane | off |
 | `read_dedup` | `compression_dedup.enabled`, read inside `apply` | off — measures only, forwards byte-identical |
-| `proxy_tools` | `proxy_tools` toggle | off |
+| `correction_thread` | always on | on |
 | composer | `composition_enabled` boot config | off |
 
 “Session own lane” means Primary/PrimaryFirst with no `x-claude-code-agent-id` (`pipeline::is_session_own_lane`). The drain makes no model call: steerers are judged in the background (at `response`, `user_prompt` and `turn_end`), and a verdict that fires is queued and delivered by the next drain. Eligible reminder producers may also use Remote Control delivery and leave the body unchanged.
@@ -167,8 +165,8 @@ How each one rewrites, when it does fire:
 - **`change_record_tail`** and **`git_read_hint`** — append a `<system-reminder>` block through `try_append_reminder`, so the same round-trip caveat applies; the first lists what other sessions changed since this one last looked, the second is a fixed hint text.
 - **steerer drain** — appends a `<system-reminder>` block to the last user message via `reminders::inject::inject_system_reminder`; same round-trip caveat.
 - **`repeated_notices`** — `rewrite_forwarded_only`. It decodes only the texts that hold a notice, removes the later copies, and writes that one JSON string back in place, so every other byte of the body is the client's. It reads system and user text, and the reminder blocks Claude Code appends after a tool's output; it never changes what a tool printed, an assistant turn, or what a person typed. From a message the operator sent mid-turn it removes only Claude Code's closing sentence, and only when that sentence is the last line of a block that opens with Claude Code's lead-in; the operator's words and the lead-in stay. A request that carries the whole conversation is judged by what it holds, so the first copy always stays and the earlier part is sent the same on every request (the prompt cache holds). A request that only continues a thread (`thread.type = "continue"`) carries no history, so mike remembers per session, in memory, which notices it has already forwarded; a restart or a new thread without the notice lets one more through. Capture stores each rewritten message as a `requests.sent_messages` row on every request that carries it, reusing the predecessor's `messages.messages` row when the rewrite is the same (`sent_content/live.rs`).
-- **`proxy_tool_thread`** — `rewrite_forwarded_only`, always on. A thread continue (`thread.type = "continue"`) whose `previous_message_id` names an answer mike finished with a proxy-tool follow-up is sent with the follow-up's message id instead (the last one, when follow-ups chain). The client saw one answer under the first id, but the server holds that message as an answer ending in mike's `tool_use`, and the `tool_result` and the rest of the answer in the follow-up. Only `previous_message_id`'s value changes. The lookup is in memory first, then `PersistHandle::followup_answer` after a restart. A follow-up that never got a message id is logged as `thread_followup_unanswered` and the request goes out unchanged.
-- **`read_dedup`** and **`proxy_tools`** — `rewrite_forwarded_only`, so the stored audit copy stays the client's bytes while the forwarded body carries the stub or the tool declaration.
+- **`correction_thread`** — `rewrite_forwarded_only`, always on (`weasel_intercept/thread_stage.rs`). A thread continue (`thread.type = "continue"`) whose `previous_message_id` names an answer mike finished with a weasel-correction follow-up is sent with the follow-up's message id instead (the last one, when follow-ups chain). The client saw one answer under the first id, but the server holds that message as the answer cut at the phrase, and the rest of the answer in the follow-up. Only `previous_message_id`'s value changes. The lookup is in memory first, then `PersistHandle::followup_answer` after a restart. A follow-up that never got a message id is logged as `thread_followup_unanswered` and the request goes out unchanged.
+- **`read_dedup`** — `rewrite_forwarded_only`, so the stored audit copy stays the client's bytes while the forwarded body carries the stub.
 - **composer** (`template` mode) — the one byte-order-safe rewrite: `compose_template` finds `system[2].text`'s JSON-encoded form inside the raw body bytes and substitutes it in place, so every byte outside that one string-value range survives untouched (preserves surrounding serialization and `cache_control` placement; changing prompt text can still change cache identity).
 
 A `verify_global_cache_scope_tripwire` in `proxy/engine/guards.rs` logs an `error!` whenever a fired stage breaks the global cache-scope prefix, so a rewrite that would invalidate the prompt cache is visible in the log rather than silent.
@@ -194,9 +192,9 @@ For captured requests with working persistence, two lifecycle phases bracket for
 
 Tool call rows (`tools.uses`) are **not** written at the Phase 2 terminal snapshot. Since the write-as-you-go refactor (C2), `write_tool_use_row` is called per-event in `spawn_store_updater` when a `ToolUseEnd` event fires — before the terminal snapshot completes.
 
-A follow-up request minted by the gated forwarder follows the same two-phase pattern: its stub is written inside `correction.rs` / `proxy_tool.rs`, and its terminal snapshot fires from its own `spawn_response_tee` store updater at stream completion.
+A follow-up request minted by the gated forwarder follows the same two-phase pattern: its stub is written inside `correction.rs`, and its terminal snapshot fires from its own `spawn_response_tee` store updater at stream completion.
 
-## The gated forwarder: two ways a reply gets cut and continued
+## The gated forwarder: how a reply gets cut and continued
 
 ![Animated diagram of a weasel-intercept hit: the stream is buffered and scanned, Hit discards the buffer, a correction request with a fresh RequestId goes upstream, and the second answer is what Claude Code sees](animations/answer-replaced.svg)
 
@@ -205,19 +203,16 @@ A follow-up request minted by the gated forwarder follows the same two-phase pat
 ```rust
 let weasel_armed = session_toggles.weasel_intercept
     && !session_toggles.weasel_intercept_forbidden_words.is_empty();
-let tool_loop_armed = proxy_tools_declared;
-let body_may_be_replaced = weasel_armed || tool_loop_armed;
+let body_may_be_replaced = weasel_armed;
 ```
 
-`proxy_tools_declared` is true only when the `proxy_tools` stage added a tool to this request. A session that brought mike's tools itself through the MCP server, and every sidecar call that shares nothing with the session, get no tool and so a plain tee.
+Weasel intercept therefore needs **both** the `weasel_intercept` toggle on at [`/settings`](http://localhost:9990/settings) and a non-empty forbidden-words list. It is not on by default, and no TOML file is read at boot — the runtime config source of truth is `/settings`.
 
-Weasel intercept therefore needs **both** the `weasel_intercept` toggle on at [`/settings`](http://localhost:9990/settings) and a non-empty forbidden-words list; `proxy_tools` needs its own toggle and a request the stage actually added a tool to. Neither is on by default, and no TOML file is read at boot — the runtime config source of truth is `/settings`.
-
-When either is armed:
+When armed:
 
 1. `weasel_intercept::run_gated_forwarder` sends every upstream chunk to `parser_tx` for capture, and splits it into SSE frames (`frames::SseFramer`).
-2. Each frame goes through `gate::StreamGate::admit`. Thinking, tool calls to the client's own tools, pings and the message's start and end are forwarded at once. Text is forwarded too, except the newest `longest phrase − 1` characters, which stay back until newer text shows they cannot begin a listed phrase. With no listed phrase nothing is held.
-3. A reply that ends with neither a phrase nor a proxy tool call has reached the client byte for byte.
+2. Each frame goes through `gate::StreamGate::admit`. Thinking, tool calls, pings and the message's start and end are forwarded at once. Text is forwarded too, except the newest `longest phrase − 1` characters, which stay back until newer text shows they cannot begin a listed phrase. With no listed phrase nothing is held.
+3. A reply that ends without a listed phrase has reached the client byte for byte.
 4. On **`Cut::Word { word, text, kept, kept_frame }`** — `correction::run_weasel_correction`. A listed phrase completed. No frame carrying any part of it was sent, and the held frames never are.
    - The forwarder sends `kept_frame`, one `text_delta` for the open block carrying the held text before the phrase, so the client has exactly `kept`, then closes that block with a `content_block_stop` of its own.
    - A correction body is built from the original body + an assistant turn holding `kept` with trailing whitespace trimmed + the configured `correction_prompt` (by default: continue from where it was cut, without the phrase), and sent to the same upstream URL.
@@ -225,12 +220,9 @@ When either is armed:
    - The original request is marked `intercepted = true` and `correction_request_id = <new id>` in both the in-memory store and the DB via `mark_intercepted`.
    - `followup::spawn_stitched_tee` forwards the **second** upstream answer to `body_tx` and to a new parser + store-updater pair for its own capture. `stitch::Stitcher` drops its `message_start`, renumbers its content blocks to follow the ones the client has, and drops the continuation's leading whitespace when `kept` ended in whitespace, so the reader sees one reply: the text up to the phrase, then the model carrying on without it.
    - The rest of the first answer is read to its end in the background (`capture_the_rest`), so its capture is complete.
-5. On **`Cut::ToolCall { call, prelude }`** — `proxy_tool::run_proxy_tool_loop`. The model called one of the `mike_*` tools that `proxy_tools::stage` declared into the request. The call's frames were held from the block's first frame, so the client never saw it. The proxy answers it itself (`proxy_tools::answer::answer_tool_call`, against `AppState` — the roster tool is the only entry in `proxy_tools::catalogue()` today), builds a follow-up body carrying the assistant prelude plus the tool result, and re-asks upstream. From there the path is identical to the correction path: `mark_intercepted`, then `spawn_stitched_tee` continues the client's message with the second answer.
-6. If the second request cannot be built or sent, or upstream refuses it, the client's message ends with an SSE `error` event. The first answer cannot be put back, because its opening has already been sent.
+5. If the second request cannot be built or sent, or upstream refuses it, the client's message ends with an SSE `error` event. The first answer cannot be put back, because its opening has already been sent.
 
 A buffered (non-streamed) response is not scanned; see `evidence::note_unscanned_buffered`.
-
-So weasel intercept is not the only place the proxy can cut the model's answer and continue it — `proxy_tools` is the other, and both run through the same forwarder.
 
 ## agent_instances capture (Phase 14)
 

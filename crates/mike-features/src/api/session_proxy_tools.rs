@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::proxy_tools::answer::{ProxyToolCall, answer_tool_call};
+use crate::proxy_tools::answer::answer_tool_call;
 use crate::proxy_tools::{declare, is_proxy_tool};
 use crate::state::AppState;
 
@@ -25,10 +25,7 @@ fn parse_session(id: &str) -> Result<(), StatusCode> {
         .map_err(|_| StatusCode::BAD_REQUEST)
 }
 
-pub async fn get_proxy_tools(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-) -> Result<Json<ToolsResponse>, StatusCode> {
+pub async fn get_proxy_tools(Path(id): Path<String>) -> Result<Json<ToolsResponse>, StatusCode> {
     parse_session(&id)?;
     Ok(Json(ToolsResponse {
         tools: served_tools(&state)?,
@@ -43,20 +40,13 @@ pub fn served_tools(state: &AppState) -> Result<Vec<Value>, StatusCode> {
 pub async fn post_proxy_tool(
     State(state): State<AppState>,
     Path((id, name)): Path<(String, String)>,
-    input: Option<Json<Value>>,
 ) -> Result<Json<CallResponse>, StatusCode> {
     parse_session(&id)?;
     if !is_proxy_tool(&name) {
         return Err(StatusCode::NOT_FOUND);
     }
-    let input_json = input.map(|Json(v)| v.to_string()).unwrap_or_default();
-    let call = ProxyToolCall {
-        id: String::new(),
-        name,
-        input_json,
-    };
     let content = match session_project(&state, &id).await {
-        Some(project) => answer_tool_call(&state, &call, &project).await,
+        Some(project) => answer_tool_call(&state, &name, &project).await,
         None => NO_PROJECT_ANSWER.to_owned(),
     };
     Ok(Json(CallResponse { content }))

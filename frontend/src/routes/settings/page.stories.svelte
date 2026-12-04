@@ -10,7 +10,6 @@
 		{ key: 'reminders', enabled: true, scope: 'session', applies: 'new_sessions' },
 		{ key: 'recall_injector', enabled: true, scope: 'session', applies: 'new_sessions' },
 		{ key: 'agent_lessons', enabled: true, scope: 'session', applies: 'new_sessions' },
-		{ key: 'proxy_tools', enabled: true, scope: 'session', applies: 'new_sessions' },
 		{ key: 'weasel_intercept', enabled: true, scope: 'session', applies: 'new_sessions' },
 		{ key: 'steerer', enabled: true, scope: 'session', applies: 'new_sessions' },
 		{ key: 'lesson_worker', enabled: true, scope: 'global', applies: 'on_restart' },
@@ -310,13 +309,13 @@
 			return {};
 		}
 	]}
-	args={{ data: { ...buildData(), find: 'Mike tools' } }}
+	args={{ data: { ...buildData(), find: 'Recall from' } }}
 	play={async ({ canvasElement }) => {
 		const find = canvasElement.querySelector(
 			'input[placeholder="Find a setting"]'
 		) as HTMLInputElement;
-		await expect(find.value).toBe('Mike tools');
-		const toggle = canvasElement.querySelector('[role="switch"][aria-label^="proxy_tools"]');
+		await expect(find.value).toBe('Recall from');
+		const toggle = canvasElement.querySelector('[role="switch"][aria-label^="recall_injector"]');
 		await expect(toggle).not.toBeNull();
 		await expect(canvasElement.querySelector('#reminders')).toBeNull();
 		await userEvent.clear(find);
@@ -347,11 +346,11 @@
 			find!.compareDocumentPosition(firstSection as Node) & Node.DOCUMENT_POSITION_FOLLOWING
 		).toBeTruthy();
 
-		await userEvent.type(find as Element, 'proxy_tools');
+		await userEvent.type(find as Element, 'recall_injector');
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-testid="capability-panel"]')).toBeNull()
 		);
-		await expect(canvasElement.textContent).toContain('Mike tools in every session');
+		await expect(canvasElement.textContent).toContain('Recall from project memory');
 		await expect(canvasElement.textContent).not.toContain('Agent lessons');
 		await expect(canvasElement.querySelector('.cfg-find-count')?.textContent).toContain('1 match');
 

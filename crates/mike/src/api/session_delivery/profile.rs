@@ -11,7 +11,7 @@ use crate::store::persistence::session_delivery::{
     DeliveryAgentRow, DeliveryModelRow, DeliverySessionRow, DeliveryToggleChangeRow,
 };
 
-pub(super) const DELIVERY_TOGGLES: [&str; 13] = [
+pub(super) const DELIVERY_TOGGLES: [&str; 12] = [
     "reminders",
     "recall_injector",
     "agent_lessons",
@@ -19,7 +19,6 @@ pub(super) const DELIVERY_TOGGLES: [&str; 13] = [
     "self_identity_reminder",
     "workspace_briefing",
     "repeated_notices",
-    "proxy_tools",
     "steerer",
     "launch_brief",
     "change_record_tail",
@@ -48,7 +47,6 @@ fn frozen_value(frozen: &ResolvedToggles, key: &str) -> Option<bool> {
         "self_identity_reminder" => Some(frozen.self_identity_reminder),
         "workspace_briefing" => Some(frozen.workspace_briefing),
         "repeated_notices" => Some(frozen.repeated_notices),
-        "proxy_tools" => Some(frozen.proxy_tools),
         _ => None,
     }
 }

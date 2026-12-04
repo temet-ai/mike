@@ -15,7 +15,7 @@ fn followup_for(original: &InterceptedRequest) -> InterceptedRequest {
         RequestId::next(),
         original.session_id.clone(),
         Bytes::from_static(b"{}"),
-        proxy_tool_result_prompt("mike_session_roster"),
+        weasel_correction_prompt("probably"),
         chrono::Utc::now(),
         LaneIdentity::from_request(original),
     )

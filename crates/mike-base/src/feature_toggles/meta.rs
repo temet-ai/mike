@@ -44,7 +44,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
     client_serves("client_serves_mail"),
     client_serves("client_serves_memory_keeper"),
     client_serves("client_serves_prompt_shaping"),
-    client_serves("client_serves_proxy_tools"),
     client_serves("client_serves_recall"),
     client_serves("client_serves_reminders"),
     client_serves("client_serves_self_identity"),
@@ -139,11 +138,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         key: "prompt_assistant",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "proxy_tools",
-        scope: ToggleScope::Session,
-        applies: ToggleApplies::NewSessions,
     },
     ToggleMeta {
         key: "recall_injector",

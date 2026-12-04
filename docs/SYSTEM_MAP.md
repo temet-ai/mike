@@ -130,7 +130,8 @@ replayed first so the prompt cache prefix stays stable (`injected_replay/`).
 | — | Steerer drain | not gated here; producers are | Delivers queued steerer interventions and mailbox messages, up to `mailbox_max_deliveries_per_turn` | [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md) |
 | 12 | Repeated notices | `repeated_notices` (off) | Sends each Claude Code boilerplate notice once per session | [`FEATURES.md`](FEATURES.md) |
 | 13 | Read dedup | setting `compression_dedup.enabled` (off) | Replaces duplicate Read results | [`FEATURES`](FEATURES.md) |
-| 14 | Proxy-declared tools | `proxy_tools` (off) | Adds mike's own tools (`mike_session_roster`) to `tools[]` and answers them in-process | [`ARCHITECTURE.md` §4.5](ARCHITECTURE.md#45-weasel-intercept) |
+
+tether serves the `mike_session_roster` tool from a session's first request; mike declares no tool of its own and answers it only through the `proxy-tools` routes tether calls ([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442)).
 
 After the stages: prompt composition (`compose_prompt/`; `composition_enabled`
 exists in config but the stage does not read it), a cache-scope tripwire
@@ -144,7 +145,6 @@ to stand aside for one stage when the Claude Code mod does it itself
 | Capability | Gate (default) | Code | Doc |
 |---|---|---|---|
 | Weasel intercept: cut a streamed answer before a forbidden word, re-ask with a correction, continue the same message | `weasel_intercept` (off) and a non-empty word list | `weasel_intercept/`, `proxy/response/streaming.rs` | [`ARCHITECTURE.md` §4.5](ARCHITECTURE.md#45-weasel-intercept) |
-| Proxy-tool loop: hold a call to a proxy-declared tool, answer it from the database, splice the result, continue | `proxy_tools` (off) | `proxy_tools/`, `weasel_intercept/proxy_tool.rs` | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) |
 | Memory harvester: `<mem:update>` tags in a response become lessons | `harvester` (on) | `memory_harvester/`, `store/updater/harvester_hook.rs` | user guide [memory](user-guide/memory.md) |
 | Out-of-band delivery into a live Remote Control channel | a channel is linked | `proxy/remote_control/inject.rs` | [`INJECTION_TRUST.md`](INJECTION_TRUST.md) |
 
@@ -231,7 +231,6 @@ wins over a code default, so an upgrade never changes what an install does.
 - **Off by default, rewrite traffic:** `reminders`, `recall_injector`,
   `agent_lessons`, `self_identity_reminder`, `workspace_briefing`,
   `mailbox_redelivery`, `repeated_notices`, `reminder_on_token`,
-  `proxy_tools`,
   `change_record_tail`, `weasel_intercept`, and the
   settings `reminders.inject_lessons`, `compression_dedup.enabled`.
 - **Off by default, call a model:** `steerer`, `judge_worker`,

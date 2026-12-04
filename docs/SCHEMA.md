@@ -1201,12 +1201,12 @@ Durable evidence that a response-replacing path ran: one row per decision, keyed
 survives a request row that was never persisted (fallback id), and by request when one exists.
 Before it, the only proof a weasel intercept fired was a log line. Written by
 `PersistHandle::insert_response_intercept` (`store/persistence/response_intercepts.rs`) from the
-weasel intercept and proxy-declared-tool paths (`weasel_intercept/`). No REST route, MCP tool or
+weasel intercept (`weasel_intercept/`). No REST route, MCP tool or
 worker reads it yet; only the e2e test `weasel_intercept_evidence.rs` does.
 
 `outcome`: `weasel_correction` (the streamed answer was discarded and a correction request sent;
-`subject` is the forbidden word), `proxy_tool_answer` (the proxy answered a proxy-declared tool
-call; `subject` is the tool name), `not_scanned_buffered` (intercept armed but the upstream
+`subject` is the forbidden word), `proxy_tool_answer` (no longer written: mike declares and answers no tool of its own; the CHECK still allows it for old rows, whose
+`subject` is the tool name), `not_scanned_buffered` (intercept armed but the upstream
 response was not an event stream, so no scan ran; `subject` NULL).
 
 | Column | Type | Purpose |
@@ -1215,7 +1215,7 @@ response was not an event stream, so no scan ran; `subject` NULL).
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response was replaced or left unscanned, NULL when it was never persisted or has been deleted |
 | `outcome` | `TEXT NOT NULL` | CHECK `IN ('weasel_correction', 'proxy_tool_answer', 'not_scanned_buffered')` |
-| `subject` | `TEXT NULL` | The forbidden word or tool name; NULL for `not_scanned_buffered` |
+| `subject` | `TEXT NULL` | The forbidden word (the tool name on old `proxy_tool_answer` rows); NULL for `not_scanned_buffered` |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Indexes:**

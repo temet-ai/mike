@@ -44,10 +44,6 @@ impl LaneIdentity {
     }
 }
 
-pub fn proxy_tool_result_prompt(tool_name: &str) -> String {
-    format!("{}{tool_name}'", markers::PROXY_TOOL_RESULT)
-}
-
 pub fn weasel_correction_prompt(trigger_word: &str) -> String {
     format!("{}{trigger_word}'", markers::WEASEL_CORRECTION)
 }

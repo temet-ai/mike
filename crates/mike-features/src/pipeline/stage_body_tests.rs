@@ -34,8 +34,7 @@ fn stage_order_matches_documented_pipeline_sequence() {
             "steerer",
             "repeated_notices",
             "read_dedup",
-            "proxy_tools",
-            "proxy_tool_thread",
+            "correction_thread",
         ]
     );
 }

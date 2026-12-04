@@ -49,7 +49,6 @@ fn recommended_adds_recall_lessons_reminders_and_code_findings_to_the_defaults_a
         "judge_worker",
         "session_judge",
         "turn_guard",
-        "proxy_tools",
     ] {
         assert_eq!(wanted(&recommended, key), Some(false), "{key}");
     }

@@ -7,12 +7,12 @@ pub mod evidence_tests;
 pub mod followup;
 pub mod frames;
 pub mod gate;
-pub mod proxy_tool;
 pub mod scanner;
 pub mod stitch;
 pub mod support;
 #[cfg(test)]
 pub mod test_fixture;
+pub mod thread_stage;
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
@@ -34,10 +34,8 @@ pub struct ForwarderCtx {
     pub original_body: Bytes,
     pub forbidden_words: Vec<String>,
     pub correction_prompt: String,
-    pub answers_tool_calls: bool,
     pub original_request_id: RequestId,
     pub session_id: String,
-    pub project_path: String,
 }
 
 enum Relayed {
@@ -54,7 +52,7 @@ pub async fn run_gated_forwarder(
 ) {
     let mut stream = upstream_resp.bytes_stream();
     let mut framer = SseFramer::default();
-    let mut gate = StreamGate::new(&ctx.forbidden_words, ctx.answers_tool_calls);
+    let mut gate = StreamGate::new(&ctx.forbidden_words);
 
     while let Some(chunk_result) = stream.next().await {
         let chunk = match chunk_result {
@@ -149,11 +147,7 @@ async fn report_upstream_error(
 
 async fn close_the_open_block(cut: &Cut, stitch: StitchPoint, body_tx: &ClientTx) -> bool {
     let mut frames = Vec::new();
-    if let Cut::Word {
-        kept_frame: Some(frame),
-        ..
-    } = cut
-    {
+    if let Some(frame) = &cut.kept_frame {
         frames.push(frame.clone());
     }
     if let Some(index) = stitch.open_block {
@@ -167,53 +161,32 @@ async fn answer_cut(cut: Cut, stitch: StitchPoint, body_tx: ClientTx, ctx: Forwa
         return;
     }
 
-    match cut {
-        Cut::ToolCall { call, prelude } => {
-            record_intercept(&ctx, InterceptOutcome::ProxyToolAnswer, &call.name);
-            proxy_tool::run_proxy_tool_loop(
-                proxy_tool::ProxyToolLoopCtx {
-                    state: ctx.state,
-                    upstream_url: ctx.upstream_url,
-                    forward_headers: ctx.forward_headers,
-                    original_body: ctx.original_body,
-                    original_request_id: ctx.original_request_id,
-                    session_id: ctx.session_id,
-                    project_path: ctx.project_path,
-                },
-                (*call, *prelude),
-                body_tx,
-                stitch.next_index,
-            )
-            .await;
-        }
-        Cut::Word {
-            word, text, kept, ..
-        } => {
-            record_intercept(&ctx, InterceptOutcome::WeaselCorrection, &word);
-            after::spawn_ask(
-                ctx.state.decision_env(),
-                &ctx.state.tracker,
-                ctx.original_request_id,
-                &word,
-                &text,
-            );
-            correction::run_weasel_correction(
-                correction::WeaselCorrectionCtx {
-                    state: ctx.state,
-                    upstream_url: ctx.upstream_url,
-                    forward_headers: ctx.forward_headers,
-                    original_body: ctx.original_body,
-                    original_request_id: ctx.original_request_id,
-                    session_id: ctx.session_id,
-                    correction_prompt: ctx.correction_prompt,
-                },
-                correction::CutReply { word, text, kept },
-                body_tx,
-                stitch.next_index,
-            )
-            .await;
-        }
-    }
+    let Cut {
+        word, text, kept, ..
+    } = cut;
+    record_intercept(&ctx, InterceptOutcome::WeaselCorrection, &word);
+    after::spawn_ask(
+        ctx.state.decision_env(),
+        &ctx.state.tracker,
+        ctx.original_request_id,
+        &word,
+        &text,
+    );
+    correction::run_weasel_correction(
+        correction::WeaselCorrectionCtx {
+            state: ctx.state,
+            upstream_url: ctx.upstream_url,
+            forward_headers: ctx.forward_headers,
+            original_body: ctx.original_body,
+            original_request_id: ctx.original_request_id,
+            session_id: ctx.session_id,
+            correction_prompt: ctx.correction_prompt,
+        },
+        correction::CutReply { word, text, kept },
+        body_tx,
+        stitch.next_index,
+    )
+    .await;
 }
 
 fn record_intercept(ctx: &ForwarderCtx, outcome: InterceptOutcome, subject: &str) {

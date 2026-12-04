@@ -28,8 +28,6 @@ pub async fn forward_streaming(ctx: ResponseCtx) -> Result<Response, ProxyError>
         handler_start,
         streaming_model,
         resp_headers,
-        project_path,
-        proxy_tools_declared,
         ..
     } = ctx;
 
@@ -53,22 +51,16 @@ pub async fn forward_streaming(ctx: ResponseCtx) -> Result<Response, ProxyError>
             "weasel intercept stands aside: the session's client guards the stream"
         );
     }
-    let tool_loop_armed = proxy_tools_declared;
-    let body_may_be_replaced = weasel_armed || tool_loop_armed;
-
-    let body = if body_may_be_replaced {
+    let body = if weasel_armed {
         spawn_intercepted_stream(InterceptedStreamSetup {
             state: &state,
             request_id,
             upstream_resp,
             session_toggles: &session_toggles,
-            weasel_armed,
-            tool_loop_armed,
             upstream_url,
             forwarded_headers_for_correction,
             upstream_body_for_correction,
             session_id,
-            project_path,
         })
     } else {
         spawn_plain_tee(&state, request_id, upstream_resp)
@@ -78,7 +70,7 @@ pub async fn forward_streaming(ctx: ResponseCtx) -> Result<Response, ProxyError>
     let ttfb_ms = handler_start.elapsed().as_millis() as u64;
     broadcast_streaming_started(&state, request_id, status, ttfb_ms, streaming_model);
 
-    build_streaming_response(status, &resp_headers, body, body_may_be_replaced)
+    build_streaming_response(status, &resp_headers, body, weasel_armed)
 }
 
 fn server_holds_the_answer(sent_body: &[u8], session_id: &str, request_id: RequestId) -> bool {
@@ -117,13 +109,10 @@ struct InterceptedStreamSetup<'a> {
     request_id: RequestId,
     upstream_resp: reqwest::Response,
     session_toggles: &'a ResolvedToggles,
-    weasel_armed: bool,
-    tool_loop_armed: bool,
     upstream_url: String,
     forwarded_headers_for_correction: HeaderMap,
     upstream_body_for_correction: Bytes,
     session_id: String,
-    project_path: String,
 }
 
 fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
@@ -132,13 +121,10 @@ fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
         request_id,
         upstream_resp,
         session_toggles,
-        weasel_armed,
-        tool_loop_armed,
         upstream_url,
         forwarded_headers_for_correction,
         upstream_body_for_correction,
         session_id,
-        project_path,
     } = setup;
 
     let (body_tx, body_rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(32);
@@ -152,11 +138,6 @@ fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
     let weasel = session_toggles
         .features
         .get::<crate::features_settings::WeaselOverlay>();
-    let forbidden_words = if weasel_armed {
-        weasel.forbidden_words
-    } else {
-        Vec::new()
-    };
     state
         .tracker
         .spawn(crate::weasel_intercept::run_gated_forwarder(
@@ -168,12 +149,10 @@ fn spawn_intercepted_stream(setup: InterceptedStreamSetup<'_>) -> Body {
                 upstream_url,
                 forward_headers: forwarded_headers_for_correction,
                 original_body: upstream_body_for_correction,
-                forbidden_words,
+                forbidden_words: weasel.forbidden_words,
                 correction_prompt: weasel.correction_prompt,
-                answers_tool_calls: tool_loop_armed,
                 original_request_id: request_id,
                 session_id,
-                project_path,
             },
         ));
 

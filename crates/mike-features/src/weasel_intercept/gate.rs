@@ -6,23 +6,13 @@ use serde_json::Value;
 use super::frames::Frame;
 use super::scanner::{DeltaScanner, Hit};
 use super::stitch::{self, StitchPoint};
-use crate::extract::response::{
-    extract_input_json_delta, extract_text_delta, extract_tool_use_start,
-};
-use crate::proxy_tools::answer::{AssistantPrelude, ProxyToolCall};
-use crate::proxy_tools::scanner::ToolCallScanner;
+use crate::extract::response::extract_text_delta;
 
-pub enum Cut {
-    Word {
-        word: String,
-        text: String,
-        kept: String,
-        kept_frame: Option<Bytes>,
-    },
-    ToolCall {
-        call: Box<ProxyToolCall>,
-        prelude: Box<AssistantPrelude>,
-    },
+pub struct Cut {
+    pub word: String,
+    pub text: String,
+    pub kept: String,
+    pub kept_frame: Option<Bytes>,
 }
 
 pub enum Admit {
@@ -38,26 +28,22 @@ struct Held {
 
 pub struct StreamGate {
     words: DeltaScanner,
-    tools: Option<ToolCallScanner>,
     held_text: VecDeque<Held>,
     held_chars: usize,
     held_bytes: usize,
     open_block: Option<u64>,
     forwarded_blocks: u64,
-    held_tool_block: Option<u64>,
 }
 
 impl StreamGate {
-    pub fn new(forbidden_words: &[String], answers_tool_calls: bool) -> Self {
+    pub fn new(forbidden_words: &[String]) -> Self {
         Self {
             words: DeltaScanner::new(forbidden_words),
-            tools: answers_tool_calls.then(ToolCallScanner::new),
             held_text: VecDeque::new(),
             held_chars: 0,
             held_bytes: 0,
             open_block: None,
             forwarded_blocks: 0,
-            held_tool_block: None,
         }
     }
 
@@ -84,21 +70,11 @@ impl StreamGate {
 
     fn on_message_start(&mut self, frame: Frame) -> Admit {
         self.words.reset();
-        if let Some(tools) = self.tools.as_mut() {
-            tools.reset();
-        }
         self.pass(frame.raw)
     }
 
     fn on_block_start(&mut self, frame: Frame) -> Admit {
-        let json = parse(&frame.data);
-        let index = json.as_ref().and_then(index_of);
-        if let Some(json) = json.as_ref()
-            && self.opens_a_proxy_tool_call(json)
-        {
-            self.held_tool_block = Some(index.unwrap_or(self.forwarded_blocks));
-            return Admit::Forward(self.release_all());
-        }
+        let index = parse(&frame.data).as_ref().and_then(index_of);
         if let Some(index) = index {
             self.open_block = Some(index);
             self.forwarded_blocks = self.forwarded_blocks.max(index + 1);
@@ -106,44 +82,16 @@ impl StreamGate {
         self.pass(frame.raw)
     }
 
-    fn opens_a_proxy_tool_call(&mut self, json: &Value) -> bool {
-        let Some(tools) = self.tools.as_mut() else {
-            return false;
-        };
-        if json.pointer("/content_block/type").and_then(Value::as_str) != Some("tool_use") {
-            return false;
-        }
-        let Some((id, name)) = extract_tool_use_start(json) else {
-            return false;
-        };
-        if !crate::proxy_tools::is_proxy_tool(&name) {
-            return false;
-        }
-        tools.open_tool_use(&id, &name);
-        true
-    }
-
     fn on_block_delta(&mut self, frame: Frame) -> Admit {
         let Some(json) = parse(&frame.data) else {
             return self.pass(frame.raw);
         };
-        if self.held_tool_block.is_some() && self.held_tool_block == index_of(&json) {
-            if let Some(fragment) = extract_input_json_delta(&json)
-                && let Some(tools) = self.tools.as_mut()
-            {
-                tools.push_input_json(&fragment);
-            }
-            return Admit::Forward(Vec::new());
-        }
         if json.pointer("/delta/type").and_then(Value::as_str) != Some("text_delta") {
             return self.pass(frame.raw);
         }
         let Some(text) = extract_text_delta(&json) else {
             return self.pass(frame.raw);
         };
-        if let Some(tools) = self.tools.as_mut() {
-            tools.push_text(&text);
-        }
         if let Some(hit) = self.words.push(&text) {
             return Admit::Cut(self.cut_at_word(hit, text.len()));
         }
@@ -165,7 +113,7 @@ impl StreamGate {
             }
             _ => None,
         };
-        Cut::Word {
+        Cut {
             word: hit.word,
             text,
             kept,
@@ -175,16 +123,6 @@ impl StreamGate {
 
     fn on_block_stop(&mut self, frame: Frame) -> Admit {
         let index = parse(&frame.data).as_ref().and_then(index_of);
-        if self.held_tool_block.is_some()
-            && self.held_tool_block == index
-            && let Some((call, prelude)) =
-                self.tools.as_mut().and_then(ToolCallScanner::close_block)
-        {
-            return Admit::Cut(Cut::ToolCall {
-                call: Box::new(call),
-                prelude: Box::new(prelude),
-            });
-        }
         if self.open_block == index {
             self.open_block = None;
         }

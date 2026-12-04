@@ -117,8 +117,6 @@ mod persistence_session_summary;
 mod phase18_new_endpoints;
 #[path = "e2e/prompt_kind_18_1b.rs"]
 mod prompt_kind_18_1b;
-#[path = "e2e/proxy_declared_tool_loop.rs"]
-mod proxy_declared_tool_loop;
 #[path = "e2e/recall_api.rs"]
 mod recall_api;
 #[path = "e2e/recall_injection.rs"]

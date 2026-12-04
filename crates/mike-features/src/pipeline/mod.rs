@@ -222,7 +222,7 @@ pub fn is_session_own_lane(ctx: &StageContext<'_>) -> bool {
     ) && !ctx.has_agent_id
 }
 
-pub const STAGE_ORDER: [&str; 18] = [
+pub const STAGE_ORDER: [&str; 17] = [
     "filter",
     "reminder_on_token",
     "lazy_sections",
@@ -239,8 +239,7 @@ pub const STAGE_ORDER: [&str; 18] = [
     "steerer",
     "repeated_notices",
     "read_dedup",
-    "proxy_tools",
-    "proxy_tool_thread",
+    "correction_thread",
 ];
 
 pub fn registry(lessons: &dyn LessonHooks) -> Vec<Box<dyn RequestStage>> {
@@ -278,8 +277,7 @@ pub fn stages_after_steerer() -> Vec<Box<dyn RequestStage>> {
     vec![
         Box::new(crate::repeated_notices::stage::RepeatedNoticesStage),
         Box::new(crate::read_dedup::stage::ReadDedupStage),
-        Box::new(crate::proxy_tools::stage::ProxyToolsStage),
-        Box::new(crate::proxy_tools::thread_stage::ProxyToolThreadStage),
+        Box::new(crate::weasel_intercept::thread_stage::CorrectionThreadStage),
     ]
 }
 

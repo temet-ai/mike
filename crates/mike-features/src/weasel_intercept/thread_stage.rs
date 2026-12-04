@@ -5,12 +5,12 @@ use crate::store::models::ThreadLink;
 use crate::store::thread_links::FollowupAnswer;
 use crate::wire::manifest::AppliedStage;
 
-pub const STAGE: &str = "proxy_tool_thread";
+pub const STAGE: &str = "correction_thread";
 
-pub struct ProxyToolThreadStage;
+pub struct CorrectionThreadStage;
 
 #[async_trait::async_trait]
-impl RequestStage for ProxyToolThreadStage {
+impl RequestStage for CorrectionThreadStage {
     fn name(&self) -> &'static str {
         STAGE
     }
@@ -31,7 +31,7 @@ impl RequestStage for ProxyToolThreadStage {
                     session_id = %ctx.session_id,
                     previous_message_id = %previous,
                     reason_code = "thread_followup_unanswered",
-                    "thread continues from an answer whose proxy-tool follow-up never got a reply"
+                    "thread continues from an answer whose correction follow-up never got a reply"
                 );
                 body.decline(
                     STAGE,
@@ -68,7 +68,7 @@ async fn followup_answer(ctx: &StageContext<'_>, previous: &str) -> FollowupAnsw
     match persist.followup_answer(previous).await {
         Ok(found) => found,
         Err(e) => {
-            tracing::warn!(error = %e, "proxy_tool_thread: follow-up lookup failed");
+            tracing::warn!(error = %e, "correction_thread: follow-up lookup failed");
             FollowupAnswer::NotHeld
         }
     }

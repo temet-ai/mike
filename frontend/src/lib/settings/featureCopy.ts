@@ -107,12 +107,6 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 			"tether applies the project's filter rules, lazy sections and compositions; mike stops rewriting that session's requests. Off, mike rewrites them.",
 		find: 'tether client serves stage filter lazy sections compositions'
 	},
-	client_serves_proxy_tools: {
-		label: 'tether offers the session roster tool',
-		description:
-			'tether offers the roster tool and relays its calls to mike; mike stops adding the tool for that session. Off, mike adds it.',
-		find: 'tether client serves stage proxy tools roster'
-	},
 	client_serves_weasel_guard: {
 		label: 'tether guards the words',
 		description:
@@ -160,12 +154,6 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 		description:
 			'Adds one note, grouped by file and rule, naming what a session’s own edits just added. It waits for the session’s next request and never wakes it. Off, findings are only recorded.',
 		find: 'mike-code ast-grep findings reminder fix'
-	},
-	proxy_tools: {
-		label: 'Mike tools in every session',
-		description:
-			"Gives mike's own tools to a session that does not already have them through the mike MCP server.",
-		find: 'mike_session_roster roster'
 	},
 	dossier_builder: {
 		label: 'Dossier builder',

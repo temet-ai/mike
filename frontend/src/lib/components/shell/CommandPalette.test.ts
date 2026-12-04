@@ -178,13 +178,13 @@ describe('CommandPalette — settings', () => {
 		expect(texts).toContain('General settings and switches');
 	});
 
-	it("opens the settings page with the switch searched for 'Mike tools'", async () => {
+	it("opens the settings page with the switch searched for 'Recall from'", async () => {
 		const input = await renderPalette();
-		typeQuery(input, 'Mike tools');
+		typeQuery(input, 'Recall from');
 		await tick();
-		expect(optionTexts()[0]).toContain('Mike tools in every session');
+		expect(optionTexts()[0]).toContain('Recall from project memory');
 		await pressEnter(input);
-		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Mike%20tools%20in%20every%20session');
+		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Recall%20from%20project%20memory');
 	});
 
 	it("opens the settings page with the switch searched for 'Live correction'", async () => {

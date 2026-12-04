@@ -14,7 +14,7 @@ summary: Design rationale, key decisions, and domain layout for mike.
 
 **mike captures and forwards**, with optional request and response mutation (§3–4). Feature defaults come from `FeatureToggles::default` in `crates/mike-base/src/feature_toggles/mod.rs`; `TOGGLE_META` declares whether changes are session-frozen, immediate, live-disable or restart-bound. Autonomous steering, model judges, dossier building, turn guard, directive proposals and the request-mutating feature toggles default off. Capture/maintenance helpers, harvesting, lesson refresh, semantic context and the operator-invoked prompt assistant default on. These are not a promise that all background activity is local: embeddings use their configured endpoint, and model-backed actions have additional settings and credentials. The semantic embedding path requires loopback unless `semantic.allow_remote_embedding` is enabled.
 
-With no configured rewrites, queued reminders or recognized hook tokens, the forwarded request body is unchanged. Recognized hook resolver tokens are stripped even with `reminder_on_token` off; the toggle enables resolution, not stripping. Explicit mailbox messages can be delivered by the shared drain without the steerer toggle, while filter/lazy-section rules and compositions have their own gates. On the response side, `weasel_intercept` can withhold the first model answer and send a correction request whose upstream answer reaches the client (§4.5); `proxy_tools` can answer a proxy-declared tool call in-process and request the follow-up answer. Weasel stands aside on a request that carries `thread`. `proxy_tools` does not: the `proxy_tool_thread` stage points the client's next thread continue at the follow-up's message, so the server's history pairs mike's `tool_use` with its result.
+With no configured rewrites, queued reminders or recognized hook tokens, the forwarded request body is unchanged. Recognized hook resolver tokens are stripped even with `reminder_on_token` off; the toggle enables resolution, not stripping. Explicit mailbox messages can be delivered by the shared drain without the steerer toggle, while filter/lazy-section rules and compositions have their own gates. On the response side, `weasel_intercept` can withhold the first model answer and send a correction request whose upstream answer reaches the client (§4.5); The intercept stands aside on a request that carries `thread`. The `correction_thread` stage points a client's next thread continue at the message of an earlier correction follow-up.
 
 Capture starts from the **original inbound request bytes** before mutations. Original and sent views are distinct, but stored traffic is not uniformly a raw-wire archive: compacted requests are reconstructed from normalized data and streamed responses from assembled content blocks (§10). Ordinary traffic without a usable canonical session id is forwarded uncaptured from `engine::accept`; `guards::evaluate_capture_admission` also sheds unmutated capture under memory pressure. Persistence failures or deliberately disabled persistence can leave no durable capture.
 
@@ -167,19 +167,18 @@ run_mutation_stages — phase 2
 run_mutation_stages — phase 3, pipeline::stages_after_steerer()
 15. repeated_notices        (keep the first copy of each notice Claude Code adds to a delivered message, drop later copies)
 16. read_dedup              (collapse repeated file-read results)
-17. proxy_tools             (declare the proxy's own tools into body.tools[])
-18. proxy_tool_thread       (continue a thread under the id of mike's last proxy-tool follow-up)
+17. correction_thread      (continue a thread under the id of mike's last weasel-correction follow-up)
 
 then, in request_pipeline.rs
-19. composer                (byte-splice system[2] for the first composable request of a session)
-20. capture-admission guard (shed → forward_without_capture, no row written)
-21. DB stub insert          ← Phase 1 of the two-phase write; the INSERT ... RETURNING id
+18. composer                (byte-splice system[2] for the first composable request of a session)
+19. capture-admission guard (shed → forward_without_capture, no row written)
+20. DB stub insert          ← Phase 1 of the two-phase write; the INSERT ... RETURNING id
                               is where the canonical RequestId comes from
-22. in_flight.register      (HTTP 503 + Retry-After if at capacity)
-23. forward_to_upstream     (reqwest send)
-24. tee SSE stream (streaming) OR buffer (non-streaming)
-25. snapshot_request        ← Phase 2 of the two-phase write
-26. NOTIFY proxy.row_changed → PgListener → WS broadcast
+21. in_flight.register      (HTTP 503 + Retry-After if at capacity)
+22. forward_to_upstream     (reqwest send)
+23. tee SSE stream (streaming) OR buffer (non-streaming)
+24. snapshot_request        ← Phase 2 of the two-phase write
+25. NOTIFY proxy.row_changed → PgListener → WS broadcast
 ```
 
 The per-session injection stages — `lessons`, `self_identity`, `workspace_briefing`, the diagnostic `reminders`, `change_record_tail`, `code_findings` and `git_read_hint` — run only on the session's own lane: `pipeline::is_session_own_lane` requires a primary-lane origin and no `x-claude-code-agent-id`, so a subagent, workflow agent or misfiled agent-id request never receives the parent's identity, lessons, briefing or findings. The gate only removes injections; each stage keeps its toggle.
@@ -188,11 +187,11 @@ The workspace roster lists at most 20 peers (`ROSTER_PEER_LIMIT`), most recently
 
 The stages use a mixture of session-frozen toggles, live settings, rule caches, DB lookups and the reminder queue. They are not uniformly a boolean-only fast path: rule stages inspect their configuration, mailbox delivery claims rows, and the steerer drain only delivers verdicts that background steerers already queued (no model call runs on the request path for steering). Requests marked `x-mike-client: prompt-assistant` are mutation-exempt and skip the stages and composition. See the gate table in [`REQUEST_FLOW.md`](REQUEST_FLOW.md).
 
-Steps 21 and 25 are the two halves of the two-phase write (covered below in §5). Step 24 is the SSE tee — a bounded `mpsc` channel splits the upstream byte stream into two consumers: the client-bound body channel (zero-copy `Bytes::clone`) and the parser task that produces `ProxyEvent`s. Backpressure on the parser channel propagates to the upstream read, which propagates to the client, which is the correct behavior — never drop events to keep the client fast. When `weasel_intercept` is armed (enabled *and* a non-empty forbidden-word list) or `proxy_tools` is on, `proxy/response/streaming.rs` replaces the plain tee with a buffered forwarder that can withhold the stream long enough to decide whether to replace it (§4.5).
+Steps 20 and 24 are the two halves of the two-phase write (covered below in §5). Step 23 is the SSE tee — a bounded `mpsc` channel splits the upstream byte stream into two consumers: the client-bound body channel (zero-copy `Bytes::clone`) and the parser task that produces `ProxyEvent`s. Backpressure on the parser channel propagates to the upstream read, which propagates to the client, which is the correct behavior — never drop events to keep the client fast. When `weasel_intercept` is armed (enabled *and* a non-empty forbidden-word list), `proxy/response/streaming.rs` replaces the plain tee with a buffered forwarder that can withhold the stream long enough to decide whether to replace it (§4.5).
 
-Step 26 is the bridge between capture and inspection. `pg_notify` fires on row insert/update; a `PgListener` task spawned at startup converts every NOTIFY into a `ProxyEvent::RowChanged` and broadcasts it on the same `broadcast::Sender` that already carries SSE token deltas. Every WS subscriber sees both classes of events on one channel.
+Step 25 is the bridge between capture and inspection. `pg_notify` fires on row insert/update; a `PgListener` task spawned at startup converts every NOTIFY into a `ProxyEvent::RowChanged` and broadcasts it on the same `broadcast::Sender` that already carries SSE token deltas. Every WS subscriber sees both classes of events on one channel.
 
-If the upstream returns a non-streaming response, step 24 collapses to a single buffered read and the snapshot runs immediately. If the client disconnects mid-stream, the body channel's send fails, the upstream read task exits, and the parser drains what it has before `close_aborted_request` (`store/persistence/request_lifecycle_close.rs`) flips the row to the `error` status with the message `stream aborted` — read back as `Error: stream aborted`. If the process crashes between the stub insert and the snapshot, `run_crash_recovery` (`startup.rs`, called from `serve/startup_sequence.rs` on the next boot) runs `recover_stale_pending_rows`, which flips every still-`Pending` row to the `error` status with the message `proxy_crashed_during_stream` — read back as `Error: proxy_crashed_during_stream` — so the row is never silently incomplete.
+If the upstream returns a non-streaming response, step 23 collapses to a single buffered read and the snapshot runs immediately. If the client disconnects mid-stream, the body channel's send fails, the upstream read task exits, and the parser drains what it has before `close_aborted_request` (`store/persistence/request_lifecycle_close.rs`) flips the row to the `error` status with the message `stream aborted` — read back as `Error: stream aborted`. If the process crashes between the stub insert and the snapshot, `run_crash_recovery` (`startup.rs`, called from `serve/startup_sequence.rs` on the next boot) runs `recover_stale_pending_rows`, which flips every still-`Pending` row to the `error` status with the message `proxy_crashed_during_stream` — read back as `Error: proxy_crashed_during_stream` — so the row is never silently incomplete.
 
 Identity across this pipeline is the ordinary case, not a guarantee: it is what happens when no stage fires, subject to the mailbox and hook-token exceptions in §1. Header masking and the per-pair `MAX_HEADERS` / `MAX_HEADER_BYTES` caps apply only to the **inspection projection** in `InterceptedRequest.request_headers` — inspection masking does not change forwarded credentials. `proxy/headers.rs` separately strips hop-by-hop headers and `Content-Length`, rewrites `Host`, and sets `Accept-Encoding: identity`. The body sent upstream is whatever the last firing stage produced. The composer's byte-splice preserves bytes outside the selected string and the placement of `cache_control` on `system[2]`, though changed text can change cache identity; the filter's `Rewrote` path does not — it reserialises the whole body (see §4.1).
 
@@ -202,11 +201,11 @@ For the symbol-cited walkthrough of the proxy bind and the async capture pipelin
 
 ![Animated pipeline: a request passes twelve of the eighteen stages and the composer; four armed stages add to the forwarded body while the captured stored_body stays the same](animations/mutation-stages.svg)
 
-Eighteen stages plus the composer sit on the request path (the animation above predates some of them and shows twelve), and two can replace the response. They run in the fixed order declared by `pipeline::STAGE_ORDER`, listed in §3, each able to fail-closed without bringing the others down. Most can alter what Anthropic sees. The sections below describe the ones with non-obvious design rationale.
+Seventeen stages plus the composer sit on the request path (the animation above predates some of them and shows twelve), and two can replace the response. They run in the fixed order declared by `pipeline::STAGE_ORDER`, listed in §3, each able to fail-closed without bringing the others down. Most can alter what Anthropic sees. The sections below describe the ones with non-obvious design rationale.
 
 Most mutation features default off. The filter and `lazy_sections` instead depend on operator-authored rule rows; composition has its boot gate and per-class mode. The shared steerer/mailbox drain runs on Primary/PrimaryFirst requests and applies source-specific delivery checks. Explicitly authored mailbox messages do not require the autonomous steerer toggle.
 
-Weasel intercept (§4.5) and `proxy_tools` are the response-side pair: weasel intercept scans the response, while `proxy_tools` first adds declarations to the request. Both can withhold the model's stream and send a follow-up upstream answer in its place.
+Weasel intercept (§4.5) is the response-side stage: it scans the response, can withhold the model's stream and sends a follow-up upstream answer in its place.
 
 ### 4.1 Filter pipeline
 
@@ -267,9 +266,9 @@ A buffer-then-decide SSE intercept that can suppress an upstream response entire
 
 The `weasel_intercept` toggle **defaults off**, and even when on it arms only if `forbidden_words` is non-empty (`proxy/response/streaming.rs`: `weasel_armed = session_toggles.weasel_intercept && !forbidden_words.is_empty()`). With an empty word list the request takes the normal zero-latency streaming path. The intercept also stands aside for a request whose body carries a `thread` field (Claude Code 2.1.278+; `server_holds_the_answer`, `reason_code` `weasel_thread_request`), because the server keeps the original answer as thread history and a replacement would diverge from it.
 
-Scanning covers streamed (`text/event-stream`) responses only. When the intercept is armed and the upstream answers with a buffered body, no scan runs, so a forbidden word in that answer is never seen. That case is recorded rather than silent: the request gets a `not_scanned_buffered` row in `requests.response_intercepts`, and every weasel correction and proxy-tool answer writes a `weasel_correction` or `proxy_tool_answer` row there too. Rows are keyed by session and only optionally by request, so they survive an original request that never persisted. The `requests.intercepted` flag alone is not evidence that an intercept ran: it is written by an UPDATE that matches no row when the original request has none.
+Scanning covers streamed (`text/event-stream`) responses only. When the intercept is armed and the upstream answers with a buffered body, no scan runs, so a forbidden word in that answer is never seen. That case is recorded rather than silent: the request gets a `not_scanned_buffered` row in `requests.response_intercepts`, and every weasel correction writes a `weasel_correction` row there too. Rows are keyed by session and only optionally by request, so they survive an original request that never persisted. The `requests.intercepted` flag alone is not evidence that an intercept ran: it is written by an UPDATE that matches no row when the original request has none.
 
-When armed, the normal SSE tee (§3 step 24) is replaced by a **gated forwarder** (`weasel_intercept::run_gated_forwarder`). It splits the upstream bytes into SSE frames and passes each frame to the client as it arrives. Nothing is held except the newest text: the last `longest phrase − 1` characters of text stay back until newer text shows they cannot be the start of a listed phrase. Thinking, tool calls and every other frame pass at once.
+When armed, the normal SSE tee (§3 step 23) is replaced by a **gated forwarder** (`weasel_intercept::run_gated_forwarder`). It splits the upstream bytes into SSE frames and passes each frame to the client as it arrives. Nothing is held except the newest text: the last `longest phrase − 1` characters of text stay back until newer text shows they cannot be the start of a listed phrase. Thinking, tool calls and every other frame pass at once.
 
 - **No phrase appears** — the client receives the upstream bytes unchanged, a few characters of text behind.
 - **A listed phrase completes** — the gate cuts the reply just before it. The scanner returns the byte offset where the phrase starts in the reply's text, and the text before it is the cut's `kept`. The frames that carry any part of the phrase were still held, so none of it reached the client; the held frames are never forwarded. Instead the gate builds one `text_delta` frame for the open block carrying the held text that falls before the phrase (`stitch::text_delta_frame`), and the forwarder sends it, then closes the block, so the client has exactly `kept`. It mints a new `RequestId`, builds a `CorrectionRequest` body from the original request + an assistant turn holding `kept` (trailing whitespace trimmed, since the API rejects an assistant turn that ends in it; left out when nothing is left) + the operator's correction prompt, which by default asks the model to continue from where it was cut without that phrase, and sends it upstream. The continuation is stitched onto the same message: its `message_start` is dropped and its content blocks are renumbered to follow the blocks the client already has. When `kept` ended in whitespace, the continuation's leading whitespace is dropped (`stitch::Stitcher`), because the client already has it. The reader sees one reply: the text up to the phrase, then the model carrying on without it. `weasel_after` still gets the full text, phrase included.
@@ -277,8 +276,6 @@ When armed, the normal SSE tee (§3 step 24) is replaced by a **gated forwarder*
 The rest of the first upstream answer is still read to its end for capture, in the background, while the correction is already streaming.
 
 Both the original and the correction request are persisted. The original is marked `intercepted=true` with `correction_request_id` populated — a bigint FK to `requests(id)` ON DELETE SET NULL; the correction has a stub row written before its upstream connect.
-
-The same gated forwarder carries `proxy_tools` (also default off), and only for a request the `proxy_tools` stage added a tool to. Its `ToolCallScanner` watches for a call to that tool. The call's own frames are held from the block's first frame, so the client never sees a tool it does not have; everything before the call has already streamed. When the call's block closes, mike answers it in-process and stitches the follow-up answer onto the same message.
 
 ### 4.6 Steerer fleet
 
@@ -338,7 +335,7 @@ A client such as tether can take a stage over for one session: it reads from a m
 | `git_read_hint` | `/context` with `serves: ["git_read_hint"]`, block `git_read_hint` (the hint's text; tether gives it after a main-loop Bash git read) | `client_serves_git_read_hint` | `git_read_hint_served_by_client` | |
 | `steerer` (drain: mailbox and launch briefs) | `POST /api/sessions/{id}/mail/claim` | `client_serves_mail` | `mailbox_served_by_client` | steerer notes still drain: they are mike's own |
 | `repeated_notices`, `read_dedup` | none | none | none | they rewrite the request's history, which only the wire carries |
-| `proxy_tools` | `GET /api/sessions/{id}/proxy-tools`, calls through `POST /api/sessions/{id}/proxy-tools/{name}` | `client_serves_proxy_tools` | `proxy_tools_served_by_client` when the request's always-loaded tools carry the client's copy (`mcp__<server>__mike_session_roster`). The stage decides from each request's tools alone, with no mark, so the tools it sends cannot change within a session or across a restart: a changed tools array fails a thread continuation (`thread_fingerprint_mismatch`) and makes the API drop every earlier thinking block (`input_transformations`, `prefix_binding_mismatch`) | |
+| `mike_session_roster` (tool; no stage) | `GET /api/sessions/{id}/proxy-tools`, calls through `POST /api/sessions/{id}/proxy-tools/{name}` | none | none: tether registers the tool at session start and serves it from the session's first request. mike declares and answers no tool of its own, so a session's `tools` never change under a thread (a changed tools array fails a thread continuation with `thread_fingerprint_mismatch` and makes the API drop every earlier thinking block, `input_transformations` reason `prefix_binding_mismatch`) | |
 | compositions (`compose_prompt`, before the pipeline) | none: tether applies none | none | none | they replace Claude Code's own system blocks, which only the wire carries |
 | `weasel_intercept` (response side) | `POST /api/sessions/{id}/weasel-guard` | `client_serves_weasel_guard` | `weasel_served_by_client`, at request time | |
 
@@ -814,12 +811,12 @@ Rust doesn't have classes, services, or dependency injection. The pattern is **d
 | `reminder_on_token/` | Strips (and, when enabled, resolves) the PUA-delimited resolver token a `PostToolUse:Bash` hook splices into the last user message; runs immediately after the filter, before `lazy_sections`. |
 | `compose_prompt/` | Prompt composition pipeline. Runs after the filter pipeline. Only fires for `PrimaryFirst` turns (first composable per session); subsequent turns are `Passthrough`. Uses byte-splice (not parse-and-reserialize) to preserve cache keys and field order. `ComposerService` is backed by an `ArcSwap` composition cache. |
 | `reminders/` | Appends `<system-reminder>` blocks: consolidated-lesson injection (`apply_session_lessons`) plus prior-request analyzer findings (`apply_reminders`). Fires before the upstream send. `workspace_briefing.rs` is the `workspace_briefing` stage: a roster and peer briefing appended on Primary/PrimaryFirst turns that are not tool loops, behind the `workspace_briefing` toggle. |
-| `weasel_intercept/` | Streaming gate over an SSE reply (`gate.rs`, `frames.rs`, `stitch.rs`). Passes frames through as they arrive; cuts the reply at a listed phrase or at a call to a proxy-declared tool, and stitches a second upstream answer onto the same message. |
+| `weasel_intercept/` | Streaming gate over an SSE reply (`gate.rs`, `frames.rs`, `stitch.rs`). Passes frames through as they arrive; cuts the reply at a listed phrase only, and stitches a second upstream answer onto the same message. |
 | `resolvers/` | Intent resolvers — pre-computed answers served via `reminder_on_token` for hook-emitted grep/find/rg queries. |
 | `resync/` | Local-DB-fallback resync engine (Architecture B): idempotent, FK-remapping replay that merges rows captured against the local fallback Postgres back into the remote DB once it's reachable again. |
 | `read_dedup/` | Pipeline stage that collapses repeated file-read results in the replayed conversation. |
 | `repeated_notices/` | Pipeline stage that keeps the first copy of each notice Claude Code adds to a pushed message, a channel message or a message the operator sends mid-turn, and removes later copies from the forwarded body. Default off. |
-| `proxy_tools/` | Tools the proxy itself declares into `body.tools[]` and answers in-process from the response stream (`scanner.rs`, `answer.rs`, `roster.rs`). Default off. |
+| `proxy_tools/` | The `mike_session_roster` definition and its answer (`catalogue`, `declare.rs`, `answer.rs`, `roster.rs`), served to tether through the `proxy-tools` routes. The proxy declares no tool and answers none from the stream. |
 | `feature_toggles/` | DB-backed, hot-swappable overlay for the feature toggles, mirrored into an `ArcSwap` for the hot path. `TOGGLE_META` declares each toggle's scope and reactivity; `ResolvedToggles` is the per-session snapshot every pipeline stage reads. |
 | `settings/` | Central settings registry (`SETTINGS_META`, assembled in `meta.rs` from the `meta_*.rs` files) for the tunable, non-boolean `/settings` parameters — the expanded operator-tunable `ProxyConfig` surface. |
 | `memory_harvester/` | Parses `<mem:update topic="X">body</mem:update>` from accumulated assistant text at stream-end and writes each as a `memory.lessons` row with `source='harvester'`. Gated by the `harvester` toggle (default on — it reads the model's own output and writes locally; it changes no forwarded byte). A `kind` outside `correction`, `convention`, `warning`, `preference` is stored as `convention`. Each reply that carried a tag adds a `memory.harvest_runs` row (tags found, lessons written, skipped, truncated) for the weekly learning audit. |
@@ -926,7 +923,7 @@ upstream bytes stream
  │  forwarder      │
  │  SseFramer      │   frame ─► StreamGate::admit
  │  StreamGate     │              Forward(frames) ─► body_tx ─► client
- └─────────────────┘              Cut(Word | ToolCall)
+ └─────────────────┘              Cut { word, kept }
         │
         ▼ on a cut
    close the client's open block ─► second upstream request
@@ -1695,7 +1692,7 @@ The lessons system (`store/persistence/lessons/`) provides project-scoped operat
 | Area | Where | Hook point |
 |------|-------|------------|
 | A new request-mutating stage | `crates/mike-features/src/pipeline/` | Implement `RequestStage` in your domain module's `stage.rs`, add it to `stages_before_steerer()` or `stages_after_steerer()`, and add its name to `STAGE_ORDER`. Add a feature toggle in the same change, defaulting off (§1). |
-| Response modification (streaming) | `crates/mike-features/src/proxy/response/streaming.rs` | The gated forwarder already exists for `weasel_intercept` and `proxy_tools`; a new scanner joins it rather than replacing the tee again. |
+| Response modification (streaming) | `crates/mike-features/src/proxy/response/streaming.rs` | The gated forwarder already exists for `weasel_intercept`; a new scanner joins it rather than replacing the tee again. |
 | Response modification (non-streaming) | `crates/mike-features/src/proxy/response/buffered.rs` | Body is `Bytes` and can be rewritten before storage. |
 | Post-analysis actions | `crates/mike-base/src/store/updater/` | After the analysis run, on the `DiagnosticReady` path — quarantine, alert, suppress. |
 | A new analyzer | `crates/mike-base/src/analysis/` | `AnalyzerRegistry` is data-driven for *patterns and advice*; a genuinely new analyzer is a new `Analyzer` impl, which is code. |

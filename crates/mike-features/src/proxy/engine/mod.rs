@@ -169,9 +169,7 @@ pub struct PipelineResult {
     pub injected_reminders: Vec<SystemReminder>,
     pub observed_composition_applied: bool,
     pub composed_system_text: Option<String>,
-    pub project_path: String,
     pub carrier_eligible: bool,
-    pub proxy_tools_declared: bool,
 }
 
 pub enum PipelineOutcome {

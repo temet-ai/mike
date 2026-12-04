@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{NO_PROJECT_ANSWER, get_proxy_tools, post_proxy_tool, post_weasel_guard};
 use crate::config::ProxyConfig;
 use crate::feature_toggles::ResolvedToggles;
-use crate::proxy_tools::answer::{ProxyToolCall, answer_tool_call};
+use crate::proxy_tools::answer::answer_tool_call;
 use crate::proxy_tools::{declare, roster};
 use crate::state::AppState;
 use crate::weasel_intercept::evidence::weasel_armed;
@@ -21,14 +21,13 @@ async fn non_uuid_session_is_400_on_every_route() -> anyhow::Result<()> {
     crate::state::serve_every_stage_for_tests(&state);
     let bad = || Path("not-a-uuid".to_owned());
     assert_eq!(
-        get_proxy_tools(State(state.clone()), bad()).await.err(),
+        get_proxy_tools(bad()).await.err(),
         Some(StatusCode::BAD_REQUEST)
     );
     assert_eq!(
         post_proxy_tool(
             State(state.clone()),
             Path(("not-a-uuid".to_owned(), roster::TOOL_NAME.to_owned())),
-            None
         )
         .await
         .err(),
@@ -43,10 +42,8 @@ async fn non_uuid_session_is_400_on_every_route() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn get_proxy_tools_lists_the_declared_tools() -> anyhow::Result<()> {
-    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    crate::state::serve_every_stage_for_tests(&state);
     let id = Uuid::new_v4().to_string();
-    let Ok(Json(answer)) = get_proxy_tools(State(state), Path(id)).await else {
+    let Ok(Json(answer)) = get_proxy_tools(Path(id)).await else {
         anyhow::bail!("a UUID session must be answered");
     };
     assert_eq!(answer.tools, declare::declared_tool_values());
@@ -54,7 +51,7 @@ async fn get_proxy_tools_lists_the_declared_tools() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_call_answers_what_the_in_stream_answer_would() -> anyhow::Result<()> {
+async fn post_proxy_tool_answers_with_the_roster() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let id = Uuid::new_v4().to_string();
@@ -64,20 +61,14 @@ async fn a_call_answers_what_the_in_stream_answer_would() -> anyhow::Result<()> 
     let Ok(Json(answer)) = post_proxy_tool(
         State(state.clone()),
         Path((id, roster::TOOL_NAME.to_owned())),
-        None,
     )
     .await
     else {
         anyhow::bail!("a known tool must be answered");
     };
-    let call = ProxyToolCall {
-        id: "toolu_x".to_owned(),
-        name: roster::TOOL_NAME.to_owned(),
-        input_json: String::new(),
-    };
     assert_eq!(
         answer.content,
-        answer_tool_call(&state, &call, PROJECT).await
+        answer_tool_call(&state, roster::TOOL_NAME, PROJECT).await
     );
     Ok(())
 }
@@ -89,7 +80,6 @@ async fn a_call_from_a_session_without_a_project_says_so() -> anyhow::Result<()>
     let Ok(Json(answer)) = post_proxy_tool(
         State(state),
         Path((Uuid::new_v4().to_string(), roster::TOOL_NAME.to_owned())),
-        None,
     )
     .await
     else {
@@ -106,7 +96,6 @@ async fn an_unknown_tool_is_404() -> anyhow::Result<()> {
     let answer = post_proxy_tool(
         State(state),
         Path((Uuid::new_v4().to_string(), "mike_nope".to_owned())),
-        None,
     )
     .await;
     assert_eq!(answer.err(), Some(StatusCode::NOT_FOUND));

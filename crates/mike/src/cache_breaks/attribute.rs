@@ -87,9 +87,9 @@ fn applied(sources: &[&Sent]) -> Vec<String> {
 
 fn preferred(region: Region, names: &[String]) -> Option<String> {
     let fits = |n: &str| match region {
-        Region::Tools => n == "proxy_tools",
+        Region::Tools => false,
         Region::System => n == "filter",
-        Region::Messages => n != "filter" && n != "proxy_tools",
+        Region::Messages => n != "filter",
     };
     names
         .iter()

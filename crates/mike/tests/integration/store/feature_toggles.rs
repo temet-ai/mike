@@ -13,7 +13,7 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
 
     let toggles = handle.fetch_feature_toggles().await?;
 
-    assert_eq!(toggles.len(), 24);
+    assert_eq!(toggles.len(), 23);
     let not_operator_set_but_enabled = ["prompt_assistant", "semantic_context"];
     let fresh_install_off = [
         "agent_lessons",
@@ -52,7 +52,7 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
             operator_set,
             "toggle '{key}' must be operator_set after migration backfill"
         );
-        assert_eq!(*enabled, key != "proxy_tools", "toggle '{key}'");
+        assert!(*enabled, "toggle '{key}'");
     }
 
     let mut keys: Vec<&str> = toggles.iter().map(|(k, _, _)| k.as_str()).collect();
@@ -71,7 +71,6 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
             "lesson_worker",
             "mailbox_redelivery",
             "prompt_assistant",
-            "proxy_tools",
             "recall_injector",
             "reminder_on_token",
             "reminders",

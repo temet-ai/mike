@@ -11,7 +11,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterceptOutcome {
     WeaselCorrection,
-    ProxyToolAnswer,
     NotScannedBuffered,
 }
 
@@ -19,7 +18,6 @@ impl InterceptOutcome {
     pub const fn code(self) -> &'static str {
         match self {
             Self::WeaselCorrection => "weasel_correction",
-            Self::ProxyToolAnswer => "proxy_tool_answer",
             Self::NotScannedBuffered => "not_scanned_buffered",
         }
     }

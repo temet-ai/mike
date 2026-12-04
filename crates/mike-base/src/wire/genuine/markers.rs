@@ -20,7 +20,6 @@ pub const MID_TURN_NOTICE: &str =
     "This is how Claude Code surfaces messages the user sends mid-turn";
 pub const MID_TURN_NOTICE_END: &str = "Address the message above as you continue this turn";
 
-pub const PROXY_TOOL_RESULT: &str = "proxy tool result for '";
 pub const WEASEL_CORRECTION: &str = "weasel correction for '";
 
 pub const WORKFLOW_SUBAGENT_MARKERS: [&str; 2] = [

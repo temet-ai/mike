@@ -38,7 +38,6 @@ pub struct CaptureAndRegisterArgs<'a> {
 pub struct CapturedPipelineTail {
     pub request_id: RequestId,
     pub session_id: String,
-    pub project_path: String,
     pub streaming_model: Option<String>,
     pub injected_reminders: Vec<SystemReminder>,
     pub in_flight_guard: InFlightGuard,
@@ -117,7 +116,6 @@ pub async fn capture_and_register(
         human_prompt_for_classification,
         is_new_session,
         session_id,
-        project_path,
         turn_origin,
         turn_type,
     } = capture_prep::prepare_capture(CapturePrepInputs {
@@ -184,7 +182,6 @@ pub async fn capture_and_register(
     Ok(Outcome::Registered(CapturedPipelineTail {
         request_id,
         session_id,
-        project_path,
         streaming_model,
         injected_reminders,
         in_flight_guard,
