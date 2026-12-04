@@ -366,6 +366,11 @@
 		gap: 4px;
 		letter-spacing: 0.01em;
 	}
+	@media (max-width: 47.999rem) {
+		.status-label {
+			font-size: var(--text-md);
+		}
+	}
 	.status-count {
 		color: var(--text-1);
 	}

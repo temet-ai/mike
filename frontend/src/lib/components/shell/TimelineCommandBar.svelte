@@ -199,8 +199,9 @@
 					onclick={() => (isTools ? toggleToolMenu() : setRole(r.key))}
 				>
 					<r.icon size={12} aria-hidden="true" />
-					<span class="cb__seg-label">{isTools && tool !== 'all' ? `Tools: ${tool}` : r.label}</span
-					>
+					<span class="cb__seg-label">
+						{isTools && tool !== 'all' ? `Tools: ${tool}` : r.label}
+					</span>
 					{#if count !== null && count > 0}
 						<span class="cb__seg-count">{count}</span>
 					{/if}
@@ -554,6 +555,7 @@
 		outline: none;
 	}
 	.cb__jump-submit {
+		position: relative;
 		display: flex;
 		height: 22px;
 		width: 22px;
@@ -566,6 +568,12 @@
 		transition:
 			color var(--dur-1) var(--ease-snap),
 			border-color var(--dur-1) var(--ease-snap);
+	}
+	/* A 32px hit area around the 22px button. */
+	.cb__jump-submit::after {
+		content: '';
+		position: absolute;
+		inset: -5px;
 	}
 	.cb__jump-submit:hover {
 		border-color: var(--border-strong);

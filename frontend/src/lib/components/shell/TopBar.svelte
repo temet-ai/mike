@@ -241,6 +241,9 @@
 		.command-trigger kbd {
 			display: none;
 		}
+		.topbar [aria-hidden='true'] {
+			font-size: var(--text-md);
+		}
 		.topbar .mini-btn {
 			font-size: var(--text-md);
 			min-height: var(--control-h);

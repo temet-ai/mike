@@ -80,12 +80,19 @@
 		gap: var(--space-1);
 	}
 	.dt-th :global(.dt-help) {
+		position: relative;
 		display: inline-flex;
 		padding: 0;
 		border: 0;
 		background: transparent;
 		color: var(--text-3);
 		cursor: inherit;
+	}
+	/* A 32px hit area around the 11px icon. */
+	.dt-th :global(.dt-help)::after {
+		content: '';
+		position: absolute;
+		inset: -11px;
 	}
 	.dt-th :global(.dt-help:focus-visible) {
 		outline: 2px solid var(--interactive-focus-ring);
