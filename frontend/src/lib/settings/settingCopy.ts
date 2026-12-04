@@ -4,6 +4,8 @@
  * Times are South African Standard Time (SAST, UTC+2).
  */
 export interface SettingCopy {
+	/** Replaces the server's label, for one that names a clock zone other than SAST. */
+	label?: string;
 	description: string;
 	hint?: string;
 }
@@ -333,7 +335,8 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		hint: 'Local SQL reading eval.rates. No traffic is changed and nothing leaves the machine.'
 	},
 	'steerer.turn_guard.max_calls_per_day': {
-		description: 'Most model calls the turn guard makes in a UTC day, quorum calls included.',
+		description:
+			'Most model calls the turn guard makes in a day starting 02:00 SAST, quorum calls included.',
 		hint: 'At the cap the open questions are recorded as daily_cap and left out of recall. Acts only while the turn_guard toggle is on.'
 	},
 	'steerer.turn_guard.label_live_passes': {
@@ -443,7 +446,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'decisions.daily_spend_ceiling_usd': {
 		description:
-			'Most Jev calls may cost in a UTC day, in USD. Past it decisions are skipped. 0 means no limit.'
+			'Most Jev calls may cost in a day starting 02:00 SAST, in USD. Past it decisions are skipped. 0 means no limit.'
 	},
 	'decisions.criteria_source.mode': {
 		description:
@@ -510,8 +513,13 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 		description: 'Run the daily evaluation rollup and its alarms. Local SQL only.'
 	},
 	'eval.rollup.hour_utc': {
-		description: 'UTC hour from which the daily rollup runs.',
-		hint: '03:00 UTC is 05:00 SAST, after the day’s turns have closed.'
+		label: 'Rollup hour',
+		description: 'Hour from which the daily rollup runs: 3 is 05:00 SAST.',
+		hint: 'The number counts hours on the server clock, which is two hours behind SAST. 3 runs after the day’s turns have closed.'
+	},
+	'decisions.turn_guard.hold_below': {
+		description:
+			'A fire whose combined pre-check score is below this is held; in shadow it is only marked.'
 	},
 	'eval.alarm.label_mix.min_turns': {
 		description:
@@ -531,7 +539,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'steerer.turn_guard.max_label_calls_per_day': {
 		description:
-			'Most labeller calls per UTC day, labelling shadow rows from the operator’s next message.',
+			'Most labeller calls in a day starting 02:00 SAST, labelling shadow rows from the operator’s next message.',
 		hint: 'Acts only while the turn_guard toggle is on.'
 	},
 	'steerer.turn_guard.holdback_pct': {

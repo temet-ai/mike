@@ -1,6 +1,8 @@
 export interface FeatureCopy {
 	label: string;
 	description: string;
+	/** Restart and roadmap notes, shown in the info tooltip beside the label. */
+	hint?: string;
 	/** Words a search should also match. Never shown. */
 	find?: string;
 }
@@ -56,7 +58,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	conditions: {
 		label: 'Conditions',
 		description:
-			'Lets a session register what it is waiting for (a time, another session finishing a turn, a fleet event, a read-only query) and what mike does when it holds: push a message, resume the session or start a new one. Nothing is sent off this machine. Applies on the next pass.',
+			'Lets a session register what it is waiting for and what mike does when it holds: push a message, resume the session or start a new one.',
+		hint: 'A condition can be a time, another session finishing a turn, a fleet event or a read-only query. Nothing is sent off this machine. A change applies on the next pass.',
 		find: 'conditions wait for wake resume schedule later deadline return session when'
 	},
 	change_record: {
@@ -128,7 +131,7 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	client_serves_memory_keeper: {
 		label: 'tether gives the work thread card',
 		description:
-			'tether adds the card of the work thread a prompt continues, and mike stops adding it for that session. No effect until card delivery ships.',
+			'tether adds the card of the work thread a prompt continues, and mike stops adding it for that session.',
 		find: 'tether client serves stage memory keeper thread card'
 	},
 	self_identity_reminder: {
@@ -200,7 +203,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	turn_guard: {
 		label: 'Turn guard',
 		description:
-			'At the end of a turn, asks four guard questions and, once you promote one, appends a note or wakes the session; each starts in shadow.',
+			'At the end of a turn, asks four guard questions and, once you promote one, appends a note or wakes the session.',
+		hint: 'Every question starts in shadow, where answers are only recorded, until you promote it.',
 		find: 'turn guard shadow append wake steerer'
 	},
 	wright: {
@@ -212,7 +216,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	memory_keeper: {
 		label: 'Work thread cards',
 		description:
-			'Keeps a short card for each open work thread: where it stands, what is next, blockers, the last handoff, decisions since, open promises and unmet asks. Built from the database on one machine; nothing leaves the machine. Turning it off stops the builder; turning it back on needs a restart.',
+			'Keeps a short card for each open work thread: where it stands, what is next, blockers, the last handoff, decisions since, open promises and unmet asks.',
+		hint: 'Built from the database on one machine; nothing leaves the machine. Turning it off stops the builder; turning it back on needs a restart.',
 		find: 'memory keeper thread card continue work thread'
 	},
 	change_record_tail: {
@@ -240,7 +245,8 @@ export const FEATURE_COPY: Record<string, FeatureCopy> = {
 	seat_memory_index: {
 		label: 'Fleet seat work in knowledge search',
 		description:
-			'Knowledge search also finds fleet seat briefs, reports and mail, labelled by seat and run and ranked below your own material; turning it back on needs a restart.',
+			'Knowledge search also finds fleet seat briefs, reports and mail, labelled by seat and run and ranked below your own material.',
+		hint: 'Turning it back on needs a restart.',
 		find: 'seat fleet worker report brief mail search index'
 	},
 	semantic_context: {

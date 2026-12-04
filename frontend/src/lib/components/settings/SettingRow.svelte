@@ -2,7 +2,7 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select } from '$lib/components/ui/select';
 	import Field from '$lib/components/ui/field/field.svelte';
-	import Badge from '$lib/components/shared/Badge.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import StringListControl from './StringListControl.svelte';
 	import PromptEditor from './PromptEditor.svelte';
@@ -121,7 +121,8 @@
 
 	const copy = $derived(SETTING_COPY[setting.key]);
 	const description = $derived(copy?.description ?? setting.description);
-	const scopeLabel = $derived(setting.scope === 'session' ? 'session' : 'global');
+	const label = $derived(copy?.label ?? setting.label);
+	const plainDescription = $derived(description.replaceAll('`', ''));
 	const APPLIES: Record<string, { label: string; detail: string }> = {
 		on_restart: { label: 'On restart', detail: 'A change applies when mike restarts.' },
 		next_cycle: {
@@ -174,14 +175,16 @@
 					class="cfg-row-label"
 					class:cfg-row-label--dim={setting.kind === 'bool' && !boolEnabled}
 				>
-					{setting.label}
+					{label}
 				</span>
 				{#if copy?.hint}
-					<TitleHint text={copy.hint} label="About {setting.label}" size={13} />
+					<TitleHint text={copy.hint} label="About {label}" size={13} />
 				{/if}
 				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
 				{#if !compact && setting.scope === 'session'}
-					<Badge variant="tag-amber">{scopeLabel}</Badge>
+					<Tooltip text="Each session keeps its own value.">
+						<span class="cfg-row-applies">Per session</span>
+					</Tooltip>
 				{/if}
 				{#if applies && setting.applies !== 'next_cycle'}
 					<Tooltip text={applies.detail}>
@@ -190,7 +193,7 @@
 				{/if}
 			</div>
 
-			<p class="cfg-row-desc">{description}</p>
+			<div class="cfg-row-desc"><MarkdownText text={description} /></div>
 
 			<p
 				class="cfg-save-status"
@@ -219,7 +222,7 @@
 			{#if setting.kind === 'bool'}
 				<Switch
 					bind:checked={() => boolEnabled, () => handleBoolToggle()}
-					aria-label="{setting.label}: {description}"
+					aria-label="{label}: {plainDescription}"
 					aria-describedby={error !== null ? errorId : undefined}
 					disabled={loading || disabled}
 				/>
@@ -232,7 +235,7 @@
 					min={numberMin}
 					max={numberMax}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleNumberChange}
 					onblur={handleNumberBlur}
@@ -243,7 +246,7 @@
 					value={localValue as string}
 					maxlength={setting.max_len}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleStringChange}
 					onblur={handleStringBlur}
@@ -254,7 +257,7 @@
 					value={localValue as string}
 					options={(setting.enum_variants ?? []).map((variant) => ({ value: variant }))}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleEnumChange}
 				/>
@@ -280,7 +283,7 @@
 				rows={2}
 				bind:value={jsonDraft}
 				disabled={loading || disabled}
-				aria-label={setting.label}
+				aria-label={label}
 				onblur={handleJsonBlur}
 			/>
 		</div>
@@ -294,7 +297,7 @@
 				maxLen={setting.max_len}
 				{loading}
 				{disabled}
-				label="{setting.group}: {setting.label}"
+				label="{setting.group}: {label}"
 				onSave={handleTextSave}
 			/>
 		</div>
@@ -398,6 +401,15 @@
 		line-height: 1.6;
 		overflow-wrap: break-word;
 		word-break: break-word;
+	}
+
+	.cfg-row-desc :global(.md-root) {
+		display: block;
+		font-family: inherit;
+		color: inherit;
+	}
+	.cfg-row-desc :global(.md-p) {
+		white-space: normal;
 	}
 
 	.cfg-row-error {

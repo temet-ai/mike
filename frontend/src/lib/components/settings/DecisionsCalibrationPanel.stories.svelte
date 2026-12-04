@@ -90,7 +90,7 @@
 		spend = SPEND_REACHED;
 		await waitFor(() => expect(slot()?.textContent).toContain('Daily ceiling reached'));
 		await expect(slot()?.textContent?.replace(/\s+/g, ' ')).toContain(
-			'Daily ceiling reached: every point is taking its off path until midnight UTC.'
+			'Daily ceiling reached: every point is taking its off path until 02:00 SAST.'
 		);
 		await expect(box(slot()).height).toBe(slotBefore.height);
 		await expect(box(canvasElement.querySelector('.dcp-scroll')).top).toBe(firstRowTop);

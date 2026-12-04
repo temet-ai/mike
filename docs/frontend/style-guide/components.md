@@ -414,6 +414,7 @@ Props:
 - `learnMoreHref?: `/help/${string}``
 - `learnMoreLabel?: string`
 - `level?: 'h1' | 'h2'`
+- `hint?: string`
 
 Story: Shared/PageIntro
 
@@ -617,6 +618,7 @@ Props:
 - `title: string`
 - `current: string`
 - `lede?: Snippet`
+- `hint?: string`
 - `loadErrors?: (string | null)[]`
 - `onRetry?: () => void`
 - `wide?: boolean`
@@ -638,6 +640,7 @@ Props:
 - `badge?: string`
 - `badgeVariant?: 'session' | 'restart'`
 - `description?: Snippet`
+- `help?: string`
 - `action?: Snippet`
 - `testId?: string`
 - `children: Snippet`

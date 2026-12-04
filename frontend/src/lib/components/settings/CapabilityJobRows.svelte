@@ -172,9 +172,6 @@
 	.cj-stale {
 		color: var(--status-warning-fg);
 	}
-	.cj-rawtoggle {
-		margin-top: var(--space-1);
-	}
 	.cj-raw {
 		margin: 0;
 		padding: var(--space-2) 0 var(--space-2) var(--space-4);

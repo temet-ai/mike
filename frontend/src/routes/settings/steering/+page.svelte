@@ -415,6 +415,7 @@
 <SettingsPage
 	title="Steering"
 	current="/settings/steering"
+	hint="The steerer fleet checks each turn of an enrolled session and nudges it back when it drifts. The judges are on the Workers page."
 	loadErrors={[
 		loadError === null ? null : `Features: ${loadError}`,
 		settingsLoadError === null ? null : `Settings: ${settingsLoadError}`
@@ -425,12 +426,6 @@
 		if (modelsLoadError !== null) void loadModels();
 	}}
 >
-	{#snippet lede()}
-		The steerer<HelpHint slug="steerer" /> fleet<HelpHint slug="fleet" /> checks each turn of an enrolled
-		session and nudges it back when it drifts. The judges are on the
-		<a class="st-env-link" href={resolve('/settings/workers')}>Workers page</a>.
-	{/snippet}
-
 	<DecisionsSettings
 		{features}
 		{settings}

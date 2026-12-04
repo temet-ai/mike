@@ -269,21 +269,33 @@
 		{@render terminalRow('embeddings', true)}
 	</SettingsSection>
 
-	<SettingsSection title="Terminal" id="setup-terminal">
-		{@render checkRows('terminal')}
-		{@const backend = setting('launch_backend')}
-		{#if backend}
-			<SettingRow
-				setting={backend}
-				compact
-				loading={rowLoading[backend.key] ?? false}
-				error={rowError[backend.key] ?? null}
-				onSave={(k, v) => void saveRow(k, v)}
-			/>
-			{#if typeof backend.value === 'string'}
-				<LaunchBackendValidationCard backend={backend.value} />
-			{/if}
-		{/if}
-		{@render terminalRow('terminal', false)}
-	</SettingsSection>
+	{#if typeof setting('launch_backend')?.value === 'string'}
+		<LaunchBackendValidationCard
+			title="Terminal"
+			id="setup-terminal"
+			level="h2"
+			backend={String(setting('launch_backend')?.value)}
+		>
+			{@render terminalContent()}
+		</LaunchBackendValidationCard>
+	{:else}
+		<SettingsSection title="Terminal" id="setup-terminal">
+			{@render terminalContent()}
+		</SettingsSection>
+	{/if}
 </SettingsPage>
+
+{#snippet terminalContent()}
+	{@render checkRows('terminal')}
+	{@const backend = setting('launch_backend')}
+	{#if backend}
+		<SettingRow
+			setting={backend}
+			compact
+			loading={rowLoading[backend.key] ?? false}
+			error={rowError[backend.key] ?? null}
+			onSave={(k, v) => void saveRow(k, v)}
+		/>
+	{/if}
+	{@render terminalRow('terminal', false)}
+{/snippet}

@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { Switch } from '$lib/components/ui/switch';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	interface Props {
 		name: string;
 		label: string;
 		description: string;
+		/** Restart and roadmap notes: shown in the info tooltip, not as a line of the row. */
+		hint?: string;
 		enabled?: boolean;
 		loading?: boolean;
 		disabled?: boolean;
@@ -15,6 +18,7 @@
 		name,
 		label,
 		description,
+		hint,
 		enabled = true,
 		loading = false,
 		disabled = false,
@@ -50,6 +54,9 @@
 	<div class="cfg-toggle-body">
 		<div class="cfg-toggle-label-row">
 			<span class="cfg-toggle-name" class:cfg-toggle-name--off={!enabled}>{label}</span>
+			{#if hint}
+				<TitleHint text={hint} label="About {label}" size={13} />
+			{/if}
 		</div>
 
 		<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>

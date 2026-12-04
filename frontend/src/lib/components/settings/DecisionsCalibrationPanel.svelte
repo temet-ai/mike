@@ -199,7 +199,7 @@
 				</span>
 				{#if spend.reached}
 					<span class="dcp-spend__reached" role="status">
-						Daily ceiling reached: every point is taking its off path until midnight UTC.
+						Daily ceiling reached: every point is taking its off path until 02:00 SAST.
 					</span>
 				{/if}
 			</div>

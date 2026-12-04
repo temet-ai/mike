@@ -292,11 +292,16 @@
 			badgeVariant="session"
 		>
 			{#each sessionFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? { label: feature.key, description: '' }}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -311,11 +316,16 @@
 	{#if globalFeatures.length > 0}
 		<SettingsSection title="Global settings" id="global-settings">
 			{#each globalFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? { label: feature.key, description: '' }}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -336,6 +346,7 @@
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -369,40 +380,41 @@
 		{/if}
 	{:else}
 		{#each settingGroups as [group, groupSettings] (group)}
-			{#if group === 'Launcher'}
-				{@const backendSetting = groupSettings.find((s) => s.key === 'launch_backend')}
-				{#if backendSetting && typeof backendSetting.value === 'string'}
-					<LaunchBackendValidationCard backend={backendSetting.value} />
-				{/if}
+			{@const backendSetting =
+				group === 'Launcher' ? groupSettings.find((s) => s.key === 'launch_backend') : undefined}
+			{#if backendSetting && typeof backendSetting.value === 'string'}
+				<LaunchBackendValidationCard backend={backendSetting.value}>
+					{@render settingRows(groupSettings)}
+				</LaunchBackendValidationCard>
+			{:else if group === 'LLM budget'}
+				<BudgetSharesGrid
+					title={group}
+					id={toSlug(group)}
+					help={SETTING_COPY[groupSettings[0]?.key ?? '']?.hint}
+					settings={groupSettings}
+					loading={settingRowLoading}
+					error={settingRowError}
+					onSave={(key, value) => void handleSettingSave(key, value)}
+				/>
+			{:else}
+				<SettingsSection title={group} id={toSlug(group)} level="h3">
+					{@render settingRows(groupSettings)}
+				</SettingsSection>
 			{/if}
-			{@const isBudget = group === 'LLM budget'}
-			<SettingsSection
-				title={group}
-				id={toSlug(group)}
-				level="h3"
-				help={isBudget ? SETTING_COPY[groupSettings[0]?.key ?? '']?.hint : undefined}
-			>
-				{#if isBudget}
-					<BudgetSharesGrid
-						settings={groupSettings}
-						loading={settingRowLoading}
-						error={settingRowError}
-						onSave={(key, value) => void handleSettingSave(key, value)}
-					/>
-				{:else}
-					{#each groupSettings as setting (setting.key)}
-						<SettingRow
-							{setting}
-							loading={settingRowLoading[setting.key] ?? false}
-							error={settingRowError[setting.key] ?? null}
-							onSave={(key, value) => void handleSettingSave(key, value)}
-						/>
-					{/each}
-				{/if}
-			</SettingsSection>
 		{/each}
 	{/if}
 </SettingsPage>
+
+{#snippet settingRows(rows: SettingMeta[])}
+	{#each rows as setting (setting.key)}
+		<SettingRow
+			{setting}
+			loading={settingRowLoading[setting.key] ?? false}
+			error={settingRowError[setting.key] ?? null}
+			onSave={(key, value) => void handleSettingSave(key, value)}
+		/>
+	{/each}
+{/snippet}
 
 <style>
 	.cfg-state {

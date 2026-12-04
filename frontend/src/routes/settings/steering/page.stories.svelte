@@ -545,7 +545,6 @@
 				'button[aria-label="Enable Session judge — scores whole sessions"]'
 			)
 		).toBeNull();
-		await expect(canvasElement.textContent).toContain('Workers page');
 		await expect(canvasElement.querySelector('a[href*="/settings/workers"]')).not.toBeNull();
 
 		await expect(

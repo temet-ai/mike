@@ -44,7 +44,7 @@
 >
 	{#snippet template()}
 		<div style="max-width:870px;">
-			<BudgetSharesGrid {settings} />
+			<BudgetSharesGrid title="LLM budget" id="llm-budget" {settings} />
 		</div>
 	{/snippet}
 </Story>

@@ -79,8 +79,8 @@
 		}
 	]}
 	play={async ({ canvasElement }) => {
-		await expect(canvasElement.textContent).toContain('none');
-		await expect(canvasElement.textContent).toContain('Not validated this session');
+		await expect(canvasElement.textContent).toContain('Terminal backend');
+		await expect(canvasElement.textContent).not.toContain('Not validated this session');
 		await expect(canvasElement.textContent).not.toMatch(/Running\s+backend/);
 
 		const validateButton = Array.from(canvasElement.querySelectorAll('button')).find(
@@ -114,6 +114,8 @@
 	}}
 >
 	{#snippet template({ backend })}
-		<LaunchBackendValidationCard {backend} />
+		<LaunchBackendValidationCard {backend}>
+			<div class="px-5 py-3 text-sm">Terminal backend</div>
+		</LaunchBackendValidationCard>
 	{/snippet}
 </Story>

@@ -15,6 +15,7 @@
 	import FeatureToggleRow from './FeatureToggleRow.svelte';
 	import SettingRow from './SettingRow.svelte';
 	import SettingsSection from './SettingsSection.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 
 	interface Props {
 		features: FeatureDto[];
@@ -40,8 +41,10 @@
 </script>
 
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">
-	{#snippet description()}
-		Applies to the next decision; nothing needs a restart.
+	{#snippet action()}
+		<Tooltip text="A change applies to the next decision; nothing needs a restart.">
+			<span class="dec-applies">Next decision</span>
+		</Tooltip>
 	{/snippet}
 	{#if feature !== null}
 		<FeatureToggleRow
@@ -63,3 +66,10 @@
 		/>
 	{/each}
 </SettingsSection>
+
+<style>
+	.dec-applies {
+		font-size: var(--text-xs);
+		color: var(--text-3);
+	}
+</style>

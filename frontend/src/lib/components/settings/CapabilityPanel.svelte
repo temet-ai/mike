@@ -4,6 +4,9 @@
 	import CapabilityJobRows from './CapabilityJobRows.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { summarizeCapability } from './capabilitySummary';
+	import { fixAction } from './capabilityFix';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { resolveAppPath } from '$lib/resolveHref';
 	import { parseJobsDetail } from './capabilityJobs';
 	import SettingsSection from './SettingsSection.svelte';
 	import { StatusMark } from '$lib/components/ui/status-mark';
@@ -54,6 +57,10 @@
 		{@const configPage = CONFIG_PAGE[row.id]}
 		{@const summary = summarizeCapability(row.id, row.detail)}
 		{@const isJobs = row.id === 'scheduled_jobs'}
+		{@const action = fixAction(row.id)}
+		{@const showFix = row.state !== 'active' && row.fix !== '' && !isJobs}
+		{@const howTo = showFix && action !== null && action.howTo !== false}
+		{@const expandable = summary !== null || howTo}
 		{@const isLease = row.id === 'llm_worker_lease'}
 		{@const failing = isJobs
 			? parseJobsDetail(row.detail, row.fix).filter((job) => job.status === 'failing')
@@ -74,7 +81,7 @@
 						{/if}
 						<span class="cap-summary">{summary ?? row.detail}</span>
 					{/snippet}
-					{#if summary !== null}
+					{#if expandable}
 						<button
 							type="button"
 							class="cap-head cap-head--toggle"
@@ -90,21 +97,34 @@
 					{#each failing as job (job.name)}
 						<p class="cap-fix">
 							<span class="cap-fix-lead">{job.name}:</span>
-							failing{job.fix ? ` — ${shortFix(job.fix)}` : ''}
+							failing{#if job.fix}
+								&mdash; <MarkdownText text={shortFix(job.fix)} />{/if}
 						</p>
 					{/each}
-					{#if row.state !== 'active' && row.fix && !isJobs}
-						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {shortFix(row.fix)}</p>
+					{#if showFix}
+						<p class="cap-fix">
+							<span class="cap-fix-lead">Fix:</span>
+							{#if action === null}
+								<MarkdownText text={shortFix(row.fix)} />
+							{:else if action.href !== null}
+								<a class="cap-fix-link" href={resolveAppPath(action.href)}>{action.label}</a>
+							{:else}
+								{action.label}
+							{/if}
+						</p>
 					{/if}
-					{#if summary !== null && open[row.id]}
+					{#if expandable && open[row.id]}
 						{#if isJobs || isLease}
 							<CapabilityJobRows
 								kind={isJobs ? 'jobs' : 'lease'}
 								detail={row.detail}
 								fix={row.fix}
 							/>
-						{:else}
+						{:else if summary !== null}
 							<p class="cap-detail">{row.detail}</p>
+						{/if}
+						{#if howTo}
+							<div class="cap-detail cap-howto"><MarkdownText text={row.fix} /></div>
 						{/if}
 					{/if}
 				</div>
@@ -203,6 +223,32 @@
 	}
 	.cap-fix-lead {
 		font-weight: 600;
+	}
+	.cap-fix-link {
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.cap-fix-link:hover {
+		color: var(--interactive-active-fg);
+	}
+	.cap-fix-link:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.cap-fix :global(.md-root),
+	.cap-fix :global(.md-p) {
+		display: inline;
+		font-family: inherit;
+		color: inherit;
+		white-space: normal;
+	}
+	.cap-howto :global(.md-root) {
+		font-family: inherit;
+		color: inherit;
+	}
+	.cap-howto :global(.md-p) {
+		white-space: normal;
 	}
 
 	.cap-config {

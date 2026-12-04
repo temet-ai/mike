@@ -33,7 +33,7 @@
 			]
 		},
 		block_if_live: {
-			text: '[calibration cal-v1 as_of=2026-09-24T03:00:00Z window=30d]\n- unbacked_wait, all projects: confirmed 9 of 10.'
+			text: '[calibration cal-v1 as_of=2026-09-24T03:00:00Z window=30d]\n- unbacked_wait, all projects: confirmed 9 of 10.\n- relapse, all projects: too few labelled candidates (4, need 20).'
 		}
 	};
 
@@ -70,7 +70,7 @@
 			'0.8'
 		);
 		await expect(canvasElement.querySelector('[data-calibration-block]')?.textContent).toContain(
-			'cal-v1'
+			'4 of 20 labelled'
 		);
 	}}
 >

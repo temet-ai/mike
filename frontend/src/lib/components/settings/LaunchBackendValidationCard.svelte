@@ -1,15 +1,22 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { RefreshCw, CircleCheck, CircleX } from '@lucide/svelte';
 	import { getLaunchDoctor, LaunchApiError } from '$lib/api/launches';
 	import type { DoctorReport } from '$lib/api/launches';
 	import SettingsSection from './SettingsSection.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { Button } from '$lib/components/ui/button';
 
+	/** The Launcher section: its settings, with Validate in the header and the result above them. */
 	interface Props {
 		backend: string;
+		title?: string;
+		id?: string;
+		level?: 'h2' | 'h3';
+		children: Snippet;
 	}
 
-	const { backend }: Props = $props();
+	const { backend, title = 'Launcher', id = 'launcher', level = 'h3', children }: Props = $props();
 
 	let validating = $state(false);
 	let report = $state<DoctorReport | null>(null);
@@ -29,10 +36,10 @@
 </script>
 
 <SettingsSection
-	title="Terminal launch backend"
-	id="terminal-launch-backend"
-	level="h3"
-	help="Live validation of the chosen backend. It opens and closes a real scratch terminal surface, so it takes a few seconds."
+	{title}
+	{id}
+	{level}
+	help="Validate opens and closes a real scratch terminal surface on the chosen backend, so it takes a few seconds."
 >
 	{#snippet action()}
 		<Button variant="outline" size="sm" disabled={validating} onclick={() => void runValidate()}>
@@ -41,73 +48,70 @@
 		</Button>
 	{/snippet}
 
-	<div class="lbv-body">
-		<div class="lbv-row">
-			<span class="lbv-row__k">Configured backend</span>
-			<code class="lbv-row__v">{backend}</code>
+	{#if error || validating || report}
+		<div class="lbv-body">
+			{#if report && report.backend !== backend}
+				<p class="lbv-mismatch" role="status">
+					Running backend: <code>{report.backend}</code> (set by <code>MIKE_LAUNCH_BACKEND</code> or
+					a flag). The setting <code>{backend}</code> applies after a restart.
+				</p>
+			{/if}
+
+			{#if error}
+				<p class="lbv-error" role="alert">{error}</p>
+			{/if}
+
+			{#if validating}
+				<p class="lbv-status" role="status" aria-live="polite">
+					Validating {backend} — opening a scratch surface, running it, closing it.
+				</p>
+			{:else if report}
+				<div class="lbv-report">
+					<span
+						class="lbv-report__verdict"
+						class:lbv-report__verdict--pass={report.passed}
+						class:lbv-report__verdict--fail={!report.passed}
+					>
+						{#if report.passed}
+							<CircleCheck size={14} aria-hidden="true" />
+							<span>All checks passed</span>
+						{:else}
+							<CircleX size={14} aria-hidden="true" />
+							<span>One or more checks failed</span>
+						{/if}
+					</span>
+					<ul class="lbv-checks" role="list">
+						{#each report.checks as check (check.name)}
+							<li class="lbv-check" data-passed={check.passed}>
+								<span
+									class="lbv-check__icon"
+									class:lbv-check__icon--pass={check.passed}
+									class:lbv-check__icon--fail={!check.passed}
+								>
+									{#if check.passed}
+										<CircleCheck size={13} aria-hidden="true" />
+									{:else}
+										<CircleX size={13} aria-hidden="true" />
+									{/if}
+								</span>
+								<div class="lbv-check__body">
+									<span class="lbv-check__name">{check.name}</span>
+									<div class="lbv-check__detail"><MarkdownText text={check.detail} /></div>
+									{#if !check.passed && check.remedy}
+										<div class="lbv-check__remedy">
+											<span class="lbv-check__remedy-lead">Fix:</span>
+											<MarkdownText text={check.remedy} />
+										</div>
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
 		</div>
-		{#if report && report.backend !== backend}
-			<p class="lbv-mismatch" role="status">
-				Running backend: <code>{report.backend}</code> (set by <code>MIKE_LAUNCH_BACKEND</code> or a
-				flag). The setting <code>{backend}</code> applies after a restart.
-			</p>
-		{/if}
-
-		{#if error}
-			<p class="lbv-error" role="alert">{error}</p>
-		{/if}
-
-		{#if validating}
-			<p class="lbv-status" role="status" aria-live="polite">
-				Validating {backend} — opening a scratch surface, running it, closing it.
-			</p>
-		{:else if report}
-			<div class="lbv-report">
-				<span
-					class="lbv-report__verdict"
-					class:lbv-report__verdict--pass={report.passed}
-					class:lbv-report__verdict--fail={!report.passed}
-				>
-					{#if report.passed}
-						<CircleCheck size={14} aria-hidden="true" />
-						<span>All checks passed</span>
-					{:else}
-						<CircleX size={14} aria-hidden="true" />
-						<span>One or more checks failed</span>
-					{/if}
-				</span>
-				<ul class="lbv-checks" role="list">
-					{#each report.checks as check (check.name)}
-						<li class="lbv-check" data-passed={check.passed}>
-							<span
-								class="lbv-check__icon"
-								class:lbv-check__icon--pass={check.passed}
-								class:lbv-check__icon--fail={!check.passed}
-							>
-								{#if check.passed}
-									<CircleCheck size={13} aria-hidden="true" />
-								{:else}
-									<CircleX size={13} aria-hidden="true" />
-								{/if}
-							</span>
-							<div class="lbv-check__body">
-								<span class="lbv-check__name">{check.name}</span>
-								<p class="lbv-check__detail">{check.detail}</p>
-								{#if !check.passed && check.remedy}
-									<p class="lbv-check__remedy">
-										<span class="lbv-check__remedy-lead">Fix:</span>
-										{check.remedy}
-									</p>
-								{/if}
-							</div>
-						</li>
-					{/each}
-				</ul>
-			</div>
-		{:else}
-			<p class="lbv-note">Not validated this session.</p>
-		{/if}
-	</div>
+	{/if}
+	{@render children()}
 </SettingsSection>
 
 <style>
@@ -116,33 +120,7 @@
 		flex-direction: column;
 		gap: 12px;
 		padding: 14px 20px;
-	}
-	.lbv-row {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-	}
-	.lbv-row__k {
-		font-size: max(11px, var(--text-floor, 0px));
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--text-3);
-	}
-	.lbv-row__v {
-		font-family: var(--font-mono, monospace);
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-1);
-		background: var(--surface-2);
-		border: 1px solid var(--border-default);
-		border-radius: var(--r-tol);
-		padding: 2px 8px;
-	}
-
-	.lbv-note {
-		margin: 0;
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-3);
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.lbv-status {
 		margin: 0;
@@ -257,6 +235,16 @@
 		line-height: 1.5;
 		overflow-wrap: break-word;
 		word-break: break-word;
+	}
+	.lbv-check__detail :global(.md-root),
+	.lbv-check__remedy :global(.md-root),
+	.lbv-check__remedy :global(.md-p) {
+		font-family: inherit;
+		color: inherit;
+	}
+	.lbv-check__remedy :global(.md-root),
+	.lbv-check__remedy :global(.md-p) {
+		display: inline;
 	}
 	.lbv-check__remedy-lead {
 		font-weight: 600;
