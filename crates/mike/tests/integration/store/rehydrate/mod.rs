@@ -10,6 +10,8 @@ mod session_head;
 mod session_listing_scans;
 #[path = "session_machine.rs"]
 mod session_machine;
+#[path = "session_search.rs"]
+mod session_search;
 #[path = "session_summary.rs"]
 mod session_summary;
 #[path = "support.rs"]

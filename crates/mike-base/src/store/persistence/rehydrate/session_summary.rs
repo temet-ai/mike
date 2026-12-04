@@ -51,7 +51,11 @@ fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilt
             .push_bind(search)
             .push(" OR s.title ILIKE '%' || ")
             .push_bind(search)
-            .push(" || '%')");
+            .push(" || '%' OR (length(")
+            .push_bind(search)
+            .push(") >= 4 AND s.session_uuid::text LIKE lower(")
+            .push_bind(search)
+            .push(") || '%'))");
         sep = " AND ";
     }
     if let Some(project) = filter.project {
