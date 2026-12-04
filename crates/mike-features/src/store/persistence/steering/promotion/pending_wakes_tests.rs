@@ -218,3 +218,92 @@ async fn recover_stale_wakes_after_a_change_rechecks_once_the_claim_can_be_stale
     db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn claim_due_wakes_after_finding_none_stays_quiet_until_interventions_change()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let feed = fed(&handle);
+    let now = chrono::Utc::now();
+    assert!(
+        handle
+            .steerer()
+            .claim_due_wakes_at(now, 10)
+            .await?
+            .is_empty()
+    );
+    let wake = pending_wake(&handle).await?;
+    let much_later = now + chrono::Duration::seconds(3600);
+    assert!(
+        handle
+            .steerer()
+            .claim_due_wakes_at(much_later, 10)
+            .await?
+            .is_empty(),
+        "no interventions change reached the feed, so the claim is not sent"
+    );
+    feed.record(RowChangedTable::Requests, None);
+    assert!(
+        handle
+            .steerer()
+            .claim_due_wakes_at(much_later, 10)
+            .await?
+            .is_empty()
+    );
+    feed.record(RowChangedTable::Interventions, None);
+    assert_eq!(
+        handle.steerer().claim_due_wakes_at(much_later, 10).await?,
+        vec![wake]
+    );
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn claim_due_wakes_with_a_later_pending_wake_rechecks_once_it_is_due()
+-> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let _feed = fed(&handle);
+    let wake = pending_wake(&handle).await?;
+    sqlx::query(
+        "UPDATE steering.interventions SET deliver_after = now() + interval '600 seconds'
+          WHERE id = $1",
+    )
+    .bind(wake)
+    .execute(handle.pool())
+    .await?;
+    let now = chrono::Utc::now();
+    assert!(
+        handle
+            .steerer()
+            .claim_due_wakes_at(now, 10)
+            .await?
+            .is_empty()
+    );
+    sqlx::query("UPDATE steering.interventions SET deliver_after = now() WHERE id = $1")
+        .bind(wake)
+        .execute(handle.pool())
+        .await?;
+    let before_due = now + chrono::Duration::seconds(60);
+    assert!(
+        handle
+            .steerer()
+            .claim_due_wakes_at(before_due, 10)
+            .await?
+            .is_empty(),
+        "before the earliest deliver_after the claim is not sent"
+    );
+    let after_due = now + chrono::Duration::seconds(700);
+    assert_eq!(
+        handle.steerer().claim_due_wakes_at(after_due, 10).await?,
+        vec![wake]
+    );
+    db.cleanup().await?;
+    Ok(())
+}

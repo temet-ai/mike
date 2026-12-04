@@ -5,6 +5,7 @@ use super::super::super::PersistError;
 use crate::store::models::RowChangedTable;
 
 const NO_PENDING_WAKES: &str = "steering.no_pending_wakes";
+const NO_DUE_WAKES: &str = "steering.no_due_wakes";
 const NO_STALE_WAKES: &str = "steering.no_stale_wakes";
 const STALE_WAKES_SEEN: &str = "steering.stale_wakes_seen";
 const STALE_RECHECK_SECS: i64 = 125;
@@ -51,6 +52,38 @@ pub struct WakeFinal {
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     pub async fn claim_due_wakes(self, limit: i64) -> Result<Vec<i64>, PersistError> {
+        self.claim_due_wakes_at(Utc::now(), limit).await
+    }
+
+    async fn claim_due_wakes_at(
+        self,
+        now: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<i64>, PersistError> {
+        if self.is_fresh(NO_DUE_WAKES, INTERVENTIONS, now) {
+            return Ok(Vec::new());
+        }
+        let ticket = self.fresh_ticket();
+        let claimed = self.claim_due_wakes_query(limit).await?;
+        if claimed.is_empty() {
+            let next_due = self.next_pending_deliver_after().await?;
+            self.mark_fresh(NO_DUE_WAKES, ticket, next_due);
+        }
+        Ok(claimed)
+    }
+
+    async fn next_pending_deliver_after(self) -> Result<Option<DateTime<Utc>>, PersistError> {
+        crate::metrics::time_db("next_pending_deliver_after", async move {
+            Ok(sqlx::query_scalar!(
+                "SELECT min(deliver_after) AS next_due FROM steering.interventions WHERE wake_state = 'pending'"
+            )
+            .fetch_one(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    async fn claim_due_wakes_query(self, limit: i64) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("claim_due_wakes", async move {
             Ok(sqlx::query_scalar!(
                 r#"WITH due AS (
