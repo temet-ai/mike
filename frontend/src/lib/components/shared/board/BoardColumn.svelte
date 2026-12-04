@@ -90,8 +90,9 @@
 		left: 16px;
 		right: 16px;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2, 8px);
+		gap: 2px var(--space-2, 8px);
 		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}

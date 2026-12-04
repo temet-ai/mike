@@ -33,34 +33,36 @@ import type { FlowActivity, FlowDataset } from './types';
  */
 const SVC_W = 150;
 /** Tall enough for the name and status lines at that floor, with the text inside the border. */
-const SVC_H = 40;
+const SVC_H = 44;
 const S_X = 40;
-const S_W = 260;
+const S_W = 300;
 const A_X = S_X + S_W + 8;
-const A_W = 720;
+/** Three agent columns of CW with a gutter, and the margins the connectors run in. */
+const A_W = 888;
 /** Where the mike column starts: after the agents column and the gutter the traces run in. */
 const STRIP_X = A_X + A_W + 88;
 /** Two service columns of SVC_W with a gap and a margin on each side for the spines. */
 const STRIP_W = 348;
 const OUT_X = STRIP_X + STRIP_W + 24;
-/** Wide enough for "OUTSIDE THE BOUNDARY" and its count inside the column's padding. */
-const OUT_W = 296;
+/** The outside column's caption wraps its count under the label when the two do not fit. */
+const OUT_W = 256;
 /** The board's natural width: the outside column and a margin. */
 export const BOARD_W = OUT_X + OUT_W + 16;
 const AX0 = A_X + 28;
 const AY0 = 100;
 const COLS = 3;
-const PITCH_X = 232;
+const PITCH_X = 288;
 const PITCH_Y = 70;
-const CW = 216;
+/** Wide enough for "frontend-developer" and "#10 · DONE 22:14:30" at the on-screen text floor. */
+const CW = 272;
 /** The session column's nodes: wide enough for "IDLE · 3 AGENTS RUNNING" inside the border. */
 const S_NODE_X = 48;
-const S_NODE_W = 250;
+const S_NODE_W = 288;
 const CH = 56;
 /** Tool chips hold a name and a state that may wrap to two lines. */
-const TOOL_W = 220;
+const TOOL_W = 240;
 const TOOL_H = 52;
-const TOOL_PITCH_X = 232;
+const TOOL_PITCH_X = 288;
 const TOOL_ROW_Y = 60;
 const TERM_HEAD_Y = 306;
 const MIN_AGENT_ROWS = 3;
@@ -137,6 +139,8 @@ export interface BoardLayoutOpts {
 	readonly mikeOut: ReadonlyArray<readonly [string, string]>;
 	/** How each agent's work ended, by identity key; the same evidence the agent pane reads. */
 	readonly agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
+	/** What the session is called everywhere (sessionDisplayName); the session node reads "Session <id>" without it. */
+	readonly sessionName?: string | null;
 	/** The wall clock when the board shows the live edge; `atMs` when it replays the past. */
 	readonly nowMs?: number;
 }
@@ -480,7 +484,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'model',
 		x: OUT_X,
-		y: 44,
+		y: 80,
 		w: OUT_W,
 		h: 48,
 		name: 'Anthropic',
@@ -494,7 +498,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'router',
 		x: OUT_X,
-		y: 172,
+		y: 208,
 		w: OUT_W,
 		h: 48,
 		name: 'OpenRouter',
@@ -507,7 +511,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'embed',
 		x: OUT_X,
-		y: 300,
+		y: 336,
 		w: OUT_W,
 		h: 48,
 		name: 'Ollama',
@@ -520,7 +524,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'internet',
 		x: OUT_X,
-		y: 428,
+		y: 464,
 		w: OUT_W,
 		h: 48,
 		name: 'Internet',
@@ -585,7 +589,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			kind: 'service',
 			icon: serviceIcon(key),
 			x: BG_X,
-			y: BACKGROUND_HEAD_Y + SECTION_LABEL_H + SECTION_GAP + i * 48,
+			y: BACKGROUND_HEAD_Y + SECTION_LABEL_H + SECTION_GAP + i * 52,
 			w: SVC_W,
 			h: SVC_H,
 			name: SERVICE_NAME[key],
@@ -601,8 +605,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		x: S_NODE_X,
 		y: 100,
 		w: S_NODE_W,
-		h: 56,
-		name: `Session ${shortSessionId(dataset.sessionId)}`,
+		h: 68,
+		name: opts.sessionName || `Session ${shortSessionId(dataset.sessionId)}`,
 		sub: runState.label.toUpperCase(),
 		state: runState.kind === 'idle' ? 'quiet' : 'busy'
 	});
@@ -615,7 +619,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			kind: 'peer',
 			icon: 'peer',
 			x: S_NODE_X,
-			y: 172,
+			y: 180,
 			w: S_NODE_W,
 			h: 48,
 			name: `Peer ${peerId.slice(-8)}`,
@@ -634,7 +638,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			kind: 'group',
 			icon: 'group',
 			x: S_NODE_X,
-			y: 236,
+			y: 244,
 			w: S_NODE_W,
 			h: 48,
 			name: 'Sidecars',

@@ -187,6 +187,7 @@
 						bind:naturalHeight={boardHeight}
 						bind:focusRequest
 						agentEvidence={agentStatus.evidence}
+						sessionName={title ?? namedCoordinator}
 					/>
 				</FlowBoardViewport>
 			</div>

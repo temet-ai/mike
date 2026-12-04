@@ -52,6 +52,8 @@
 		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
 		/** How each agent's work ended, by identity key; shared with the agent pane. */
 		agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
+		/** What the session is called everywhere (sessionDisplayName); the session node carries it. */
+		sessionName?: string | null;
 	}
 
 	let {
@@ -67,7 +69,8 @@
 		overlay = [],
 		naturalHeight = $bindable(0),
 		focusRequest = $bindable(null),
-		agentEvidence
+		agentEvidence,
+		sessionName = null
 	}: Props = $props();
 
 	/** At the live edge a running agent's time and staleness follow the wall clock, not the last event. */
@@ -116,6 +119,7 @@
 			events: connections.events,
 			mikeOut: MIKE_OUT_PAIRS,
 			agentEvidence,
+			sessionName,
 			nowMs
 		})
 	);

@@ -44,7 +44,7 @@
 	}
 
 	const SHAPE: Readonly<Record<NodeKind, Shape>> = {
-		session: { cuts: 4, edge: 'var(--edge-md)', w: 176, h: 56 },
+		session: { cuts: 4, edge: 'var(--edge-md)', w: 176, h: 68 },
 		peer: { cuts: 4, edge: 'var(--edge-md)', w: 144, h: 48 },
 		agent: { cuts: 4, edge: 'var(--edge-sm)', w: 150, h: 40 },
 		group: { cuts: 2, edge: 'var(--edge-sm)', w: 150, h: 40 },
@@ -90,6 +90,10 @@
 	const nameSize = $derived(
 		isService ? 9 : kind === 'agent' || kind === 'tool' || kind === 'group' ? 10 : 11
 	);
+	/** A title or a sentence-like label wraps at its spaces; a hyphenated type name stays on one line. */
+	const wrapsName = $derived(
+		kind === 'session' || (!isService && /\s/.test(name.trim()) && name.trim().length > 18)
+	);
 	const selected = $derived(state === 'selected');
 
 	const ringToken = $derived(RING[state] ?? `var(--ident-${family}-line)`);
@@ -125,7 +129,7 @@
 		class={cn('node-chip__shape', shape.cuts === 4 ? 'edge edge-4' : 'edge')}
 		style="position: absolute; inset: 0; width: 100%; height: 100%; --edge: {shape.edge}; --edge-pad: 0px; --edge-line: {ringToken}; --edge-surface: {fillToken};"
 		aria-label="Inspect {name} · {state}"
-		title={name}
+		title={sub ? `${name} · ${sub}` : name}
 		aria-pressed={selected}
 		onclick={select}
 	>
@@ -142,9 +146,9 @@
 				{@html iconEntry.svg}
 			{/if}
 		</span>
-		<span class="node-chip__text" style="padding-left: {plateWidth + 9}px;">
+		<span class="node-chip__text" style="padding-left: {plateWidth + 6}px;">
 			<span
-				class={isService ? 'machine node-chip__name' : 'node-chip__name'}
+				class={cn('node-chip__name', isService && 'machine', wrapsName && 'node-chip__name--wrap')}
 				style="font-size: max({nameSize}px, var(--text-floor, 0px)); color: {nameColor};"
 			>
 				{name}
@@ -187,15 +191,24 @@
 		justify-content: center;
 		gap: 1px;
 		min-width: 0;
-		padding-right: 8px;
+		padding-right: 4px;
 		box-sizing: border-box;
 	}
 	.node-chip__name {
 		font-family: var(--font-mono);
-		line-height: 1.2;
-		/* A name is never cut: it breaks after a hyphen or space, never inside a word, and the chip's text block stays centred. */
+		line-height: 1.1;
+		/* One line, so the text block is never taller than its node; the chip is sized for its names, and a name that still does not fit ends in an ellipsis with the full name in the button's title. */
 		min-width: 0;
-		overflow-wrap: normal;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* A title or label with spaces wraps to the lines the node has instead of ending in an ellipsis. */
+	.node-chip__name--wrap {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		overflow-wrap: anywhere;
 	}
 	.node-chip__name.machine {
 		white-space: nowrap;
@@ -204,9 +217,11 @@
 	}
 	.node-chip__sub {
 		font-size: max(9px, var(--text-floor, 0px));
-		letter-spacing: 0.06em;
+		letter-spacing: 0.03em;
+		line-height: 1.1;
 		min-width: 0;
-		/* A long state wraps at its spaces inside the chip, never inside a word. */
-		overflow-wrap: normal;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 </style>

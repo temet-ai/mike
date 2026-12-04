@@ -107,3 +107,40 @@
 		</div>
 	{/snippet}
 </Story>
+
+<Story
+	name="Long names"
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('Waiting sessions status for the whole fleet')).toBeVisible();
+		await expect(canvas.getByText('frontend-developer')).toBeVisible();
+		await expect(canvas.getByText('#10 · DONE 22:14:30')).toBeVisible();
+	}}
+>
+	{#snippet template()}
+		<div
+			data-design="funk"
+			style="position: relative; width: 640px; height: 120px; background: var(--surface-bg); padding: 16px;"
+		>
+			<NodeChip
+				kind="session"
+				name="Waiting sessions status for the whole fleet"
+				sub="IDLE"
+				icon="session"
+				w={288}
+				h={68}
+				x={0}
+				y={0}
+			/>
+			<NodeChip
+				kind="agent"
+				name="frontend-developer"
+				sub="#10 · DONE 22:14:30"
+				icon="agent"
+				w={272}
+				h={56}
+				x={320}
+				y={0}
+			/>
+		</div>
+	{/snippet}
+</Story>

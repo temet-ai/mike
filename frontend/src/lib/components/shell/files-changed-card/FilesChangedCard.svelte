@@ -285,7 +285,9 @@
 			<FileCode2 size={13} aria-hidden="true" />
 			Files changed
 		{/if}
-		<span class="fc-total">{files.length}</span>
+		{#if !loading && !error}
+			<span class="fc-total">{files.length}</span>
+		{/if}
 		{#if !loading && !error && hasDirectories}
 			<div class="fc-tree-actions">
 				<button
