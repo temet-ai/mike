@@ -809,7 +809,10 @@ Enum text columns from earlier versions (`method`, `status`, `turn_type`, `turn_
 (`method_id`, `status_id`, `turn_type_id`, `turn_origin_id`). Error text moved to `requests.errors`.
 
 `operator_turn_id` is the canonical turn-membership fact, stamped by the Rust classifier when a turn is opened
-or extended. `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
+or extended. A `subagent` request with a `claude_code_agent_id` takes the turn of the request that dispatched its
+agent and stays NULL until that dispatch's result names the agent; a `subagent` or `workflow_subagent` request of an
+agent a Workflow script started takes the turn of the request whose Workflow call carries the same
+`claude_code_prompt_id`. Only one without an agent id takes the turn open at its time (#637). `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
 in a trailing `ALTER TABLE` block (see FK Cycle section below).
 
 `predecessor_request_id`, `predecessor_rule_id` and `request_number` are materialised at capture — an `UPDATE`
@@ -866,7 +869,8 @@ every row captured before 2026-11-17.
 | `correction_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential |
 | `agent_instance_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `agents.instances(id)` ON DELETE SET NULL |
 | `operator_turn_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `memory.operator_turns(id)` ON DELETE SET NULL |
-| `claude_code_agent_id` | `TEXT NULL` | Captured `x-claude-code-agent-id` header; present only on workflow sub-agent requests. Unindexed — low cardinality per session, not a join key |
+| `claude_code_prompt_id` | `TEXT GENERATED ALWAYS AS (...) VIRTUAL` | The `x-claude-code-prompt-id` header read from `request_headers` (`20261204170100`); the operator prompt the request serves. A Workflow-started agent carries its launching prompt's id. Not indexed: reach it through a request id or the session's Workflow calls |
+| `claude_code_agent_id` | `TEXT NULL` | Captured `x-claude-code-agent-id` header, sent on every sub-agent request (Agent- and Workflow-started) and on agent label side calls. Matched within a session to `agents.dispatches.worker_producer_id`; not indexed, the session index narrows the rows first |
 | `predecessor_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential. Preceding request in the same session/agent-instance chain |
 | `predecessor_rule_id` | `SMALLINT NULL` | FK → `requests.predecessor_rules(id)` (`thread_link`=1, `thread_start`=2, `lane_fallback`=3, `none`=4): which rule chose `predecessor_request_id`. NULL on rows captured before 2026-11-17 |
 | `request_number` | `BIGINT NULL` | 1-based session-chronological ordinal, ordered by `(created_at, id)` |

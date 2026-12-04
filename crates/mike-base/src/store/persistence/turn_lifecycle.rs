@@ -34,8 +34,14 @@ pub struct TurnLifecycleCtx {
     pub disposition: TurnDisposition,
     pub human_prompt: String,
     pub is_streaming: bool,
-    /// The request's origin is `subagent`, the only origin that inherits a turn.
     pub subagent: bool,
+    pub has_agent_id: bool,
+}
+
+impl TurnLifecycleCtx {
+    fn waits_for_dispatch(&self) -> bool {
+        self.subagent && self.has_agent_id
+    }
 }
 
 pub fn opened_by_code(disposition: TurnDisposition) -> Option<&'static str> {
@@ -222,7 +228,6 @@ async fn write_nonstreaming_response(
     Ok(())
 }
 
-/// Refreshes the turn a subagent request inherited; says whether it had one.
 async fn materialize_inherited_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request_db_id: i64,
@@ -244,6 +249,9 @@ pub async fn apply_operator_turn_lifecycle(
     }
     write_nonstreaming_response(tx, ctx, response_body).await?;
     if ctx.subagent && materialize_inherited_turn(tx, ctx.request_db_id).await? {
+        return Ok(None);
+    }
+    if ctx.waits_for_dispatch() {
         return Ok(None);
     }
     let open_turn_id = sqlx::query_scalar!(

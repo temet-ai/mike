@@ -252,7 +252,7 @@ async fn producer_link_selects_spawning_turn_instead_of_newer_open_turn() -> any
         .await?;
     sqlx::query(
         "UPDATE requests.requests SET operator_turn_id=NULL, agent_instance_id=NULL,
-        request_headers='[[\"x-claude-code-agent-id\",\"worker-test\"]]'::jsonb WHERE id=950003",
+        claude_code_agent_id='worker-test' WHERE id=950003",
     )
     .execute(&handle.pool)
     .await?;

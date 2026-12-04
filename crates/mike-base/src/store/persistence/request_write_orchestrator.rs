@@ -88,7 +88,7 @@ impl PersistHandle {
             self.reconcile_after_commit(
                 request_db_id,
                 &dispatch_wire_ids,
-                req.turn_origin == "subagent",
+                super::agent_instance_capture::is_subagent_origin(&req.turn_origin),
             )
             .await;
 
@@ -128,7 +128,7 @@ impl PersistHandle {
     ) -> Result<(), PersistError> {
         let tool_uses =
             req.capture_writes.tool_use_failed || req.tool_calls.iter().any(|call| !call.complete);
-        let subagent = req.turn_origin == "subagent";
+        let subagent = super::agent_instance_capture::is_subagent_origin(&req.turn_origin);
         if !tool_uses && !subagent && req.failed_stream_blocks.is_empty() {
             return Ok(());
         }

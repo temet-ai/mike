@@ -123,6 +123,8 @@ pub mod unresolved_session_backfill;
 pub mod work_items;
 pub mod work_items_backfill;
 pub mod worker_leases;
+#[cfg(test)]
+mod worker_repair_migration_tests;
 pub mod workspace;
 
 use std::collections::HashSet;

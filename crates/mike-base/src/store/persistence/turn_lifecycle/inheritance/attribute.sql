@@ -6,7 +6,7 @@ WITH RECURSIVE parents AS NOT MATERIALIZED (
     JOIN requests.turn_origins o ON o.id = r.turn_origin_id
     WHERE r.operator_turn_id IS NULL
       AND r.id = ANY($1::bigint[])
-      AND o.code = 'subagent'
+      AND o.code IN ('subagent', 'workflow_subagent')
 ), ancestry AS (
     SELECT id AS request_id, id AS ancestor_id, session_id FROM targets
     UNION
@@ -30,6 +30,9 @@ WITH RECURSIVE parents AS NOT MATERIALIZED (
         SELECT count(*) AS count FROM parents WHERE request_id = r.id
     ) links
     WHERE r.operator_turn_id IS NULL
+      -- A worker request with an agent id waits for its dispatch instead of taking the
+      -- turn open at its time (#637): a background agent outlives its dispatching turn.
+      AND r.claude_code_agent_id IS NULL
       AND (start.created_at, start.id) <= (r.created_at, r.id)
       AND links.count = 0
     ORDER BY r.id, start.created_at DESC, start.id DESC

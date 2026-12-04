@@ -24,7 +24,7 @@ pub async fn inherited_request_turn(
         "SELECT r.operator_turn_id FROM requests.requests r
          JOIN memory.operator_turns t ON t.id = r.operator_turn_id
          JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-         WHERE r.id = $1 AND o.code = 'subagent'",
+         WHERE r.id = $1 AND o.code IN ('subagent', 'workflow_subagent')",
     )
     .bind(request_id)
     .fetch_optional(&mut **tx)
@@ -32,9 +32,13 @@ pub async fn inherited_request_turn(
 }
 
 #[cfg(test)]
+mod background_agent_tests;
+#[cfg(test)]
 pub mod call_count_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workflow_agent_tests;
 
 #[cfg(test)]
 thread_local! {

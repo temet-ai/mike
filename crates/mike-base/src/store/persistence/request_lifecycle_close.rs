@@ -16,6 +16,9 @@ struct AbortedRequestFacts {
 
 impl AbortedRequestFacts {
     fn disposition(&self) -> TurnDisposition {
+        if self.waits_for_dispatch() {
+            return TurnDisposition::Ignore;
+        }
         let class = classify_prompt(&PromptInput {
             text: &self.human_prompt,
             last_user_message: Some(&self.last_user_message),
@@ -34,6 +37,10 @@ impl AbortedRequestFacts {
 
     fn is_main_lane_without_agent(&self) -> bool {
         !self.has_agent_id && matches!(self.turn_origin.as_str(), "primary" | "primary_first")
+    }
+
+    fn waits_for_dispatch(&self) -> bool {
+        self.has_agent_id && super::agent_instance_capture::is_subagent_origin(&self.turn_origin)
     }
 }
 
