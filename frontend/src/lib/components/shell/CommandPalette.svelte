@@ -31,6 +31,7 @@
 	import { listSessions, ApiError } from '$lib/api';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
@@ -459,17 +460,16 @@
 		].map((sess) => {
 			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
 			const where = sess.cwd ?? sess.project;
-			const folder = where ? where.split('/').filter(Boolean).pop() : undefined;
-			const named = Boolean(sess.title);
+			const name = sessionDisplayName(sess);
 			const descParts: string[] = [];
-			if (named || folder) descParts.push(shortSessionId(sess.id));
-			if (where && named) descParts.push(where);
+			if (name !== shortSessionId(sess.id)) descParts.push(shortSessionId(sess.id));
+			if (where && sess.title) descParts.push(where);
 			descParts.push(`${sess.request_count} request${sess.request_count === 1 ? '' : 's'}`);
 			return {
 				kind: 'route',
 				id: `session:${sess.id}`,
 				section: 'sessions',
-				title: sess.title ?? folder ?? shortSessionId(sess.id),
+				title: name,
 				description: descParts.join(' · '),
 				matched: isIdMatch ? undefined : contentMatch(sess, queryTrimmed),
 				icon: MessageSquare,
