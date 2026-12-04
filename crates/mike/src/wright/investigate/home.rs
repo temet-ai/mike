@@ -142,6 +142,7 @@ pub(crate) fn settings(tools: &[&str]) -> Value {
         "disableAllHooks": true,
         "autoUpdates": false,
         "includeCoAuthoredBy": false,
+        "autoCompactWindow": 1_000_000,
         "permissions": { "allow": allow, "defaultMode": "dontAsk" },
     })
 }
