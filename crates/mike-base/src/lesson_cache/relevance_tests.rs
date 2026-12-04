@@ -41,7 +41,9 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
         1,
     );
     assert!(selected[0].text.contains("cargo"));
-    cache.delivered("session", &selected);
+    cache
+        .holdings()
+        .hold("session", &[(selected[0].id, selected[0].revision)]);
     let next = cache.select(
         &snapshot.for_project("project").iter().collect::<Vec<_>>(),
         "session",
@@ -120,22 +122,26 @@ fn pending_queries_are_bounded_and_repeated_queries_are_coalesced() {
 }
 
 #[test]
-fn delivered_lesson_returns_only_after_resend_window_and_long_queries_still_queue() {
+fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
     let snapshot = LessonSnapshot::from_pairs([(
         "project".into(),
         vec![("correction".into(), "Reuse cargo results".into())],
     )]);
     let cache = LessonRelevance::default();
     let candidates = snapshot.for_project("project").iter().collect::<Vec<_>>();
-    cache.observe_request("session");
     let selected = cache.select(&candidates, "session", "cargo", 1);
-    cache.delivered("session", &selected);
-    for _ in 1..RESEND_AFTER_REQUESTS {
-        cache.observe_request("session");
+    cache
+        .holdings()
+        .hold("session", &[(selected[0].id, selected[0].revision)]);
+    for _ in 0..100 {
         assert!(cache.select(&candidates, "session", "cargo", 1).is_empty());
     }
-    cache.observe_request("session");
+    cache.holdings().forget("session");
     assert_eq!(cache.select(&candidates, "session", "cargo", 1).len(), 1);
+}
+
+#[test]
+fn long_queries_still_queue_in_bounded_chunks() {
     let mut state = State::default();
     queue_query(
         &mut state,

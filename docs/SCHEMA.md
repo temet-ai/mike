@@ -2501,7 +2501,11 @@ the `session_lessons` stage never injects a lesson the session holds, across res
 `record_lesson_holdings` (`store/persistence/lesson_injections/holdings.rs`) from `POST
 /api/lessons/for-prompt` (route `mod`) and from the stage (`proxy` when it injects, `body` for a lesson tag
 it sees in a request); a client `refresh` deletes the session's rows (`forget_lesson_holdings`). Read at
-startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage checks.
+startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage and the
+client route's selection check. A lesson the proxy injected counts as held only while the session's current
+thread root holds the block that carried it (`block_source`, `block_sha256`, added in
+`20261204160000_lesson_holdings_carrier_block.sql`, temet-ai/mike#617); after a compaction it may go again.
+Rows with no block (routes `mod` and `body`) count as held until the revision changes or the client refreshes.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2509,7 +2513,9 @@ startup by `recent_lesson_holdings` (the last seven days) into the in-memory rec
 | `lesson_id` | `BIGINT NOT NULL` | FK `memory.lessons(id)` ON DELETE CASCADE; part of the primary key |
 | `revision` | `INTEGER NOT NULL` | The lesson's revision the session holds |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('mod', 'proxy', 'body')` |
-| `held_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the held revision changes |
+| `held_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the held revision or block changes |
+| `block_source` | `TEXT NULL` | Source attribute of the block that carried a proxy-injected lesson |
+| `block_sha256` | `TEXT NULL` | SHA-256 of that block's trimmed inner text, as `requests.injected_blocks.content_sha256` |
 
 **Indexes:**
 - primary key `(session_uuid, lesson_id)`

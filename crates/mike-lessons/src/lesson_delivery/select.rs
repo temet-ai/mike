@@ -149,18 +149,6 @@ pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
         .collect()
 }
 
-pub fn mark_delivered(
-    snapshot: &LessonSnapshot,
-    session_id: &str,
-    project_path: &str,
-    sent: &[DeliveredLesson],
-) {
-    let lessons: Vec<_> = project_pool(snapshot, session_id, project_path)
-        .filter(|lesson| sent.iter().any(|given| given.id == lesson.id))
-        .collect();
-    snapshot.relevance.delivered(session_id, &lessons);
-}
-
 fn revision(lesson: &InjectableLesson) -> String {
     hex::encode(Sha256::digest(
         format!("{}:{}:{:?}", lesson.kind, lesson.text, lesson.topic).as_bytes(),

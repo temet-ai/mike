@@ -53,7 +53,6 @@ pub async fn apply_session_lessons_with_floor(
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
         return RemindersOutcome::Unchanged;
     }
-    snapshot.relevance.observe_request(session_id);
     if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
         return RemindersOutcome::Unchanged;
     }
@@ -105,7 +104,7 @@ pub async fn apply_session_lessons_with_floor(
         return RemindersOutcome::Unchanged;
     };
 
-    let outcome = push_or_append_reminder(super::PushOrAppendRequest {
+    push_or_append_reminder(super::PushOrAppendRequest {
         push_deps,
         session_id,
         body_bytes,
@@ -115,14 +114,7 @@ pub async fn apply_session_lessons_with_floor(
         source_request_id: 0,
         request_id,
     })
-    .await;
-    if matches!(
-        outcome,
-        RemindersOutcome::Appended { .. } | RemindersOutcome::DeliveredOutOfBand { .. }
-    ) {
-        snapshot.relevance.delivered(session_id, &all_lessons);
-    }
-    outcome
+    .await
 }
 
 fn catalog_topics(all_lessons: &[&InjectableLesson], snapshot: &LessonSnapshot) -> Vec<String> {

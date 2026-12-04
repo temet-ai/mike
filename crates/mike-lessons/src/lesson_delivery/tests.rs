@@ -184,7 +184,10 @@ fn lessons_for_a_prompt_carry_their_ids_and_are_given_once() {
     let first = select_for_prompt(request(&snapshot, &[]));
     assert_eq!(first.len(), 2);
     assert_eq!(select_for_prompt(request(&snapshot, &[])).len(), 2);
-    mark_delivered(&snapshot, "s1", "/repo", &first[..1]);
+    snapshot
+        .relevance
+        .holdings()
+        .hold("s1", &[(first[0].id, first[0].rev)]);
     let second = select_for_prompt(request(&snapshot, &[]));
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].id, first[1].id);
@@ -195,7 +198,6 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
     let snapshot = snapshot();
     let first = select_for_prompt(request(&snapshot, &[]));
     let versions = first.iter().map(|l| (l.id, l.revision.clone())).collect();
-    snapshot.relevance.forget_session("s1");
     let mut held = request(&snapshot, &[]);
     held.held_versions = Some(&versions);
     assert!(select_for_prompt(held).is_empty());
@@ -203,7 +205,7 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
     let mut refresh = request(&snapshot, &[]);
     refresh.held_versions = Some(&stale);
     assert_eq!(select_for_prompt(refresh).len(), 2);
-    snapshot.relevance.forget_session("s1");
+    snapshot.relevance.holdings().forget("s1");
     assert_eq!(select_for_prompt(request(&snapshot, &[])).len(), 2);
 }
 

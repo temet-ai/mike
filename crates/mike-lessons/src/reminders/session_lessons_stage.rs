@@ -2,12 +2,14 @@ use bytes::Bytes;
 
 use crate::extract::request::TurnOrigin;
 use crate::features_settings::RemindersOverlay;
+use crate::held_blocks::BlockKey;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
 use crate::wire::manifest::AppliedStage;
+use crate::wire::system_reminder::Producer;
 
 const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
     stage: "session_lessons",
@@ -19,21 +21,36 @@ const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
 
 pub struct SessionLessonsStage;
 
-fn hold(ctx: &StageContext<'_>, route: &'static str, lessons: &[(i64, i32)]) {
-    let fresh = ctx
-        .lesson_snapshot
-        .relevance
-        .holdings()
-        .hold(ctx.session_id, lessons);
-    spawn_record_holdings(ctx.state, ctx.session_id, route, fresh);
+fn hold(
+    ctx: &StageContext<'_>,
+    route: &'static str,
+    lessons: &[(i64, i32)],
+    carrier: Option<&BlockKey>,
+) {
+    let holdings = ctx.lesson_snapshot.relevance.holdings();
+    let fresh = match carrier {
+        Some(key) => holdings.hold_carried(ctx.session_id, lessons, key),
+        None => holdings.hold(ctx.session_id, lessons),
+    };
+    spawn_record_holdings(ctx.state, ctx.session_id, route, fresh, carrier);
+}
+
+fn lessons_block(reminder_text: &str) -> Option<BlockKey> {
+    crate::held_blocks::scan::blocks_in(reminder_text)
+        .into_iter()
+        .find(|key| key.source == Producer::Lessons.source())
 }
 
 fn record_injected(ctx: &StageContext<'_>, outcome: &RemindersOutcome) {
     let (RemindersOutcome::Appended {
-        source_finding_ids, ..
+        source_finding_ids,
+        reminder_text,
+        ..
     }
     | RemindersOutcome::DeliveredOutOfBand {
-        source_finding_ids, ..
+        source_finding_ids,
+        reminder_text,
+        ..
     }) = outcome
     else {
         return;
@@ -44,7 +61,7 @@ fn record_injected(ctx: &StageContext<'_>, outcome: &RemindersOutcome) {
         ctx.project_path,
         source_finding_ids,
     );
-    hold(ctx, "proxy", &given);
+    hold(ctx, "proxy", &given, lessons_block(reminder_text).as_ref());
 }
 
 fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
@@ -61,7 +78,7 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
         body.body(),
         body.earlier(),
     );
-    hold(ctx, "body", &tagged);
+    hold(ctx, "body", &tagged, None);
     let present = crate::lesson_delivery::already_present_ids(
         ctx.lesson_snapshot,
         ctx.session_id,

@@ -68,12 +68,6 @@ pub async fn post_for_prompt(
     lessons.lessons = above_floor(&state, &request, context, lessons.lessons).await;
     if lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
-        lesson_delivery::mark_delivered(
-            &snapshot,
-            &request.session,
-            &request.project,
-            &lessons.lessons,
-        );
         record_given(&state, &snapshot, &request.session, &lessons.lessons);
     }
     let card = if request.card {
@@ -198,7 +192,6 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
 fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &ForPromptRequest) {
     let session = request.session.as_str();
     if request.refresh {
-        snapshot.relevance.forget_session(session);
         snapshot.relevance.holdings().forget(session);
         spawn_forget_holdings(state, session);
         return;
@@ -208,7 +201,7 @@ fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &
     };
     let held = lesson_delivery::client_held(snapshot, session, &request.project, versions);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
-    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh);
+    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }
 
 fn record_given(
@@ -222,7 +215,7 @@ fn record_given(
         .map(|lesson| (lesson.id, lesson.rev))
         .collect();
     let fresh = snapshot.relevance.holdings().hold(session, &given);
-    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh);
+    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
     let bytes: usize = lessons.iter().map(|lesson| lesson.text.len()).sum();
     spawn_record_call(
         state,

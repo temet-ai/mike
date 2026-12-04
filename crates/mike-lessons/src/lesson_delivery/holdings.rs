@@ -1,6 +1,7 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use chrono::{TimeDelta, Utc};
 
+use crate::held_blocks::BlockKey;
 use crate::lesson_cache::LessonRelevance;
 use crate::lesson_cache::holdings::HeldRow;
 use crate::state::AppState;
@@ -13,6 +14,7 @@ pub fn spawn_record_holdings(
     session: &str,
     route: &'static str,
     fresh: Vec<(i64, i32)>,
+    carrier: Option<&BlockKey>,
 ) {
     let Some(persist) = state.persist.clone() else {
         return;
@@ -21,10 +23,11 @@ pub fn spawn_record_holdings(
         return;
     }
     let session = session.to_owned();
+    let carrier = carrier.cloned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         if let Err(error) = persist
             .lessons()
-            .record_lesson_holdings(&session, route, &fresh)
+            .record_lesson_holdings(&session, route, &fresh, carrier.as_ref())
             .await
         {
             tracing::warn!(session_id = %session, %error, "lesson holdings write failed");
