@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agents.instances\n             (session_id, subagent_persona, first_request_id, started_at, dispatch_id, agent_id)\n         SELECT $1, $2, r.id, r.created_at, own.id, own.agent_id\n           FROM requests.requests r\n           JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n           LEFT JOIN LATERAL (\n               SELECT d.id, d.agent_id\n                 FROM agents.dispatches d\n                 JOIN tools.uses u ON u.id = d.tool_use_id\n                WHERE o.code = 'subagent'\n                  AND d.worker_producer_id = r.claude_code_agent_id\n                  AND u.session_id = $1\n                  AND NOT EXISTS (\n                      SELECT 1 FROM agents.instances held WHERE held.dispatch_id = d.id\n                  )\n                ORDER BY d.id\n                LIMIT 1\n           ) own ON true\n          WHERE r.id = $3\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents.instances",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bd17f5e5a31152e9b3d063b707ad8343b04d904e4c25b859b1d3407c3d955925"
+}

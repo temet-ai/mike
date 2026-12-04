@@ -1664,22 +1664,30 @@ on `agent_id` prevents retiring an agent from silently deleting dispatch history
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `tool_use_id` | `BIGINT NOT NULL` | FK → `tools.uses(id)` ON DELETE CASCADE |
 | `agent_id` | `BIGINT NOT NULL` | FK → `agents.agents(id)` ON DELETE RESTRICT |
+| `worker_producer_id` | `TEXT NULL` | The `agentId` the Agent tool result names; equals the worker requests' `claude_code_agent_id` |
 
 **Indexes:**
 - `idx_agent_dispatches_agent_id`: `agent_id` (BTree)
+- `idx_agent_dispatches_worker_producer_id`: `worker_producer_id WHERE NOT NULL` (BTree partial, `20261204170000`)
+
+**View `agents.instance_dispatch_pairs`** (`20261204170001`, #636): each Agent dispatch with the `subagent` instance whose
+first request's `claude_code_agent_id` equals its `worker_producer_id` (the oldest instance when an agent id has several);
+columns `session_id`, `dispatch_id`, `agent_id`, `instance_id`. Filter by `session_id`.
 
 ---
 
 ### `agents.instances`
 
 Tracks the lifecycle of each spawned sub-agent. One row is created when a `subagent` or `workflow_subagent`
-request arrives with no instance to reuse; the post-turn job later links the Agent dispatch to it. `first_request_id` is a real FK ON DELETE SET NULL (not a soft reference).
+request arrives with no instance to reuse, and is linked to the Agent dispatch whose `worker_producer_id` equals its first request's
+`claude_code_agent_id`, at creation or by the post-turn job (#636). Migration `20261204170002` re-paired instances that
+had been paired by row order and removed the stand-in instances (no first request, no requests) that lost their dispatch. `first_request_id` is a real FK ON DELETE SET NULL (not a soft reference).
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
-| `dispatch_id` | `BIGINT NULL` | FK → `agents.dispatches(id)` ON DELETE CASCADE. NULL until the post-turn job links the Agent dispatch to an instance capture created; always NULL for `workflow_subagent` |
+| `dispatch_id` | `BIGINT NULL` | FK → `agents.dispatches(id)` ON DELETE CASCADE. NULL until the worker's agent id is matched to a dispatch; always NULL for `workflow_subagent` |
 | `agent_id` | `BIGINT NULL` | FK → `agents.agents(id)` ON DELETE SET NULL |
 | `subagent_persona` | `TEXT NULL` | Persona string from the first request |
 | `first_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL |

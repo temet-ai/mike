@@ -36,7 +36,6 @@ mod tests {
         handle
             .insert_request_initial(&orchestrator, true, IdMode::Ensure)
             .await?;
-        handle.create_instances_for_dispatches(&session_id).await?;
 
         let session_db_id: i64 = sqlx::query_scalar(
             "SELECT id FROM sessions.sessions WHERE session_uuid = $1::text::uuid",
@@ -46,10 +45,9 @@ mod tests {
         .await?;
 
         let instance_id: i64 = sqlx::query_scalar(
-            "UPDATE agents.instances
-                SET subagent_persona = $2, first_request_id = NULL, started_at = NULL
-              WHERE session_id = $1
-              RETURNING id",
+            "INSERT INTO agents.instances (session_id, subagent_persona)
+             VALUES ($1, $2)
+             RETURNING id",
         )
         .bind(session_db_id)
         .bind(persona)
@@ -175,6 +173,7 @@ mod tests {
         subagent.turn_origin = "subagent".to_string();
         subagent.message_count = 1;
         subagent.subagent_persona = Some("code-reviewer".to_string());
+        subagent.claude_code_agent_id = Some("a5ea1ed5ea1ed5ea1".to_string());
         subagent.system_prompt = crate::store::models::SystemPromptObservation {
             blocks: Some(sample_system_blocks("code-reviewer role body")),
             ..Default::default()
@@ -192,6 +191,18 @@ mod tests {
         .await?;
         assert_eq!(before, (None, None), "ledger row must start unstamped");
 
+        let mut results = crate::store::tests::make_test_request(
+            Some(crate::store::models::RequestId::from_raw(98_003)),
+            &session_id,
+        );
+        results.tool_results_in_body =
+            vec![super::super::dispatch_instances_pairing_tests::launched(
+                "tu-stamp-001",
+                "a5ea1ed5ea1ed5ea1",
+            )];
+        handle
+            .insert_request_initial(&results, false, IdMode::Ensure)
+            .await?;
         handle.create_instances_for_dispatches(&session_id).await?;
 
         let (instance_id, agent_id): (Option<i64>, Option<i64>) = sqlx::query_as(

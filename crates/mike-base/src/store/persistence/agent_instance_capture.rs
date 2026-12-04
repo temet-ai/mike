@@ -130,9 +130,24 @@ async fn create_instance(
     request_db_id: i64,
 ) -> Result<i64, PersistError> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO agents.instances (session_id, subagent_persona, first_request_id, started_at)
-         SELECT $1, $2, r.id, r.created_at
+        "INSERT INTO agents.instances
+             (session_id, subagent_persona, first_request_id, started_at, dispatch_id, agent_id)
+         SELECT $1, $2, r.id, r.created_at, own.id, own.agent_id
            FROM requests.requests r
+           JOIN requests.turn_origins o ON o.id = r.turn_origin_id
+           LEFT JOIN LATERAL (
+               SELECT d.id, d.agent_id
+                 FROM agents.dispatches d
+                 JOIN tools.uses u ON u.id = d.tool_use_id
+                WHERE o.code = 'subagent'
+                  AND d.worker_producer_id = r.claude_code_agent_id
+                  AND u.session_id = $1
+                  AND NOT EXISTS (
+                      SELECT 1 FROM agents.instances held WHERE held.dispatch_id = d.id
+                  )
+                ORDER BY d.id
+                LIMIT 1
+           ) own ON true
           WHERE r.id = $3
          RETURNING id",
         session_db_id,

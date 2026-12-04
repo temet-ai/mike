@@ -131,14 +131,12 @@ async fn session_with_two_unclaimed_instances(
         })
         .collect();
     insert(handle, &orchestrator, true).await?;
-    handle.create_instances_for_dispatches(session_id).await?;
 
     let session = session_db_id(handle, session_id).await?;
     let instances: Vec<i64> = sqlx::query_scalar(
-        "UPDATE agents.instances
-            SET subagent_persona = $2, first_request_id = NULL, started_at = NULL
-          WHERE session_id = $1
-          RETURNING id",
+        "INSERT INTO agents.instances (session_id, subagent_persona)
+         SELECT $1, $2 FROM generate_series(1, 2)
+         RETURNING id",
     )
     .bind(session)
     .bind(persona)

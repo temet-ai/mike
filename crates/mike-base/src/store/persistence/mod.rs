@@ -16,6 +16,8 @@ pub mod content_search;
 pub mod conversation_reads;
 pub mod dispatch_instances;
 #[cfg(test)]
+pub mod dispatch_instances_pairing_tests;
+#[cfg(test)]
 pub mod dispatch_instances_tests;
 pub mod error;
 pub mod feature_toggles;
