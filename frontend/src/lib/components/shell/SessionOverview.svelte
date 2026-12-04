@@ -23,6 +23,7 @@
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import FilesChangedCard from '$lib/components/shell/files-changed-card';
 	import SessionNarrativeOverview from '$lib/components/shell/SessionNarrativeOverview.svelte';
+	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import SessionMetrics from '$lib/components/shell/SessionMetrics.svelte';
 	import type { AvgLatency } from '$lib/components/shell/SessionMetrics.svelte';
 	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
@@ -60,9 +61,17 @@
 		promptKindCounts?: Record<string, number>;
 		validation?: ValidationState;
 		validationSince?: string | null;
+		/** What the session is doing now: the one result the board and the turn rows read too. */
+		runState?: SessionRunState | null;
 	}
 
-	let { now, promptKindCounts = {}, validation = null, validationSince = null }: Props = $props();
+	let {
+		now,
+		promptKindCounts = {},
+		validation = null,
+		validationSince = null,
+		runState = null
+	}: Props = $props();
 
 	const detailStore = getContext<SessionDetailStore>(SESSION_DETAIL_STORE_KEY);
 	const sessionListStore = getContext<SessionListStore>(SESSION_LIST_STORE_KEY);
@@ -93,11 +102,17 @@
 
 	const requestCount = $derived(summary?.request_count ?? requests.length);
 
-	type StatusKind = 'ok' | 'live' | 'error' | 'muted';
+	type StatusKind = 'ok' | 'live' | 'running' | 'error' | 'muted';
 	const statusInfo = $derived.by((): { kind: StatusKind; label: string } => {
 		const s = summary?.last_status ?? '';
+		if (runState !== null) {
+			const label = runState.label;
+			if (runState.kind === 'running') return { kind: 'live', label };
+			if (runState.kind === 'agents') return { kind: 'running', label };
+			return s.startsWith('Error') ? { kind: 'error', label: 'Error' } : { kind: 'muted', label };
+		}
 		if (s === 'Complete') return { kind: 'ok', label: 'Complete' };
-		if (s === 'Streaming' || s === 'Pending') return { kind: 'live', label: 'Live' };
+		if (s === 'Streaming' || s === 'Pending') return { kind: 'live', label: 'In flight' };
 		if (s.startsWith('Error')) return { kind: 'error', label: 'Error' };
 		return { kind: 'muted', label: s.length > 0 ? s : '—' };
 	});

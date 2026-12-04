@@ -1,5 +1,5 @@
 <script lang="ts">
-		import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { getContext, onMount, untrack, type Component } from 'svelte';
 	import { page } from '$app/state';
@@ -25,6 +25,10 @@
 	import type { SessionValidationStatusDto } from '$lib/api';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { buildAgentRequestIndex } from '$lib/session-flow/agentRequestIndex';
+	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
+	import { flowNowMs } from '$lib/session-flow/agentDetail';
+	import { sessionRunStateAt } from '$lib/session-flow/sessionRunState';
 	import type { SessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { createFlowPlayback } from '$lib/session-flow/playback.svelte';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
@@ -61,6 +65,25 @@
 	const agentLookup = $derived(
 		flowStore.dataset.sessionId === sessionId && flowStore.dataset.activities.size > 0
 			? buildAgentRequestIndex(flowStore.dataset)
+			: null
+	);
+	/** How each agent's work ended, read once and shared by the board, the agent pane and the run state. */
+	const agentStatus = createAgentStatusEvidence();
+	const flowReady = $derived(
+		flowStore.dataset.sessionId === sessionId && flowStore.dataset.activities.size > 0
+	);
+	$effect(() => {
+		const dataset = flowStore.dataset;
+		if (dataset.sessionId === sessionId) agentStatus.sync(dataset, buildAgentIdentities(dataset));
+	});
+	/** The session's own requests in flight and its running agents, now: one result for every panel. */
+	const runState = $derived(
+		flowReady
+			? sessionRunStateAt(
+					flowStore.dataset,
+					agentStatus.evidence,
+					flowNowMs(now, flowStore.dataset.observationFrontierMs, now)
+				)
 			: null
 	);
 	const summary = $derived(detailStore.detail?.summary ?? null);
@@ -374,7 +397,11 @@
 	}
 
 	function handleFlowCollapse(id: string): void {
-		flowCollapsedIds = new Set(flowCollapsedIds.has(id) ? [...flowCollapsedIds].filter((v) => v !== id) : [...flowCollapsedIds, id]);
+		flowCollapsedIds = new Set(
+			flowCollapsedIds.has(id)
+				? [...flowCollapsedIds].filter((v) => v !== id)
+				: [...flowCollapsedIds, id]
+		);
 	}
 
 	function handleFlowBrush(range: FlowBounds | null): void {
@@ -423,8 +450,10 @@
 			<span class="session-subtitle">
 				{#if project}<a
 						href={resolve(`projects/${encodeURIComponent(project)}`)}
-						class="session-subtitle__project">{project}</a
-					><span class="session-subtitle__sep" aria-hidden="true">·</span>{/if}
+						class="session-subtitle__project"
+					>
+						{project}
+					</a><span class="session-subtitle__sep" aria-hidden="true">·</span>{/if}
 				{shortSessionId(sessionId)}
 				<CopyIconButton
 					getText={() => sessionId || null}
@@ -450,6 +479,7 @@
 	</header>
 	<SessionOverview
 		{now}
+		{runState}
 		{promptKindCounts}
 		validation={validationState}
 		validationSince={validationStatusDto?.dispatched_at ?? null}
@@ -464,8 +494,8 @@
 				availability={flowStore.availability}
 				loading={flowStore.loading}
 				error={flowStore.error}
-				stale={flowStore.stale}
-				staleReasons={flowStore.staleReasons}
+				partial={flowStore.partial}
+				{agentStatus}
 				followId={flowFollowId}
 				collapsedIds={flowCollapsedIds}
 				brush={flowBrush}
@@ -497,9 +527,9 @@
 				<span class="requests-filter-backing">
 					<span class="requests-filter" data-augmented-ui="tl-clip br-clip border">
 						<span class="requests-filter__label">{flowRequestFilter.label}</span>
-						<span class="requests-filter__count"
-							>{flowRequestFilter.requestIds.size} of {totalRequestCount}</span
-						>
+						<span class="requests-filter__count">
+							{flowRequestFilter.requestIds.size} of {totalRequestCount}
+						</span>
 						<button
 							type="button"
 							class="requests-filter__clear"
@@ -519,6 +549,7 @@
 			onRequestActivate={handleRequestActivate}
 			requestIdFilter={flowRequestFilter?.requestIds ?? null}
 			{agentLookup}
+			{runState}
 		/>
 	</div>
 

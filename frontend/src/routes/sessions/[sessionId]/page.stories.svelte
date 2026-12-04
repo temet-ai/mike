@@ -722,19 +722,20 @@
 		adapter.observeConnectionState(stream.state);
 		stream.state = 'reconnecting';
 		adapter.observeConnectionState(stream.state);
-		await expect(canvas.getByText('STALE')).not.toBeVisible();
+		await expect(canvas.getByText('Loading flow data…')).not.toBeVisible();
 
 		scaleRecoveryRecovered.current = true;
 		stream.state = 'connected';
 		adapter.observeConnectionState(stream.state);
 
-		await waitFor(() => expect(canvas.getByText('STALE')).toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible());
 		await waitFor(() =>
 			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
 				SCALE_WORKER_COUNT + 1
 			)
 		);
-		await waitFor(() => expect(canvas.getByText('STALE')).not.toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible());
+		await expect(canvas.queryByText(/partly loaded/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
 		adapter.dispose();

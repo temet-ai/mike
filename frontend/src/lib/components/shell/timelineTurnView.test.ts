@@ -15,6 +15,10 @@ import {
 	assignToolCallsToTurns,
 	mergeMailboxRows,
 	groupWireDeliveries,
+	foldDeliveryCards,
+	agentsRunningByTurn,
+	noticeSignature,
+	quotedInstantIso,
 	mergeSteerRows,
 	shouldAutoLoadOlder,
 	splitFirstLine,
@@ -1190,5 +1194,99 @@ describe('groupWireDeliveries', () => {
 			}
 		];
 		expect(groupWireDeliveries(rows)).toEqual(rows);
+	});
+});
+
+describe('foldDeliveryCards', () => {
+	it('folds neighbouring notices that differ only by time, job and agent', () => {
+		const wire = turn({ turn_id: 5, prompt_kind: 'teammate-message', start_request_id: 50 });
+		const wireRow: TurnRow = {
+			kind: 'turn',
+			turn: wire,
+			live: false,
+			firstRequestId: 50,
+			firstRequestNumber: 1,
+			lastRequestNumber: 2
+		};
+		const mbx = (uuid: string, body: string): MailboxRow => ({
+			kind: 'mailbox',
+			message: mailboxMsg({ message_uuid: uuid, body }),
+			variant: 'delivered',
+			turn: wire
+		});
+		const row = {
+			kind: 'delivery' as const,
+			entries: [
+				{
+					mailbox: [
+						mbx(
+							'a',
+							'Background job b1 (Run tests) was still running when agent a083da72d754 ended.'
+						),
+						mbx(
+							'b',
+							'Background job b2 (Wait for tests) was still running when agent a083da72d754 ended.'
+						),
+						mbx('c', 'The main thread has been idle since 2026-12-04 13:56:05 UTC.')
+					],
+					wire: wireRow
+				}
+			]
+		};
+		const folds = foldDeliveryCards(row);
+		expect(folds.map((f) => f.copies.length)).toEqual([2, 1]);
+		expect(folds[0]?.message.message_uuid).toBe('a');
+	});
+
+	it('reads the instant a notice quotes as an ISO time', () => {
+		const message = mailboxMsg({
+			message_uuid: 'q',
+			body: 'idle since 2026-12-04 13:56:05.398350 UTC. If hung'
+		});
+		expect(quotedInstantIso(message)).toBe('2026-12-04T13:56:05.398Z');
+		expect(noticeSignature(message)).toContain('<time>');
+	});
+});
+
+describe('agent requests do not make a turn itself live', () => {
+	it('marks a turn live only by its own open requests', () => {
+		const t = turn({ turn_id: 1, start_request_id: 1 });
+		const bands = [
+			band({ id: 1, status: 'Complete' }),
+			band({ id: 2, status: 'Streaming', created_at: '2026-07-02T14:01:00Z' })
+		];
+		const own = buildTimelineRows(bands, () => t);
+		const withAgent = buildTimelineRows(
+			bands,
+			() => t,
+			(id) => id === 2
+		);
+		expect(own.rows[0]?.kind === 'turn' && own.rows[0].live).toBe(true);
+		expect(withAgent.rows[0]?.kind === 'turn' && withAgent.rows[0].live).toBe(false);
+	});
+
+	it('counts running agents under the turn that dispatched them', () => {
+		const t1 = turn({ turn_id: 1, start_request_id: 10 });
+		const t2 = turn({ turn_id: 2, start_request_id: 20 });
+		const find = (id: number) => (id < 20 ? t1 : t2);
+		const ref = (key: string, dispatchRequestId: number | null) => ({
+			key,
+			label: key,
+			dispatchRequestId,
+			dispatchToolId: null
+		});
+		const counts = agentsRunningByTurn(
+			{
+				agentOfRequest: new Map([
+					[30, ref('a', 11)],
+					[31, ref('b', null)],
+					[32, ref('c', 12)]
+				])
+			},
+			['a', 'b'],
+			find
+		);
+		expect(counts.get(1)).toBe(1);
+		expect(counts.get(2)).toBe(1);
 	});
 });

@@ -2,11 +2,11 @@ import { PITCH, type ChipRect, type NodeKind, type NodeState } from '$lib/board/
 import type { BoardInput, GridLayout, StripLayout } from '$lib/board/router';
 import type { IconKey } from '$lib/components/shared/board/icons';
 import type { ColumnControl, ColumnState } from '$lib/components/shared/board/BoardColumn.svelte';
-import { activitiesOfActor } from './actorActivities';
 import { bornAtMs } from './born';
 import {
 	buildAgentIdentities,
 	buildGroups,
+	dispatchedAgentCount,
 	toolFamilyOf,
 	type FlowAgentIdentity
 } from './grouping';
@@ -23,6 +23,7 @@ import {
 import { formatLocalClock } from '$lib/time';
 import { shortSessionId } from '$lib/format';
 import { isMessageDelivery } from './messagePhases';
+import { sessionRunStateAt } from './sessionRunState';
 import type { FlowActivity, FlowDataset } from './types';
 
 const STRIP_X = 976;
@@ -43,6 +44,9 @@ const COLS = 3;
 const PITCH_X = 200;
 const PITCH_Y = 70;
 const CW = 184;
+/** The session column's nodes: wide enough for "IDLE · 3 AGENTS RUNNING" inside the border. */
+const S_NODE_X = 48;
+const S_NODE_W = 206;
 const CH = 46;
 const TERM_HEAD_Y = 306;
 const MIN_AGENT_ROWS = 3;
@@ -282,26 +286,6 @@ function capitalize(word: string): string {
 	return word.length ? word[0]!.toUpperCase() + word.slice(1) : word;
 }
 
-interface RequestEvidence {
-	open: number;
-}
-
-function requestEvidence(
-	dataset: FlowDataset,
-	actorIds: readonly string[],
-	atMs: number
-): RequestEvidence {
-	let open = 0;
-	for (const actorId of actorIds)
-		for (const activity of activitiesOfActor(dataset, actorId)) {
-			if (activity.kind !== 'requests' || activity.time_semantics !== 'capture_interval') continue;
-			if (activity.atMs === null || activity.atMs > atMs) continue;
-			const closed = activity.endedAtMs !== null && activity.endedAtMs <= atMs;
-			if (!closed && openRequestIsLive(activity.atMs, atMs)) open += 1;
-		}
-	return { open };
-}
-
 /** A running time on a chip: minutes and hours only, so the line fits beside the agent's number. */
 function runningSub(ms: number | null): string {
 	const minutes = ms === null ? 0 : Math.floor(ms / 60_000);
@@ -452,7 +436,7 @@ function toolFamilyForCounts(
 
 export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): BoardLayoutResult {
 	const maps = buildActorKeyMaps(dataset);
-	const { roles, agentIdentities, coordinatorId, peerId } = maps;
+	const { roles, agentIdentities, peerId } = maps;
 	const { atMs, collapsed, stageW } = opts;
 	const counts = buildCounts(dataset, atMs);
 	const chips: LayoutChip[] = [];
@@ -586,20 +570,18 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		});
 	});
 
-	const coordEvidence = coordinatorId
-		? requestEvidence(dataset, [coordinatorId], atMs)
-		: { open: 0 };
+	const runState = sessionRunStateAt(dataset, opts.agentEvidence, atMs, opts.nowMs ?? atMs);
 	push({
 		key: 'coord',
 		kind: 'session',
 		icon: 'session',
-		x: 56,
+		x: S_NODE_X,
 		y: 100,
-		w: 184,
+		w: S_NODE_W,
 		h: 56,
 		name: `Session ${shortSessionId(dataset.sessionId)}`,
-		sub: coordEvidence.open > 0 ? `${coordEvidence.open} IN FLIGHT` : 'IDLE',
-		state: coordEvidence.open > 0 ? 'busy' : 'quiet'
+		sub: runState.label.toUpperCase(),
+		state: runState.kind === 'idle' ? 'quiet' : 'busy'
 	});
 	const peerRecent = peerId !== null && peerSentRecently(dataset, peerId, atMs);
 	const peerSince =
@@ -609,9 +591,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'peer',
 			kind: 'peer',
 			icon: 'peer',
-			x: 56,
+			x: S_NODE_X,
 			y: 172,
-			w: 184,
+			w: S_NODE_W,
 			h: 48,
 			name: `Peer ${peerId.slice(-8)}`,
 			sub: peerRecent ? 'RECENT' : 'IDLE',
@@ -628,9 +610,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'side',
 			kind: 'group',
 			icon: 'group',
-			x: 56,
+			x: S_NODE_X,
 			y: 236,
-			w: 184,
+			w: S_NODE_W,
 			h: 48,
 			name: 'Sidecars',
 			sub: `${sideTotal} · ${sideGroup.memberIds.length} CLASSES`,
@@ -641,9 +623,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		key: 'term',
 		kind: 'terminal',
 		icon: 'terminal',
-		x: 56,
+		x: S_NODE_X,
 		y: TERM_HEAD_Y + 18,
-		w: 184,
+		w: S_NODE_W,
 		h: 36,
 		name: 'Terminal · claude',
 		sub: 'OPERATOR',
@@ -848,15 +830,15 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 				1 +
 				(peerSince !== null && peerSince <= atMs ? 1 : 0) +
 				(sideSince !== null && sideSince <= atMs ? 1 : 0),
-			summary: coordEvidence.open > 0 ? `${coordEvidence.open} IN FLIGHT` : undefined,
-			state: coordEvidence.open > 0 ? 'busy' : 'quiet'
+			summary: runState.ownOpen > 0 ? `${runState.ownOpen} IN FLIGHT` : undefined,
+			state: runState.kind === 'idle' ? 'quiet' : 'busy'
 		},
 		{
 			key: 'agents',
-			label: 'AGENTS',
+			label: 'AGENTS DISPATCHED',
 			x: A_X,
 			w: A_W,
-			count: bornAgents.length,
+			count: dispatchedAgentCount(bornAgents),
 			summary:
 				runningAgents > 0
 					? `${runningAgents} RUNNING${failedAgents > 0 ? ` · ${failedAgents} FAILED` : ''}`

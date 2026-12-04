@@ -29,11 +29,36 @@
 		await expect(canvas.getByText('Fleet build — 24 delegated agents')).toBeVisible();
 		await expect(
 			canvas.getByText(
-				`${FLEET_SESSION_ID} + peer ${FLEET_PEER_ID} · 10 Sep 2026 · 24 DELEGATED AGENTS`
+				`${FLEET_SESSION_ID} + peer ${FLEET_PEER_ID} · 10 Sep 2026 · 24 AGENTS DISPATCHED`
 			)
 		).toBeVisible();
 		const link = canvas.getByRole('link', { name: 'Timeline ↗' });
 		await expect(link).toHaveAttribute('href', `/sessions/${FLEET_SESSION_ID}?view=requests`);
 		await expect(canvas.queryByRole('button', { name: 'Session flow' })).not.toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Partly loaded, agent with no dispatch"
+	args={{
+		sessionId: FLEET_SESSION_ID,
+		peerId: null,
+		startedAt: '2026-09-10T12:00:00Z',
+		agentCount: 0,
+		undispatchedCount: 1,
+		title: null,
+		partial: {
+			complete: 11,
+			total: 14,
+			reasons: ['Browser data limit reached; remaining coverage is unloaded']
+		},
+		timelineHref: resolve(
+			`sessions/${FLEET_SESSION_ID}?view=requests` as `sessions/${string}?${string}`
+		)
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText(/0 agents dispatched · 1 with no dispatch found/i)).toBeVisible();
+		await expect(canvas.getByText(/^partly loaded · 11 of 14 record types/i)).toBeVisible();
+		await expect(canvas.queryByText(/stale/i)).not.toBeInTheDocument();
 	}}
 />

@@ -148,6 +148,15 @@ export function isSessionChannelActor(actor: SessionFlowActor): boolean {
 	);
 }
 
+/** The flow API's placeholder name for an agent whose dispatch was not found. */
+const UNRESOLVED_WORKER_LABEL = 'Unresolved worker';
+export const AGENT_WITHOUT_DISPATCH_LABEL = 'Agent with no dispatch found';
+
+/** Agents the session dispatched: those whose dispatch is recorded. An agent with no dispatch is not one. */
+export function dispatchedAgentCount(identities: readonly FlowAgentIdentity[]): number {
+	return identities.filter((identity) => identity.dispatchActorId !== null).length;
+}
+
 export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentIdentity[] {
 	const dispatches = [...dataset.actors.values()].filter(
 		(actor) => actor.kind === 'unresolved_dispatch'
@@ -199,7 +208,7 @@ export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentId
 			dispatchActorId: null,
 			workerActorIds: [worker.id],
 			pending: false,
-			label: worker.label,
+			label: worker.label === UNRESOLVED_WORKER_LABEL ? AGENT_WITHOUT_DISPATCH_LABEL : worker.label,
 			agentName: null,
 			description: null
 		});

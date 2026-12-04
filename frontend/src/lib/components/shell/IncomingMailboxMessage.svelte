@@ -8,7 +8,12 @@
 	import { shortSessionId } from '$lib/format';
 	import { formatClockLabel, formatRelative } from '$lib/time';
 	import { plainPreview } from '$lib/markdown/simpleMarkdown';
-	import { splitFirstLine, highlightSegments, type DeliveryInfo } from './timelineTurnView';
+	import {
+		splitFirstLine,
+		highlightSegments,
+		quotedInstantIso,
+		type DeliveryInfo
+	} from './timelineTurnView';
 	import { cn } from '$lib/utils';
 
 	interface Props {
@@ -36,6 +41,14 @@
 	}: Props = $props();
 
 	const repeated = $derived(deliveries.length > 1);
+	/** When each copy happened, on the local clock: the instant it quotes, else when it was delivered; equal neighbours once. */
+	const copyClock = (d: DeliveryInfo): string =>
+		formatClockLabel(quotedInstantIso(d.message) ?? d.at, now);
+	const copyTimes = $derived(
+		deliveries.map(copyClock).filter((label, i, all) => i === 0 || label !== all[i - 1])
+	);
+	/** Notices folded from one wire turn share it: one anchor per turn. */
+	const anchorIds = $derived([...new Set(deliveries.map((d) => d.bandId))]);
 	let wireOpen = $state(false);
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -56,8 +69,8 @@
 </script>
 
 <div class="im-root" data-slot="incoming-mailbox-message">
-	{#each deliveries as delivery (delivery.bandId)}
-		<span class="im-anchor" data-band-id={delivery.bandId} aria-hidden="true"></span>
+	{#each anchorIds as bandId (bandId)}
+		<span class="im-anchor" data-band-id={bandId} aria-hidden="true"></span>
 	{/each}
 	{#if variant === 'delivered'}
 		<div class="im-slot" aria-hidden="true"></div>
@@ -97,6 +110,8 @@
 							{#if repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>same notice ×{deliveries.length}</span>
+								<span class="im-meta__sep" aria-hidden="true">·</span>
+								<span>{copyTimes.join(', ')}</span>
 							{:else if turnIndex !== null}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>delivered into turn {String(turnIndex).padStart(2, '0')}</span>
@@ -153,15 +168,18 @@
 		{#if open && variant === 'delivered' && deliveries.length > 0}
 			<div class="im-extra">
 				<ul class="im-deliveries" aria-label="Deliveries of this notice and the replies">
-					{#each deliveries as delivery (delivery.bandId)}
+					{#each deliveries as delivery, i (i)}
 						<li>
 							<span class="im-deliveries__at">
 								{delivery.firstRequest === delivery.lastRequest
 									? `#${delivery.firstRequest}`
 									: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
-								· {formatClockLabel(delivery.at, now)}
+								· {copyClock(delivery)}
 							</span>
-							{#if delivery.reply.trim().length > 0}
+							{#if delivery.message.body !== message.body}
+								<span class="im-deliveries__text">{delivery.message.body}</span>
+							{/if}
+							{#if delivery.reply.trim().length > 0 && deliveries.findIndex((d) => d.bandId === delivery.bandId) === i}
 								<span class="im-deliveries__reply">{plainPreview(delivery.reply)}</span>
 							{/if}
 						</li>
@@ -219,6 +237,13 @@
 	.im-deliveries__at {
 		flex-shrink: 0;
 		white-space: nowrap;
+	}
+	.im-deliveries__text {
+		min-width: 0;
+		font-family: var(--font-sans, sans-serif);
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+		overflow-wrap: anywhere;
 	}
 	.im-deliveries__reply {
 		min-width: 0;

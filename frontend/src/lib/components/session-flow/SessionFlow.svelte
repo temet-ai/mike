@@ -8,7 +8,8 @@
 		FlowSeekHandler,
 		FlowSelection
 	} from '$lib/session-flow/types';
-	import type { FlowLiveMark } from '$lib/session-flow/sessionFlowStore.svelte';
+	import type { FlowLiveMark, FlowPartialLoad } from '$lib/session-flow/sessionFlowStore.svelte';
+	import type { AgentStatusEvidenceStore } from '$lib/session-flow/agentStatusEvidence.svelte';
 	export interface SessionFlowProps {
 		title?: string | null;
 		dataset: FlowDataset;
@@ -18,8 +19,10 @@
 		availability: SessionFlowAvailability | null;
 		loading?: boolean;
 		error?: Error | null;
-		stale?: boolean;
-		staleReasons?: readonly string[];
+		/** Set when a browser limit stopped some record types short. */
+		partial?: FlowPartialLoad | null;
+		/** The agent-status reads, when the page shares them with its other panels; otherwise this flow reads its own. */
+		agentStatus?: AgentStatusEvidenceStore;
 		followId: string | null;
 		collapsedIds: ReadonlySet<string>;
 		brush: FlowBounds | null;
@@ -45,7 +48,7 @@
 	import FlowBoardViewport from './FlowBoardViewport.svelte';
 	import FlowFilterBand from './FlowFilterBand.svelte';
 	import FlowDetailBand from './FlowDetailBand.svelte';
-	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { buildAgentIdentities, dispatchedAgentCount } from '$lib/session-flow/grouping';
 	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
 	import { defaultLegend } from '$lib/session-flow/legendEntries';
 
@@ -58,8 +61,8 @@
 		availability,
 		loading = false,
 		error = null,
-		stale = false,
-		staleReasons = [],
+		partial = null,
+		agentStatus: sharedAgentStatus,
 		followId,
 		collapsedIds,
 		brush,
@@ -83,10 +86,10 @@
 	);
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
 	const agentIdentities = $derived(buildAgentIdentities(dataset));
-	const agentIdentityCount = $derived(agentIdentities.length);
-	const agentStatus = createAgentStatusEvidence();
+	const agentIdentityCount = $derived(dispatchedAgentCount(agentIdentities));
+	const agentStatus = sharedAgentStatus ?? createAgentStatusEvidence();
 	$effect(() => {
-		agentStatus.sync(dataset, agentIdentities);
+		if (sharedAgentStatus === undefined) agentStatus.sync(dataset, agentIdentities);
 	});
 	const timelineHref = $derived.by(() => {
 		const params = new SvelteURLSearchParams(page.url.search);
@@ -135,11 +138,11 @@
 			peerId={peer?.id ?? null}
 			startedAt={dataset.bounds ? new Date(dataset.bounds.startMs).toISOString() : null}
 			agentCount={agentIdentityCount}
+			undispatchedCount={agentIdentities.length - agentIdentityCount}
 			title={title ?? coordinator?.label ?? null}
 			{timelineHref}
 			{loading}
-			{stale}
-			{staleReasons}
+			{partial}
 		/>
 
 		<FlowPlayerBand

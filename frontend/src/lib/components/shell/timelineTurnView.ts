@@ -2,6 +2,7 @@ import type { RequestSummary, ToolUseDto, OperatorTurnDto } from '$lib/types';
 import { isSidecarOrigin, SIDECAR_BAND_LABELS } from '$lib/turn-origins';
 import type { MailboxMessage } from '$lib/api/mailbox';
 import type { SessionSteeringRow } from '$lib/api/steering';
+import { replyView } from './turnReply';
 
 export type ToolCategory = 'read' | 'edit' | 'exec' | 'dispatch';
 
@@ -70,7 +71,7 @@ export function outcomeColorVar(outcome: TurnOutcome, streaming: boolean): strin
 }
 
 export function outcomeLabel(outcome: TurnOutcome, streaming: boolean): string {
-	if (streaming) return 'streaming';
+	if (streaming) return 'in flight';
 	if (outcome === 'unknown' || outcome === '') return 'in review';
 	return outcome;
 }
@@ -292,7 +293,9 @@ function housekeepingLabel(b: RequestSummary): string {
 
 export function buildTimelineRows(
 	bandsAsc: readonly RequestSummary[],
-	findTurnForId: (id: number) => OperatorTurnDto | null
+	findTurnForId: (id: number) => OperatorTurnDto | null,
+	/** An agent's request is not the turn's own: an open one does not make the turn itself in flight. */
+	isAgentRequest: (id: number) => boolean = () => false
 ): { rows: TimelineRow[]; anchorForRequestId: Map<number, number> } {
 	const rows: TimelineRow[] = [];
 	const anchorForRequestId = new Map<number, number>();
@@ -320,7 +323,7 @@ export function buildTimelineRows(
 		}
 		flushHk();
 		anchorForRequestId.set(b.id, turn.start_request_id);
-		const live = isLiveStatus(b.status);
+		const live = !isAgentRequest(b.id) && isLiveStatus(b.status);
 		const n = b.request_number ?? null;
 		const existingIdx = turnRowIndex.get(turn.turn_id);
 		if (existingIdx === undefined) {
@@ -482,14 +485,73 @@ export function mergeMailboxRows(
 
 const TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?: UTC|Z)?/g;
 
-/** Notices that differ only by the instant they quote ("idle since 14:20:55") count as the same notice. */
+/**
+ * A notice with what varies per copy taken out: the instants it quotes ("idle since 14:20:55"), the
+ * background job it names and the agent that ended. Copies that match this way are one notice.
+ */
+export function noticeSignature(message: MailboxMessage): string {
+	const body = message.body
+		.replace(TIMESTAMP_RE, '<time>')
+		.replace(/Background job \S+ \(.*?\)/g, 'Background job <job>')
+		.replace(/agent [0-9a-f]{8,}/g, 'agent <agent>');
+	return `${message.from_session_uuid ?? ''}\u0001${body}`;
+}
+
 function deliverySignature(entry: DeliveryEntry): string {
-	return entry.mailbox
-		.map(
-			(m) =>
-				`${m.message.from_session_uuid ?? ''}\u0001${m.message.body.replace(TIMESTAMP_RE, '<time>')}`
-		)
-		.join('\u0000');
+	return entry.mailbox.map((m) => noticeSignature(m.message)).join('\u0000');
+}
+
+/**
+ * The instant a notice quotes ("idle since 2026-12-04 13:56:05 UTC") as an ISO time, so a card can show
+ * it on the local clock; null when the notice quotes none.
+ */
+export function quotedInstantIso(message: MailboxMessage): string | null {
+	const match = /(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,3})\d*)?(?: UTC|Z)/.exec(
+		message.body
+	);
+	return match ? `${match[1]}T${match[2]}.${(match[3] ?? '0').padEnd(3, '0')}Z` : null;
+}
+
+/** One card of a delivery: a notice, with every copy of it that arrived next to each other. */
+export interface NoticeFold {
+	message: MailboxMessage;
+	turn: OperatorTurnDto | null;
+	/** Each copy's delivery, oldest first; one entry when the notice arrived once. */
+	copies: DeliveryInfo[];
+}
+
+/**
+ * The cards of a delivery row. Cards that follow each other and match once times, job ids and agent ids
+ * are ignored are one card, with each copy kept for its disclosure.
+ */
+export function foldDeliveryCards(row: DeliveryRow): NoticeFold[] {
+	const first = row.entries[0]!;
+	const folds: NoticeFold[] = [];
+	let lastSignature: string | null = null;
+	first.mailbox.forEach((card, i) => {
+		const signature = noticeSignature(card.message);
+		const copies: DeliveryInfo[] = row.entries.map((entry) => {
+			const mailboxRow = entry.mailbox[i] ?? card;
+			return {
+				message: mailboxRow.message,
+				bandId: entry.wire.turn.start_request_id,
+				firstRequest: entry.wire.firstRequestNumber,
+				lastRequest: entry.wire.lastRequestNumber,
+				at: entry.wire.turn.created_at,
+				wireText: entry.wire.turn.user_prompt,
+				reply: replyView(entry.wire.turn).text
+			};
+		});
+		const previous = folds.at(-1);
+		if (previous && signature === lastSignature) {
+			previous.copies.push(...copies);
+			return;
+		}
+		lastSignature = signature;
+		folds.push({ message: card.message, turn: card.turn, copies });
+	});
+	for (const fold of folds) fold.copies.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+	return folds;
 }
 
 /**
@@ -771,4 +833,30 @@ export function assignToolCallsToTurns(
 		else agents.set(turnId, [group]);
 	}
 	return { own, agents };
+}
+
+/**
+ * Agents running now, by the turn that dispatched each (an agent with no recorded dispatch, by the turn
+ * of its first request). `runningKeys` come from the session's one run state.
+ */
+export function agentsRunningByTurn(
+	lookup: AgentLookup | null,
+	runningKeys: readonly string[],
+	findTurnForId: (requestId: number) => OperatorTurnDto | null
+): Map<number, number> {
+	const out = new Map<number, number>();
+	if (lookup === null || runningKeys.length === 0) return out;
+	const running = new Set(runningKeys);
+	const firstRequest = new Map<string, { id: number; dispatchRequestId: number | null }>();
+	for (const [requestId, ref] of lookup.agentOfRequest) {
+		if (!running.has(ref.key)) continue;
+		const seen = firstRequest.get(ref.key);
+		if (seen === undefined || requestId < seen.id)
+			firstRequest.set(ref.key, { id: requestId, dispatchRequestId: ref.dispatchRequestId });
+	}
+	for (const { id, dispatchRequestId } of firstRequest.values()) {
+		const turn = findTurnForId(dispatchRequestId ?? id);
+		if (turn) out.set(turn.turn_id, (out.get(turn.turn_id) ?? 0) + 1);
+	}
+	return out;
 }

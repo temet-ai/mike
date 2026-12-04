@@ -6,7 +6,7 @@
 	import type { ModelBreakdownEntry, SessionTokenUsage } from '$lib/types';
 	import { formatClockLabel, formatCount, formatDuration, parseIso } from '$lib/time';
 
-	export type StatusKind = 'ok' | 'live' | 'error' | 'muted';
+	export type StatusKind = 'ok' | 'live' | 'running' | 'error' | 'muted';
 
 	export interface AvgLatency {
 		ms: number;
@@ -231,7 +231,7 @@
 		</div>
 
 		<div class="sm-row">
-			<dt class="sm-k"><Tooltip slug="request-status">Last request</Tooltip></dt>
+			<dt class="sm-k"><Tooltip slug="request-status">Status</Tooltip></dt>
 			<dd class="sm-val sm-val--chips">
 				<span class="sm-chip-backing">
 					<span class="sm-chip sm-chip--{status.kind}" data-augmented-ui="tl-clip br-clip border">
@@ -501,6 +501,11 @@
 	}
 	.sm-chip--live {
 		animation: sm-live-glow var(--dur-3) var(--ease-io) both;
+	}
+	.sm-chip--running {
+		background: linear-gradient(0deg, var(--surface-2), var(--surface-2)), var(--surface-card);
+		color: var(--signal-active);
+		--aug-border-bg: var(--signal-active);
 	}
 	.sm-chip--error {
 		background:

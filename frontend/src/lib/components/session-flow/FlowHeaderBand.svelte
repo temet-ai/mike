@@ -2,6 +2,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import { Button } from '$lib/components/ui/button';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import type { FlowPartialLoad } from '$lib/session-flow/sessionFlowStore.svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
 
 	let {
@@ -11,21 +12,23 @@
 		peerId,
 		startedAt,
 		agentCount,
+		undispatchedCount = 0,
 		title,
 		timelineHref,
-		stale = false,
-		staleReasons = []
+		partial = null
 	}: {
 		embedded?: boolean;
 		loading?: boolean;
 		sessionId: string;
 		peerId: string | null;
 		startedAt: string | null;
+		/** Agents whose dispatch is recorded. */
 		agentCount: number;
+		/** Agents found with no recorded dispatch; not counted as dispatched. */
+		undispatchedCount?: number;
 		title: string | null;
 		timelineHref: ResolvedPathname;
-		stale?: boolean;
-		staleReasons?: readonly string[];
+		partial?: FlowPartialLoad | null;
 	} = $props();
 
 	function formatDateDDMonYYYY(iso: string | null): string {
@@ -38,7 +41,8 @@
 	}
 
 	const agentsLabel = $derived(
-		`${agentCount} ${agentCount === 1 ? 'DELEGATED AGENT' : 'DELEGATED AGENTS'}`
+		`${agentCount} ${agentCount === 1 ? 'AGENT' : 'AGENTS'} DISPATCHED` +
+			(undispatchedCount > 0 ? ` · ${undispatchedCount} WITH NO DISPATCH FOUND` : '')
 	);
 	const identityLine = $derived(
 		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentsLabel}`
@@ -52,15 +56,15 @@
 	description={embedded ? undefined : (title ?? undefined)}
 >
 	{#snippet headerActions()}
-		<span class="flow-header-band__meta"
-			>{embedded ? agentsLabel : identityLine}</span
-		>
+		<span class="flow-header-band__meta">{embedded ? agentsLabel : identityLine}</span>
 		<span class="flow-header-band__loading" role="status" aria-live="polite">
 			<span class:invisible={!loading}>Loading flow data…</span>
 		</span>
-		<span class:invisible={!stale}
-			><Badge variant="chip-warning" title={staleReasons.join(' · ')}>STALE</Badge></span
-		>
+		{#if partial}
+			<Badge variant="chip-warning" title={partial.reasons.join(' · ')}>
+				PARTLY LOADED · {partial.complete} OF {partial.total} RECORD TYPES
+			</Badge>
+		{/if}
 		{#if !embedded}<Button variant="outline" size="sm" href={timelineHref}>Timeline ↗</Button>{/if}
 	{/snippet}
 	<p>This band has no body.</p>

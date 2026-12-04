@@ -47,6 +47,14 @@ const DEFAULT_LIMITS: FlowStoreLimits = {
 	overlay: 256,
 	pagesPerTraversal: 1000
 };
+export interface FlowPartialLoad {
+	/** Record types read to their end. */
+	complete: number;
+	/** Record types asked for. */
+	total: number;
+	/** What stopped each short one, once per reason. */
+	reasons: readonly string[];
+}
 export interface SessionFlowStore {
 	readonly dataset: FlowDataset;
 	readonly coverage: FlowDataset['coverage'];
@@ -56,6 +64,8 @@ export interface SessionFlowStore {
 	readonly error: Error | null;
 	readonly stale: boolean;
 	readonly staleReasons: readonly string[];
+	/** Set when a browser limit stopped some record types short; null when everything asked for is loaded. */
+	readonly partial: FlowPartialLoad | null;
 	readonly overlay: readonly FlowLiveMark[];
 	readonly overlayHistoryUnavailable: boolean;
 	load(sessionId: string): Promise<void>;
@@ -104,6 +114,7 @@ export function createSessionFlowStore(
 	let loading = $state(false),
 		error = $state.raw<Error | null>(null);
 	let staleReasons = $state<readonly string[]>([]);
+	let partial = $state.raw<FlowPartialLoad | null>(null);
 	let overlay = $state.raw<readonly FlowLiveMark[]>([]);
 	let overlayHistoryUnavailable = $state(false);
 	let epoch = 0,
@@ -151,6 +162,17 @@ export function createSessionFlowStore(
 		});
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		staleReasons = [...new Set(failures.values())];
+		partial =
+			bounded.size === 0
+				? null
+				: {
+						complete: components.filter(
+							(c) => !bounded.has(c) && authoritative.get(c)?.coverage.exhausted
+						).length,
+						total: components.length,
+						// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
+						reasons: [...new Set([...bounded].map((c) => failures.get(c) ?? ''))].filter(Boolean)
+					};
 	}
 	function fits(component: SessionFlowComponent, stage: ComponentData): boolean {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
@@ -377,6 +399,9 @@ export function createSessionFlowStore(
 		},
 		get staleReasons() {
 			return staleReasons;
+		},
+		get partial() {
+			return partial;
 		},
 		get overlay() {
 			return overlay;

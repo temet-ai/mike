@@ -51,6 +51,7 @@
 		type AgentCallGroup,
 		type ToolCategory
 	} from './timelineTurnView';
+	import { agentsRunningLabel } from '$lib/session-flow/sessionRunState';
 
 	interface Props {
 		turn: OperatorTurnDto;
@@ -65,6 +66,8 @@
 		live: boolean;
 		/** The request was still marked in flight, but the session has been quiet for a long time. */
 		stalled?: boolean;
+		/** Agents this turn dispatched that are running now. */
+		agentsRunning?: number;
 		now: number;
 		defaultExpanded: boolean;
 		query: string;
@@ -89,6 +92,7 @@
 		ledgerUnavailable,
 		live,
 		stalled = false,
+		agentsRunning = 0,
 		now,
 		defaultExpanded,
 		query,
@@ -131,9 +135,20 @@
 	const showOutcome = $derived(
 		live ||
 			stalled ||
+			agentsRunning > 0 ||
 			(outcome !== 'unknown' && outcome !== '' && turn.reaction?.replaceAll('_', ' ') !== outcome)
 	);
-	const accentVar = $derived(outcomeColorVar(outcome, live));
+	const accentVar = $derived(
+		agentsRunning > 0 && !live && !stalled ? '--signal-active' : outcomeColorVar(outcome, live)
+	);
+	/** The one status word: the turn's own request in flight, and its agents running. */
+	const statusWord = $derived.by(() => {
+		if (stalled) return 'no response recorded';
+		const own = live ? 'in flight' : null;
+		const agents = agentsRunning > 0 ? agentsRunningLabel(agentsRunning) : null;
+		if (own !== null || agents !== null) return [own, agents].filter((p) => p !== null).join(' · ');
+		return outcomeLabel(outcome, false);
+	});
 	const totalTokens = $derived(
 		formatTokenCount(turn.total_input_tokens) +
 			'↓ ' +
@@ -469,7 +484,7 @@
 							class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
 							style="color: var(--tc-accent);"
 						>
-							{stalled ? 'no response recorded' : outcomeLabel(outcome, live)}
+							{statusWord}
 						</span>
 					{/if}
 					<TurnVerdictChips {turn} />
@@ -518,54 +533,54 @@
 						{/if}
 					{/if}
 
-					<div
-						class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
-					>
-						<div class="mb-2 flex items-center gap-1.5">
-							<Wrench size={11} class="text-[var(--text-3)]" aria-hidden="true" />
-							<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]">
-								Tools
-							</span>
-							{#if toolSummary}
-								<span class="text-micro text-[var(--text-faint)]">{toolSummary}</span>
+					{#if ledgerState !== 'empty'}
+						<div
+							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
+						>
+							<div class="mb-2 flex items-center gap-1.5">
+								<Wrench size={11} class="text-[var(--text-3)]" aria-hidden="true" />
+								<span
+									class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
+								>
+									Tools
+								</span>
+								{#if toolSummary}
+									<span class="text-micro text-[var(--text-faint)]">{toolSummary}</span>
+								{/if}
+							</div>
+							{#if ledgerState === 'unavailable'}
+								<p class="m-0 text-label italic text-[var(--text-faint)]">
+									Tool calls unavailable — the session ledger failed to load.
+								</p>
+							{:else if ledgerState === 'pending'}
+								<p class="m-0 text-label italic text-[var(--text-faint)]">Loading tool calls…</p>
+							{:else}
+								<div class="flex flex-col">
+									{#each visibleCalls as tool (tool.tool_id)}
+										{@const group = agentGroupByToolId.get(tool.tool_id)}
+										{@render toolRow(tool)}
+										{#if group}{@render agentGroupBlock(group)}{/if}
+									{/each}
+									{#each trailingAgentGroups as group (group.key)}
+										{@render agentGroupBlock(group)}
+									{/each}
+								</div>
+								{#if hasMoreTools}
+									<span class="mt-2 inline-flex bg-[var(--surface-bg)]">
+										<button
+											type="button"
+											class="tc-showall inline-flex items-center gap-1.5 px-2.5 py-1 text-label text-[var(--text-2)] hover:text-[var(--interactive-active-fg)]"
+											data-augmented-ui="tr-clip bl-clip border"
+											onclick={() => (showAllTools = true)}
+										>
+											<DisclosureMarker open={false} size={12} />
+											Show all {toolCalls.length} tool calls
+										</button>
+									</span>
+								{/if}
 							{/if}
 						</div>
-						{#if ledgerState === 'unavailable'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">
-								Tool calls unavailable — the session ledger failed to load.
-							</p>
-						{:else if ledgerState === 'pending'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">Loading tool calls…</p>
-						{:else if ledgerState === 'empty'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">
-								No tool calls in this turn.
-							</p>
-						{:else}
-							<div class="flex flex-col">
-								{#each visibleCalls as tool (tool.tool_id)}
-									{@const group = agentGroupByToolId.get(tool.tool_id)}
-									{@render toolRow(tool)}
-									{#if group}{@render agentGroupBlock(group)}{/if}
-								{/each}
-								{#each trailingAgentGroups as group (group.key)}
-									{@render agentGroupBlock(group)}
-								{/each}
-							</div>
-							{#if hasMoreTools}
-								<span class="mt-2 inline-flex bg-[var(--surface-bg)]">
-									<button
-										type="button"
-										class="tc-showall inline-flex items-center gap-1.5 px-2.5 py-1 text-label text-[var(--text-2)] hover:text-[var(--interactive-active-fg)]"
-										data-augmented-ui="tr-clip bl-clip border"
-										onclick={() => (showAllTools = true)}
-									>
-										<DisclosureMarker open={false} size={12} />
-										Show all {toolCalls.length} tool calls
-									</button>
-								</span>
-							{/if}
-						{/if}
-					</div>
+					{/if}
 
 					{#if workflowRequestIds.length > 0}
 						<div

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import { tick, untrack, getContext } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -26,7 +27,7 @@
 	import type { SessionMailboxStore } from '$lib/stores/mailbox.svelte';
 	import { getSessionSteering } from '$lib/api/steering';
 	import type { SessionSteeringRow } from '$lib/api/steering';
-	import { replyView, turnsRefetchSignal } from './turnReply';
+	import { turnsRefetchSignal } from './turnReply';
 	import TimelineCommandBar from './TimelineCommandBar.svelte';
 	import TurnCard from './TurnCard.svelte';
 	import HousekeepingFold from './HousekeepingFold.svelte';
@@ -40,6 +41,7 @@
 		assertNeverTimelineRow,
 		buildTimelineRows,
 		groupWireDeliveries,
+		foldDeliveryCards,
 		dispatchCountOf,
 		findTurnForRequestId,
 		mergeMailboxRows,
@@ -50,6 +52,7 @@
 		turnCollapseKey,
 		turnVisible,
 		assignToolCallsToTurns,
+		agentsRunningByTurn,
 		type AgentLookup,
 		type TimelineRow,
 		type RoleFilter
@@ -63,6 +66,8 @@
 		requestIdFilter?: ReadonlySet<number> | null;
 		/** Which agent made each request, from the session flow; null until the flow has loaded. */
 		agentLookup?: AgentLookup | null;
+		/** What the session is doing now, shared with the board and the metrics tile. */
+		runState?: SessionRunState | null;
 	}
 
 	let {
@@ -71,7 +76,8 @@
 		scrollContainer,
 		onRequestActivate,
 		requestIdFilter = null,
-		agentLookup = null
+		agentLookup = null,
+		runState = null
 	}: Props = $props();
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -429,7 +435,12 @@
 			.map(([name, count]) => ({ value: name, label: `${name} (${count})` }))
 	);
 
-	const timelineBuild = $derived(buildTimelineRows(bands, findTurnForId));
+	const timelineBuild = $derived(
+		buildTimelineRows(bands, findTurnForId, (id) => agentLookup?.agentOfRequest.has(id) ?? false)
+	);
+	const agentsRunningOf = $derived(
+		agentsRunningByTurn(agentLookup, runState?.runningAgentKeys ?? [], findTurnForId)
+	);
 	const mailboxMerge = $derived(
 		mergeMailboxRows(timelineBuild.rows, inboxMessages, findTurnForId, bands)
 	);
@@ -816,7 +827,9 @@
 		{dispatchTurnCount}
 		requestCount={headerRequestCount}
 		turnCount={turnIndexById.size}
-		isLive={bands.some((b) => b.status === 'Pending' || b.status === 'Streaming')}
+		isLive={runState !== null
+			? runState.kind !== 'idle'
+			: bands.some((b) => b.status === 'Pending' || b.status === 'Streaming')}
 		{onJump}
 		onExpandAll={expandAll}
 		onCollapseAll={collapseAll}
@@ -916,6 +929,7 @@
 							ledgerUnavailable={toolUsesLoadError !== null}
 							live={row.live && !sessionQuiet && row.turn.start_request_id >= newestTurnStart}
 							stalled={row.live && (sessionQuiet || row.turn.start_request_id < newestTurnStart)}
+							agentsRunning={agentsRunningOf.get(row.turn.turn_id) ?? 0}
 							{now}
 							defaultExpanded={defaultExpandedFor(row.turn)}
 							query={lowerQuery}
@@ -948,23 +962,15 @@
 							query={lowerQuery}
 						/>
 					{:else if row.kind === 'delivery'}
-						{#each row.entries[0]!.mailbox as mailboxRow, i (mailboxRow.message.message_uuid)}
+						{#each foldDeliveryCards(row) as fold, i (fold.message.message_uuid)}
 							<IncomingMailboxMessage
-								message={mailboxRow.message}
+								message={fold.message}
 								variant="delivered"
 								sessionId={detailStore.currentId ?? ''}
 								{now}
-								turnIndex={turnIndexById.get(mailboxRow.turn!.turn_id) ?? null}
+								turnIndex={fold.turn ? (turnIndexById.get(fold.turn.turn_id) ?? null) : null}
 								query={lowerQuery}
-								deliveries={row.entries.map((entry) => ({
-									message: entry.mailbox[i]?.message ?? mailboxRow.message,
-									bandId: entry.wire.turn.start_request_id,
-									firstRequest: entry.wire.firstRequestNumber,
-									lastRequest: entry.wire.lastRequestNumber,
-									at: entry.wire.turn.created_at,
-									wireText: entry.wire.turn.user_prompt,
-									reply: replyView(entry.wire.turn).text
-								}))}
+								deliveries={fold.copies}
 								showWire={i === 0}
 							/>
 						{/each}
