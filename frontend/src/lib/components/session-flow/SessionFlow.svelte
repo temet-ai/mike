@@ -87,9 +87,10 @@
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
 	const agentIdentities = $derived(buildAgentIdentities(dataset));
 	const agentIdentityCount = $derived(dispatchedAgentCount(agentIdentities));
-	const agentStatus = sharedAgentStatus ?? createAgentStatusEvidence();
+	const ownAgentStatus = createAgentStatusEvidence();
+	const agentStatus = $derived(sharedAgentStatus ?? ownAgentStatus);
 	$effect(() => {
-		if (sharedAgentStatus === undefined) agentStatus.sync(dataset, agentIdentities);
+		if (sharedAgentStatus === undefined) ownAgentStatus.sync(dataset, agentIdentities);
 	});
 	const timelineHref = $derived.by(() => {
 		const params = new SvelteURLSearchParams(page.url.search);
