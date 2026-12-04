@@ -2,7 +2,11 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, within } from 'storybook/test';
 	import CacheBreakTable from './CacheBreakTable.svelte';
-	import { CACHE_BREAKS, CACHE_BREAK_SESSION_ID } from '$lib/test-support/cacheBreakFixtures';
+	import {
+		CACHE_BREAKS,
+		CACHE_BREAK_SESSION_ID,
+		buildCacheBreak
+	} from '$lib/test-support/cacheBreakFixtures';
 
 	const { Story } = defineMeta({
 		title: 'CacheBreaks/CacheBreakTable',
@@ -40,6 +44,37 @@
 			`/sessions/${CACHE_BREAK_SESSION_ID}/requests/5119`
 		);
 		await expect(canvas.queryByRole('link', { name: 'source #5099' })).toBeNull();
+	}}
+>
+	{#snippet template(args)}
+		<div style="max-width: 1100px; padding: 12px;">
+			<CacheBreakTable {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="One kind, session named by its folder"
+	args={{
+		breaks: [
+			buildCacheBreak({
+				id: 9,
+				kind: 'expiry',
+				session_title: null,
+				session_cwd: '/mnt/data/projects/temet/kit/ask-kit',
+				session_project: null
+			}),
+			buildCacheBreak({ id: 8, kind: 'expiry', session_title: null, session_cwd: null })
+		],
+		now: NOW,
+		showSession: true
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const table = canvas.getByRole('table', { name: 'Cache breaks' });
+		await expect(within(table).queryByRole('columnheader', { name: /^Kind/ })).toBeNull();
+		await expect(canvas.getByRole('link', { name: 'ask-kit' })).toBeInTheDocument();
+		await expect(canvas.getByRole('link', { name: '9d9b690e' })).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}

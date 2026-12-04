@@ -21,6 +21,8 @@
 		onHoverIntent: (sessionId: string) => void;
 		onHoverCancel: (sessionId: string) => void;
 		onTogglePin: (session: SessionSummary) => void;
+		/** The names the surrounding group heading already shows; an untitled row named after one stays unnamed. */
+		groupNames?: readonly (string | null | undefined)[];
 		matchInfo?: SessionMatchInfo | null;
 		matchExpanded?: boolean;
 		onToggleMatchExpand?: (sessionId: string) => void;
@@ -34,6 +36,7 @@
 		onHoverIntent,
 		onHoverCancel,
 		onTogglePin,
+		groupNames = [],
 		matchInfo = null,
 		matchExpanded = false,
 		onToggleMatchExpand
@@ -46,8 +49,14 @@
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	/** The session's one name (title, else its folder), the same as the palette and the page header. */
-	const headline = $derived(sessionDisplayName(s));
-	const headlineIsPlaceholder = $derived(!hasTitle);
+	const displayName = $derived(sessionDisplayName(s));
+	/** No title, and the name would only repeat the id column or the group heading: say "untitled" once, faintly. */
+	const headlineIsPlaceholder = $derived(
+		!hasTitle && (displayName === shortSessionId(s.id) || groupNames.includes(displayName))
+	);
+	const headline = $derived(headlineIsPlaceholder ? 'untitled' : displayName);
+	/** Only a row that needs a look carries a status square: error, streaming or live. */
+	const showStatusDot = $derived(status.kind !== 'complete' || isLive);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
 	const dm = $derived(detail);
 	const dmReady = $derived(dm !== undefined && !dm.loading && !dm.error);
@@ -90,18 +99,22 @@
 		class="ssn-row"
 		aria-label={`${headline}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
 	>
-		<Tooltip text={status.label}>
-			{#snippet child({ props })}
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<span
-					{...props}
-					class="ssn-dot ssn-dot--{status.kind}"
-					class:ssn-dot--live={isLive}
-					aria-hidden="true"
-					tabindex={-1}
-				></span>
-			{/snippet}
-		</Tooltip>
+		{#if showStatusDot}
+			<Tooltip text={status.label}>
+				{#snippet child({ props })}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<span
+						{...props}
+						class="ssn-dot ssn-dot--{status.kind}"
+						class:ssn-dot--live={isLive}
+						aria-hidden="true"
+						tabindex={-1}
+					></span>
+				{/snippet}
+			</Tooltip>
+		{:else}
+			<span class="ssn-dot-slot" aria-hidden="true"></span>
+		{/if}
 		<span class="ssn-headline">
 			<span class="ssn-headline-text" class:ssn-headline-text--placeholder={headlineIsPlaceholder}>
 				{headline}
@@ -270,8 +283,11 @@
 		justify-self: center;
 		flex-shrink: 0;
 	}
-	.ssn-dot--complete {
-		background: var(--status-success-fg);
+	.ssn-dot-slot {
+		width: 7px;
+		height: 7px;
+		justify-self: center;
+		flex-shrink: 0;
 	}
 	.ssn-dot--error {
 		background: var(--status-danger-fg);
@@ -368,7 +384,8 @@
 			align-items: start;
 			padding: var(--space-2, 8px) var(--space-4, 16px);
 		}
-		.ssn-dot {
+		.ssn-dot,
+		.ssn-dot-slot {
 			grid-area: dot;
 			margin-top: 5px;
 		}

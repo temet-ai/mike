@@ -20,6 +20,7 @@
 	import { resolve } from '$app/paths';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import SessionTableHead from './SessionTableHead.svelte';
+	import { folderName } from '$lib/sessionName';
 	import SessionRow from './SessionRow.svelte';
 	import type { DetailMetrics } from './sessionRowTypes';
 	import type { ProxyEvent } from '$lib/types';
@@ -135,6 +136,7 @@
 								onHoverIntent={onRowHoverIntent}
 								onHoverCancel={onRowHoverCancel}
 								{onTogglePin}
+								groupNames={[group.name, folderName(group.path)]}
 							/>
 						{/each}
 					</div>

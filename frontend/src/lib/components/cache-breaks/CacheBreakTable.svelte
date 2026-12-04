@@ -23,27 +23,31 @@
 		now: number;
 		showSession?: boolean;
 		label?: string;
+		/** Show the Kind column; by default only when the rows differ in kind. */
+		showKind?: boolean;
 	}
 
-	let { breaks, now, showSession = false, label = 'Cache breaks' }: Props = $props();
+	let { breaks, now, showSession = false, label = 'Cache breaks', showKind }: Props = $props();
 
 	const sessionStore = getContext<SessionListStore | undefined>(SESSION_LIST_STORE_KEY);
 
-	/** The title, else the folder of the session's cwd when the session list has it, else the short id. */
+	/** The title, else the folder of the session's cwd (from the break row, else the session list), else the short id. */
 	function sessionName(item: CacheBreak): string {
 		const known = sessionStore?.searchSessionById(item.session_id) ?? null;
 		return sessionDisplayName({
 			id: item.session_id,
 			title: item.session_title ?? known?.title ?? null,
-			cwd: known?.cwd ?? null,
-			project: known?.project ?? null
+			cwd: item.session_cwd ?? known?.cwd ?? null,
+			project: item.session_project ?? known?.project ?? null
 		});
 	}
+
+	const kindColumn = $derived(showKind ?? new Set(breaks.map((b) => b.kind)).size > 1);
 
 	const columns = $derived<DataTableColumn[]>([
 		{ key: 'when', label: 'When' },
 		...(showSession ? [{ key: 'session', label: 'Session' }] : []),
-		{ key: 'kind', label: 'Kind', tooltip: COLUMN_TOOLTIPS.kind },
+		...(kindColumn ? [{ key: 'kind', label: 'Kind', tooltip: COLUMN_TOOLTIPS.kind }] : []),
 		{ key: 'cause', label: 'Cause', tooltip: COLUMN_TOOLTIPS.cause },
 		{ key: 'where', label: 'Where', tooltip: COLUMN_TOOLTIPS.where },
 		{ key: 'tokens', label: 'Tokens rewritten', align: 'end', tooltip: COLUMN_TOOLTIPS.tokens },
@@ -74,10 +78,16 @@
 				</Cell>
 				{#if showSession}
 					<Cell data-label="Session">
-						<a class="cbt-link" href={sessionHref(item.session_id)}>{sessionName(item)}</a>
+						<a
+							class="cbt-link cbt-session"
+							href={sessionHref(item.session_id)}
+							title={sessionName(item)}
+						>{sessionName(item)}</a>
 					</Cell>
 				{/if}
-				<Cell mono data-label="Kind">{item.kind}</Cell>
+				{#if kindColumn}
+					<Cell mono data-label="Kind">{item.kind}</Cell>
+				{/if}
 				<Cell data-label="Cause">
 					<span class="cbt-cause">
 						<span class="cbt-mono">{causeLabel(item)}</span>
@@ -201,14 +211,21 @@
 		white-space: nowrap;
 		min-width: 7ch;
 	}
-	/* Where wraps between words only: "continuation" is the longest. */
+	/* Where never wraps: "earlier messages" and "continuation" stay whole. */
 	:global(.cbt .dt-cell[data-label='Where']) {
+		white-space: nowrap;
 		min-width: 13ch;
 	}
+	/* A session is one line; the full title is the link's hover text. */
 	:global(.cbt .dt-cell[data-label='Session']) {
-		min-width: 28ch;
-		max-width: 36ch;
-		overflow-wrap: break-word;
+		min-width: 24ch;
+		max-width: 32ch;
+	}
+	.cbt-session {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	/* Short values and links stay on one line, so the room goes to the cause. */
 	:global(.cbt .dt-cell[data-label='When']),

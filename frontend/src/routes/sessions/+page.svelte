@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { folderName } from '$lib/sessionName';
 	import { SearchX } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
 	import { discloseHeight } from '$lib/components/ui/motion';
@@ -636,6 +637,7 @@
 							onHoverIntent={scheduleDetailLoad}
 							onHoverCancel={cancelDetailLoad}
 							onTogglePin={togglePin}
+							groupNames={[group.name, folderName(group.path)]}
 							matchInfo={row}
 							matchExpanded={matchExpandedIds.has(row.session.id)}
 							onToggleMatchExpand={toggleMatchExpand}
