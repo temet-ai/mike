@@ -4,7 +4,8 @@ import {
 	formatClockLabel,
 	formatClockAbsolute,
 	formatCompactCount,
-	formatTimeSpent
+	formatTimeSpent,
+	formatSastStamp
 } from './time';
 
 describe('formatUptime', () => {
@@ -110,5 +111,14 @@ describe('formatTimeSpent', () => {
 	it('clamps negative and non-finite input to zero', () => {
 		expect(formatTimeSpent(-5)).toBe('0.0 s');
 		expect(formatTimeSpent(Number.NaN)).toBe('0.0 s');
+	});
+});
+
+describe('formatSastStamp', () => {
+	it('shows an ISO instant on the South African clock with its zone named', () => {
+		expect(formatSastStamp('2026-12-04T17:19:43.362242Z')).toBe('19:19 SAST, 4 Dec');
+	});
+	it('says Unknown for a missing instant', () => {
+		expect(formatSastStamp(null)).toBe('Unknown');
 	});
 });

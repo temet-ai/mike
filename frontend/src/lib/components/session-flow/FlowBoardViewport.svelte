@@ -82,7 +82,7 @@
 	});
 
 	let userZoom = $state<number | null>(null);
-	// A phone-width frame would fit the 1372px board at about a quarter scale, where the chip text is
+	// A phone-width frame would fit the 1480px board at about a quarter scale, where the chip text is
 	// unreadable, so it shows the board at 1:1 and pans sideways. This is computed, not latched: widen
 	// the window and the board fits again. Fit stays one tap away.
 	const NARROW_FRAME_PX = 700;

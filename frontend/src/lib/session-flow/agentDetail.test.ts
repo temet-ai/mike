@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeFlowDataset } from './projection';
 import { FLOW_SESSION_ID, flowActivity, flowActor, flowTime } from './__fixtures__/sessionFlow';
-import { agentModels, agentRequestSpan } from './agentDetail';
+import {
+	agentLiveStatus,
+	agentModels,
+	agentRequestSpan,
+	openRequestIsLive,
+	OPEN_REQUEST_STALE_MS
+} from './agentDetail';
 
 function requestActivity(
 	id: string,
@@ -96,5 +102,48 @@ describe('agentModels', () => {
 			activities: [requestActivity('201')]
 		});
 		expect(agentModels(dataset, ['worker:1'])).toEqual([]);
+	});
+});
+
+describe('agentLiveStatus', () => {
+	const NOW = 1_000_000_000;
+	const base = {
+		pending: false,
+		failed: false,
+		resultIsFinal: false,
+		answered: false,
+		nowMs: NOW
+	};
+	const closed = { startMs: NOW - 5_000, endMs: NOW - 1_000, open: false, openSinceMs: null };
+	const openFresh = { startMs: NOW - 60_000, endMs: null, open: true, openSinceMs: NOW - 30_000 };
+	const openOld = {
+		startMs: NOW - 5 * 3_600_000,
+		endMs: null,
+		open: true,
+		openSinceMs: NOW - 5 * 3_600_000
+	};
+
+	it('is active while its newest request is open and recent', () => {
+		expect(agentLiveStatus({ ...base, span: openFresh })).toBe('active');
+	});
+
+	it('is not active for a request left open for hours: no response was recorded', () => {
+		expect(agentLiveStatus({ ...base, span: openOld })).toBe('stalled');
+		expect(openRequestIsLive(NOW - OPEN_REQUEST_STALE_MS - 1, NOW)).toBe(false);
+	});
+
+	it('is finished only by its own answer: a final result, or an end_turn request once closed', () => {
+		expect(agentLiveStatus({ ...base, span: closed, resultIsFinal: true })).toBe('finished');
+		expect(agentLiveStatus({ ...base, span: closed, answered: true })).toBe('finished');
+		expect(agentLiveStatus({ ...base, span: closed })).toBe('idle');
+	});
+
+	it('does not call a running background agent finished because its launch notice came back', () => {
+		expect(agentLiveStatus({ ...base, span: openFresh, resultIsFinal: false })).toBe('active');
+	});
+
+	it('reports failure and unmatched dispatches first', () => {
+		expect(agentLiveStatus({ ...base, span: openFresh, failed: true })).toBe('failed');
+		expect(agentLiveStatus({ ...base, span: closed, pending: true })).toBe('not_matched');
 	});
 });

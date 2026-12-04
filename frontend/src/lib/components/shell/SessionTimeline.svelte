@@ -39,6 +39,7 @@
 	import {
 		assertNeverTimelineRow,
 		buildTimelineRows,
+		groupWireDeliveries,
 		dispatchCountOf,
 		findTurnForRequestId,
 		mergeMailboxRows,
@@ -286,6 +287,11 @@
 		return latest > 0 && now - latest > SESSION_QUIET_MS;
 	});
 
+	/** A turn that began before the newest one cannot still be streaming: the session moved on. */
+	const newestTurnStart = $derived(
+		operatorTurns.reduce((max, t) => Math.max(max, t.start_request_id), 0)
+	);
+
 	const latestTurnId = $derived(
 		operatorTurns.filter((t) => !isEventPromptKind(t.prompt_kind)).at(-1)?.turn_id ?? null
 	);
@@ -430,7 +436,7 @@
 	);
 	const anchorForRequestId = $derived(timelineBuild.anchorForRequestId);
 	const steerMerge = $derived(mergeSteerRows(mailboxMerge.rows, firedSteers, anchorForRequestId));
-	const timelineRows = $derived(steerMerge.rows);
+	const timelineRows = $derived(groupWireDeliveries(steerMerge.rows));
 
 	function resolveAnchorId(rid: number): number | null {
 		const turn = findTurnForId(rid);
@@ -475,6 +481,7 @@
 					if (!filtering && !requestIdFilter) out.push(row);
 					break;
 				case 'mailbox':
+				case 'delivery':
 					out.push(row);
 					break;
 				case 'steer':
@@ -899,8 +906,8 @@
 							index={turnIndexOf(row.turn)}
 							toolCalls={toolUsesByTurnId.get(row.turn.turn_id) ?? []}
 							ledgerUnavailable={toolUsesLoadError !== null}
-							live={row.live && !sessionQuiet}
-							stalled={row.live && sessionQuiet}
+							live={row.live && !sessionQuiet && row.turn.start_request_id >= newestTurnStart}
+							stalled={row.live && (sessionQuiet || row.turn.start_request_id < newestTurnStart)}
 							{now}
 							defaultExpanded={defaultExpandedFor(row.turn)}
 							query={lowerQuery}
@@ -932,6 +939,26 @@
 							turnIndex={row.turn ? (turnIndexById.get(row.turn.turn_id) ?? null) : null}
 							query={lowerQuery}
 						/>
+					{:else if row.kind === 'delivery'}
+						{#each row.entries[0]!.mailbox as mailboxRow, i (mailboxRow.message.message_uuid)}
+							<IncomingMailboxMessage
+								message={mailboxRow.message}
+								variant="delivered"
+								sessionId={detailStore.currentId ?? ''}
+								{now}
+								turnIndex={turnIndexById.get(mailboxRow.turn!.turn_id) ?? null}
+								query={lowerQuery}
+								deliveries={row.entries.map((entry) => ({
+									message: entry.mailbox[i]?.message ?? mailboxRow.message,
+									bandId: entry.wire.turn.start_request_id,
+									firstRequest: entry.wire.firstRequestNumber,
+									lastRequest: entry.wire.lastRequestNumber,
+									at: entry.wire.turn.created_at,
+									wireText: entry.wire.turn.user_prompt
+								}))}
+								showWire={i === 0}
+							/>
+						{/each}
 					{:else if row.kind === 'steer'}
 						<SteerMarker intervention={row.intervention} {sessionBasePath} {now} />
 					{:else}

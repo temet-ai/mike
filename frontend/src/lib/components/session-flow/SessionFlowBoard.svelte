@@ -58,7 +58,7 @@
 		onSelect,
 		legend,
 		collapsed = $bindable(),
-		stageW = 1372,
+		stageW = 1480,
 		onToggleCollapsed,
 		overlay = [],
 		naturalHeight = $bindable(0),

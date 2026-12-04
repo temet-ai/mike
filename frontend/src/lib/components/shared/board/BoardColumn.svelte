@@ -89,7 +89,11 @@
 		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
+	.board-column__label {
+		white-space: nowrap;
+	}
 	.board-column__count {
+		white-space: nowrap;
 		color: var(--text-3);
 	}
 	.board-column__state {

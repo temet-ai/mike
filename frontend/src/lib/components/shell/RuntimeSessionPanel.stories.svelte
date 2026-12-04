@@ -119,7 +119,7 @@
 		const canvas = within(canvasElement);
 		const facts = canvas.getByLabelText('Runtime observation facts');
 		await expect(within(facts).getByText('fixture_runtime')).toBeVisible();
-		await expect(within(facts).getByText('fixture_adapter')).toBeVisible();
+		await expect(within(facts).getByText('fixture adapter')).toBeVisible();
 		await expect(within(facts).getByText('requested-model')).toBeVisible();
 		// Facts the runtime did not report are left out, not listed as Unknown.
 		for (const label of ['Observed model', 'Input tokens', 'Total tokens', 'Reported cost']) {
@@ -198,7 +198,7 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Refresh runtime activity' }));
 		await waitFor(() => expect(canvas.getByText('command · cargo check')).toBeVisible());
 		await expect(canvas.getByText('command · cargo check')).toBeVisible();
-		await expect(canvas.getByText('not_collected')).toBeVisible();
+		await expect(canvas.getByText('not collected')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Next activity page' }));
 		await waitFor(() => expect(canvas.getByText('command · run full validation')).toBeVisible());
 		await expect(requestedPages).toContain(1);

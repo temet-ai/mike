@@ -30,6 +30,8 @@
 	const SHELL_TOOL_ID = 'tool_service:shell';
 	const DISPATCH_BG_ID = 'unresolved_dispatch:bg';
 	const WORKER_BG_ID = 'worker:bg-1';
+	const DISPATCH_STALE_ID = 'unresolved_dispatch:stale';
+	const WORKER_STALE_ID = 'worker:stale-1';
 	const WIRE_ACTIVE = 'wire-active';
 	const WIRE_DONE = 'wire-done';
 	const WIRE_BG = 'wire-bg';
@@ -51,6 +53,13 @@
 				label: 'Worker · 1',
 				producer_id: 'p-done',
 				parent_actor_id: DISPATCH_DONE_ID
+			}),
+			flowActor(DISPATCH_STALE_ID, { kind: 'unresolved_dispatch', producer_id: null }),
+			flowActor(WORKER_STALE_ID, {
+				kind: 'worker',
+				label: 'general-purpose · 3',
+				producer_id: 'p-stale',
+				parent_actor_id: DISPATCH_STALE_ID
 			}),
 			flowActor(SHELL_TOOL_ID, { kind: 'tool_service', label: 'Shell', producer_id: null }),
 			flowActor(DISPATCH_BG_ID, { kind: 'unresolved_dispatch', producer_id: null }),
@@ -82,7 +91,7 @@
 			flowActivity('requests:100:started', {
 				actor_id: WORKER_ACTIVE_ID,
 				kind: 'requests',
-				occurred_at: flowTime(0),
+				occurred_at: new Date(Date.now() - 30_000).toISOString(),
 				ended_at: null,
 				lifecycle: 'started',
 				source: {
@@ -91,6 +100,38 @@
 					session_id: FLOW_SESSION_ID,
 					request_id: '100',
 					detail_href: '/api/requests/100'
+				},
+				metadata: { ...flowActivity().metadata, model: 'claude-sonnet-5' }
+			}),
+			flowActivity('dispatches:stale:started', {
+				actor_id: DISPATCH_STALE_ID,
+				kind: 'dispatches',
+				source: {
+					table: 'dispatches',
+					row_id: 'stale',
+					session_id: FLOW_SESSION_ID,
+					request_id: '421930',
+					detail_href: '/api/requests/421930'
+				},
+				metadata: {
+					...flowActivity().metadata,
+					wire_tool_use_id: 'wire-stale',
+					agent_name: 'general-purpose',
+					dispatch_description: 'Request that never closed'
+				}
+			}),
+			flowActivity('requests:101:started', {
+				actor_id: WORKER_STALE_ID,
+				kind: 'requests',
+				occurred_at: flowTime(0),
+				ended_at: null,
+				lifecycle: 'started',
+				source: {
+					table: 'requests',
+					row_id: '101',
+					session_id: FLOW_SESSION_ID,
+					request_id: '101',
+					detail_href: '/api/requests/101'
 				},
 				metadata: { ...flowActivity().metadata, model: 'claude-sonnet-5' }
 			}),
@@ -265,7 +306,7 @@
 					human_prompt: 'Can you check the filter workbench is wired up for new models?',
 					accumulated_text:
 						'Checked — the workbench derives model ids at runtime, nothing hard-coded.',
-					stop_reason: null,
+					stop_reason: 'end_turn',
 					token_usage: {
 						input_tokens: 4200,
 						output_tokens: 380,
@@ -296,6 +337,11 @@
 		await waitFor(() => expect(canvas.getByText('Active')).toBeVisible());
 		await waitFor(() => expect(canvas.getByText('Still working')).toBeVisible());
 		await waitFor(() => expect(canvas.getByText('Prompt')).toBeVisible());
+
+		// A request left open for hours is shown as no response, not as still running.
+		selection = { kind: 'actor', id: WORKER_STALE_ID };
+		await waitFor(() => expect(canvas.getByText('No response')).toBeVisible());
+		await expect(canvas.queryByText('Still working')).not.toBeInTheDocument();
 
 		selection = { kind: 'actor', id: WORKER_DONE_ID };
 		await waitFor(() => expect(canvas.getByText('Finished')).toBeVisible());

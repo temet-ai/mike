@@ -14,24 +14,28 @@ import { rolesOf, type FlowRole } from './roles';
 import { chipFor, type MikeChip } from './serviceRoles';
 import { RECENT_EVENT_WINDOW_MS } from './traceModel';
 import { buildCounts } from './counts';
+import { openRequestIsLive } from './agentDetail';
+import { formatLocalClock } from '$lib/time';
 import { isMessageDelivery } from './messagePhases';
 import type { FlowActivity, FlowDataset } from './types';
 
-const STRIP_X = 926;
-const STRIP_W = 230;
-const OUT_X = 1180;
-const OUT_W = 176;
+const STRIP_X = 976;
+const STRIP_W = 264;
+const OUT_X = 1264;
+const OUT_W = 200;
+/** Service nodes: wide enough for ANALYZERS and INTERCEPT at the board's 9px on-screen text floor. */
+const SVC_W = 108;
 const S_X = 40;
 const S_W = 216;
 const A_X = 264;
-const A_W = 574;
+const A_W = 624;
 const AX0 = A_X + 28;
 const AY0 = 100;
 const COLS = 3;
-const PITCH_X = 192;
-const PITCH_Y = 66;
-const CW = 150;
-const CH = 40;
+const PITCH_X = 200;
+const PITCH_Y = 70;
+const CW = 184;
+const CH = 46;
 const TERM_HEAD_Y = 306;
 const MIN_AGENT_ROWS = 3;
 /** Space under a column's lowest content, and the height of its header and of a section label. */
@@ -262,12 +266,8 @@ export function deriveConnections(
 	};
 }
 
-function pad2(n: number): string {
-	return String(n).padStart(2, '0');
-}
 function formatDone(ms: number): string {
-	const d = new Date(ms);
-	return `DONE ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+	return `DONE ${formatLocalClock(ms)}`;
 }
 function capitalize(word: string): string {
 	return word.length ? word[0]!.toUpperCase() + word.slice(1) : word;
@@ -293,7 +293,7 @@ function requestEvidence(
 			if (activity.atMs === null || activity.atMs > atMs) continue;
 			const closed = activity.endedAtMs !== null && activity.endedAtMs <= atMs;
 			if (!closed) {
-				open += 1;
+				if (openRequestIsLive(activity.atMs, atMs)) open += 1;
 				continue;
 			}
 			if (activity.outcome === 'error' && (error === null || activity.atMs < error.atMs!))
@@ -497,8 +497,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	});
 
 	const REQ_X = STRIP_X + 22;
-	const RES_X = STRIP_X + 120;
-	const BG_X = STRIP_X + 71;
+	const RES_X = STRIP_X + 138;
+	const BG_X = STRIP_X + 78;
 	REQUEST_VISUAL.forEach((key, i) => {
 		const content = serviceChipContent(
 			dataset,
@@ -513,7 +513,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: serviceIcon(key),
 			x: REQ_X,
 			y: 100 + i * 52,
-			w: 92,
+			w: SVC_W,
 			h: 28,
 			name: SERVICE_NAME[key],
 			...content
@@ -533,7 +533,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: serviceIcon(key),
 			x: RES_X,
 			y: 100 + i * 52,
-			w: 92,
+			w: SVC_W,
 			h: 28,
 			name: SERVICE_NAME[key],
 			...content
@@ -553,7 +553,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: serviceIcon(key),
 			x: BG_X,
 			y: 380 + i * 48,
-			w: 92,
+			w: SVC_W,
 			h: 28,
 			name: SERVICE_NAME[key],
 			...content
@@ -649,7 +649,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: 'agent',
 			x: 280,
 			y: AY0,
-			w: 542,
+			w: A_W - 32,
 			h: 40,
 			name: 'Agents',
 			sub: `${bornAgents.length} OF ${agentIdentities.length} · ${busyAgents} IN FLIGHT · ${errorAgents} ERROR · ${idleAgents} IDLE`,
@@ -661,6 +661,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			const c = i % COLS;
 			const r = Math.floor(i / COLS);
 			const { sub, state } = agentChipContent(dataset, identity, atMs);
+			const numbered = /^(.*) · (\d+)$/.exec(identity.label);
 			const since = agentSince[i]!;
 			if (bornBy(since)) {
 				if (state === 'busy') busyAgents += 1;
@@ -675,8 +676,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 				y: AY0 + r * PITCH_Y,
 				w: CW,
 				h: CH,
-				name: identity.label,
-				sub,
+				name: numbered ? numbered[1]! : identity.label,
+				sub: numbered ? `#${numbered[2]} · ${sub}` : sub,
 				state,
 				since: since ?? Number.POSITIVE_INFINITY
 			});
@@ -753,7 +754,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		x: STRIP_X,
 		w: STRIP_W,
 		spineReq: STRIP_X + 10,
-		spineRes: STRIP_X + 117,
+		spineRes: STRIP_X + 135,
 		spineReqR: STRIP_X + STRIP_W - 8,
 		spineResR: STRIP_X + STRIP_W - 11,
 		spineEvt: STRIP_X + 4,
@@ -882,7 +883,7 @@ function anyOpenCaptureCount(dataset: FlowDataset, atMs: number): number {
 		if (activity.kind !== 'requests' || activity.time_semantics !== 'capture_interval') continue;
 		if (activity.atMs === null || activity.atMs > atMs) continue;
 		const closed = activity.endedAtMs !== null && activity.endedAtMs <= atMs;
-		if (!closed) open += 1;
+		if (!closed && openRequestIsLive(activity.atMs, atMs)) open += 1;
 	}
 	return open;
 }

@@ -14,6 +14,7 @@
 	import CopyIconButton from '$lib/components/shared/CopyIconButton.svelte';
 	import FlowPromptModal from './FlowPromptModal.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { loadSessionToolUses } from '$lib/stores/cache/sessionToolUses.svelte';
 	import { getAccumulatedText } from '$lib/api';
 	import {
@@ -31,6 +32,8 @@
 	import {
 		agentCostUsd,
 		agentModels,
+		agentLiveStatus,
+		openRequestIsLive,
 		agentRequestSpan,
 		toolCallCountsByName,
 		type AgentLiveStatus
@@ -38,8 +41,9 @@
 	import { activitiesOfActor } from '$lib/session-flow/actorActivities';
 	import { fetchRequestDetails } from '$lib/session-flow/agentUsageFetch';
 	import { rolesOf, identityOf, nodeKindOf, type FlowRole } from '$lib/session-flow/roles';
-	import { formatClockAbsolute, formatCount, formatDuration } from '$lib/time';
+	import { formatClockAbsolute, formatCount, formatDuration, formatLocalClock } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
+	import { isSidecarOrigin } from '$lib/turn-origins';
 	import type { ToolUseDto } from '$lib/types';
 	import type { FlowDataset, FlowSelection } from '$lib/session-flow/types';
 	import type { IdentityFamily, NodeKind } from '$lib/board/types';
@@ -94,6 +98,7 @@
 		active: 'Active',
 		finished: 'Finished',
 		idle: 'Idle',
+		stalled: 'No response',
 		failed: 'Failed',
 		not_matched: 'Not matched'
 	};
@@ -289,6 +294,9 @@
 		lastRequestId: number | null;
 		lastAccumulatedText: string | null;
 		lastHumanPrompt: string | null;
+		/** The newest request that ended its turn (stop_reason end_turn): the agent's real answer. */
+		answerRequestId: number | null;
+		answerText: string | null;
 	}
 	const USAGE_IDLE: UsageInfo = {
 		status: 'idle',
@@ -298,7 +306,9 @@
 		cacheRead: 0,
 		lastRequestId: null,
 		lastAccumulatedText: null,
-		lastHumanPrompt: null
+		lastHumanPrompt: null,
+		answerRequestId: null,
+		answerText: null
 	};
 
 	let usageInfo = $state<UsageInfo>(USAGE_IDLE);
@@ -332,6 +342,7 @@
 					let lastAccumulatedText: string | null = null;
 					let lastHumanPrompt: string | null = null;
 					let answerRequestId: number | null = null;
+					let answerText: string | null = null;
 					for (const detail of details) {
 						const usage = detail.token_usage;
 						if (usage) {
@@ -347,9 +358,12 @@
 						}
 						if (
 							detail.stop_reason === 'end_turn' &&
+							!isSidecarOrigin(detail.turn_origin) &&
 							(answerRequestId === null || detail.id > answerRequestId)
-						)
+						) {
 							answerRequestId = detail.id;
+							answerText = detail.accumulated_text ?? null;
+						}
 					}
 					usageInfo = {
 						status: 'loaded',
@@ -359,8 +373,19 @@
 						cacheRead,
 						lastRequestId,
 						lastAccumulatedText,
-						lastHumanPrompt
+						lastHumanPrompt,
+						answerRequestId,
+						answerText
 					};
+					if (answerRequestId !== null && answerText === null) {
+						const wanted = answerRequestId;
+						getAccumulatedText(wanted)
+							.then((text) => {
+								if (usageKey !== key || usageInfo.status !== 'loaded' || !text) return;
+								usageInfo = { ...usageInfo, answerText: text };
+							})
+							.catch(() => {});
+					}
 					const answerId = answerRequestId ?? lastRequestId;
 					if (lastAccumulatedText === null && answerId !== null) {
 						getAccumulatedText(answerId)
@@ -408,19 +433,31 @@
 		return best;
 	});
 
+	/**
+	 * A foreground dispatch returns the agent's own answer as the tool result. A background one returns
+	 * only a launch notice; its answer arrives later as a task notification, so the result row says
+	 * nothing about whether it has finished.
+	 */
+	const resultIsFinal = $derived.by((): boolean => {
+		if (dispatchInfo.status !== 'loaded' || !dispatchInfo.resultRow?.result) return false;
+		const text = extractTextBlocks(dispatchInfo.resultRow.result.content);
+		return !isAsyncLaunchNotice(text, dispatchInfo.runInBackground);
+	});
+
 	const liveStatus = $derived.by((): AgentLiveStatus | null => {
 		if (!selectedIdentity) return null;
-		if (selectedIdentity.pending) return 'not_matched';
-		if (dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result?.is_error)
-			return 'failed';
-		if (span.open) return 'active';
-		if (dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result) return 'finished';
-		return 'idle';
+		return agentLiveStatus({
+			pending: selectedIdentity.pending,
+			failed: dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result?.is_error === true,
+			resultIsFinal,
+			span,
+			answered: usageInfo.answerRequestId !== null,
+			nowMs: Date.now()
+		});
 	});
 
 	function clockOf(ms: number): string {
-		const d = new Date(ms);
-		return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+		return formatLocalClock(ms);
 	}
 	function statusNoteFor(status: AgentLiveStatus | null): string {
 		if (status === null) return '';
@@ -429,6 +466,8 @@
 		if (span.startMs === null) return '';
 		if (status === 'active')
 			return `running ${formatDuration(Date.now() - span.startMs)} · started ${clockOf(span.startMs)}`;
+		if (status === 'stalled')
+			return `request started ${clockOf(span.openSinceMs ?? span.startMs)} · no response recorded`;
 		if (span.endMs === null) return `started ${clockOf(span.startMs)}`;
 		return `took ${formatDuration(span.endMs - span.startMs)} · ${clockOf(span.startMs)} → ${clockOf(span.endMs)}`;
 	}
@@ -489,7 +528,14 @@
 				key: 'requests',
 				label: 'Requests',
 				value: formatCount(requestIds.size),
-				detail: span.open ? '1 in flight' : requestIds.size > 0 ? 'all completed' : 'none yet',
+				detail:
+					liveStatus === 'active'
+						? '1 in flight'
+						: liveStatus === 'stalled'
+							? 'last one has no response recorded'
+							: requestIds.size > 0
+								? 'all completed'
+								: 'none yet',
 				valueClass: 'fdb-v--cyan'
 			}
 		];
@@ -604,12 +650,8 @@
 	});
 	const finalAnswerText = $derived.by((): string | null => {
 		if (dispatchResultText !== null) return dispatchResultText;
-		if (
-			liveStatus === 'finished' &&
-			usageInfo.status === 'loaded' &&
-			usageInfo.lastAccumulatedText
-		) {
-			return usageInfo.lastAccumulatedText;
+		if (liveStatus === 'finished' && usageInfo.status === 'loaded' && usageInfo.answerText) {
+			return usageInfo.answerText;
 		}
 		return null;
 	});
@@ -683,7 +725,8 @@
 
 	const panelStatus = $derived.by((): AgentLiveStatus | null => {
 		if (selectedIdentity) return liveStatus;
-		if (isCoordinator) return span.open ? 'active' : 'idle';
+		if (isCoordinator)
+			return span.open && openRequestIsLive(span.openSinceMs, Date.now()) ? 'active' : 'idle';
 		if (selectedActor) {
 			for (const actorId of relevantActorIds.length ? relevantActorIds : [selectedActor.id]) {
 				for (const activity of activitiesOfActor(dataset, actorId)) {
@@ -702,7 +745,8 @@
 	const panelStatusNote = $derived.by((): string => {
 		if (selectedIdentity) return statusNoteFor(panelStatus);
 		if (isCoordinator) {
-			if (span.open) return 'a main-thread request is in flight';
+			if (span.open && openRequestIsLive(span.openSinceMs, Date.now()))
+				return 'a main-thread request is in flight';
 			if (usageInfo.status === 'loaded' && usageInfo.lastRequestId !== null)
 				return `last request #${usageInfo.lastRequestId}`;
 			return '';
@@ -761,7 +805,7 @@
 		return {
 			title: 'Final answer',
 			note: finalAnswerIsFallback
-				? `${formatCount(finalAnswerText.length)} chars${usageInfo.status === 'loaded' && usageInfo.lastRequestId !== null ? ` · #${usageInfo.lastRequestId}` : ''}`
+				? `${formatCount(finalAnswerText.length)} chars${usageInfo.status === 'loaded' && usageInfo.answerRequestId !== null ? ` · #${usageInfo.answerRequestId}` : ''}`
 				: `${formatCount(finalAnswerText.length)} chars${dispatchInfo.status === 'loaded' && dispatchInfo.resultRow ? ` · #${dispatchInfo.resultRow.request_id}` : ''}`,
 			text: finalAnswerText
 		};
@@ -1041,13 +1085,13 @@
 								onclick={() => openModal('answer')}
 								aria-label="Open the full {answerPanel.title}"
 							>
-								<span
+								<div
 									class="fdb-answer__text"
 									data-clamped={answerClamped || undefined}
 									use:clampWatch={(c) => (answerClamped = c)}
 								>
-									{answerPanel.text}
-								</span>
+									<MarkdownText text={answerPanel.text} />
+								</div>
 								{#if answerClamped}
 									<span class="fdb-text__readfull">
 										<Maximize2 size={10} aria-hidden="true" />Read full
@@ -1272,7 +1316,8 @@
 		color: var(--status-success-fg);
 		--aug-border-bg: var(--status-success-border);
 	}
-	.fdb-chip--idle {
+	.fdb-chip--idle,
+	.fdb-chip--stalled {
 		background: linear-gradient(0deg, var(--surface-2), var(--surface-2)), var(--surface-card);
 		color: var(--text-3);
 		--aug-border-bg: var(--border-default);

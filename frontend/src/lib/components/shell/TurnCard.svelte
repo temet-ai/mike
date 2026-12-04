@@ -23,6 +23,7 @@
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { plainPreview } from '$lib/markdown/simpleMarkdown';
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
 	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
 	import TurnVerdictChips from './TurnVerdictChips.svelte';
@@ -146,7 +147,7 @@
 	);
 	const isTeammateMessage = $derived(teammateMessages.length > 0);
 	const headerPreviewText = $derived(
-		isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first
+		plainPreview(isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first)
 	);
 	/** A turn with no operator text is titled by what authored it, so the kind is not shown a second time as a tag. */
 	const kindTitle = $derived.by((): string | null => {
@@ -159,7 +160,7 @@
 
 	const reply = $derived(replyView(turn));
 	/** Newlines become spaces so the two-line clamp shows text, not a lone ellipsis on a third line. */
-	const replyPreviewText = $derived(reply.text.replace(/\s+/g, ' ').trim());
+	const replyPreviewText = $derived(plainPreview(reply.text));
 	/** A turn authored by the harness gets one header line: its reply is the title. */
 	const compact = $derived(kindTitle !== null);
 

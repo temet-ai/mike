@@ -96,6 +96,30 @@ export function formatClockLabel(iso: string | null | undefined, now: number): s
 	return `${month} ${target.getDate()} · ${clock}`;
 }
 
+/** HH:MM:SS on this machine's clock (Dawid's is South African Standard Time), never UTC. */
+export function formatLocalClock(ms: number): string {
+	const d = new Date(ms);
+	return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+/** "19:19 SAST, 4 Dec": an ISO instant on the South African clock, whatever zone the browser is in. */
+export function formatSastStamp(iso: string | null | undefined): string {
+	const d = parseIso(iso);
+	if (!d) return 'Unknown';
+	const clock = d.toLocaleTimeString('en-GB', {
+		timeZone: 'Africa/Johannesburg',
+		hour: '2-digit',
+		minute: '2-digit',
+		hour12: false
+	});
+	const day = d.toLocaleDateString('en-GB', {
+		timeZone: 'Africa/Johannesburg',
+		day: 'numeric',
+		month: 'short'
+	});
+	return `${clock} SAST, ${day}`;
+}
+
 export function formatClockAbsolute(iso: string | null | undefined): string {
 	const d = parseIso(iso);
 	if (!d) return '';

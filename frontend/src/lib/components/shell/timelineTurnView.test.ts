@@ -13,6 +13,7 @@ import {
 	highlightSegments,
 	ledgerCellState,
 	mergeMailboxRows,
+	groupWireDeliveries,
 	mergeSteerRows,
 	shouldAutoLoadOlder,
 	splitFirstLine,
@@ -1018,5 +1019,50 @@ describe('shouldAutoLoadOlder', () => {
 				sentinelRect: { top: 640, bottom: 667 }
 			})
 		).toBe(true);
+	});
+});
+
+describe('groupWireDeliveries', () => {
+	it('folds the teammate-message turn into the mailbox cards it delivered and groups repeats', () => {
+		const wireA = turn({ turn_id: 1, prompt_kind: 'teammate-message', start_request_id: 10 });
+		const wireB = turn({ turn_id: 2, prompt_kind: 'teammate-message', start_request_id: 20 });
+		const row = (t: OperatorTurnDto): TurnRow => ({
+			kind: 'turn',
+			turn: t,
+			live: false,
+			firstRequestId: t.start_request_id,
+			firstRequestNumber: 1,
+			lastRequestNumber: 2
+		});
+		const mbx = (uuid: string, body: string, t: OperatorTurnDto): TimelineRow => ({
+			kind: 'mailbox',
+			message: mailboxMsg({ message_uuid: uuid, body }),
+			variant: 'delivered',
+			turn: t
+		});
+		const grouped = groupWireDeliveries([
+			mbx('a', 'Job x is idle since 2026-12-04 14:20:55.9 UTC', wireA),
+			row(wireA),
+			mbx('b', 'Job x is idle since 2026-12-04 14:35:58.4 UTC', wireB),
+			row(wireB)
+		]);
+		expect(grouped.map((r) => r.kind)).toEqual(['delivery']);
+		const only = grouped[0];
+		expect(only?.kind === 'delivery' && only.entries.length).toBe(2);
+	});
+
+	it('leaves a teammate-message turn with no mailbox card as its own row', () => {
+		const wire = turn({ turn_id: 1, prompt_kind: 'teammate-message' });
+		const rows: TimelineRow[] = [
+			{
+				kind: 'turn',
+				turn: wire,
+				live: false,
+				firstRequestId: 1,
+				firstRequestNumber: 1,
+				lastRequestNumber: 1
+			}
+		];
+		expect(groupWireDeliveries(rows)).toEqual(rows);
 	});
 });

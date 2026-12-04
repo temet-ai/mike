@@ -101,19 +101,6 @@
 	const iconEntry = $derived(resolveIcon(icon));
 	const iconColor = $derived(icon === 'model' ? 'var(--vendor-anthropic)' : 'var(--text-1)');
 
-	/**
-	 * A numbered duplicate ("frontend-reviewer · 3") is the one name that must stay readable when cut:
-	 * the middle of the base ends in an ellipsis, and its last four characters and the number stay.
-	 */
-	const nameParts = $derived.by((): { head: string; end: string; tail: string } | null => {
-		const match = /^(.*?)( · \d+)$/.exec(name);
-		if (!match) return null;
-		const base = match[1]!;
-		return base.length > 10
-			? { head: base.slice(0, -4), end: base.slice(-4), tail: match[2]! }
-			: { head: '', end: base, tail: match[2]! };
-	});
-
 	function select(): void {
 		onSelect?.();
 	}
@@ -160,11 +147,7 @@
 				class={isService ? 'machine node-chip__name' : 'node-chip__name'}
 				style="font-size: max({nameSize}px, var(--text-floor, 0px)); color: {nameColor};"
 			>
-				{#if nameParts}{#if nameParts.head}<span class="node-chip__name-head">
-							{nameParts.head}
-						</span>{/if}<span class="node-chip__name-tail">
-						{nameParts.end}{nameParts.tail}
-					</span>{:else}{name}{/if}
+				{name}
 			</span>
 			<span class="machine node-chip__sub" style="color: {subToken};">{sub}</span>
 		</span>
@@ -210,38 +193,19 @@
 	.node-chip__name {
 		font-family: var(--font-mono);
 		line-height: 1.2;
-		/* A chip is a fixed-size node: the name stays on one line at the phone text floor. The full name
-		   is the chip's tooltip and accessible name, and heads the Selected pane when it is picked. */
+		/* A name is never cut: it breaks after a hyphen or space and the chip's text block stays centred. */
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.node-chip__name:has(.node-chip__name-tail) {
-		display: flex;
-	}
-	.node-chip__name-head {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.node-chip__name-tail {
-		flex: 0 0 auto;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
 	.node-chip__name.machine {
-		overflow: visible;
-		text-overflow: clip;
 		white-space: nowrap;
+		overflow-wrap: normal;
 		letter-spacing: 0.04em;
 	}
 	.node-chip__sub {
 		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 </style>

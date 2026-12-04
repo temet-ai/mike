@@ -226,7 +226,34 @@ export interface SteerRow {
 	anchorId: number;
 }
 
-export type TimelineRow = TurnRow | HousekeepingRow | MailboxRow | SteerRow;
+/** One wire turn that carried mailbox messages into the session: the cards, and the injected text itself. */
+export interface DeliveryEntry {
+	mailbox: MailboxRow[];
+	wire: TurnRow;
+}
+
+export interface DeliveryInfo {
+	message: MailboxMessage;
+	/** The wire turn's first request id: where the page jumps to for this delivery. */
+	bandId: number;
+	firstRequest: number | null;
+	lastRequest: number | null;
+	/** When the wire turn began (ISO). */
+	at: string;
+	/** The text the proxy injected into the prompt for this delivery. */
+	wireText: string;
+}
+
+/**
+ * Mailbox messages together with the teammate-message turn that injected them, and consecutive
+ * deliveries of the very same text folded into one (`entries.length` times).
+ */
+export interface DeliveryRow {
+	kind: 'delivery';
+	entries: DeliveryEntry[];
+}
+
+export type TimelineRow = TurnRow | HousekeepingRow | MailboxRow | SteerRow | DeliveryRow;
 
 export function assertNeverTimelineRow(row: never): never {
 	throw new Error(`Unhandled TimelineRow kind: ${JSON.stringify(row)}`);
@@ -242,6 +269,8 @@ export function timelineRowKey(row: TimelineRow): string {
 			return `m${row.message.message_uuid}`;
 		case 'steer':
 			return `s${row.intervention.intervention_id}`;
+		case 'delivery':
+			return `d${row.entries[0]!.wire.turn.turn_id}:${row.entries[0]!.wire.firstRequestId}`;
 		default:
 			return assertNeverTimelineRow(row);
 	}
@@ -404,6 +433,62 @@ export function mergeMailboxRows(
 	out.push(...queued);
 
 	return { rows: out, earlierUnloadedCount };
+}
+
+const TIMESTAMP_RE = /\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?: UTC|Z)?/g;
+
+/** Notices that differ only by the instant they quote ("idle since 14:20:55") count as the same notice. */
+function deliverySignature(entry: DeliveryEntry): string {
+	return entry.mailbox
+		.map(
+			(m) =>
+				`${m.message.from_session_uuid ?? ''}\u0001${m.message.body.replace(TIMESTAMP_RE, '<time>')}`
+		)
+		.join('\u0000');
+}
+
+/**
+ * A mailbox message is shown through the teammate-message turn that put its text on the wire, not
+ * beside it: the turn's row folds into the message cards it delivered. Deliveries that follow one
+ * another with identical text become one entry list.
+ */
+export function groupWireDeliveries(rows: readonly TimelineRow[]): TimelineRow[] {
+	const out: TimelineRow[] = [];
+	let pending: MailboxRow[] = [];
+	const flush = (): void => {
+		out.push(...pending);
+		pending = [];
+	};
+	for (const row of rows) {
+		if (row.kind === 'mailbox' && row.variant === 'delivered' && row.turn !== null) {
+			if (pending.length > 0 && pending[0]!.turn!.turn_id !== row.turn.turn_id) flush();
+			pending.push(row);
+			continue;
+		}
+		if (
+			row.kind === 'turn' &&
+			row.turn.prompt_kind === 'teammate-message' &&
+			pending.length > 0 &&
+			pending[0]!.turn!.turn_id === row.turn.turn_id
+		) {
+			const entry: DeliveryEntry = { mailbox: pending, wire: row };
+			pending = [];
+			const last = out.at(-1);
+			if (
+				last?.kind === 'delivery' &&
+				deliverySignature(last.entries[0]!) === deliverySignature(entry)
+			) {
+				out[out.length - 1] = { kind: 'delivery', entries: [...last.entries, entry] };
+			} else {
+				out.push({ kind: 'delivery', entries: [entry] });
+			}
+			continue;
+		}
+		flush();
+		out.push(row);
+	}
+	flush();
+	return out;
 }
 
 export interface SteerMergeResult {

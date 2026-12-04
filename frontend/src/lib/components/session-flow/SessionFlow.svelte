@@ -93,7 +93,7 @@
 	const memberInnerWidth = $derived(Math.max(0, groupWidth - 24));
 	const boardCollapsed = $derived(collapsedIds.has('agents'));
 
-	const BOARD_STAGE_W = 1372;
+	const BOARD_STAGE_W = 1480;
 	let boardHeight = $state(0);
 	let focusRequest = $state<{ x: number; y: number; w: number; h: number; n: number } | null>(null);
 

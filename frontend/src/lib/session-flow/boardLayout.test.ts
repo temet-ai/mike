@@ -106,7 +106,7 @@ describe('buildBoardLayout — position stability', () => {
 		);
 		const toolsHead = small.sections.find((s) => s.key === 'tools')!;
 		// Three rows stay reserved: the tools head follows them, not the old block of eight.
-		expect(toolsHead.y - lowestAgent).toBeLessThan(160);
+		expect(toolsHead.y - lowestAgent).toBeLessThan(170);
 	});
 });
 

@@ -7,6 +7,7 @@
 		runtimeCaptureBodyUrl
 	} from '$lib/api';
 	import { invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
+	import { formatSastStamp } from '$lib/time';
 	import type {
 		RuntimeCaptureDirection,
 		RuntimeCaptureExchange,
@@ -79,21 +80,26 @@
 		return value == null ? 'Unknown' : typeof value === 'number' ? value.toLocaleString() : value;
 	}
 
+	/** A stored enum such as `observed_calls` shown as words. */
+	function words(raw: string | null | undefined): string {
+		return raw == null ? 'Unknown' : raw.replaceAll('_', ' ');
+	}
+
 	const facts = $derived<Array<[string, string]>>(
 		observed
 			? [
 					['Runtime', observed.runtime],
-					['Lifecycle', value(observed.lifecycle)],
-					['Control mode', value(observed.control)],
-					['Source', observed.source],
+					['Lifecycle', words(observed.lifecycle)],
+					['Control mode', words(observed.control)],
+					['Source', words(observed.source)],
 					['Source version', value(observed.source_version)],
-					['Fidelity', observed.fidelity],
-					['Coverage', observed.completeness],
-					['Observed at', observed.observed_at],
+					['Fidelity', words(observed.fidelity)],
+					['Coverage', words(observed.completeness)],
+					['Observed at', formatSastStamp(observed.observed_at)],
 					['Requested model', value(observed.requested_model)],
 					['Observed model', value(observed.observed_model)],
-					['Usage scope', value(observed.usage_scope)],
-					['Usage basis', value(observed.usage_basis)],
+					['Usage scope', words(observed.usage_scope)],
+					['Usage basis', words(observed.usage_basis)],
 					['Input tokens', value(observed.input_tokens)],
 					['Cached input tokens', value(observed.cached_input_tokens)],
 					['Output tokens', value(observed.output_tokens)],
@@ -110,15 +116,15 @@
 		return [
 			['Item', item.item_id],
 			['Turn', value(item.turn_id)],
-			['Status', value(item.status)],
+			['Status', words(item.status)],
 			['Success', item.success === null ? 'Unknown' : String(item.success)],
 			['Exit code', value(item.exit_code)],
-			['First seen', item.first_seen_at],
-			['Observed at', item.observed_at],
-			['Source', item.source],
-			['Fidelity', item.fidelity],
-			['Coverage', item.completeness],
-			['Content', item.content_availability]
+			['First seen', formatSastStamp(item.first_seen_at)],
+			['Observed at', formatSastStamp(item.observed_at)],
+			['Source', words(item.source)],
+			['Fidelity', words(item.fidelity)],
+			['Coverage', words(item.completeness)],
+			['Content', words(item.content_availability)]
 		];
 	}
 
@@ -241,7 +247,7 @@
 	{#if observed}
 		<SectionCard
 			title="Runtime observation"
-			titleTooltip="Facts about this session's runtime activity: turns, tools and commands. Measurements that were not recorded are left out."
+			titleTooltip="Token and model-call totals recorded for this session."
 		>
 			{#snippet headerActions()}
 				<Button

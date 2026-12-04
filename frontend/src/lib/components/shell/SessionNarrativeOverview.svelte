@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { NotebookText } from '@lucide/svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 
 	interface Props {
 		overview?: string;
@@ -17,7 +18,7 @@
 			Session overview
 		</div>
 		<div class="sno-body">
-			<p class="sno-text">{overview}</p>
+			<MarkdownText class="sno-text" text={overview} />
 		</div>
 	</div>
 {/if}
@@ -46,15 +47,12 @@
 		padding: 12px;
 	}
 
-	.sno-text {
+	.sno-body :global(.sno-text) {
 		margin: 0;
 		max-width: 92ch;
 		font-family: var(--font-mono, monospace);
 		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
-		white-space: pre-wrap;
-		overflow-wrap: break-word;
-		word-break: break-word;
 	}
 </style>

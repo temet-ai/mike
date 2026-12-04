@@ -6,8 +6,8 @@
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { shortSessionId } from '$lib/format';
-	import { formatRelative } from '$lib/time';
-	import { splitFirstLine, highlightSegments } from './timelineTurnView';
+	import { formatLocalClock, formatRelative } from '$lib/time';
+	import { splitFirstLine, highlightSegments, type DeliveryInfo } from './timelineTurnView';
 	import { cn } from '$lib/utils';
 
 	interface Props {
@@ -17,9 +17,25 @@
 		now: number;
 		turnIndex: number | null;
 		query: string;
+		/** The wire turns that delivered this message, oldest first; more than one when the same text arrived again and again. */
+		deliveries?: DeliveryInfo[];
+		/** Offer the injected wire text of the first delivery on this card. */
+		showWire?: boolean;
 	}
 
-	let { message, variant, sessionId, now, turnIndex, query }: Props = $props();
+	let {
+		message,
+		variant,
+		sessionId,
+		now,
+		turnIndex,
+		query,
+		deliveries = [],
+		showWire = false
+	}: Props = $props();
+
+	const repeated = $derived(deliveries.length > 1);
+	let wireOpen = $state(false);
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
 	let localOpen = $state(false);
@@ -39,6 +55,9 @@
 </script>
 
 <div class="im-root" data-slot="incoming-mailbox-message">
+	{#each deliveries as delivery (delivery.bandId)}
+		<span class="im-anchor" data-band-id={delivery.bandId} aria-hidden="true"></span>
+	{/each}
 	{#if variant === 'delivered'}
 		<div class="im-slot" aria-hidden="true"></div>
 	{/if}
@@ -74,11 +93,14 @@
 					<span class="im-meta">
 						<span title={message.from_session_uuid ?? ''}>from {senderShort}</span>
 						{#if variant === 'delivered'}
-							{#if turnIndex !== null}
+							{#if repeated}
+								<span class="im-meta__sep" aria-hidden="true">·</span>
+								<span>same notice ×{deliveries.length}</span>
+							{:else if turnIndex !== null}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>delivered into turn {String(turnIndex).padStart(2, '0')}</span>
 							{/if}
-							{#if message.sent_request_id !== null}
+							{#if message.sent_request_id !== null && !repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span class="im-meta__req">request #{message.sent_request_id}</span>
 							{/if}
@@ -127,10 +149,101 @@
 				</a>
 			{/if}
 		</div>
+		{#if open && variant === 'delivered' && (repeated || (showWire && deliveries.length > 0))}
+			<div class="im-extra">
+				{#if repeated}
+					<ul class="im-deliveries" aria-label="Deliveries of this notice">
+						{#each deliveries as delivery (delivery.bandId)}
+							<li>
+								<span>
+									{delivery.firstRequest === delivery.lastRequest
+										? `#${delivery.firstRequest}`
+										: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
+								</span>
+								<span>{formatLocalClock(Date.parse(delivery.at))}</span>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if showWire && deliveries.length > 0}
+					<button
+						type="button"
+						class="im-wire-btn"
+						aria-pressed={wireOpen}
+						onclick={() => (wireOpen = !wireOpen)}
+					>
+						Wire text
+					</button>
+					{#if wireOpen}
+						<pre class="im-wire">{deliveries[0]!.wireText}</pre>
+					{/if}
+				{/if}
+			</div>
+		{/if}
 	</div>
 </div>
 
 <style>
+	.im-anchor {
+		display: block;
+		height: 0;
+	}
+	.im-extra {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		padding: 0 12px 10px 40px;
+	}
+	.im-deliveries {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		font-family: var(--font-mono, monospace);
+		font-size: max(10px, var(--text-floor, 0px));
+		color: var(--text-3);
+	}
+	.im-deliveries li {
+		display: flex;
+		gap: 10px;
+	}
+	.im-wire-btn {
+		padding: 2px 8px;
+		border: 1px solid var(--border-default);
+		background: var(--surface-2);
+		color: var(--text-2);
+		font-family: var(--font-mono, monospace);
+		font-size: max(10px, var(--text-floor, 0px));
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		cursor: pointer;
+	}
+	.im-wire-btn[aria-pressed='true'] {
+		color: var(--interactive-active-fg);
+		border-color: var(--interactive-active-border, var(--border-default));
+	}
+	.im-wire-btn:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.im-wire {
+		margin: 0;
+		align-self: stretch;
+		padding: 8px 10px;
+		background: var(--surface-bg);
+		border: 1px solid var(--border-subtle);
+		font-family: var(--font-mono, monospace);
+		font-size: max(11px, var(--text-floor, 0px));
+		line-height: 1.5;
+		color: var(--text-2);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
 	.im-root {
 		display: flex;
 		flex-direction: column;
