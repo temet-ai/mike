@@ -288,3 +288,20 @@ export function groupJobs(jobs: readonly ScheduledJob[]): JobGroup[] {
 		}))
 		.filter((group) => group.jobs.length > 0);
 }
+
+/**
+ * The cause the server names for a run that did not happen, as one fix line: "this machine's mike binary and
+ * the database schema differ; redeploy this machine (...)" becomes "Fix: redeploy this machine; its mike
+ * binary and the database schema differ". Null when the detail names no cause.
+ */
+export function namedCauseFix(job: Pick<ScheduledJob, 'detail'>): string | null {
+	const found = /did not run because ([^;]+); ([^(;]+?) \(/.exec(job.detail ?? '');
+	if (found === null) return null;
+	const reason = (found[1] ?? '').trim().replace(/^this machine's /, 'its ');
+	return `Fix: ${(found[2] ?? '').trim()}; ${reason}`;
+}
+
+/** The server's how-to names "the detail", which a row no longer shows; its alarm lines are in Output. */
+export function fixText(fix: string): string {
+	return fix.replace(/\bin the detail\b/g, 'in Output');
+}

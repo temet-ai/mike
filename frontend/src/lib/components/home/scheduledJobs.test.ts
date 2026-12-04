@@ -11,7 +11,15 @@ import {
 	spanSegments,
 	windowShape
 } from './jobClock';
-import { groupJobs, jobStatus, relativeTime, rowView, runsOnAnotherMachine } from './scheduledJobs';
+import {
+	fixText,
+	groupJobs,
+	jobStatus,
+	namedCauseFix,
+	relativeTime,
+	rowView,
+	runsOnAnotherMachine
+} from './scheduledJobs';
 
 const NOW = NOW_DAY;
 const at = (offsetMs: number): string => iso(NOW + offsetMs);
@@ -221,6 +229,24 @@ describe('sastText', () => {
 	it('puts a quoted UTC time on the South African clock', () => {
 		expect(sastText('finished 2026-12-04 03:30 UTC, next 2026-12-04 04:00:12 UTC')).toBe(
 			'finished 05:30 SAST, 4 Dec, next 06:00 SAST, 4 Dec'
+		);
+	});
+});
+
+describe('namedCauseFix and fixText', () => {
+	it('turns the server detail into one fix line', () => {
+		const detail =
+			"1 run(s) in a row failed. The latest did not run because this machine's mike binary and the database schema differ; redeploy this machine (database schema does not match this binary). No new attempt.";
+		expect(namedCauseFix({ detail })).toBe(
+			'Fix: redeploy this machine; its mike binary and the database schema differ'
+		);
+	});
+	it('is null when the detail names no cause', () => {
+		expect(namedCauseFix({ detail: 'The latest run raised an alarm (exit code 1).' })).toBeNull();
+	});
+	it('points the how-to at Output', () => {
+		expect(fixText('Read the alarm lines in the detail, then run it.')).toBe(
+			'Read the alarm lines in Output, then run it.'
 		);
 	});
 });

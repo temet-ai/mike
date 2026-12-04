@@ -11,15 +11,9 @@
 		Braces,
 		Compass,
 		ExternalLink,
-		FileText,
 		Filter,
-		FolderGit2,
-		HardDrive,
-		DatabaseZap,
 		History,
 		Home,
-		LineChart,
-		ScanSearch,
 		MessageSquare,
 		Pin,
 		Search,
@@ -29,8 +23,7 @@
 		ArrowDown,
 		CornerDownLeft,
 		Sparkles,
-		Star,
-		Users
+		Star
 	} from '@lucide/svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { shellState } from '$lib/stores/shellState.svelte';
@@ -41,6 +34,7 @@
 	import { SETTINGS_DESTINATIONS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
+	import { NAV, type NavHref } from './destinationNav';
 
 	type SectionId = 'sessions' | 'recent' | 'pages' | 'settings' | 'actions' | 'help';
 
@@ -78,6 +72,7 @@
 		| '/diagnostics/memory'
 		| '/prompts/volatile-lines'
 		| '/help/glossary'
+		| NavHref
 		| (typeof SETTINGS_DESTINATIONS)[number]['href'];
 
 	type Entry =
@@ -141,13 +136,19 @@
 		writeRecent(next);
 	}
 
+	/** What a settings tab holds, taken from the sidebar's own line for it; a tab it does not describe shows none. */
+	const NAV_HINTS = new Map<string, string>(
+		NAV.flatMap((g) => g.items.map((i) => [i.href, i.hint]))
+	);
+
 	const SETTINGS_ENTRIES: Entry[] = [
 		...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
 			kind: 'route',
 			id: `settings:${d.href}`,
 			section: 'settings',
 			title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
-			description: d.href === '/settings' ? 'General settings and switches' : 'Settings tab',
+			description:
+				d.href === '/settings' ? 'General settings and switches' : (NAV_HINTS.get(d.href) ?? ''),
 			keywords: 'settings',
 			icon: d.icon,
 			href: d.href
@@ -167,6 +168,7 @@
 		)
 	];
 
+	/** Every sidebar destination (one list, the sidebar's own), then the pages only the palette reaches. */
 	const PAGES: ReadonlyArray<{
 		id: string;
 		title: string;
@@ -174,55 +176,15 @@
 		href: KnownPathname;
 		icon: typeof Home;
 	}> = [
-		{
-			id: 'page:home',
-			title: 'Home',
-			description: 'Captured requests across active sessions.',
-			href: '/',
-			icon: Home
-		},
-		{
-			id: 'page:projects',
-			title: 'Projects',
-			description: 'Every codebase or workspace captured on the wire.',
-			href: '/projects',
-			icon: FolderGit2
-		},
-		{
-			id: 'page:sessions',
-			title: 'Sessions',
-			description: 'Active and recent Claude Code sessions.',
-			href: '/sessions',
-			icon: MessageSquare
-		},
-		{
-			id: 'page:agents',
-			title: 'Agents',
-			description: 'Spawned Claude agents in captured sessions.',
-			href: '/agents',
-			icon: Users
-		},
-		{
-			id: 'page:prompts',
-			title: 'Prompts',
-			description: 'System-prompt compositions captured from recent requests.',
-			href: '/prompts',
-			icon: FileText
-		},
-		{
-			id: 'page:analysis',
-			title: 'Analysis',
-			description: 'Weasel-pattern findings across captured request bodies.',
-			href: '/analysis',
-			icon: LineChart
-		},
-		{
-			id: 'page:code-findings',
-			title: 'Code findings',
-			description: 'Which code rules fire and whether sessions fix them.',
-			href: '/code-findings',
-			icon: ScanSearch
-		},
+		...NAV.flatMap((g) => g.items)
+			.filter((i) => !i.href.startsWith('/settings'))
+			.map((i) => ({
+				id: `page:${i.href}`,
+				title: i.label,
+				description: i.hint,
+				href: i.href as KnownPathname,
+				icon: i.icon as typeof Home
+			})),
 		{
 			id: 'page:tool-errors',
 			title: 'Tool errors',
@@ -231,39 +193,11 @@
 			icon: AlertTriangle
 		},
 		{
-			id: 'page:agent-dispatches',
-			title: 'Agent dispatches',
-			description: 'Cross-session list of sub-agent spawns (Task tool calls).',
-			href: '/diagnostics/agent-dispatches',
-			icon: Users
-		},
-		{
-			id: 'page:prompt-cache',
-			title: 'Prompt cache breaks',
-			description: 'Requests that rewrote prompt cache they should have read, and the cause.',
-			href: '/diagnostics/prompt-cache',
-			icon: DatabaseZap
-		},
-		{
-			id: 'page:memory',
-			title: 'Memory diagnostics',
-			description: 'Live RSS, store byte budget, and SPA eviction pressure.',
-			href: '/diagnostics/memory',
-			icon: HardDrive
-		},
-		{
 			id: 'page:volatile-lines',
 			title: 'Volatile lines',
 			description: 'Regex catalogue for session-derived volatile prompt lines.',
 			href: '/prompts/volatile-lines',
 			icon: Braces
-		},
-		{
-			id: 'page:glossary',
-			title: 'Glossary',
-			description: 'Vocabulary used in this app.',
-			href: '/help/glossary',
-			icon: BookOpen
 		}
 	];
 
@@ -522,15 +456,18 @@
 			...sessionHits.filter((hit) => !idPrefixHits.some((sess) => sess.id === hit.id))
 		].map((sess) => {
 			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
-			const descParts: string[] = [shortSessionId(sess.id)];
 			const where = sess.cwd ?? sess.project;
-			if (where) descParts.push(where);
+			const folder = where ? where.split('/').filter(Boolean).pop() : undefined;
+			const named = Boolean(sess.title);
+			const descParts: string[] = [];
+			if (named || folder) descParts.push(shortSessionId(sess.id));
+			if (where && named) descParts.push(where);
 			descParts.push(`${sess.request_count} request${sess.request_count === 1 ? '' : 's'}`);
 			return {
 				kind: 'route',
 				id: `session:${sess.id}`,
 				section: 'sessions',
-				title: sess.title ?? shortSessionId(sess.id),
+				title: sess.title ?? folder ?? shortSessionId(sess.id),
 				description: descParts.join(' · '),
 				matched: isIdMatch ? undefined : contentMatch(sess, queryTrimmed),
 				icon: MessageSquare,
@@ -539,9 +476,42 @@
 		})
 	);
 
+	/** How well an entry's title matches: 4 exact, 3 starts with it, 2 holds it (or every word), 1 only its description or search words. */
+	function titleTier(q: string, e: Entry): number {
+		const needle = q.toLowerCase();
+		const title = e.title.toLowerCase();
+		if (title === needle) return 4;
+		if (title.startsWith(needle)) return 3;
+		const tokens = needle.split(/\s+/).filter(Boolean);
+		if (title.includes(needle) || tokens.every((t) => title.includes(t))) return 2;
+		return 1;
+	}
+
+	/** Where a query matched an entry that is not matched by its title, so the row says why it is listed. */
+	function entryMatchedIn(q: string, e: Entry): string | undefined {
+		if (e.matched !== undefined || titleTier(q, e) > 1) return undefined;
+		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+		const words = tokens.join(' ');
+		if (tokens.every((t) => e.description.toLowerCase().includes(t))) {
+			return `“${words}” in the description`;
+		}
+		// "settings" and "switch" sit on every setting's search words; naming them says nothing.
+		const named = tokens.filter((t) => !['settings', 'switch'].includes(t));
+		if (
+			named.length > 0 &&
+			named.every((t) =>
+				`${e.title} ${e.description} ${e.keywords ?? ''}`.toLowerCase().includes(t)
+			)
+		) {
+			return `“${words}” in its search words`;
+		}
+		return undefined;
+	}
+
 	/**
 	 * A query's words must each appear whole inside an entry's text (a substring, so "recall" finds "Recall"
-	 * but not "Tool errors"); only when no entry matches that way do scattered letters count. Title hits lead.
+	 * but not "Tool errors"); only when no entry matches that way do scattered letters count. Title hits lead
+	 * descriptions and search words, in every group.
 	 */
 	function rankEntries(q: string, entries: readonly Entry[]): Entry[] {
 		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -552,18 +522,10 @@
 				(r) => r.item
 			);
 		}
-		const needle = q.toLowerCase();
-		const tier = (e: Entry): number => {
-			const title = e.title.toLowerCase();
-			if (title === needle) return 4;
-			if (title.startsWith(needle)) return 3;
-			if (title.includes(needle)) return 2;
-			return 1;
-		};
 		return strict
-			.map((e, i) => ({ e, i, t: tier(e) }))
+			.map((e, i) => ({ e, i, t: titleTier(q, e) }))
 			.sort((a, b) => b.t - a.t || a.i - b.i)
-			.map((r) => r.e);
+			.map((r) => ({ ...r.e, matched: entryMatchedIn(q, r.e) }) as Entry);
 	}
 
 	/** Sessions lead only when the query reads as the start of a session id. */
@@ -575,46 +537,57 @@
 		return [...sessionHitEntries, ...rankEntries(q, allEntries)];
 	});
 
+	const SECTION_ORDER: Array<{ id: SectionId; label: string }> = [
+		{ id: 'recent', label: 'Recent' },
+		{ id: 'pages', label: 'Pages' },
+		{ id: 'settings', label: 'Settings' },
+		{ id: 'actions', label: 'Actions' },
+		{ id: 'help', label: 'Help' }
+	];
+
 	const groupedSections = $derived.by<Array<{ id: SectionId; label: string; entries: Entry[] }>>(
 		() => {
-			const order: Array<{ id: SectionId; label: string }> = [
-				{ id: 'recent', label: 'Recent' },
-				{ id: 'pages', label: 'Pages' },
-				{ id: 'settings', label: 'Settings' },
-				{ id: 'actions', label: 'Actions' },
-				{ id: 'help', label: 'Help' }
-			];
-
-			if (queryTrimmed.length > 0) {
-				const sections: Array<{ id: SectionId; label: string; entries: Entry[] }> = [];
-				const sessionEntries = visibleEntries.filter((e) => e.section === 'sessions');
-				const fuzzyEntries = visibleEntries.filter((e) => e.section !== 'sessions');
-				const sessionSection =
-					sessionEntries.length > 0
-						? {
-								id: 'sessions' as const,
-								label: `Sessions · ${sessionEntries.length}`,
-								entries: sessionEntries
-							}
-						: null;
-				if (sessionSection && sessionsFirst) sections.push(sessionSection);
-				for (const o of order) {
-					const entries = fuzzyEntries.filter((e) => e.section === o.id);
-					if (entries.length > 0)
-						sections.push({ id: o.id, label: `${o.label} · ${entries.length}`, entries });
-					if (o.id === 'settings' && sessionSection && !sessionsFirst)
-						sections.push(sessionSection);
-				}
-				return sections;
-			}
-
-			return order
-				.map((o) => ({
+			if (queryTrimmed.length === 0) {
+				return SECTION_ORDER.map((o) => ({
 					id: o.id,
 					label: o.label,
 					entries: visibleEntries.filter((e) => e.section === o.id)
-				}))
-				.filter((s) => s.entries.length > 0);
+				})).filter((s) => s.entries.length > 0);
+			}
+			const q = queryTrimmed;
+			const sessionEntries = visibleEntries.filter((e) => e.section === 'sessions');
+			const candidates: Array<{
+				id: SectionId;
+				label: string;
+				entries: Entry[];
+				best: number;
+				order: number;
+			}> = [];
+			SECTION_ORDER.forEach((o, order) => {
+				const entries = visibleEntries.filter((e) => e.section === o.id);
+				if (entries.length === 0) return;
+				const best = Math.max(...entries.map((e) => titleTier(q, e)));
+				candidates.push({
+					id: o.id,
+					label: `${o.label} · ${entries.length}`,
+					entries,
+					best,
+					order
+				});
+			});
+			if (sessionEntries.length > 0) {
+				const best = Math.max(...sessionEntries.map((e) => titleTier(q, e)));
+				candidates.push({
+					id: 'sessions',
+					label: `Sessions · ${sessionEntries.length}`,
+					entries: sessionEntries,
+					best: sessionsFirst ? 99 : best,
+					order: 2.5
+				});
+			}
+			return candidates
+				.sort((a, b) => b.best - a.best || a.order - b.order)
+				.map(({ id, label, entries }) => ({ id, label, entries }));
 		}
 	);
 
@@ -860,11 +833,13 @@
 												<ExternalLink class="size-3 cmdk-row-external" aria-hidden="true" />
 											{/if}
 										</span>
-										<span class="cmdk-row-desc">
-											{entry.disabled && entry.disabledReason
-												? entry.disabledReason
-												: entry.description}
-										</span>
+										{#if entry.disabled ? entry.disabledReason || entry.description : entry.description}
+											<span class="cmdk-row-desc">
+												{entry.disabled && entry.disabledReason
+													? entry.disabledReason
+													: entry.description}
+											</span>
+										{/if}
 										{#if entry.matched}
 											<span class="cmdk-row-desc" data-slot="cmdk-row-matched">
 												{entry.matched}

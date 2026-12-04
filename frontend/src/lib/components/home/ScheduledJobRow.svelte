@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Play } from '@lucide/svelte';
+	import { Info, Play } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import type { ScheduledJob } from '$lib/api/scheduledJobs';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
@@ -11,7 +11,8 @@
 	import { fixSegments } from './fixLinks';
 	import { sastText, windowRange, type Segment } from './jobClock';
 	import ScheduledJobLane from './ScheduledJobLane.svelte';
-	import { rowView, runsOnAnotherMachine } from './scheduledJobs';
+	import { fixText, namedCauseFix, rowView, runsOnAnotherMachine } from './scheduledJobs';
+	import { lastRunFailed } from '$lib/scheduledJobStatus';
 
 	interface Props {
 		job: ScheduledJob;
@@ -68,8 +69,13 @@
 	);
 	const stamp = (iso: string | null): string => (iso ? formatSastStamp(iso) : '—');
 	/** The in-app pages a fix names; its text shows through the markdown renderer. */
+	const cause = $derived(namedCauseFix(job));
+	/** The cause the server names is the fix; the job's generic how-to moves behind a hint on Output. */
+	const fixLine = $derived(cause ?? (job.fix ? fixText(job.fix) : null));
+	const howTo = $derived(cause !== null && job.fix ? fixText(job.fix) : null);
+	const showFailures = $derived(!(job.consecutive_failures === 0 && lastRunFailed(job)));
 	const fixLinks = $derived(
-		fixSegments(job.fix).filter((segment) => segment.kind === 'link' && !segment.external)
+		fixSegments(fixLine ?? '').filter((segment) => segment.kind === 'link' && !segment.external)
 	);
 	const remote = $derived(runsOnAnotherMachine(job, machineUuid));
 	const startedBy = $derived(
@@ -179,9 +185,9 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if job.fix}
+			{#if fixLine}
 				<div class="sj-fix">
-					<MarkdownText text={sastText(job.fix)} />
+					<MarkdownText text={sastText(fixLine)} />
 					{#if fixLinks.length > 0}
 						<p class="sj-fix-links">
 							{#each fixLinks as link, i (i)}
@@ -197,22 +203,55 @@
 				<div class="sj-description"><MarkdownText text={job.description} /></div>
 			{/if}
 			<dl class="sj-facts">
-				<dt>Window</dt>
-				<dd data-slot="scheduled-job-window">{windowText}</dd>
-				<dt>Started by</dt>
-				<dd>{startedBy}</dd>
-				<dt>Last started</dt>
-				<dd>{stamp(job.last_started_at)}</dd>
-				<dt>Last finished</dt>
-				<dd>{stamp(job.last_finished_at)}</dd>
-				<dt>Exit code</dt>
-				<dd data-slot="scheduled-job-exit">{job.last_exit_code ?? '—'}</dd>
-				<dt>Failures in a row</dt>
-				<dd>{job.consecutive_failures}</dd>
-				<dt>Runs on</dt>
-				<dd>{remote ? `machine ${job.owner_machine_uuid}` : 'this machine'}</dd>
+				<div>
+					<dt>Window</dt>
+					<dd data-slot="scheduled-job-window">{windowText}</dd>
+				</div>
+				<div>
+					<dt>Started by</dt>
+					<dd>{startedBy}</dd>
+				</div>
+				<div>
+					<dt>Last started</dt>
+					<dd>{stamp(job.last_started_at)}</dd>
+				</div>
+				<div>
+					<dt>Last finished</dt>
+					<dd>{stamp(job.last_finished_at)}</dd>
+				</div>
+				<div>
+					<dt>Exit code</dt>
+					<dd data-slot="scheduled-job-exit">{job.last_exit_code ?? '—'}</dd>
+				</div>
+				{#if showFailures}
+					<div>
+						<dt>Failures in a row</dt>
+						<dd>{job.consecutive_failures}</dd>
+					</div>
+				{/if}
+				<div>
+					<dt>Runs on</dt>
+					<dd>{remote ? `machine ${job.owner_machine_uuid}` : 'this machine'}</dd>
+				</div>
 			</dl>
-			<p class="sj-output-title">Output</p>
+			<p class="sj-output-title">
+				Output
+				{#if howTo}
+					<Tooltip text={howTo}>
+						{#snippet child({ props })}
+							<button
+								{...props}
+								type="button"
+								class="sj-howto"
+								data-slot="scheduled-job-howto"
+								aria-label="How to run {job.label} by hand"
+							>
+								<Info class="size-3.5" aria-hidden="true" />
+							</button>
+						{/snippet}
+					</Tooltip>
+				{/if}
+			</p>
 			{#if job.last_output_tail}
 				<!-- A scroll region must be reachable by keyboard to be read. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -388,8 +427,8 @@
 	}
 	.sj-facts {
 		display: grid;
-		grid-template-columns: max-content minmax(0, 1fr);
-		gap: var(--space-1) var(--space-4);
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: var(--space-2) var(--space-4);
 		margin: 0;
 		font-size: var(--text-sm);
 	}
@@ -403,7 +442,22 @@
 		overflow-wrap: anywhere;
 	}
 	.sj-output-title {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
 		color: var(--text-3);
+	}
+	.sj-howto {
+		display: inline-flex;
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: var(--text-3);
+		cursor: pointer;
+	}
+	.sj-howto:hover,
+	.sj-howto:focus-visible {
+		color: var(--text-strong);
 	}
 	.sj-output {
 		margin: 0;

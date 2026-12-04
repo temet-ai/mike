@@ -78,13 +78,16 @@
 		}
 	}
 
-	/** Rows that need a look are open on the first load only; a later poll never opens one. */
+	/** The first row that needs a look is open on the first load only; a later poll never opens one. */
 	function seedOpen(next: ScheduledJobsResponse): void {
 		if (seeded) return;
 		seeded = true;
 		for (const job of next.jobs) {
 			const ctx = { queued: false, machineUuid: next.machine_uuid, now, timeZone };
-			if (rowView(job, ctx).attention) openIds.add(job.id);
+			if (rowView(job, ctx).attention) {
+				openIds.add(job.id);
+				break;
+			}
 		}
 	}
 
