@@ -596,6 +596,7 @@
 						summary={section.summary}
 						state={section.state}
 						y={section.y}
+						inset={section.inset}
 					/>
 				</div>
 			{/if}

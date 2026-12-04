@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { operatorPromptText } from '$lib/sessionPrompt';
 	import { formatClockLabel, formatClockAbsolute, formatCount } from '$lib/time';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -44,9 +45,9 @@
 	const isLive = $derived(activity.isLive);
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
-	const hasPrompt = $derived(prompt.length > 0);
-	const headline = $derived(hasTitle ? (s.title ?? '') : hasPrompt ? prompt : 'No title');
-	const headlineIsPlaceholder = $derived(!hasTitle && !hasPrompt);
+	/** The session's one name (title, else its folder), the same as the palette and the page header. */
+	const headline = $derived(sessionDisplayName(s));
+	const headlineIsPlaceholder = $derived(!hasTitle);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
 	const dm = $derived(detail);
 	const dmReady = $derived(dm !== undefined && !dm.loading && !dm.error);

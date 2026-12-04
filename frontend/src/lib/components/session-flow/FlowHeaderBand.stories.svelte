@@ -15,7 +15,6 @@
 <Story
 	name="Identity"
 	args={{
-		sessionId: FLEET_SESSION_ID,
 		peerId: FLEET_PEER_ID,
 		startedAt: '2026-09-10T12:00:00Z',
 		agentCount: 24,
@@ -28,9 +27,7 @@
 		await expect(canvas.getByText('Session flow')).toBeVisible();
 		await expect(canvas.getByText('Fleet build — 24 delegated agents')).toBeVisible();
 		await expect(
-			canvas.getByText(
-				`${FLEET_SESSION_ID} + peer ${FLEET_PEER_ID} · 10 Sep 2026 · 24 AGENTS DISPATCHED`
-			)
+			canvas.getByText(`peer ${FLEET_PEER_ID} · 10 Sep 2026 · 24 AGENTS DISPATCHED`)
 		).toBeVisible();
 		const link = canvas.getByRole('link', { name: 'Timeline ↗' });
 		await expect(link).toHaveAttribute('href', `/sessions/${FLEET_SESSION_ID}?view=requests`);
@@ -41,7 +38,6 @@
 <Story
 	name="Partly loaded, agent with no dispatch"
 	args={{
-		sessionId: FLEET_SESSION_ID,
 		peerId: null,
 		startedAt: '2026-09-10T12:00:00Z',
 		agentCount: 0,
@@ -78,7 +74,6 @@
 <Story
 	name="Partly loaded, dispatches not loaded"
 	args={{
-		sessionId: FLEET_SESSION_ID,
 		peerId: null,
 		startedAt: '2026-09-10T12:00:00Z',
 		agentCount: 37,

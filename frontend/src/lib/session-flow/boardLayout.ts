@@ -43,7 +43,8 @@ const STRIP_X = A_X + A_W + 88;
 /** Two service columns of SVC_W with a gap and a margin on each side for the spines. */
 const STRIP_W = 348;
 const OUT_X = STRIP_X + STRIP_W + 24;
-const OUT_W = 224;
+/** Wide enough for "OUTSIDE THE BOUNDARY" and its count inside the column's padding. */
+const OUT_W = 296;
 /** The board's natural width: the outside column and a margin. */
 export const BOARD_W = OUT_X + OUT_W + 16;
 const AX0 = A_X + 28;
@@ -119,6 +120,8 @@ export interface SectionSpec {
 	readonly columnKey: string;
 	readonly label: string;
 	readonly y: number;
+	/** Pixels the label starts past the column's padding, to clear connectors running down beside it. */
+	readonly inset?: number;
 	readonly count?: number;
 	readonly summary?: string;
 	readonly state?: ColumnState;
@@ -346,7 +349,8 @@ function agentChipContent(
 		case 'stalled':
 			return { sub: 'NO ANSWER', state: 'quiet', status: view.status };
 		default:
-			return { sub: 'CHECKING', state: 'quiet', status: view.status };
+			// No label on the node while the results load: the column head says so once.
+			return { sub: '', state: 'quiet', status: view.status };
 	}
 }
 
@@ -662,8 +666,10 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	let runningAgents = 0;
 	let failedAgents = 0;
 	let doneAgents = 0;
+	let checkingAgents = 0;
 	const tally = (status: AgentLiveStatus): void => {
-		if (status === 'active') runningAgents += 1;
+		if (status === 'checking') checkingAgents += 1;
+		else if (status === 'active') runningAgents += 1;
 		else if (status === 'failed') failedAgents += 1;
 		else if (status === 'finished') doneAgents += 1;
 	};
@@ -709,7 +715,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 				w: CW,
 				h: CH,
 				name: numbered ? numbered[1]! : identity.label,
-				sub: numbered ? `#${numbered[2]} · ${sub}` : sub,
+				sub: numbered ? (sub === '' ? `#${numbered[2]}` : `#${numbered[2]} · ${sub}`) : sub,
 				state,
 				since: since ?? Number.POSITIVE_INFINITY
 			});
@@ -717,7 +723,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	}
 	const gridBottom = collapsed ? AY0 + 40 : AY0 + (rows - 1) * PITCH_Y + CH;
 	const toolHeadY = gridBottom + 22;
-	const bandY0 = toolHeadY + 16;
+	/** The connector lanes start 24px below the section label, so no line runs through its text. */
+	const bandY0 = toolHeadY + 24;
 	const toolsY = bandY0 + 8 * PITCH + 10;
 
 	const server = otherMcpServer(dataset, roles);
@@ -864,7 +871,10 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			x: A_X,
 			w: A_W,
 			count: agentCounts.count,
-			note: agentCounts.note,
+			note:
+				[agentCounts.note, checkingAgents > 0 ? '· CHECKING RESULTS' : null]
+					.filter((part) => part !== null && part !== undefined)
+					.join(' ') || undefined,
 			summary:
 				runningAgents > 0
 					? `${runningAgents} RUNNING${failedAgents > 0 ? ` · ${failedAgents} FAILED` : ''}`
@@ -886,6 +896,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			columnKey: 'agents',
 			label: 'TOOLS · COMPUTER USE · MCP SERVERS',
 			y: toolHeadY,
+			inset: 14,
 			count: toolsShown,
 			summary: totalToolsOpen > 0 ? `${totalToolsOpen} IN FLIGHT` : undefined,
 			state: totalToolsOpen > 0 ? 'busy' : 'quiet'

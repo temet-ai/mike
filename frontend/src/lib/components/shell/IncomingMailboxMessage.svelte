@@ -73,7 +73,9 @@
 		const parts: string[] = [];
 		if (!sharedAt) parts.push(sastClock(d.at));
 		if (sharedRange === null) parts.push(rangeOf(d));
-		if (jobs.length > 1) parts.push(jobLine(d.message));
+		// The body above already names its own job; only the other jobs are listed.
+		if (jobs.length > 1 && noticeJobId(d.message) !== noticeJobId(message))
+			parts.push(jobLine(d.message));
 		return parts.join(' · ');
 	}
 	function jobLine(m: MailboxMessage): string {

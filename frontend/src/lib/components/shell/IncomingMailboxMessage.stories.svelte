@@ -150,8 +150,9 @@
 		await expect(canvas.getByText(/15:56 to 19:33 SAST, 2 Jul/)).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
 		await waitFor(() => expect(canvas.getByText(/Both servers are in use/)).toBeVisible());
-		await expect(canvas.getAllByText(/· job b/)).toHaveLength(2);
-		await expect(canvas.getByText(/· job b3tr9opx0 \(Start the SPA dev server\)/)).toBeVisible();
+		// The body names its own job; only the other job is listed under it.
+		await expect(canvas.getAllByText(/· job b/)).toHaveLength(1);
+		await expect(canvas.queryByText(/· job b3tr9opx0 \(Start the SPA dev server\)/)).toBeNull();
 		await expect(canvas.getByText(/· job b1mdfwbo1 \(Run the Storybook tests\)/)).toBeVisible();
 	}}
 >
@@ -177,7 +178,8 @@
 		// The shared time and range are in the header once.
 		await expect(canvas.getAllByText(/4579/)).toHaveLength(1);
 		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
-		await waitFor(() => expect(canvas.getAllByText(/^job b/)).toHaveLength(3));
+		await waitFor(() => expect(canvas.getAllByText(/^job b/)).toHaveLength(2));
+		await expect(canvas.queryByText(/^job b3tr9opx0/)).toBeNull();
 		await expect(canvas.queryAllByText(/#4579/)).toHaveLength(1);
 		await expect(canvas.queryAllByText(/SAST/)).toHaveLength(1);
 	}}

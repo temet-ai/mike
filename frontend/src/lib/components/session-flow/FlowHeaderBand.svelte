@@ -8,7 +8,6 @@
 	let {
 		embedded = false,
 		loading = false,
-		sessionId,
 		peerId,
 		startedAt,
 		agentCount,
@@ -20,7 +19,6 @@
 	}: {
 		embedded?: boolean;
 		loading?: boolean;
-		sessionId: string;
 		peerId: string | null;
 		startedAt: string | null;
 		agentCount: number;
@@ -47,7 +45,7 @@
 			(agentsNote ? ` ${agentsNote}` : '')
 	);
 	const identityLine = $derived(
-		`${sessionId}${peerId ? ` + peer ${peerId}` : ''} · ${formatDateDDMonYYYY(startedAt)} · ${agentsText}`
+		`${peerId ? `peer ${peerId} · ` : ''}${formatDateDDMonYYYY(startedAt)} · ${agentsText}`
 	);
 </script>
 

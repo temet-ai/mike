@@ -437,13 +437,15 @@
 						{/if}
 
 						{#if panels.agents}
-							<div class="s-tg-agents">
+							<div class="s-tg-agents" class:s-tg-agents--loading={toolUsesLoading}>
 								<div class="s-card s-card-no-pad edge edge-cyan">
 									<div class="s-card-hd panel-hd s-card-hd-pad">
 										<Users size={12} aria-hidden="true" />
 										Agents dispatched
-										<span class="s-badge">{totalDispatches}</span>
-										{#if agentGroups.length > 1}
+										{#if !toolUsesLoading && !toolUsesError}
+											<span class="s-badge">{totalDispatches}</span>
+										{/if}
+										{#if !toolUsesLoading && agentGroups.length > 1}
 											<span class="s-badge-note">· {agentGroups.length} types</span>
 										{/if}
 										<a
@@ -699,6 +701,11 @@
 		.s-tg-col--fit .s-tg-agents {
 			flex: 1 1 0;
 			min-height: 12rem;
+		}
+		/* While the dispatches load there is nothing to list: the panel keeps its own height. */
+		.s-tg-col--fit .s-tg-agents--loading {
+			flex: 0 0 auto;
+			min-height: 0;
 		}
 		.s-tg-col--fit .s-tg-agents > :global(:last-child) {
 			min-height: 0;

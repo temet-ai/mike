@@ -144,7 +144,6 @@
 			</p>{/if}
 
 		<FlowHeaderBand
-			sessionId={dataset.sessionId}
 			peerId={peer?.id ?? null}
 			startedAt={dataset.bounds ? new Date(dataset.bounds.startMs).toISOString() : null}
 			agentCount={agentCounts.count}

@@ -6,6 +6,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName, sessionWhere } from '$lib/sessionName';
 	import SessionOverview from '$lib/components/shell/SessionOverview.svelte';
 	import SessionTimeline from '$lib/components/shell/SessionTimeline.svelte';
 	import RequestDrawer from '$lib/components/shell/RequestDrawer.svelte';
@@ -57,7 +58,12 @@
 	let pageScrollEl = $state<HTMLElement | undefined>(undefined);
 
 	const sessionTitle = $derived(
-		detailStore.detail?.summary?.title || `Session ${shortSessionId(page.params.sessionId ?? '')}`
+		sessionDisplayName({
+			id: page.params.sessionId ?? '',
+			title: detailStore.detail?.summary?.title,
+			cwd: detailStore.detail?.summary?.cwd,
+			project: detailStore.detail?.summary?.project
+		})
 	);
 
 	const sessionId = $derived(page.params.sessionId ?? '');
@@ -103,6 +109,8 @@
 	);
 	const pinned = $derived(listEntry?.pinned === true || summary?.pinned === true);
 	const project = $derived(listEntry?.project ?? summary?.project ?? null);
+	/** Where the session ran: its own folder, which may sit below the project. */
+	const where = $derived(sessionWhere({ cwd: summary?.cwd ?? listEntry?.cwd, project }));
 	const commsHref = $derived(
 		resolve(`sessions/${encodeURIComponent(sessionId)}/comms` as `sessions/${string}/comms`)
 	);
@@ -448,12 +456,17 @@
 				<h2 class="session-title">{sessionTitle}</h2>
 			</div>
 			<span class="session-subtitle">
-				{#if project}<a
-						href={resolve(`projects/${encodeURIComponent(project)}`)}
-						class="session-subtitle__project"
+				{#if where}{#if project}<a
+							href={resolve(`projects/${encodeURIComponent(project)}`)}
+							class="session-subtitle__project"
+						>
+							{where}
+						</a>{:else}<span class="session-subtitle__project">{where}</span>{/if}<span
+						class="session-subtitle__sep"
+						aria-hidden="true"
 					>
-						{project}
-					</a><span class="session-subtitle__sep" aria-hidden="true">·</span>{/if}
+						·
+					</span>{/if}
 				{shortSessionId(sessionId)}
 				<CopyIconButton
 					getText={() => sessionId || null}
@@ -500,7 +513,7 @@
 				collapsedIds={flowCollapsedIds}
 				brush={flowBrush}
 				overlay={flowStore.overlay}
-				title={summary?.title ?? null}
+				title={sessionTitle}
 				onSelect={handleFlowSelect}
 				onSeek={handleFlowSeek}
 				onFollow={handleFlowFollow}

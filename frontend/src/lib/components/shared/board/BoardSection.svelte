@@ -11,6 +11,8 @@
 		control?: ColumnControl;
 		onToggle?: () => void;
 		y: number;
+		/** Pixels the label starts past the section's own padding. */
+		inset?: number;
 		divider?: boolean;
 	}
 
@@ -22,6 +24,7 @@
 		control = 'none',
 		onToggle,
 		y,
+		inset = 0,
 		divider = true
 	}: Props = $props();
 
@@ -40,7 +43,10 @@
 	{#if divider}
 		<div class="board-section__divider" aria-hidden="true"></div>
 	{/if}
-	<div class="board-section__head machine">
+	<div
+		class="board-section__head machine"
+		style:padding-left={inset > 0 ? `${inset}px` : undefined}
+	>
 		<span class="board-section__label">{label}</span>
 		{#if count !== undefined}
 			<span class="board-section__count">{count}</span>

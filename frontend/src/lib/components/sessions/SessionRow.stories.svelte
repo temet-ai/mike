@@ -121,11 +121,12 @@
 </Story>
 
 <Story
-	name="No title or prompt"
+	name="No title"
 	args={{
 		session: buildSessionSummary({
 			id: '0a09ce94-0000-0000-0000-000000000002',
 			project: '/Users/dev/alpha',
+			cwd: '/Users/dev/alpha',
 			title: null,
 			originating_operator_prompt: null,
 			request_count: 3,
@@ -137,7 +138,8 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText('No title')).toBeInTheDocument();
+		// A session with no title is named by its folder, as the palette and the page header name it.
+		await expect(canvas.getByText('alpha')).toBeInTheDocument();
 		// The id appears once, in its own column.
 		await expect(canvasElement.querySelectorAll('.ssn-id-text').length).toBe(1);
 		await expect(canvas.queryAllByText('0a09ce94')).toHaveLength(1);
