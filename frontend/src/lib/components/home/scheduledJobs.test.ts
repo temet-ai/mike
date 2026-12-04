@@ -59,7 +59,7 @@ describe('jobStatus', () => {
 		});
 		const view = rowView(ranSince, ctx);
 		expect(view.status).toBe('ok');
-		expect(view.lastRan).toBe('ran 1m ago · by hand');
+		expect(view.lastRan).toBe('ran 1m ago · started by hand');
 	});
 
 	it('tells another machine apart from this one', () => {
@@ -71,17 +71,23 @@ describe('jobStatus', () => {
 });
 
 describe('rowView', () => {
+	it('reads a last run that exited non-zero as failing, whatever the schedule says', () => {
+		const view = rowView(job({ state: 'ok', last_exit_code: 1 }), ctx);
+		expect(view.status).toBe('failing');
+		expect(view.runDisabled).toBe(false);
+	});
+
 	it('reads last ran and next on the South African clock', () => {
 		const view = rowView(job(), ctx);
-		expect(view.lastRan).toBe('ran 3h ago · on schedule');
+		expect(view.lastRan).toBe('ran 3h ago');
 		expect(view.next).toBe('next 14:00 · in 2h');
 	});
 
 	it('reads a run stamped later than now as just now, never "ran in"', () => {
 		const future = job({ last_started_at: at(2 * 3_600_000) });
-		expect(rowView(future, ctx).lastRan).toBe('ran just now · on schedule');
+		expect(rowView(future, ctx).lastRan).toBe('ran just now');
 		const running = job({ running_since: at(5_000), last_started_at: at(5_000) });
-		expect(rowView(running, ctx).lastRan).toBe('started just now · on schedule');
+		expect(rowView(running, ctx).lastRan).toBe('started just now');
 	});
 
 	it('names the weekday for a weekly job', () => {
@@ -98,7 +104,7 @@ describe('rowView', () => {
 			next_run_at: at(-60_000)
 		});
 		const view = rowView(running, ctx);
-		expect(view.lastRan).toBe('started 20s ago · on schedule');
+		expect(view.lastRan).toBe('started 20s ago');
 		expect(view.next).toBe('next after this run');
 	});
 

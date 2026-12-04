@@ -178,7 +178,7 @@
 			within(row(canvasElement, 'cargo_sweep')).queryByRole('link', { name: 'See it in the loop' })
 		).toBeNull();
 		await expect(
-			within(row(canvasElement, 'cargo_sweep')).getByText('ran 3h ago · on schedule')
+			within(row(canvasElement, 'cargo_sweep')).getByText('ran 3h ago')
 		).toBeInTheDocument();
 	}}
 >
@@ -227,12 +227,12 @@
 		});
 		await expect(nightly.getAttribute('data-status')).toBe('running');
 		await expect(within(nightly).getByText('running')).toBeInTheDocument();
-		await expect(within(nightly).getByText('started 40m ago · on schedule')).toBeInTheDocument();
+		await expect(within(nightly).getByText('started 40m ago')).toBeInTheDocument();
 		const strip = nightly.querySelector('[data-slot="scheduled-job-strip"]') as HTMLElement;
 		const now = canvasElement.querySelector('[data-slot="scheduled-jobs-now"]') as HTMLElement;
 		await expect(pct(strip, 'left') + pct(strip, 'width')).toBeCloseTo(pct(now, 'left'), 1);
 		const commit = row(canvasElement, 'lessons_commit');
-		await expect(within(commit).getByText('ran 1h ago · on schedule')).toBeInTheDocument();
+		await expect(within(commit).getByText('ran 1h ago')).toBeInTheDocument();
 		const run = canvas.getByRole('button', { name: 'Run Nightly full Rust test run now' });
 		await expect(run).toBeDisabled();
 		await expect(run.querySelector('[data-motion~="wait-spin"]')).toBeNull();
@@ -264,7 +264,7 @@
 		const toggle = await canvas.findByRole('button', { name: 'Learning promotion' });
 		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 		await expect(canvas.getByText('failing')).toBeInTheDocument();
-		await expect(canvas.getByText('The last 4 runs exited with code 2.')).toBeInTheDocument();
+		await expect(canvas.queryByText('The last 4 runs exited with code 2.')).toBeNull();
 		await expect(canvas.getByRole('link', { name: '/settings' })).toBeInTheDocument();
 		await expect(canvas.getByText('Exit code')).toBeInTheDocument();
 		const output = canvasElement.querySelector('[data-slot="scheduled-job-output"]') as HTMLElement;
@@ -305,11 +305,12 @@
 			return el;
 		});
 		await expect(within(review).getByText('overdue')).toBeInTheDocument();
-		await expect(within(review).getByText('ran 1d ago · on schedule')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1d ago')).toBeInTheDocument();
 		await expect(within(review).getByText('due now')).toBeInTheDocument();
+		// The server's paragraph is not repeated in the open row.
 		await expect(
-			canvas.getByText('It was due at 05:15 UTC today and has not run since 05:15 UTC yesterday.')
-		).toBeInTheDocument();
+			canvas.queryByText('It was due at 05:15 UTC today and has not run since 05:15 UTC yesterday.')
+		).toBeNull();
 		await expect(
 			canvas.getByRole('button', { name: 'Run Daily memory review now' })
 		).toHaveAttribute('data-variant', 'default');
@@ -347,7 +348,7 @@
 			if (!el) throw new Error('not loaded');
 			return el;
 		});
-		await expect(within(review).getByText('ran 1m ago · by hand')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1m ago · started by hand')).toBeInTheDocument();
 		await expect(review.textContent?.toLowerCase()).not.toContain('overdue');
 		await expect(review.getAttribute('data-status')).toBe('ok');
 		const bar = review.querySelector('[data-slot="scheduled-job-bar"]') as HTMLElement;
@@ -443,7 +444,7 @@
 		const unavailable = row(canvasElement, 'nightly_tests');
 		await expect(remote.getAttribute('data-status')).toBe('elsewhere');
 		await expect(within(remote).getByText('elsewhere')).toBeInTheDocument();
-		await expect(canvas.getAllByText('runs on another machine')).toHaveLength(1);
+		await expect(canvas.queryByText('runs on another machine')).toBeNull();
 		await expect(within(remote).queryByText('never ran')).toBeNull();
 		await expect(unavailable.getAttribute('data-status')).toBe('unavailable');
 		await expect(within(unavailable).getByText('no scripts')).toBeInTheDocument();
@@ -605,7 +606,7 @@
 		await expect(button).toBeEnabled();
 		await expect(box(button).left).toBe(before.left);
 		await expect(box(button).width).toBe(before.width);
-		await expect(within(review).getByText('ran 1d ago · on schedule')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1d ago')).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}

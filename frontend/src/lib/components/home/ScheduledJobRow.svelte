@@ -179,9 +179,6 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if job.detail}
-				<div class="sj-detail"><MarkdownText text={sastText(job.detail)} /></div>
-			{/if}
 			{#if job.fix}
 				<div class="sj-fix">
 					<MarkdownText text={sastText(job.fix)} />
@@ -363,7 +360,6 @@
 		padding: var(--space-2) 0 var(--space-3);
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
-	.sj-detail,
 	.sj-fix,
 	.sj-description,
 	.sj-output-title {
@@ -371,9 +367,6 @@
 		font-size: var(--text-sm);
 		line-height: var(--leading-body);
 		overflow-wrap: anywhere;
-	}
-	.sj-detail {
-		color: var(--text-2);
 	}
 	.sj-fix {
 		color: var(--text-1);
@@ -423,7 +416,8 @@
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
 		line-height: var(--leading-body);
-		white-space: pre;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 	.sj-output:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);

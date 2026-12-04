@@ -12,6 +12,7 @@ import {
 } from '@lucide/svelte';
 import type { ScheduledJob, ScheduledJobGroup } from '$lib/api/scheduledJobs';
 import type { StatusMarkTone } from '$lib/components/ui/status-mark';
+import { lastRunFailed } from '$lib/scheduledJobStatus';
 import { formatRelative, parseIso } from '$lib/time';
 import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
 
@@ -134,7 +135,7 @@ export function jobStatus(
 	if (isRunning(job)) return 'running';
 	if (ctx.queued || job.run_requested_at !== null) return 'queued';
 	if (!job.enabled || job.state === 'off') return 'off';
-	if (job.state === 'failing') return 'failing';
+	if (lastRunFailed(job)) return 'failing';
 	if (job.state === 'overdue' && !ranSinceDue(job)) return 'overdue';
 	if (job.state === 'never_run') return 'never_run';
 	return 'ok';
@@ -144,12 +145,7 @@ function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string 
 	const running = status === 'running';
 	const startedIso = running ? (job.running_since ?? job.last_started_at) : job.last_started_at;
 	if (!parseIso(startedIso)) return status === 'elsewhere' ? '—' : 'never ran';
-	const by =
-		job.last_trigger === 'manual'
-			? ' · by hand'
-			: job.last_trigger === 'schedule'
-				? ' · on schedule'
-				: '';
+	const by = job.last_trigger !== 'manual' ? '' : running ? ' · by hand' : ' · started by hand';
 	// A run stamped later than now (clock skew, a stale clock) reads as just now, never "in 2h".
 	const startedMs = parseIso(startedIso)?.getTime() ?? now;
 	const when = startedMs > now ? 'just now' : relativeTime(startedIso, now);
@@ -158,7 +154,7 @@ function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string 
 
 function nextLine(job: ScheduledJob, status: JobStatus, ctx: RowContext): string {
 	if (status === 'unavailable') return 'no scripts folder here';
-	if (status === 'elsewhere') return 'runs on another machine';
+	if (status === 'elsewhere') return '';
 	if (status === 'off') return 'not scheduled';
 	const next = parseIso(job.next_run_at);
 	const due = next !== null && next.getTime() - ctx.now <= 999;

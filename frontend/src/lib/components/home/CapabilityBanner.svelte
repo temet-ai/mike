@@ -6,6 +6,7 @@
 	import type { CapabilityRow } from '$lib/api/capabilities';
 	import { capabilityBannerDismissal } from '$lib/stores/capabilityBannerDismissal.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import DbCostStatement from '$lib/components/settings/DbCostStatement.svelte';
 	import { fixAction } from '$lib/components/settings/capabilityFix';
 	import { summarizeCapability } from '$lib/components/settings/capabilitySummary';
 	import { resolveAppPath } from '$lib/resolveHref';
@@ -103,6 +104,9 @@
 					<div class="cap-banner__detail cap-banner__howto">
 						<MarkdownText text={action?.howToText ?? row.fix} />
 					</div>
+					{#if row.id === 'db_cost'}
+						<DbCostStatement detail={row.detail} />
+					{/if}
 				{/if}
 			{/if}
 		</div>

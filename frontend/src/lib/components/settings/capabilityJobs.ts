@@ -33,6 +33,8 @@ export function parseLeaseDetail(detail: string): LeaseEntry[] {
 	return entries;
 }
 
+import { textReportsFailure } from '$lib/scheduledJobStatus';
+
 export type JobStatus = 'failing' | 'ok' | 'elsewhere' | 'other';
 
 export interface JobEntry {
@@ -65,7 +67,7 @@ export function parseJobsDetail(detail: string, fix: string): JobEntry[] {
 		const finished = /finished (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/.exec(text);
 		const status: JobStatus = machine
 			? 'elsewhere'
-			: /failed|alarm|exited with code/.test(text)
+			: textReportsFailure(text)
 				? 'failing'
 				: /succeeded/.test(text)
 					? 'ok'
