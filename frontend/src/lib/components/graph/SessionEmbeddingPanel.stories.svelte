@@ -203,9 +203,9 @@
 		const toggle = await waitFor(() => canvas.getByRole('button', { expanded: false }));
 		expect(canvasElement.querySelector('.dsc-body')).toBeNull();
 
-		const helpIcon = canvasElement.querySelector('.dsc-title-help');
+		const helpIcon = canvasElement.querySelector('[data-slot="title-hint"]');
 		await expect(helpIcon).toBeInTheDocument();
-		await expect(toggle.querySelector('.dsc-title-help')).toBeNull();
+		await expect(toggle.querySelector('[data-slot="title-hint"]')).toBeNull();
 		const expandLink = canvas.getByRole('link', { name: 'Open full graph for this session' });
 		await expect(expandLink).toHaveAttribute('href', `/sessions/${SESSION_ID}/graph`);
 		await expect(toggle.contains(expandLink)).toBe(false);

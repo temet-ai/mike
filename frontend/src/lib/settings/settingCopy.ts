@@ -25,8 +25,8 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	},
 	'judge_worker.system_prompt': {
 		description:
-			'The rubric the turn judge scores against, including every outcome label it can return.',
-		hint: 'A label removed from this text can no longer be produced. A changed prompt is stamped on each verdict as an id plus the first 12 characters of its sha256. Reset to default restores the built-in rubric.'
+			'The instructions the turn judge follows, including every label it can return.',
+		hint: 'A label removed from this text can no longer be produced. A changed prompt is stamped on each judgement as an id plus the first 12 characters of its sha256. Reset to default restores the built-in instructions.'
 	},
 	'session_judge.model': {
 		description:
@@ -36,7 +36,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'session_judge.system_prompt': {
 		description:
 			'The session judge instructions: outcome labels, score bands and the overview shape.',
-		hint: 'Cannot be blank. Reset to default restores the built-in rubric.'
+		hint: 'Cannot be blank. Reset to default restores the built-in instructions.'
 	},
 	'session_judge.max_chars_per_turn': {
 		description:

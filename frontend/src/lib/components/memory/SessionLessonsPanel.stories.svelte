@@ -38,7 +38,7 @@
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole('button', { name: /lessons touching this session/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^lessons touching this session/i }));
 
 		await waitFor(() =>
 			expect(canvas.getByText("Couldn't load this session's lessons")).toBeInTheDocument()

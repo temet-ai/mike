@@ -240,7 +240,7 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.queryByText(/Use scripts\/cx/)).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole('button', { name: /what mike delivered/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^what mike delivered/i }));
 
 		await waitFor(() => expect(canvas.getByText(/Prefer scripts\/cx/)).toBeInTheDocument());
 		await expect(canvas.getByText('full text injected 4×')).toBeInTheDocument();
@@ -278,7 +278,7 @@
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole('button', { name: /what mike delivered/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^what mike delivered/i }));
 
 		await waitFor(() =>
 			expect(canvas.getByText("Couldn't load what was delivered")).toBeInTheDocument()

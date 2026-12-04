@@ -170,9 +170,9 @@
 		const toggle = canvas.getByRole('button', { expanded: false });
 		await expect(canvasElement.querySelector('.dsc-body')).toBeNull();
 
-		const helpIcon = canvasElement.querySelector('.dsc-title-help') as HTMLElement;
+		const helpIcon = canvasElement.querySelector('[data-slot="title-hint"]') as HTMLElement;
 		await expect(helpIcon).toBeInTheDocument();
-		await expect(toggle.querySelector('.dsc-title-help')).toBeNull();
+		await expect(toggle.querySelector('[data-slot="title-hint"]')).toBeNull();
 
 		await userEvent.click(toggle);
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));

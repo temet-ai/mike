@@ -50,7 +50,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await waitFor(() => expect(canvas.getByText('108 h')).toBeInTheDocument());
-		await expect(canvas.getByRole('button', { name: /where the time went/i })).toHaveAttribute(
+		await expect(canvas.getByRole('button', { name: /^where the time went/i })).toHaveAttribute(
 			'aria-expanded',
 			'true'
 		);

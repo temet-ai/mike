@@ -130,7 +130,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		const header = canvas.getByRole('button', { name: /mailbox/i });
+		const header = canvas.getByRole('button', { name: /^mailbox/i });
 		await expect(header).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(header);
 		await expect(header).toHaveAttribute('aria-expanded', 'true');
