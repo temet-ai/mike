@@ -42,10 +42,18 @@
 		status: 'pending'
 	};
 
+	const JOB_WHAT: Record<string, string> = {
+		b3tr9opx0: 'Start the SPA dev server',
+		b1mdfwbo1: 'Run the Storybook tests'
+	};
 	const COPY_BODY = (job: string): string =>
-		`[mike work registry] Background job ${job} (Start the SPA dev server) is still running.`;
+		`[mike work registry] Background job ${job} (${JOB_WHAT[job]}) is still running.`;
 	const COPIES: DeliveryInfo[] = [
-		{ job: 'b3tr9opx0', at: '2026-07-02T13:56:05Z', reply: 'Both servers are in use. Neither is hung.' },
+		{
+			job: 'b3tr9opx0',
+			at: '2026-07-02T13:56:05Z',
+			reply: 'Both servers are in use. Neither is hung.'
+		},
 		{ job: 'b1mdfwbo1', at: '2026-07-02T17:33:25Z', reply: '' }
 	].map(({ job, at, reply }) => ({
 		message: { ...DELIVERED, message_uuid: `m-${job}`, body: COPY_BODY(job) },
@@ -70,6 +78,8 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Incoming message')).toBeInTheDocument();
+		await expect(canvas.getByText('16:53 SAST, 2 Jul')).toBeInTheDocument();
+		await expect(canvas.getByText('turn 02')).toBeInTheDocument();
 		await expect(canvas.getByText(/Heads-up: the shared ledger helper moved/)).toBeInTheDocument();
 		await expect(canvas.queryByText(/Second line proves/)).not.toBeInTheDocument();
 		await expect(canvas.queryByText('click message to expand')).toBeNull();
@@ -125,12 +135,13 @@
 	name="Repeated notice naming two jobs"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText(/same notice ×2/)).toBeInTheDocument();
-		await expect(canvas.getByText(/2 jobs: b3tr9opx0, b1mdfwbo1/)).toBeInTheDocument();
+		await expect(canvas.getByText(/2 notices · 2 jobs: b3tr9opx0, b1mdfwbo1/)).toBeInTheDocument();
 		await expect(canvas.getByText(/15:56 to 19:33 SAST, 2 Jul/)).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
 		await waitFor(() => expect(canvas.getByText(/Both servers are in use/)).toBeVisible());
 		await expect(canvas.getAllByText(/· job b/)).toHaveLength(2);
+		await expect(canvas.getByText(/· job b3tr9opx0 \(Start the SPA dev server\)/)).toBeVisible();
+		await expect(canvas.getByText(/· job b1mdfwbo1 \(Run the Storybook tests\)/)).toBeVisible();
 	}}
 >
 	{#snippet template()}

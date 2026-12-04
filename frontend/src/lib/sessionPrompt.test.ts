@@ -79,3 +79,21 @@ describe('operatorPromptText — relay envelopes', () => {
 		);
 	});
 });
+
+describe('operatorPromptText — system-reminder wrappers', () => {
+	it('uses the relayed message inside a reminder', () => {
+		const raw =
+			'<system-reminder id="f17c8e5e21bdff73">\nAnother Claude session sent a message while you were working:\n<cross-session-message from="x" from-name="y">\nA correction to your brief.\n</cross-session-message>\n\nThis came from another Claude session.\n</system-reminder>';
+		expect(operatorPromptText(raw)).toBe('A correction to your brief.');
+	});
+
+	it('uses the operator text that follows a reminder', () => {
+		expect(operatorPromptText('<system-reminder>ctx</system-reminder>\nFix the board')).toBe(
+			'Fix the board'
+		);
+	});
+
+	it('uses the reminder text without its tags when nothing else is there', () => {
+		expect(operatorPromptText('<system-reminder id="a">Plain note')).toBe('Plain note');
+	});
+});

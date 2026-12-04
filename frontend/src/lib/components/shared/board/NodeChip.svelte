@@ -193,9 +193,9 @@
 	.node-chip__name {
 		font-family: var(--font-mono);
 		line-height: 1.2;
-		/* A name is never cut: it breaks after a hyphen or space and the chip's text block stays centred. */
+		/* A name is never cut: it breaks after a hyphen or space, never inside a word, and the chip's text block stays centred. */
 		min-width: 0;
-		overflow-wrap: anywhere;
+		overflow-wrap: normal;
 	}
 	.node-chip__name.machine {
 		white-space: nowrap;
@@ -206,7 +206,7 @@
 		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		min-width: 0;
-		/* A long state wraps at its spaces inside the chip rather than running past its edge. */
-		overflow-wrap: anywhere;
+		/* A long state wraps at its spaces inside the chip, never inside a word. */
+		overflow-wrap: normal;
 	}
 </style>

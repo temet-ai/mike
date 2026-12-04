@@ -60,5 +60,17 @@
 		await expect(canvas.getByText(/0 agents dispatched · 1 with no dispatch found/i)).toBeVisible();
 		await expect(canvas.getByText(/^partly loaded · 11 of 14 record types/i)).toBeVisible();
 		await expect(canvas.queryByText(/stale/i)).not.toBeInTheDocument();
+		// One row: the details, the tag and the button share a line even with no session name.
+		const meta = canvas
+			.getByText(/0 agents dispatched · 1 with no dispatch found/i)
+			.getBoundingClientRect();
+		const tag = canvas.getByText(/^partly loaded/i).getBoundingClientRect();
+		const link = canvas.getByRole('link', { name: 'Timeline ↗' }).getBoundingClientRect();
+		await expect(Math.abs(meta.top + meta.height / 2 - (tag.top + tag.height / 2))).toBeLessThan(
+			12
+		);
+		await expect(Math.abs(link.top + link.height / 2 - (tag.top + tag.height / 2))).toBeLessThan(
+			12
+		);
 	}}
 />

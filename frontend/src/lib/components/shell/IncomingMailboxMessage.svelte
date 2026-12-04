@@ -12,6 +12,7 @@
 		splitFirstLine,
 		highlightSegments,
 		noticeJobId,
+		noticeJobDescription,
 		type DeliveryInfo
 	} from './timelineTurnView';
 	import { cn } from '$lib/utils';
@@ -56,6 +57,12 @@
 		const lastDay = last.split(' SAST, ')[1];
 		return firstDay === lastDay ? `${firstClock} to ${last}` : `${first} to ${last}`;
 	});
+	function jobLine(m: MailboxMessage): string {
+		const what = noticeJobDescription(m);
+		return `job ${noticeJobId(m) ?? '?'}${what ? ` (${what})` : ''}`;
+	}
+	/** When a single notice reached the session: the push time, else its first delivery. */
+	const singleAt = $derived(message.sent_at ?? deliveries[0]?.at ?? null);
 	/** Notices folded from one wire turn share it: one anchor per turn. */
 	const anchorIds = $derived([...new Set(deliveries.map((d) => d.bandId))]);
 	let wireOpen = $state(false);
@@ -118,24 +125,26 @@
 						{#if variant === 'delivered'}
 							{#if repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
-								<span>same notice ×{deliveries.length}</span>
 								{#if jobs.length > 1}
-									<span class="im-meta__sep" aria-hidden="true">·</span>
-									<span>{jobs.length} jobs: {jobs.join(', ')}</span>
+									<span>{deliveries.length} notices · {jobs.length} jobs: {jobs.join(', ')}</span>
+								{:else}
+									<span>same notice ×{deliveries.length}</span>
 								{/if}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span>{deliverySpan}</span>
-							{:else if turnIndex !== null}
-								<span class="im-meta__sep" aria-hidden="true">·</span>
-								<span>delivered into turn {String(turnIndex).padStart(2, '0')}</span>
+							{:else}
+								{#if singleAt}
+									<span class="im-meta__sep" aria-hidden="true">·</span>
+									<span title={singleAt}>{sastClock(singleAt)}</span>
+								{/if}
+								{#if turnIndex !== null}
+									<span class="im-meta__sep" aria-hidden="true">·</span>
+									<span>turn {String(turnIndex).padStart(2, '0')}</span>
+								{/if}
 							{/if}
 							{#if message.sent_request_id !== null && !repeated}
 								<span class="im-meta__sep" aria-hidden="true">·</span>
 								<span class="im-meta__req">request #{message.sent_request_id}</span>
-							{/if}
-							{#if message.sent_at}
-								<span class="im-meta__sep" aria-hidden="true">·</span>
-								<span title={message.sent_at}>{formatRelative(message.sent_at, now)}</span>
 							{/if}
 						{:else}
 							<span class="im-meta__sep" aria-hidden="true">·</span>
@@ -188,7 +197,7 @@
 								· {delivery.firstRequest === delivery.lastRequest
 									? `#${delivery.firstRequest}`
 									: `#${delivery.firstRequest}–#${delivery.lastRequest}`}
-								{#if jobs.length > 1}· job {noticeJobId(delivery.message)}{/if}
+								{#if jobs.length > 1}· {jobLine(delivery.message)}{/if}
 							</span>
 							{#if delivery.reply.trim().length > 0}
 								<span class="im-deliveries__reply">

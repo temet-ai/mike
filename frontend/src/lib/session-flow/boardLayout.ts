@@ -26,28 +26,40 @@ import { isMessageDelivery } from './messagePhases';
 import { sessionRunStateAt } from './sessionRunState';
 import type { FlowActivity, FlowDataset } from './types';
 
-const STRIP_X = 976;
-const STRIP_W = 264;
-const OUT_X = 1264;
-const OUT_W = 200;
-/** Service nodes: wide enough for ANALYZERS and INTERCEPT at the board's 9px on-screen text floor. */
-const SVC_W = 108;
+/**
+ * Service nodes: wide enough for a name and a state such as "CAPTURE" over "RESPONSE" on two lines
+ * when the on-screen text floor lifts the type to 13px on a tall board.
+ */
+const SVC_W = 150;
 /** Tall enough for the name and status lines at that floor, with the text inside the border. */
-const SVC_H = 36;
+const SVC_H = 40;
 const S_X = 40;
-const S_W = 216;
-const A_X = 264;
-const A_W = 624;
+const S_W = 260;
+const A_X = S_X + S_W + 8;
+const A_W = 720;
+/** Where the mike column starts: after the agents column and the gutter the traces run in. */
+const STRIP_X = A_X + A_W + 88;
+/** Two service columns of SVC_W with a gap and a margin on each side for the spines. */
+const STRIP_W = 348;
+const OUT_X = STRIP_X + STRIP_W + 24;
+const OUT_W = 224;
+/** The board's natural width: the outside column and a margin. */
+export const BOARD_W = OUT_X + OUT_W + 16;
 const AX0 = A_X + 28;
 const AY0 = 100;
 const COLS = 3;
-const PITCH_X = 200;
+const PITCH_X = 232;
 const PITCH_Y = 70;
-const CW = 184;
+const CW = 216;
 /** The session column's nodes: wide enough for "IDLE · 3 AGENTS RUNNING" inside the border. */
 const S_NODE_X = 48;
-const S_NODE_W = 206;
-const CH = 46;
+const S_NODE_W = 250;
+const CH = 56;
+/** Tool chips hold a name and a state that may wrap to two lines. */
+const TOOL_W = 220;
+const TOOL_H = 52;
+const TOOL_PITCH_X = 232;
+const TOOL_ROW_Y = 60;
 const TERM_HEAD_Y = 306;
 const MIN_AGENT_ROWS = 3;
 /** Space under a column's lowest content, and the height of its header and of a section label. */
@@ -509,8 +521,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	});
 
 	const REQ_X = STRIP_X + 22;
-	const RES_X = STRIP_X + 138;
-	const BG_X = STRIP_X + 78;
+	const RES_X = REQ_X + SVC_W + 8;
+	const BG_X = STRIP_X + (STRIP_W - SVC_W) / 2;
 	REQUEST_VISUAL.forEach((key, i) => {
 		const content = serviceChipContent(
 			dataset,
@@ -660,7 +672,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'agents',
 			kind: 'group',
 			icon: 'agent',
-			x: 280,
+			x: A_X + 16,
 			y: AY0,
 			w: A_W - 32,
 			h: 40,
@@ -730,8 +742,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: TOOL_ICON[key],
 			x,
 			y,
-			w: 160,
-			h: 40,
+			w: TOOL_W,
+			h: TOOL_H,
 			name,
 			sub: n > 0 ? `${n} IN FLIGHT` : TOOL_IDLE_SUB[key],
 			state: n > 0 ? 'busy' : 'quiet',
@@ -739,13 +751,18 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		});
 	};
 	toolChip('shell', AX0 - 12, toolsY, 'Shell');
-	toolChip('files', AX0 - 12 + 176, toolsY, 'Files');
-	toolChip('browser', AX0 - 12 + 352, toolsY, 'Browser');
-	toolChip('mike', AX0 - 12 + 88, toolsY + 52, 'Mike MCP');
-	toolChip('xmcp', AX0 - 12 + 264, toolsY + 52, server ? `${capitalize(server)} MCP` : 'Other MCP');
+	toolChip('files', AX0 - 12 + TOOL_PITCH_X, toolsY, 'Files');
+	toolChip('browser', AX0 - 12 + 2 * TOOL_PITCH_X, toolsY, 'Browser');
+	toolChip('mike', AX0 - 12 + TOOL_PITCH_X / 2, toolsY + TOOL_ROW_Y, 'Mike MCP');
+	toolChip(
+		'xmcp',
+		AX0 - 12 + 1.5 * TOOL_PITCH_X,
+		toolsY + TOOL_ROW_Y,
+		server ? `${capitalize(server)} MCP` : 'Other MCP'
+	);
 
 	const upkeepChip = chips.find((c) => c.key === 'upkeep')!;
-	const footY = Math.max(toolsY + 52 + 40 + 18, upkeepChip.y + upkeepChip.h + 12);
+	const footY = Math.max(toolsY + TOOL_ROW_Y + TOOL_H + 18, upkeepChip.y + upkeepChip.h + 12);
 	const H = Math.max(footY + FOOT_PAD, 640);
 
 	const selectedActorId = opts.selected;
@@ -769,7 +786,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		x: STRIP_X,
 		w: STRIP_W,
 		spineReq: STRIP_X + 10,
-		spineRes: STRIP_X + 135,
+		spineRes: STRIP_X + 22 + SVC_W + 4,
 		spineReqR: STRIP_X + STRIP_W - 8,
 		spineResR: STRIP_X + STRIP_W - 11,
 		spineEvt: STRIP_X + 4,

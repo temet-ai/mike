@@ -4,6 +4,7 @@ import type { ChipRect } from '$lib/board/types';
 import {
 	buildActorKeyMaps,
 	buildBoardLayout,
+	BOARD_W,
 	deriveConnections,
 	MIKE_OUT_PAIRS,
 	type BoardLayoutResult
@@ -107,6 +108,32 @@ describe('buildBoardLayout — position stability', () => {
 		const toolsHead = small.sections.find((s) => s.key === 'tools')!;
 		// Three rows stay reserved: the tools head follows them, not the old block of eight.
 		expect(toolsHead.y - lowestAgent).toBeLessThan(170);
+	});
+});
+
+describe('buildBoardLayout — wide enough for the text floor', () => {
+	it.each([3, 33])(
+		'gives every mike-column node 150px and keeps nodes inside their column with %i agents',
+		(n) => {
+			const layout = layoutFor(miniDataset(n), 5_000);
+			for (const chip of layout.chips.filter((c) => c.kind === 'service')) {
+				expect(chip.w, chip.key).toBeGreaterThanOrEqual(150);
+			}
+			const strip = layout.columns.find((c) => c.key === 'strip')!;
+			for (const chip of layout.chips.filter((c) => c.kind === 'service')) {
+				expect(chip.x, chip.key).toBeGreaterThanOrEqual(strip.x);
+				expect(chip.x + chip.w, chip.key).toBeLessThanOrEqual(strip.x + strip.w);
+			}
+			const outside = layout.columns.find((c) => c.key === 'outside')!;
+			expect(outside.x + outside.w).toBeLessThanOrEqual(BOARD_W);
+		}
+	);
+
+	it('holds the tool chips and agent chips to two-line text height', () => {
+		const layout = layoutFor(miniDataset(33), 5_000);
+		for (const chip of layout.chips.filter((c) => c.kind === 'tool' || c.kind === 'agent')) {
+			expect(chip.h, chip.key).toBeGreaterThanOrEqual(52);
+		}
 	});
 });
 

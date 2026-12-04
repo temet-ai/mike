@@ -15,6 +15,7 @@
 	import TraceLayer from '$lib/components/shared/board/TraceLayer.svelte';
 	import {
 		buildActorKeyMaps,
+		BOARD_W,
 		buildBoardLayout,
 		deriveConnections,
 		MIKE_OUT_PAIRS,
@@ -61,7 +62,7 @@
 		onSelect,
 		legend,
 		collapsed = $bindable(),
-		stageW = 1480,
+		stageW = BOARD_W,
 		onToggleCollapsed,
 		overlay = [],
 		naturalHeight = $bindable(0),

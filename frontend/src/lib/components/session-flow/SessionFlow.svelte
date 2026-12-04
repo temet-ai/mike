@@ -10,6 +10,7 @@
 	} from '$lib/session-flow/types';
 	import type { FlowLiveMark, FlowPartialLoad } from '$lib/session-flow/sessionFlowStore.svelte';
 	import type { AgentStatusEvidenceStore } from '$lib/session-flow/agentStatusEvidence.svelte';
+	import { BOARD_W } from '$lib/session-flow/boardLayout';
 	export interface SessionFlowProps {
 		title?: string | null;
 		dataset: FlowDataset;
@@ -107,7 +108,7 @@
 	const memberInnerWidth = $derived(Math.max(0, groupWidth - 24));
 	const boardCollapsed = $derived(collapsedIds.has('agents'));
 
-	const BOARD_STAGE_W = 1480;
+	const BOARD_STAGE_W = BOARD_W;
 	let boardHeight = $state(0);
 	let focusRequest = $state<{ x: number; y: number; w: number; h: number; n: number } | null>(null);
 

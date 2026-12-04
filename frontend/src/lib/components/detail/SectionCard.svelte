@@ -23,6 +23,7 @@
 		expandable = true,
 		titleTooltip,
 		description,
+		headerNowrap = false,
 		accent
 	}: {
 		title: string;
@@ -37,6 +38,8 @@
 		expandable?: boolean;
 		titleTooltip?: string;
 		description?: string;
+		/** Keep the title and the header actions on one row; the actions' first cell shrinks and wraps instead of the row breaking. */
+		headerNowrap?: boolean;
 		accent?: SectionCardAccent;
 	} = $props();
 
@@ -73,8 +76,10 @@
 		data-accent={activeAccent}
 		aria-label={ariaLabel ?? title}
 	>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div class="flex min-w-0 flex-auto items-center gap-2">
+		<div
+			class="flex items-center justify-between gap-2 {headerNowrap ? 'flex-nowrap' : 'flex-wrap'}"
+		>
+			<div class="flex min-w-0 items-center gap-2 {headerNowrap ? 'flex-none' : 'flex-auto'}">
 				{#if interactive}
 					<button
 						type="button"
@@ -103,7 +108,11 @@
 				{/if}
 			</div>
 			{#if headerActions}
-				<div class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+				<div
+					class="ml-auto flex min-w-0 max-w-full items-center justify-end gap-2 {headerNowrap
+						? 'flex-1 flex-nowrap'
+						: 'flex-wrap'}"
+				>
 					{@render headerActions()}
 				</div>
 			{/if}

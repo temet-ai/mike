@@ -537,6 +537,11 @@ export function noticeJobId(message: MailboxMessage): string | null {
 	return /Background job (\S+) \(/.exec(message.body)?.[1] ?? null;
 }
 
+/** What the notice calls its job ("Background job b3tr9opx0 (Start it) ..." gives "Start it"). */
+export function noticeJobDescription(message: MailboxMessage): string | null {
+	return /Background job \S+ \((.*?)\)/.exec(message.body)?.[1]?.trim() || null;
+}
+
 /**
  * The cards of a delivery row, one per kind of notice: every copy whose signature matches (times, job
  * ids and agent ids ignored) folds into the first, with each copy kept for its disclosure. The row
