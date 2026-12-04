@@ -132,3 +132,41 @@ fn carries_marker_finds_the_marker_only_when_present() {
     assert!(carries_marker(b"x [keeper:0123] y"));
     assert!(!carries_marker(b"no card here"));
 }
+
+#[tokio::test]
+async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_requests() -> Result<()>
+{
+    let config = crate::config::ProxyConfig::for_tests_in_memory();
+    let state = crate::state::AppState::new(config).await?;
+    let id = nth_session(2).to_string();
+    let mut earlier = crate::reminders::test_support::sample_request(
+        crate::store::models::RequestId::next(),
+        &id,
+    );
+    earlier.human_prompt = "fix the deploy script".to_owned();
+    state.store.write().await.insert(earlier);
+    let toggles = state.resolve_session_toggles(&id);
+    let filter_cfg = FilterConfig::default();
+    let lessons = LessonSnapshot::default();
+    let origin = TurnOrigin::Primary;
+    let ctx = make_ctx(StageCtxFixture {
+        state: &state,
+        session_toggles: &toggles,
+        filter_cfg: &filter_cfg,
+        lesson_snapshot: &lessons,
+        turn_origin: &origin,
+        session_id: &id,
+        project_path: ROOT,
+        is_tool_loop: false,
+        subagent_persona: None,
+    });
+    let continuation = serde_json::to_vec(&json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_1"},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "and now the tests"}]}],
+    }))?;
+
+    let prompts = keeper_prompts(&ctx, &continuation).await;
+
+    assert_eq!(prompts, vec!["and now the tests", "fix the deploy script"]);
+    Ok(())
+}

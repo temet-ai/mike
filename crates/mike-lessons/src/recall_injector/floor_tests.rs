@@ -102,7 +102,7 @@ async fn recalled(
             push_deps: &push_deps(),
         },
         decisions,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     )
     .await)
 }

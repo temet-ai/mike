@@ -51,7 +51,7 @@ fn strip_replaces_section_preserving_cache_control_and_siblings() -> anyhow::Res
         &body,
         &cfg(vec![lazy_rule(7)]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     let arr = v["system"]
         .as_array()
@@ -94,7 +94,7 @@ fn strip_skips_a_globally_scoped_block() -> anyhow::Result<()> {
         &body,
         &cfg(vec![lazy_rule(7)]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ) {
         LazySectionsOutcome::Unchanged => Ok(()),
         LazySectionsOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
@@ -117,7 +117,7 @@ fn trigger_in_history_strips_and_injects() -> anyhow::Result<()> {
         &body,
         &cfg(vec![lazy_rule(1)]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);
     let content = v["messages"][2]["content"]
@@ -152,7 +152,7 @@ fn tag_marker_wraps_reminder_in_matching_tag() -> anyhow::Result<()> {
         &body,
         &cfg(vec![rule]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);
     let reminder = v["messages"][2]["content"][1]["text"]
@@ -196,7 +196,7 @@ fn block_that_is_only_the_section_with_whitespace_stub_is_dropped() -> anyhow::R
         &body,
         &cfg(vec![rule]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     let arr = v["system"]
         .as_array()
@@ -217,7 +217,7 @@ fn heading_absent_is_unchanged() -> anyhow::Result<()> {
             &body,
             &cfg(vec![lazy_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -233,12 +233,7 @@ fn disabled_rule_is_unchanged() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(
-            &body,
-            &cfg(vec![rule]),
-            "",
-            &crate::conversation::WHOLE_BODY
-        ),
+        apply_lazy_sections(&body, &cfg(vec![rule]), "", &crate::conversation::NO_REPLY),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -268,12 +263,7 @@ fn non_lazy_rules_are_ignored() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(
-            &body,
-            &cfg(vec![other]),
-            "",
-            &crate::conversation::WHOLE_BODY
-        ),
+        apply_lazy_sections(&body, &cfg(vec![other]), "", &crate::conversation::NO_REPLY),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -290,7 +280,7 @@ fn string_shaped_system_is_never_touched() -> anyhow::Result<()> {
             &body,
             &cfg(vec![lazy_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -304,7 +294,7 @@ fn malformed_json_is_unchanged() {
             b"not json {{{",
             &cfg(vec![lazy_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -328,7 +318,7 @@ fn thinking_blocks_present_skips_rewrite_r1_guard() -> anyhow::Result<()> {
             &body,
             &cfg(vec![lazy_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -348,7 +338,7 @@ fn project_scoped_rule_for_other_project_is_unchanged() -> anyhow::Result<()> {
             &body,
             &cfg(vec![rule]),
             "projects/temet/temet-proxy",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -366,14 +356,14 @@ fn strip_is_idempotent_over_the_stub() -> anyhow::Result<()> {
         &body,
         &c,
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     let first_bytes = serde_json::to_vec(&first)?;
     let (second, _, _, _) = rewrote(apply_lazy_sections(
         &first_bytes,
         &c,
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     assert_eq!(first, second, "second pass must be a fixpoint");
     Ok(())

@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::conversation::EarlierTurns;
+use crate::conversation::{ContinuedReply, EarlierTurns};
 use crate::extract::request::TurnOrigin;
 use crate::feature_toggles::ResolvedToggles;
 use crate::filter::FilterConfig;
@@ -30,6 +30,7 @@ pub struct StageBody {
     injected_lesson_ids: Vec<i64>,
     manifest: ManifestBuilder,
     earlier: EarlierTurns,
+    reply: ContinuedReply,
 }
 
 impl StageBody {
@@ -43,6 +44,7 @@ impl StageBody {
             injected_lesson_ids: Vec::new(),
             manifest: ManifestBuilder::new(original_sha256),
             earlier: EarlierTurns::whole_body(),
+            reply: ContinuedReply::none(),
         }
     }
 
@@ -53,6 +55,15 @@ impl StageBody {
 
     pub fn earlier(&self) -> &EarlierTurns {
         &self.earlier
+    }
+
+    pub fn with_reply(mut self, reply: ContinuedReply) -> Self {
+        self.reply = reply;
+        self
+    }
+
+    pub fn continued_reply(&self) -> &ContinuedReply {
+        &self.reply
     }
 
     pub fn body(&self) -> &Bytes {
@@ -160,6 +171,7 @@ impl StageBody {
             injected_lesson_ids: self.injected_lesson_ids,
             manifest: self.manifest,
             earlier: self.earlier,
+            reply: self.reply,
         }
     }
 
@@ -173,6 +185,7 @@ impl StageBody {
             injected_lesson_ids: parts.injected_lesson_ids,
             manifest: parts.manifest,
             earlier: parts.earlier,
+            reply: parts.reply,
         }
     }
 }
@@ -186,6 +199,7 @@ pub struct StageBodyParts {
     pub injected_lesson_ids: Vec<i64>,
     pub manifest: ManifestBuilder,
     pub earlier: EarlierTurns,
+    pub reply: ContinuedReply,
 }
 
 pub struct StageContext<'a> {

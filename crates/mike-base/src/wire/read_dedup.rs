@@ -240,14 +240,14 @@ fn splice_stub_targets(
 
 pub struct DedupInput<'a> {
     pub body: &'a Value,
-    pub earlier_assistant: Option<&'a Value>,
+    pub continued_reply: Option<&'a Value>,
 }
 
 impl<'a> DedupInput<'a> {
     pub fn whole_body(body: &'a Value) -> Self {
         Self {
             body,
-            earlier_assistant: None,
+            continued_reply: None,
         }
     }
 }
@@ -268,7 +268,7 @@ fn fold(
     };
     let assistant_msg = match user_msg_index.checked_sub(1) {
         Some(i) => &msgs[i],
-        None => match input.earlier_assistant {
+        None => match input.continued_reply {
             Some(earlier) => earlier,
             None => return (Vec::new(), None),
         },

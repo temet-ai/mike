@@ -1,3 +1,4 @@
+pub mod captured;
 pub mod compose;
 pub mod prior;
 pub mod questions;
@@ -13,6 +14,7 @@ mod tests;
 
 use serde_json::json;
 
+pub use captured::{Captured, prior_with, signals_with};
 pub use compose::{APPLY_AT, Origin, Verdict, compose};
 pub use prior::{Prior, prior_context};
 pub use questions::{POINT, QUESTION_SET};

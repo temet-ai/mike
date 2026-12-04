@@ -1,4 +1,5 @@
 pub mod chain;
+pub mod reply;
 pub mod restore;
 
 use std::sync::Arc;
@@ -9,6 +10,8 @@ use serde_json::value::RawValue;
 
 pub type Message = Arc<RawValue>;
 pub type Messages = Arc<[Message]>;
+
+pub use reply::{ContinuedReply, NO_REPLY};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EarlierState {

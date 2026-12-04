@@ -88,6 +88,11 @@ impl HeldConversations {
         self.turns.get(id).and_then(|turn| turn.reply.clone())
     }
 
+    pub fn reply_for_message(&self, upstream_message_id: &str) -> Option<Message> {
+        self.turn_for_message(upstream_message_id)
+            .and_then(|id| self.reply(&id))
+    }
+
     fn turn_for_message(&self, upstream_message_id: &str) -> Option<RequestId> {
         self.turn_by_message.get(upstream_message_id).copied()
     }

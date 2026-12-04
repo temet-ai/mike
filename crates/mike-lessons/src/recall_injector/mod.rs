@@ -19,7 +19,7 @@ pub use answer::{NearMissLearning, RecallAnswer, answer_recall, answer_recall_wi
 use bytes::Bytes;
 use serde_json::Value;
 
-use crate::conversation::{EarlierTurns, WHOLE_BODY};
+use crate::conversation::{ContinuedReply, NO_REPLY};
 use crate::injection::Refusal;
 use crate::lazy_sections::has_thinking_blocks;
 use crate::llm::decisions::env::DecisionEnv;
@@ -57,13 +57,13 @@ pub struct RecallInjectionRequest<'a> {
 }
 
 pub async fn apply_recall_injection(req: RecallInjectionRequest<'_>) -> RecallOutcome {
-    apply_recall_injection_with(req, None, &WHOLE_BODY).await
+    apply_recall_injection_with(req, None, &NO_REPLY).await
 }
 
 pub async fn apply_recall_injection_with(
     req: RecallInjectionRequest<'_>,
     decisions: Option<&DecisionEnv>,
-    earlier: &EarlierTurns,
+    reply: &ContinuedReply,
 ) -> RecallOutcome {
     let RecallInjectionRequest {
         raw,
@@ -82,13 +82,13 @@ pub async fn apply_recall_injection_with(
         return RecallOutcome::Declined("recall_body_not_json");
     };
 
-    let assistant_text = collect_assistant_text(&value, earlier);
+    let assistant_text = collect_assistant_text(&value, reply);
     let topics = scan_recall_tags(&assistant_text);
     if topics.is_empty() {
         return RecallOutcome::Declined("recall_no_tags");
     }
 
-    if has_thinking_blocks(&value, earlier) {
+    if has_thinking_blocks(&value, reply) {
         tracing::debug!(
             "recall_injector: R1 guard fired — thinking blocks present, skipping injection"
         );
@@ -308,15 +308,14 @@ fn inject_recall_reminder(
     }
 }
 
-fn collect_assistant_text(value: &Value, earlier: &EarlierTurns) -> String {
+fn collect_assistant_text(value: &Value, reply: &ContinuedReply) -> String {
+    let messages = value
+        .get("messages")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
     let mut out = String::new();
-    for message in earlier.values() {
-        push_assistant_text(&message, &mut out);
-    }
-    if let Some(messages) = value.get("messages").and_then(Value::as_array) {
-        for message in messages {
-            push_assistant_text(message, &mut out);
-        }
+    if let Some(message) = reply.latest_assistant(messages) {
+        push_assistant_text(message, &mut out);
     }
     out
 }

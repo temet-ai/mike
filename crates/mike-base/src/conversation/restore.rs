@@ -99,40 +99,6 @@ async fn held_from_db(persist: &PersistHandle, newest: i64) -> Option<Held> {
     Some(Held { messages, complete })
 }
 
-pub async fn whole_body(
-    store: &Arc<RwLock<RequestStore>>,
-    session_id: &str,
-    body: &[u8],
-) -> Option<Vec<u8>> {
-    let (earlier, persist) = {
-        let mut s = store.write().await;
-        let link = s.link_body(session_id, body)?;
-        (s.earlier_turns(Some(&link)), s.persist().cloned())
-    };
-    if earlier.state() == super::EarlierState::Chain {
-        return splice(body, earlier);
-    }
-    whole_body_from_db(&persist?, body).await
-}
-
-pub async fn whole_body_from_db(persist: &PersistHandle, body: &[u8]) -> Option<Vec<u8>> {
-    let link = ThreadLink::from_body(body).filter(ThreadLink::continues)?;
-    let predecessor = predecessor_id(persist, &link).await?;
-    let earlier = held_from_db(persist, predecessor).await?;
-    splice(body, EarlierTurns::from_chain(earlier.messages))
-}
-
-fn splice(body: &[u8], earlier: EarlierTurns) -> Option<Vec<u8>> {
-    let mut whole: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(body).ok()?;
-    let own = whole.remove("messages")?;
-    let mut messages = earlier.values();
-    messages.extend(own.as_array()?.iter().cloned());
-    whole.insert("messages".to_owned(), serde_json::Value::Array(messages));
-    whole.remove("thread");
-    serde_json::to_vec(&whole).ok()
-}
-
 fn reply_message(reply: serde_json::Value) -> Option<Message> {
     serde_json::value::to_raw_value(&reply).ok().map(Arc::from)
 }

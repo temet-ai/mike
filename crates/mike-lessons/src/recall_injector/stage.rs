@@ -10,10 +10,6 @@ impl RequestStage for RecallInjectorStage {
         "recall_injector"
     }
 
-    fn needs_whole_history(&self) -> bool {
-        true
-    }
-
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
         ctx.session_toggles.recall_injector
     }
@@ -54,7 +50,7 @@ impl RequestStage for RecallInjectorStage {
                 push_deps: &push_deps,
             },
             decisions.as_ref(),
-            body.earlier(),
+            body.continued_reply(),
         )
         .await;
         let (new_body, topics, lesson_count) = match &outcome {

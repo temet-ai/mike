@@ -77,3 +77,7 @@ impl LessonHooks for Lessons {
 pub fn install(state: &AppState) {
     state.install_lesson_hooks(Arc::new(Lessons));
 }
+
+#[cfg(test)]
+#[path = "hooks_tests.rs"]
+mod tests;

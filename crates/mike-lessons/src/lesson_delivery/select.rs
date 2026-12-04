@@ -3,7 +3,6 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 use super::held::{HeldTag, held_lesson_tags, is_held};
-use crate::conversation::EarlierTurns;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -94,9 +93,8 @@ pub fn tagged_in_body(
     session_id: &str,
     project_path: &str,
     body: &[u8],
-    earlier: &EarlierTurns,
 ) -> Vec<(i64, i32)> {
-    let tags = held_lesson_tags(body, earlier);
+    let tags = held_lesson_tags(body);
     if tags.is_empty() {
         return Vec::new();
     }

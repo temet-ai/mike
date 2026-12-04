@@ -23,10 +23,6 @@ impl RequestStage for AgentLessonsStage {
         "agent_lessons"
     }
 
-    fn needs_whole_history(&self) -> bool {
-        true
-    }
-
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
         ctx.session_toggles.agent_lessons && matches!(ctx.turn_origin, TurnOrigin::Subagent)
     }
@@ -48,7 +44,6 @@ impl RequestStage for AgentLessonsStage {
                 request_id: ctx.request_id,
                 push_deps: &push_deps,
             },
-            body.earlier(),
             floor.as_ref(),
         )
         .await;

@@ -6,6 +6,7 @@ use crate::held_blocks::BlockKey;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
+use crate::reminders::session_lessons_query::captured_prompts;
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
 use crate::wire::manifest::AppliedStage;
@@ -18,6 +19,8 @@ const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
     nothing_to_inject: "session_lessons_nothing_to_inject",
     source_finding_ids_are_lesson_ids: true,
 };
+
+const QUERY_PROMPTS: usize = 3;
 
 pub struct SessionLessonsStage;
 
@@ -76,7 +79,6 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
         ctx.session_id,
         ctx.project_path,
         body.body(),
-        body.earlier(),
     );
     hold(ctx, "body", &tagged, None);
     let present = crate::lesson_delivery::already_present_ids(
@@ -98,10 +100,6 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
 impl RequestStage for SessionLessonsStage {
     fn name(&self) -> &'static str {
         "lessons"
-    }
-
-    fn needs_whole_history(&self) -> bool {
-        true
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
@@ -154,6 +152,7 @@ impl RequestStage for SessionLessonsStage {
             .state
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
+        let captured = captured_prompts(ctx, QUERY_PROMPTS).await;
         let outcome = apply_session_lessons_with_floor(
             SessionLessonsRequest {
                 body_bytes: body.body(),
@@ -167,7 +166,7 @@ impl RequestStage for SessionLessonsStage {
                 request_id: ctx.request_id,
                 push_deps: &push_deps,
             },
-            body.earlier(),
+            &captured,
             floor.as_ref(),
         )
         .await;

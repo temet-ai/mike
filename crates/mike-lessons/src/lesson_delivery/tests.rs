@@ -18,7 +18,7 @@ fn malformed_tags_are_ignored() {
 fn held_tags_carry_the_revision_when_the_tag_has_one() {
     let body = b"[lesson:12 rev:3] a [lesson:7] b [lesson:12 rev:3] again [lesson:12 rev:4] c";
     assert_eq!(
-        held_lesson_tags(body, &crate::conversation::WHOLE_BODY),
+        held_lesson_tags(body),
         vec![
             HeldTag {
                 id: 12,
@@ -40,11 +40,8 @@ fn held_tags_carry_the_revision_when_the_tag_has_one() {
 #[test]
 fn malformed_revisions_are_ignored() {
     assert!(
-        held_lesson_tags(
-            b"[lesson:5 rev:] [lesson:5 rev:x] [lesson:5 rev:2 [lesson:5 rev]",
-            &crate::conversation::WHOLE_BODY
-        )
-        .is_empty()
+        held_lesson_tags(b"[lesson:5 rev:] [lesson:5 rev:x] [lesson:5 rev:2 [lesson:5 rev]")
+            .is_empty()
     );
 }
 
@@ -126,13 +123,9 @@ fn already_present_names_routed_and_held_lessons() {
 #[test]
 fn tagged_in_body_maps_tags_to_held_revisions() {
     let snapshot = snapshot();
-    let whole = &crate::conversation::WHOLE_BODY;
     let body = b"{\"text\":\"[lesson:1 rev:1] a [lesson:2 rev:9] b [lesson:77] c\"}";
-    assert_eq!(
-        tagged_in_body(&snapshot, "s1", "/repo", body, whole),
-        vec![(1, 1)]
-    );
-    assert!(tagged_in_body(&snapshot, "s1", "/repo", b"{}", whole).is_empty());
+    assert_eq!(tagged_in_body(&snapshot, "s1", "/repo", body), vec![(1, 1)]);
+    assert!(tagged_in_body(&snapshot, "s1", "/repo", b"{}").is_empty());
 }
 
 #[test]

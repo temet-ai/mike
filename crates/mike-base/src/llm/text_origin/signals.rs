@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::prior::{role_is, text_of};
 
-const SCHEDULERS: &[&str] = &["CronCreate", "ScheduleWakeup"];
+pub(super) const SCHEDULERS: &[&str] = &["CronCreate", "ScheduleWakeup"];
 const PREFIX_CHARS: usize = 200;
 const ENTRYPOINT: &str = "cc_entrypoint=";
 
@@ -17,7 +17,7 @@ fn normal(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn same_prompt(a: &str, b: &str) -> bool {
+pub(super) fn same_prompt(a: &str, b: &str) -> bool {
     let (a, b) = (normal(a), normal(b));
     if a.is_empty() || b.is_empty() {
         return false;

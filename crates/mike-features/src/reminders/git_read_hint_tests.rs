@@ -62,19 +62,19 @@ fn last_turn_read_git_reports_message_count_for_a_git_read() {
     assert_eq!(
         last_turn_read_git(
             &body_after_bash("git status"),
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         Some(3)
     );
     assert_eq!(
         last_turn_read_git(
             &body_after_bash("git commit -m x"),
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         None
     );
     assert_eq!(
-        last_turn_read_git(b"not json", &crate::conversation::WHOLE_BODY),
+        last_turn_read_git(b"not json", &crate::conversation::NO_REPLY),
         None
     );
 }
@@ -85,7 +85,7 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
     let first = hint_reminder(
         "hint-window-a",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
     let RemindersOutcome::Appended { reminder_text, .. } = first else {
@@ -96,7 +96,7 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
     let second = hint_reminder(
         "hint-window-a",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
     assert!(matches!(second, RemindersOutcome::Suppressed { .. }));
@@ -110,7 +110,7 @@ fn hint_returns_only_after_a_compaction() {
         hint_reminder(
             &session,
             &body,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             RequestId::next(),
         )
     };
@@ -135,7 +135,7 @@ fn no_hint_after_a_state_changing_git_command() {
     let outcome = hint_reminder(
         "hint-window-c",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
     assert!(matches!(outcome, RemindersOutcome::Unchanged));
@@ -268,41 +268,25 @@ fn continue_body_after_bash_result() -> anyhow::Result<Vec<u8>> {
 }
 
 #[test]
-fn last_turn_read_git_continue_body_with_earlier_assistant_matches_full_body() -> anyhow::Result<()>
-{
-    let first = serde_json::json!({"role": "user", "content": [{"type": "text", "text": "go"}]});
-    let earlier =
-        crate::reminders::test_support::earlier_from_messages(&[first, bash_call("git status")])?;
+fn last_turn_read_git_continue_body_reads_the_continued_reply() -> anyhow::Result<()> {
     let body = continue_body_after_bash_result()?;
-    let full = body_after_bash("git status");
+    let reading = crate::conversation::ContinuedReply::from_value(&bash_call("git status"));
+    assert_eq!(last_turn_read_git(&body, &reading), Some(2));
     assert_eq!(
-        super::git_read_hint::last_turn_read_git(&body, &earlier),
-        last_turn_read_git(&full, &crate::conversation::WHOLE_BODY)
-    );
-    assert_eq!(
-        last_turn_read_git(&body, &crate::conversation::WHOLE_BODY),
+        last_turn_read_git(&body, &crate::conversation::NO_REPLY),
         None
     );
-
-    let writing =
-        crate::reminders::test_support::earlier_from_messages(&[bash_call("git commit -m x")])?;
-    assert_eq!(
-        super::git_read_hint::last_turn_read_git(&body, &writing),
-        None
-    );
+    let writing = crate::conversation::ContinuedReply::from_value(&bash_call("git commit -m x"));
+    assert_eq!(last_turn_read_git(&body, &writing), None);
     Ok(())
 }
 
 #[test]
-fn hint_continue_body_with_earlier_git_read_is_appended_like_full_body() -> anyhow::Result<()> {
-    let earlier = crate::reminders::test_support::earlier_from_messages(&[bash_call("git diff")])?;
+fn hint_continue_body_with_git_read_in_continued_reply_is_appended() -> anyhow::Result<()> {
+    let reply = crate::conversation::ContinuedReply::from_value(&bash_call("git diff"));
     let body = continue_body_after_bash_result()?;
-    let outcome = super::git_read_hint::hint_reminder(
-        "hint-window-thread",
-        &body,
-        &earlier,
-        RequestId::next(),
-    );
+    let outcome =
+        super::git_read_hint::hint_reminder("hint-window-thread", &body, &reply, RequestId::next());
     assert!(matches!(outcome, RemindersOutcome::Appended { .. }));
     Ok(())
 }

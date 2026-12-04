@@ -156,7 +156,7 @@ Where each gate lives — some stages answer `enabled()` from the resolved sessi
 | `correction_thread` | always on | on |
 | composer | `composition_enabled` boot config | off |
 
-“Session own lane” means Primary/PrimaryFirst with no `x-claude-code-agent-id` (`pipeline::is_session_own_lane`). The drain makes no model call: steerers are judged in the background (at `response`, `user_prompt` and `turn_end`), and a verdict that fires is queued and delivered by the next drain. Eligible reminder producers may also use Remote Control delivery and leave the body unchanged.
+“Session own lane” means Primary/PrimaryFirst with no `x-claude-code-agent-id` (`pipeline::is_session_own_lane`). On a thread continuation (`thread.type = "continue"`) the body carries only the new messages. Stages that need the reply the request continues read `StageBody::continued_reply()`, looked up in memory by `previous_message_id` (`recall_injector`, `lazy_sections`, `git_read_hint`, `read_dedup`, and the R1 thinking guard); `lessons` and `memory_keeper` take the operator's earlier prompts from the session's captured main-lane requests; `agent_lessons` and `reminders` need nothing earlier. Only `memory_keeper`, `self_identity` and `workspace_briefing` still wait for the rebuilt earlier turns and record `history_unknown` when they are not whole (see ARCHITECTURE §4.8; temet-ai/mike#612, #618). The drain makes no model call: steerers are judged in the background (at `response`, `user_prompt` and `turn_end`), and a verdict that fires is queued and delivered by the next drain. Eligible reminder producers may also use Remote Control delivery and leave the body unchanged.
 
 How each one rewrites, when it does fire:
 

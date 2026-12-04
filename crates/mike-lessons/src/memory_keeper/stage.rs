@@ -8,7 +8,7 @@ use super::supply::{Carrier, SupplyRequest, supply_decided};
 use crate::conversation::EarlierTurns;
 use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::session_lessons_query::recent_user_prompts;
+use crate::reminders::session_lessons_query::{captured_prompts, recent_user_prompts};
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::AppliedStage;
 
@@ -51,7 +51,7 @@ impl RequestStage for MemoryKeeperStage {
         let Ok(session) = Uuid::parse_str(ctx.session_id) else {
             return;
         };
-        let Some(block) = card(ctx, session, body.body(), body.earlier()).await else {
+        let Some(block) = card(ctx, session, body.body()).await else {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_nothing_to_supply");
             return;
         };
@@ -100,13 +100,13 @@ fn carries_marker(body: &[u8]) -> bool {
     body.windows(marker.len()).any(|window| window == marker)
 }
 
-async fn card(
-    ctx: &StageContext<'_>,
-    session: Uuid,
-    body: &[u8],
-    earlier: &EarlierTurns,
-) -> Option<Block> {
-    let (prompts, _) = recent_user_prompts(body, earlier, RECENT_PROMPTS);
+async fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
+    let captured = captured_prompts(ctx, RECENT_PROMPTS).await;
+    recent_user_prompts(body, &captured, RECENT_PROMPTS).0
+}
+
+async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Block> {
+    let prompts = keeper_prompts(ctx, body).await;
     let (prompt, recent) = prompts.split_first()?;
     let snapshot = ctx.state.keeper_snapshot.load();
     let env = ctx.state.decision_env();

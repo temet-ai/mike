@@ -290,30 +290,6 @@ pub(crate) async fn get_request_sent_body(
     Ok(Json(payload))
 }
 
-pub(crate) async fn get_request_conversation(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(params): Query<BodyPointerParams>,
-) -> Result<Json<BodyPayload>, StatusCode> {
-    let sent = resolve_request_sent_body(&state, id)
-        .await?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    let whole = match (sent.as_deref(), state.persist()) {
-        (Some(sent), Some(persist)) => {
-            crate::conversation::restore::whole_body_from_db(persist, sent)
-                .await
-                .map(Bytes::from)
-        }
-        _ => None,
-    };
-    let body = whole.or(sent);
-    let payload = match params.effective_pointer() {
-        Some(p) => BodyPayload::from_bytes_with_pointer(body.as_ref(), p),
-        None => BodyPayload::from_bytes(body.as_ref()),
-    };
-    Ok(Json(payload))
-}
-
 pub(crate) async fn resolve_request_sent_body(
     state: &AppState,
     id: u64,

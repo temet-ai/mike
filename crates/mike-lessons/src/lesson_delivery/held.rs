@@ -1,7 +1,6 @@
 use std::str::FromStr;
 
 use super::LESSON_TAG_OPEN;
-use crate::conversation::EarlierTurns;
 use crate::lesson_worker::InjectableLesson;
 
 pub const REVISION_MARK: &str = " rev:";
@@ -65,11 +64,8 @@ pub fn tag_at(body: &[u8], start: usize) -> Option<(i64, usize)> {
     parse_tag(body, start).map(|found| (found.tag.id, found.end))
 }
 
-pub fn held_lesson_tags(body: &[u8], earlier: &EarlierTurns) -> Vec<HeldTag> {
+pub fn held_lesson_tags(body: &[u8]) -> Vec<HeldTag> {
     let mut tags = Vec::new();
-    for message in earlier.raw() {
-        collect_tags(message.get().as_bytes(), &mut tags);
-    }
     collect_tags(body, &mut tags);
     tags
 }
@@ -90,7 +86,7 @@ fn collect_tags(body: &[u8], tags: &mut Vec<HeldTag>) {
 
 pub fn held_lesson_ids(body: &[u8]) -> Vec<i64> {
     let mut ids = Vec::new();
-    for tag in held_lesson_tags(body, &crate::conversation::WHOLE_BODY) {
+    for tag in held_lesson_tags(body) {
         if !ids.contains(&tag.id) {
             ids.push(tag.id);
         }

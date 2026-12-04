@@ -16,7 +16,7 @@ fn read_result(id: &str) -> Value {
 }
 
 #[test]
-fn continue_body_with_earlier_assistant_hits_like_full_body() {
+fn continue_body_with_continued_reply_hits_like_full_body() {
     let mut full_index = SessionDedupIndex::default();
     let mut full_stats = SessionDedupStats::default();
     let first = json!({"messages": [read_call("t1"), read_result("t1")]});
@@ -42,7 +42,7 @@ fn continue_body_with_earlier_assistant_hits_like_full_body() {
     let hits = observe(
         DedupInput {
             body: &continued,
-            earlier_assistant: Some(&earlier),
+            continued_reply: Some(&earlier),
         },
         &mut index,
         &mut stats,
@@ -54,7 +54,7 @@ fn continue_body_with_earlier_assistant_hits_like_full_body() {
 }
 
 #[test]
-fn continue_body_without_earlier_assistant_is_a_no_op() {
+fn continue_body_without_continued_reply_is_a_no_op() {
     let mut index = SessionDedupIndex::default();
     let mut stats = SessionDedupStats::default();
     let continued = json!({"messages": [read_result("t2")]});

@@ -6,7 +6,7 @@ use super::labelled::{self, Labelled};
 use super::point::{Judged, Prepared, ReplayPoint};
 use crate::llm::decisions::point::Asked;
 use crate::llm::text_origin::{
-    self, APPLY_AT, POINT, QUESTION_SET, Unmatched, compose, current_text, prior_context, signals,
+    self, APPLY_AT, POINT, QUESTION_SET, Unmatched, compose, current_text, prior_with, signals_with,
 };
 use crate::store::persistence::PersistHandle;
 
@@ -57,11 +57,9 @@ async fn ready(persist: &PersistHandle, record: Labelled) -> Option<Ready> {
         .ok()
         .flatten()?
         .bytes;
-    let body = crate::conversation::restore::whole_body_from_db(persist, &body)
-        .await
-        .map_or(body, Into::into);
+    let captured = super::text_origin_captured::captured(persist, record.request_id?, &body).await;
     let text = current_text(&body);
-    let prior = prior_context(&body);
+    let prior = prior_with(&body, &captured);
     let before = decided_before(&record);
     let expected = expected(&record, &before)?;
     let input = Unmatched {
@@ -72,7 +70,7 @@ async fn ready(persist: &PersistHandle, record: Labelled) -> Option<Ready> {
         previous_assistant_reply: prior.assistant_reply,
         author: String::new(),
         has_agent_id: false,
-        signals: signals(&body, &text),
+        signals: signals_with(&body, &text, &captured),
         text,
     };
     Some(Ready {

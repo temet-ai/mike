@@ -1,4 +1,3 @@
-use crate::conversation::{EarlierTurns, WHOLE_BODY};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::proxy::remote_control::inject::PushDeps;
@@ -20,12 +19,12 @@ pub struct SessionLessonsRequest<'a> {
 }
 
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
-    apply_session_lessons_with_floor(req, &WHOLE_BODY, None).await
+    apply_session_lessons_with_floor(req, &[], None).await
 }
 
 pub async fn apply_session_lessons_with_floor(
     req: SessionLessonsRequest<'_>,
-    earlier: &EarlierTurns,
+    captured_prompts: &[String],
     floor: Option<&crate::llm::decisions::point::Decider>,
 ) -> RemindersOutcome {
     let SessionLessonsRequest {
@@ -49,7 +48,7 @@ pub async fn apply_session_lessons_with_floor(
         return RemindersOutcome::Unchanged;
     }
 
-    let (query, _) = super::session_lessons_query::conversation_query(body_bytes, earlier);
+    let (query, _) = super::session_lessons_query::conversation_query(body_bytes, captured_prompts);
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
         return RemindersOutcome::Unchanged;
     }

@@ -45,7 +45,7 @@ fn inject_reminder_injects_body_wrapped_per_marker_once_per_window() -> anyhow::
         &body,
         &cfg(vec![inject_reminder_rule(42)]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     );
     let (v, stripped, injected, firing) = rewrote(out)?;
     assert!(injected, "marker in latest assistant turn must inject");
@@ -92,7 +92,7 @@ fn inject_reminder_in_older_turn_is_noop() -> anyhow::Result<()> {
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -114,7 +114,7 @@ fn inject_reminder_marker_absent_is_unchanged() -> anyhow::Result<()> {
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -133,12 +133,7 @@ fn inject_reminder_disabled_is_unchanged() -> anyhow::Result<()> {
         ],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(
-            &body,
-            &cfg(vec![rule]),
-            "",
-            &crate::conversation::WHOLE_BODY
-        ),
+        apply_lazy_sections(&body, &cfg(vec![rule]), "", &crate::conversation::NO_REPLY),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -162,7 +157,7 @@ fn inject_reminder_thinking_blocks_present_skips_r1_guard() -> anyhow::Result<()
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -176,7 +171,7 @@ fn inject_reminder_malformed_json_is_unchanged() {
             b"not json {{{",
             &cfg(vec![inject_reminder_rule(1)]),
             "",
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
     ));
@@ -197,7 +192,7 @@ fn inject_reminder_non_tag_marker_uses_default_wrapper() -> anyhow::Result<()> {
         &body,
         &cfg(vec![rule]),
         "",
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);
     let reminder = v["messages"][1]["content"][1]["text"]
@@ -205,7 +200,9 @@ fn inject_reminder_non_tag_marker_uses_default_wrapper() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("reminder text must be string"))?;
     assert_eq!(
         reminder,
-        format!("<system-reminder source=\"proxy-lazy-section\">\n{REMINDER_BODY}\n</system-reminder>")
+        format!(
+            "<system-reminder source=\"proxy-lazy-section\">\n{REMINDER_BODY}\n</system-reminder>"
+        )
     );
     Ok(())
 }

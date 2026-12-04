@@ -39,8 +39,10 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
 async fn stage_body(state: &AppState, session_id: &str, body_bytes: &Bytes) -> pipeline::StageBody {
     let earlier =
         crate::conversation::restore::earlier_turns(&state.store, session_id, body_bytes).await;
+    let reply = state.store.read().await.continued_reply(body_bytes);
     pipeline::StageBody::new(body_bytes.clone(), sha256_hex(body_bytes.as_ref()))
         .with_earlier(earlier)
+        .with_reply(reply)
 }
 
 pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOutcome {
@@ -95,6 +97,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected_lesson_ids,
         mut manifest,
         earlier,
+        reply,
     } = body.into_parts();
 
     let injected_reminders = {
@@ -119,6 +122,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected_lesson_ids,
         manifest,
         earlier,
+        reply,
     });
     pipeline::run(&pipeline::stages_after_steerer(), &stage_ctx, &mut body).await;
     pipeline::held::observe(&stage_ctx, &mut body);

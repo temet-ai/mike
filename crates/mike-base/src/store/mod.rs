@@ -12,6 +12,7 @@ pub mod request_stub;
 pub mod request_summary;
 pub mod retention;
 pub mod session_index;
+pub mod session_prompts;
 pub mod terminal_snapshot;
 pub mod thread_links;
 pub mod tool_result_attach;

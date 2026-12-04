@@ -329,9 +329,13 @@ fn spawn_text_origin(
     let store = std::sync::Arc::clone(&state.store);
     let session_id = lane.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let body = whole_conversation(&store, &session_id, body).await;
-        let prior = crate::llm::text_origin::prior_context(&body);
-        let signals = crate::llm::text_origin::signals(&body, &text);
+        let captured = store.read().await.text_origin_captured(
+            &session_id,
+            RequestId::from_raw(u64::try_from(request_id).unwrap_or_default()),
+            &body,
+        );
+        let prior = crate::llm::text_origin::prior_with(&body, &captured);
+        let signals = crate::llm::text_origin::signals_with(&body, &text, &captured);
         let input = crate::llm::text_origin::Unmatched {
             signals,
             request_id,
@@ -345,17 +349,6 @@ fn spawn_text_origin(
         };
         crate::llm::text_origin::classify(&env, &input).await;
     });
-}
-
-async fn whole_conversation(
-    store: &std::sync::Arc<tokio::sync::RwLock<crate::store::RequestStore>>,
-    session_id: &str,
-    body: bytes::Bytes,
-) -> bytes::Bytes {
-    match crate::conversation::restore::whole_body(store, session_id, &body).await {
-        Some(whole) => bytes::Bytes::from(whole),
-        None => body,
-    }
 }
 
 struct CaptureFinishArgs<'a> {
