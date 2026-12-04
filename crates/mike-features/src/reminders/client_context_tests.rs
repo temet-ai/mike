@@ -250,3 +250,43 @@ async fn change_record_tail_stage_stands_aside_for_a_served_session() -> anyhow:
     assert_eq!(reason_code(body), "change_record_tail_served_by_client");
     Ok(())
 }
+
+fn thread_request(thread: &str, text: &str) -> Vec<u8> {
+    serde_json::json!({
+        "thread": {"type": thread},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}]
+    })
+    .to_string()
+    .into_bytes()
+}
+
+#[tokio::test]
+async fn prompt_context_gives_the_identity_once_per_thread_root() -> anyhow::Result<()> {
+    let state = state_with_identity_toggle(true).await?;
+    let session = Uuid::new_v4();
+    let id = session.to_string();
+    let has_identity =
+        |blocks: &[ContextBlock]| blocks.iter().any(|block| block.stage == "self_identity");
+    assert!(has_identity(
+        &prompt_context(&state, session, &id, "/tmp/proj").await
+    ));
+    assert!(
+        !has_identity(&prompt_context(&state, session, &id, "/tmp/proj").await),
+        "handed out and not yet carried, the identity is not handed out twice"
+    );
+    let carried = thread_request("create", &self_identity_text(&id).replace('<', "&lt;"));
+    crate::held_blocks::observe(&id, 900, &carried, &carried);
+    assert!(!has_identity(
+        &prompt_context(&state, session, &id, "/tmp/proj").await
+    ));
+    let compacted = thread_request(
+        "create",
+        "This session is being continued from a previous conversation that ran out of context.",
+    );
+    crate::held_blocks::observe(&id, 950, &compacted, &compacted);
+    assert!(
+        has_identity(&prompt_context(&state, session, &id, "/tmp/proj").await),
+        "the compaction's new thread root does not hold the identity"
+    );
+    Ok(())
+}

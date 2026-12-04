@@ -117,6 +117,7 @@ mod tests {
         .await;
         assert!(matches!(first, RemindersOutcome::Appended { .. }));
 
+        crate::held_blocks::begin("repeat-session-id", 2, &body);
         let second = apply_self_identity(SelfIdentityRequest {
             body_bytes: &body,
             session_id: "repeat-session-id",

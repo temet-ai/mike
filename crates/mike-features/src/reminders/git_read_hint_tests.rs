@@ -105,19 +105,27 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
 #[test]
 fn hint_returns_only_after_a_compaction() {
     let body = body_after_bash("git status");
+    let session = uuid::Uuid::new_v4().to_string();
     let hint = || {
         hint_reminder(
-            "hint-window-b",
+            &session,
             &body,
             &crate::conversation::WHOLE_BODY,
             RequestId::next(),
         )
     };
-    crate::explained::observe("hint-window-b", 500);
-    assert!(matches!(hint(), RemindersOutcome::Appended { .. }));
-    crate::explained::observe("hint-window-b", 900);
+    let RemindersOutcome::Appended { body: sent, .. } = hint() else {
+        panic!("expected the hint on the first git read");
+    };
+    crate::held_blocks::observe(&session, 500, &body, &sent);
     assert!(matches!(hint(), RemindersOutcome::Unchanged));
-    crate::explained::observe("hint-window-b", 4);
+    let compacted = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": "This session is being continued from a previous conversation."}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 600, &compacted, &compacted);
     assert!(matches!(hint(), RemindersOutcome::Appended { .. }));
 }
 

@@ -104,18 +104,25 @@ pub fn hint_reminder(
     request_id: RequestId,
 ) -> RemindersOutcome {
     if last_turn_read_git(body_bytes, earlier).is_none()
-        || !crate::explained::first_time(session_id, crate::explained::GIT_READ_HINT)
+        || crate::held_blocks::holds_source(
+            session_id,
+            crate::wire::system_reminder::Producer::GitReadHint.source(),
+        ) == Some(true)
     {
         return RemindersOutcome::Unchanged;
     }
-    try_append_reminder(
+    let outcome = try_append_reminder(
         body_bytes,
         ReminderSource::Diagnostic,
         hint_text(),
         Vec::new(),
         0,
         request_id,
-    )
+    );
+    if let RemindersOutcome::Appended { reminder_text, .. } = &outcome {
+        crate::held_blocks::note_sent(session_id, reminder_text);
+    }
+    outcome
 }
 
 pub struct GitReadHintStage;

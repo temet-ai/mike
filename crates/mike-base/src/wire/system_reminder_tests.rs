@@ -30,7 +30,11 @@ fn every_block_reads_back_with_its_producers_source_and_body() {
     for producer in Producer::ALL {
         let text = block(producer, "body");
         let read = whole(&text);
-        assert_eq!(read.map(|b| b.source), Some(Some(producer.source())), "{producer:?}");
+        assert_eq!(
+            read.map(|b| b.source),
+            Some(Some(producer.source())),
+            "{producer:?}"
+        );
         assert_eq!(read.map(|b| b.body), Some("\nbody\n"), "{producer:?}");
     }
 }
@@ -41,8 +45,14 @@ fn blocks_reads_bare_and_sourced_blocks_in_order() {
     let found = blocks(text);
     assert_eq!(found.len(), 2);
     assert_eq!((found[0].source, found[0].body), (None, "x"));
-    assert_eq!((found[1].source, found[1].body), (Some("proxy-recall"), "y"));
-    assert_eq!(&text[found[1].start..found[1].end], "<system-reminder source=\"proxy-recall\">y</system-reminder>");
+    assert_eq!(
+        (found[1].source, found[1].body),
+        (Some("proxy-recall"), "y")
+    );
+    assert_eq!(
+        &text[found[1].start..found[1].end],
+        "<system-reminder source=\"proxy-recall\">y</system-reminder>"
+    );
 }
 
 #[test]
@@ -57,14 +67,21 @@ fn blocks_unclosed_block_runs_to_the_end() {
 fn open_tag_len_rejects_a_longer_tag_name() {
     assert_eq!(open_tag_len("<system-reminders>x"), None);
     assert_eq!(open_tag_len("<system-reminder>x"), Some(OPEN.len()));
-    assert_eq!(find_open("<system-reminders> <system-reminder a=\"b\">"), Some((19, 23)));
+    assert_eq!(
+        find_open("<system-reminders> <system-reminder a=\"b\">"),
+        Some((19, 23))
+    );
 }
 
 #[test]
 fn without_blocks_drops_an_unclosed_tail_and_without_closed_blocks_keeps_it() {
-    let text = "keep <system-reminder source=\"proxy-mail\">x</system-reminder> and <system-reminder>tail";
+    let text =
+        "keep <system-reminder source=\"proxy-mail\">x</system-reminder> and <system-reminder>tail";
     assert_eq!(without_blocks(text), "keep  and ");
-    assert_eq!(without_closed_blocks(text), "keep  and <system-reminder>tail");
+    assert_eq!(
+        without_closed_blocks(text),
+        "keep  and <system-reminder>tail"
+    );
 }
 
 #[test]
@@ -90,7 +107,10 @@ fn is_test_segment(segment: &str) -> bool {
 }
 
 fn is_test_path(path: &Path) -> bool {
-    let stem = path.file_stem().and_then(|n| n.to_str()).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     is_test_segment(stem)
         || path
             .parent()
@@ -153,15 +173,25 @@ fn only_this_module_writes_system_reminder_tags() {
 fn the_scan_finds_a_hand_written_block_and_skips_test_modules() {
     let text = "fn a() -> String {\n    format!(\"<system-reminder>\\n{x}\\n</system-reminder>\")\n}\n#[cfg(test)]\nmod tests {\n    const T: &str = \"<system-reminder>t</system-reminder>\";\n}\n";
     assert_eq!(writes_a_tag_by_hand(text), vec![2]);
-    assert!(writes_a_tag_by_hand("tracing::info!(\"appended <system-reminder> block\");").is_empty());
+    assert!(
+        writes_a_tag_by_hand("tracing::info!(\"appended <system-reminder> block\");").is_empty()
+    );
 }
 
 #[test]
 fn test_paths_are_skipped_and_production_files_named_like_tests_are_scanned() {
-    assert!(is_test_path(Path::new("crates/x/src/steerer/stage/drain_tests/support.rs")));
-    assert!(is_test_path(Path::new("crates/x/src/wire/read_dedup_tests_thread.rs")));
+    assert!(is_test_path(Path::new(
+        "crates/x/src/steerer/stage/drain_tests/support.rs"
+    )));
+    assert!(is_test_path(Path::new(
+        "crates/x/src/wire/read_dedup_tests_thread.rs"
+    )));
     assert!(is_test_path(Path::new("crates/x/tests/e2e/a.rs")));
     assert!(is_test_path(Path::new("crates/x/src/state/test_seams.rs")));
-    assert!(!is_test_path(Path::new("crates/x/src/cross_session/backtest.rs")));
-    assert!(!is_test_path(Path::new("crates/x/src/reminders/latest_findings.rs")));
+    assert!(!is_test_path(Path::new(
+        "crates/x/src/cross_session/backtest.rs"
+    )));
+    assert!(!is_test_path(Path::new(
+        "crates/x/src/reminders/latest_findings.rs"
+    )));
 }

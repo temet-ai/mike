@@ -346,7 +346,9 @@ async fn stage_sends_the_full_roster_when_the_client_roster_never_arrived() -> a
     .await;
     assert!(blocks.iter().any(|b| b.stage == "workspace_briefing"));
 
-    let body = apply_stage(&env.state, &session_id, &project_path).await?;
+    let arrived = user_turn_body()?;
+    crate::held_blocks::begin(&session_id, 7, &arrived);
+    let body = apply_stage_to(&env.state, &session_id, &project_path, arrived).await?;
     assert!(body.filter_applied());
     let text = String::from_utf8_lossy(body.body()).to_string();
     assert!(text.contains("Workspace roster — project"), "{text}");

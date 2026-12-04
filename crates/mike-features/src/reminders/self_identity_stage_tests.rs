@@ -156,6 +156,7 @@ async fn self_identity_apply_reinjects_once_the_marker_drops_out_of_the_request(
     SelfIdentityStage.apply(&ctx, &mut first).await;
     assert!(first.filter_applied(), "first turn must inject the block");
 
+    crate::held_blocks::begin("self-identity-stage-reassert-test", 2, &raw);
     let mut compacted = StageBody::new(Bytes::from(raw.clone()), "orig".to_string());
     SelfIdentityStage.apply(&ctx, &mut compacted).await;
     assert!(

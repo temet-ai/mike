@@ -60,3 +60,36 @@ async fn latest_held_blocks_for_an_unseen_session_is_none() -> anyhow::Result<()
     assert!(handle.latest_held_blocks(Uuid::new_v4()).await?.is_none());
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn load_held_blocks_rebuilds_the_record_after_a_restart() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        anyhow::bail!("MIKE_TEST_ADMIN_URL required");
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let session = Uuid::new_v4();
+    let id = session.to_string();
+    let block = "<system-reminder source=\"proxy-workspace-briefing\">\nroster\n</system-reminder>";
+    let key = crate::held_blocks::scan::blocks_in(block)
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("the block has no key"))?;
+    handle
+        .record_injected_blocks(
+            session,
+            70,
+            70,
+            &[Delivered {
+                key,
+                carrier: Carrier::Client,
+                repeat_of: None,
+            }],
+        )
+        .await?;
+    crate::held_blocks::forget(&id);
+    assert_eq!(crate::held_blocks::holds_text(&id, block), None);
+    assert!(handle.load_held_blocks(&id).await?);
+    assert_eq!(crate::held_blocks::holds_text(&id, block), Some(true));
+    assert_eq!(crate::held_blocks::root(&id), Some(70));
+    crate::held_blocks::forget(&id);
+    db.cleanup().await
+}

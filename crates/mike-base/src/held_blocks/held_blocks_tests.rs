@@ -212,3 +212,89 @@ fn observe_compaction_that_drops_a_held_block_is_not_a_replay_miss() -> anyhow::
     assert_eq!(observation.missed().count(), 0);
     Ok(())
 }
+
+#[test]
+fn a_block_noted_as_sent_is_held_before_a_request_carries_it_and_is_no_repeat_after()
+-> anyhow::Result<()> {
+    let id = session();
+    recorded(observe(
+        &id,
+        30,
+        &create(&[user("hi")]),
+        &create(&[user("hi")]),
+    ))?;
+    assert_eq!(holds_text(&id, ROSTER), Some(false));
+    note_sent(&id, ROSTER);
+    assert_eq!(holds_text(&id, ROSTER), Some(true));
+    assert_eq!(holds_source(&id, "proxy-workspace-briefing"), Some(true));
+    let carried = cont(&format!("next\n{ROSTER}"));
+    let observation = recorded(observe(&id, 31, &carried, &carried))?;
+    assert_eq!(observation.repeats().count(), 0);
+    assert_eq!(holds_text(&id, ROSTER), Some(true));
+    Ok(())
+}
+
+#[test]
+fn a_compaction_drops_what_the_old_root_held_and_moves_the_root() -> anyhow::Result<()> {
+    let id = session();
+    recorded(observe(
+        &id,
+        40,
+        &create(&[user("hi")]),
+        &create(&[user(&format!("hi\n{IDENTITY}"))]),
+    ))?;
+    assert_eq!(root(&id), Some(40));
+    assert_eq!(holds_text(&id, IDENTITY), Some(true));
+    let summary = user(
+        "This session is being continued from a previous conversation that ran out of context.",
+    );
+    let compacted = create(&[summary]);
+    recorded(observe(&id, 50, &compacted, &compacted))?;
+    assert_eq!(root(&id), Some(50));
+    assert_eq!(holds_text(&id, IDENTITY), Some(false));
+    Ok(())
+}
+
+#[test]
+fn an_unknown_session_answers_none_unless_a_block_was_noted_as_sent() {
+    let id = session();
+    assert_eq!(holds_text(&id, ROSTER), None);
+    assert_eq!(root(&id), None);
+    note_sent(&id, ROSTER);
+    assert_eq!(holds_text(&id, ROSTER), Some(true));
+    assert_eq!(holds_text(&id, IDENTITY), None);
+}
+
+#[test]
+fn a_block_handed_out_that_the_next_request_does_not_carry_is_not_held() -> anyhow::Result<()> {
+    let id = session();
+    recorded(observe(
+        &id,
+        80,
+        &create(&[user("hi")]),
+        &create(&[user("hi")]),
+    ))?;
+    note_sent(&id, ROSTER);
+    assert_eq!(holds_text(&id, ROSTER), Some(true));
+    begin(&id, 81, &cont("next, without the roster"));
+    assert_eq!(holds_text(&id, ROSTER), Some(false));
+    Ok(())
+}
+
+#[test]
+fn a_create_request_is_what_the_session_holds_before_its_stages_run() -> anyhow::Result<()> {
+    let id = session();
+    let first = create(&[user(&format!("hi\n{IDENTITY}"))]);
+    recorded(observe(&id, 90, &first, &first))?;
+    let recreated = create(&[user("hi again, the identity dropped")]);
+    begin(&id, 91, &recreated);
+    assert_eq!(holds_text(&id, IDENTITY), Some(false));
+    assert_eq!(root(&id), Some(91));
+    let observation = recorded(observe(&id, 91, &recreated, &recreated))?;
+    assert_eq!(
+        observation.missed().count(),
+        1,
+        "the replay miss is still judged against the root before the begun one"
+    );
+    Ok(())
+}

@@ -205,6 +205,10 @@ fn changes_text(joined: &[&RosterEntryDto], left: &[(Uuid, String)]) -> String {
     out
 }
 
+pub fn current_roster(roster: &[RosterEntryDto], now: DateTime<Utc>) -> DeliveredRoster {
+    DeliveredRoster::of(shown_peers(&ranked_peers(roster, now)))
+}
+
 pub fn next_roster_delivery(
     previous: Option<&DeliveredRoster>,
     roster: &[RosterEntryDto],

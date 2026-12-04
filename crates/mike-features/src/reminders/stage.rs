@@ -113,7 +113,6 @@ impl RequestStage for SelfIdentityStage {
             record_outcome_without_body_change(body, &SELF_IDENTITY_CODES, &outcome);
             return;
         };
-        crate::explained::first_time(ctx.session_id, crate::explained::SELF_IDENTITY);
         let new_bytes = Bytes::from(new_body);
         tracing::debug!(
             request_id = %ctx.request_id,
@@ -150,8 +149,14 @@ fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Optio
         crate::store::models::SELF_IDENTITY_ID_LINE,
         ctx.session_id
     );
-    super::client_context::client_text_reached(body.body(), &id_line, body.earlier())
-        .then_some("self_identity_already_in_conversation")
+    crate::held_blocks::holds_source(
+        ctx.session_id,
+        crate::wire::system_reminder::Producer::SelfIdentity.source(),
+    )
+    .unwrap_or_else(|| {
+        super::client_context::client_text_reached(body.body(), &id_line, body.earlier())
+    })
+    .then_some("self_identity_already_in_conversation")
 }
 
 pub struct RemindersStage;

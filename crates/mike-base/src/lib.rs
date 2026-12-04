@@ -14,7 +14,6 @@ pub mod diagnostics;
 pub mod dossier;
 pub mod environment;
 pub mod error;
-pub mod explained;
 pub mod extract;
 pub mod feature_toggles;
 pub mod finding;

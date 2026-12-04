@@ -198,9 +198,9 @@ pub mod reuse;
 pub mod text;
 
 #[cfg(test)]
-mod operator_text_tests;
-#[cfg(test)]
 mod deferred_tests;
+#[cfg(test)]
+mod operator_text_tests;
 #[cfg(test)]
 mod outcome_sync_anchor_tests;
 #[cfg(test)]

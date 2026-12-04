@@ -10,9 +10,8 @@ use dashmap::DashMap;
 
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, SELF_IDENTITY_ID_LINE, SystemReminder};
-use crate::wire::manifest::sha256_hex;
 
-pub use admission::{ALREADY_IN_REQUEST, Admission, DUPLICATE_CONTENT};
+pub use admission::{ALREADY_HELD, ALREADY_IN_REQUEST, Admission};
 pub use policy::{InjectionPolicy, RepeatRule, policy_for};
 
 const SWEEP_THRESHOLD: usize = 1000;
@@ -21,7 +20,6 @@ const STALE_AFTER: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 pub struct InjectionGate {
-    delivered: DashMap<String, Instant>,
     woke: DashMap<String, Instant>,
 }
 
@@ -39,16 +37,16 @@ impl InjectionGate {
         let policy = policy_for(&reminder.source);
         match policy.repeat {
             RepeatRule::OncePerSessionPerContent => {
-                if self
-                    .delivered
-                    .contains_key(&content_key(session_id, &policy, &reminder.payload))
-                {
-                    return Admission::Suppressed(DUPLICATE_CONTENT);
+                if held(session_id, reminder) {
+                    return Admission::Suppressed(ALREADY_HELD);
                 }
             }
             RepeatRule::WhenAbsentFromRequest => {
                 if marker_present_in_request(reminder, body_bytes) {
                     return Admission::Suppressed(ALREADY_IN_REQUEST);
+                }
+                if held(session_id, reminder) {
+                    return Admission::Suppressed(ALREADY_HELD);
                 }
             }
             RepeatRule::Always => {}
@@ -64,18 +62,8 @@ impl InjectionGate {
         }
     }
 
-    pub fn record_delivery(&self, session_id: &str, reminder: &SystemReminder) -> bool {
-        let policy = policy_for(&reminder.source);
-        if policy.repeat != RepeatRule::OncePerSessionPerContent {
-            return true;
-        }
-        sweep_stale(&self.delivered);
-        self.delivered
-            .insert(
-                content_key(session_id, &policy, &reminder.payload),
-                Instant::now(),
-            )
-            .is_none()
+    pub fn record_delivery(&self, session_id: &str, reminder: &SystemReminder) {
+        crate::held_blocks::note_sent(session_id, &reminder.payload);
     }
 
     pub fn record_wake(&self, session_id: &str, reminder: &SystemReminder) {
@@ -137,12 +125,8 @@ fn marker_present_in_request(reminder: &SystemReminder, body_bytes: &[u8]) -> bo
     std::str::from_utf8(body_bytes).is_ok_and(|body| body.contains(id_line))
 }
 
-fn content_key(session_id: &str, policy: &InjectionPolicy, payload: &str) -> String {
-    format!(
-        "{session_id}\u{1f}{}\u{1f}{}",
-        policy.source_kind,
-        sha256_hex(payload.as_bytes())
-    )
+fn held(session_id: &str, reminder: &SystemReminder) -> bool {
+    crate::held_blocks::holds_text(session_id, &reminder.payload) == Some(true)
 }
 
 fn wake_key(session_id: &str, policy: &InjectionPolicy) -> String {

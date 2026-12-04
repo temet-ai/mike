@@ -4,11 +4,46 @@ use uuid::Uuid;
 
 use super::{StageBody, StageContext, is_session_own_lane};
 use crate::held_blocks::{self, Observation, Observed};
-use crate::store::persistence::PersistHandle;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const STAGE: &str = "held_blocks";
 pub const REPEAT: &str = "injection_repeat";
 pub const MISSED: &str = "injection_replay_missed";
+const LOAD_BUDGET: std::time::Duration = std::time::Duration::from_millis(300);
+
+pub async fn begin(ctx: &StageContext<'_>, incoming: &[u8]) {
+    if !is_session_own_lane(ctx) {
+        return;
+    }
+    load(ctx).await;
+    held_blocks::begin(ctx.session_id, ctx.request_id.as_u64(), incoming);
+}
+
+async fn load(ctx: &StageContext<'_>) {
+    if held_blocks::knows(ctx.session_id) {
+        return;
+    }
+    let Some(persist) = ctx.state.persist() else {
+        return;
+    };
+    let loaded = tokio::time::timeout(LOAD_BUDGET, persist.load_held_blocks(ctx.session_id)).await;
+    if let Some(problem) = load_problem(loaded) {
+        tracing::warn!(session_id = ctx.session_id, error = %problem, "held blocks: load failed");
+    }
+}
+
+fn load_problem(
+    loaded: Result<Result<bool, PersistError>, tokio::time::error::Elapsed>,
+) -> Option<String> {
+    match loaded {
+        Ok(Ok(_)) => None,
+        Ok(Err(error)) => Some(error.to_string()),
+        Err(_) => Some(format!(
+            "ran past its {} ms budget",
+            LOAD_BUDGET.as_millis()
+        )),
+    }
+}
 
 pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) {
     if !is_session_own_lane(ctx) {

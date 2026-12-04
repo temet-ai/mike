@@ -60,9 +60,22 @@ pub fn memory_note(topics: &[String], explain: bool) -> Option<String> {
 }
 
 pub fn memory_note_for(session: &str, topics: &[String]) -> Option<String> {
-    let fresh = crate::explained::new_topics(session, topics);
-    let explain = crate::explained::first_time(session, crate::explained::MEMORY_TAGS);
-    memory_note(&fresh, explain)
+    let mut notes: Vec<String> = topics
+        .iter()
+        .map(|topic| {
+            block(
+                Producer::MemoryNote,
+                &format!("Project memory topic relevant here: {topic}."),
+            )
+        })
+        .chain(std::iter::once(block(
+            Producer::MemoryNote,
+            MEMORY_TAG_GRAMMAR,
+        )))
+        .filter(|note| crate::held_blocks::holds_text(session, note) != Some(true))
+        .collect();
+    notes.dedup();
+    (!notes.is_empty()).then(|| notes.join("\n"))
 }
 
 #[cfg(test)]
@@ -158,16 +171,19 @@ mod tests {
     }
 
     #[test]
-    fn memory_note_for_explains_the_tags_once_and_names_only_new_topics() {
+    fn memory_note_for_leaves_out_the_notes_the_session_holds() {
+        let session = uuid::Uuid::new_v4().to_string();
         let topics = |t: &[&str]| t.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let first = memory_note_for("memory-note-once", &topics(&["a"])).unwrap_or_default();
+        let first = memory_note_for(&session, &topics(&["a"])).unwrap_or_default();
         assert!(first.contains("relevant here: a."));
         assert!(first.contains(MEMORY_TAG_GRAMMAR));
-        let second = memory_note_for("memory-note-once", &topics(&["a", "b"])).unwrap_or_default();
+        crate::held_blocks::note_sent(&session, &first);
+        let second = memory_note_for(&session, &topics(&["a", "b"])).unwrap_or_default();
         assert_eq!(
             second,
-            "<system-reminder source=\"proxy-memory-note\">\nProject memory topics relevant here: b.\n</system-reminder>"
+            "<system-reminder source=\"proxy-memory-note\">\nProject memory topic relevant here: b.\n</system-reminder>"
         );
-        assert!(memory_note_for("memory-note-once", &topics(&["b"])).is_none());
+        crate::held_blocks::note_sent(&session, &second);
+        assert!(memory_note_for(&session, &topics(&["b"])).is_none());
     }
 }

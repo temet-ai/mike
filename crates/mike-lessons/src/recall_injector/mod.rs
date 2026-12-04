@@ -131,7 +131,7 @@ pub async fn apply_recall_injection_with(
     };
     let admission = push_deps.gate.admit(session_id, &probe);
     if admission.suppression_reason().is_some() {
-        return RecallOutcome::Declined("recall_gate_suppressed_duplicate_content");
+        return RecallOutcome::Declined("recall_gate_suppressed_already_held");
     }
     if admission.may_wake()
         && let Ok(recipient) = session_id.parse::<uuid::Uuid>()

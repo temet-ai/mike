@@ -78,6 +78,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         subagent_persona: signals.subagent_persona.as_deref(),
         has_agent_id: signals.claude_code_agent_id.is_some(),
     };
+    pipeline::held::begin(&stage_ctx, &after_replay).await;
     pipeline::run(
         &pipeline::stages_before_steerer(state.lesson_hooks()),
         &stage_ctx,

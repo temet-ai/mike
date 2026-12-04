@@ -49,6 +49,20 @@ impl PersistHandle {
         .await
     }
 
+    pub async fn load_held_blocks(&self, session: &str) -> Result<bool, PersistError> {
+        if crate::held_blocks::knows(session) {
+            return Ok(true);
+        }
+        let Ok(session_uuid) = session.parse::<Uuid>() else {
+            return Ok(false);
+        };
+        let Some(rows) = self.latest_held_blocks(session_uuid).await? else {
+            return Ok(false);
+        };
+        crate::held_blocks::restore(session, rows.root, rows.held);
+        Ok(true)
+    }
+
     pub async fn latest_held_blocks(
         &self,
         session_uuid: Uuid,

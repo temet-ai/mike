@@ -12,7 +12,10 @@ fn remote(allow_remote: bool) -> EmbeddingConfig {
 
 #[test]
 fn permit_remote_url_flag_off_refuses() {
-    assert!(matches!(permit(&remote(false)), Err(EmbedError::Refused(_))));
+    assert!(matches!(
+        permit(&remote(false)),
+        Err(EmbedError::Refused(_))
+    ));
 }
 
 #[test]

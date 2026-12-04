@@ -306,7 +306,8 @@ Added in migration `20261204110000_injected_blocks.sql` (temet-ai/mike#613). Eve
 `<system-reminder source="...">` block in a forwarded main-lane request, raw or escaped as Claude Code
 writes hook output, with the sender that placed it. Written from a spawned task by
 `pipeline::held::observe` (`crates/mike-features/src/pipeline/held.rs`); read back for one session
-by `latest_held_blocks` when a continue request arrives before its thread root is in memory, and by
+by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
+session's thread root is not in memory after a restart, and by
 the Wright check `injection_repeats` (migration `20261204110001`). No foreign keys: rows are written
 off the request path, before or after the request row.
 

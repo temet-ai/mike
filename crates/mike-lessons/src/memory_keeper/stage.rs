@@ -38,7 +38,12 @@ impl RequestStage for MemoryKeeperStage {
             ctx.session_id,
             crate::client_stages::MEMORY_KEEPER,
         );
-        if served || carries_marker_with(body.body(), body.earlier()) {
+        let held = crate::held_blocks::holds_source(
+            ctx.session_id,
+            crate::wire::system_reminder::Producer::MemoryKeeper.source(),
+        )
+        .unwrap_or_else(|| carries_marker_with(body.body(), body.earlier()));
+        if served || held || carries_marker(body.body()) {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_served_by_client");
             return;
         }

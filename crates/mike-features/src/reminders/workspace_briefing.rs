@@ -82,12 +82,15 @@ pub async fn apply_workspace_briefing(
             Ok(rendered) => rendered,
             Err(early) => return early,
         };
-    let roster_in_body = [BRIEFING_SOURCE, IDENTITY_SOURCE]
-        .iter()
-        .any(|source| super::client_context::client_text_reached(body_bytes, source, earlier));
+    let roster_held = crate::held_blocks::holds_source(session_id, BRIEFING_SOURCE).or_else(|| {
+        let in_body = [BRIEFING_SOURCE, IDENTITY_SOURCE]
+            .iter()
+            .any(|source| super::client_context::client_text_reached(body_bytes, source, earlier));
+        in_body.then_some(true)
+    });
     let delivery = state.workspace_roster_deliveries.next_for_proxy(
         session_id,
-        roster_in_body,
+        roster_held,
         &roster,
         Utc::now(),
     );

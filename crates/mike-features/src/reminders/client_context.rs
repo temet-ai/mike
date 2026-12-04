@@ -61,6 +61,17 @@ struct Gathered {
     findings: Option<String>,
 }
 
+async fn load_held(state: AppState, session_id: String) -> Option<bool> {
+    let persist = state.persist()?;
+    match persist.load_held_blocks(&session_id).await {
+        Ok(found) => Some(found),
+        Err(error) => {
+            tracing::warn!(session_id, %error, "held blocks: load for /context failed");
+            None
+        }
+    }
+}
+
 async fn when<T>(wanted: bool, work: impl Future<Output = Option<T>>) -> Option<T> {
     if wanted { work.await } else { None }
 }
@@ -87,7 +98,8 @@ async fn gather(
     let (role_state, role_id) = (state.clone(), id.clone());
     let (briefing_state, briefing_id) = (state.clone(), id.clone());
     let tail_state = state.clone();
-    let (role, briefing, tail, findings) = tokio::join!(
+    let (held_state, held_id) = (state.clone(), id.clone());
+    let (role, briefing, tail, findings, _) = tokio::join!(
         by_deadline(
             deadline,
             async move { seat_role(&role_state, &role_id).await }
@@ -112,6 +124,7 @@ async fn gather(
                 async move { latest_findings(&state.store, &id).await }
             ),
         ),
+        by_deadline(deadline, load_held(held_state, held_id)),
     );
     Gathered {
         role,
@@ -144,17 +157,14 @@ pub async fn prompt_context_within(
     let serves_identity = toggles.self_identity_reminder
         && crate::state::client_serves(state, "client_serves_self_identity");
     let mut blocks = Vec::new();
-    if serves_identity
-        && gathered.role != Some(SeatRole::Template)
-        && !crate::explained::given(session_id, crate::explained::SELF_IDENTITY)
-    {
+    if serves_identity && gathered.role != Some(SeatRole::Template) {
         blocks.push(ContextBlock {
             stage: "self_identity",
             text: self_identity_text(session_id),
         });
     }
     if !matches!(gathered.role, Some(SeatRole::Plain | SeatRole::Fork)) {
-        return blocks;
+        return not_held(session_id, blocks);
     }
     if let Some((mut briefing, roster)) = gathered.briefing {
         let roster_text = client_roster_text(state, session_id, &roster);
@@ -175,13 +185,25 @@ pub async fn prompt_context_within(
             text,
         });
     }
+    not_held(session_id, blocks)
+}
+
+fn not_held(session_id: &str, mut blocks: Vec<ContextBlock>) -> Vec<ContextBlock> {
+    blocks.retain(|block| crate::held_blocks::holds_text(session_id, &block.text) != Some(true));
+    for block in &blocks {
+        crate::held_blocks::note_sent(session_id, &block.text);
+    }
     blocks
 }
 
 fn client_roster_text(state: &AppState, session_id: &str, roster: &[RosterEntryDto]) -> String {
+    let held = crate::held_blocks::holds_source(
+        session_id,
+        crate::wire::system_reminder::Producer::WorkspaceBriefing.source(),
+    );
     state
         .workspace_roster_deliveries
-        .next_for_client(session_id, roster, chrono::Utc::now())
+        .next_for_client(session_id, held, roster, chrono::Utc::now())
         .update()
         .map(|update| update.text.clone())
         .unwrap_or_default()
