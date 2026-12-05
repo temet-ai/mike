@@ -48,9 +48,21 @@ export interface ToolSummary {
 	full: string;
 }
 
+/** A one-line summary reads as plain text: markdown code ticks are dropped, the hover keeps the original. */
+function plain(text: string): string {
+	return text.replace(/`/g, '');
+}
+
 function firstLine(v: string): string | null {
 	const line = v.split('\n').find((l) => l.trim().length > 0);
-	return line ? line.trim() : null;
+	return line ? plain(line.trim()) : null;
+}
+
+/** A shell command as one line: `folder › first line`, with the whole command for the hover. */
+export function summariseCommand(command: string, description?: string | null): ToolSummary | null {
+	const split = cdSplit(command.trim());
+	const text = (description && firstLine(description)) ?? firstLine(split?.rest ?? command);
+	return text ? { lead: split?.folder ?? null, text, full: command } : null;
 }
 
 /** AskUserQuestion carries its questions in a list; the row reads the question text. */
@@ -67,10 +79,8 @@ export function summariseToolCall(row: SummarisableCall): ToolSummary | null {
 	if (row.tool_name === 'Bash') {
 		const command = strField(row.input, 'command');
 		if (command) {
-			const split = cdSplit(command.trim());
-			const description = strField(row.input, 'description');
-			const text = (description && firstLine(description)) ?? firstLine(split?.rest ?? command);
-			if (text) return { lead: split?.folder ?? null, text, full: command };
+			const summary = summariseCommand(command, strField(row.input, 'description'));
+			if (summary) return summary;
 		}
 	}
 	if (row.tool_name === 'AskUserQuestion') {
@@ -98,7 +108,7 @@ export function summariseToolCall(row: SummarisableCall): ToolSummary | null {
 	}
 	if (isRecord(row.input) && Object.keys(row.input).length > 0) {
 		const json = JSON.stringify(row.input);
-		return { lead: null, text: json, full: json };
+		return { lead: null, text: plain(json), full: json };
 	}
 	return null;
 }

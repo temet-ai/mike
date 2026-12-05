@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 	import { untrack } from 'svelte';
 	import type { Component } from 'svelte';
 	import {
@@ -898,10 +899,11 @@
 				{ACTIVITY_KIND_LABEL[selectedActivity.kind] ?? selectedActivity.kind.replaceAll('_', ' ')}
 			</span>
 			<span class="fdb-name">
-				{#if selectedActivity.kind === 'tools'}{selectedActivity.metadata.tool_name ??
-						'Tool call'}{:else if selectedActivity.kind === 'requests'}Request to {selectedActivity
-						.metadata.model ?? 'the model'}{:else}{dataset.actors.get(selectedActivity.actor_id)
-						?.label ?? selectedActivity.kind.replaceAll('_', ' ')}{/if}
+				{#if selectedActivity.kind === 'tools'}{toolDisplayName(
+						selectedActivity.metadata.tool_name ?? 'Tool call'
+					)}{:else if selectedActivity.kind === 'requests'}Request to {selectedActivity.metadata
+						.model ?? 'the model'}{:else}{dataset.actors.get(selectedActivity.actor_id)?.label ??
+						selectedActivity.kind.replaceAll('_', ' ')}{/if}
 			</span>
 			{#if selectedActivity.kind === 'tools' && activityToolRow}
 				<span class="fdb-desc">{toolTarget(activityToolRow)}</span>

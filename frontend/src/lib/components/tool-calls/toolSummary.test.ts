@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summariseToolCall, toolDisplayName } from './toolSummary';
+import { summariseCommand, summariseToolCall, toolDisplayName } from './toolSummary';
 
 describe('toolDisplayName', () => {
 	it('reads an MCP server and method in words', () => {
@@ -43,5 +43,23 @@ describe('summariseToolCall', () => {
 	});
 	it('has nothing to say for a call without input', () => {
 		expect(summariseToolCall({ tool_name: 'mcp__tether__roster', input: {} })).toBeNull();
+	});
+	it('drops code ticks from the one-line text and keeps them in the hover', () => {
+		const q = 'Where is the `about` parameter of the `ask` tool?';
+		expect(
+			summariseToolCall({ tool_name: 'mcp__plugin_ask-kit_ask__ask', input: { question: q } })
+		).toEqual({
+			lead: null,
+			text: 'Where is the about parameter of the ask tool?',
+			full: q
+		});
+	});
+	it('reads a long shell command as its first line after the folder', () => {
+		const command = 'cd /a/frontend && python3 - <<EOF\nprint(1)\nEOF';
+		expect(summariseCommand(command)).toEqual({
+			lead: 'frontend',
+			text: 'python3 - <<EOF',
+			full: command
+		});
 	});
 });

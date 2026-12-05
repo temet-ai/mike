@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { ChevronRight } from '@lucide/svelte';
+	import { summariseCommand } from '$lib/components/tool-calls/toolSummary';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import InstrumentReadout from '$lib/components/shared/InstrumentReadout.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -279,9 +281,7 @@
 								{#if alone && worst}
 									<p class="tsp-lead">
 										{#if slowdown >= 2}
-											A build or test run took <strong
-												>{Math.round(slowdown)} times as long</strong
-											>
+											A build or test run took <strong>{Math.round(slowdown)} times as long</strong>
 											with 6 or more others running: {unbroken(worst.p50_seconds)} against
 											{unbroken(alone.p50_seconds)} with none.
 										{:else}
@@ -297,8 +297,7 @@
 								</div>
 								<ul class="tsp-list">
 									{#each builds as row (row.running_at_once)}
-										{@const slow =
-											alone !== undefined && row.p50_seconds >= alone.p50_seconds * 2}
+										{@const slow = alone !== undefined && row.p50_seconds >= alone.p50_seconds * 2}
 										<li class="tsp-build">
 											<span class="tsp-label">{buildLabel(row.running_at_once)}</span>
 											<ShareBar
@@ -369,8 +368,10 @@
 									variant="ghost"
 									size="sm"
 									disabled={selectedKind === null}
-									onclick={() => (selectedKind = null)}>Show every kind</Button
+									onclick={() => (selectedKind = null)}
 								>
+									Show every kind
+								</Button>
 							</span>
 						</div>
 						{#if !data}
@@ -391,18 +392,27 @@
 								</thead>
 								<tbody>
 									{#each commands as row, i (i)}
+										{@const summary = summariseCommand(row.command)}
 										<tr>
-											<td class="tsp-cmd"><code>{row.command}</code></td>
+											<td class="tsp-cmd" title={row.command}>
+												<code>
+													{#if summary?.lead}<span class="tsp-cmd__lead">
+															{summary.lead}
+														</span><ChevronRight
+															size={10}
+															class="tsp-cmd__sep"
+															aria-hidden="true"
+														/>{/if}{summary?.text ?? row.command}
+												</code>
+											</td>
 											<td data-label="Kind">{kindLabel(row.kind)}</td>
-											<td class="tsp-num" data-label="Runs"
-												>{row.calls.toLocaleString('en-US')}</td
-											>
+											<td class="tsp-num" data-label="Runs">{row.calls.toLocaleString('en-US')}</td>
 											<td class="tsp-num tsp-strong" data-label="Total">
 												{formatTimeSpent(row.seconds)}
 											</td>
-											<td class="tsp-num" data-label="Typical"
-												>{formatTimeSpent(row.p50_seconds)}</td
-											>
+											<td class="tsp-num" data-label="Typical">
+												{formatTimeSpent(row.p50_seconds)}
+											</td>
 											{#if hasPeriod}
 												<td class="tsp-num" data-label="Sessions">{row.sessions}</td>
 											{/if}
@@ -458,19 +468,17 @@
 	/>
 	<span class="tsp-num tsp-strong">{formatTimeSpent(row.wait_seconds)}</span>
 	<span class="tsp-stats">
-		<span class="tsp-num"
-			>{row.answers.toLocaleString('en-US')} <span class="tsp-inline-label">answers</span></span
-		>
-		<span class="tsp-num"
-			><span class="tsp-inline-label">typical</span> {formatTimeSpent(
-				row.p50_wait_seconds
-			)}</span
-		>
-		<span class="tsp-num"
-			><span class="tsp-inline-label">1 in 10 over</span> {formatTimeSpent(
-				row.p90_wait_seconds
-			)}</span
-		>
+		<span class="tsp-num">
+			{row.answers.toLocaleString('en-US')} <span class="tsp-inline-label">answers</span>
+		</span>
+		<span class="tsp-num">
+			<span class="tsp-inline-label">typical</span>
+			{formatTimeSpent(row.p50_wait_seconds)}
+		</span>
+		<span class="tsp-num">
+			<span class="tsp-inline-label">1 in 10 over</span>
+			{formatTimeSpent(row.p90_wait_seconds)}
+		</span>
 	</span>
 {/snippet}
 
@@ -666,11 +674,25 @@
 		font-size: var(--text-sm);
 		color: var(--text-3);
 	}
+	.tsp-table td.tsp-cmd {
+		/* One line per row: the whole command is in the hover. */
+		max-width: 0;
+		width: 60%;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.tsp-cmd code {
 		font-family: var(--font-mono);
 		color: var(--text-1);
-		overflow-wrap: anywhere;
-		white-space: pre-wrap;
+	}
+	.tsp-cmd__lead {
+		color: var(--text-3);
+	}
+	.tsp-cmd :global(.tsp-cmd__sep) {
+		display: inline;
+		margin: 0 3px;
+		color: var(--text-faint);
 	}
 	.tsp-notes li {
 		font-size: var(--text-sm);

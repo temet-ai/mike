@@ -6,6 +6,7 @@ import type {
 } from '$lib/api/cacheBreaks';
 import { formatTimeSpent } from '$lib/time';
 import { stageLabel } from '$lib/settings/stageLabel';
+import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 
 export const COLUMN_TOOLTIPS = {
 	kind: 'A break rewrote cache the request should have read. An expiry resumed after the cache had lapsed.',
@@ -133,8 +134,8 @@ export function detailNotes(
 ): string[] {
 	if (!detail) return [];
 	const notes: string[] = [];
-	const added = list(detail.tools_added);
-	const removed = list(detail.tools_removed);
+	const added = list(detail.tools_added).map(toolDisplayName);
+	const removed = list(detail.tools_removed).map(toolDisplayName);
 	if (added.length > 0) notes.push(`tools added: ${added.join(', ')}`);
 	if (removed.length > 0) notes.push(`tools removed: ${removed.join(', ')}`);
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
@@ -162,8 +163,8 @@ export function detailNoteParts(
 ): DetailNotePart[] {
 	if (!detail) return [];
 	const parts: DetailNotePart[] = [];
-	const added = list(detail.tools_added);
-	const removed = list(detail.tools_removed);
+	const added = list(detail.tools_added).map(toolDisplayName);
+	const removed = list(detail.tools_removed).map(toolDisplayName);
 	if (added.length > 0) parts.push({ lead: 'tools added:', items: added });
 	if (removed.length > 0) parts.push({ lead: 'tools removed:', items: removed });
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {

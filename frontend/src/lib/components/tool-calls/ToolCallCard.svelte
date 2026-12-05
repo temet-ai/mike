@@ -348,7 +348,7 @@
 					<span class="tool-card__icon" aria-hidden="true">
 						<presentation.icon size={14} />
 					</span>
-					<span class="tool-card__name">{effectiveName}</span>
+					<span class="tool-card__name">{toolDisplayName(effectiveName)}</span>
 					{#if mcp !== null}
 						<span class="tool-card__kind-badge">{mcp.server}</span>
 					{/if}
@@ -367,7 +367,7 @@
 				<span class="tool-card__icon" aria-hidden="true">
 					<presentation.icon size={14} />
 				</span>
-				<span class="tool-card__name">{effectiveName}</span>
+				<span class="tool-card__name">{toolDisplayName(effectiveName)}</span>
 				{#if mcp !== null}
 					<span class="tool-card__kind-badge">{mcp.server}</span>
 				{/if}

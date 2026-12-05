@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import DeliveryRequestLink from '$lib/components/memory/DeliveryRequestLink.svelte';
 	import { formatRelative } from '$lib/time';
@@ -28,10 +29,7 @@
 		return first && data.lessons.every((l) => l.lanes.join(', ') === first) ? first : null;
 	});
 	const lessonsHeading = $derived(
-		[
-			`Lessons delivered (${data.lessons.length})`,
-			allOnce ? 'full text, once each' : 'full text'
-		]
+		[`Lessons delivered (${data.lessons.length})`, allOnce ? 'full text, once each' : 'full text']
 			.filter(Boolean)
 			.join(' · ')
 	);
@@ -165,7 +163,7 @@
 				{#each data.recall_tool_calls as call (call.tool_name)}
 					<li class="sdc-row" data-slot="session-delivery-recall-call">
 						<div class="sdc-row__head">
-							<span class="sdc-name">{call.tool_name}</span>
+							<span class="sdc-name">{toolDisplayName(call.tool_name)}</span>
 							<Badge variant="tag-default">{plural(call.call_count, 'call')}</Badge>
 							{#if call.error_count > 0}
 								<Badge variant="chip-error">{call.error_count} failed</Badge>

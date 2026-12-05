@@ -28,7 +28,7 @@
 		await expect(rows[0]).toHaveTextContent('Session id reminder');
 		await expect(rows[0]).toHaveTextContent('168,000');
 		await expect(rows[0]).toHaveTextContent('42 s');
-		await expect(rows[1]).toHaveTextContent('tools added: mcp__mike__get_stats');
+		await expect(rows[1]).toHaveTextContent('tools added: mike · get stats');
 		await expect(rows[1]).toHaveTextContent('tools removed: WebSearch');
 		await expect(rows[3]).toHaveTextContent('1 h 30 min');
 		await expect(canvas.getAllByRole('link', { name: 'Fix the deploy script' })[0]).toHaveAttribute(

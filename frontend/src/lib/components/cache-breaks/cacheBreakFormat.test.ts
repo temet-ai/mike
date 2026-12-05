@@ -91,7 +91,7 @@ describe('formatting', () => {
 		expect(
 			detailNoteParts({ tools_added: ['mcp__a__b_c', 'mcp__a__d'], filter_to: 'y', message: 3 })
 		).toEqual([
-			{ lead: 'tools added:', items: ['mcp__a__b_c', 'mcp__a__d'] },
+			{ lead: 'tools added:', items: ['a · b c', 'a · d'] },
 			{ lead: 'filter', items: ['y'] },
 			{ lead: 'from message 4', items: [] }
 		]);

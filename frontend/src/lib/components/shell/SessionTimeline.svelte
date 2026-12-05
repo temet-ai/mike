@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import { tick, untrack, getContext } from 'svelte';
 	import { page } from '$app/state';
@@ -432,7 +433,7 @@
 	const toolOptions = $derived(
 		[...toolCountsAll.entries()]
 			.sort((a, b) => a[0].localeCompare(b[0]))
-			.map(([name, count]) => ({ value: name, label: `${name} (${count})` }))
+			.map(([name, count]) => ({ value: name, label: `${toolDisplayName(name)} (${count})` }))
 	);
 
 	const timelineBuild = $derived(

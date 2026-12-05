@@ -94,7 +94,7 @@
 		expect(canvas.getAllByText('Read').length).toBeGreaterThan(0);
 		expect(canvas.getAllByText('Edit').length).toBeGreaterThan(0);
 		expect(canvas.getByText('WebFetch')).toBeInTheDocument();
-		expect(canvas.getByText('mcp__mike__list_requests')).toBeInTheDocument();
+		expect(canvas.getAllByText('mike · list requests').length).toBeGreaterThan(0);
 		expect(canvas.getByText('SomeUnknownTool')).toBeInTheDocument();
 
 		expect(
