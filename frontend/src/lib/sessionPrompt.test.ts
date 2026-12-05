@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { operatorPromptText } from './sessionPrompt';
+import { operatorPromptText, promptHeadline } from './sessionPrompt';
 
 describe('operatorPromptText', () => {
 	it('unwraps the title-gen envelope to the operator prompt', () => {
@@ -95,5 +95,28 @@ describe('operatorPromptText — system-reminder wrappers', () => {
 
 	it('uses the reminder text without its tags when nothing else is there', () => {
 		expect(operatorPromptText('<system-reminder id="a">Plain note')).toBe('Plain note');
+	});
+});
+
+describe('promptHeadline', () => {
+	it('names a skill start after the skill folder, never its body heading', () => {
+		const raw =
+			'Base directory for this skill: /home/unit/.claude/skills/plain-writing\n\n# Plain writing\n\nDawid calls the default';
+		expect(promptHeadline(raw)).toBe('plain-writing skill');
+		expect(
+			promptHeadline(
+				'Base directory for this skill: /x/plugins/ask-kit/0.9/plugin/skills/ask-kit-improve/\n\n# Improving kits'
+			)
+		).toBe('ask-kit-improve skill');
+	});
+	it('takes the first operator line without a heading marker', () => {
+		expect(promptHeadline('<command-name>/x</command-name>\n## Fix the retry\nmore')).toBe(
+			'Fix the retry'
+		);
+		expect(promptHeadline('Fix the retry backoff\nsecond')).toBe('Fix the retry backoff');
+	});
+	it('is empty when the prompt names nothing', () => {
+		expect(promptHeadline(null)).toBe('');
+		expect(promptHeadline('')).toBe('');
 	});
 });

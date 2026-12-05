@@ -55,7 +55,7 @@
 		for (const name of ['Overview', 'Levers', 'Insight', 'System'])
 			await expect(canvas.getByRole('heading', { name })).toBeInTheDocument();
 		await expect(canvas.queryAllByRole('link', { name: /^open/i })).toHaveLength(0);
-		await expect(canvas.getByRole('link', { name: /^projects 14 projects$/i })).toHaveAttribute(
+		await expect(canvas.getByRole('link', { name: /^projects 14 seen$/i })).toHaveAttribute(
 			'href',
 			'/projects'
 		);
@@ -84,13 +84,13 @@
 						group="overview"
 						tag="Projects"
 						href="/projects"
-						stat={{ value: '14', label: 'projects' }}
+						stat={{ value: '14', label: 'seen' }}
 					/>
 					<DestinationCard
 						group="overview"
 						tag="Sessions"
 						href="/sessions"
-						stat={{ value: '812', label: 'sessions stored' }}
+						stat={{ value: '812', label: 'active' }}
 						howItWorksHref="/help/guides/inspecting-requests"
 					/>
 				</DestinationGroup>
@@ -100,14 +100,14 @@
 						group="levers"
 						tag="Filters"
 						href="/filter/workbench"
-						stat={{ value: '9', label: 'filter rules on' }}
+						stat={{ value: '9', label: 'on' }}
 						howItWorksHref="/help/guides/filter-rules"
 					/>
 					<DestinationCard
 						group="levers"
 						tag="Steerers"
 						href="/steerers"
-						stat={{ value: '5', label: 'steerers' }}
+						stat={{ value: '5', label: 'defined' }}
 						howItWorksHref="/help/guides/steering-concepts"
 					/>
 				</DestinationGroup>
@@ -117,20 +117,20 @@
 						group="insight"
 						tag="Prompts"
 						href="/prompts"
-						stat={{ value: '7', label: 'prompts' }}
+						stat={{ value: '7', label: 'classes' }}
 						howItWorksHref="/help/guides/anomalies"
 					/>
 					<DestinationCard
 						group="insight"
 						tag="Agents"
 						href="/agents"
-						stat={{ value: '31', label: 'agents' }}
+						stat={{ value: '31', label: 'seen' }}
 					/>
 					<DestinationCard
 						group="insight"
 						tag="Tools"
 						href="/tools"
-						stat={{ value: '48', label: 'tool names seen' }}
+						stat={{ value: '48', label: 'names seen' }}
 					/>
 				</DestinationGroup>
 
@@ -139,13 +139,13 @@
 						group="system"
 						tag="Skills"
 						href="/skills"
-						stat={{ value: '27', label: 'skills waiting on you' }}
+						stat={{ value: '27', label: 'waiting on you' }}
 					/>
 					<DestinationCard
 						group="system"
 						tag="Proposals"
 						href="/proposals"
-						stat={{ value: '3', label: 'proposals to decide' }}
+						stat={{ value: '3', label: 'to decide' }}
 					/>
 				</DestinationGroup>
 			</div>

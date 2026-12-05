@@ -5,16 +5,13 @@
 	import { deriveSessionActivity } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName } from '$lib/sessionName';
-	import { operatorPromptText } from '$lib/sessionPrompt';
+	import { operatorPromptText, promptHeadline } from '$lib/sessionPrompt';
 	import { formatClockLabel, formatClockAbsolute, formatCount } from '$lib/time';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import CopyIconButton from '$lib/components/shared/CopyIconButton.svelte';
 	import SearchMatchRow from './SearchMatchRow.svelte';
 	import type { SessionSummary, ProxyEvent } from '$lib/types';
-
-	/** Lines the harness wrote into a first prompt (a skill loader, a command, a reminder), never the operator. */
-	const HARNESS_LINE = /^\s*(Base directory for this skill\b|<command-|<system-reminder)/;
 
 	interface Props {
 		session: SessionSummary;
@@ -59,12 +56,7 @@
 	);
 	/** An unnamed row shows its first prompt line; with no prompt either, a muted "untitled". */
 	const headline = $derived(
-		nameIsRedundant
-			? (prompt
-					.split('\n')
-					.find((l) => l.trim().length > 0 && !HARNESS_LINE.test(l))
-					?.trim() ?? '')
-			: displayName
+		nameIsRedundant ? promptHeadline(s.originating_operator_prompt) : displayName
 	);
 	const headlineIsPlaceholder = $derived(nameIsRedundant);
 	const headlineText = $derived(headline || 'untitled');

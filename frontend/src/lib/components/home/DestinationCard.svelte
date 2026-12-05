@@ -64,7 +64,9 @@
 		<span class="dc-tag-backing">
 			<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
 		</span>
-		<span class="dc-stat"><strong>{stat.value}</strong> {stat.label}</span>
+		<span class="dc-stat">
+			<strong>{stat.value}</strong><span class="dc-stat-label">{stat.label}</span>
+		</span>
 	</a>
 	{#if howItWorksHref}
 		<a class="dc-how" href={resolveStatic(howItWorksHref)} aria-label={`How ${tag} works`}>
@@ -123,20 +125,27 @@
 	}
 
 	.dc-stat {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
 		margin: 0;
 		font-size: var(--text-label);
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
 	.dc-stat strong {
+		font-family: var(--font-display, 'Syne Variable', sans-serif);
+		font-size: var(--text-2xl);
+		line-height: var(--leading-tight);
 		color: var(--text-strong);
-		font-weight: 700;
+		font-weight: var(--weight-display);
 	}
 
 	.dc-main {
 		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
+		flex-direction: row;
+		align-items: center;
+		gap: var(--space-4);
 		flex: 1 1 auto;
 		color: inherit;
 		text-decoration: none;

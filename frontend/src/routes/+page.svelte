@@ -72,9 +72,7 @@
 				const card = HOME_CARDS.find((c) => c.href === item.href);
 				if (!card) return [];
 				const value =
-					card.href === '/sessions'
-						? `${formatCount(sessions.length)}${hasMoreSessions ? '+' : ''}`
-						: (figures[card.href] ?? '—');
+					card.href === '/sessions' ? formatCount(activeCount) : (figures[card.href] ?? '—');
 				return [
 					{ href: item.href, label: item.label, value, statLabel: card.statLabel, how: card.how }
 				];

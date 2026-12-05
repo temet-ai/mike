@@ -151,14 +151,14 @@
 					<DestinationCard
 						group="insight"
 						tag="Prompts"
-						stat={{ value: '7', label: 'prompts' }}
+						stat={{ value: '7', label: 'classes' }}
 						href="/prompts"
 						howItWorksHref="/help/guides/anomalies"
 					/>
 					<DestinationCard
 						group="insight"
 						tag="Tools"
-						stat={{ value: '48', label: 'tool names seen' }}
+						stat={{ value: '48', label: 'names seen' }}
 						href="/tools"
 					/>
 				</DestinationGroup>
@@ -166,7 +166,7 @@
 					<DestinationCard
 						group="levers"
 						tag="Filters"
-						stat={{ value: '9', label: 'filter rules on' }}
+						stat={{ value: '9', label: 'on' }}
 						href="/filter/workbench"
 					/>
 				</DestinationGroup>
@@ -174,7 +174,7 @@
 					<DestinationCard
 						group="system"
 						tag="Skills"
-						stat={{ value: '27', label: 'skills waiting on you' }}
+						stat={{ value: '27', label: 'waiting on you' }}
 						href="/skills"
 					/>
 				</DestinationGroup>

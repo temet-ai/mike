@@ -121,8 +121,9 @@
 		--aug-inlay-all: 3px;
 		padding: calc(var(--edge) + var(--space-1));
 		background: linear-gradient(105deg, var(--acc-bg), transparent 34%), var(--surface-bg);
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: var(--dg-label-col, 9rem) minmax(0, 1fr);
+		align-items: start;
 		gap: var(--space-4);
 		min-width: 0;
 	}

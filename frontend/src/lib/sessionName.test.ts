@@ -26,6 +26,9 @@ describe('sessionDisplayName', () => {
 			'60800169'
 		);
 	});
+	it('drops a Markdown heading marker from a title', () => {
+		expect(sessionDisplayName({ id: ID, title: '# Plain writing' })).toBe('Plain writing');
+	});
 	it('treats an empty title as none', () => {
 		expect(sessionDisplayName({ id: ID, title: '', cwd: '/x/y' })).toBe('y');
 	});

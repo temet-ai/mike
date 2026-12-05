@@ -26,46 +26,46 @@ export interface HomeCard {
 export const HOME_CARDS: readonly HomeCard[] = [
 	{
 		href: '/projects',
-		statLabel: 'projects',
+		statLabel: 'seen',
 		load: async () => formatCount((await listProjects()).length)
 	},
-	{ href: '/sessions', statLabel: 'sessions stored', how: '/help/guides/inspecting-requests' },
+	{ href: '/sessions', statLabel: 'active', how: '/help/guides/inspecting-requests' },
 	{
 		href: '/filter/workbench',
-		statLabel: 'filter rules on',
+		statLabel: 'on',
 		how: '/help/guides/filter-rules',
 		load: async () => formatCount((await listFilterRules()).filter((r) => r.enabled).length)
 	},
 	{
 		href: '/steerers',
-		statLabel: 'steerers',
+		statLabel: 'defined',
 		how: '/help/guides/steering-concepts',
 		load: async () => formatCount((await listSteerers()).length)
 	},
 	{
 		href: '/prompts',
-		statLabel: 'prompts',
+		statLabel: 'classes',
 		how: '/help/guides/anomalies',
 		load: async () => formatCount((await listPromptClasses()).length)
 	},
 	{
 		href: '/agents',
-		statLabel: 'agents',
+		statLabel: 'seen',
 		load: async () => formatCount((await listAgents()).length)
 	},
 	{
 		href: '/tools',
-		statLabel: 'tool names seen',
+		statLabel: 'names seen',
 		load: async () => formatCount((await listToolUseFacets()).tool_names.length)
 	},
 	{
 		href: '/skills',
-		statLabel: 'skills waiting on you',
+		statLabel: 'waiting on you',
 		load: async () => formatCount((await getSkillProjects()).waiting)
 	},
 	{
 		href: '/proposals',
-		statLabel: 'proposals to decide',
+		statLabel: 'to decide',
 		load: async () => formatCount((await getProposalProjects()).undecided)
 	}
 ];

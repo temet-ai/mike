@@ -29,6 +29,11 @@ function nameFromFolder(path: string | null | undefined): string | null {
 	return folder !== null && !GENERIC_FOLDERS.has(folder) ? folder : null;
 }
 
+/** A title never shows its Markdown heading marker: "# Plain writing" reads "Plain writing". */
+function cleanTitle(title: string | null | undefined): string {
+	return (title ?? '').replace(/^\s*#{1,6}\s+/, '').trim();
+}
+
 /**
  * What a session is called everywhere: its title, else the folder it ran in (cwd), else its
  * project's folder, else the short id. Generic folders ("cwd", "default") and keyed projects
@@ -37,7 +42,7 @@ function nameFromFolder(path: string | null | undefined): string | null {
  */
 export function sessionDisplayName(session: SessionNameSource): string {
 	return (
-		session.title ||
+		cleanTitle(session.title) ||
 		nameFromFolder(session.cwd) ||
 		nameFromFolder(session.project) ||
 		shortSessionId(session.id)
