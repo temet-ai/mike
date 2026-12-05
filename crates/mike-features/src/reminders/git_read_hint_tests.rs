@@ -232,6 +232,40 @@ async fn a_client_handed_the_hint_gives_it_and_the_stage_stands_aside() -> anyho
 }
 
 #[tokio::test]
+async fn hand_over_while_the_root_holds_the_hint_gives_the_client_nothing_to_place()
+-> anyhow::Result<()> {
+    let state = state_with(true, true).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+    let Some(fresh) = hand_over(&state, &session).await else {
+        anyhow::bail!("the client was not handed the hint");
+    };
+    let carried = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": format!("go\n{}", fresh.text)}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 700, &carried, &carried);
+    let Some(held) = hand_over(&state, &session).await else {
+        anyhow::bail!("the stage was not handed over");
+    };
+    assert_eq!(
+        held.text, "",
+        "the session holds it, so a restarted client or a re-create gives it again only after a compaction"
+    );
+    let compacted = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": "This session is being continued from a previous conversation."}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 701, &compacted, &compacted);
+    let after_compaction = hand_over(&state, &session).await.map(|b| b.text);
+    assert_eq!(after_compaction, Some(fresh.text));
+    Ok(())
+}
+
+#[tokio::test]
 async fn nothing_is_handed_over_while_either_toggle_is_off() -> anyhow::Result<()> {
     assert!(
         hand_over(&state_with(true, false).await?, "hint-client-c")

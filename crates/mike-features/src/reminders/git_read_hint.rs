@@ -41,9 +41,11 @@ pub async fn hand_over(state: &AppState, session_id: &str) -> Option<ContextBloc
         session_id,
         [crate::client_stages::GIT_READ_HINT],
     );
+    let text = hint_text();
+    let held = crate::held_blocks::holds_text(session_id, &text) == Some(true);
     Some(ContextBlock {
         stage: "git_read_hint",
-        text: hint_text(),
+        text: if held { String::new() } else { text },
     })
 }
 
