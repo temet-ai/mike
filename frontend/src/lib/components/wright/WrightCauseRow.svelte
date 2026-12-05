@@ -119,6 +119,13 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	};
 
 	let open = $state(false);
+	/** The detail repeats the statement only when the row's one line cut it short. */
+	let resourceEl = $state<HTMLElement | null>(null);
+	let cut = $state(false);
+	function toggle(): void {
+		cut = resourceEl !== null && resourceEl.scrollWidth > resourceEl.clientWidth;
+		open = !open;
+	}
 	let opened = false;
 	$effect(() => {
 		if (open && !opened) {
@@ -243,7 +250,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			class="cause__toggle"
 			aria-expanded={open}
 			aria-controls="cause-{cause.cause_id}-detail"
-			onclick={() => (open = !open)}
+			onclick={toggle}
 		>
 			<span class="cause__head">
 				<span class="cause__title">{problemTitle(cause.check_name)}</span>
@@ -264,7 +271,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 					</span>
 				{/if}
 			</span>
-			<span class="cause__resource" title={shown.title}>{shown.text}</span>
+			<span class="cause__resource" title={shown.title} bind:this={resourceEl}>{shown.text}</span>
 		</button>
 		{#if !readonly}
 			<div class="cause__actions" role="group" aria-label="Actions for {cause.check_name}">
@@ -348,17 +355,19 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 				</span>
 			{/if}
 		</span>
-		<span class="cause__meta" class:cause__meta--waiting={waiting}>
+		<span class="cause__meta">
 			{metaLine}
 		</span>
 		<LinkChipRow items={links} label="Links for cause {cause.cause_id}" />
 	</div>
 	{#if open}
 		<div class="cause__detail" id="cause-{cause.cause_id}-detail">
-			<div class="cause__section">
-				<h3 class="machine cause__h">{cause.statement === null ? 'Resource' : 'Statement'}</h3>
-				<p class="cause__full">{shown.text}</p>
-			</div>
+			{#if cut}
+				<div class="cause__section">
+					<h3 class="machine cause__h">{cause.statement === null ? 'Resource' : 'Statement'}</h3>
+					<p class="cause__full">{shown.text}</p>
+				</div>
+			{/if}
 			<div class="cause__section">
 				<h3 class="machine cause__h">Where it stands</h3>
 				<p class="cause__stand">
@@ -397,6 +406,15 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	/* An inset ring takes no space: a row turning waiting repaints without moving its neighbours. */
 	.cause--waiting {
 		box-shadow: inset 0 0 0 var(--hairline) var(--status-warning-border);
+	}
+
+	/* Two ringed rows in a row share one line between them: no divider, no doubled top edge. */
+	.cause--waiting + .cause--waiting {
+		border-top-color: transparent;
+		box-shadow:
+			inset var(--hairline) 0 0 var(--status-warning-border),
+			inset calc(var(--hairline) * -1) 0 0 var(--status-warning-border),
+			inset 0 calc(var(--hairline) * -1) 0 var(--status-warning-border);
 	}
 
 	.cause--selected {
@@ -545,10 +563,6 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		font-family: var(--font-mono);
 		font-size: var(--text-caption);
 		color: var(--text-3);
-	}
-
-	.cause__meta--waiting {
-		color: var(--status-warning-fg);
 	}
 
 	.cause__actions {

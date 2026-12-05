@@ -70,13 +70,15 @@ confirm first.
 </script>
 
 <div class="cd" data-slot="wright-cause-detail">
-	<div class="cd__section">
-		<h3 class="machine cd__h">Area</h3>
-		<p class="cd__line">{area.label}</p>
-		{#if area.detail.length > 0}
-			<p class="cd__note">{area.detail.join(', ')}</p>
-		{/if}
-	</div>
+	{#if area.kind !== 'check'}
+		<div class="cd__section">
+			<h3 class="machine cd__h">Area</h3>
+			<p class="cd__line">{area.label}</p>
+			{#if area.detail.length > 0}
+				<p class="cd__note">{area.detail.join(', ')}</p>
+			{/if}
+		</div>
+	{/if}
 
 	<div class="cd__section">
 		<h3 class="machine cd__h">How it is ranked</h3>

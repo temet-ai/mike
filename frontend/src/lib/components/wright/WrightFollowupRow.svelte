@@ -108,7 +108,6 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 				</span>
 			{/if}
 		</span>
-		<span class="followup__meta">{followupMeta(followup)}</span>
 		{#if !(unmarked && followup.state === 'open')}
 			<span class="followup__line" class:followup__line--stuck={stuck}>
 				{followupLine(followup, limits)}
@@ -117,6 +116,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	</button>
 	<div class="followup__links">
 		<div class="followup__chips">
+			<span class="followup__meta">{followupMeta(followup)}</span>
 			<LinkChipRow items={links} label="Links for follow-up {followup.id}" />
 		</div>
 		<span class="followup__action" data-slot="followup-action">
@@ -223,8 +223,8 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	}
 
 	.followup__line {
-		/* Two lines reserved: a state change repaints without moving the rows below. */
-		min-block-size: 3em;
+		/* One line reserved: a state change repaints without moving the rows below. */
+		min-block-size: 1.5em;
 		font-family: var(--font-mono);
 		font-size: var(--text-sm);
 		line-height: 1.5;
@@ -243,7 +243,12 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	}
 
 	.followup__chips {
+		display: flex;
 		flex: 1;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 		min-width: 0;
 	}
 

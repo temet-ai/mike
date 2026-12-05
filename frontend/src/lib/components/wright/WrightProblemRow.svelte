@@ -96,6 +96,14 @@
 			{/if}
 		</span>
 		<span class="problem__resource" title={shown.title}>{shown.text}</span>
+		{#if figures.length > 0}<span
+				class="problem__meta"
+				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}
+			>
+				{shownFigures.join(' · ')}
+			</span>{/if}
+	</button>
+	<div class="problem__metaline">
 		<span class="problem__meta">
 			Opened {dayAndTime(problem.opened_at)}
 			{#if healthy && problem.healthy_at}· healthy {dayAndTime(problem.healthy_at)}
@@ -103,14 +111,6 @@
 			· {problem.episodes}
 			{problem.episodes === 1 ? 'episode' : 'episodes'}
 		</span>
-		{#if figures.length > 0}<span
-				class="problem__meta"
-				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}
-			>
-				{shownFigures.join(' · ')}{hiddenFigures.length > 0 ? ' · …' : ''}
-			</span>{/if}
-	</button>
-	<div class="problem__links">
 		<LinkChipRow items={links} label="Evidence for problem {problem.id}" />
 	</div>
 	{#if open}
@@ -197,6 +197,14 @@
 		font-family: var(--font-mono);
 		font-size: var(--text-caption);
 		color: var(--text-3);
+	}
+
+	.problem__metaline {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 	}
 
 	.problem__detail {

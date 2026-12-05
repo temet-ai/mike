@@ -36,7 +36,8 @@ const CHECK_TITLES: Record<string, string> = {
 	log_errors: "Errors in mike's log",
 	request_failures: 'Requests failing',
 	llm_role_errors: "A mike worker's model calls failing",
-	undelivered_mail: 'Mail waiting for a seat that is not reading'
+	undelivered_mail: 'Mail waiting for a seat that is not reading',
+	wright_followups: 'Wright follow-ups'
 };
 
 export function humanise(code: string): string {
@@ -55,6 +56,23 @@ function minutesText(hours: number): string {
 	return `${Math.round(hours * 10) / 10} h`;
 }
 
+/** One spelling for every time window: "60 min", "24 h", "14 days", whichever key or string carried it. */
+function windowText(key: string, value: number | string): string | null {
+	if (typeof value === 'string') {
+		const match = /^(\d+(?:\.\d+)?)\s*(min(?:ute)?s?|h(?:ours?)?|d(?:ays?)?)$/i.exec(value.trim());
+		if (match === null) return value;
+		const amount = Number(match[1]);
+		const unit = match[2]!.toLowerCase();
+		if (unit.startsWith('m')) return minutesText(amount / 60);
+		if (unit.startsWith('h')) return minutesText(amount);
+		return `${amount} ${amount === 1 ? 'day' : 'days'}`;
+	}
+	if (key === 'window_hours') return minutesText(value);
+	if (key === 'window_minutes') return minutesText(value / 60);
+	if (key === 'window_days') return `${value} ${value === 1 ? 'day' : 'days'}`;
+	return null;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The figures a problem row names first, in this order; the rest wait in the row's hover. */
@@ -65,8 +83,9 @@ function figureStem(key: string): string {
 	return key.replace(/^window_/, '').replace(/_since_counted$/, '');
 }
 
+/** Two decimals under 1,000; a figure of a thousand or more is a whole number. */
 function figureNumber(value: number): string {
-	return value.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+	return value.toLocaleString('en-GB', { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
 }
 
 /**
@@ -78,8 +97,30 @@ export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 	const found: { key: string; stem: string; text: string; value: number | string }[] = [];
 	for (const [key, value] of Object.entries(evidence)) {
 		if (typeof value === 'number' && value === 0) continue;
-		if (key === 'window_hours' && typeof value === 'number') {
-			found.push({ key, stem: key, text: `window ${minutesText(value)}`, value });
+		const windowed =
+			(typeof value === 'number' && /^window_(hours|minutes|days)$/.test(key)) ||
+			(typeof value === 'string' && key === 'window');
+		const asWindow = windowed ? windowText(key, value as number | string) : null;
+		if (windowed && asWindow !== null) {
+			found.push({
+				key,
+				stem: 'window',
+				text: `window ${asWindow}`,
+				value: value as number | string
+			});
+		} else if (key === 'of_lessons' && typeof evidence.lessons === 'number') {
+			continue;
+		} else if (
+			key === 'lessons' &&
+			typeof value === 'number' &&
+			typeof evidence.of_lessons === 'number'
+		) {
+			found.push({
+				key,
+				stem: key,
+				text: `${figureNumber(value)} of ${figureNumber(evidence.of_lessons)} lessons`,
+				value
+			});
 		} else if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
 			found.push({
 				key,
@@ -87,8 +128,6 @@ export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 				text: `${humanise(key).toLowerCase()} ${figureNumber(value)}`,
 				value
 			});
-		} else if (key === 'window' && typeof value === 'string') {
-			found.push({ key, stem: key, text: `window ${value}`, value });
 		}
 	}
 	const kept = found.filter((figure) => {

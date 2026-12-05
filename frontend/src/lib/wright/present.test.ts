@@ -362,12 +362,25 @@ describe('evidenceFigures', () => {
 			rows_per_call: 13
 		});
 		expect(figures.slice(0, 4)).toEqual([
-			'window mean ms 3,278.5',
+			'window mean ms 3,279',
 			'window calls 28',
-			'max ms 4,655.7',
+			'max ms 4,656',
 			'rows per call 13'
 		]);
 		expect(figures).toHaveLength(5);
 		expect(figures).toContain('window blocks per call 1,099,607');
+	});
+});
+
+describe('evidenceFigures windows and lessons', () => {
+	it('writes every window key one way', () => {
+		expect(evidenceFigures({ window_minutes: 60 })).toEqual(['window 60 min']);
+		expect(evidenceFigures({ window_hours: 72 })).toEqual(['window 72 h']);
+		expect(evidenceFigures({ window: '24 hours' })).toEqual(['window 24 h']);
+		expect(evidenceFigures({ window_days: 14 })).toEqual(['window 14 days']);
+	});
+
+	it('says lessons and of_lessons as one figure', () => {
+		expect(evidenceFigures({ lessons: 53, of_lessons: 267 })).toEqual(['53 of 267 lessons']);
 	});
 });
