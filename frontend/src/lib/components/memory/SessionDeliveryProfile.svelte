@@ -41,9 +41,9 @@
 		<dt>Models</dt>
 		<dd>
 			{#each profile.models as model (model.model ?? 'none')}
-				<Badge variant="tag-default"
-					>{model.model ?? 'unknown model'} · {model.request_count} requests</Badge
-				>
+				<Badge variant="tag-default">
+					{model.model ?? 'unknown model'} · {model.request_count} requests
+				</Badge>
 			{:else}
 				<span class="sdp-dim">No requests captured.</span>
 			{/each}
@@ -71,9 +71,9 @@
 				<span class="sdp-toggle__key">{toggle.key}</span>
 				<Badge variant={stateVariant(toggle)}>{stateLabel(toggle)}</Badge>
 				{#if toggle.changed_since_session_start}
-					<Badge variant="chip-warning"
-						>changed since, now {toggle.enabled_now ? 'on' : 'off'}</Badge
-					>
+					<Badge variant="chip-warning">
+						changed since, now {toggle.enabled_now ? 'on' : 'off'}
+					</Badge>
 				{/if}
 				<span class="sdp-dim">{BASIS_LABEL[toggle.basis]}</span>
 			</li>
@@ -88,11 +88,11 @@
 					<span class="sdp-toggle__key">{change.key}</span>
 					{change.enabled_before === null ? 'created' : change.enabled_before ? 'on' : 'off'}
 					to {change.enabled_after === null ? 'removed' : change.enabled_after ? 'on' : 'off'}
-					<span class="sdp-dim"
-						>{formatClockAbsolute(change.changed_at)} via {change.via} · {change.during_session
+					<span class="sdp-dim">
+						{formatClockAbsolute(change.changed_at)} via {change.via} · {change.during_session
 							? 'while the session was running'
-							: 'after the session'}</span
-					>
+							: 'after the session'}
+					</span>
 				</li>
 			{/each}
 		</ul>

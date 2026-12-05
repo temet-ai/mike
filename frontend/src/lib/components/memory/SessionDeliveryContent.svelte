@@ -14,8 +14,35 @@
 	const TOPIC_LABEL: Record<TopicState, string> = {
 		recalled: 'recalled on request',
 		delivered_in_full: 'delivered as full lessons',
-		available: 'available, no delivery recorded'
+		available: 'available'
 	};
+
+	const deliveredTopics = $derived(data.topics.filter((t) => t.state !== 'available'));
+	const undeliveredTopics = $derived(data.topics.filter((t) => t.state === 'available'));
+
+	// When every delivered topic shares one state, the heading names it once and rows carry no tag.
+	const commonState = $derived.by(() => {
+		const first = deliveredTopics[0];
+		return first && deliveredTopics.every((t) => t.state === first.state) ? first.state : null;
+	});
+	const DELIVERED_HEADING: Record<TopicState, string> = {
+		recalled: 'Topics recalled on request',
+		delivered_in_full: 'Topics delivered as full lessons',
+		available: 'Topics delivered'
+	};
+
+	function plural(n: number, word: string): string {
+		return `${n} ${word}${n === 1 ? '' : 's'}`;
+	}
+
+	function availableText(topic: DeliveryTopic): string {
+		const parts: string[] = [];
+		if (topic.available_project_lessons > 0)
+			parts.push(`${plural(topic.available_project_lessons, 'project lesson')}`);
+		if (topic.available_shared_lessons > 0)
+			parts.push(`${plural(topic.available_shared_lessons, 'shared lesson')}`);
+		return parts.length > 0 ? `${parts.join(' and ')} available now` : 'no lessons available now';
+	}
 
 	function topicVariant(topic: DeliveryTopic): 'chip-active' | 'tag-blue' | 'chip-muted' {
 		if (topic.state === 'recalled') return 'chip-active';
@@ -25,11 +52,9 @@
 </script>
 
 <div class="sdc" data-slot="session-delivery-content">
-	<section class="sdc-section" aria-label="Lessons delivered">
-		<h4 class="sdc-heading">Lessons delivered ({data.lessons.length})</h4>
-		{#if data.lessons.length === 0}
-			<p class="sdc-empty">No lesson was injected into this session as full text.</p>
-		{:else}
+	{#if data.lessons.length > 0}
+		<section class="sdc-section" aria-label="Lessons delivered">
+			<h4 class="sdc-heading">Lessons delivered ({data.lessons.length})</h4>
 			<ul class="sdc-list" role="list">
 				{#each data.lessons as lesson (lesson.lesson_id)}
 					<li class="sdc-row" data-slot="session-delivery-lesson">
@@ -39,9 +64,9 @@
 							{#if lesson.topic}<Badge variant="tag-blue">topic {lesson.topic}</Badge>{/if}
 							<Badge variant="chip-active">full text injected {lesson.injection_count}×</Badge>
 							{#if lesson.archived_at}
-								<Badge variant="chip-warning"
-									>now archived{lesson.archived_reason ? `: ${lesson.archived_reason}` : ''}</Badge
-								>
+								<Badge variant="chip-warning">
+									now archived{lesson.archived_reason ? `: ${lesson.archived_reason}` : ''}
+								</Badge>
 							{/if}
 							<span class="sdc-when" title={formatClockAbsolute(lesson.first_injected_at)}>
 								first {formatRelative(lesson.first_injected_at)} · last {formatRelative(
@@ -55,35 +80,32 @@
 							{#if lesson.last_request_id !== lesson.first_request_id}
 								<DeliveryRequestLink {sessionId} requestId={lesson.last_request_id} />
 							{/if}
-							<span class="sdc-dim"
-								>{lesson.lanes.join(', ')}{lesson.personas.length > 0
+							<span class="sdc-dim">
+								{lesson.lanes.join(', ')}{lesson.personas.length > 0
 									? ` · ${lesson.personas.join(', ')}`
-									: ''}</span
-							>
+									: ''}
+							</span>
 						</div>
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
-	<section class="sdc-section" aria-label="Topics">
-		<h4 class="sdc-heading">Topics ({data.topics.length})</h4>
-		{#if data.topics.length === 0}
-			<p class="sdc-empty">
-				No topic is available to this session's project, and none was recalled.
-			</p>
-		{:else}
+	{#if deliveredTopics.length > 0}
+		<section class="sdc-section" aria-label="Topics delivered">
+			<h4 class="sdc-heading">
+				{commonState ? DELIVERED_HEADING[commonState] : 'Topics delivered'} ({deliveredTopics.length})
+			</h4>
 			<ul class="sdc-list" role="list">
-				{#each data.topics as topic (topic.topic)}
+				{#each deliveredTopics as topic (topic.topic)}
 					<li class="sdc-row" data-slot="session-delivery-topic" data-state={topic.state}>
 						<div class="sdc-row__head">
 							<span class="sdc-name">{topic.topic}</span>
-							<Badge variant={topicVariant(topic)}>{TOPIC_LABEL[topic.state]}</Badge>
-							<span class="sdc-dim"
-								>{topic.available_project_lessons} project and {topic.available_shared_lessons} shared
-								lessons available now</span
-							>
+							{#if !commonState}
+								<Badge variant={topicVariant(topic)}>{TOPIC_LABEL[topic.state]}</Badge>
+							{/if}
+							<span class="sdc-dim">{availableText(topic)}</span>
 						</div>
 						{#if topic.recall_request_ids.length > 0}
 							<div class="sdc-row__foot">
@@ -95,14 +117,28 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
-	<section class="sdc-section" aria-label="Skills loaded">
-		<h4 class="sdc-heading">Skills loaded ({data.skills.length})</h4>
-		{#if data.skills.length === 0}
-			<p class="sdc-empty">This session never loaded a skill.</p>
-		{:else}
+	{#if undeliveredTopics.length > 0}
+		<section class="sdc-section" aria-label="Topics available, not delivered">
+			<h4 class="sdc-heading">Available, not delivered ({undeliveredTopics.length})</h4>
+			<p class="sdc-names" data-slot="session-delivery-undelivered">
+				{#each undeliveredTopics as topic (topic.topic)}
+					<span class="sdc-chip">
+						<span class="sdc-name">{topic.topic}</span>
+						<span class="sdc-dim">
+							{topic.available_project_lessons + topic.available_shared_lessons}
+						</span>
+					</span>
+				{/each}
+			</p>
+		</section>
+	{/if}
+
+	{#if data.skills.length > 0}
+		<section class="sdc-section" aria-label="Skills loaded">
+			<h4 class="sdc-heading">Skills loaded ({data.skills.length})</h4>
 			<ul class="sdc-list" role="list">
 				{#each data.skills as skill (skill.name ?? 'unnamed')}
 					<li class="sdc-row" data-slot="session-delivery-skill" data-state={skill.state}>
@@ -112,7 +148,7 @@
 								{skill.state === 'loaded' ? 'loaded' : 'load failed'}
 							</Badge>
 							<span class="sdc-dim">
-								{skill.load_count} load{skill.load_count === 1 ? '' : 's'}
+								{plural(skill.load_count, 'load')}
 								{#if skill.error_count > 0}, {skill.error_count} failed{/if}
 								· first {formatRelative(skill.first_loaded_at)}
 							</span>
@@ -123,20 +159,18 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
-	<section class="sdc-section" aria-label="Recall calls">
-		<h4 class="sdc-heading">Recall calls the session made ({data.recall_tool_calls.length})</h4>
-		{#if data.recall_tool_calls.length === 0}
-			<p class="sdc-empty">The session called no recall or project-knowledge tool.</p>
-		{:else}
+	{#if data.recall_tool_calls.length > 0}
+		<section class="sdc-section" aria-label="Recall calls">
+			<h4 class="sdc-heading">Recall calls the session made ({data.recall_tool_calls.length})</h4>
 			<ul class="sdc-list" role="list">
 				{#each data.recall_tool_calls as call (call.tool_name)}
 					<li class="sdc-row" data-slot="session-delivery-recall-call">
 						<div class="sdc-row__head">
 							<span class="sdc-name">{call.tool_name}</span>
-							<Badge variant="tag-default">{call.call_count} calls</Badge>
+							<Badge variant="tag-default">{plural(call.call_count, 'call')}</Badge>
 							{#if call.error_count > 0}
 								<Badge variant="chip-error">{call.error_count} failed</Badge>
 							{/if}
@@ -147,8 +181,8 @@
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 </div>
 
 <style>
@@ -170,12 +204,6 @@
 		text-transform: uppercase;
 		letter-spacing: var(--track-display);
 		color: var(--text-2);
-	}
-	.sdc-empty {
-		margin: 0;
-		font-size: var(--text-sm);
-		color: var(--text-2);
-		font-style: italic;
 	}
 	.sdc-list {
 		display: flex;
@@ -219,6 +247,17 @@
 	.sdc-dim {
 		font-size: var(--text-xs);
 		color: var(--text-3);
+	}
+	.sdc-names {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		margin: 0;
+	}
+	.sdc-chip {
+		display: inline-flex;
+		gap: var(--space-1);
+		align-items: baseline;
 	}
 	.sdc-text {
 		margin: 0;

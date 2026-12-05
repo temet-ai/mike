@@ -82,9 +82,9 @@
 >
 	{#snippet headerActions()}
 		{#if data}
-			<span class="sdl-meta" data-slot="session-delivery-summary"
-				>{data.lessons.length} lessons · {data.skills.length} skills · {data.topics.length} topics</span
-			>
+			<span class="sdl-meta" data-slot="session-delivery-summary">
+				{data.lessons.length} lessons · {data.skills.length} skills · {data.topics.length} topics
+			</span>
 		{/if}
 	{/snippet}
 	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>

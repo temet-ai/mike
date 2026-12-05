@@ -245,8 +245,8 @@
 		await waitFor(() => expect(canvas.getByText(/Prefer scripts\/cx/)).toBeInTheDocument());
 		await expect(canvas.getByText('full text injected 4×')).toBeInTheDocument();
 		await expect(canvas.getByText('now archived: superseded')).toBeInTheDocument();
-		await expect(canvas.getByText('recalled on request')).toBeInTheDocument();
-		await expect(canvas.getByText('available, no delivery recorded')).toBeInTheDocument();
+		await expect(canvas.getByText(/Topics recalled on request \(1\)/)).toBeInTheDocument();
+		await expect(canvas.getByText(/Available, not delivered \(1\)/)).toBeInTheDocument();
 		await expect(canvas.getByText('rust-lsp')).toBeInTheDocument();
 		await expect(canvas.getByText('load failed')).toBeInTheDocument();
 		await expect(canvas.getByText('unknown')).toBeInTheDocument();

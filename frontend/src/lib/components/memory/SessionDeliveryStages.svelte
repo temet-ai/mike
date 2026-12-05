@@ -13,48 +13,54 @@
 	const applied = $derived(data.injection_stages.filter((stage) => stage.outcome === 'applied'));
 	const notApplied = $derived(data.injection_stages.filter((stage) => stage.outcome !== 'applied'));
 
+	function plural(n: number, word: string): string {
+		return `${n} ${word}${n === 1 ? '' : 's'}`;
+	}
+
+	// The reason text without the stage's own name, so the tag adds information.
 	function reasonLabel(stage: InjectionStage): string {
-		return stage.reason_code.replaceAll('_', ' ');
+		const reason = stage.reason_code.replaceAll('_', ' ');
+		const name = stage.stage.replaceAll('_', ' ');
+		if (reason === name) return '';
+		return reason.startsWith(`${name} `) ? reason.slice(name.length + 1) : reason;
 	}
 </script>
 
 <div class="sds" data-slot="session-delivery-stages">
-	<section class="sds-section" aria-label="Changes applied to requests">
-		<h4 class="sds-heading">Applied to requests ({applied.length})</h4>
-		{#if applied.length === 0}
-			<p class="sds-empty">No stage changed any request of this session.</p>
-		{:else}
+	{#if applied.length > 0}
+		<section class="sds-section" aria-label="Changes applied to requests">
+			<h4 class="sds-heading">Applied to requests ({applied.length})</h4>
 			<ul class="sds-list" role="list">
 				{#each applied as stage (stage.stage + stage.reason_code)}
 					<li class="sds-row" data-slot="session-delivery-stage" data-outcome="applied">
 						<span class="sds-name">{stage.stage}</span>
-						<Badge variant="chip-active">{reasonLabel(stage)}</Badge>
-						<span class="sds-dim">{stage.request_count} requests</span>
+						{#if reasonLabel(stage)}<Badge variant="chip-active">{reasonLabel(stage)}</Badge>{/if}
+						<span class="sds-dim">{plural(stage.request_count, 'request')}</span>
 						<DeliveryRequestLink {sessionId} requestId={stage.first_request_id} />
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
-	<section class="sds-section" aria-label="Stages that left requests unchanged">
-		<h4 class="sds-heading">Left requests unchanged ({notApplied.length})</h4>
-		{#if notApplied.length === 0}
-			<p class="sds-empty">Every recorded stage changed a request.</p>
-		{:else}
+	{#if notApplied.length > 0}
+		<section class="sds-section" aria-label="Stages that left requests unchanged">
+			<h4 class="sds-heading">Left requests unchanged ({notApplied.length})</h4>
 			<ul class="sds-list" role="list">
 				{#each notApplied as stage (stage.stage + stage.outcome + stage.reason_code)}
 					<li class="sds-row" data-slot="session-delivery-stage" data-outcome={stage.outcome}>
 						<span class="sds-name">{stage.stage}</span>
-						<Badge variant={stage.outcome === 'failed_closed' ? 'chip-error' : 'chip-muted'}
-							>{reasonLabel(stage)}</Badge
-						>
-						<span class="sds-dim">{stage.request_count} requests</span>
+						{#if reasonLabel(stage)}
+							<Badge variant={stage.outcome === 'failed_closed' ? 'chip-error' : 'chip-muted'}>
+								{reasonLabel(stage)}
+							</Badge>
+						{/if}
+						<span class="sds-dim">{plural(stage.request_count, 'request')}</span>
 					</li>
 				{/each}
 			</ul>
-		{/if}
-	</section>
+		</section>
+	{/if}
 
 	<section class="sds-section" aria-label="What mike does not record">
 		<h4 class="sds-heading">Not recorded ({data.evidence_gaps.length})</h4>
@@ -93,7 +99,6 @@
 		letter-spacing: var(--track-display);
 		color: var(--text-2);
 	}
-	.sds-empty,
 	.sds-note {
 		margin: 0;
 		font-size: var(--text-sm);
