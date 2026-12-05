@@ -331,7 +331,6 @@
 
 	.cfg-row--error {
 		background: var(--status-danger-bg);
-		box-shadow: inset 2px 0 0 0 var(--status-danger-border);
 	}
 
 	.cfg-row-body {

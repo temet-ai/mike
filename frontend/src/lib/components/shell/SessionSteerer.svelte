@@ -367,7 +367,7 @@
 	}
 
 	.ss-event--fired {
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
+		background: var(--status-steering-bg);
 		padding-left: 6px;
 	}
 
@@ -483,7 +483,6 @@
 		overflow-y: auto;
 		padding: 8px calc(var(--edge) + 4px) 8px 10px;
 		background: var(--surface-2);
-		border-left: 3px solid var(--status-steering-fg);
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);

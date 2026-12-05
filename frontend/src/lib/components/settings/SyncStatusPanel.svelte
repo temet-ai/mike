@@ -285,7 +285,6 @@
 		gap: 4px;
 		padding: 10px 12px;
 		border: 1px solid var(--status-danger-border);
-		border-left: 2px solid var(--status-danger-border);
 		border-radius: 6px;
 		background: var(--status-danger-bg);
 	}

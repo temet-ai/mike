@@ -66,7 +66,6 @@
 		padding: 8px 10px;
 		background: var(--surface-code);
 		border: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--status-success-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono);
 		font-size: max(12px, var(--text-floor, 0px));

@@ -426,7 +426,6 @@
 
 	.wb-edit-row__after {
 		padding: 5px 7px;
-		border-left: 2px solid var(--funk-green-border);
 		background: var(--funk-green-dim);
 		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.55;

@@ -351,7 +351,6 @@ listed as links under the chart.
 	.ct-warn {
 		margin: 0 0 var(--space-3);
 		padding: var(--space-2) var(--space-3);
-		border-left: 2px solid var(--status-warning-border);
 		background: var(--status-warning-bg);
 		font-size: var(--text-sm);
 		color: var(--text-1);

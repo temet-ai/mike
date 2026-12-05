@@ -587,6 +587,6 @@
 		overflow-y: auto;
 	}
 	.tpg-pre--error {
-		border-left: 2px solid var(--status-danger-border);
+		border-color: var(--status-danger-border);
 	}
 </style>

@@ -225,7 +225,6 @@
 
 	.slp-row[data-signal='active'] {
 		border-color: var(--cyan-border);
-		box-shadow: inset 2px 0 0 0 var(--signal-active);
 	}
 
 	.slp-row__head {

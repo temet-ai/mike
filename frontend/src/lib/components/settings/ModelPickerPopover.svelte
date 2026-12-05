@@ -344,7 +344,6 @@
 	}
 
 	.mpp-row--pinned {
-		box-shadow: inset 3px 0 0 0 var(--interactive-active-border);
 		font-weight: 600;
 	}
 

@@ -863,7 +863,6 @@
 
 	.wb-proposal__after {
 		padding: 6px 8px;
-		border-left: 2px solid var(--funk-blue-border);
 		background: var(--funk-blue-dim);
 		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
@@ -959,7 +958,6 @@
 		align-items: center;
 		gap: 6px;
 		padding: 4px 6px 4px 8px;
-		border-left: 2px solid var(--funk-magenta-border);
 		background: var(--surface-2);
 		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);

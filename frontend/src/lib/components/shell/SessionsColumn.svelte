@@ -480,6 +480,5 @@
 	:global(.session-item.session-item--live) {
 		--status-warning-fg: var(--green-live);
 		--status-warning-border: var(--green-live-border);
-		box-shadow: inset 2px 0 0 0 var(--status-warning-fg);
 	}
 </style>

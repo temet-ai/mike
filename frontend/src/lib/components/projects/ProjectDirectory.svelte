@@ -925,7 +925,6 @@
 		gap: var(--space-3, 12px);
 		margin-left: calc(var(--tree-indent, 0px) + 12px);
 		padding: var(--space-2, 8px) 0 var(--space-4, 16px) var(--space-3, 12px);
-		border-left: 2px solid var(--funk-cyan-border);
 	}
 
 	.pt-project-link {

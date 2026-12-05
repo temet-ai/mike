@@ -708,7 +708,7 @@
 	}
 
 	.asb-event--fired {
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
+		background: var(--status-steering-bg);
 		padding-left: 6px;
 	}
 
@@ -808,7 +808,6 @@
 		padding: 8px 10px;
 		background: var(--surface-2);
 		border: 1px solid var(--status-steering-border, var(--border-subtle));
-		border-left: 3px solid var(--status-steering-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));

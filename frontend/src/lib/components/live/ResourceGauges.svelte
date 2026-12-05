@@ -150,7 +150,6 @@
 	}
 
 	.lp-gauge--alert {
-		border-left: 2px solid var(--status-warning-fg);
 		padding-left: 8px;
 	}
 

@@ -742,7 +742,6 @@
 	.smi-top-toggle--open,
 	.smi-top-wrapper--open .smi-top-toggle {
 		background: var(--surface-bg);
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
 	}
 
 	.smi-top-toggle:focus-visible {
@@ -832,7 +831,6 @@
 
 	.smi-section-btn--open {
 		background: var(--surface-bg);
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
 	}
 
 	.smi-section-btn:focus-visible {

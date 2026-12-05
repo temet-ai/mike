@@ -524,7 +524,6 @@
 		width: 100%;
 		padding: var(--space-2) var(--space-3);
 		border: var(--hairline) solid var(--line);
-		border-left: 2px solid var(--pmp-accent, var(--line));
 		border-radius: var(--r-tol);
 		background: var(--surface-2);
 		text-align: left;

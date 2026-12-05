@@ -495,7 +495,6 @@
 		display: flex;
 		flex-direction: column;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--data-teal-border);
 		background: var(--row-bg);
 		transition: background var(--dur-1) var(--ease-snap);
 	}

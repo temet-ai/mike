@@ -725,7 +725,6 @@
 
 	.mt-row--pinned {
 		background: var(--interactive-active-bg);
-		box-shadow: inset 3px 0 0 0 var(--interactive-active-border);
 	}
 
 	.mt-row--pinned:hover:not(.mt-row--disabled) {

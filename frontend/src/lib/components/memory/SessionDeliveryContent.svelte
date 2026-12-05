@@ -197,7 +197,6 @@
 	.sdc-row[data-state='recalled'],
 	.sdc-row[data-state='loaded'] {
 		border-color: var(--cyan-border);
-		box-shadow: inset 2px 0 0 0 var(--signal-active);
 	}
 	.sdc-row__head,
 	.sdc-row__foot {

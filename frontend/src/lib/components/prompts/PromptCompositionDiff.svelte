@@ -267,12 +267,10 @@
 			border-color 120ms ease;
 	}
 	:global(.sp-diff-row:hover > .sp-diff-cell) {
-		box-shadow: inset 3px 0 0 var(--interactive-active-fg);
+		border-color: var(--interactive-active-fg);
 	}
 	.sp-diff-cell:hover {
-		box-shadow:
-			inset 3px 0 0 var(--interactive-active-fg),
-			0 0 0 1px var(--interactive-active-fg);
+		box-shadow: 0 0 0 1px var(--interactive-active-fg);
 		border-color: var(--interactive-active-fg);
 	}
 

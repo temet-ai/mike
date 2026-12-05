@@ -168,7 +168,6 @@
 	}
 	.flb-row--selected {
 		background: var(--surface-2);
-		box-shadow: inset 2px 0 0 var(--interactive-active-border);
 	}
 	.flb-row--dimmed {
 		filter: saturate(0.4) brightness(0.75);

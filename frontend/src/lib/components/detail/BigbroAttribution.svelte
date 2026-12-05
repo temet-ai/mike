@@ -325,7 +325,6 @@
 		gap: 12px;
 		padding: 16px calc(var(--edge) + 4px) 16px 16px;
 		border: 1px solid var(--border-default);
-		border-left: 3px solid var(--status-steering-border);
 		background: var(--surface-card);
 		font-family: var(--font-mono, monospace);
 	}

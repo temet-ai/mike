@@ -191,7 +191,6 @@
 		border-radius: 2px;
 	}
 	.ls-row--live {
-		box-shadow: inset 2px 0 0 0 var(--interactive-active-border);
 		background: var(--interactive-active-bg);
 	}
 	.ls-row--live:hover {

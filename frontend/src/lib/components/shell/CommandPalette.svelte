@@ -1009,7 +1009,6 @@
 	}
 	.cmdk-row--selected {
 		background: var(--funk-cyan-dim);
-		box-shadow: inset 2px 0 0 var(--funk-cyan);
 	}
 	.cmdk-row--disabled {
 		cursor: not-allowed;

@@ -154,7 +154,6 @@ life of the block and a button that cannot work is disabled, so nothing moves.
 		padding: var(--space-2) var(--space-3);
 		background: var(--status-info-bg);
 		border: 1px solid var(--status-info-border);
-		border-left: 2px solid var(--status-info-fg);
 	}
 	.spa-head {
 		margin: 0;

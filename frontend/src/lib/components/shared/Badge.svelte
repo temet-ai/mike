@@ -117,6 +117,5 @@
 	}
 	:global(.class-chip-active) {
 		border-left-color: var(--interactive-active-border);
-		box-shadow: inset 2px 0 0 0 var(--interactive-active-border);
 	}
 </style>
