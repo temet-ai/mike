@@ -142,7 +142,7 @@
 			if (!el || el.textContent?.includes('Loading')) throw new Error('time spent not loaded');
 			return el as HTMLElement;
 		});
-		await expect(timeSpent.textContent).toBe('108 h model · 116 h waiting · last 14 days');
+		await expect(timeSpent.textContent).toBe('108 h model · 116 h 12 min waiting · last 14 days');
 		const timeSpentUrl = new URL(timeSpentUrls[0]!, 'http://localhost');
 		await expect(timeSpentUrl.searchParams.get('project_path')).toBe(STORY_PROJECT_PATH);
 		await expect(timeSpentUrl.searchParams.get('project')).toBeNull();

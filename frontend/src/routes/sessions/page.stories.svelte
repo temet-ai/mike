@@ -119,7 +119,7 @@
 
 		await expect(canvas.getByRole('heading', { name: 'Sessions' })).toBeInTheDocument();
 		await waitFor(() =>
-			expect(canvas.getByText('108 h model · 116 h waiting · last 14 days')).toBeInTheDocument()
+			expect(canvas.getByText('108 h model · 116 h 12 min waiting · last 14 days')).toBeInTheDocument()
 		);
 
 		function queryGroupBtn(): HTMLElement | null {
