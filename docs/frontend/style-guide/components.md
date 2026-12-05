@@ -549,7 +549,7 @@ Props:
 - `group: DestinationGroupAccent`
 - `tag: string`
 - `stat: LiveStat`
-- `href: NavHref` (the whole card opens it)
+- `href: NavHref`
 - `howItWorksHref?: DestinationHowItWorksHref`
 
 Story: Home/DestinationCard
