@@ -58,7 +58,7 @@ describe('formatting', () => {
 	it('formats gaps and counts', () => {
 		expect(formatGap(0)).toBe('0 s');
 		expect(formatGap(42)).toBe('42 s');
-		expect(formatGap(345)).toBe('6 min');
+		expect(formatGap(345)).toBe('5 min 45 s');
 		expect(formatGap(5_400)).toBe('1 h 30 min');
 		expect(plural(1, 'break')).toBe('1 break');
 		expect(plural(1200, 'break')).toBe('1,200 breaks');

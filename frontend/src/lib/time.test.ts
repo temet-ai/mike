@@ -94,7 +94,7 @@ describe('formatTimeSpent', () => {
 	it('uses whole seconds, then minutes, then hours and minutes', () => {
 		expect(formatTimeSpent(9.97)).toBe('10 s');
 		expect(formatTimeSpent(29)).toBe('29 s');
-		expect(formatTimeSpent(345)).toBe('6 min');
+		expect(formatTimeSpent(345)).toBe('5 min 45 s');
 		expect(formatTimeSpent(3_720)).toBe('1 h 2 min');
 		expect(formatTimeSpent(5_220)).toBe('1 h 27 min');
 		expect(formatTimeSpent(67_860)).toBe('18 h 51 min');
@@ -111,7 +111,7 @@ describe('formatDuration', () => {
 		expect(formatDuration(0)).toBe('0 s');
 		expect(formatDuration(1_000)).toBe('1 s');
 		expect(formatDuration(29_000)).toBe('29 s');
-		expect(formatDuration(345_000)).toBe('6 min');
+		expect(formatDuration(345_000)).toBe('5 min 45 s');
 		expect(formatDuration(24_000_000)).toBe('6 h 40 min');
 	});
 });
@@ -128,7 +128,10 @@ describe('formatSastStamp', () => {
 describe('formatSpan', () => {
 	it('uses one style from seconds to hours', () => {
 		expect(formatSpan(42)).toBe('42 s');
-		expect(formatSpan(3_358)).toBe('56 min');
+		expect(formatSpan(3_358)).toBe('55 min 58 s');
+		expect(formatSpan(345)).toBe('5 min 45 s');
+		expect(formatSpan(360)).toBe('6 min');
+		expect(formatSpan(0)).toBe('0 s');
 		expect(formatSpan(3_720)).toBe('1 h 2 min');
 		expect(formatSpan(7_200)).toBe('2 h');
 	});

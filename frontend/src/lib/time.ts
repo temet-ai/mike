@@ -20,20 +20,23 @@ export function formatRelative(iso: string | null, now: number = Date.now()): st
 	return `${day}d ago`;
 }
 
-/** A span in one style, minutes as the smallest unit from a minute up: "42 s", "56 min", "1 h 2 min". */
+/** A span in one style: seconds under a minute, minutes and seconds under an hour, then hours and minutes: "29 s", "5 min 45 s", "1 h 2 min". */
 export function formatSpan(seconds: number): string {
-	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-	if (s < 60) return `${Math.round(s)} s`;
+	const s = Math.round(Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
+	if (s < 60) return `${s} s`;
+	if (s < 3_600) {
+		const rest = s % 60;
+		return rest === 0 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 60)} min ${rest} s`;
+	}
 	const minutes = Math.round(s / 60);
-	if (minutes < 60) return `${minutes} min`;
 	const hours = Math.floor(minutes / 60);
 	const rest = minutes % 60;
 	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 /**
- * Every duration in the app reads in this one style: "0 s", "1.4 s", "29 s", "5 min", "1 h 2 min".
- * Under ten seconds one decimal is kept when it is not zero; from a minute up, minutes are the smallest unit.
+ * Every duration in the app reads in this one style: "0 s", "1.4 s", "29 s", "5 min 45 s", "1 h 2 min".
+ * Under ten seconds one decimal is kept when it is not zero; from an hour up, minutes are the smallest unit.
  */
 export function formatTimeSpent(seconds: number): string {
 	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
