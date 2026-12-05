@@ -747,7 +747,6 @@
 
 	.wb-msg__quote {
 		padding: 4px 8px;
-		border-left: 2px solid var(--border-strong);
 		color: var(--text-3);
 		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
@@ -852,7 +851,6 @@
 
 	.wb-proposal__before {
 		padding: 6px 8px;
-		border-left: 2px solid var(--border-strong);
 		color: var(--text-3);
 		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;

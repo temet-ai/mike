@@ -288,7 +288,6 @@
 		flex-direction: column;
 		gap: 2px;
 		padding: 2px 0;
-		border-left: 2px solid transparent;
 		transition:
 			background 150ms ease,
 			border-color 150ms ease,
@@ -413,7 +412,6 @@
 
 	.wb-edit-row__before {
 		padding: 5px 7px;
-		border-left: 2px solid var(--border-strong);
 		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.55;
 		color: var(--text-3);

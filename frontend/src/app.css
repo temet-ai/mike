@@ -1254,9 +1254,8 @@
 .subrow-detail {
 	margin: 4px 0 6px 14px;
 	border: 1px solid var(--border-subtle);
-	border-left: 2px solid var(--border-subtle);
 	background: var(--surface-card);
-	border-radius: 0 6px 6px 0;
+	border-radius: 6px;
 	padding: 12px 14px;
 	display: flex;
 	flex-direction: column;
@@ -1268,9 +1267,8 @@
 .subsubbody {
 	margin: 4px 0 6px 14px;
 	border: 1px solid var(--border-subtle);
-	border-left: 2px solid var(--border-subtle);
 	background: var(--surface-card);
-	border-radius: 0 6px 6px 0;
+	border-radius: 6px;
 	padding: 12px 14px;
 	display: flex;
 	flex-direction: column;
@@ -2762,7 +2760,6 @@
 	max-width: none;
 	padding: 4px 10px 4px 12px;
 	border: none;
-	border-left: 2px solid var(--border-subtle);
 	border-bottom: 1px solid var(--border-subtle);
 	border-radius: 0;
 	background: transparent;

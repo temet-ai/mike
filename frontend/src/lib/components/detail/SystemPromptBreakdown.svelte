@@ -378,7 +378,6 @@
 		padding: 0;
 	}
 	.markdown-body :global(blockquote) {
-		border-left: 3px solid var(--border-default);
 		color: var(--text-2);
 		margin: 0.5rem 0;
 		padding: 0.125rem 0 0.125rem 0.75rem;

@@ -885,7 +885,6 @@ import type { ResolvedPathname } from '$app/types';
 	}
 
 	.transcript-msg--reply {
-		border-left: 2px solid var(--border-subtle);
 		padding-left: 12px;
 	}
 

@@ -552,7 +552,6 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 12px;
-		border-left: 2px solid transparent;
 		padding-left: 6px;
 		margin-left: -8px;
 		transition:

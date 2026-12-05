@@ -483,7 +483,6 @@
 		gap: 6px;
 		padding: 8px 12px 8px 14px;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--border-subtle);
 	}
 
 	.wf-agent-row:last-child {

@@ -451,7 +451,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<WrightBand
 						id="fixes"
 						label="Known fixes"
-						meta={`${store.remedies.rows.length}`}
+						meta={`${store.remedies.rows.length} ${store.remedies.rows.length === 1 ? 'fix' : 'fixes'}`}
 						defaultOpen={false}
 					>
 						{#if store.remedies.status === 'loading'}

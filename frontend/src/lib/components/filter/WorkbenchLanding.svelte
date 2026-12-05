@@ -547,7 +547,6 @@
 		flex-direction: column;
 		gap: 4px;
 		padding: 5px 8px;
-		border-left: 2px solid var(--border-subtle);
 	}
 
 	.wbl-row--current {

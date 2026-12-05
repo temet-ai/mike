@@ -700,8 +700,6 @@
 		color: var(--text-3);
 		line-height: var(--leading-body);
 		max-width: 80ch;
-		padding-left: var(--space-3);
-		border-left: var(--hairline) solid var(--border-subtle);
 		margin-bottom: var(--space-1);
 	}
 	.tsp-skeleton {

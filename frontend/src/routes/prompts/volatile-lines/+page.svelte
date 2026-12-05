@@ -249,10 +249,6 @@
 	{/if}
 
 	<SectionCard title="Volatile-line patterns" ariaLabel="Volatile-line patterns">
-		{#snippet headerActions()}
-			<span class="machine" data-slot="volatile-lines-count">{patterns.length}</span>
-		{/snippet}
-
 		<div class="vl-add-block" data-slot="volatile-lines-add">
 			<p class="machine vl-subhead">Add pattern</p>
 			<form class="vl-form" onsubmit={submitAdd}>

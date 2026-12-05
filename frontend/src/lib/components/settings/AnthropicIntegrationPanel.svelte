@@ -744,12 +744,10 @@
 		padding: 10px 14px;
 		border: none;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid transparent;
 		background: var(--surface-card);
 		cursor: pointer;
 		transition:
-			background 100ms ease-out,
-			border-left-color 100ms ease-out;
+			background 100ms ease-out;
 	}
 	.ani-mode-opt:last-child {
 		border-bottom: none;

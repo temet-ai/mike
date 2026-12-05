@@ -473,7 +473,6 @@
 		flex-direction: column;
 		gap: 2px;
 		padding: 4px 6px;
-		border-left: 2px solid var(--border-subtle);
 		text-decoration: none;
 		transition:
 			color 120ms ease,
