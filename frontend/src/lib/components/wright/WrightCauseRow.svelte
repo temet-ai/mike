@@ -50,7 +50,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		type DropEdge,
 		type MoveDirection
 	} from '$lib/wright/causes';
-	import { dayAndTime, resourceDisplay } from '$lib/wright/present';
+	import { dayAndTime, problemTitle, resourceDisplay } from '$lib/wright/present';
 
 	interface Props {
 		cause: WrightCause;
@@ -138,14 +138,16 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	const area = $derived(causeArea(cause));
 	const moved = $derived(isMoved(cause));
 	const off = $derived(disabledReason !== null || busy);
-	/** "16 problems · Open 30h · no attempts": the count is left out for a cause of one problem. */
+	/** "16 problems · Open 30h · 2 attempts": the count is left out for a cause of one problem, attempts until there are some. */
 	const metaLine = $derived(
 		[
 			...(cause.problems > 1 ? [problemsText(cause.problems)] : []),
 			openFor(cause.opened_at),
-			attemptsText(cause.attempts)
+			...(cause.attempts > 0 ? [attemptsText(cause.attempts)] : [])
 		].join(' · ')
 	);
+	/** The area is named only when it says more than the check does. */
+	const showArea = $derived(area.label !== cause.check_name);
 
 	const links = $derived<LinkChip[]>(
 		causeLinks(cause).map((link) => ({
@@ -244,7 +246,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			onclick={() => (open = !open)}
 		>
 			<span class="cause__head">
-				<span class="cause__title">{cause.check_name}</span>
+				<span class="cause__title">{problemTitle(cause.check_name)}</span>
 				{#if reached !== unmarkedState}
 					<span class="cause__badge">
 						<Tooltip text={causeTooltip(reached, waitedHours)}>
@@ -263,28 +265,6 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 				{/if}
 			</span>
 			<span class="cause__resource" title={shown.title}>{shown.text}</span>
-			<span class="cause__tags">
-				{#if cause.pinned}
-					<span class="cause__tag cause__tag--pin"><Pin size={11} aria-hidden="true" />Pinned</span>
-				{/if}
-				<span class="cause__tag"><Layers size={11} aria-hidden="true" />{area.label}</span>
-				{#if cause.group_name !== null}
-					<span class="cause__tag"><Folder size={11} aria-hidden="true" />{cause.group_name}</span>
-				{/if}
-				{#if moved}
-					<span class="cause__tag">
-						<ArrowUpDown size={11} aria-hidden="true" />Moved by you
-					</span>
-				{/if}
-				{#if cause.absorbed.length > 0}
-					<span class="cause__tag">
-						<GitMerge size={11} aria-hidden="true" />{cause.absorbed.length} merged
-					</span>
-				{/if}
-			</span>
-			<span class="cause__meta" class:cause__meta--waiting={waiting}>
-				{metaLine}
-			</span>
 		</button>
 		{#if !readonly}
 			<div class="cause__actions" role="group" aria-label="Actions for {cause.check_name}">
@@ -346,7 +326,31 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			</div>
 		{/if}
 	</div>
-	<div class="cause__links">
+	<div class="cause__sub">
+		<span class="cause__tags">
+			{#if cause.pinned}
+				<span class="cause__tag cause__tag--pin"><Pin size={11} aria-hidden="true" />Pinned</span>
+			{/if}
+			{#if showArea}
+				<span class="cause__tag"><Layers size={11} aria-hidden="true" />{area.label}</span>
+			{/if}
+			{#if cause.group_name !== null}
+				<span class="cause__tag"><Folder size={11} aria-hidden="true" />{cause.group_name}</span>
+			{/if}
+			{#if moved}
+				<span class="cause__tag">
+					<ArrowUpDown size={11} aria-hidden="true" />Moved by you
+				</span>
+			{/if}
+			{#if cause.absorbed.length > 0}
+				<span class="cause__tag">
+					<GitMerge size={11} aria-hidden="true" />{cause.absorbed.length} merged
+				</span>
+			{/if}
+		</span>
+		<span class="cause__meta" class:cause__meta--waiting={waiting}>
+			{metaLine}
+		</span>
 		<LinkChipRow items={links} label="Links for cause {cause.cause_id}" />
 	</div>
 	{#if open}
@@ -376,7 +380,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
-		padding: var(--space-3) var(--space-2);
+		padding: var(--space-2);
 		scroll-margin-top: var(--space-6);
 		/* The checkbox and grip columns; the detail and the links line up with the text after them. */
 		--cause-gutter: calc(1.25rem + 1rem + var(--space-2) * 2);
@@ -520,14 +524,9 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		text-overflow: ellipsis;
 	}
 
+	/* The tags are items of the line under the query, so they wrap with the meta and the chips. */
 	.cause__tags {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-1) var(--space-3);
-		min-block-size: 1.25rem;
-		font-family: var(--font-mono);
-		font-size: var(--text-caption);
-		color: var(--text-2);
+		display: contents;
 	}
 
 	.cause__tag {
@@ -567,10 +566,18 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		visibility: hidden;
 	}
 
-	.cause__links {
-		/* Reserved for one row of chips: a state that adds a link does not move the rows below. */
+	/* Area, how long it has been open and the problem links share one line under the query. */
+	.cause__sub {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-1) var(--space-3);
+		/* One line of chips is reserved: a state that adds a link does not move the rows below. */
 		min-block-size: 1.5rem;
 		padding-inline-start: var(--cause-gutter);
+		font-family: var(--font-mono);
+		font-size: var(--text-caption);
+		color: var(--text-2);
 	}
 
 	.cause__detail {

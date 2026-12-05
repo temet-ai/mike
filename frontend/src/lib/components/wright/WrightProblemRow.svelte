@@ -4,7 +4,13 @@
 	import type { WrightProblem } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
-	import { dayAndTime, evidenceFigures, problemLinks, problemTitle, resourceDisplay } from '$lib/wright/present';
+	import {
+		dayAndTime,
+		evidenceFigures,
+		problemLinks,
+		problemTitle,
+		resourceDisplay
+	} from '$lib/wright/present';
 
 	interface Props {
 		problem: WrightProblem;
@@ -54,6 +60,9 @@
 	const figures = $derived(
 		evidenceFigures(problem.latest_evidence).filter((figure) => !sharedFigures.includes(figure))
 	);
+	/** Four figures show; the rest are in the row's hover. */
+	const shownFigures = $derived(figures.slice(0, 4));
+	const hiddenFigures = $derived(figures.slice(4));
 	const links = $derived<LinkChip[]>(
 		problemLinks(problem).map((link) => ({
 			icon: link.kind === 'problem' ? Link : FileSearch,
@@ -73,7 +82,10 @@
 		aria-controls="problem-{problem.id}-detail"
 		onclick={() => (open = !open)}
 	>
-		<span class="problem__head" class:problem__head--bare={grouped && (healthy ? 'healthy' : 'open') === unmarkedState}>
+		<span
+			class="problem__head"
+			class:problem__head--bare={grouped && (healthy ? 'healthy' : 'open') === unmarkedState}
+		>
 			{#if !grouped}<span class="problem__title">{problemTitle(problem.check_name)}</span>{/if}
 			{#if (healthy ? 'healthy' : 'open') !== unmarkedState}
 				<span class="problem__badge">
@@ -91,7 +103,12 @@
 			· {problem.episodes}
 			{problem.episodes === 1 ? 'episode' : 'episodes'}
 		</span>
-		{#if figures.length > 0}<span class="problem__meta">{figures.join(' · ')}</span>{/if}
+		{#if figures.length > 0}<span
+				class="problem__meta"
+				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}
+			>
+				{shownFigures.join(' · ')}{hiddenFigures.length > 0 ? ' · …' : ''}
+			</span>{/if}
 	</button>
 	<div class="problem__links">
 		<LinkChipRow items={links} label="Evidence for problem {problem.id}" />

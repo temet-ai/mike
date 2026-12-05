@@ -64,9 +64,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Waiting', { selector: '[data-slot="badge"] *' })).toBeVisible();
-		await expect(canvas.getByText('decisions_health')).toBeVisible();
+		await expect(canvas.getByText('Decisions health')).toBeVisible();
 		await expect(canvas.getByText('blocked_dialog')).toBeVisible();
-		await expect(canvas.getByText(/^16 problems · Open 30h · no attempts$/)).toBeVisible();
+		await expect(canvas.getByText(/^16 problems · Open 30h$/)).toBeVisible();
 		await expect(canvasElement.querySelector('[data-state="waiting"]')).not.toBeNull();
 		await expect(canvas.getByRole('link', { name: /Problem 707/ })).toHaveAttribute(
 			'href',
@@ -143,7 +143,7 @@
 			canvas.getByText('Known fix', { selector: '[data-slot="badge"] *' })
 		).toBeVisible();
 		// One problem: the count is left out.
-		await expect(canvas.getByText(/^Open 3h · no attempts$/)).toBeVisible();
+		await expect(canvas.getByText(/^Open 3h$/)).toBeVisible();
 	}}
 >
 	{#snippet template()}
@@ -159,7 +159,7 @@
 		const canvas = within(canvasElement);
 		await expect(canvasElement.querySelector('[data-state="queued"]')).not.toBeNull();
 		await expect(canvas.getByText('Queued', { selector: '[data-slot="badge"] *' })).toBeVisible();
-		await expect(canvas.getByText(/^Open 25m · no attempts$/)).toBeVisible();
+		await expect(canvas.getByText(/^Open 25m$/)).toBeVisible();
 	}}
 >
 	{#snippet template()}
@@ -179,7 +179,7 @@
 		await expect(line).toHaveAttribute('title', LONG_STATEMENT);
 		await expect(line.scrollHeight).toBeLessThanOrEqual(line.clientHeight + 1);
 		// The whole text is one click away.
-		await userEvent.click(canvas.getByRole('button', { name: /slow_queries/, expanded: false }));
+		await userEvent.click(canvas.getByRole('button', { name: /Slow database queries/, expanded: false }));
 		const full = canvasElement.querySelector('.cause__full') as HTMLElement;
 		await expect(full.textContent).toBe(LONG_STATEMENT);
 		await expect(canvas.getByText(/^7 problems open · 1733 observations/)).toBeVisible();

@@ -72,7 +72,9 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		await expect(
 			await canvas.findByRole('list', { name: 'A tool called with the wrong inputs' })
 		).toBeVisible();
-		await expect(canvas.getByText('Mail waiting for a seat that is not reading')).toBeVisible();
+		await expect(
+			canvas.getAllByText('Mail waiting for a seat that is not reading')[0]
+		).toBeVisible();
 
 		const row = within(
 			canvas.getByRole('list', { name: 'A tool called with the wrong inputs' })
@@ -129,7 +131,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 
 		// A click opens the cause: its score, whether the engineer takes it and every open problem.
 		await userEvent.click(
-			within(rows[0]!).getByRole('button', { name: /decisions_health/, expanded: false })
+			within(rows[0]!).getByRole('button', { name: /Decisions health/, expanded: false })
 		);
 		await expect(await within(rows[0]!).findByText('How it is ranked')).toBeVisible();
 		await expect(
@@ -198,7 +200,7 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		const root = queue.querySelector('#cause-22') as HTMLElement;
 		await expect(within(root).getByText('1 merged')).toBeVisible();
 		await userEvent.click(
-			within(root).getByRole('button', { name: /undelivered_mail/, expanded: false })
+			within(root).getByRole('button', { name: /Mail waiting for a seat/, expanded: false })
 		);
 		await userEvent.click(
 			await within(root).findByRole('button', { name: 'Separate log_warnings' })

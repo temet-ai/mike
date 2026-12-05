@@ -9,6 +9,7 @@ import { mergeInPlace, withHeld } from './feed';
 import { hashWithoutPair, pairTokenFromHash } from './pairing';
 import {
 	dayLabel,
+	evidenceFigures,
 	describeSteer,
 	findingEvidenceRef,
 	fixVerdict,
@@ -344,5 +345,29 @@ describe('follow-ups', () => {
 		expect(followupTooltip('open', limits)).toContain('at most 3 a day');
 		expect(followupTooltip('filed', limits)).toContain('at most 2 a day');
 		expect(followupTooltip('open')).not.toContain('at most');
+	});
+});
+
+describe('evidenceFigures', () => {
+	it('names a figure once, keeps the window one, groups thousands and leads with four', () => {
+		const figures = evidenceFigures({
+			blocks_per_call: 1099607,
+			window_blocks_per_call: 1099607,
+			calls: 28,
+			window_calls: 28,
+			max_ms: 4655.7,
+			mean_ms: 3278.5,
+			mean_ms_since_counted: 3278.5,
+			window_mean_ms: 3278.5,
+			rows_per_call: 13
+		});
+		expect(figures.slice(0, 4)).toEqual([
+			'window mean ms 3,278.5',
+			'window calls 28',
+			'max ms 4,655.7',
+			'rows per call 13'
+		]);
+		expect(figures).toHaveLength(5);
+		expect(figures).toContain('window blocks per call 1,099,607');
 	});
 });

@@ -31,7 +31,7 @@ const CHECK_TITLES: Record<string, string> = {
 	session_tool_errors: 'Tool calls failing in sessions',
 	mcp_tool_errors: "mike's own tools failing",
 	hook_errors: 'A hook refusing or failing',
-	slow_queries: 'A slow database query',
+	slow_queries: 'Slow database queries',
 	log_warnings: "Warnings in mike's log",
 	log_errors: "Errors in mike's log",
 	request_failures: 'Requests failing',
@@ -44,42 +44,68 @@ export function humanise(code: string): string {
 	return words.length === 0 ? code : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** One name per kind: Open now's groups, follow-ups and the triage queue all use it. */
 export function problemTitle(checkName: string): string {
 	return CHECK_TITLES[checkName] ?? humanise(checkName);
-}
-
-/** A group heading names the kind for many rows, so a kind that reads as one instance is pluralised. */
-const GROUP_TITLES: Record<string, string> = {
-	slow_queries: 'Slow database queries'
-};
-
-export function problemGroupTitle(checkName: string): string {
-	return GROUP_TITLES[checkName] ?? problemTitle(checkName);
 }
 
 function minutesText(hours: number): string {
 	const minutes = Math.round(hours * 60);
 	if (minutes < 120) return `${minutes} min`;
-	return `${Math.round((hours * 10)) / 10} h`;
+	return `${Math.round(hours * 10) / 10} h`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Numbers in the latest evidence, as one line: the full evidence is in the problem's detail. */
+/** The figures a problem row names first, in this order; the rest wait in the row's hover. */
+const LEADING_FIGURES = ['mean_ms', 'calls', 'max_ms', 'rows_per_call'];
+
+/** `window_mean_ms` and `mean_ms_since_counted` are the same figure as `mean_ms`: one name for the pair. */
+function figureStem(key: string): string {
+	return key.replace(/^window_/, '').replace(/_since_counted$/, '');
+}
+
+function figureNumber(value: number): string {
+	return value.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+}
+
+/**
+ * Numbers in the latest evidence, one text each, the most telling first. A figure that repeats
+ * another's value under a related key (`mean_ms` beside `window_mean_ms`) is left out, keeping the
+ * window one. The full evidence is in the problem's detail.
+ */
 export function evidenceFigures(evidence: Record<string, unknown>): string[] {
-	const out: string[] = [];
+	const found: { key: string; stem: string; text: string; value: number | string }[] = [];
 	for (const [key, value] of Object.entries(evidence)) {
-		if (typeof value === 'number' && value === 0) {
-			continue;
-		} else if (key === 'window_hours' && typeof value === 'number') {
-			out.push(`window ${minutesText(value)}`);
+		if (typeof value === 'number' && value === 0) continue;
+		if (key === 'window_hours' && typeof value === 'number') {
+			found.push({ key, stem: key, text: `window ${minutesText(value)}`, value });
 		} else if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
-			out.push(`${humanise(key).toLowerCase()} ${value}`);
+			found.push({
+				key,
+				stem: figureStem(key),
+				text: `${humanise(key).toLowerCase()} ${figureNumber(value)}`,
+				value
+			});
 		} else if (key === 'window' && typeof value === 'string') {
-			out.push(`window ${value}`);
+			found.push({ key, stem: key, text: `window ${value}`, value });
 		}
 	}
-	return out;
+	const kept = found.filter((figure) => {
+		const same = found.filter((o) => o.stem === figure.stem && o.value === figure.value);
+		return (same.find((o) => o.key.startsWith('window_')) ?? same[0]) === figure;
+	});
+	/** The window figure of a stem leads; the all-time figure of the same stem waits behind the rest. */
+	const rank = (figure: (typeof kept)[number]): number => {
+		const at = LEADING_FIGURES.indexOf(figure.stem);
+		const rest = at === -1 ? LEADING_FIGURES.length : at;
+		const windowed = kept.some((o) => o.stem === figure.stem && o.key.startsWith('window_'));
+		return windowed && !figure.key.startsWith('window_') ? rest + 100 : rest;
+	};
+	return kept
+		.map((figure, index) => ({ figure, index }))
+		.sort((a, b) => rank(a.figure) - rank(b.figure) || a.index - b.index)
+		.map(({ figure }) => figure.text);
 }
 
 /** How many characters of a statement the stored resource keeps after its "query <id>: " prefix. */
@@ -112,6 +138,8 @@ export interface ProblemGroup {
 	rows: WrightProblem[];
 	/** Figures every row of the group carries: the group's heading says them once. */
 	shared: string[];
+	/** When every row of a group of two or more was last seen, if they agree: the heading says it once. */
+	lastSeen: string | null;
 }
 
 /** Problems grouped by the check that raised them, in the order each kind first appears. */
@@ -125,8 +153,11 @@ export function groupProblemsByKind(rows: readonly WrightProblem[]): ProblemGrou
 	return [...byCheck].map(([check, list]) => {
 		const lists = list.map((p) => evidenceFigures(p.latest_evidence));
 		const shared =
-			list.length < 2 ? [] : (lists[0] ?? []).filter((figure) => lists.every((l) => l.includes(figure)));
-		return { check, title: problemGroupTitle(check), rows: list, shared };
+			list.length < 2
+				? []
+				: (lists[0] ?? []).filter((figure) => lists.every((l) => l.includes(figure)));
+		const seen = list.length < 2 ? null : commonState(list.map((p) => dayAndTime(p.last_seen_at)));
+		return { check, title: problemTitle(check), rows: list, shared, lastSeen: seen };
 	});
 }
 

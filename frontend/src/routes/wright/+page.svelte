@@ -179,6 +179,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 				<p class="machine wr-subday">
 					<span>{group.title}</span> · {group.rows.length}{group.shared.length > 0
 						? ` · ${group.shared.join(' · ')}`
+						: ''}{group.lastSeen !== null && group.lastSeen !== seen
+						? ` · last seen ${group.lastSeen}`
 						: ''}
 				</p>
 			{/if}
@@ -187,7 +189,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<WrightProblemRow
 						{problem}
 						unmarkedState={unmarked}
-						commonLastSeen={seen}
+						commonLastSeen={group?.lastSeen ?? seen}
 						grouped={group !== null}
 						sharedFigures={group?.shared ?? []}
 						requestOpen={requestedProblem === problem.id}
@@ -526,8 +528,11 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		inline-size: 14rem;
 	}
 
+	/* A group heading is never larger than the section label above it. */
 	.wr-subday {
 		margin: var(--space-2) 0 0;
+		font-size: var(--text-xs);
+		font-weight: 400;
 		color: var(--text-3);
 	}
 
