@@ -12,6 +12,7 @@
 	import type { ToolUsesFeedRow, ToolUseFacets } from '$lib/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
+	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
@@ -103,6 +104,8 @@
 		rows: ToolUsesFeedRow[];
 	}
 
+	const { groupName: projectName } = createProjectNaming();
+
 	const projectGroups = $derived.by((): ToolProjectGroupRow[] => {
 		if (rows.length === 0) return [];
 		const order: string[] = [];
@@ -129,8 +132,7 @@
 		let colorIdx = 0;
 		return finalOrder.map((bucketKey) => {
 			const bucket = buckets.get(bucketKey)!;
-			const segs = bucket.isUngrouped ? [] : bucket.label.split('/').filter(Boolean);
-			const name = bucket.isUngrouped ? 'No project' : (segs[segs.length - 1] ?? bucket.label);
+			const name = bucket.isUngrouped ? 'No project' : projectName(bucket.label);
 			const colorClass = bucket.isUngrouped
 				? 'tpg-chip--muted'
 				: PROJECT_COLOR_CLASSES[colorIdx++ % PROJECT_COLOR_CLASSES.length]!;

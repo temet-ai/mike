@@ -27,7 +27,7 @@
 			'/api/requests/799713'
 		);
 		await expect(
-			canvas.getByRole('link', { name: /Tool errors for mcp__tether__work_thread_checkpoint/ })
+			canvas.getByRole('link', { name: /Tool errors for tether · work thread checkpoint/ })
 		).toHaveAttribute('href', '/tools?tool_name=mcp__tether__work_thread_checkpoint');
 		const toggles = canvas.getAllByRole('button');
 		const first = toggles[0]!;

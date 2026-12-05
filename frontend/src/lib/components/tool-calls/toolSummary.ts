@@ -18,6 +18,8 @@ export function toolDisplayName(name: string): string {
 	const method = mcp.method.replace(/_/g, ' ');
 	// `ask-kit` + `ask` repeats itself; the call's own text follows instead.
 	if (plugin && plugin[2] === mcp.method) return server;
+	// `repl` + `repl` names one thing once.
+	if (server === method) return server;
 	return `${server} · ${method}`;
 }
 
@@ -58,10 +60,60 @@ function firstLine(v: string): string | null {
 	return line ? plain(line.trim()) : null;
 }
 
-/** A shell command as one line: `folder › first line`, with the whole command for the hover. */
+/** Statements that only set the scene for the command: environment, sourcing, changing folder. */
+const PREAMBLE =
+	/^(?:export\s|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\$\([\s\S]*\)|\S*)$|set\s+[-+][a-z]|\.\s+\S|source\s+\S|cd\s+\S)/;
+
+/**
+ * Where the first statement that is not a preamble begins. Statements end at a newline, `;` or
+ * `&&` outside quotes and `$( )`, so a multi-line `export X="$(…)"` counts as one.
+ */
+function afterPreamble(script: string): string {
+	let quote: string | null = null;
+	let depth = 0;
+	let start = 0;
+	let i = 0;
+	const n = script.length;
+	const skipIfPreamble = (end: number, next: number): boolean => {
+		const stmt = script.slice(start, end).trim();
+		if (stmt === '') {
+			start = next;
+			return true;
+		}
+		if (!PREAMBLE.test(stmt)) return false;
+		start = next;
+		return true;
+	};
+	while (i < n) {
+		const c = script[i]!;
+		if (quote) {
+			if (c === '\\' && quote === '"') i++;
+			else if (c === quote) quote = null;
+		} else if (c === '"' || c === "'") quote = c;
+		else if (c === '$' && script[i + 1] === '(') {
+			depth++;
+			i++;
+		} else if (c === ')' && depth > 0) depth--;
+		else if (depth === 0 && (c === '\n' || c === ';' || (c === '&' && script[i + 1] === '&'))) {
+			const width = c === '&' ? 2 : 1;
+			if (!skipIfPreamble(i, i + width)) return script.slice(start);
+			i += width - 1;
+		}
+		i++;
+	}
+	const last = script.slice(start);
+	return PREAMBLE.test(last.trim()) ? script : last;
+}
+
+/**
+ * A shell command as one line: `folder › the command that runs`, with the whole command for the
+ * hover. Leading `export`, `set -a`, `source` and `cd` statements are skipped.
+ */
 export function summariseCommand(command: string, description?: string | null): ToolSummary | null {
 	const split = cdSplit(command.trim());
-	const text = (description && firstLine(description)) ?? firstLine(split?.rest ?? command);
+	const body = split?.rest ?? command;
+	const text =
+		(description && firstLine(description)) ?? firstLine(afterPreamble(body)) ?? firstLine(body);
 	return text ? { lead: split?.folder ?? null, text, full: command } : null;
 }
 

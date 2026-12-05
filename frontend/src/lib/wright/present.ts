@@ -11,6 +11,7 @@ import type {
 	WrightProblem,
 	WrightRemedy
 } from '$lib/api/wright';
+import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 
 /**
  * What the Wright page says about the rows its API returns. Pure functions, so the wording and
@@ -313,7 +314,7 @@ export function problemLinks(problem: WrightProblem): WrightLink[] {
 	if (typeof tool === 'string' && tool.length > 0) {
 		links.push({
 			kind: 'evidence',
-			text: `Tool errors for ${tool}`,
+			text: `Tool errors for ${toolDisplayName(tool)}`,
 			href: `/tools?tool_name=${encodeURIComponent(tool)}`
 		});
 	}

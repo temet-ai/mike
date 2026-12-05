@@ -9,8 +9,33 @@ describe('toolDisplayName', () => {
 	it('names a plugin once when its server repeats the method', () => {
 		expect(toolDisplayName('mcp__plugin_ask-kit_ask__ask')).toBe('ask-kit');
 	});
+	it('names a tool once when server and method match', () => {
+		expect(toolDisplayName('mcp__repl__repl')).toBe('repl');
+	});
 	it('leaves built-in tools alone', () => {
 		expect(toolDisplayName('Bash')).toBe('Bash');
+	});
+});
+
+describe('summariseCommand preambles', () => {
+	it('shows the command that runs, not the environment set-up before it', () => {
+		const cmd =
+			'cd /x/mike && export MIKE_TEST_ADMIN_URL="$(grep -m1 foo\n  bar)"\nscripts/cx nextest run -p mike';
+		const s = summariseCommand(cmd);
+		expect(s?.lead).toBe('mike');
+		expect(s?.text).toBe('scripts/cx nextest run -p mike');
+		expect(s?.full).toBe(cmd);
+	});
+	it('skips set -a, source and ; separated statements', () => {
+		expect(summariseCommand('set -a; . .env; set +a; make test')?.text).toBe('make test');
+	});
+	it('skips a bare variable assignment', () => {
+		expect(
+			summariseCommand('F=$(git diff --name-only | tr "\\n" " "); (timeout 5 eslint $F)')?.text
+		).toBe('(timeout 5 eslint $F)');
+	});
+	it('keeps a command with only preambles', () => {
+		expect(summariseCommand('export A=1')?.text).toBe('export A=1');
 	});
 });
 
