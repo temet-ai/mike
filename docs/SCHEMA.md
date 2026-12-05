@@ -1040,7 +1040,7 @@ Ordered FK bridge per request. One row per `(request, ord)` pair. The content SH
 
 **Indexes:**
 - `idx_request_messages_request_id`: `request_id` (BTree)
-- `idx_request_messages_message_id`: `message_id` (BTree)
+- `idx_request_messages_message_request`: `(message_id, request_id)` (BTree); the first entry of a message is the request that stored it (Wright's `repeated_messages`). Replaced `idx_request_messages_message_id` in `20261205120000`/`20261205120001`
 
 ---
 
