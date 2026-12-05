@@ -50,6 +50,13 @@
 		}
 	];
 
+	const renderedText = (text: string) => {
+		const shown = text.replaceAll('`', '');
+		return (_: string, el: Element | null) =>
+			el?.textContent === shown &&
+			![...(el?.children ?? [])].some((child) => child.textContent === shown);
+	};
+
 	const ARCHIVED_ACTION: ConsolidationAction = {
 		id: 68,
 		run_id: 12,
@@ -387,7 +394,9 @@
 
 		await expect(canvas.getByText(/your files are not altered/i)).toBeInTheDocument();
 		await expect(await canvas.findByText('Last nightly run')).toBeInTheDocument();
-		await expect(await canvas.findByText(ARCHIVED_ACTION.lesson_text)).toBeInTheDocument();
+		await expect(
+			await canvas.findByText(renderedText(ARCHIVED_ACTION.lesson_text))
+		).toBeInTheDocument();
 		await expect(await canvas.findByText(/Showing 2 of 3/)).toBeInTheDocument();
 
 		await expect(await canvas.findByText('From — lesson #71')).toBeInTheDocument();
@@ -425,7 +434,7 @@
 		await userEvent.selectOptions(actionSelect, 'promoted_to_daily');
 		await userEvent.click(canvas.getByRole('button', { name: /^apply$/i }));
 		await waitFor(() => expect(canvas.queryByText(/Showing/)).not.toBeInTheDocument());
-		await expect(canvas.getByText(PROMOTED_ACTION.lesson_text)).toBeInTheDocument();
+		await expect(canvas.getByText(renderedText(PROMOTED_ACTION.lesson_text))).toBeInTheDocument();
 
 		const projectSelect = canvas.getByLabelText('Project') as HTMLSelectElement;
 		await expect(
@@ -443,7 +452,9 @@
 
 		const knownProjectButton = canvas.getByRole('button', { name: '/Users/dev/temet-proxy' });
 		await userEvent.click(knownProjectButton);
-		await waitFor(() => expect(canvas.getByText(PROMOTED_ACTION.lesson_text)).toBeInTheDocument());
+		await waitFor(() =>
+			expect(canvas.getByText(renderedText(PROMOTED_ACTION.lesson_text))).toBeInTheDocument()
+		);
 
 		await userEvent.selectOptions(projectSelect, '__other__');
 		const otherProjectInput = canvas.getByPlaceholderText(
