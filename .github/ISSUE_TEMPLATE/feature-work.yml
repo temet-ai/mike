@@ -1,29 +1,41 @@
-name: Feature work
-description: A feature or fix that is done when it works for a user, not when it merges.
+name: Work
+description: A change or a fix - what it is for, what changes, and what good looks like. Done when it works for a user, not when it merges.
 body:
   - type: textarea
-    id: outcome
+    id: purpose
     attributes:
-      label: What a user can do when this is done
-      description: The observable end state, not the diff.
+      label: What it is for
+      description: The work and why it is needed, what a user can do when it is done.
     validations:
       required: true
   - type: textarea
-    id: live-figure
+    id: changes
     attributes:
-      label: The live figure that closes it
+      label: What changes
       description: |
-        Name the figure that will prove the feature is running: a check in the liveness report
-        (GET /api/liveness, or get_stats with select ["/liveness/findings"]), a row count, a
-        rate. At close, paste that figure as read after the deploy, with the machine and the
-        time. Merged code does not close the issue.
-      placeholder: "Example: stage_applied for recall reads 34% applied over 24 h on omit, 2026-11-15 09:00 UTC"
+        What needs to happen, and in which parts (crates, files, pages). Say how it reaches an
+        installed user: default on or off, which setup step or doctor row covers it, and what it
+        needs on the machine (a script under share/mike, a model provider, a service).
     validations:
       required: true
   - type: textarea
-    id: install
+    id: done-when
     attributes:
-      label: How it reaches an installed user
-      description: Default on or off, which setup step or doctor row covers it, and what it needs on the machine (a script under share/mike, a model provider, a service).
+      label: Done when
+      description: |
+        Each line is an end state someone can see, with how it is checked and where: the command
+        and what it prints, the page at 1440, the machine. Say so when only a person can check a
+        line. One line names the live figure that proves it is running: a check in the liveness
+        report (GET /api/liveness, or get_stats with select ["/liveness/findings"]), a row count,
+        a rate. At close, paste that figure as read after the deploy, with the machine and the
+        time. Merged code does not close the issue.
+      placeholder: "- stage_applied for recall reads at least 30% applied over 24 h on omit (GET /api/liveness)"
     validations:
       required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this work leaves out.
+    validations:
+      required: false
