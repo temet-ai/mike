@@ -160,3 +160,53 @@ async fn agent_label_side_call_takes_the_turn_that_started_its_agent() -> anyhow
     db.cleanup().await?;
     Ok(())
 }
+
+async fn spawned_by(handle: &PersistHandle, spawn_request: u64, child: &str) -> anyhow::Result<()> {
+    let content = serde_json::json!([{"type": "text", "text":
+        serde_json::json!({"launch": {"session": child}}).to_string()}]);
+    sqlx::query(
+        "WITH tool AS (
+            INSERT INTO tools.uses (wire_tool_use_id, request_id, ord, tool_name, session_id)
+            SELECT 'spawn-637', id, 0, 'mcp__mike__spawn_session', session_id
+            FROM requests.requests WHERE id = $1 RETURNING id, session_id
+        ) INSERT INTO tools.results (tool_use_id, request_id, ord, is_error, content, content_sha256, content_bytes, session_id)
+          SELECT id, $1, 0, false, $2, 'test-sha', 1, session_id FROM tool",
+    )
+    .bind(spawn_request as i64)
+    .bind(content)
+    .execute(&handle.pool)
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn agent_in_a_spawned_session_takes_its_own_sessions_dispatching_turn() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let (parent, child) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+    capture(&handle, primary(&parent, 639_001)).await?;
+    spawned_by(&handle, 639_001, &child).await?;
+
+    let mut dispatching = primary(&child, 639_010);
+    dispatching.tool_calls = vec![call("tu-spawned-637", "Agent")];
+    capture(&handle, dispatching).await?;
+    let dispatching_turn = turn(&handle, 639_010).await?;
+    let mut launch_result = primary(&child, 639_011);
+    launch_result.tool_results_in_body = vec![launched("tu-spawned-637", AGENT)];
+    capture(&handle, launch_result).await?;
+    capture(&handle, worker(&child, 639_020, Some(AGENT))).await?;
+    capture(&handle, label_call(&child, 639_021, Some(AGENT))).await?;
+
+    assert!(dispatching_turn.is_some());
+    assert_eq!(
+        turn(&handle, 639_020).await?,
+        dispatching_turn,
+        "the spawning call in the other session neither gives a turn nor blocks the agent's own"
+    );
+    assert_eq!(turn(&handle, 639_021).await?, dispatching_turn);
+
+    db.cleanup().await?;
+    Ok(())
+}

@@ -1,5 +1,12 @@
 WITH RECURSIVE parents AS NOT MATERIALIZED (
-    SELECT * FROM memory.request_dispatch_parents
+    -- Only a parent in the request's own session (#619, #637): a session started with
+    -- spawn_session links every request to the spawning call in the other session, which
+    -- must neither give a turn nor make an agent's own dispatch link look ambiguous.
+    SELECT p.request_id, p.parent_request_id
+    FROM memory.request_dispatch_parents p
+    JOIN requests.requests child ON child.id = p.request_id
+    JOIN requests.requests parent ON parent.id = p.parent_request_id
+    WHERE parent.session_id = child.session_id
 ), targets AS (
     SELECT r.id, r.session_id
     FROM requests.requests r
