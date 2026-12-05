@@ -53,7 +53,22 @@ pub(crate) async fn settled_upper(pool: &PgPool) -> Result<i64, sqlx::Error> {
     Ok(upper.unwrap_or(0))
 }
 
-pub(crate) async fn set_cursor(pool: &PgPool, last_response_id: i64) -> Result<(), sqlx::Error> {
+pub(crate) async fn advance_cursor(
+    pool: &PgPool,
+    last_response_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO prompt_cache.scan_state (id, last_response_id) VALUES (1, $1)
+         ON CONFLICT (id) DO UPDATE SET last_response_id = EXCLUDED.last_response_id, updated_at = now()
+          WHERE prompt_cache.scan_state.last_response_id < EXCLUDED.last_response_id",
+        last_response_id,
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn reset_cursor(pool: &PgPool, last_response_id: i64) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO prompt_cache.scan_state (id, last_response_id) VALUES (1, $1)
          ON CONFLICT (id) DO UPDATE SET last_response_id = EXCLUDED.last_response_id, updated_at = now()",
