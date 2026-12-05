@@ -11,6 +11,9 @@
 	}
 
 	let { row, modelBreakdown }: Props = $props();
+
+	const MAX_MODEL_CHIPS = 3;
+	const hiddenModels = $derived(modelBreakdown?.slice(MAX_MODEL_CHIPS) ?? []);
 </script>
 
 <a
@@ -36,12 +39,21 @@
 
 	{#if modelBreakdown && modelBreakdown.length > 0}
 		<span class="model-identity" data-slot="prompt-catalogue-row-models">
-			{#each modelBreakdown as m, i (m.model ?? `unknown-${i}`)}
-				<span class="model-chip">
-					{m.model ?? '(unknown model)'}{#if modelBreakdown.length > 1}
+			{#each modelBreakdown.slice(0, MAX_MODEL_CHIPS) as m, i (m.model ?? `unknown-${i}`)}
+				<span class="model-chip" title={m.model ?? undefined}>
+					{m.model?.replace(/^claude-/, '') ?? '(unknown model)'}{#if modelBreakdown.length > 1}
 						&nbsp;· {m.count.toLocaleString('en-US')}{/if}
 				</span>
 			{/each}
+			{#if hiddenModels.length > 0}
+				<Tooltip
+					text={hiddenModels
+						.map((m) => `${m.model ?? '(unknown model)'} · ${m.count.toLocaleString('en-US')}`)
+						.join(', ')}
+				>
+					<span class="model-chip">+{hiddenModels.length}</span>
+				</Tooltip>
+			{/if}
 		</span>
 	{/if}
 
@@ -89,7 +101,7 @@
 	.model-identity {
 		display: inline-flex;
 		min-width: 0;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		gap: 4px;
 		flex: 0 1 auto;
 	}
