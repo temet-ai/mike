@@ -57,7 +57,8 @@ brief = """
 Put each issue opened since the last run on Auto with its stop at plan-review. The `opened #N` \
 lines in what changed since the last run list them; this run was started by #{event.number}. \
 For each N: skip it when `gh pr view N -R {repo}` finds a pull request, when it carries the \
-label wright, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
+label wright, when `gh issue view N -R {repo} --json createdAt` shows it opened more than a day \
+before this run, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
 `temet plan auto {repo} N on --until plan-review`. Record the numbers you put on Auto and the \
 ones you skipped, with why, as your result, and end."""
 model = "haiku"
