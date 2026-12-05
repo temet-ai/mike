@@ -13,7 +13,7 @@
 #   work    a session's scripts/cx or plain cargo, nightly, make. Takes one of MIKE_BUILD_SLOTS
 #           slots (default one per 16 GB of memory, 1 to 4; a running deploy build counts as
 #           one), and waits while they are all taken. It also waits to start while available
-#           memory is under the floor plus MIKE_BUILD_START_MB (4096), for at most
+#           memory is under the floor (plus MIKE_BUILD_START_MB, default 0), for at most
 #           MIKE_BUILD_MEMORY_WAIT seconds (600); after that it starts and is held back instead.
 #   deploy  start-proxy.sh, deploy-proxy.sh and release builds. Has a slot of its own, so it
 #           never waits for work builds, only for another deploy build.
@@ -26,8 +26,10 @@
 # build-work.slice, deploy builds in build-deploy.slice, both under build.slice
 # (scripts/systemd/build*.slice; a deploy outweighs work builds 4:1 for CPU and I/O). While any
 # build runs, a governor sets build-work.slice's MemoryHigh to what keeps available memory above
-# the floor (MIKE_BUILD_FLOOR_MB, default a tenth of memory, at least 2048): the kernel reclaims
-# and throttles work builds instead of the machine running out, and never squeezes a deploy.
+# the floor (MIKE_BUILD_FLOOR_MB, default a twentieth of memory, at least 2048): the kernel
+# reclaims and throttles work builds instead of the machine running out (and instead of Claude
+# Code stopping idle sessions' background shells under critical memory pressure, 2.1.193+), and
+# never squeezes a deploy.
 # Everywhere: nice 19 for work and 10 for deploy, an idle or lowest I/O class where ionice exists,
 # and at most half the processors per build (MIKE_BUILD_JOBS, else CARGO_BUILD_JOBS).
 #
@@ -98,9 +100,12 @@ heavy_build_available_mb() {
     fi
 }
 
+# heavy_build_floor_mb: the available memory builds are held back to keep: MIKE_BUILD_FLOOR_MB, else
+# a twentieth of memory, at least 2048 MB. Sessions alone keep omit near 3 GB available (2026-12-05),
+# so a higher floor would hold every build at its smallest from the start.
 heavy_build_floor_mb() {
     if [[ -n "${MIKE_BUILD_FLOOR_MB:-}" ]]; then printf '%s\n' "${MIKE_BUILD_FLOOR_MB}"; return 0; fi
-    local f=$(( $(heavy_build_total_mb) / 10 ))
+    local f=$(( $(heavy_build_total_mb) / 20 ))
     printf '%s\n' "$(( f > 2048 ? f : 2048 ))"
 }
 
@@ -193,7 +198,7 @@ heavy_build_wait_work() {
     local dir="$1" slots floor need limit held i avail reason waited=0 mem_waited=0 said=-60
     slots="$(heavy_build_slots)"
     floor="$(heavy_build_floor_mb)"
-    need=$(( floor + ${MIKE_BUILD_START_MB:-4096} ))
+    need=$(( floor + ${MIKE_BUILD_START_MB:-0} ))
     limit="${MIKE_BUILD_MEMORY_WAIT:-600}"
     while :; do
         exec 5<>"${dir}/admit"
@@ -243,7 +248,7 @@ heavy_build_can_govern() {
 }
 
 # heavy_build_govern <pid>: while <pid> lives, keeps build-work.slice's MemoryHigh at what it
-# uses plus what is available minus the floor (2048 MB at least), so work builds give memory back
+# uses plus what is available minus the floor (1024 MB at least), so work builds give memory back
 # before available memory falls under the floor.
 heavy_build_govern() {
     local watch="$1" slice floor total cg cur avail target high gap
@@ -256,7 +261,7 @@ heavy_build_govern() {
             cur=$(( $(cat "${cg}/memory.current") / 1048576 ))
             avail="$(heavy_build_available_mb)"
             target=$(( cur + avail - floor ))
-            (( target < 2048 )) && target=2048
+            (( target < 1024 )) && target=1024
             (( target > total )) && target="${total}"
             high="$(cat "${cg}/memory.high")"
             if [[ "${high}" == max ]]; then high=$(( total * 2 )); else high=$(( high / 1048576 )); fi
@@ -292,7 +297,8 @@ heavy_build_acquire() {
     else
         heavy_build_wait_work "${dir}"
     fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "$$" "$(date +%s)" "${MIKE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" \
+    # No field may be empty: read with a tab IFS merges consecutive tabs.
+    printf '%s\t%s\t%s\t%s\t%s\n' "$$" "$(date +%s)" "${MIKE_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-none}}" \
         "${PWD}" "${2:-}" > "${HEAVY_BUILD_FILE}" 2>/dev/null || true
     HEAVY_BUILD_MINE=1
     export MIKE_HEAVY_BUILD_HELD="$$"
