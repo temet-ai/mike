@@ -94,7 +94,7 @@ describe('problem groups', () => {
 			mk(3, 'idle_polls', { window_hours: 0.5, calls: 4 })
 		]);
 		expect(groups.map((g) => g.check)).toEqual(['idle_polls', 'slow_queries']);
-		expect(groups[0]!.shared).toEqual(['window 30 min']);
+		expect(groups[0]!.shared).toEqual(['last 30 min']);
 		expect(groups[1]!.shared).toEqual([]);
 	});
 });
@@ -362,13 +362,13 @@ describe('evidenceFigures', () => {
 			rows_per_call: 13
 		});
 		expect(figures.slice(0, 4)).toEqual([
-			'mean 3,279 ms',
-			'max 4,656 ms',
+			'mean 3.3 s',
+			'max 4.7 s',
 			'28 calls',
-			'rows per call 13'
+			'13 rows a call'
 		]);
 		expect(figures).toHaveLength(5);
-		expect(figures).toContain('window blocks per call 1,099,607');
+		expect(figures).toContain('1,099,607 blocks a call');
 	});
 });
 
@@ -386,12 +386,30 @@ describe('evidenceFigures wording', () => {
 	});
 });
 
+describe('evidenceFigures units', () => {
+	it('puts the value first and joins failures with their sessions', () => {
+		expect(evidenceFigures({ calls_per_hour: 60, rows: 511, total_ms: 166652 })).toEqual([
+			'60 calls an hour',
+			'511 rows',
+			'total 2 min 47 s'
+		]);
+		expect(evidenceFigures({ failures: 20, sessions: 20, window_hours: 24 })).toEqual([
+			'20 failures in 20 sessions',
+			'last 24 h'
+		]);
+		expect(evidenceFigures({ reads_per_write: 177, left_undone: 9 })).toEqual([
+			'177 reads per write',
+			'9 left undone'
+		]);
+	});
+});
+
 describe('evidenceFigures windows and lessons', () => {
 	it('writes every window key one way', () => {
-		expect(evidenceFigures({ window_minutes: 60 })).toEqual(['window 60 min']);
-		expect(evidenceFigures({ window_hours: 72 })).toEqual(['window 72 h']);
-		expect(evidenceFigures({ window: '24 hours' })).toEqual(['window 24 h']);
-		expect(evidenceFigures({ window_days: 14 })).toEqual(['window 14 days']);
+		expect(evidenceFigures({ window_minutes: 60 })).toEqual(['last 60 min']);
+		expect(evidenceFigures({ window_hours: 72 })).toEqual(['last 72 h']);
+		expect(evidenceFigures({ window: '24 hours' })).toEqual(['last 24 h']);
+		expect(evidenceFigures({ window_days: 14 })).toEqual(['last 14 days']);
 	});
 
 	it('says lessons and of_lessons as one figure', () => {

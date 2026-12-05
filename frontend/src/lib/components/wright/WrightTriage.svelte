@@ -46,6 +46,8 @@ holds it still while Wright refreshes and reorders it after an action.
 		maxAttempts: number | null;
 		/** The open problems of the causes whose rows were opened, by cause id. */
 		causeProblems: Record<number, Feed<WrightProblem>>;
+		/** The latest evidence of a problem the page already holds, so a repair's row can name its state. */
+		evidenceOf?: (problemId: number) => Record<string, unknown> | undefined;
 		/** True when this browser holds the operator token. Unpaired it can read, not change. */
 		paired: boolean;
 		/** An action is on its way: the actions wait for it. */
@@ -80,6 +82,7 @@ holds it still while Wright refreshes and reorders it after an action.
 		groups,
 		maxAttempts,
 		causeProblems,
+		evidenceOf,
 		paired,
 		busy = false,
 		actionError = null,
@@ -178,6 +181,8 @@ holds it still while Wright refreshes and reorders it after an action.
 		{cause}
 		{waitedHours}
 		{unmarkedState}
+		evidence={evidenceOf?.(cause.problem_id) ??
+			causeProblems[cause.cause_id]?.rows.find((p) => p.id === cause.problem_id)?.latest_evidence}
 		disabledReason={reason}
 		{busy}
 		selected={selectedIds.includes(cause.cause_id)}

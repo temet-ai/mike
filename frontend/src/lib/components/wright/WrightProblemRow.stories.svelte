@@ -21,7 +21,7 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText('Open')).toBeVisible();
 		await expect(canvas.getByText('Healthy')).toBeVisible();
-		await expect(canvas.getAllByText(/failures 3/)).toHaveLength(2);
+		await expect(canvas.getAllByText(/3 failures/)).toHaveLength(2);
 		await expect(canvas.getByRole('link', { name: /Request 799713/ })).toHaveAttribute(
 			'href',
 			'/api/requests/799713'

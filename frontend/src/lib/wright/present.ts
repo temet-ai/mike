@@ -88,16 +88,50 @@ function figureNumber(value: number): string {
 	return value.toLocaleString('en-GB', { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
 }
 
-/** One figure in words: "mean 3,540 ms", "32 calls", "1,841 of 2,164 left undone". */
+/** A duration the way it is read: "820 ms", "3.3 s", "2 min 47 s". */
+function durationText(ms: number): string {
+	if (Math.abs(ms) < 1000) return `${figureNumber(ms)} ms`;
+	if (Math.abs(ms) < 60_000) return `${Math.round(ms / 100) / 10} s`;
+	const seconds = Math.round(ms / 1000);
+	return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/** "rows" for 13, "row" for 1: the plain nouns evidence keys name. */
+function countNoun(noun: string, value: number): string {
+	return value === 1 && noun.endsWith('s') ? noun.slice(0, -1) : noun;
+}
+
+const PER_ARTICLE: Record<string, string> = {
+	hour: 'an hour',
+	day: 'a day',
+	minute: 'a minute',
+	call: 'a call',
+	request: 'a request',
+	session: 'a session'
+};
+
+/** One figure in words, value first then its unit: "13 rows a call", "60 calls an hour", "9 left undone". */
 function figureWords(key: string, value: number, evidence: Record<string, unknown>): string {
 	const stem = figureStem(key);
 	if (stem.endsWith('_ms'))
-		return `${humanise(stem.slice(0, -3)).toLowerCase()} ${figureNumber(value)} ms`;
+		return `${humanise(stem.slice(0, -3)).toLowerCase()} ${durationText(value)}`;
 	if (stem === 'calls') return `${figureNumber(value)} ${value === 1 ? 'call' : 'calls'}`;
-	if (key === 'left_undone' && typeof evidence.total === 'number') {
-		return `${figureNumber(value)} of ${figureNumber(evidence.total)} left undone`;
+	if (key === 'left_undone') {
+		return typeof evidence.total === 'number'
+			? `${figureNumber(value)} of ${figureNumber(evidence.total)} left undone`
+			: `${figureNumber(value)} left undone`;
 	}
-	return `${humanise(key).toLowerCase()} ${figureNumber(value)}`;
+	if (key === 'failures' && typeof evidence.sessions === 'number') {
+		const sessions = evidence.sessions;
+		return `${figureNumber(value)} ${countNoun('failures', value)} in ${figureNumber(sessions)} ${countNoun('sessions', sessions)}`;
+	}
+	const per = /^(.+)_per_(.+)$/.exec(stem);
+	if (per !== null) {
+		const noun = humanise(per[1]!).toLowerCase();
+		const unit = per[2]!;
+		return `${figureNumber(value)} ${countNoun(noun, value)} ${PER_ARTICLE[unit] ?? `per ${unit}`}`;
+	}
+	return `${figureNumber(value)} ${countNoun(humanise(stem).toLowerCase(), value)}`;
 }
 
 /**
@@ -120,7 +154,7 @@ export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 			found.push({
 				key,
 				stem: 'window',
-				text: `window ${asWindow}`,
+				text: `last ${asWindow}`,
 				value: value as number | string
 			});
 		} else if (key === 'of_lessons' && typeof evidence.lessons === 'number') {
@@ -137,6 +171,12 @@ export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 				value
 			});
 		} else if (key === 'total' && typeof evidence.left_undone === 'number') {
+			continue;
+		} else if (
+			key === 'sessions' &&
+			typeof evidence.failures === 'number' &&
+			evidence.failures !== 0
+		) {
 			continue;
 		} else if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
 			found.push({

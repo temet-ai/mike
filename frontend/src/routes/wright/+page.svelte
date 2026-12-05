@@ -235,6 +235,12 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		groups={store.groups}
 		maxAttempts={store.maxAttempts}
 		causeProblems={store.causeProblems}
+		evidenceOf={(id) =>
+			(
+				store.open.rows.find((p) => p.id === id) ??
+				store.earlier.rows.find((p) => p.id === id) ??
+				store.fetchedProblems[id]
+			)?.latest_evidence}
 		{paired}
 		busy={store.triageBusy}
 		actionError={store.triageError}

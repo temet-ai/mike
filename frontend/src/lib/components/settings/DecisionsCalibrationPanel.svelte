@@ -158,6 +158,11 @@
 	function intervalOf(wins: number, total: number): string {
 		return formatInterval(wilson(wins, total));
 	}
+	/** A count with thousands separators. */
+	function count(value: number): string {
+		return value.toLocaleString('en-GB');
+	}
+
 	function fixed(value: number | null, digits = 2): string {
 		return value === null ? NO_VALUE : value.toFixed(digits);
 	}
@@ -262,7 +267,7 @@
 										>
 											<span class="dcp-cell dcp-group__label machine">{group.area.label}</span>
 											<span class="dcp-cell dcp-group__count">{group.rows.length} points</span>
-											<span class="dcp-cell dcp-num">{totals.calls}</span>
+											<span class="dcp-cell dcp-num">{count(totals.calls)}</span>
 											<span class="dcp-cell"></span>
 											<span class="dcp-cell"></span>
 											<span class="dcp-cell"></span>
@@ -336,8 +341,8 @@
 													{isOff(row) ? 'off' : 'not run'}
 												</span>
 											{:else}
-												<span class="dcp-cell dcp-num" role="cell">{score.counts.calls}</span>
-												<span class="dcp-cell dcp-num" role="cell">{score.counts.applied_on}</span>
+												<span class="dcp-cell dcp-num" role="cell">{count(score.counts.calls)}</span>
+												<span class="dcp-cell dcp-num" role="cell">{count(score.counts.applied_on)}</span>
 												<span class="dcp-cell dcp-num" role="cell">{failOpenPercent(row)}</span>
 												<span class="dcp-cell dcp-num" role="cell">{fixed(score.auroc)}</span>
 												<span class="dcp-cell dcp-num" role="cell">
@@ -394,30 +399,30 @@
 																)}
 															</dd>
 															<dt>Labelled in the window</dt>
-															<dd>{score.counts.labelled}</dd>
+															<dd>{count(score.counts.labelled)}</dd>
 															<dt>Labelled in the last 7 days</dt>
-															<dd>{score.counts.labelled_last_7d}</dd>
+															<dd>{count(score.counts.labelled_last_7d)}</dd>
 															<dt>Labels per day</dt>
 															<dd>{score.labels_per_day.toFixed(1)}</dd>
 															<dt>Labels short of the minimum</dt>
 															<dd>
-																{score.labels_short}{#if score.labels_short > 0}: collect them now
+																{count(score.labels_short)}{#if score.labels_short > 0}: collect them now
 																	with <code>
 																		mike decisions replay --point {score.counts.point}
 																	</code>{/if}
 															</dd>
 															<dt>Schema errors</dt>
-															<dd>{score.counts.schema_errors}</dd>
+															<dd>{count(score.counts.schema_errors)}</dd>
 															<dt>Refused</dt>
-															<dd>{score.counts.refused}</dd>
+															<dd>{count(score.counts.refused)}</dd>
 															<dt>Question refusals</dt>
-															<dd>{score.counts.question_refusals}</dd>
+															<dd>{count(score.counts.question_refusals)}</dd>
 															{#if row.point === TURN_GUARD_POINT}
 																<dt>Held, labelled</dt>
-																<dd>{score.held_labelled}</dd>
+																<dd>{count(score.held_labelled)}</dd>
 																<dt>Held, labelled wrong</dt>
 																<dd>
-																	{score.held_wrong}
+																	{count(score.held_wrong)}
 																	{intervalOf(score.held_wrong, score.held_labelled)}
 																</dd>
 																<dt>Sent, labelled</dt>

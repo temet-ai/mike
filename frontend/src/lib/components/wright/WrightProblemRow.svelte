@@ -21,6 +21,8 @@
 		commonLastSeen?: string | null;
 		/** The row sits under a heading that names its kind and the figures every row shares. */
 		grouped?: boolean;
+		/** The row sits under a cause of this one problem, whose row already says the resource: only the figures, dates and links show. */
+		bare?: boolean;
 		sharedFigures?: readonly string[];
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
@@ -35,6 +37,7 @@
 		unmarkedState = null,
 		commonLastSeen = null,
 		grouped = false,
+		bare = false,
 		sharedFigures = [],
 		requestOpen = false,
 		onOpen,
@@ -103,7 +106,9 @@
 				</span>
 			{/if}
 		</span>
-		<span class="problem__resource" title={shown.title}>{shown.text}</span>
+		{#if !bare || figures.length === 0}
+			<span class="problem__resource" title={shown.title}>{shown.text}</span>
+		{/if}
 		{#if figures.length > 0}<span
 				class="problem__meta"
 				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}

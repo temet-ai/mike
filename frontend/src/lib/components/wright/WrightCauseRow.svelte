@@ -38,7 +38,6 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import {
 		attemptsText,
-		observationsText,
 		causeArea,
 		causeBadge,
 		causeLinks,
@@ -83,6 +82,8 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		onDragEnd?: () => void;
 		/** Called the first time the detail opens, so the page can load the cause's problems. */
 		onOpen?: (cause: WrightCause) => void;
+		/** The latest evidence of the cause's problem, when the page has it: a repair's row names its state. */
+		evidence?: Record<string, unknown>;
 		/** The detail below the resource: score, engineer, problems, merged causes. */
 		children?: Snippet;
 	}
@@ -91,6 +92,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		cause,
 		waitedHours,
 		unmarkedState = null,
+		evidence,
 		disabledReason = null,
 		busy = false,
 		selected = false,
@@ -135,7 +137,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		}
 	});
 
-	const shown = $derived(resourceDisplay(cause.statement, cause.resource, cause.check_name));
+	const shown = $derived(resourceDisplay(cause.statement, cause.resource, cause.check_name, evidence));
 	const reached = $derived(causeState(cause, waitedHours));
 	const badge = $derived(causeBadge(reached));
 	const Glyph = $derived(GLYPH[reached]);
@@ -169,7 +171,6 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 
 	const stands = $derived(
 		[
-			['Opened', cause.opened_at],
 			['Last attempt', cause.last_attempt_at],
 			['Operator told', cause.notified_at],
 			['Wright commented', cause.commented_at]
@@ -369,17 +370,14 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 					<p class="cause__full">{shown.text}</p>
 				</div>
 			{/if}
-			<div class="cause__section">
-				<h3 class="machine cause__h">Where it stands</h3>
-				<p class="cause__stand">
-					{problemsText(cause.problems)} open · {observationsText(cause.observations)} · {attemptsText(
-						cause.attempts
-					)}
-				</p>
-				{#each stands as [label, at] (label)}
-					<p class="cause__stand">{label} {dayAndTimeInline(at)}</p>
-				{/each}
-			</div>
+			{#if stands.length > 0}
+				<div class="cause__section">
+					<h3 class="machine cause__h">Where it stands</h3>
+					{#each stands as [label, at] (label)}
+						<p class="cause__stand">{label} {dayAndTimeInline(at)}</p>
+					{/each}
+				</div>
+			{/if}
 			{@render children?.()}
 		</div>
 	{/if}
@@ -623,6 +621,9 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		color: var(--text-1);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+		/* A long statement scrolls in its own box rather than pushing the page down. */
+		max-block-size: 24rem;
+		overflow: auto;
 	}
 
 	.cause__stand {

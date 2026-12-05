@@ -110,14 +110,14 @@ export const NAV: NavGroup[] = [
 				label: 'What the judge did',
 				href: '/sessions/improvement',
 				icon: Sparkles,
-				hint: 'The lessons, nudges and directives the judge’s labels drove, what waits for you, and whether corrections are falling',
+				hint: 'Lessons and nudges its labels drove',
 				indent: true
 			},
 			{
 				label: 'Guard nudges',
 				href: '/sessions/improvement/guard',
 				icon: BellRing,
-				hint: 'Every note the guard added or wake it sent, one panel per question, with your right or wrong on each',
+				hint: 'Notes added and wakes sent',
 				indent: true
 			},
 			{
@@ -131,7 +131,7 @@ export const NAV: NavGroup[] = [
 				label: 'Judge accuracy',
 				href: '/sessions/labelling/accuracy',
 				icon: ListChecks,
-				hint: 'Accuracy runs, run by run',
+				hint: 'Each run in turn',
 				indent: true
 			},
 			{
@@ -144,7 +144,7 @@ export const NAV: NavGroup[] = [
 				label: 'Threads',
 				href: '/threads',
 				icon: ListTodo,
-				hint: 'The work each project has under way: state, acceptance criteria, history and sessions'
+				hint: 'Each project’s work: state, criteria, history, sessions'
 			}
 		]
 	},
@@ -236,7 +236,7 @@ export const NAV: NavGroup[] = [
 				label: 'Wright',
 				href: '/wright',
 				icon: Hammer,
-				hint: 'What is wrong in mike now and before, what Wright did about it, and a conversation with it'
+				hint: 'What is wrong in mike, what Wright did about it, and a chat with it'
 			},
 			{
 				label: 'Memory',

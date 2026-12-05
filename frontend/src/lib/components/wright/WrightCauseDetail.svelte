@@ -65,6 +65,19 @@ confirm first.
 	const score = $derived(scoreBreakdown(cause));
 	const engineer = $derived(engineerLine(cause, maxAttempts));
 
+	/** A merge of the same check and statement as this cause adds nothing to say but who merged and when. */
+	function sameAsCause(merge: AbsorbedCause): boolean {
+		const bare = (text: string): string => text.replace(/^query \S+: /, '').trim();
+		const mine = bare(cause.statement ?? cause.resource);
+		const theirs = bare(mergeKeyText(merge.key));
+		return (
+			merge.check_name === cause.check_name &&
+			(mine === theirs || mine.startsWith(theirs) || theirs.startsWith(mine))
+		);
+	}
+
+	const lone = $derived(problems?.rows.length === 1);
+
 	let separating = $state<AbsorbedCause | null>(null);
 	let separateOpen = $state(false);
 
@@ -106,12 +119,14 @@ confirm first.
 				{#each cause.absorbed as merge (merge.merge_id)}
 					<li class="cd__merge">
 						<span class="cd__merge-text">
-							<span class="cd__line">{problemTitle(merge.check_name)}</span>
-							<span class="cd__note">{mergeKeyText(merge.key)}</span>
+							{#if !sameAsCause(merge)}
+								<span class="cd__line">{problemTitle(merge.check_name)}</span>
+								<span class="cd__note cd__key">{mergeKeyText(merge.key)}</span>
+							{/if}
 							<span class="cd__note">
-								{problemsText(merge.problems)} · merged by {merge.by === 'operator'
-									? 'you'
-									: "Wright's engineer"}
+								{#if !sameAsCause(merge)}{problemsText(merge.problems)} · {/if}{sameAsCause(merge)
+									? 'Merged'
+									: 'merged'} by {merge.by === 'operator' ? 'you' : "Wright's engineer"}
 								{dayAndTimeInline(merge.created_at)}
 							</span>
 						</span>
@@ -159,7 +174,7 @@ confirm first.
 		{:else}
 			<ul class="cd__problems" role="list" aria-label="Open problems of cause {cause.cause_id}">
 				{#each problems.rows as row (row.id)}
-					<WrightProblemRow problem={row} grouped unmarkedState="open" onOpen={onOpenProblem}>
+					<WrightProblemRow problem={row} grouped bare={lone} unmarkedState="open" onOpen={onOpenProblem}>
 						{@render problem?.(row)}
 					</WrightProblemRow>
 				{/each}
@@ -210,6 +225,13 @@ confirm first.
 		font-size: var(--text-caption);
 		color: var(--text-3);
 		overflow-wrap: anywhere;
+	}
+
+	/* A merged statement can be hundreds of lines: it scrolls in its own box. */
+	.cd__key {
+		max-block-size: 24rem;
+		overflow: auto;
+		white-space: pre-wrap;
 	}
 
 	.cd__score {
