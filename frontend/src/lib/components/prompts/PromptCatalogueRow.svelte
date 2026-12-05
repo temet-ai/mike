@@ -22,13 +22,13 @@
 >
 	{#if row.isHumanizedReason}
 		<AlertCircle class="size-3.5 shrink-0 text-[var(--status-warning-fg)]" aria-hidden="true" />
-		<span class="text-label text-[var(--text-2)]">{row.displayName}</span>
+		<span class="text-label whitespace-nowrap text-[var(--text-2)]">{row.displayName}</span>
 	{:else}
-		<ClassChip label={row.displayName} />
+		<span class="shrink-0"><ClassChip label={row.displayName} /></span>
 	{/if}
 
 	{#if row.state !== 'registered'}
-		<span class="badge-nx {row.badgeClass}">
+		<span class="badge-nx shrink-0 whitespace-nowrap {row.badgeClass}">
 			<span class="badge-nx-dot"></span>
 			{row.badgeText}
 		</span>
@@ -54,12 +54,11 @@
 	{/if}
 
 	<span class="ml-auto shrink-0 whitespace-nowrap font-mono text-xs text-[var(--text-1)]">
-		{#if row.observationCount === 0}
-			<Tooltip text="No traffic in the selected window">0 obs</Tooltip>
-		{:else if row.observationCount === null}
+		{#if row.observationCount === null}
 			—
 		{:else}
-			{row.observationCount.toLocaleString('en-US')}{#if row.lastSeenLabel}
+			{row.observationCount.toLocaleString('en-US')}
+			{row.observationCount === 1 ? 'request' : 'requests'}{#if row.lastSeenLabel}
 				&nbsp;· {row.lastSeenLabel}{/if}
 		{/if}
 	</span>
@@ -92,6 +91,7 @@
 		min-width: 0;
 		flex-wrap: wrap;
 		gap: 4px;
+		flex: 0 1 auto;
 	}
 	.model-chip {
 		font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
@@ -101,5 +101,6 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 3px;
 		padding: 1px 5px;
+		white-space: nowrap;
 	}
 </style>

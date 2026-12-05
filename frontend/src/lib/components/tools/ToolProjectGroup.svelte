@@ -21,6 +21,10 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { parseMcpName, strField } from '$lib/components/tool-calls/toolRegistry';
+	import { cdSplit } from '$lib/components/tool-calls/cdSplit';
+	import BashCall from '$lib/components/tool-calls/BashCall.svelte';
+	import GenericCall from '$lib/components/tool-calls/GenericCall.svelte';
+	import { ChevronRight } from '@lucide/svelte';
 
 	interface Props {
 		group: Omit<ToolProjectGroupRow, 'project'>;
@@ -37,14 +41,6 @@
 
 	function rowKey(row: ToolUsesFeedRow): string {
 		return `tu:${row.use_id}`;
-	}
-
-	function inputJson(input: unknown): string {
-		try {
-			return JSON.stringify(input, null, 2);
-		} catch {
-			return String(input);
-		}
 	}
 
 	function contentText(value: unknown): string {
@@ -82,8 +78,8 @@
 
 	const SUMMARY_FIELDS = [
 		'file_path',
-		'command',
 		'description',
+		'command',
 		'pattern',
 		'url',
 		'query',
@@ -91,17 +87,52 @@
 		'prompt'
 	] as const;
 
-	/** What the call did: its file, command (first line), description or search. */
-	function summaryOf(row: ToolUsesFeedRow): string | null {
-		if (row.file_path) return row.file_path;
+	interface Summary {
+		/** A leading folder or recipient, set apart from the text by a chevron. */
+		lead: string | null;
+		text: string;
+		/** The whole command or message, for the hover. */
+		full: string;
+	}
+
+	function firstLine(v: string): string | null {
+		const line = v.split('\n').find((l) => l.trim().length > 0);
+		return line ? line.trim() : null;
+	}
+
+	/** What the call did, in words: a Bash call reads `folder › description`, a message its first line. */
+	function summaryOf(row: ToolUsesFeedRow): Summary | null {
+		if (row.file_path) return { lead: null, text: row.file_path, full: row.file_path };
+		if (row.tool_name === 'Bash') {
+			const command = strField(row.input, 'command');
+			if (command) {
+				const split = cdSplit(command.trim());
+				const description = strField(row.input, 'description');
+				const text = (description && firstLine(description)) ?? firstLine(split?.rest ?? command);
+				if (text) return { lead: split?.folder ?? null, text, full: command };
+			}
+		}
+		if (row.tool_name === 'SendMessage') {
+			const message = strField(row.input, 'message');
+			const summary = strField(row.input, 'summary');
+			const line = (summary && firstLine(summary)) ?? (message ? firstLine(message) : null);
+			if (line) {
+				return { lead: strField(row.input, 'to'), text: line, full: message ?? line };
+			}
+		}
+		if (row.tool_name === 'TaskStop') {
+			const id = strField(row.input, 'task_id') ?? strField(row.input, 'shell_id');
+			if (id) return { lead: null, text: `task ${id.slice(0, 8)}`, full: id };
+		}
 		for (const field of SUMMARY_FIELDS) {
 			const v = strField(row.input, field);
 			if (v === null) continue;
-			const line = v.split('\n').find((l) => l.trim().length > 0);
-			if (line) return line.trim();
+			const line = firstLine(v);
+			if (line) return { lead: null, text: line, full: v };
 		}
 		if (typeof row.input === 'object' && row.input !== null && Object.keys(row.input).length > 0) {
-			return JSON.stringify(row.input);
+			const json = JSON.stringify(row.input);
+			return { lead: null, text: json, full: json };
 		}
 		return null;
 	}
@@ -194,6 +225,7 @@
 						{@const isOpen = isRowExpanded(key)}
 						{@const bodyId = `tpg-row-body-${row.use_id}`}
 						{@const errored = row.is_error === true}
+						{@const summary = summaryOf(row)}
 						<li class="tpg-row" class:tpg-row--expanded={isOpen}>
 							<div class="tpg-row__head">
 								<button
@@ -219,8 +251,16 @@
 											</span>
 										</span>
 									{/if}
-									{#if summaryOf(row)}
-										<span class="tpg-file" title={summaryOf(row)}>{summaryOf(row)}</span>
+									{#if summary}
+										<span class="tpg-file" title={summary.full}>
+											{#if summary.lead}<span class="tpg-file__lead">
+													{summary.lead}
+												</span><ChevronRight
+													size={10}
+													class="tpg-file__sep"
+													aria-hidden="true"
+												/>{/if}{summary.text}
+										</span>
 									{:else}
 										<span class="tpg-file"></span>
 									{/if}
@@ -269,24 +309,20 @@
 											</div>
 											<div class="tpg-section">
 												<span class="tpg-section__label">Input</span>
-												<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-												<pre
-													class="tpg-pre"
-													tabindex="0"
-													role="region"
-													aria-label="Tool input JSON for {row.tool_name}, request #{row.request_id} (scrollable)">{inputJson(
-														row.input
-													)}</pre>
+												{#if row.tool_name === 'Bash'}
+													<BashCall input={row.input} />
+												{:else}
+													<GenericCall input={row.input} />
+												{/if}
 											</div>
 										{:else}
-											<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-											<pre
-												class="tpg-pre"
-												tabindex="0"
-												role="region"
-												aria-label="Tool input JSON for {row.tool_name}, request #{row.request_id} (scrollable)">{inputJson(
-													row.input
-												)}</pre>
+											<div class="tpg-input">
+												{#if row.tool_name === 'Bash'}
+													<BashCall input={row.input} />
+												{:else}
+													<GenericCall input={row.input} />
+												{/if}
+											</div>
 										{/if}
 									{/if}
 								</div>
@@ -509,7 +545,6 @@
 	.tpg-row__body-clip > .tpg-section + .tpg-section {
 		margin-top: 8px;
 	}
-	.tpg-row__body-clip > .tpg-pre,
 	.tpg-row__body-clip > .tpg-section {
 		margin: 8px 12px 8px 14px;
 	}
@@ -595,9 +630,18 @@
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		flex: 1 1 0;
 		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		overflow-wrap: anywhere;
+	}
+	.tpg-file__lead {
+		color: var(--text-1);
+	}
+	.tpg-file :global(.tpg-file__sep) {
+		display: inline;
+		margin: 0 3px;
+		color: var(--text-faint);
+	}
+	.tpg-input {
+		margin: 8px 12px 8px 14px;
 	}
 	.tpg-session {
 		display: flex;

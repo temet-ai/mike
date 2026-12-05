@@ -428,7 +428,10 @@
 		await expect(toolUsesCalls().length).toBe(2);
 		const lastCallUrl = String(toolUsesCalls().at(-1)?.[0]);
 		await expect(lastCallUrl).not.toContain('errors_only=true');
-		await waitFor(() => expect(count).not.toHaveTextContent('errors only'));
+		// With default filters the scope line is gone.
+		await waitFor(() =>
+			expect(canvasElement.querySelector('.filter-scope-status__scope')).toBeNull()
+		);
 	}}
 >
 	{#snippet template()}
@@ -486,7 +489,7 @@
 
 		await userEvent.click(cleanDisclose!);
 		await waitFor(() => {
-			if (firstGroup.querySelectorAll('.tpg-pre').length < 3) {
+			if (firstGroup.querySelectorAll('.tpg-input').length < 1) {
 				throw new Error('clean row input not yet rendered');
 			}
 		});

@@ -122,13 +122,13 @@
 
 		await userEvent.click(discloseButtons[0] as HTMLButtonElement);
 		await waitFor(() => {
-			if (canvasElement.querySelectorAll('.tpg-pre').length < 3) {
+			if (canvasElement.querySelectorAll('.tpg-input').length < 1) {
 				throw new Error('clean row input not yet rendered');
 			}
 		});
 		const cleanRowBody = rows[0]?.querySelector('.tpg-row__body') as HTMLElement;
 		await expect(cleanRowBody.querySelector('.tpg-section__label')).toBeNull();
-		await expect(cleanRowBody.querySelector('.tpg-pre')?.textContent).toContain('cargo nextest');
+		await expect(cleanRowBody.querySelector('.tpg-input')?.textContent).toContain('cargo nextest');
 	}}
 >
 	{#snippet template(args)}

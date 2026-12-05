@@ -21,7 +21,6 @@
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
-	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
 	import { Download, ListFilter, SearchX, Upload } from '@lucide/svelte';
 	import { shellState } from '$lib/stores/shellState.svelte';
@@ -270,15 +269,17 @@
 		filterTier = 'all';
 	}
 
-	function chipLabel(tier: FilterTier): string {
-		return FILTER_CHIPS.find((c) => c.tier === tier)?.label ?? tier;
-	}
+	const WINDOW_NOUN: Record<WindowOption, string> = {
+		'24h': '24 hours',
+		'7d': '7 days',
+		'30d': '30 days'
+	};
 
-	const scopeLabel = $derived(
-		filterTier === 'all'
-			? `${windowOption} window, every state`
-			: `${windowOption} window, ${chipLabel(filterTier).toLowerCase()} only`
-	);
+	/** Registered prompts with no requests in the window collapse into one line of links. */
+	const isIdle = (r: PromptCatalogueRowViewModel): boolean =>
+		r.state === 'registered' && r.observationCount === 0;
+	const activeRows = $derived(visibleRows.filter((r) => !isIdle(r)));
+	const idleRows = $derived(visibleRows.filter(isIdle));
 </script>
 
 <svelte:head>
@@ -288,8 +289,9 @@
 <section class="flex flex-col gap-6 overflow-y-auto p-6" data-slot="prompts-page">
 	<div class="flex flex-wrap items-baseline justify-between gap-4">
 		<PageIntro title="Prompt catalogue">
-			Every system prompt your fleet has registered, plus everything new it's sent — persona,
-			traffic, and its registration status.<HelpHint slug="prompt-registration" />
+			System prompts seen in traffic, and whether each is registered<HelpHint
+				slug="prompt-registration"
+			/>
 		</PageIntro>
 
 		<div class="flex flex-wrap items-center gap-2" data-slot="prompts-toolbar">
@@ -413,12 +415,6 @@
 		aria-label="Prompt catalogue"
 		data-slot="prompt-catalogue-section"
 	>
-		<header class="pr-panel-head">
-			<span class="pr-panel-tag-backing">
-				<h3 class="pr-panel-tag" data-augmented-ui="tl-clip br-clip border">Prompt catalogue</h3>
-			</span>
-		</header>
-
 		<div class="pr-panel-controls">
 			<div class="pr-window-control" role="group" aria-label="Time window">
 				{#each WINDOW_OPTIONS as opt (opt)}
@@ -446,12 +442,6 @@
 					</button>
 				{/each}
 			</div>
-			<FilterScopeStatus
-				{scopeLabel}
-				shownCount={error !== null ? undefined : visibleRows.length}
-				totalCount={error !== null ? undefined : rows.length}
-				itemNoun="prompt shape"
-			/>
 		</div>
 
 		{#if error !== null}
@@ -501,9 +491,20 @@
 						/>
 					</div>
 				{:else}
-					{#each visibleRows as row (row.key)}
+					{#each activeRows as row (row.key)}
 						<PromptCatalogueRow {row} modelBreakdown={modelBreakdownByKey.get(row.key)} />
 					{/each}
+					{#if idleRows.length > 0}
+						<p class="pr-idle" data-slot="prompts-idle">
+							No requests in {WINDOW_NOUN[windowOption]}:
+							{#each idleRows as row, i (row.key)}
+								<a class="pr-idle__link" href={row.href}>{row.displayName}</a>{i <
+								idleRows.length - 1
+									? ', '
+									: ''}
+							{/each}
+						</p>
+					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -521,35 +522,6 @@
 		gap: 12px;
 		padding: 16px;
 		background: var(--surface-card);
-	}
-	.pr-panel-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-	.pr-panel-tag-backing {
-		display: inline-flex;
-		align-self: flex-start;
-		background: var(--surface-card);
-	}
-	.pr-panel-tag {
-		--aug-tl: 6px;
-		--aug-tr: 0;
-		--aug-br: 6px;
-		--aug-bl: 0;
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--data-teal-border);
-		margin: 0;
-		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-weight: 800;
-		font-size: var(--text-label);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--data-teal-fg);
-		padding: 3px 8px;
-		background:
-			linear-gradient(0deg, var(--data-teal-bg), var(--data-teal-bg)), var(--surface-card);
 	}
 	.pr-panel-controls {
 		display: flex;
@@ -590,6 +562,21 @@
 		border-color: var(--interactive-active-border);
 	}
 
+	.pr-idle {
+		margin: 0;
+		padding: 4px 4px 0;
+		font-size: var(--text-label);
+		color: var(--text-3);
+	}
+	.pr-idle__link {
+		color: var(--status-info-fg);
+		text-decoration: underline;
+		text-decoration-color: var(--status-info-border);
+		text-underline-offset: 2px;
+	}
+	.pr-idle__link:hover {
+		color: var(--text-strong);
+	}
 	.pr-all-clean {
 		display: flex;
 		align-items: center;

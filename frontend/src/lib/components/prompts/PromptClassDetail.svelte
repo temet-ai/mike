@@ -213,8 +213,8 @@
 					{#if observationsTotalCount === 0 || observationsTotalCount === null}
 						<Tooltip text="No traffic observed for this class, ever.">0 observations, ever</Tooltip>
 					{:else}
-						{observationCount?.toLocaleString('en-US') ?? 0} in the last 7 days ·
-						{observationsTotalCount.toLocaleString('en-US')} captured all time{#if lastSeenLabel}
+						{observationCount?.toLocaleString('en-US') ?? 0} requests in 7 days ·
+						{observationsTotalCount.toLocaleString('en-US')} captured{#if lastSeenLabel}
 							&nbsp;· last seen {lastSeenLabel}{/if}
 					{/if}
 				</span>
@@ -305,9 +305,11 @@
 						</h3>
 					</span>
 					<span class="detail-panel-count">
-						{detail.recent_observations.length} of {detail.observations_total_count.toLocaleString(
-							'en-US'
-						)}, newest first
+						{#if detail.observations_total_count > 1 || detail.recent_observations.length > 1}
+							{detail.recent_observations.length} of {detail.observations_total_count.toLocaleString(
+								'en-US'
+							)}, newest first
+						{/if}
 					</span>
 				</header>
 				{#if detail.recent_observations.length === 0}
@@ -326,8 +328,9 @@
 								<span class="font-mono text-label text-[var(--text-3)]">
 									session {obs.session_id}
 								</span>
-								<span class="text-label text-[var(--text-3)]">{formatRelative(obs.created_at)}</span
-								>
+								<span class="text-label text-[var(--text-3)]">
+									{formatRelative(obs.created_at)}
+								</span>
 								{#if obs.altered}
 									<span class="badge-nx badge-warning">altered</span>
 								{/if}

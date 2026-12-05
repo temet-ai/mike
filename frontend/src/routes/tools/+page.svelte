@@ -367,13 +367,15 @@
 			<Button type="submit" disabled={loading}>Apply</Button>
 			<Button variant="outline" onclick={clearFilters} disabled={loading}>Clear</Button>
 		</div>
-		<FilterScopeStatus
-			scopeLabel={appliedScopeLabel}
-			shownCount={errorMessage ? undefined : rows.length}
-			totalCount={errorMessage || totalCapped ? undefined : totalCount}
-			itemNoun="tool use"
-			dirty={filtersDirty}
-		/>
+		{#if appliedFilterActive || filtersDirty}
+			<FilterScopeStatus
+				scopeLabel={appliedScopeLabel}
+				shownCount={errorMessage ? undefined : rows.length}
+				totalCount={errorMessage || totalCapped ? undefined : totalCount}
+				itemNoun="tool use"
+				dirty={filtersDirty}
+			/>
+		{/if}
 	</form>
 
 	{#if errorMessage}

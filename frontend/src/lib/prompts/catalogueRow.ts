@@ -56,7 +56,11 @@ export function hasBlock2Drift(
 }
 
 function displayNameForClass(dto: PromptClassDto): string {
-	if (dto.lane === 'main') return 'Claude Code (main agent)';
+	if (dto.lane === 'main') {
+		return dto.subagent_persona
+			? `Claude Code (main agent) · ${dto.subagent_persona}`
+			: 'Claude Code (main agent)';
+	}
 	if (dto.subagent_persona !== null && dto.subagent_persona.length > 0) {
 		return dto.subagent_persona;
 	}

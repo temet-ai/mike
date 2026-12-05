@@ -213,10 +213,15 @@
 	}
 
 	.block-textarea {
-		max-height: calc(100vh - 320px);
+		max-height: 60vh;
 		min-height: 4rem;
 		overflow-y: auto;
 		line-height: 1.5;
+	}
+
+	/* A read-only block opens at the height of its text, up to 60vh, then scrolls. */
+	.block-textarea[readonly] {
+		field-sizing: content;
 	}
 
 	.block-textarea--expandable {

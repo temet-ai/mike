@@ -16,6 +16,7 @@
 	import McpCall from './McpCall.svelte';
 	import GenericCall from './GenericCall.svelte';
 	import ToolResultCard from './ToolResultCard.svelte';
+	import { cdSplit } from './cdSplit';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { cn } from '$lib/utils';
 	import type { ToolUseDto } from '$lib/types';
@@ -81,14 +82,7 @@
 	const denseCategory = $derived<ToolCategory>(categoryOf(effectiveName));
 	const denseAccentVar = $derived(categoryColorVar(denseCategory));
 	const denseTarget = $derived(tool ? toolTarget(tool) : '');
-	/** A command that starts `cd <path> &&` collapses to the folder name and the command after it. */
-	const cdSplit = $derived.by((): { folder: string; rest: string } | null => {
-		const match = /^cd\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*(?:&&|;)\s*([\s\S]+)$/.exec(denseTarget);
-		if (!match) return null;
-		const path = (match[1] ?? match[2] ?? match[3] ?? '').replace(/\/+$/, '');
-		const folder = path.split('/').pop() || path;
-		return folder ? { folder, rest: match[4]! } : null;
-	});
+	const cdSplitView = $derived(cdSplit(denseTarget));
 	const denseIsError = $derived(tool?.result?.is_error === true);
 	const denseReqLabel = $derived(requestNumber ?? tool?.request_id);
 	const denseBytes = $derived(tool?.result?.content_bytes ?? null);
@@ -226,12 +220,12 @@
 							!cardExpanded && 'tcc-call__target--clamped'
 						)}
 					>
-						{#if cdSplit && !cardExpanded}
-							<span class="text-[var(--text-3)]">{cdSplit.folder}</span><ChevronRight
+						{#if cdSplitView && !cardExpanded}
+							<span class="text-[var(--text-3)]">{cdSplitView.folder}</span><ChevronRight
 								size={10}
 								class="mx-0.5 inline text-[var(--text-faint)]"
 								aria-hidden="true"
-							/>{cdSplit.rest}
+							/>{cdSplitView.rest}
 						{:else}
 							{denseTarget}
 						{/if}
