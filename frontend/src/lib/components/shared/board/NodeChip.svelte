@@ -90,10 +90,8 @@
 	const nameSize = $derived(
 		isService ? 9 : kind === 'agent' || kind === 'tool' || kind === 'group' ? 10 : 11
 	);
-	/** A title or a sentence-like label wraps at its spaces; a hyphenated type name stays on one line. */
-	const wrapsName = $derived(
-		kind === 'session' || (!isService && /\s/.test(name.trim()) && name.trim().length > 18)
-	);
+	/** A name wraps at a hyphen or space only when it is wider than the node, so a long name is shown whole; service names stay on one line. */
+	const wrapsName = $derived(!isService);
 	const selected = $derived(state === 'selected');
 
 	const ringToken = $derived(RING[state] ?? `var(--ident-${family}-line)`);
@@ -197,17 +195,12 @@
 	.node-chip__name {
 		font-family: var(--font-mono);
 		line-height: 1.1;
-		/* One line, so the text block is never taller than its node; the chip is sized for its names, and a name that still does not fit ends in an ellipsis with the full name in the button's title. */
-		min-width: 0;
+		/* One line, so the text block is never taller than its node. The board is laid out for its longest names and never zooms below the size they fit at, so a name is shown whole, never cut. */
 		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
-	/* A title or label with spaces wraps to the lines the node has instead of ending in an ellipsis. */
+	/* A title or label with spaces wraps to the lines the node has. */
 	.node-chip__name--wrap {
 		white-space: normal;
-		overflow: visible;
-		text-overflow: clip;
 		overflow-wrap: anywhere;
 	}
 	.node-chip__name.machine {
@@ -219,9 +212,6 @@
 		font-size: max(9px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		line-height: 1.1;
-		min-width: 0;
 		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 </style>

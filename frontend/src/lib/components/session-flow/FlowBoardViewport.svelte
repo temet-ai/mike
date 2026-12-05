@@ -14,7 +14,10 @@
 		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
 	} = $props();
 
-	const MIN_ZOOM = 0.4;
+	// The board's labels and chips are drawn at their natural size with text raised to a 9px on-screen
+	// floor. Below this zoom the raised text outgrows its nodes and columns (labels collide, names spill),
+	// so neither fit nor the zoom buttons go lower: a board that does not fit scrolls instead.
+	const MIN_ZOOM = 0.55;
 	const MAX_ZOOM = 2;
 	const ZOOM_STEP = 0.15;
 	const MAX_FIT_HEIGHT_VH = 78;
@@ -78,8 +81,12 @@
 		if (naturalW <= 0 || frameW <= 0 || naturalH <= 0) return 1;
 		const widthScale = frameW / naturalW;
 		const heightScale = maxHeightPx > 0 ? maxHeightPx / naturalH : widthScale;
-		return Math.min(widthScale, heightScale, 1);
+		return Math.max(MIN_ZOOM, Math.min(widthScale, heightScale, 1));
 	});
+	// A board too tall to fit at the minimum zoom shows in full height and the page scrolls past it.
+	const fitTallerThanView = $derived(
+		naturalH > 0 && frameW > 0 && naturalH * fitScale > maxHeightPx && fitScale === MIN_ZOOM
+	);
 
 	let userZoom = $state<number | null>(null);
 	// A phone-width frame would fit the 1480px board at about a quarter scale, where the chip text is
@@ -99,11 +106,12 @@
 	const MIN_SCREEN_TEXT_PX = 9;
 	const textFloorPx = $derived(round2(MIN_SCREEN_TEXT_PX / Math.min(zoom, 1)));
 	const fitOffsetX = $derived(isFit ? Math.max(0, (frameW - naturalW * zoom) / 2) : 0);
-	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(maxHeightPx)));
+	const heightCapPx = $derived(isFit && fitTallerThanView ? Infinity : maxHeightPx);
+	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(heightCapPx)));
 
 	function clampPan(nextX: number, nextY: number, atZoom: number): { x: number; y: number } {
 		const contentW = naturalW * atZoom;
-		const contentH = Math.min(naturalH * atZoom, maxHeightPx);
+		const contentH = Math.min(naturalH * atZoom, heightCapPx);
 		const minX = Math.min(0, frameW - contentW);
 		const minY = Math.min(0, frameEl!.clientHeight - contentH);
 		return { x: clamp(nextX, minX, 0), y: clamp(nextY, minY, 0) };

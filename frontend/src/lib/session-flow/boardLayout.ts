@@ -59,7 +59,7 @@ const CW = 272;
 /** The session column's nodes: wide enough for "IDLE · 3 AGENTS RUNNING" inside the border. */
 const S_NODE_X = 48;
 const S_NODE_W = 288;
-const CH = 56;
+const CH = 58;
 /** Tool chips hold a name and a state that may wrap to two lines. */
 const TOOL_W = 240;
 const TOOL_H = 52;

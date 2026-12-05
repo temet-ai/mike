@@ -48,7 +48,7 @@ export interface FlowStoreLimits {
 const DEFAULT_LIMITS: FlowStoreLimits = {
 	activities: 10000,
 	relationships: 2000,
-	actors: 256,
+	actors: 1024,
 	overlay: 256,
 	pagesPerTraversal: 1000
 };

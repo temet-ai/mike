@@ -15,7 +15,7 @@
 	play={async ({ canvasElement }) => {
 		const fitBtn = await waitFor(() => {
 			const el = canvasElement.querySelector<HTMLButtonElement>(
-				':not([data-frame="narrow"]) > .fbv [aria-label="Fit board to view"]'
+				':not([data-frame="narrow"]):not([data-frame="tall"]) > .fbv [aria-label="Fit board to view"]'
 			);
 			if (!el) throw new Error('fit button not mounted yet');
 			return el;
@@ -87,6 +87,14 @@
 
 		await userEvent.click(fitBtn);
 		await waitFor(() => expect(fitBtn).toHaveTextContent('Fit'));
+
+		// A board too tall to fit never shrinks below the size its labels fit at: it shows in full height.
+		const tallInner = canvasElement.querySelector<HTMLDivElement>(
+			'[data-frame="tall"] .fbv-inner'
+		)!;
+		const tallFrame = canvasElement.querySelector<HTMLDivElement>('[data-frame="tall"] .fbv-frame')!;
+		await waitFor(() => expect(scaleOf(tallInner)).toBeCloseTo(0.55, 2));
+		await expect(tallFrame.getBoundingClientRect().height).toBeCloseTo(4000 * 0.55, 0);
 	}}
 >
 	{#snippet template()}
@@ -110,6 +118,13 @@
 						Tools row (Shell / Files / Mike MCP)
 					</div>
 				</div>
+			</FlowBoardViewport>
+		</div>
+		<div style="max-width: 1800px;" data-design="funk" data-frame="tall">
+			<FlowBoardViewport>
+				<div
+					style="position: relative; width: 1372px; height: 4000px; background: var(--surface-2);"
+				></div>
 			</FlowBoardViewport>
 		</div>
 		<div style="width: 22.5rem;" data-design="funk" data-frame="narrow">
