@@ -15,7 +15,7 @@
 			agent_id: 1,
 			authority: 'redirect',
 			mode: 'augment',
-			model: 'google/gemini-3.5-flash-lite',
+			model: '',
 			priority: 0,
 			enabled: true,
 			auto_enrol: false,
@@ -100,7 +100,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(await canvas.findByText(/1327 active/)).toBeInTheDocument();
+		await expect(await canvas.findByText(/1,327 active/)).toBeInTheDocument();
 		await expect(await canvas.findByText(/5 active/)).toBeInTheDocument();
 
 		await expect(await canvas.findByText(/1 active/)).toBeInTheDocument();
@@ -108,12 +108,17 @@
 
 		await expect(await canvas.findByText('0 · manual only')).toBeInTheDocument();
 
-		const verifierToggle = await canvas.findByRole('button', {
+		// Every steerer is global and none has a model: the header says so once and the columns are gone.
+		await expect(await canvas.findByText('All global')).toBeInTheDocument();
+		await expect(canvas.queryByText('Scope')).toBeNull();
+		await expect(canvas.queryByText('Model')).toBeNull();
+
+		const verifierToggle = await canvas.findByRole('switch', {
 			name: /Disable Verifier/
 		});
 		await userEvent.click(verifierToggle);
 		await expect(
-			await canvas.findByRole('button', { name: /Enable Verifier/ })
+			await canvas.findByRole('switch', { name: /Enable Verifier/ })
 		).toBeInTheDocument();
 	}}
 >

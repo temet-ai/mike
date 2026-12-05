@@ -3,6 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { WrightProblem } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
 	import {
 		dayAndTime,
@@ -107,13 +108,15 @@
 			{/if}
 		</span>
 		{#if !bare || figures.length === 0}
-			<span class="problem__resource" title={shown.title}>{shown.text}</span>
+			<span class="problem__resource" title={shown.title}>
+				<InlineMarkdown text={shown.text} />
+			</span>
 		{/if}
 		{#if figures.length > 0}<span
 				class="problem__meta"
 				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}
 			>
-				{shownFigures.join(' · ')}
+				<InlineMarkdown text={shownFigures.join(' · ')} />
 			</span>{/if}
 	</button>
 	<div class="problem__metaline">

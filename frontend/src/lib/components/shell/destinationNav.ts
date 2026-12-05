@@ -104,7 +104,7 @@ export const NAV: NavGroup[] = [
 				label: 'Sessions',
 				href: '/sessions',
 				icon: Layers,
-				hint: 'All captured sessions, grouped by project'
+				hint: 'Everything captured, grouped by project'
 			},
 			{
 				label: 'What the judge did',
@@ -124,14 +124,14 @@ export const NAV: NavGroup[] = [
 				label: 'Judge',
 				href: '/sessions/labelling',
 				icon: Scale,
-				hint: 'How the judge labels your turns and sessions, how accurate it is, what it costs',
+				hint: 'Turn and session labels, their accuracy and cost',
 				indent: true
 			},
 			{
 				label: 'Judge accuracy',
 				href: '/sessions/labelling/accuracy',
 				icon: ListChecks,
-				hint: 'Each run in turn',
+				hint: 'Precision and recall per run',
 				indent: true
 			},
 			{
@@ -162,13 +162,13 @@ export const NAV: NavGroup[] = [
 				label: 'Steering Monitor',
 				href: '/steering',
 				icon: Radar,
-				hint: 'Live steering monitor — cross-session steerer activity'
+				hint: 'Live fires and suppressions across all sessions'
 			},
 			{
 				label: 'Steerers',
 				href: '/steerers',
 				icon: ShieldCheck,
-				hint: 'Manage steerers, enrolments, and configuration'
+				hint: 'Roster, enrolments, prompts and configuration'
 			}
 		]
 	},
@@ -180,50 +180,50 @@ export const NAV: NavGroup[] = [
 				label: 'Flagged responses',
 				href: '/analysis',
 				icon: LineChart,
-				hint: 'Responses flagged for unbacked claims, blame-shifting, and avoided work'
+				hint: 'Unbacked claims, blame-shifting and avoided work'
 			},
 			{
 				label: 'Prompts',
 				href: '/prompts',
 				icon: BookText,
-				hint: 'Captured system-prompt compositions'
+				hint: 'Captured system text, by composition'
 			},
 			{
 				label: 'Agents',
 				href: '/agents',
 				icon: Users,
-				hint: 'Claude agents observed in captured sessions'
+				hint: 'Every delegate seen across captured work'
 			},
 			{
 				label: 'Fleet',
 				href: '/fleet',
 				icon: Network,
-				hint: 'Session fleet canvas — captured sessions and the messages linking them'
+				hint: 'Canvas of sessions and the messages between them'
 			},
 			{
 				label: 'Tools',
 				href: '/tools',
 				icon: Wrench,
-				hint: 'Cross-session tool-call feed — every tool use captured, filterable by name and project, errors marked inline'
+				hint: 'Every call made, by project and name; errors marked'
 			},
 			{
 				label: 'Code findings',
 				href: '/code-findings',
 				icon: ScanSearch,
-				hint: 'Which code rules fire, whether sessions are told, and whether they fix what they are told'
+				hint: 'Rules that fire, who is told, and what gets fixed'
 			},
 			{
 				label: 'Agent dispatches',
 				href: '/diagnostics/agent-dispatches',
 				icon: Users,
-				hint: 'Cross-session list of sub-agent spawns (Task tool calls)',
+				hint: 'Spawns made through the Task call, across sessions',
 				indent: true
 			},
 			{
 				label: 'Prompt cache',
 				href: '/diagnostics/prompt-cache',
 				icon: DatabaseZap,
-				hint: 'Requests that rewrote prompt cache they should have read, and what changed the prompt',
+				hint: 'Requests that rewrote what they should have read, and why',
 				indent: true
 			}
 		]
@@ -236,80 +236,85 @@ export const NAV: NavGroup[] = [
 				label: 'Wright',
 				href: '/wright',
 				icon: Hammer,
-				hint: 'What is wrong in mike, what Wright did about it, and a chat with it'
+				hint: 'Faults in mike, their causes and fixes, and a chat'
 			},
 			{
 				label: 'Memory',
 				href: '/memory',
 				icon: BrainCircuit,
-				hint: 'What memory consolidation has done to your lessons — promotions, archives, and restores'
+				hint: 'Promotions, archives and restores of your lessons'
 			},
 			{
 				label: 'Skills',
 				href: '/skills',
 				icon: BookOpen,
-				hint: 'The skills mike writes into your projects from their lessons, and your say over them'
+				hint: 'Written from lessons, with your say over each'
 			},
 			{
 				label: 'Proposals',
 				href: '/proposals',
 				icon: FilePen,
-				hint: 'Lessons that belong in a rule or an agent definition, for you to accept or decline'
+				hint: 'Lessons for a rule or agent file, to accept or decline'
 			},
 			{
 				label: 'Memory diagnostics',
 				href: '/diagnostics/memory',
 				icon: Activity,
-				hint: 'Memory diagnostics — RSS, store byte budget, eviction pressure'
+				hint: 'RSS, store byte budget, eviction pressure'
 			},
-			{ label: 'Settings', href: '/settings', icon: Settings, hint: 'System feature toggles' },
+			{
+				label: 'Settings',
+				href: '/settings',
+				icon: Settings,
+				hint: 'Switches for every mike feature'
+			},
 			{
 				label: 'Steering',
 				href: '/settings/steering',
 				icon: Radar,
-				hint: 'Steerer fleet configuration — model, thresholds, sub-judges, decision points',
+				hint: 'Models, thresholds, sub-judges and decision points',
 				indent: true
 			},
 			{
 				label: 'Workers',
 				href: '/settings/workers',
 				icon: Cpu,
-				hint: 'Background workers — lesson worker, harvester, retention sweep, DB resync',
+				hint: 'Lesson worker, harvester, retention sweep, DB resync',
 				indent: true
 			},
 			{
 				label: 'Assistants',
 				href: '/settings/assistants',
 				icon: Bot,
-				hint: 'Prompt assistant — model, what it can read, budget',
+				hint: 'Prompt rewriting: model, what it can read, budget',
 				indent: true
 			},
 			{
 				label: 'Embedding',
 				href: '/settings/embedding',
 				icon: Boxes,
-				hint: 'Embedding model + endpoint for memory recall',
+				hint: 'Model and endpoint behind memory recall',
 				indent: true
 			},
 			{
 				label: 'Reranker',
 				href: '/settings/reranker',
 				icon: ArrowDownWideNarrow,
-				hint: 'Reranker model, endpoint, search ranking and the overnight pass that tunes it',
+				hint: 'Model, endpoint, search ranking, overnight tuning',
 				indent: true
 			},
 			{
 				label: 'Flagging',
 				href: '/settings/flagging',
 				icon: ScanText,
-				hint: 'Flags unbacked claims, blame-shifting, and avoided work in model responses; can inject a live correction',
+				hint: 'Unbacked claims and avoided work, with a live correction',
 				indent: true
 			},
 			{
 				label: 'Integrations',
 				href: '/settings/integrations',
 				icon: Plug,
-				hint: 'External services this app talks to — OpenRouter account, balance, and per-model traffic captured on the wire',
+				hint: 'OpenRouter account, balance and traffic per model',
 				indent: true
 			},
 			{ label: 'Help', href: '/help', icon: HelpCircle, hint: 'Docs, glossary, and guides' }

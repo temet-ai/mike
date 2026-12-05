@@ -361,14 +361,18 @@ describe('evidenceFigures', () => {
 			window_mean_ms: 3278.5,
 			rows_per_call: 13
 		});
-		expect(figures.slice(0, 4)).toEqual([
-			'mean 3.3 s',
-			'max 4.7 s',
-			'28 calls',
-			'13 rows a call'
-		]);
+		expect(figures.slice(0, 4)).toEqual(['mean 3.3 s', 'max 4.7 s', '28 calls', '13 rows a call']);
 		expect(figures).toHaveLength(5);
 		expect(figures).toContain('1,099,607 blocks a call');
+	});
+});
+
+describe('evidenceFigures calls', () => {
+	it('says the all-time count is the count in all, not a second count of calls', () => {
+		const figures = evidenceFigures({ window_calls: 118, calls: 5061, calls_per_hour: 141.6 });
+		expect(figures).toContain('118 calls');
+		expect(figures).toContain('5,061 in all');
+		expect(figures.filter((f) => f.endsWith('calls'))).toEqual(['118 calls']);
 	});
 });
 

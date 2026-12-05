@@ -28,8 +28,7 @@ export const SETTINGS_DESTINATIONS = [
 
 /** What a settings tab holds, for the tabs the sidebar navigation has no line for. */
 export const SETTINGS_HINTS: Readonly<Record<string, string>> = {
-	'/settings/knowledge': 'The tables mike embeds for search and recall, and which are on',
-	'/settings/setup': 'Each step of mike setup and what mike found on this machine',
-	'/settings/history':
-		'Every change to settings, toggles and steerers, with the value before and after'
+	'/settings/knowledge': 'Which tables are embedded for search and recall',
+	'/settings/setup': 'Each setup step and what was found on this machine',
+	'/settings/history': 'Every change, with the value before and after'
 };

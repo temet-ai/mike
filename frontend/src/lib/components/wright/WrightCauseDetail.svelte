@@ -8,6 +8,7 @@ confirm first.
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { AbsorbedCause, WrightCause, WrightProblem } from '$lib/api/wright';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import type { Feed } from '$lib/wright/feed';
@@ -15,6 +16,7 @@ confirm first.
 		causeArea,
 		engineerLine,
 		mergeKeyText,
+		mergeSameAsCause,
 		problemsText,
 		scoreBreakdown
 	} from '$lib/wright/causes';
@@ -65,16 +67,10 @@ confirm first.
 	const score = $derived(scoreBreakdown(cause));
 	const engineer = $derived(engineerLine(cause, maxAttempts));
 
-	/** A merge of the same check and statement as this cause adds nothing to say but who merged and when. */
-	function sameAsCause(merge: AbsorbedCause): boolean {
-		const bare = (text: string): string => text.replace(/^query \S+: /, '').trim();
-		const mine = bare(cause.statement ?? cause.resource);
-		const theirs = bare(mergeKeyText(merge.key));
-		return (
-			merge.check_name === cause.check_name &&
-			(mine === theirs || mine.startsWith(theirs) || theirs.startsWith(mine))
-		);
-	}
+	/** The cause row's "N merged" says who and when for a merge that adds nothing; only a merge with something to say or to undo is listed. */
+	const listed = $derived(
+		cause.absorbed.filter((merge) => !mergeSameAsCause(cause, merge) || merge.can_separate)
+	);
 
 	const lone = $derived(problems?.rows.length === 1);
 
@@ -112,23 +108,24 @@ confirm first.
 		{/if}
 	</div>
 
-	{#if cause.absorbed.length > 0}
+	{#if listed.length > 0}
 		<div class="cd__section">
-			<h3 class="machine cd__h">Merged into this cause</h3>
-			<ul class="cd__merges" role="list">
-				{#each cause.absorbed as merge (merge.merge_id)}
+			<ul class="cd__merges" role="list" aria-label="Causes merged into this one">
+				{#each listed as merge (merge.merge_id)}
 					<li class="cd__merge">
 						<span class="cd__merge-text">
-							{#if !sameAsCause(merge)}
+							{#if !mergeSameAsCause(cause, merge)}
 								<span class="cd__line">{problemTitle(merge.check_name)}</span>
-								<span class="cd__note cd__key">{mergeKeyText(merge.key)}</span>
+								<span class="cd__note cd__key">
+									<MarkdownText text={mergeKeyText(merge.key)} />
+								</span>
+								<span class="cd__note">
+									{problemsText(merge.problems)} · merged by {merge.by === 'operator'
+										? 'you'
+										: "Wright's engineer"}
+									{dayAndTimeInline(merge.created_at)}
+								</span>
 							{/if}
-							<span class="cd__note">
-								{#if !sameAsCause(merge)}{problemsText(merge.problems)} · {/if}{sameAsCause(merge)
-									? 'Merged'
-									: 'merged'} by {merge.by === 'operator' ? 'you' : "Wright's engineer"}
-								{dayAndTimeInline(merge.created_at)}
-							</span>
 						</span>
 						<span class="cd__merge-slot">
 							{#if merge.can_separate}
@@ -174,7 +171,13 @@ confirm first.
 		{:else}
 			<ul class="cd__problems" role="list" aria-label="Open problems of cause {cause.cause_id}">
 				{#each problems.rows as row (row.id)}
-					<WrightProblemRow problem={row} grouped bare={lone} unmarkedState="open" onOpen={onOpenProblem}>
+					<WrightProblemRow
+						problem={row}
+						grouped
+						bare={lone}
+						unmarkedState="open"
+						onOpen={onOpenProblem}
+					>
 						{@render problem?.(row)}
 					</WrightProblemRow>
 				{/each}
@@ -229,9 +232,9 @@ confirm first.
 
 	/* A merged statement can be hundreds of lines: it scrolls in its own box. */
 	.cd__key {
+		display: block;
 		max-block-size: 24rem;
 		overflow: auto;
-		white-space: pre-wrap;
 	}
 
 	.cd__score {
@@ -259,14 +262,24 @@ confirm first.
 		list-style: none;
 	}
 
+	/* The problems start at the section's own edge and heading gap, like every other section. */
+	.cd__problems :global(.problem:first-child) {
+		padding-block-start: 0;
+	}
+
+	.cd__problems :global(.problem) {
+		padding-inline: 0;
+	}
+
 	.cd__merge {
 		display: flex;
 		align-items: flex-start;
 		gap: var(--space-3);
-		padding-block: var(--space-2);
 	}
 
 	.cd__merge:not(:first-child) {
+		margin-top: var(--space-2);
+		padding-top: var(--space-2);
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
 
@@ -290,7 +303,9 @@ confirm first.
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		/* The "N new" button keeps its height without pushing the heading's own gap open. */
 		min-block-size: 1.75rem;
+		margin-block: -0.4rem;
 	}
 
 	.cd__held {

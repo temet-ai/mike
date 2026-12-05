@@ -84,7 +84,7 @@
 			</div>
 		</Tabs.Content>
 		<Tabs.Content value="fleet" class="min-h-0 overflow-auto">
-			<div class="sh-panel" in:fade={{ duration: 120 }}>
+			<div class="sh-panel sh-panel--inset" in:fade={{ duration: 120 }}>
 				<SteererFleet store={liveStore} onCount={(n) => (fleetCount = n)} />
 			</div>
 		</Tabs.Content>
@@ -111,6 +111,11 @@
 	.sh-panel {
 		min-height: 0;
 		height: 100%;
+	}
+	/* The roster lines up with the page title and the tabs above it. */
+	.sh-panel--inset {
+		padding-inline: var(--space-5);
+		box-sizing: border-box;
 	}
 	.sh-tab-count {
 		color: var(--text-3);

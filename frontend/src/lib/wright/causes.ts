@@ -1,4 +1,4 @@
-import type { NotInvestigatedBecause, WrightCause } from '$lib/api/wright';
+import type { AbsorbedCause, NotInvestigatedBecause, WrightCause } from '$lib/api/wright';
 import { commonState } from '$lib/wright/present';
 
 /**
@@ -85,6 +85,25 @@ export function problemsText(count: number): string {
 /** A merge's key is `resource:<statement>`; the page says the statement. */
 export function mergeKeyText(key: string): string {
 	return key.replace(/^resource:/, '');
+}
+
+/** A merge of the same check and statement as its cause adds nothing to say but who merged and when. */
+export function mergeSameAsCause(cause: WrightCause, merge: AbsorbedCause): boolean {
+	const bare = (text: string): string => text.replace(/^query \S+: /, '').trim();
+	const mine = bare(cause.statement ?? cause.resource);
+	const theirs = bare(mergeKeyText(merge.key));
+	return (
+		merge.check_name === cause.check_name &&
+		(mine === theirs || mine.startsWith(theirs) || theirs.startsWith(mine))
+	);
+}
+
+/** "1 merged · by Wright's engineer 26 Nov 09:48": one merge that says nothing new states who and when; otherwise the count. */
+export function mergedText(cause: WrightCause, when: (iso: string) => string): string {
+	const count = `${cause.absorbed.length} merged`;
+	const only = cause.absorbed.length === 1 ? cause.absorbed[0]! : null;
+	if (only === null || !mergeSameAsCause(cause, only)) return count;
+	return `${count} · by ${only.by === 'operator' ? 'you' : "Wright's engineer"} ${when(only.created_at)}`;
 }
 
 export function observationsText(count: number): string {

@@ -89,7 +89,7 @@ function figureNumber(value: number): string {
 }
 
 /** A duration the way it is read: "820 ms", "3.3 s", "2 min 47 s". */
-function durationText(ms: number): string {
+export function durationText(ms: number): string {
 	if (Math.abs(ms) < 1000) return `${figureNumber(ms)} ms`;
 	if (Math.abs(ms) < 60_000) return `${Math.round(ms / 100) / 10} s`;
 	const seconds = Math.round(ms / 1000);
@@ -115,6 +115,9 @@ function figureWords(key: string, value: number, evidence: Record<string, unknow
 	const stem = figureStem(key);
 	if (stem.endsWith('_ms'))
 		return `${humanise(stem.slice(0, -3)).toLowerCase()} ${durationText(value)}`;
+	if (key === 'calls' && typeof evidence.window_calls === 'number') {
+		return `${figureNumber(value)} in all`;
+	}
 	if (stem === 'calls') return `${figureNumber(value)} ${value === 1 ? 'call' : 'calls'}`;
 	if (key === 'left_undone') {
 		return typeof evidence.total === 'number'

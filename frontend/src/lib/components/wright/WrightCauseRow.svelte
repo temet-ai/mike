@@ -33,6 +33,8 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	import type { WrightCause } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
@@ -44,6 +46,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		causeState,
 		causeTooltip,
 		isMoved,
+		mergedText,
 		openFor,
 		problemsText,
 		type CauseState,
@@ -137,7 +140,9 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		}
 	});
 
-	const shown = $derived(resourceDisplay(cause.statement, cause.resource, cause.check_name, evidence));
+	const shown = $derived(
+		resourceDisplay(cause.statement, cause.resource, cause.check_name, evidence)
+	);
 	const reached = $derived(causeState(cause, waitedHours));
 	const badge = $derived(causeBadge(reached));
 	const Glyph = $derived(GLYPH[reached]);
@@ -273,7 +278,9 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 					</span>
 				{/if}
 			</span>
-			<span class="cause__resource" title={shown.title} bind:this={resourceEl}>{shown.text}</span>
+			<span class="cause__resource" title={shown.title} bind:this={resourceEl}>
+				<InlineMarkdown text={shown.text} />
+			</span>
 		</button>
 		{#if !readonly}
 			<div class="cause__actions" role="group" aria-label="Actions for {cause.check_name}">
@@ -353,7 +360,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			{/if}
 			{#if cause.absorbed.length > 0}
 				<span class="cause__tag">
-					<GitMerge size={11} aria-hidden="true" />{cause.absorbed.length} merged
+					<GitMerge size={11} aria-hidden="true" />{mergedText(cause, dayAndTimeInline)}
 				</span>
 			{/if}
 		</span>
@@ -367,7 +374,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			{#if cut}
 				<div class="cause__section">
 					<h3 class="machine cause__h">{cause.statement === null ? 'Resource' : 'Statement'}</h3>
-					<p class="cause__full">{shown.text}</p>
+					<div class="cause__full"><MarkdownText text={shown.text} /></div>
 				</div>
 			{/if}
 			{#if stands.length > 0}
@@ -619,7 +626,6 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--text-1);
-		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		/* A long statement scrolls in its own box rather than pushing the page down. */
 		max-block-size: 24rem;

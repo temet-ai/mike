@@ -189,9 +189,14 @@
 	{:else if summary}
 		{#if metrics}
 			<div class="gq-audit">
-				<p class="gq-line" class:gq-audit--fires={metrics.audit.audit_set_fires > 0} data-guard-audit>
-					{metrics.audit.audit_set_fires} would have fired on {metrics.audit.audit_set_sessions} seat and
-					template sessions since {formatSastDay(metrics.since)}
+				<p
+					class="gq-line"
+					class:gq-audit--fires={metrics.audit.audit_set_fires > 0}
+					data-guard-audit
+				>
+					{metrics.audit.audit_set_fires.toLocaleString('en-GB')} would have fired on {metrics.audit.audit_set_sessions.toLocaleString(
+						'en-GB'
+					)} seat and template sessions since {formatSastDay(metrics.since)}
 				</p>
 				{#if sharedCounts || sharedEffect}
 					<p class="gq-line">

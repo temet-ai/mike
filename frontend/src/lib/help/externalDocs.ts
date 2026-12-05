@@ -16,44 +16,42 @@ export const EXTERNAL_DOCS: ExternalDoc[] = [
 	{
 		label: 'Installed setup',
 		href: INSTALLED_SETUP_DOC_HREF,
-		description: 'Configure an installed copy, choose persistence, and make a first capture.',
+		description: 'Configure a copy, choose persistence, first capture',
 		group: 'project',
 		internal: true
 	},
 	{
 		label: 'Configuration and import',
 		href: '/help/docs/configuration-and-import',
-		description:
-			'Select private configuration, import legacy dotenv values, and distinguish live settings.',
+		description: 'Private configuration, dotenv import, live settings',
 		group: 'project',
 		internal: true
 	},
 	{
 		label: 'Connections and privacy',
 		href: CONNECTIONS_DOC_HREF,
-		description:
-			'Wrapper, standalone proxy, MCP, browser, capture requirements, and trust boundaries.',
+		description: 'Wrapper, proxy, MCP, browser and trust boundaries',
 		group: 'project',
 		internal: true
 	},
 	{
 		label: 'Recovery and maintenance',
 		href: RECOVERY_DOC_HREF,
-		description: 'Troubleshoot capture, restart safely, protect history, and report a problem.',
+		description: 'Troubleshoot capture, restart, protect history',
 		group: 'project',
 		internal: true
 	},
 	{
 		label: 'Threads',
 		href: '/help/docs/threads',
-		description: 'Work threads per project: state, acceptance criteria, history and editing.',
+		description: 'State, acceptance criteria, history and editing',
 		group: 'project',
 		internal: true
 	},
 	{
 		label: 'Decisions',
 		href: '/help/docs/decisions',
-		description: 'Decision points: the switch, modes, the track-record table and the pre-check.',
+		description: 'The switch, modes, track record and pre-check',
 		group: 'project',
 		internal: true
 	},

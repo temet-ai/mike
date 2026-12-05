@@ -162,8 +162,9 @@
 				id: `setting:${key}`,
 				section: 'settings',
 				title: key.startsWith('client_serves_') ? `${f.label} · served by tether` : f.label,
-				description: f.description,
-				keywords: `settings switch ${f.find ?? ''}`,
+				// The full description is searched, not listed: a switch's row is its name.
+				description: '',
+				keywords: `settings switch ${f.description} ${f.find ?? ''}`,
 				icon: Settings,
 				href: '/settings',
 				search: `?find=${encodeURIComponent(f.label)}`
@@ -191,14 +192,14 @@
 		{
 			id: 'page:tool-errors',
 			title: 'Tool errors',
-			description: 'Errored tool calls — the errors-only view of the Tools feed.',
+			description: 'Only the calls that failed',
 			href: '/tools#errors',
 			icon: AlertTriangle
 		},
 		{
 			id: 'page:volatile-lines',
 			title: 'Volatile lines',
-			description: 'Regex catalogue for session-derived volatile prompt lines.',
+			description: 'Patterns that match per-session text in prompts',
 			href: '/prompts/volatile-lines',
 			icon: Braces
 		}
@@ -278,7 +279,7 @@
 			id: 'action:filter-workbench',
 			section: 'actions',
 			title: 'Open filter workbench',
-			description: 'Author and manage filter rules on the dedicated workbench page.',
+			description: 'Write and manage rewrite rules',
 			icon: Filter,
 			run: () => {
 				void goto(resolve('/filter/workbench'));

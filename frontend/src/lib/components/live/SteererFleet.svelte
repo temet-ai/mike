@@ -11,6 +11,8 @@
 	import type { Authority, SteeringMode } from '$lib/steering';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { Switch } from '$lib/components/ui/switch';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Plus, Bot, Zap, ShieldAlert } from '@lucide/svelte';
 
 	interface Props {
@@ -87,6 +89,22 @@
 		return liveStore.perSteerer.get(name) ?? null;
 	}
 
+	/** A column nobody fills is left out; a scope every steerer shares is said once in the header. */
+	const showScope = $derived(steerers.some((s) => s.project_path));
+	const showModel = $derived(steerers.some((s) => s.model));
+	const showActivity = $derived(steerers.some((s) => liveCounters(s.name) !== null));
+	const columns = $derived(
+		[
+			'2.75rem',
+			'minmax(0, 1fr)',
+			'4.5rem',
+			'9.5rem',
+			...(showScope ? ['10rem'] : []),
+			...(showModel ? ['11rem'] : []),
+			...(showActivity ? ['8.5rem'] : [])
+		].join(' ')
+	);
+
 	interface Accent {
 		fg: string;
 		bg: string;
@@ -133,9 +151,9 @@
 			<span class="st-tag-backing">
 				<h2 class="st-tag" data-augmented-ui="tl-clip br-clip border">Steerer Fleet</h2>
 			</span>
-			<p class="st-subtitle">
-				Registered steerers — manage the team, edit prompts, enrol sessions.
-			</p>
+			{#if steerers.length > 0 && !showScope}
+				<span class="st-subtitle">All global</span>
+			{/if}
 		</div>
 		<div class="st-header__actions">
 			<Button variant="outline" href={resolve('steering/new')}>
@@ -186,101 +204,83 @@
 
 	{#if steerers.length > 0}
 		<div class="st-table-wrap" aria-label="Steerer fleet">
-			<div class="st-thead">
-				<span class="st-th st-th--enabled">On</span>
-				<span class="st-th st-th--name">Name</span>
-				<span class="st-th st-th--abilities">Abilities</span>
-				<span class="st-th st-th--scope">Scope</span>
-				<span class="st-th st-th--model">Model</span>
-				<span class="st-th st-th--priority">Priority</span>
-				<span class="st-th st-th--enrolment">Enrolment</span>
-				<span class="st-th st-th--activity">Live activity</span>
+			<div class="st-thead" style="grid-template-columns: {columns};">
+				<span class="st-th">On</span>
+				<span class="st-th">Steerer</span>
+				<span class="st-th">Priority</span>
+				<span class="st-th">Enrolment</span>
+				{#if showScope}<span class="st-th">Scope</span>{/if}
+				{#if showModel}<span class="st-th">Model</span>{/if}
+				{#if showActivity}<span class="st-th">Live activity</span>{/if}
 			</div>
 
 			{#each steerers as s (s.id)}
 				{@const live = liveCounters(s.name)}
 				{@const authAccent = authorityAccent(s.authority)}
 				{@const modeAcc = modeAccent(s.mode)}
-				<div class="st-row" class:st-row--disabled={!s.enabled}>
+				<div
+					class="st-row"
+					class:st-row--disabled={!s.enabled}
+					style="grid-template-columns: {columns};"
+				>
 					<div class="st-td st-td--enabled">
-						<button
-							type="button"
-							class="st-toggle"
-							class:st-toggle--on={s.enabled}
+						<Switch
+							bind:checked={() => s.enabled, () => void toggleEnabled(s)}
 							aria-label="{s.enabled ? 'Disable' : 'Enable'} {s.display_name}"
-							aria-pressed={s.enabled}
 							disabled={togglingId === s.id}
-							onclick={() => toggleEnabled(s)}
-						>
-							<span class="st-toggle__track" aria-hidden="true">
-								<span class="st-toggle__thumb"></span>
-							</span>
-						</button>
+						/>
 					</div>
 
 					<div class="st-td st-td--name">
 						<a href={resolve(`steering/${s.id}` as const)} class="st-link st-link--name">
-							<span class="st-name">{s.display_name}</span>
-							<span class="st-slug">{s.name}</span>
-							{#if s.description}
-								<span class="st-desc">{s.description}</span>
-							{/if}
-							{#if rowErrors.get(s.id)}
-								<span class="st-row-error" role="alert">{rowErrors.get(s.id)}</span>
-							{/if}
+							<span class="st-nameline">
+								<Tooltip text={s.name} placement="bottom">
+									{#snippet child({ props })}
+										<span class="st-name" {...props}>{s.display_name}</span>
+									{/snippet}
+								</Tooltip>
+								<span class="st-chip-backing">
+									<span
+										class="st-chip"
+										data-augmented-ui="tl-clip br-clip border"
+										style="--acc-fg: {authAccent.fg}; --acc-bg: {authAccent.bg}; --aug-border-bg: {authAccent.border};"
+									>
+										{#if s.authority === 'command'}
+											<ShieldAlert size={10} aria-hidden="true" />
+										{/if}
+										{AUTHORITY_LABELS[s.authority]}
+									</span>
+								</span>
+								<span class="st-chip-backing">
+									<span
+										class="st-chip"
+										data-augmented-ui="tl-clip br-clip border"
+										style="--acc-fg: {modeAcc.fg}; --acc-bg: {modeAcc.bg}; --aug-border-bg: {modeAcc.border};"
+									>
+										{#if s.mode === 'drive'}
+											<Zap size={10} aria-hidden="true" />
+										{/if}
+										{STEERING_MODE_LABELS[s.mode]}
+									</span>
+								</span>
+							</span>
 						</a>
 					</div>
 
-					<div class="st-td st-td--abilities">
-						<span class="st-td-label">Abilities</span>
-						<span class="st-chip-backing">
-							<span
-								class="st-chip"
-								data-augmented-ui="tl-clip br-clip border"
-								style="--acc-fg: {authAccent.fg}; --acc-bg: {authAccent.bg}; --aug-border-bg: {authAccent.border};"
-							>
-								{#if s.authority === 'command'}
-									<ShieldAlert size={10} aria-hidden="true" />
-								{/if}
-								{AUTHORITY_LABELS[s.authority]}
-							</span>
-						</span>
-						<span class="st-chip-backing">
-							<span
-								class="st-chip"
-								data-augmented-ui="tl-clip br-clip border"
-								style="--acc-fg: {modeAcc.fg}; --acc-bg: {modeAcc.bg}; --aug-border-bg: {modeAcc.border};"
-							>
-								{#if s.mode === 'drive'}
-									<Zap size={10} aria-hidden="true" />
-								{/if}
-								{STEERING_MODE_LABELS[s.mode]}
-							</span>
-						</span>
-					</div>
-
-					<div class="st-td st-td--scope">
-						<span class="st-td-label">Scope</span>
-						<span class="st-mono">{s.project_path ?? 'Global'}</span>
-					</div>
-
-					<div class="st-td st-td--model">
-						<span class="st-td-label">Model</span>
-						<span class="st-mono">{s.model}</span>
-					</div>
-
-					<div class="st-td st-td--priority">
+					<div class="st-td">
 						<span class="st-td-label">Priority</span>
 						<span class="st-mono">{s.priority}</span>
 					</div>
 
-					<div class="st-td st-td--enrolment">
+					<div class="st-td">
 						<span class="st-td-label">Enrolment</span>
 						{#if (s.active_enrolment_count ?? 0) > 0}
 							<span class="st-enrolment st-enrolment--active">
-								{s.active_enrolment_count} active{#if !s.auto_enrol}&nbsp;<span
-										class="st-enrolment-qualifier">· manual</span
-									>{/if}
+								{(s.active_enrolment_count ?? 0).toLocaleString('en-GB')} active{#if !s.auto_enrol}&nbsp;<span
+										class="st-enrolment-qualifier"
+									>
+										· manual
+									</span>{/if}
 							</span>
 						{:else if s.auto_enrol}
 							<span class="st-enrolment st-enrolment--waiting">0 · auto-enrols</span>
@@ -289,19 +289,43 @@
 						{/if}
 					</div>
 
-					<div class="st-td st-td--activity">
-						<span class="st-td-label">Live activity</span>
-						{#if live}
-							<span class="st-activity">
-								<span class="st-activity__fires">{live.fires} fired</span>
-								{#if live.suppressions > 0}
-									<span class="st-activity__supr">{live.suppressions} supr</span>
-								{/if}
-							</span>
-						{:else}
-							<span class="st-activity--idle">—</span>
-						{/if}
-					</div>
+					{#if showScope}
+						<div class="st-td st-td--scope">
+							<span class="st-td-label">Scope</span>
+							<span class="st-mono">{s.project_path ?? 'Global'}</span>
+						</div>
+					{/if}
+
+					{#if showModel}
+						<div class="st-td">
+							<span class="st-td-label">Model</span>
+							<span class="st-mono">{s.model || '—'}</span>
+						</div>
+					{/if}
+
+					{#if showActivity}
+						<div class="st-td">
+							<span class="st-td-label">Live activity</span>
+							{#if live}
+								<span class="st-activity">
+									<span class="st-activity__fires">{live.fires.toLocaleString('en-GB')} fired</span>
+									{#if live.suppressions > 0}
+										<span class="st-activity__supr">
+											{live.suppressions.toLocaleString('en-GB')} suppressed
+										</span>
+									{/if}
+								</span>
+							{:else}
+								<span class="st-activity--idle">—</span>
+							{/if}
+						</div>
+					{/if}
+					{#if s.description}
+						<p class="st-desc">{s.description}</p>
+					{/if}
+					{#if rowErrors.get(s.id)}
+						<p class="st-row-error" role="alert">{rowErrors.get(s.id)}</p>
+					{/if}
 				</div>
 			{/each}
 		</div>
@@ -472,7 +496,6 @@
 
 	.st-thead {
 		display: grid;
-		grid-template-columns: 40px 1fr 180px 110px 160px 64px 130px 140px;
 		gap: 0 12px;
 		padding: 8px 12px;
 		position: sticky;
@@ -493,7 +516,6 @@
 
 	.st-row {
 		display: grid;
-		grid-template-columns: 40px 1fr 180px 110px 160px 64px 130px 140px;
 		gap: 0 12px;
 		padding: 10px 12px;
 		border-bottom: 1px solid var(--border-subtle);
@@ -505,10 +527,6 @@
 		background: color-mix(in srgb, var(--surface-2) 40%, transparent 60%);
 	}
 
-	.st-row--disabled .st-toggle {
-		opacity: 0.45;
-	}
-
 	.st-row--disabled .st-activity,
 	.st-row--disabled .st-activity--idle {
 		opacity: 0.55;
@@ -516,7 +534,7 @@
 
 	.st-td {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		min-width: 0;
 	}
 
@@ -524,16 +542,8 @@
 		min-width: 0;
 	}
 
-	.st-td--abilities {
-		flex-wrap: wrap;
-		gap: 4px;
-	}
-
-	.st-td--model,
-	.st-td--priority,
-	.st-td--enrolment,
-	.st-td--activity {
-		align-items: center;
+	.st-td--name {
+		align-items: flex-start;
 	}
 
 	.st-enrolment {
@@ -588,10 +598,18 @@
 		line-height: 1.3;
 	}
 
-	.st-slug {
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-label);
-		color: var(--text-1);
+	.st-nameline {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+	}
+
+	/* Under the whole row, so the description has the width of the table, not of its name column. */
+	.st-desc,
+	.st-row-error {
+		grid-column: 2 / -1;
+		margin: 0;
 	}
 
 	.st-desc {
@@ -605,57 +623,6 @@
 		font-size: var(--text-label);
 		color: var(--status-danger-fg);
 		margin-top: 2px;
-	}
-
-	.st-toggle {
-		background: none;
-		border: none;
-		cursor: pointer;
-		padding: 2px;
-	}
-
-	.st-toggle:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.st-toggle__track {
-		display: block;
-		position: relative;
-		width: 28px;
-		height: 16px;
-		border-radius: 8px;
-		background: var(--surface-2);
-		border: 1px solid var(--border-subtle);
-		transition:
-			background 0.15s,
-			border-color 0.15s;
-	}
-
-	.st-toggle--on .st-toggle__track {
-		background: var(--status-success-bg);
-		border-color: var(--status-success-fg);
-		box-shadow: 0 0 0 1px var(--status-success-border);
-	}
-
-	.st-toggle__thumb {
-		display: block;
-		position: absolute;
-		top: 1px;
-		left: 1px;
-		width: 12px;
-		height: 12px;
-		border-radius: 50%;
-		background: var(--text-3);
-		transition:
-			transform 0.15s,
-			background 0.15s;
-	}
-
-	.st-toggle--on .st-toggle__thumb {
-		transform: translateX(12px);
-		background: var(--status-success-fg);
-		box-shadow: 0 0 5px var(--status-success-border);
 	}
 
 	.st-chip-backing {
@@ -710,48 +677,22 @@
 		color: var(--text-faint);
 	}
 
-	@container steerer-fleet (max-width: 1099.98px) {
+	@container steerer-fleet (max-width: 899.98px) {
 		.st-thead {
 			display: none;
 		}
+		/* The inline column list belongs to the wide table; narrow, the switch keeps one column. */
 		.st-row {
-			grid-template-columns: 28px 1fr;
-			grid-template-areas:
-				'enabled name'
-				'enabled abilities'
-				'enabled scope'
-				'enabled model'
-				'enabled priority'
-				'enabled enrolment'
-				'enabled activity';
+			grid-template-columns: 2.75rem minmax(0, 1fr) !important;
 			row-gap: 6px;
 			align-items: start;
 		}
+		.st-td {
+			grid-column: 2;
+		}
 		.st-td--enabled {
-			grid-area: enabled;
-			padding-top: 2px;
-		}
-		.st-td--name {
-			grid-area: name;
-		}
-		.st-td--abilities {
-			grid-area: abilities;
-			align-items: center;
-		}
-		.st-td--scope {
-			grid-area: scope;
-		}
-		.st-td--model {
-			grid-area: model;
-		}
-		.st-td--priority {
-			grid-area: priority;
-		}
-		.st-td--enrolment {
-			grid-area: enrolment;
-		}
-		.st-td--activity {
-			grid-area: activity;
+			grid-column: 1;
+			grid-row: 1;
 		}
 		.st-td-label {
 			display: inline-block;

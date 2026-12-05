@@ -125,7 +125,9 @@
 		</span>
 
 		{#if maxLen !== undefined}
-			<span class="pe-count">{draft.length} / {maxLen}</span>
+			<span class="pe-count">
+				{draft.length.toLocaleString('en-GB')} / {maxLen.toLocaleString('en-GB')}
+			</span>
 		{/if}
 	</div>
 </div>
