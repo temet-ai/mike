@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Checks the machine-wide heavy-build gate (scripts/lib/heavy-build.sh), plain cargo's shim
+# (scripts/lib/cargo-gate) and scripts/install-build-gate, in a scratch folder with its own gate
+# directory and HOME: no systemd scopes, no governor, no real cargo. Each case runs once.
+#
+# Usage: scripts/test-heavy-build-gate     Exit: 0 = no FAIL.
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+lib="$root/scripts/lib/heavy-build.sh"
+pass=0 fail=0
+ok() { pass=$((pass+1)); echo "PASS: $1"; }
+bad() { fail=$((fail+1)); echo "FAIL: $1"; [[ -n "${2:-}" ]] && echo "  $2"; }
+eq() { if [[ "$3" == "$2" ]]; then ok "$1"; else bad "$1" "wanted [$2] got [$3]"; fi; }
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/hbg.XXXXXX")"
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$scratch"' EXIT
+unset MIKE_HEAVY_BUILD_HELD MIKE_HEAVY_BUILD MIKE_HEAVY_BUILD_CLASS CARGO_BUILD_JOBS MIKE_BUILD_JOBS
+export MIKE_BUILD_SLICE='' MIKE_BUILD_FLOOR_MB=0 MIKE_BUILD_START_MB=0 MIKE_BUILD_SLOTS=1
+
+# job <case> <name> <class> <seconds>: one gated build that logs its start and end.
+job() {
+  MIKE_HEAVY_BUILD_DIR="$scratch/$1" bash -c '
+    source "$1"
+    heavy_build_run "$3" sh -c "echo start $2 >> \"$4\"; sleep $5; echo end $2 >> \"$4\""' \
+    _ "$lib" "$2" "$3" "$scratch/$1.log" "$4" 2>>"$scratch/$1.err"
+}
+order() { tr '\n' ',' < "$scratch/$1.log"; }
+
+# ── one work slot: the second work build waits for the first ───────────────
+job serial A work 1 & sleep 0.3; job serial B work 0.2 & wait
+eq "two work builds on one slot take turns" "start A,end A,start B,end B," "$(order serial)"
+grep -q 'slot.0: pid [0-9]* for [0-9]*s, session .*: sh -c' "$scratch/serial.err" \
+  && ok "a waiting build names the build it waits for" \
+  || bad "a waiting build names the build it waits for" "$(cat "$scratch/serial.err")"
+
+# ── a deploy build never waits for work builds ─────────────────────────────
+job deploy A work 1.5 & sleep 0.3; job deploy D deploy 0.2 & wait
+eq "a deploy build starts while the work slot is taken" "start A,start D,end D,end A," "$(order deploy)"
+
+# ── a running deploy counts as a slot: a work build waits for it ───────────
+job after D deploy 1 & sleep 0.3; job after W work 0.2 & wait
+eq "with one slot, a work build waits for a running deploy" "start D,end D,start W,end W," "$(order after)"
+
+# ── a second deploy build waits for the first ──────────────────────────────
+job deploys D1 deploy 1 & sleep 0.3; job deploys D2 deploy 0.2 & wait
+eq "deploy builds take turns" "start D1,end D1,start D2,end D2," "$(order deploys)"
+
+# ── two slots: two work builds run together ────────────────────────────────
+MIKE_BUILD_SLOTS=2 job two A work 1 & sleep 0.3; MIKE_BUILD_SLOTS=2 job two B work 0.2 & wait
+eq "two slots: two work builds overlap" "start A,start B,end B,end A," "$(order two)"
+
+# ── inside a build that holds a slot, cargo runs at once ───────────────────
+job nested A work 1.5 & sleep 0.3
+MIKE_HEAVY_BUILD_HELD=1 MIKE_HEAVY_BUILD_DIR="$scratch/nested" bash -c \
+  'source "$1"; heavy_build_run work sh -c "echo start N >> \"$2\""' _ "$lib" "$scratch/nested.log"
+wait
+eq "a nested build does not take a second slot" "start A,start N,end A," "$(order nested)"
+
+# ── a killed build frees its slot, even while its command lives on ─────────
+MIKE_HEAVY_BUILD_DIR="$scratch/killed" bash -c 'source "$1"; heavy_build_run work sleep 30' _ "$lib" &
+holder=$!
+sleep 0.5
+orphan="$(pgrep -P "$holder" | head -n 1)"
+kill -9 "$holder" 2>/dev/null
+wait "$holder" 2>/dev/null
+start=$SECONDS
+MIKE_HEAVY_BUILD_DIR="$scratch/killed" bash -c 'source "$1"; heavy_build_run work true' _ "$lib"
+if (( SECONDS - start < 3 )); then ok "a killed build's slot is free at once (its orphaned command holds no lock)"
+else bad "a killed build's slot is free at once (its orphaned command holds no lock)" "waited $((SECONDS - start))s"; fi
+[[ -n "$orphan" ]] && kill "$orphan" 2>/dev/null
+
+# ── memory: a work build waits while memory is short, then starts held back ─
+out="$(MIKE_HEAVY_BUILD_DIR="$scratch/memory" MIKE_BUILD_FLOOR_MB=100000000 MIKE_BUILD_MEMORY_WAIT=3 \
+  bash -c 'source "$1"; heavy_build_run work echo ran' _ "$lib" 2>&1)"
+[[ "$out" == *"MB of memory is available and a build starts at"* && "$out" == *"starting after 3s"* && "$out" == *ran ]] \
+  && ok "a work build waits for memory, then starts after MIKE_BUILD_MEMORY_WAIT" \
+  || bad "a work build waits for memory, then starts after MIKE_BUILD_MEMORY_WAIT" "$out"
+out="$(MIKE_HEAVY_BUILD_DIR="$scratch/memdeploy" MIKE_BUILD_FLOOR_MB=100000000 \
+  bash -c 'source "$1"; heavy_build_run deploy echo ran' _ "$lib" 2>&1)"
+eq "a deploy build does not wait for memory" "ran" "$out"
+
+# ── the job cap and the status ─────────────────────────────────────────────
+eq "the build runs on the job cap" "3" "$(MIKE_BUILD_JOBS=3 MIKE_HEAVY_BUILD_DIR="$scratch/jobs" \
+  bash -c 'source "$1"; heavy_build_run work sh -c "echo \$CARGO_BUILD_JOBS"' _ "$lib")"
+MIKE_HEAVY_BUILD_DIR="$scratch/status" bash -c 'source "$1"; heavy_build_run work sh -c "exit 7"' _ "$lib"
+eq "the build's exit status comes back" "7" "$?"
+
+# ── the subcommand under global options ────────────────────────────────────
+# shellcheck source=lib/heavy-build.sh
+source "$lib"
+eq "+toolchain and flags before the subcommand" "test" "$(heavy_build_subcommand +nightly --locked -C crates/x test -p y)"
+eq "--config takes a value" "clippy" "$(heavy_build_subcommand --config 'build.jobs=2' clippy)"
+eq "no subcommand" "" "$(heavy_build_subcommand --version)"
+heavy_build_is_heavy install && ok "install is a heavy build" || bad "install is a heavy build"
+heavy_build_is_heavy run && bad "run is exempt (it would hold a slot while the program runs)" \
+  || ok "run is exempt (it would hold a slot while the program runs)"
+
+# ── plain cargo's shim ──────────────────────────────────────────────────────
+home="$scratch/home"
+mkdir -p "$scratch/realbin" "$scratch/shimbin" "$home/.local/share/mike"
+printf '#!/bin/sh\necho "real:${MIKE_HEAVY_BUILD_HELD:-}:$*"\n' > "$scratch/realbin/cargo"
+chmod +x "$scratch/realbin/cargo"
+cp "$root/scripts/lib/cargo-gate" "$scratch/shimbin/cargo"
+cp "$lib" "$home/.local/share/mike/heavy-build.sh"
+shim_path="$scratch/shimbin:$scratch/shimbin:$scratch/realbin:$PATH"
+shim() { HOME="$home" PATH="$shim_path" MIKE_HEAVY_BUILD_DIR="$scratch/shim" cargo "$@"; }
+eq "a light subcommand goes straight to the real cargo" "real::--version" "$(shim --version)"
+out="$(shim +stable check -p x)"
+[[ "$out" =~ ^real:[0-9]+:\+stable\ check\ -p\ x$ ]] && ok "a heavy subcommand runs holding a slot, past the shim on PATH twice" \
+  || bad "a heavy subcommand runs holding a slot, past the shim on PATH twice" "$out"
+eq "MIKE_HEAVY_BUILD=off skips the gate" "real::test" "$(MIKE_HEAVY_BUILD=off shim test)"
+eq "inside a held build the shim passes through" "real:9:build" "$(MIKE_HEAVY_BUILD_HELD=9 shim build)"
+eq "no gate installed: plain cargo" "real::check" "$(HOME="$scratch/nohome" PATH="$shim_path" cargo check)"
+
+# ── the installer ───────────────────────────────────────────────────────────
+ihome="$scratch/ihome"
+mkdir -p "$ihome"
+inst() { HOME="$ihome" XDG_RUNTIME_DIR='' "$root/scripts/install-build-gate" "$@" 2>&1; }
+out="$(inst)"
+[[ "$out" == *"installed $ihome/.local/bin/cargo"* && -x "$ihome/.local/bin/cargo" \
+   && -f "$ihome/.local/share/mike/heavy-build.sh" ]] \
+  && ok "install-build-gate installs the shim and the gate" || bad "install-build-gate installs the shim and the gate" "$out"
+eq "a second run changes nothing" "" "$(inst)"
+eq "--check: up to date" "install-build-gate: up to date" "$(inst --check)"
+printf '#!/bin/sh\n# not ours\n' > "$ihome/.local/bin/cargo"
+out="$(inst)"
+[[ "$out" == *"was not written by this script"* && "$(cat "$ihome/.local/bin/cargo")" == *"not ours"* ]] \
+  && ok "a ~/.local/bin/cargo it did not write is left alone" || bad "a ~/.local/bin/cargo it did not write is left alone" "$out"
+
+echo "heavy-build gate: ${pass} passed, ${fail} failed"
+(( fail == 0 ))

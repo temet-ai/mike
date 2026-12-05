@@ -1,0 +1,10 @@
+# Installed by temet-proxy's scripts/install-build-gate. Deploy and release builds
+# (start-proxy.sh, deploy-proxy.sh): four times the CPU and I/O share of work builds, and no memory
+# limit, so a deploy is never the build that is starved.
+[Unit]
+Description=Deploy builds
+Before=slices.target
+
+[Slice]
+CPUWeight=400
+IOWeight=400

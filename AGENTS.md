@@ -99,7 +99,9 @@ run as systemd user units `mike-stack-*` (templates in
 **Shipping a change.** Commit, push to `main`, then deploy every machine at once: `git -C /mnt/data/projects/temet/temet-proxy pull -q --ff-only origin main && /mnt/data/projects/temet/temet-proxy/scripts/start-proxy.sh` on omit (the main checkout, never a worktree),
 `ssh mac 'cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release'`,
 and `scripts/deploy-infra` (deus builds and installs deus, infra and ha). There are no git hooks. Clippy and every test
-tier run nightly on main on omit (`scripts/nightly-tests`).
+tier run nightly on main on omit (`scripts/nightly-tests`), so before a commit test and lint only the crates
+you changed (`scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`). Every heavy cargo build
+on omit and the Mac, plain cargo included, waits its turn for one machine-wide limit (`scripts/lib/heavy-build.sh`).
 
 **Rust structural limits** (graded nightly by `scripts/lint-rust`): files ≤ 500 lines,
 functions ≤ 100 lines, cognitive complexity ≤ 15, ≤ 6 arguments;

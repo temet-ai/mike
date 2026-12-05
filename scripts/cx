@@ -86,16 +86,21 @@ else
   cx_cmd=(cargo "${ACCELERATOR_CARGO_ARGS[@]}" "$@")
 fi
 
-# A heavy build runs at the lowest priority, on at most half the processors
-# (scripts/lib/heavy-build.sh). fmt, metadata and the rest are exempt.
+# A heavy build takes a slot of the machine-wide build gate before it starts, then runs at low
+# priority on at most half the processors (scripts/lib/heavy-build.sh). It is a work build, or a
+# deploy build when MIKE_HEAVY_BUILD_CLASS=deploy (start-proxy.sh's make install). fmt, metadata
+# and the rest are exempt.
 # shellcheck source=lib/heavy-build.sh
 source "$script_dir/lib/heavy-build.sh"
+cx_class=""
 if heavy_build_is_heavy "$cx_sub"; then
+  cx_class="${MIKE_HEAVY_BUILD_CLASS:-work}"
   CARGO_BUILD_JOBS="$(heavy_build_jobs)"
   export CARGO_BUILD_JOBS
   cx_priority=()
-  while IFS= read -r cx_word; do cx_priority+=("$cx_word"); done < <(heavy_build_priority)
-  cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
+  while IFS= read -r cx_word; do cx_priority+=("$cx_word"); done < <(heavy_build_priority "$cx_class")
+  # Inside a build that holds a slot (release.sh under a deploy build), stay in its scope.
+  [[ -n "${MIKE_HEAVY_BUILD_HELD:-}" ]] || cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
 fi
 
 if [[ -n "${CX_PRINT_TARGET_DIR:-}" ]]; then
@@ -159,15 +164,18 @@ lock_before=""
 source "$script_dir/lib/sha256.sh"
 [[ -f Cargo.lock ]] && lock_before="$(sha256 < Cargo.lock)"
 
+# The build slot first: a build waiting its turn must not hold a registration a sweep waits on.
+[[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
 guard_build_enter
-trap 'guard_build_leave' EXIT
+trap 'guard_build_leave; heavy_build_release' EXIT
 
 set +e
-"${cx_cmd[@]}"
+"${cx_cmd[@]}" 5>&- 6>&- 7>&-
 status=$?
 set -e
 
 guard_build_leave
+heavy_build_release
 trap - EXIT
 
 if [[ -n "$lock_before" && -f Cargo.lock ]]; then

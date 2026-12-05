@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# install-build-gate — puts every heavy cargo build on this machine through the gate in
+# scripts/lib/heavy-build.sh, plain cargo in any repository included:
+#   ~/.local/share/mike/heavy-build.sh    a copy of the gate, for cargo run outside this checkout
+#   ~/.local/bin/cargo                    plain cargo through the gate (scripts/lib/cargo-gate);
+#                                         ~/.local/bin comes before ~/.cargo/bin on PATH
+#   ~/.config/systemd/user/build*.slice   the slices builds run in (Linux with a user manager)
+# It also removes the background.slice drop-in that held builds before build.slice existed.
+# Writes only what differs and says what it changed; never replaces a ~/.local/bin/cargo it did
+# not write. deploy-proxy.sh runs it on every deploy, so a deploy installs it on omit and the Mac.
+#
+# Usage: scripts/install-build-gate [--check]   --check changes nothing; exit 1 when out of date.
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+check=0
+[[ "${1:-}" == --check ]] && check=1
+stale=0
+slices_changed=0
+
+# put <src> <dst> <mode>: copies src over dst when they differ. Returns 0 when it wrote.
+put() {
+  local src="$1" dst="$2" mode="$3"
+  [[ -f "$dst" ]] && cmp -s "$src" "$dst" && return 1
+  stale=1
+  if (( check )); then
+    echo "install-build-gate: ${dst} is missing or out of date"
+    return 1
+  fi
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst.tmp.$$"
+  chmod "$mode" "$dst.tmp.$$"
+  mv -f "$dst.tmp.$$" "$dst"
+  echo "install-build-gate: installed ${dst}"
+  return 0
+}
+
+put "$root/scripts/lib/heavy-build.sh" "$HOME/.local/share/mike/heavy-build.sh" 644 || true
+
+shim="$HOME/.local/bin/cargo"
+if [[ -e "$shim" ]] && ! grep -q 'scripts/install-build-gate' "$shim" 2>/dev/null; then
+  echo "install-build-gate: ${shim} exists and was not written by this script; plain cargo is not gated" >&2
+  stale=1
+else
+  put "$root/scripts/lib/cargo-gate" "$shim" 755 || true
+fi
+
+if [[ "$(uname -s)" == Linux ]] && command -v systemctl >/dev/null 2>&1 \
+  && systemctl --user show-environment >/dev/null 2>&1; then
+  units="$HOME/.config/systemd/user"
+  for slice in build.slice build-deploy.slice build-work.slice; do
+    put "$root/scripts/systemd/$slice" "$units/$slice" 644 && slices_changed=1
+  done
+  # Builds ran in background.slice under a 20G MemoryHigh from 2026-11-16 until build.slice.
+  old="$units/background.slice.d/20-builds.conf"
+  if [[ -f "$old" ]] && grep -q "Heavy builds (temet-proxy's scripts/cx) run here" "$old"; then
+    stale=1
+    if (( check )); then
+      echo "install-build-gate: ${old} still holds builds in background.slice"
+    else
+      rm -f "$old"
+      rmdir "$units/background.slice.d" 2>/dev/null || true
+      echo "install-build-gate: removed ${old}; builds run in build.slice"
+      slices_changed=1
+    fi
+  fi
+  if (( slices_changed )); then
+    systemctl --user daemon-reload
+  fi
+fi
+
+if (( check )); then
+  (( stale == 0 )) && echo "install-build-gate: up to date"
+  exit "$stale"
+fi
+exit 0

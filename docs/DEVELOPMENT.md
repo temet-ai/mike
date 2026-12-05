@@ -29,7 +29,16 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 ## What runs when
 
 - There are no git hooks.
-- Clippy and every test tier run nightly (`scripts/nightly-tests`, the `mike-dev-nightly-tests` systemd user timer, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`). [`GITHUB_WORKFLOWS.md`](GITHUB_WORKFLOWS.md#rust-qualityyml) lists the rest.
+- Clippy and every test tier run nightly (`scripts/nightly-tests`, the `mike-dev-nightly-tests` systemd user timer, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`). [`GITHUB_WORKFLOWS.md`](GITHUB_WORKFLOWS.md#rust-qualityyml) lists the rest. Before a commit, test and lint the crates you changed: `scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`.
+
+## Builds share one machine-wide limit
+
+Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench, install) goes through the gate in `scripts/lib/heavy-build.sh`: `scripts/cx`, the deploy scripts, nightly, and plain cargo, which `~/.local/bin/cargo` sends through the same gate (`scripts/install-build-gate` installs it on every deploy).
+
+- **Work builds** (sessions, nightly, make) take one of `MIKE_BUILD_SLOTS` slots: one per 16 GB of memory, so two on omit and one on the Mac. A running deploy build counts as one. A work build waits while every slot is taken, and it waits to start while available memory is under the floor plus 4 GB. A waiting build names the builds it waits for.
+- **Deploy builds** (`start-proxy.sh`, `deploy-proxy.sh`, release builds) have a slot of their own. They never wait for work builds, only for another deploy build.
+- **On Linux**, work builds run in `build-work.slice` and deploy builds in `build-deploy.slice`, both under `build.slice` (`scripts/systemd/build*.slice`). While any build runs, the gate sets `build-work.slice`'s `MemoryHigh` so that available memory stays above the floor (`MIKE_BUILD_FLOOR_MB`, a tenth of memory: 4807 MB on omit). Work builds are reclaimed and throttled first, and a deploy build is never squeezed.
+- Each build runs at nice 19 (deploy builds at nice 10) on at most half the processors. `MIKE_HEAVY_BUILD=off` runs one build without the gate.
 
 ## Test databases
 

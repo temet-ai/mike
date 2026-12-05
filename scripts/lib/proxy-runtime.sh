@@ -75,7 +75,9 @@ ensure_proxy_forward() {
     MIKE_FORWARD_CA="${deploy_dir}/proxy-forward-ca.pem"   # exported for the caller's summary
 
     echo "==> Checking proxy-forward (MITM sidecar)"
-    if ! cargo build ${RELEASE_FLAG} --manifest-path "${PROJECT_ROOT}/crates/proxy-forward/Cargo.toml" --quiet; then
+    # A deploy build of the machine-wide build gate (heavy-build.sh): never behind sessions' builds.
+    declare -F heavy_build_run >/dev/null || source "${PROJECT_ROOT}/scripts/lib/heavy-build.sh"
+    if ! heavy_build_run deploy cargo build ${RELEASE_FLAG} --manifest-path "${PROJECT_ROOT}/crates/proxy-forward/Cargo.toml" --quiet; then
         echo "==> proxy-forward build failed — leaving any running sidecar untouched" >&2
         return 0
     fi

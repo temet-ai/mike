@@ -22,8 +22,8 @@ the test binaries goes through the store and nextest only runs them. `build` wit
 `MIKE_BUILD_IDENTITY=git` (`make install`, the release scripts) stays on plain cargo,
 which embeds the commit through build.rs; the deploy build stamps it instead (below).
 Every uncached subcommand stays on plain cargo, because mbx runs what it does not cache
-as plain cargo inside its own directory. Heavy builds run at the lowest priority on half the processors
-(`scripts/lib/heavy-build.sh`). Plain cargo is refused
+as plain cargo inside its own directory. Heavy builds take a turn through the machine-wide build gate
+and run at low priority on half the processors (`scripts/lib/heavy-build.sh`). Plain cargo is refused
 in an `mbx-*` directory, and `MIKE_BUILD_CACHE=cargo` forces plain cargo. What
 follows describes the explicit form, `MIKE_BUILD_CACHE=mbx` with a named directory,
 which the default uses under the hood.
@@ -59,7 +59,8 @@ With `MIKE_BUILD_CACHE=mbx`:
 ## Deploy builds
 
 `scripts/deploy-proxy.sh` checks out the HEAD it started from in `.claude/worktrees/deploy`
-and builds mike there through mbx into `target/mbx-deploy`, under `nice -n 19 ionice -c 3`.
+and builds mike there through mbx into `target/mbx-deploy`, as a deploy build of the build gate
+(`scripts/lib/heavy-build.sh`: its own slot, `build-deploy.slice`, nice 10).
 It skips the build when the live binary was deployed from HEAD and reports it (`.deploy/mike.deployed.commit` and `.deploy/mike.deployed.profile`).
 The identity problem is solved outside the cached units: `crates/mike-base`
 (`change_log/build.rs`) holds a 256-byte slot that opens with

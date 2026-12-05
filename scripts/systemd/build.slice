@@ -1,0 +1,11 @@
+# Installed by temet-proxy's scripts/install-build-gate. Every heavy cargo build on this machine
+# runs in a scope under this slice (scripts/lib/heavy-build.sh): deploy builds in
+# build-deploy.slice, everything else in build-work.slice. Under contention builds take less CPU
+# and I/O than the desktop and the sessions in app.slice.
+[Unit]
+Description=Heavy cargo builds
+Before=slices.target
+
+[Slice]
+CPUWeight=30
+IOWeight=20

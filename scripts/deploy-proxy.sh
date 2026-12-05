@@ -82,8 +82,9 @@
 # files (scripts/lib/migration-guard.sh), there is nothing to build: the live binary is staged as it is, and the smart-skip below leaves the proxy alone
 # (--force still cuts over to it, which re-cuts a degraded proxy). Otherwise the commit HEAD
 # named when the deploy started is checked out in .claude/worktrees/deploy (uncommitted edits
-# in this checkout are not deployed) and mike is built there through the mbx cache into <target>/mbx-deploy under
-# `nice -n 19 ionice -c 3`: every crate compiles with a fixed identity, so units that did not
+# in this checkout are not deployed) and mike is built there through the mbx cache into <target>/mbx-deploy as
+# a deploy build of the machine-wide build gate (scripts/lib/heavy-build.sh: a slot of its own, never
+# behind sessions' builds): every crate compiles with a fixed identity, so units that did not
 # change restore from the store, and scripts/lib/stamp_build_identity.py then writes the commit
 # into the staged copy. A staged binary whose --build-info does not report HEAD, or whose
 # --list-embedded-migrations differs from the build tree's migration files, is refused before
@@ -495,6 +496,11 @@ source "${SCRIPT_DIR}/lib/deploy-build.sh"
 source "${SCRIPT_DIR}/lib/heavy-build.sh"
 # shellcheck source=lib/migration-guard.sh
 source "${SCRIPT_DIR}/lib/migration-guard.sh"
+# Every deploy brings this machine's build gate (plain cargo's shim, the build slices) up to date.
+if [[ "${DRY_RUN}" == "false" ]]; then
+    "${SCRIPT_DIR}/install-build-gate" \
+        || echo "==> install-build-gate failed; plain cargo on this machine is not gated" >&2
+fi
 
 # Under the installed service the live binary is the file the service runs, not the record.
 LIVE_BIN="${DEPLOYED_BIN}"
@@ -521,7 +527,7 @@ if [[ "${DRY_RUN}" == "false" && "${BUILD_ONLY}" == "false" ]] \
 fi
 
 LOW_PRIORITY=()
-while IFS= read -r _word; do LOW_PRIORITY+=("${_word}"); done < <(heavy_build_priority)
+while IFS= read -r _word; do LOW_PRIORITY+=("${_word}"); done < <(heavy_build_priority deploy)
 BUILD_CACHE="$(deploy_build_cache "$(mbx_bin_path)")"
 BUILT_BIN="${MIKE_BIN}"
 if [[ "${BUILD_NEEDED}" == "false" ]]; then
@@ -549,7 +555,9 @@ else
         fi
         echo "==> Building ${HEAD_SHA:0:12} in ${BUILD_TREE}"
     fi
-    echo "==> Building mike ${RELEASE_FLAG:+(release) }through ${BUILD_CACHE} at the lowest priority (${LOW_PRIORITY[*]}), ${BUILD_JOBS} jobs"
+    # heavy_build_run deploy: the deploy slot of the machine-wide build gate, which never waits
+    # for sessions' builds, in build-deploy.slice (scripts/lib/heavy-build.sh).
+    echo "==> Building mike ${RELEASE_FLAG:+(release) }through ${BUILD_CACHE} as a deploy build (${LOW_PRIORITY[*]}), ${BUILD_JOBS} jobs"
     # Build against the committed .sqlx offline cache — this script runs with no
     # DATABASE_URL (only MIKE_DATABASE_URL, read at runtime), so without offline
     # mode the sqlx query macros try to validate online, find no DATABASE_URL, and
@@ -565,7 +573,7 @@ else
             cd "${BUILD_TREE}"
             prepare_mbx_build_cache "${BUILD_TREE}" "${TARGET_DIR}/mbx-deploy"
             CARGO_BUILD_JOBS="${BUILD_JOBS}" SQLX_OFFLINE="${SQLX_OFFLINE:-true}" \
-                "${LOW_PRIORITY[@]}" "${MBX_BIN}" build ${RELEASE_FLAG} -p mike --bin mike 9>&- \
+                heavy_build_run deploy "${MBX_BIN}" build ${RELEASE_FLAG} -p mike --bin mike 9>&- \
                 2> >(grep -vE '^[[:space:]]*(Compiling|Fresh|Checking) |^mbx\[progress\]' >&2)
         )
     else
@@ -577,7 +585,7 @@ else
         (
             cd "${BUILD_TREE}"
             MIKE_BUILD_IDENTITY=git CARGO_TARGET_DIR="${TARGET_DIR}/deploy-cargo" CARGO_BUILD_JOBS="${BUILD_JOBS}" SQLX_OFFLINE="${SQLX_OFFLINE:-true}" \
-                "${LOW_PRIORITY[@]}" cargo build ${RELEASE_FLAG} --manifest-path crates/mike/Cargo.toml --quiet 9>&-
+                heavy_build_run deploy cargo build ${RELEASE_FLAG} --manifest-path crates/mike/Cargo.toml --quiet 9>&-
         )
     fi
     echo "==> Build OK in $(( SECONDS - BUILD_STARTED ))s"

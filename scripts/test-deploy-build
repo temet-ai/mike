@@ -76,6 +76,13 @@ fi
 words=()
 while IFS= read -r w; do words+=("$w"); done < <(heavy_build_priority)
 eq "the prefix runs a command" "ran" "$("${words[@]}" sh -c 'echo ran')"
+eq "a deploy build runs at nice 10" "nice -n 10" "$(MIKE_BUILD_SLICE='' heavy_build_priority deploy | tr '\n' ' ' | cut -d' ' -f1-3)"
+eq "MIKE_BUILD_SLICE empty: no deploy scope either" "" "$(MIKE_BUILD_SLICE='' heavy_build_slice_prefix deploy)"
+if [[ -n "$(heavy_build_slice_prefix deploy)" ]]; then
+    eq "a deploy build runs in build-deploy.slice" "systemd-run --user --scope --quiet --slice=build-deploy.slice --" \
+        "$(heavy_build_slice_prefix deploy | tr '\n' ' ' | sed 's/ $//')"
+    eq "a work build runs in build-work.slice" "--slice=build-work.slice" "$(heavy_build_slice_prefix | sed -n 5p)"
+fi
 
 cpus="$(heavy_build_cpus)"
 half=$(( cpus / 2 )); (( half > 0 )) || half=1
@@ -101,6 +108,11 @@ if grep -q 'CARGO_BUILD_JOBS="${BUILD_JOBS}"' "$deploy"; then
     ok "the deploy build takes the job cap"
 else
     bad "the deploy build takes the job cap"
+fi
+if [[ "$(grep -cE '^[^#]*heavy_build_run deploy' "$deploy")" == 2 ]]; then
+    ok "both deploy builds (mbx and cargo) go through the gate as deploy builds"
+else
+    bad "both deploy builds (mbx and cargo) go through the gate as deploy builds"
 fi
 
 echo "deploy build: ${pass} passed, ${fail} failed, ${notrun} not run"

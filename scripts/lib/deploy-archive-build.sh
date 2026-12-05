@@ -31,8 +31,6 @@ epoch="${SOURCE_DATE_EPOCH:?the release preparer sets SOURCE_DATE_EPOCH}"
 # reproducible release; a deploy uses half the processors.
 unset SOURCE_DATE_EPOCH CARGO_BUILD_JOBS
 jobs="$(heavy_build_jobs)"
-priority=()
-while IFS= read -r word; do priority+=("$word"); done < <(heavy_build_priority)
 
 prepare_mbx_build_cache "$root" "$root/target/mbx-deploy-$target"
 build_dir="$CARGO_TARGET_DIR"
@@ -45,11 +43,12 @@ else
 fi
 
 started=$SECONDS
-CARGO_BUILD_JOBS="$jobs" "${priority[@]}" "${cargo_cmd[@]}" "${args[@]}" -p mike
+# Deploy builds of the machine-wide build gate (heavy-build.sh): never behind sessions' builds.
+CARGO_BUILD_JOBS="$jobs" heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike
 (
   unset MIKE_BUILD_CACHE
   CARGO_BUILD_JOBS="$jobs" MIKE_BUILD_IDENTITY=git SOURCE_DATE_EPOCH="$epoch" \
-    "${priority[@]}" "${cargo_cmd[@]}" "${args[@]}" -p mike-mcp
+    heavy_build_run deploy "${cargo_cmd[@]}" "${args[@]}" -p mike-mcp
 )
 echo "==> Compiled mike and mike-mcp ($jobs jobs) in $((SECONDS - started))s"
 
