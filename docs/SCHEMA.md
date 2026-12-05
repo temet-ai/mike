@@ -815,7 +815,9 @@ Enum text columns from earlier versions (`method`, `status`, `turn_type`, `turn_
 or extended. A `subagent` request with a `claude_code_agent_id` takes the turn of the request that dispatched its
 agent and stays NULL until that dispatch's result names the agent; a `subagent` or `workflow_subagent` request of an
 agent a Workflow script started takes the turn of the request whose Workflow call carries the same
-`claude_code_prompt_id`. Only one without an agent id takes the turn open at its time (#637). `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
+`claude_code_prompt_id`. A side call that carries an agent's `claude_code_agent_id` (`agent_label_sidecar`, an agent's
+`web_fetch_sidecar`) takes its agent's turn the same way; migration `20261205100100` moved the ones stamped before.
+Only a request without an agent id takes the turn open at its time (#637). `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
 in a trailing `ALTER TABLE` block (see FK Cycle section below).
 
 `predecessor_request_id`, `predecessor_rule_id` and `request_number` are materialised at capture — an `UPDATE`

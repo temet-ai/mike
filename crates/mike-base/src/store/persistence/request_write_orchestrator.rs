@@ -88,7 +88,7 @@ impl PersistHandle {
             self.reconcile_after_commit(
                 request_db_id,
                 &dispatch_wire_ids,
-                super::agent_instance_capture::is_subagent_origin(&req.turn_origin),
+                super::agent_instance_capture::inherits_dispatch_turn(req),
             )
             .await;
 
@@ -296,16 +296,13 @@ impl PersistHandle {
         })
     }
 
-    /// Links dispatch results to their parents and, for a subagent request,
-    /// stamps the operator turn it inherits. Turn inheritance only ever
-    /// matches a request whose origin is `subagent`, so others skip it.
     async fn reconcile_after_commit(
         &self,
         request_db_id: i64,
         wire_ids: &[String],
-        subagent: bool,
+        inherits_turn: bool,
     ) {
-        if wire_ids.is_empty() && !subagent {
+        if wire_ids.is_empty() && !inherits_turn {
             return;
         }
         let result: Result<(), PersistError> = async {
@@ -313,7 +310,7 @@ impl PersistHandle {
             if !wire_ids.is_empty() {
                 super::turn_lifecycle::reconcile_dispatch_results(&mut tx, wire_ids).await?;
             }
-            if subagent {
+            if inherits_turn {
                 super::turn_lifecycle::attribute_inherited_requests(&mut tx, request_db_id).await?;
             }
             tx.commit().await?;

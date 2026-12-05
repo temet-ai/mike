@@ -34,13 +34,13 @@ pub struct TurnLifecycleCtx {
     pub disposition: TurnDisposition,
     pub human_prompt: String,
     pub is_streaming: bool,
-    pub subagent: bool,
+    pub inherits_turn: bool,
     pub has_agent_id: bool,
 }
 
 impl TurnLifecycleCtx {
     fn waits_for_dispatch(&self) -> bool {
-        self.subagent && self.has_agent_id
+        self.inherits_turn && self.has_agent_id
     }
 }
 
@@ -244,11 +244,11 @@ pub async fn apply_operator_turn_lifecycle(
     ctx: &TurnLifecycleCtx,
     response_body: Option<&[u8]>,
 ) -> Result<Option<i64>, PersistError> {
-    if ctx.subagent {
+    if ctx.inherits_turn {
         attribute_inherited_requests(tx, ctx.request_db_id).await?;
     }
     write_nonstreaming_response(tx, ctx, response_body).await?;
-    if ctx.subagent && materialize_inherited_turn(tx, ctx.request_db_id).await? {
+    if ctx.inherits_turn && materialize_inherited_turn(tx, ctx.request_db_id).await? {
         return Ok(None);
     }
     if ctx.waits_for_dispatch() {

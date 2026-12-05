@@ -6,7 +6,7 @@ WITH RECURSIVE parents AS NOT MATERIALIZED (
     JOIN requests.turn_origins o ON o.id = r.turn_origin_id
     WHERE r.operator_turn_id IS NULL
       AND r.id = ANY($1::bigint[])
-      AND o.code IN ('subagent', 'workflow_subagent')
+      AND (o.code IN ('subagent', 'workflow_subagent') OR r.claude_code_agent_id IS NOT NULL)
 ), ancestry AS (
     SELECT id AS request_id, id AS ancestor_id, session_id FROM targets
     UNION

@@ -6,6 +6,10 @@ pub fn is_subagent_origin(turn_origin: &str) -> bool {
     matches!(turn_origin, "subagent" | "workflow_subagent")
 }
 
+pub fn inherits_dispatch_turn(req: &InterceptedRequest) -> bool {
+    is_subagent_origin(&req.turn_origin) || req.claude_code_agent_id.is_some()
+}
+
 pub async fn attribute_inline_agent_instance(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,

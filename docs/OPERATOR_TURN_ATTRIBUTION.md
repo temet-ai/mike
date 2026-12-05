@@ -8,7 +8,9 @@ summary: Worker turn inheritance, its evidence boundaries, the historical repair
 
 # Operator-turn attribution
 
-Worker requests inherit the turn that dispatched them. Attribution uses an
+Worker requests inherit the turn that dispatched them, and so does every side
+call that carries an agent's `claude_code_agent_id` (the agent's progress
+labels, its web fetches). Attribution uses an
 `agents.instances` dispatch link, a session-scoped worker producer ID, or the
 structured result of `spawn_session` / `mcp__mike__spawn_session`. A request is
 linked only to an operator turn of its own session: a separate child

@@ -24,7 +24,8 @@ pub async fn inherited_request_turn(
         "SELECT r.operator_turn_id FROM requests.requests r
          JOIN memory.operator_turns t ON t.id = r.operator_turn_id
          JOIN requests.turn_origins o ON o.id = r.turn_origin_id
-         WHERE r.id = $1 AND o.code IN ('subagent', 'workflow_subagent')",
+         WHERE r.id = $1
+           AND (o.code IN ('subagent', 'workflow_subagent') OR r.claude_code_agent_id IS NOT NULL)",
     )
     .bind(request_id)
     .fetch_optional(&mut **tx)

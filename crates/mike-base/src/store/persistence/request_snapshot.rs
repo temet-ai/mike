@@ -332,7 +332,7 @@ impl PersistHandle {
                         disposition,
                         human_prompt: req.human_prompt.clone(),
                         is_streaming: req.is_streaming,
-                        subagent: super::agent_instance_capture::is_subagent_origin(&req.turn_origin),
+                        inherits_turn: super::agent_instance_capture::inherits_dispatch_turn(req),
                         has_agent_id: req.claude_code_agent_id.is_some(),
                     };
                     turn_lifecycle::apply_operator_turn_lifecycle(

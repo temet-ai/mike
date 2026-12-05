@@ -110,3 +110,53 @@ async fn background_agent_outliving_its_turn_keeps_every_request_on_the_dispatch
     db.cleanup().await?;
     Ok(())
 }
+
+fn label_call(session: &str, id: u64, agent: Option<&str>) -> InterceptedRequest {
+    let mut req = crate::store::tests::make_test_request(Some(RequestId::from_raw(id)), session);
+    req.turn_origin = "agent_label_sidecar".into();
+    req.claude_code_agent_id = agent.map(str::to_string);
+    req
+}
+
+#[tokio::test]
+async fn agent_label_side_call_takes_the_turn_that_started_its_agent() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = PersistHandle::connect(&db.database_url).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+
+    let mut dispatching = primary(&session, 638_001);
+    dispatching.tool_calls = vec![call("tu-label-637", "Agent")];
+    capture(&handle, dispatching).await?;
+    let dispatching_turn = turn(&handle, 638_001).await?;
+
+    capture(&handle, label_call(&session, 638_010, Some(AGENT))).await?;
+    assert_eq!(
+        turn(&handle, 638_010).await?,
+        None,
+        "a label call waits for its agent's dispatch instead of taking the open turn"
+    );
+    let mut launch_result = primary(&session, 638_002);
+    launch_result.tool_results_in_body = vec![launched("tu-label-637", AGENT)];
+    capture(&handle, launch_result).await?;
+    assert_eq!(turn(&handle, 638_010).await?, dispatching_turn);
+
+    capture(&handle, primary(&session, 638_003)).await?;
+    let later_turn = turn(&handle, 638_003).await?;
+    capture(&handle, label_call(&session, 638_011, Some(AGENT))).await?;
+    capture(&handle, label_call(&session, 638_012, None)).await?;
+    assert_eq!(
+        turn(&handle, 638_011).await?,
+        dispatching_turn,
+        "a label call made after a later turn opened stays on its agent's turn"
+    );
+    assert_eq!(
+        turn(&handle, 638_012).await?,
+        later_turn,
+        "a side call with no agent id takes the turn open at its time"
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
