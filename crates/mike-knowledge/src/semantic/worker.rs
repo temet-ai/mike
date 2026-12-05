@@ -18,6 +18,7 @@ use super::anchor_carry::{Carried, carry_anchors};
 use super::builder::{BuildReport, Builder};
 use super::config::SemanticConfig;
 use super::drift_job::DriftRun;
+use super::floor_watch::{FloorAnswer, FloorWatch};
 use super::floors_job::FloorRun;
 use super::knowledge_state::DriftAlarms;
 use super::source_steps::{SourceStep, SourceSteps};
@@ -46,6 +47,7 @@ pub struct LoopState {
     turns: TurnSweep,
     breaker_was_open: bool,
     sources: SourceSteps,
+    floors: FloorWatch,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -62,7 +64,7 @@ fn snapshot_key(c: &EmbeddingConfig) -> (String, String, usize) {
     (c.model.clone(), c.url.clone(), c.chunk_max_chars)
 }
 
-fn older_than(t: Option<DateTime<Utc>>, hours: i64) -> bool {
+pub(super) fn older_than(t: Option<DateTime<Utc>>, hours: i64) -> bool {
     t.is_none_or(|t| Utc::now() - t > chrono::Duration::hours(hours))
 }
 
@@ -147,8 +149,13 @@ impl SemanticWorker {
         &self,
         embedder: &EmbedderRow,
         last_attempt: Option<DateTime<Utc>>,
+        watch: &mut FloorWatch,
     ) -> Result<bool, SemanticError> {
         let key = &embedder.embedder_key;
+        let now = Instant::now();
+        if let FloorAnswer::Known(due) = watch.answer(key, last_attempt, now) {
+            return Ok(due);
+        }
         let has_floors = self
             .persist
             .knowledge()
@@ -159,6 +166,7 @@ impl SemanticWorker {
             .knowledge()
             .semantic_floors_last_computed_at(key)
             .await?;
+        watch.remember(key, has_floors, last_computed, now);
         Ok(floors_due(has_floors, last_computed, last_attempt))
     }
 
@@ -268,16 +276,17 @@ impl SemanticWorker {
         cfg: &SemanticConfig,
         embedder: &EmbedderRow,
         report: &mut TickReport,
-        sources: &mut SourceSteps,
+        state: &mut LoopState,
     ) -> Result<(), SemanticError> {
         let status = self.handle.load().status.clone();
         let weekly_due = older_than(status.last_weekly_run, 24 * 7);
         if self
-            .floors_are_due(embedder, status.last_floor_attempt)
+            .floors_are_due(embedder, status.last_floor_attempt, &mut state.floors)
             .await?
         {
             self.handle
                 .update(|s| s.status.last_floor_attempt = Some(Utc::now()));
+            state.floors.forget();
             let run = FloorRun {
                 persist: &self.persist,
                 embedder,
@@ -287,9 +296,9 @@ impl SemanticWorker {
             };
             report.floors_written = run.compute_all().await?.len();
         }
-        self.carry(cfg, embedder, sources).await;
+        self.carry(cfg, embedder, &mut state.sources).await;
         let built = report.build.copied > 0 || report.build.embedded > 0;
-        report.tagged = self.tag(cfg, embedder, built, sources).await?;
+        report.tagged = self.tag(cfg, embedder, built, &mut state.sources).await?;
         if older_than(status.last_daily_run, 24) {
             let run = DriftRun {
                 persist: &self.persist,
@@ -345,8 +354,7 @@ impl SemanticWorker {
             directives: self.directives(&builder, &mut state.sources).await?,
             ..TickReport::default()
         };
-        self.periodic(&cfg, &embedder, &mut report, &mut state.sources)
-            .await?;
+        self.periodic(&cfg, &embedder, &mut report, state).await?;
         Ok(report)
     }
 
