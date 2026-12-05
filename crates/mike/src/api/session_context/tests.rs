@@ -18,6 +18,7 @@ fn request() -> Json<ContextRequest> {
         serves: Vec::new(),
         prompt: None,
         cwd: None,
+        earlier: Vec::new(),
     })
 }
 

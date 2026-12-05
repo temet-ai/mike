@@ -1,4 +1,5 @@
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, patch, post, put};
 
 use crate::api::{
@@ -364,7 +365,8 @@ fn register_session_turn_and_overview_routes(router: Router<AppState>) -> Router
         )
         .route(
             "/api/sessions/{id}/context",
-            post(session_context::post_session_context),
+            post(session_context::post_session_context)
+                .layer(DefaultBodyLimit::max(session_context::MAX_BODY_BYTES)),
         )
 }
 

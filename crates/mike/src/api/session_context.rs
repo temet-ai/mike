@@ -18,6 +18,7 @@ use crate::reminders::git_read_hint;
 use crate::state::AppState;
 
 const CARD_BUDGET: Duration = Duration::from_millis(200);
+pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ContextRequest {
@@ -28,6 +29,8 @@ pub(crate) struct ContextRequest {
     prompt: Option<String>,
     #[serde(default)]
     cwd: Option<String>,
+    #[serde(default)]
+    earlier: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,6 +48,9 @@ pub(crate) async fn post_session_context(
         return Err(StatusCode::BAD_REQUEST);
     };
     declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
+    for text in &request.earlier {
+        crate::held_blocks::note_sent(&id, text);
+    }
     let (mut blocks, findings_ready) = tokio::join!(
         prompt_context(&state, session, &id, &request.project),
         findings_ready_within_budget(&state, &id),
