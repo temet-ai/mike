@@ -4,6 +4,8 @@ pub(crate) mod dto;
 mod profile;
 
 #[cfg(test)]
+mod db_tests;
+#[cfg(test)]
 mod tests;
 
 use axum::Json;

@@ -91,7 +91,7 @@ pub(super) async fn agents(
     let rows = sqlx::query_as!(
         DeliveryAgentRow,
         r#"SELECT i.subagent_persona AS persona,
-                  a.name AS agent_name,
+                  a.name AS "agent_name?",
                   i.first_request_id,
                   i.started_at
              FROM agents.instances i

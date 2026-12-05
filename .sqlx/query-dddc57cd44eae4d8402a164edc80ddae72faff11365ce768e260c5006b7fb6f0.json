@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.subagent_persona AS persona,\n                  a.name AS agent_name,\n                  i.first_request_id,\n                  i.started_at\n             FROM agents.instances i\n        LEFT JOIN agents.agents a ON a.id = i.agent_id\n            WHERE i.session_id = $1\n            ORDER BY i.id",
+  "query": "SELECT i.subagent_persona AS persona,\n                  a.name AS \"agent_name?\",\n                  i.first_request_id,\n                  i.started_at\n             FROM agents.instances i\n        LEFT JOIN agents.agents a ON a.id = i.agent_id\n            WHERE i.session_id = $1\n            ORDER BY i.id",
   "describe": {
     "columns": [
       {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "agent_name",
+        "name": "agent_name?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,5 +60,5 @@
       true
     ]
   },
-  "hash": "caf6b136c388e0d8ba7a0d765285141c287ada753eda2539de8291df647992fc"
+  "hash": "dddc57cd44eae4d8402a164edc80ddae72faff11365ce768e260c5006b7fb6f0"
 }
