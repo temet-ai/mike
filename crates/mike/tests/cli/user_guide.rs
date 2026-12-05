@@ -152,7 +152,7 @@ fn settings_page_for_every_feature_switch_names_it() -> anyhow::Result<()> {
 
 #[test]
 fn pages_page_for_every_menu_entry_names_it() -> anyhow::Result<()> {
-    let nav = read("frontend/src/lib/components/shell/DestinationNav.svelte")?;
+    let nav = read("frontend/src/lib/components/shell/destinationNav.ts")?;
     let labels: BTreeSet<&str> = nav
         .lines()
         .filter_map(|line| line.split_once("label: '")?.1.split_once('\''))
@@ -160,7 +160,7 @@ fn pages_page_for_every_menu_entry_names_it() -> anyhow::Result<()> {
         .collect();
     assert!(
         labels.len() > 20,
-        "found only {} menu labels in DestinationNav.svelte; the scan no longer sees them",
+        "found only {} menu labels in destinationNav.ts; the scan no longer sees them",
         labels.len()
     );
     let page = read("docs/user-guide/pages.md")?;
