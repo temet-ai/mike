@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { BookOpen } from '@lucide/svelte';
-	import { getContext } from 'svelte';
 	import { resolve } from '$app/paths';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
@@ -8,9 +7,7 @@
 	import { ApiError } from '$lib/api';
 	import { getSessionLessons, type SessionLessons } from '$lib/api/sessionLessons';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
-	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import { createRetryBackoff } from '$lib/retryBackoff';
-	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 
 	interface Props {
 		sessionId: string;
@@ -19,12 +16,7 @@
 
 	let { sessionId, grouped = false }: Props = $props();
 
-	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
 	const sectionKey = $derived(`session:${sessionId}:lessons-open`);
-	let sectionExpandedLocal = $state(false);
-	const sectionExpanded = $derived(
-		collapseStore ? collapseStore.isExpanded(sectionKey) : sectionExpandedLocal
-	);
 
 	const memoryHref = $derived(`/memory?session=${encodeURIComponent(sessionId)}` as const);
 
@@ -60,7 +52,6 @@
 
 	$effect(() => {
 		const id = sessionId;
-		if (!sectionExpanded) return;
 		if (attemptedForSession === id) return;
 		attemptedForSession = id;
 		backoff.reset();

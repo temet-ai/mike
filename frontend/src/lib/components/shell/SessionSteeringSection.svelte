@@ -334,6 +334,18 @@
 	);
 </script>
 
+{#snippet cancelEnrol()}
+	<Button
+		size="sm"
+		variant="ghost"
+		onclick={() => {
+			enrolPanelOpen = false;
+		}}
+	>
+		Cancel
+	</Button>
+{/snippet}
+
 {#if !suppress}
 	<section
 		class="sss-section"
@@ -345,16 +357,18 @@
 			{#if common.text}
 				<span class="sss-common">{common.text}</span>
 			{/if}
-			<button
-				type="button"
-				class="sss-enrol-btn"
-				onclick={openEnrolPanel}
-				aria-expanded={enrolPanelOpen}
-				aria-label="Enrol session in a steerer"
-			>
-				<UserPlus size={11} aria-hidden="true" />
-				Enrol
-			</button>
+{#if !enrolPanelOpen}
+				<button
+					type="button"
+					class="sss-enrol-btn"
+					onclick={openEnrolPanel}
+					aria-expanded={enrolPanelOpen}
+					aria-label="Enrol session in a steerer"
+				>
+					<UserPlus size={11} aria-hidden="true" />
+					Enrol
+				</button>
+			{/if}
 		</div>
 
 		<ul class="sss-steerers" role="list">
@@ -397,8 +411,10 @@
 			>
 				{#if steerersLoading}
 					<p class="sss-panel-loading">Loading steerers…</p>
+					{@render cancelEnrol()}
 				{:else if steerersError}
 					<p class="sss-panel-error" role="alert">{steerersError}</p>
+					{@render cancelEnrol()}
 				{:else if availableSteerers.length === 0}
 					<p class="sss-panel-empty">
 						No enabled steerers available.
@@ -411,6 +427,7 @@
 							Create one for this session
 						</a>
 					</p>
+					{@render cancelEnrol()}
 				{:else}
 					<div class="sss-panel-fields">
 						<Select

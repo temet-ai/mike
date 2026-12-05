@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
 	import { History } from '@lucide/svelte';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -10,8 +9,6 @@
 		restoreLesson,
 		type ConsolidationAction
 	} from '$lib/api/memoryDecisions';
-	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
-	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { createRetryBackoff } from '$lib/retryBackoff';
 
 	interface Props {
@@ -21,9 +18,7 @@
 
 	let { sessionId, grouped = false }: Props = $props();
 
-	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
 	const sectionKey = $derived(`session:${sessionId}:memory-actions-open`);
-	const sectionExpanded = $derived(collapseStore ? collapseStore.isExpanded(sectionKey) : false);
 
 	let actions = $state<ConsolidationAction[]>([]);
 	let loading = $state(false);
@@ -54,7 +49,6 @@
 
 	$effect(() => {
 		const id = sessionId;
-		if (!sectionExpanded) return;
 		if (attemptedForSession === id) return;
 		attemptedForSession = id;
 		backoff.reset();
@@ -107,6 +101,8 @@
 	{#snippet headerActions()}
 		{#if actions.length > 0}
 			<span class="sma-meta">{actions.length} {actions.length === 1 ? 'action' : 'actions'}</span>
+		{:else if attemptedForSession === sessionId && !loading && !error}
+			<span class="sma-meta">none</span>
 		{/if}
 	{/snippet}
 	<span class="sr-only" role="status" aria-live="polite">{restoreAnnouncement}</span>

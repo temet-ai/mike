@@ -632,6 +632,27 @@
 		.s-top-grid--stacked .s-tg-col > :global(:last-child) {
 			flex: 0 0 auto;
 		}
+		/* Full width: the judge verdict sits beside the overview text and the metrics take four columns. */
+		.s-top-grid--stacked .s-tg-main {
+			flex-direction: row;
+			align-items: stretch;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(*) {
+			min-width: 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(:first-child) {
+			flex: 3 1 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(:last-child) {
+			flex: 2 1 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(* + *) {
+			margin-top: 0;
+			margin-left: -1px;
+		}
+		.s-top-grid--stacked .s-tg-aside :global(.sm-rows) {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
 	}
 
 	@media (min-width: 1850px) {
