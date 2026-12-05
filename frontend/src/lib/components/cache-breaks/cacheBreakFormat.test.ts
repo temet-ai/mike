@@ -77,9 +77,10 @@ describe('formatting', () => {
 			'tools removed: B, C',
 			'filter x → y',
 			'stages applied: self_identity',
-			'message 7'
+			'from message 8'
 		]);
 		expect(detailNotes({})).toEqual([]);
+		expect(detailNotes({ message: 0 })).toEqual([]);
 	});
 
 	it('keeps each tool name as its own item', () => {
@@ -88,7 +89,7 @@ describe('formatting', () => {
 		).toEqual([
 			{ lead: 'tools added:', items: ['mcp__a__b_c', 'mcp__a__d'] },
 			{ lead: 'filter', items: ['set to y'] },
-			{ lead: 'message 3', items: [] }
+			{ lead: 'from message 4', items: [] }
 		]);
 		expect(detailNoteParts(null)).toEqual([]);
 	});

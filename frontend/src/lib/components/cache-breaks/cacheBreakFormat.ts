@@ -104,6 +104,11 @@ function filterChange(from: string | null | undefined, to: string | null | undef
 	return 'changed';
 }
 
+/** Where in the conversation the change starts. The first message is the usual case and says nothing. */
+function messageNote(index: number): string | null {
+	return index === 0 ? null : `from message ${index + 1}`;
+}
+
 export function detailNotes(detail: CacheBreakDetail | null | undefined): string[] {
 	if (!detail) return [];
 	const notes: string[] = [];
@@ -116,7 +121,10 @@ export function detailNotes(detail: CacheBreakDetail | null | undefined): string
 	}
 	const stages = list(detail.applied_stages);
 	if (stages.length > 0) notes.push(`stages applied: ${stages.join(', ')}`);
-	if (typeof detail.message === 'number') notes.push(`message ${detail.message}`);
+	if (typeof detail.message === 'number') {
+		const line = messageNote(detail.message);
+		if (line) notes.push(line);
+	}
 	return notes;
 }
 
@@ -142,7 +150,9 @@ export function detailNoteParts(detail: CacheBreakDetail | null | undefined): De
 	}
 	const stages = list(detail.applied_stages);
 	if (stages.length > 0) parts.push({ lead: 'stages applied:', items: stages });
-	if (typeof detail.message === 'number')
-		parts.push({ lead: `message ${detail.message}`, items: [] });
+	if (typeof detail.message === 'number') {
+		const line = messageNote(detail.message);
+		if (line) parts.push({ lead: line, items: [] });
+	}
 	return parts;
 }

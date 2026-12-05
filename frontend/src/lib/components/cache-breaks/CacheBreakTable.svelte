@@ -217,9 +217,7 @@
 	:global(.cbt th[data-align='end'] .dt-th) {
 		white-space: normal;
 		text-align: right;
-	}
-	:global(.cbt th[data-align='end'] .dt-th > span:first-child) {
-		max-width: 8ch;
+		max-width: 11ch;
 	}
 	.cbt-note {
 		font-size: var(--text-caption);

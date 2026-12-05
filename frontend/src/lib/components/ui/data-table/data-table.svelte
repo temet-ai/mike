@@ -39,14 +39,18 @@
 				{#each columns as column (column.key)}
 					<th class="panel-subhd" scope="col" data-align={column.align ?? 'start'}>
 						<span class="dt-th">
-							<span>{column.label}</span>
 							{#if column.tooltip}
-								<TooltipUI.Root>
-									<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
-										<Info size={11} aria-hidden="true" />
-									</TooltipUI.Trigger>
-									<TooltipUI.Content side="top">{column.tooltip}</TooltipUI.Content>
-								</TooltipUI.Root>
+								{@const cut = column.label.lastIndexOf(' ') + 1}
+								{column.label.slice(0, cut)}<span class="dt-tail"
+									>{column.label.slice(cut)}<TooltipUI.Root>
+										<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
+											<Info size={11} aria-hidden="true" />
+										</TooltipUI.Trigger>
+										<TooltipUI.Content side="top">{column.tooltip}</TooltipUI.Content>
+									</TooltipUI.Root></span
+								>
+							{:else}
+								{column.label}
 							{/if}
 						</span>
 					</th>
@@ -75,14 +79,18 @@
 		text-align: right;
 	}
 	.dt-th {
-		display: inline-flex;
+		display: inline-block;
 		white-space: nowrap;
-		align-items: center;
-		gap: var(--space-1);
+	}
+	/* The icon stays in the text flow after the last word, so a wrapped header never strands it. */
+	.dt-tail {
+		white-space: nowrap;
 	}
 	.dt-th :global(.dt-help) {
 		position: relative;
 		display: inline-flex;
+		margin-left: var(--space-1);
+		vertical-align: -1px;
 		padding: 0;
 		border: 0;
 		background: transparent;
