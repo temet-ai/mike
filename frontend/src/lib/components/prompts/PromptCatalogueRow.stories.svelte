@@ -137,7 +137,7 @@
 			if (!link) {
 				throw new Error(`no row rendered for href ${row.href} (${row.displayName})`);
 			}
-			await expect(link).toHaveTextContent(row.badgeText);
+			if (row.state !== 'registered') await expect(link).toHaveTextContent(row.badgeText);
 			await expect(link).toHaveTextContent(row.actionLabel);
 		}
 	}}

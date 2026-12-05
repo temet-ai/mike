@@ -15,7 +15,6 @@
 		type PromptCompositionImportResult
 	} from '$lib/api';
 	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
-	import PromptKpiStrip from '$lib/components/prompts/PromptKpiStrip.svelte';
 	import PromptCatalogueRow from '$lib/components/prompts/PromptCatalogueRow.svelte';
 	import EmptyStateOnboarding from '$lib/components/shared/EmptyStateOnboarding.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -167,7 +166,6 @@
 	});
 
 	const registeredCount = $derived(classes.filter((c) => c.registration.registered).length);
-	const observedCount = $derived(classes.filter((c) => c.observation_count > 0).length);
 	const unregisteredCount = $derived(rows.filter((r) => r.state === 'unregistered').length);
 	const driftedCount = $derived(rows.filter((r) => r.state === 'drifted').length);
 	const needsInvestigationCount = $derived(
@@ -290,14 +288,8 @@
 <section class="flex flex-col gap-6 overflow-y-auto p-6" data-slot="prompts-page">
 	<div class="flex flex-wrap items-baseline justify-between gap-4">
 		<PageIntro title="Prompt catalogue">
-			<span
-				>Every system prompt your fleet has registered, plus everything new it's sent — persona,
-				traffic, and its</span
-			>
-			<span class="inline-flex items-center gap-1">
-				<span>registration status</span>
-				<HelpHint slug="prompt-registration" /><span>.</span>
-			</span>
+			Every system prompt your fleet has registered, plus everything new it's sent — persona,
+			traffic, and its registration status.<HelpHint slug="prompt-registration" />
 		</PageIntro>
 
 		<div class="flex flex-wrap items-center gap-2" data-slot="prompts-toolbar">
@@ -415,31 +407,6 @@
 		</div>
 	{/if}
 
-	{#if loading && !initialized}
-		<div
-			class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-			data-slot="prompts-kpi-skeleton"
-		>
-			{#each Array.from({ length: 4 }) as _, i (i)}
-				<div
-					class="kpi-skeleton rounded-md border border-[var(--border-default)] bg-[var(--surface-card)] p-[18px]"
-					style="animation-delay: {i * 0.05}s"
-				>
-					<div class="skeleton-bar" style="width: 60%; height: 10px;"></div>
-					<div class="skeleton-bar mt-3" style="width: 35%; height: 24px;"></div>
-				</div>
-			{/each}
-		</div>
-	{:else}
-		<PromptKpiStrip
-			registered={registeredCount}
-			observed={observedCount}
-			unregistered={unregisteredCount}
-			drifted={driftedCount}
-			windowLabel={windowOption}
-		/>
-	{/if}
-
 	<section
 		class="pr-panel"
 		data-augmented-ui="tl-clip br-clip border"
@@ -450,7 +417,6 @@
 			<span class="pr-panel-tag-backing">
 				<h3 class="pr-panel-tag" data-augmented-ui="tl-clip br-clip border">Prompt catalogue</h3>
 			</span>
-			<span class="pr-panel-count">{visibleRows.length}</span>
 		</header>
 
 		<div class="pr-panel-controls">
@@ -585,12 +551,6 @@
 		background:
 			linear-gradient(0deg, var(--data-teal-bg), var(--data-teal-bg)), var(--surface-card);
 	}
-	.pr-panel-count {
-		font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-		font-size: var(--text-label);
-		color: var(--text-3);
-	}
-
 	.pr-panel-controls {
 		display: flex;
 		flex-wrap: wrap;
@@ -684,9 +644,6 @@
 		background: var(--border-subtle);
 	}
 
-	.kpi-skeleton {
-		animation: rise 0.4s ease both;
-	}
 	.row-skeleton {
 		display: flex;
 		align-items: center;

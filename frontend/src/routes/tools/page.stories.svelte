@@ -300,7 +300,7 @@
 		const names = Array.from(canvasElement.querySelectorAll('.tpg-name')).map((el) =>
 			el.textContent?.trim()
 		);
-		await expect(names).toEqual(['temet-proxy', 'other-project', 'Ungrouped']);
+		await expect(names).toEqual(['temet-proxy', 'other-project', 'No project']);
 
 		const counts = Array.from(canvasElement.querySelectorAll('.tpg-counts')).map((el) =>
 			el.textContent?.trim()

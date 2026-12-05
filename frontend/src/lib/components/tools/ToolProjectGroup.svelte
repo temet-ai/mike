@@ -20,6 +20,7 @@
 	import { formatBytes, shortSessionId } from '$lib/format';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { parseMcpName, strField } from '$lib/components/tool-calls/toolRegistry';
 
 	interface Props {
 		group: Omit<ToolProjectGroupRow, 'project'>;
@@ -66,9 +67,65 @@
 	function nameKindClass(name: string): string {
 		if (FILE_TOOLS.has(name)) return 'tpg-tool--file';
 		if (name === 'Bash') return 'tpg-tool--bash';
-		if (name === 'Task') return 'tpg-tool--task';
+		if (name === 'Task' || name === 'Agent') return 'tpg-tool--task';
+		if (name.startsWith('mcp__')) return 'tpg-tool--mcp';
 		return '';
 	}
+
+	/** MCP tools read "server · method" in plain words; every other tool keeps its name. */
+	function displayName(name: string): string {
+		const mcp = parseMcpName(name);
+		if (!mcp) return name;
+		const server = mcp.server.replace(/^plugin_/, '').replace(/_/g, ' ');
+		return `${server} · ${mcp.method.replace(/_/g, ' ')}`;
+	}
+
+	const SUMMARY_FIELDS = [
+		'file_path',
+		'command',
+		'description',
+		'pattern',
+		'url',
+		'query',
+		'path',
+		'prompt'
+	] as const;
+
+	/** What the call did: its file, command (first line), description or search. */
+	function summaryOf(row: ToolUsesFeedRow): string | null {
+		if (row.file_path) return row.file_path;
+		for (const field of SUMMARY_FIELDS) {
+			const v = strField(row.input, field);
+			if (v === null) continue;
+			const line = v.split('\n').find((l) => l.trim().length > 0);
+			if (line) return line.trim();
+		}
+		if (typeof row.input === 'object' && row.input !== null && Object.keys(row.input).length > 0) {
+			return JSON.stringify(row.input);
+		}
+		return null;
+	}
+
+	interface SessionRun {
+		sessionId: string;
+		rows: ToolUsesFeedRow[];
+	}
+
+	const sessionRuns = $derived.by((): SessionRun[] => {
+		const runs: SessionRun[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch inside a derived
+		const byId = new Map<string, SessionRun>();
+		for (const row of group.rows) {
+			let run = byId.get(row.session_id);
+			if (!run) {
+				run = { sessionId: row.session_id, rows: [] };
+				byId.set(row.session_id, run);
+				runs.push(run);
+			}
+			run.rows.push(row);
+		}
+		return runs;
+	});
 
 	const countsLabel = $derived.by(() => {
 		const n = group.rows.length;
@@ -99,7 +156,7 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path}
+			{#if group.path && group.path !== group.name}
 				<span class="tpg-path">{group.path}</span>
 			{/if}
 			<span class="tpg-fill"></span>
@@ -117,93 +174,111 @@
 			data-augmented-ui="bl-clip br-clip border"
 		>
 			<ul class="tpg-list" role="list">
-				{#each group.rows as row (row.use_id)}
-					{@const key = rowKey(row)}
-					{@const isOpen = isRowExpanded(key)}
-					{@const bodyId = `tpg-row-body-${row.use_id}`}
-					{@const errored = row.is_error === true}
-					<li
-						class="tpg-row"
-						class:tpg-row--expanded={isOpen}
-					>
-						<div class="tpg-row__head">
-							<button
-								type="button"
-								class="tpg-row__disclose"
-								aria-expanded={isOpen}
-								aria-controls={bodyId}
-								aria-label={isOpen
-									? `Collapse details for ${row.tool_name}`
-									: `Expand details for ${row.tool_name}`}
-								onclick={() => onToggleRow(key)}
-							>
-								<DisclosureMarker open={isOpen} size={12} />
-								<span class="tpg-tool-backing {nameKindClass(row.tool_name)}">
-									<span class="tpg-tool" data-augmented-ui="tl-clip br-clip border"
-										>{row.tool_name}</span
-									>
-								</span>
-								{#if errored}
-									<span class="tpg-failed-backing">
-										<span class="tpg-failed" data-augmented-ui="tl-clip br-clip border">Failed</span
-										>
+				{#each sessionRuns as run (run.sessionId)}
+					<li class="tpg-session">
+						<a
+							class="tpg-link"
+							href={resolve(`sessions/${encodeURIComponent(run.sessionId)}`)}
+							aria-label="Open session {run.sessionId}"
+						>
+							{shortSessionId(run.sessionId)}
+						</a>
+						{#if sessionRuns.length > 1}
+							<span class="tpg-meta">
+								{run.rows.length.toLocaleString()} call{run.rows.length === 1 ? '' : 's'}
+							</span>
+						{/if}
+					</li>
+					{#each run.rows as row (row.use_id)}
+						{@const key = rowKey(row)}
+						{@const isOpen = isRowExpanded(key)}
+						{@const bodyId = `tpg-row-body-${row.use_id}`}
+						{@const errored = row.is_error === true}
+						<li class="tpg-row" class:tpg-row--expanded={isOpen}>
+							<div class="tpg-row__head">
+								<button
+									type="button"
+									class="tpg-row__disclose"
+									aria-expanded={isOpen}
+									aria-controls={bodyId}
+									aria-label={isOpen
+										? `Collapse details for ${row.tool_name}`
+										: `Expand details for ${row.tool_name}`}
+									onclick={() => onToggleRow(key)}
+								>
+									<DisclosureMarker open={isOpen} size={12} />
+									<span class="tpg-tool-backing {nameKindClass(row.tool_name)}">
+										<span class="tpg-tool" data-augmented-ui="tl-clip br-clip border">
+											{displayName(row.tool_name)}
+										</span>
 									</span>
-								{/if}
-								{#if row.file_path}
-									<span class="tpg-file">{row.file_path}</span>
-								{/if}
-								<span class="tpg-ts" title={row.created_at}
-									>{formatRelative(row.created_at, now)}</span
-								>
-							</button>
-							<div class="tpg-row__meta">
-								<a
-									class="tpg-link"
-									href={resolve(`sessions/${encodeURIComponent(row.session_id)}`)}
-									aria-label="Open session {row.session_id}"
-								>
-									{shortSessionId(row.session_id)}
-								</a>
-								<a
-									class="tpg-link"
-									href={resolve(
-										`sessions/${encodeURIComponent(row.session_id)}/requests/${row.request_id}`
-									)}
-									aria-label="Open source request #{row.request_id}"
-								>
-									req #{row.request_id}
-								</a>
-							</div>
-						</div>
-						<div class="tpg-row__body" class:tpg-row__body--open={isOpen} id={bodyId}>
-							<div class="tpg-row__body-clip" inert={!isOpen}>
-								{#if hasRowOpened(key)}
 									{#if errored}
-										<div class="tpg-section">
-											<div class="tpg-section__head">
-												<span class="tpg-section__label">Error</span>
-												<span class="tpg-meta">
-													{row.error_content_bytes != null
-														? formatBytes(row.error_content_bytes)
-														: '—'}
-												</span>
-												<Tooltip
-													text="error content sha256: {row.error_content_sha256 ?? '(none)'}"
-												>
-													<span class="tpg-meta tpg-meta--hash">sha256</span>
-												</Tooltip>
+										<span class="tpg-failed-backing">
+											<span class="tpg-failed" data-augmented-ui="tl-clip br-clip border">
+												Failed
+											</span>
+										</span>
+									{/if}
+									{#if summaryOf(row)}
+										<span class="tpg-file" title={summaryOf(row)}>{summaryOf(row)}</span>
+									{:else}
+										<span class="tpg-file"></span>
+									{/if}
+									<span class="tpg-ts" title={row.created_at}>
+										{formatRelative(row.created_at, now)}
+									</span>
+								</button>
+								<div class="tpg-row__meta">
+									<a
+										class="tpg-link"
+										href={resolve(
+											`sessions/${encodeURIComponent(row.session_id)}/requests/${row.request_id}`
+										)}
+										aria-label="Open source request #{row.request_id}"
+									>
+										#{row.request_id}
+									</a>
+								</div>
+							</div>
+							<div class="tpg-row__body" class:tpg-row__body--open={isOpen} id={bodyId}>
+								<div class="tpg-row__body-clip" inert={!isOpen}>
+									{#if hasRowOpened(key)}
+										{#if errored}
+											<div class="tpg-section">
+												<div class="tpg-section__head">
+													<span class="tpg-section__label">Error</span>
+													<span class="tpg-meta">
+														{row.error_content_bytes != null
+															? formatBytes(row.error_content_bytes)
+															: '—'}
+													</span>
+													<Tooltip
+														text="error content sha256: {row.error_content_sha256 ?? '(none)'}"
+													>
+														<span class="tpg-meta tpg-meta--hash">sha256</span>
+													</Tooltip>
+												</div>
+												<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+												<pre
+													class="tpg-pre tpg-pre--error"
+													tabindex="0"
+													role="region"
+													aria-label="Tool error content for {row.tool_name}, request #{row.request_id} (scrollable)">{contentText(
+														row.error_content
+													)}</pre>
 											</div>
-											<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-											<pre
-												class="tpg-pre tpg-pre--error"
-												tabindex="0"
-												role="region"
-												aria-label="Tool error content for {row.tool_name}, request #{row.request_id} (scrollable)">{contentText(
-													row.error_content
-												)}</pre>
-										</div>
-										<div class="tpg-section">
-											<span class="tpg-section__label">Input</span>
+											<div class="tpg-section">
+												<span class="tpg-section__label">Input</span>
+												<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+												<pre
+													class="tpg-pre"
+													tabindex="0"
+													role="region"
+													aria-label="Tool input JSON for {row.tool_name}, request #{row.request_id} (scrollable)">{inputJson(
+														row.input
+													)}</pre>
+											</div>
+										{:else}
 											<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 											<pre
 												class="tpg-pre"
@@ -212,21 +287,12 @@
 												aria-label="Tool input JSON for {row.tool_name}, request #{row.request_id} (scrollable)">{inputJson(
 													row.input
 												)}</pre>
-										</div>
-									{:else}
-										<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-										<pre
-											class="tpg-pre"
-											tabindex="0"
-											role="region"
-											aria-label="Tool input JSON for {row.tool_name}, request #{row.request_id} (scrollable)">{inputJson(
-												row.input
-											)}</pre>
+										{/if}
 									{/if}
-								{/if}
+								</div>
 							</div>
-						</div>
-					</li>
+						</li>
+					{/each}
 				{/each}
 			</ul>
 		</div>
@@ -387,7 +453,7 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		min-width: 0;
 		box-sizing: border-box;
 		padding: 4px 12px 4px 14px;
@@ -410,6 +476,7 @@
 		flex-wrap: wrap;
 		gap: 10px;
 		flex: 1 1 auto;
+		flex-wrap: nowrap;
 		min-width: 0;
 		align-self: stretch;
 		background: none;
@@ -471,6 +538,10 @@
 		--tpg-acc-bg: var(--data-teal-bg);
 		--tpg-acc-border: var(--data-teal-border);
 	}
+	.tpg-tool-backing.tpg-tool--mcp .tpg-tool {
+		text-transform: none;
+		letter-spacing: 0;
+	}
 	.tpg-tool {
 		--aug-tl: 4px;
 		--aug-br: 4px;
@@ -522,8 +593,19 @@
 		font-size: var(--text-caption);
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		overflow-wrap: anywhere;
+		flex: 1 1 0;
 		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.tpg-session {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		padding: 6px 12px 4px 14px;
+		border-bottom: 1px solid var(--border-subtle);
+		background: var(--surface-2);
 	}
 	.tpg-link {
 		font-size: var(--text-caption);

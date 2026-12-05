@@ -15,7 +15,7 @@
 
 <a
 	href={row.href}
-	class="catalogue-row group flex flex-wrap items-center gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2.5 outline-none transition-colors hover:border-[var(--interactive-active-border)] hover:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-active-border)]"
+	class="catalogue-row group flex items-center gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2.5 outline-none transition-colors hover:border-[var(--interactive-active-border)] hover:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-active-border)]"
 	data-slot="prompt-catalogue-row"
 	data-state={row.state}
 	aria-label={`${row.actionLabel} — ${row.displayName}`}
@@ -27,10 +27,12 @@
 		<ClassChip label={row.displayName} />
 	{/if}
 
-	<span class="badge-nx {row.badgeClass}">
-		<span class="badge-nx-dot"></span>
-		{row.badgeText}
-	</span>
+	{#if row.state !== 'registered'}
+		<span class="badge-nx {row.badgeClass}">
+			<span class="badge-nx-dot"></span>
+			{row.badgeText}
+		</span>
+	{/if}
 
 	{#if modelBreakdown && modelBreakdown.length > 0}
 		<span class="model-identity" data-slot="prompt-catalogue-row-models">
@@ -51,27 +53,24 @@
 		</Tooltip>
 	{/if}
 
-	<span class="ml-auto font-mono text-xs text-[var(--text-1)]">
+	<span class="ml-auto shrink-0 whitespace-nowrap font-mono text-xs text-[var(--text-1)]">
 		{#if row.observationCount === 0}
 			<Tooltip text="No traffic in the selected window">0 obs</Tooltip>
 		{:else if row.observationCount === null}
 			—
 		{:else}
 			{row.observationCount.toLocaleString('en-US')}{#if row.lastSeenLabel}
-				· {row.lastSeenLabel}{/if}
+				&nbsp;· {row.lastSeenLabel}{/if}
 		{/if}
 	</span>
 
 	<span
-		class="text-label text-[var(--text-3)] transition-colors group-hover:text-[var(--interactive-active-fg)]"
+		class="row-action inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-label text-[var(--text-3)] transition-colors group-hover:text-[var(--interactive-active-fg)]"
+		class:row-action--hover={row.state === 'registered'}
 	>
 		{row.actionLabel}
+		<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 	</span>
-
-	<ArrowRight
-		class="size-3.5 shrink-0 text-[var(--text-3)] transition-colors group-hover:text-[var(--interactive-active-fg)]"
-		aria-hidden="true"
-	/>
 </a>
 
 <style>
@@ -79,8 +78,18 @@
 		text-decoration: none;
 	}
 
+	.row-action--hover {
+		opacity: 0;
+		transition: opacity var(--dur-1) var(--ease-snap);
+	}
+	.catalogue-row:hover .row-action--hover,
+	.catalogue-row:focus-visible .row-action--hover {
+		opacity: 1;
+	}
+
 	.model-identity {
 		display: inline-flex;
+		min-width: 0;
 		flex-wrap: wrap;
 		gap: 4px;
 	}

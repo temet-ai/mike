@@ -270,8 +270,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(await canvas.findByText('Registered')).toBeInTheDocument();
-		await expect(await canvas.findByText('2', { exact: true })).toBeInTheDocument();
+		await expect(await canvas.findByRole('button', { name: /Registered · 2/ })).toBeInTheDocument();
 
 		await expect(await canvas.findByText('Rust Development Expert')).toBeInTheDocument();
 		await expect(await canvas.findByText('Claude Code (main agent)')).toBeInTheDocument();

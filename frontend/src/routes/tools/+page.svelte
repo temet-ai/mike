@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { resolvedPathWithSearch } from '$lib/resolveHref';
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { onMount, onDestroy, getContext, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -49,7 +49,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		expandedRowsLocal = new Set(expandedRowsLocal.has(key) ? [...expandedRowsLocal].filter((v) => v !== key) : [...expandedRowsLocal, key]);
+		expandedRowsLocal = new Set(
+			expandedRowsLocal.has(key)
+				? [...expandedRowsLocal].filter((v) => v !== key)
+				: [...expandedRowsLocal, key]
+		);
 	}
 
 	function hasRowOpened(key: string): boolean {
@@ -73,7 +77,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		collapsedProjectsLocal = new Set(collapsedProjectsLocal.has(key) ? [...collapsedProjectsLocal].filter((v) => v !== key) : [...collapsedProjectsLocal, key]);
+		collapsedProjectsLocal = new Set(
+			collapsedProjectsLocal.has(key)
+				? [...collapsedProjectsLocal].filter((v) => v !== key)
+				: [...collapsedProjectsLocal, key]
+		);
 	}
 
 	const UNGROUPED_KEY = '__ungrouped__';
@@ -99,12 +107,12 @@
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const buckets = new Map<string, ToolBucket>();
 		for (const row of rows) {
-			const isUngrouped = row.project === null;
+			const isUngrouped = row.project === null || row.project === '(no project)';
 			const bucketKey = isUngrouped ? UNGROUPED_KEY : row.project!.toLowerCase();
 			let bucket = buckets.get(bucketKey);
 			if (!bucket) {
 				bucket = {
-					label: isUngrouped ? 'Ungrouped' : row.project!,
+					label: isUngrouped ? 'No project' : row.project!,
 					path: isUngrouped ? '' : row.project!,
 					isUngrouped,
 					rows: []
@@ -120,7 +128,7 @@
 		return finalOrder.map((bucketKey) => {
 			const bucket = buckets.get(bucketKey)!;
 			const segs = bucket.isUngrouped ? [] : bucket.label.split('/').filter(Boolean);
-			const name = bucket.isUngrouped ? 'Ungrouped' : (segs[segs.length - 1] ?? bucket.label);
+			const name = bucket.isUngrouped ? 'No project' : (segs[segs.length - 1] ?? bucket.label);
 			const colorClass = bucket.isUngrouped
 				? 'tpg-chip--muted'
 				: PROJECT_COLOR_CLASSES[colorIdx++ % PROJECT_COLOR_CLASSES.length]!;
@@ -315,17 +323,7 @@
 <section class="tu-page" use:revealSections>
 	<header class="tu-page__head" data-reveal>
 		<PageIntro title="Tools" level="h1" learnMoreHref="/help/guides/inspecting-requests">
-			<span class="flex items-center gap-1.5">
-				<span>Cross-session feed of every captured</span>
-				<span class="inline-flex items-center gap-1">
-					<span>tool call</span>
-					<HelpHint slug="tool-call" />
-				</span>
-				<span
-					>, grouped by project. A failed call carries a FAILED badge; expand any row for the full
-					input JSON.</span
-				>
-			</span>
+			Tool calls<HelpHint slug="tool-call" /> from every session, grouped by project
 		</PageIntro>
 	</header>
 
@@ -335,13 +333,6 @@
 		data-augmented-ui="tl-clip br-clip border"
 		onsubmit={applyFilters}
 	>
-		<div class="tu-filter-guide">
-			<span>Scope your investigation</span>
-			<p>
-				Choose where to look. Expand a call to read its full input and jump straight to the source
-				request.
-			</p>
-		</div>
 		<label class="tu-filter">
 			<span class="tu-filter__label">Project</span>
 			<select bind:value={projectFilter} class="tu-filter__select">
@@ -388,9 +379,9 @@
 	{#if errorMessage}
 		<div class="tu-status tu-status--error" role="alert">
 			<span>Couldn't load tool uses: {errorMessage}</span>
-			<Button variant="outline" onclick={load} disabled={loading}
-				>{loading ? 'Retrying' : 'Retry'}</Button
-			>
+			<Button variant="outline" onclick={load} disabled={loading}>
+				{loading ? 'Retrying' : 'Retry'}
+			</Button>
 		</div>
 	{:else if loading && rows.length === 0}
 		<div class="tu-status" role="status" aria-live="polite">Loading…</div>
@@ -450,23 +441,6 @@
 <style>
 	.tu-page__head {
 		min-width: 0;
-	}
-	.tu-filter-guide {
-		flex-basis: 100%;
-		min-width: 0;
-		padding-bottom: var(--space-3);
-		border-bottom: var(--hairline) solid var(--border-subtle);
-	}
-	.tu-filter-guide > span {
-		font: var(--weight-display) var(--text-md) var(--font-display);
-		color: var(--text-1);
-	}
-	.tu-filter-guide p {
-		margin: var(--space-1) 0 0;
-		max-width: 80ch;
-		color: var(--text-2);
-		font-size: var(--text-sm);
-		line-height: var(--leading-body);
 	}
 	.tu-page {
 		padding: 16px;
