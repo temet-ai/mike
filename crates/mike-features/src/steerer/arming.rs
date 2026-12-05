@@ -48,6 +48,9 @@ pub fn has_explicit_done_claim(text: &str) -> bool {
     ];
     let lower = text.to_lowercase();
     DONE_CLAIM_MARKERS.iter().any(|m| lower.contains(m))
+        || crate::dossier::build::ended_on::DELIVERY_CLAIMS
+            .iter()
+            .any(|claim| crate::dossier::build::ended_on::find_bounded(&lower, claim).is_some())
 }
 
 #[cfg(test)]
@@ -109,6 +112,22 @@ mod tests {
     #[test]
     fn suppression_lifts_on_explicit_done_claim() {
         assert_eq!(derive_arming_state(&[], 3, 1, 3, true), ArmingState::Calm);
+    }
+
+    #[test]
+    fn delivery_claim_pushed_and_installed_counts_as_done_claim() {
+        assert!(has_explicit_done_claim(
+            "It's commit 1b490bc, pushed, and installed here and on the Mac."
+        ));
+        assert!(has_explicit_done_claim(
+            "The rainbow edge now works the way raster's does."
+        ));
+        assert!(!has_explicit_done_claim(
+            "temet-herdr's unpushed local commit is still there"
+        ));
+        assert!(!has_explicit_done_claim(
+            "I'll push and deploy once CI passes."
+        ));
     }
 
     #[test]

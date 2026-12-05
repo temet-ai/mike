@@ -217,3 +217,60 @@ async fn rest_view_returns_the_three_facts_with_evidence_as_of_t() -> anyhow::Re
     assert_eq!(bad.status(), reqwest::StatusCode::BAD_REQUEST);
     Ok(())
 }
+
+async fn turn_opened_by(
+    f: &Fixture,
+    (start, end): (i64, i64),
+    (at_secs, closed_secs): (i64, i64),
+    opened_by: &str,
+) -> anyhow::Result<i64> {
+    insert_request(f, &Req::lane(start, "primary", at_secs)).await?;
+    if end != start {
+        insert_request(f, &Req::lane(end, "primary", at_secs + 1)).await?;
+    }
+    let turn = insert_turn(f, &NewTurn::closed(start, end, at_secs, closed_secs)).await?;
+    attach(f, turn, &[start, end]).await?;
+    sqlx::query("UPDATE memory.operator_turns SET opened_by = $2 WHERE id = $1")
+        .bind(turn)
+        .bind(opened_by)
+        .execute(f.handle.pool())
+        .await?;
+    Ok(turn)
+}
+
+#[tokio::test]
+async fn machine_opened_turn_observation_spans_back_to_the_operator_turn_and_no_further()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let ask = turn_opened_by(&f, (9600, 9601), (0, 20), "operator").await?;
+    let edit = tool_call(
+        &f,
+        9601,
+        "Bash",
+        serde_json::json!({"command": "git commit -am fix && git push"}),
+        5,
+    )
+    .await?;
+    let notified = turn_opened_by(&f, (9610, 9610), (30, 40), "machine").await?;
+    let reported = SteeringFacts::as_of(&f.handle, f.session_id, notified, at(&f, 40)).await?;
+    assert_eq!(reported.observation.observed_after_change, Some(false));
+    assert_eq!(reported.observation.last_change_use_id, Some(edit));
+    let check = tool_call(
+        &f,
+        9610,
+        "Bash",
+        serde_json::json!({"command": "cargo nextest run"}),
+        35,
+    )
+    .await?;
+    let checked = SteeringFacts::as_of(&f.handle, f.session_id, notified, at(&f, 40)).await?;
+    assert_eq!(checked.observation.observed_after_change, Some(true));
+    assert_eq!(checked.observation.last_observation_use_id, Some(check));
+    let next_ask = turn_opened_by(&f, (9620, 9620), (50, 60), "operator").await?;
+    let fresh = SteeringFacts::as_of(&f.handle, f.session_id, next_ask, at(&f, 60)).await?;
+    assert_eq!(fresh.observation.observed_after_change, None);
+    assert!(ask < notified && notified < next_ask);
+    Ok(())
+}

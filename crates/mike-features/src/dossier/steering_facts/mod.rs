@@ -31,7 +31,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use observation::{CallFact, Observation, observe};
 use wait_backing::{BackingRef, REGISTRY_PARSES_SCHEDULED_LAUNCHES, WaitBacking, decide};
 
-pub const STEERING_FACTS_VERSION: i16 = 1;
+pub const STEERING_FACTS_VERSION: i16 = 2;
 const BATCH: i64 = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -27,12 +27,23 @@ async fn labelled_fire(
     label: &str,
     arm: Option<&str>,
 ) -> anyhow::Result<()> {
+    labelled_fire_aged(f, steerer, turn_id, (mode, label, arm), 0).await
+}
+
+async fn labelled_fire_aged(
+    f: &Fixture,
+    steerer: i64,
+    turn_id: i64,
+    (mode, label, arm): (&str, &str, Option<&str>),
+    days_ago: i32,
+) -> anyhow::Result<()> {
     let verdict = json!({"quorum": {"relapse": {"votes_fire": 3, "votes_total": 3}}});
     sqlx::query(
         "INSERT INTO steering.evaluations (steerer_id, session_id, operator_turn_id, status, mode, question, trigger_point,
                                            dispatched_at, resolved_at, verdict_json, outcome_label, label_source, labelled_at,
                                            label_evidence, arm, holdback_draw, arm_anchor_turn_id)
-         VALUES ($1, $2, $3, 'resolved_correction', $4, 'relapse', 'turn_end', now(), now(), $5, $6, 'next_message', now(),
+         VALUES ($1, $2, $3, 'resolved_correction', $4, 'relapse', 'turn_end', now() - make_interval(days => $8),
+                 now(), $5, $6, 'next_message', now(),
                  '{}'::jsonb, $7, CASE WHEN $7 IS NULL THEN NULL ELSE 0.01 END, CASE WHEN $7 IS NULL THEN NULL ELSE $3 END)",
     )
     .bind(steerer)
@@ -42,6 +53,7 @@ async fn labelled_fire(
     .bind(verdict)
     .bind(label)
     .bind(arm)
+    .bind(days_ago)
     .execute(f.handle.pool())
     .await?;
     Ok(())
@@ -165,5 +177,50 @@ async fn precision_below_the_bar_demotes_automatically_with_a_promotion_row() ->
     .fetch_one(f.handle.pool())
     .await?;
     assert_eq!(action, "auto_demote");
+    Ok(())
+}
+
+#[tokio::test]
+async fn labels_from_before_a_promotion_do_not_demote_the_promoted_question() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let steerer = guard_id(&f).await?;
+    for i in 0..30 {
+        let t = turn(&f, 62_000 + i).await?;
+        labelled_fire_aged(
+            &f,
+            steerer,
+            t,
+            (
+                "live",
+                if i < 3 { "right" } else { "wrong" },
+                Some("holdback"),
+            ),
+            7,
+        )
+        .await?;
+    }
+    let promoted = promote_question(
+        &f.handle,
+        steerer,
+        "relapse",
+        "append",
+        Some("operator turns relapse live again"),
+    )
+    .await?;
+    let SeamPromotion::Promoted(_) = promoted else {
+        anyhow::bail!("expected a promotion");
+    };
+    let demoted = run_demotion(&f.handle).await;
+    assert!(demoted.is_empty(), "demoted on old labels: {demoted:?}");
+    let mode: String = sqlx::query_scalar(
+        "SELECT mode FROM steering.question_policies WHERE steerer_id = $1 AND question = 'relapse'",
+    )
+    .bind(steerer)
+    .fetch_one(f.handle.pool())
+    .await?;
+    assert_eq!(mode, "append");
     Ok(())
 }

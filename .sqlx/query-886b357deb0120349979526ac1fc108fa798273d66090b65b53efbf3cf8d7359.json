@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH went_live AS (\n                       SELECT max(pr.decided_at) AS at\n                         FROM steering.question_promotions pr\n                         JOIN steering.question_policies p ON p.id = pr.policy_id\n                        WHERE p.steerer_id = $1 AND p.question = $2\n                          AND pr.to_mode IN ('append', 'wake')\n                   ),\n                   labelled AS (\n                       SELECT e.outcome_label\n                         FROM steering.evaluations e\n                        CROSS JOIN went_live\n                        WHERE e.steerer_id = $1 AND e.question = $2 AND e.mode = 'live'\n                          AND e.dispatched_at >= coalesce(went_live.at, '-infinity'::timestamptz)\n                          AND e.status = 'resolved_correction'\n                          AND e.outcome_label IN ('right', 'wrong')\n                          AND (e.arm = 'holdback'\n                               OR (e.arm = 'treated'\n                                   AND e.label_source IN ('operator', 'session_reply')))\n                        ORDER BY e.labelled_at DESC, e.id DESC\n                        LIMIT $3\n                   )\n                   SELECT count(*) FILTER (WHERE outcome_label = 'right')::bigint AS \"right!\",\n                          count(*) FILTER (WHERE outcome_label = 'wrong')::bigint AS \"wrong!\"\n                     FROM labelled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "right!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "wrong!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "886b357deb0120349979526ac1fc108fa798273d66090b65b53efbf3cf8d7359"
+}
