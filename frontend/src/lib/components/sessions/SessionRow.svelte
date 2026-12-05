@@ -54,7 +54,7 @@
 	const nameIsRedundant = $derived(
 		!hasTitle && (displayName === shortSessionId(s.id) || groupNames.includes(displayName))
 	);
-	/** An unnamed row shows its first prompt line; with no prompt either, the cell stays empty. */
+	/** An unnamed row shows its first prompt line; with no prompt either, a muted "untitled". */
 	const headline = $derived(
 		nameIsRedundant
 			? (prompt
@@ -63,7 +63,8 @@
 					?.trim() ?? '')
 			: displayName
 	);
-	const headlineIsPlaceholder = $derived(nameIsRedundant && headline.length > 0);
+	const headlineIsPlaceholder = $derived(nameIsRedundant);
+	const headlineText = $derived(headline || 'untitled');
 	/** Only a row that needs a look carries a status square: error, streaming or live. */
 	const showStatusDot = $derived(status.kind !== 'complete' || isLive);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
@@ -106,7 +107,7 @@
 	<a
 		href={resolve(`sessions/${encodeURIComponent(s.id)}` as const)}
 		class="ssn-row"
-		aria-label={`${headline || displayName}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
+		aria-label={`${headlineText}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
 	>
 		{#if showStatusDot}
 			<Tooltip text={status.label}>
@@ -126,7 +127,7 @@
 		{/if}
 		<span class="ssn-headline">
 			<span class="ssn-headline-text" class:ssn-headline-text--placeholder={headlineIsPlaceholder}>
-				{headline}
+				{headlineText}
 			</span>
 			{#if pendingInboxCount > 0}
 				<Tooltip

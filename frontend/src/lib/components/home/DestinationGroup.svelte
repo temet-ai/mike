@@ -5,13 +5,12 @@
 	interface Props {
 		accent: DestinationGroupAccent;
 		title: string;
-		purpose: string;
-		/** Cards per row: 4 for a group of four, 3 when a wide last card closes the grid. */
+		/** Cards per row. */
 		columns?: 3 | 4;
 		children: Snippet;
 	}
 
-	const { accent, title, purpose, columns = 3, children }: Props = $props();
+	const { accent, title, columns = 3, children }: Props = $props();
 
 	function measureGridEdges(grid: HTMLElement) {
 		const cards = Array.from(grid.children) as HTMLElement[];
@@ -96,7 +95,6 @@
 				{title}
 			</h2>
 		</span>
-		<p class="dg-purpose">{purpose}</p>
 	</header>
 	<div class="dg-grid" style="--dg-cols: {columns};" use:gridEdgeAction>
 		{@render children()}
@@ -152,18 +150,18 @@
 		--aug-bl: var(--edge);
 	}
 
-	.dg-purpose {
-		margin: 0;
-		font-size: var(--text-sm);
-		line-height: var(--leading-body);
-		color: var(--text-2);
-	}
-
 	.dg-grid {
 		display: grid;
 		grid-template-columns: repeat(var(--dg-cols), minmax(0, 1fr));
 		gap: 0;
 		align-items: stretch;
+	}
+	/* A last card alone on a short row takes the rest of the row. */
+	.dg-grid[style*='--dg-cols: 4'] > :global(.dc:last-child:nth-child(4n + 3)) {
+		grid-column: span 2;
+	}
+	.dg-grid[style*='--dg-cols: 3'] > :global(.dc:last-child:nth-child(3n + 2)) {
+		grid-column: span 2;
 	}
 	.dg-grid :global(.dc) {
 		--aug-tl: 0px;

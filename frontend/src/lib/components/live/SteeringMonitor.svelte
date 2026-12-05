@@ -79,12 +79,14 @@
 	function displayName(ev: LiveInterventionEvent): string {
 		return ev.steererDisplayName ?? ev.steererName ?? 'unknown';
 	}
+	const nothingEnrolled = $derived(store.awaitingFirstEvent && store.enrolledSessionCount === 0);
 </script>
 
 <div
 	class="sm-panel"
+	class:sm-panel--bare={nothingEnrolled}
 	data-slot="steering-monitor"
-	data-augmented-ui="tl-clip tr-clip br-clip bl-clip border"
+	data-augmented-ui={nothingEnrolled ? undefined : 'tl-clip tr-clip br-clip bl-clip border'}
 >
 	{#if wsDown}
 		<div class="sm-ws-banner" role="alert">
@@ -93,7 +95,7 @@
 		</div>
 	{/if}
 
-	{#if !(store.awaitingFirstEvent && store.enrolledSessionCount === 0)}
+	{#if !nothingEnrolled}
 		<div class="sm-header">
 			{#if !store.awaitingFirstEvent}
 				<span class="sm-live-dot" class:sm-live-dot--down={wsDown} aria-hidden="true"></span>
@@ -262,6 +264,13 @@
 		gap: 12px;
 		height: 100%;
 		min-height: 0;
+	}
+
+	/* Nothing enrolled is a plain line under the tabs, not a framed panel. */
+	.sm-panel--bare {
+		background: none;
+		padding: var(--space-2) var(--space-5);
+		height: auto;
 	}
 
 	.sm-ws-banner {

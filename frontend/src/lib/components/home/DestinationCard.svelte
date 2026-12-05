@@ -35,25 +35,12 @@
 	interface Props {
 		group: DestinationGroupAccent;
 		tag: string;
-		whatItIs: string;
-		why: [string, string];
 		stat?: LiveStat;
 		openHref: DestinationOpenHref;
 		howItWorksHref?: DestinationHowItWorksHref;
-		/** One line across the whole row: tag, description and links, without the example list. */
-		wide?: boolean;
 	}
 
-	const {
-		group,
-		tag,
-		whatItIs,
-		why,
-		stat,
-		openHref,
-		howItWorksHref,
-		wide = false
-	}: Props = $props();
+	const { group, tag, stat, openHref, howItWorksHref }: Props = $props();
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
 		levers: {
@@ -85,7 +72,6 @@
 <div
 	class="dc"
 	data-slot="destination-card"
-	data-wide={wide ? '' : undefined}
 	data-motion="hover"
 	data-augmented-ui="tl-clip br-clip border"
 	style="--acc-fg: {accent.fg}; --acc-bg: {accent.bg}; --acc-border: {accent.border}; --aug-border-bg: linear-gradient(135deg, {accent.fg} 0%, {accent.border} 35%, var(--border-default) 70%);"
@@ -93,15 +79,6 @@
 	<span class="dc-tag-backing">
 		<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
 	</span>
-	{#if !wide}<div class="dc-rule" aria-hidden="true"></div>{/if}
-	<p class="dc-what">{whatItIs}</p>
-	{#if !wide}
-		<ul class="dc-why">
-			{#each why as bullet (bullet)}
-				<li>{bullet}</li>
-			{/each}
-		</ul>
-	{/if}
 	{#if stat}
 		<p class="dc-stat"><strong>{stat.value}</strong> {stat.label}</p>
 	{/if}
@@ -142,21 +119,6 @@
 		padding: calc(var(--edge-tl) + var(--space-1)) calc(var(--edge-br) + var(--space-1))
 			calc(var(--edge-br) + var(--space-1)) calc(var(--edge-tl) + var(--space-1));
 	}
-	.dc[data-wide] {
-		grid-column: 1 / -1;
-		flex-direction: row;
-		align-items: center;
-		gap: var(--space-4);
-	}
-	.dc[data-wide] .dc-what {
-		flex: 1 1 0;
-	}
-	.dc[data-wide] .dc-learn {
-		margin-top: 0;
-		padding-top: 0;
-		border-top: 0;
-		flex-wrap: nowrap;
-	}
 	.dc:focus-within {
 		transform: translateY(calc(-1 * var(--space-1)));
 	}
@@ -192,44 +154,6 @@
 		color: var(--acc-fg);
 		padding: var(--space-1) calc(var(--edge) + var(--space-1));
 		background: linear-gradient(0deg, var(--acc-bg), var(--acc-bg)), var(--surface-card);
-	}
-
-	.dc-rule {
-		height: 1px;
-		background: linear-gradient(90deg, var(--acc-border), transparent);
-	}
-
-	.dc-what {
-		margin: 0;
-		font-size: var(--text-xs, 0.75rem);
-		line-height: 1.5;
-		color: var(--text-1);
-	}
-
-	.dc-why {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.dc-why li {
-		position: relative;
-		padding-left: 14px;
-		font-size: var(--text-label);
-		line-height: 1.5;
-		color: var(--text-2);
-	}
-	.dc-why li::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 0.45em;
-		width: 6px;
-		height: 6px;
-		background: var(--acc-fg);
-		clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
 	}
 
 	.dc-stat {

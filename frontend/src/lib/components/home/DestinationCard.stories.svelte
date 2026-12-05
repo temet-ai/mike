@@ -15,12 +15,6 @@
 	args={{
 		group: 'levers',
 		tag: 'Steering',
-		whatItIs:
-			'Watches live sessions and injects a correction when a session claims "done" falsely or drifts off task.',
-		why: [
-			'A session said it finished but didn’t → catch it in the act',
-			'A session drifted off task → nudge it back onto its actual ask'
-		],
 		stat: { value: '4', label: 'steerers enrolled' },
 		openHref: '/steering',
 		howItWorksHref: '/help/guides/steering-concepts'
@@ -29,9 +23,6 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText(args.tag, { exact: false })).toBeInTheDocument();
-		await expect(canvas.getByText(args.whatItIs)).toBeInTheDocument();
-		await expect(canvas.getByText(args.why[0])).toBeInTheDocument();
-		await expect(canvas.getByText(args.why[1])).toBeInTheDocument();
 		await expect(canvas.getByText('4')).toBeInTheDocument();
 		await expect(canvas.getByText('steerers enrolled', { exact: false })).toBeInTheDocument();
 

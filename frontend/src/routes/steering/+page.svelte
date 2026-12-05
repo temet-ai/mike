@@ -65,13 +65,15 @@
 				<Tabs.Trigger value="monitor">
 					<span>
 						Monitor{#if liveStore.enrolledSessionCount > 0}<span class="sh-tab-count">
-								· {liveStore.enrolledSessionCount}
+								&nbsp;· {liveStore.enrolledSessionCount}
 							</span>{/if}
 					</span>
 				</Tabs.Trigger>
 				<Tabs.Trigger value="fleet">
 					<span>
-						Fleet{#if fleetCount !== null}<span class="sh-tab-count"> · {fleetCount}</span>{/if}
+						Fleet{#if fleetCount !== null}<span class="sh-tab-count">
+								&nbsp;· {fleetCount}
+							</span>{/if}
 					</span>
 				</Tabs.Trigger>
 			</Tabs.List>
