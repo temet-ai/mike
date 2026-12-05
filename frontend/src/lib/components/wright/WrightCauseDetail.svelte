@@ -15,6 +15,7 @@ confirm first.
 	import {
 		causeArea,
 		engineerLine,
+		mergeKeyCut,
 		mergeKeyText,
 		mergeSameAsCause,
 		problemsText,
@@ -110,22 +111,32 @@ confirm first.
 
 	{#if listed.length > 0}
 		<div class="cd__section">
+			<h3 class="machine cd__h">Merged</h3>
 			<ul class="cd__merges" role="list" aria-label="Causes merged into this one">
 				{#each listed as merge (merge.merge_id)}
 					<li class="cd__merge">
 						<span class="cd__merge-text">
-							{#if !mergeSameAsCause(cause, merge)}
+							{#if merge.check_name !== cause.check_name}
 								<span class="cd__line">{problemTitle(merge.check_name)}</span>
-								<span class="cd__note cd__key">
-									<MarkdownText text={mergeKeyText(merge.key)} />
-								</span>
-								<span class="cd__note">
-									{problemsText(merge.problems)} · merged by {merge.by === 'operator'
-										? 'you'
-										: "Wright's engineer"}
-									{dayAndTimeInline(merge.created_at)}
+							{/if}
+							{#if !mergeSameAsCause(cause, merge)}
+								<span
+									class="cd__note cd__key"
+									title={mergeKeyCut(merge.key)
+										? 'This statement was stored cut short when the merge was made.'
+										: undefined}
+								>
+									<MarkdownText
+										text={mergeKeyText(merge.key) + (mergeKeyCut(merge.key) ? '…' : '')}
+									/>
 								</span>
 							{/if}
+							<span class="cd__note">
+								{problemsText(merge.problems)} · merged by {merge.by === 'operator'
+									? 'you'
+									: "Wright's engineer"}
+								{dayAndTimeInline(merge.created_at)}
+							</span>
 						</span>
 						<span class="cd__merge-slot">
 							{#if merge.can_separate}

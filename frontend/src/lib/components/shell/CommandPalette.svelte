@@ -29,6 +29,7 @@
 	import { shellState } from '$lib/stores/shellState.svelte';
 	import { match } from '$lib/utils/fuzzyMatch';
 	import { listSessions, ApiError } from '$lib/api';
+	import { getFeatures } from '$lib/api/settings';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
 	import { folderName, sessionDisplayName, sessionWhere } from '$lib/sessionName';
@@ -142,35 +143,58 @@
 		NAV.flatMap((g) => g.items.map((i) => [i.href, i.hint]))
 	);
 
-	const SETTINGS_ENTRIES: Entry[] = [
-		...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
-			kind: 'route',
-			id: `settings:${d.href}`,
-			section: 'settings',
-			title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
-			description:
-				d.href === '/settings'
-					? 'General settings and switches'
-					: (NAV_HINTS.get(d.href) ?? SETTINGS_HINTS[d.href] ?? ''),
-			keywords: 'settings',
-			icon: d.icon,
-			href: d.href
-		})),
-		...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(
-			([key, f]) => ({
+	/** Where a switch sits on the General page: its section, by the scope the server gives it and by whether tether serves it. */
+	function generalSection(key: string, scope: 'session' | 'global' | undefined): string {
+		if (key.startsWith('client_serves_')) return 'Served by tether';
+		return scope === 'session' ? 'Session features' : 'Global settings';
+	}
+
+	function buildSettingsEntries(scopes: Readonly<Record<string, 'session' | 'global'>>): Entry[] {
+		return [
+			...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
 				kind: 'route',
-				id: `setting:${key}`,
+				id: `settings:${d.href}`,
 				section: 'settings',
-				title: key.startsWith('client_serves_') ? `${f.label} · served by tether` : f.label,
-				// The full description is searched, not listed: a switch's row is its name.
-				description: '',
-				keywords: `settings switch ${f.description} ${f.find ?? ''}`,
-				icon: Settings,
-				href: '/settings',
-				search: `?find=${encodeURIComponent(f.label)}`
+				title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
+				description:
+					d.href === '/settings'
+						? 'General settings and switches'
+						: (NAV_HINTS.get(d.href) ?? SETTINGS_HINTS[d.href] ?? ''),
+				keywords: 'settings',
+				icon: d.icon,
+				href: d.href
+			})),
+			...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(
+				([key, f]) => ({
+					kind: 'route',
+					id: `setting:${key}`,
+					section: 'settings',
+					title: f.label,
+					// A switch's row is its name and where it lives; its description is searched, not listed.
+					description:
+						'page' in f ? `${f.page} settings` : `General › ${generalSection(key, scopes[key])}`,
+					keywords: `settings switch ${f.description} ${f.find ?? ''}`,
+					icon: Settings,
+					href: '/settings',
+					search: `?find=${encodeURIComponent(f.label)}`
+				})
+			)
+		];
+	}
+
+	let featureScopes = $state<Record<string, 'session' | 'global'>>({});
+	const SETTINGS_ENTRIES = $derived(buildSettingsEntries(featureScopes));
+
+	$effect(() => {
+		if (!shellState.commandPaletteOpen) return;
+		void getFeatures()
+			.then((rows) => {
+				featureScopes = Object.fromEntries(rows.map((r) => [r.key, r.scope]));
 			})
-		)
-	];
+			.catch(() => {
+				// Without the list a switch's hint falls back to the General page's global section.
+			});
+	});
 
 	/** Every sidebar destination (one list, the sidebar's own), then the pages only the palette reaches. */
 	const PAGES: ReadonlyArray<{
@@ -515,7 +539,9 @@
 
 	/** Where a query matched an entry that is not matched by its title, so the row says why it is listed. */
 	function entryMatchedIn(q: string, e: Entry): string | undefined {
-		if (e.matched !== undefined || titleTier(q, e) > 1) return undefined;
+		// A settings row already says where it lives; why it matched adds nothing to that.
+		if (e.matched !== undefined || e.section === 'settings' || titleTier(q, e) > 1)
+			return undefined;
 		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
 		const words = tokens.join(' ');
 		if (tokens.every((t) => e.description.toLowerCase().includes(t))) {

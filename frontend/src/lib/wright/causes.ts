@@ -87,6 +87,14 @@ export function mergeKeyText(key: string): string {
 	return key.replace(/^resource:/, '');
 }
 
+/** Merges recorded before resources were kept whole hold the statement cut at this many characters. */
+const MERGE_KEY_CUT_AT = 60;
+
+/** True when a merge's statement is one of those old cut ones, so the page can show it ends early. */
+export function mergeKeyCut(key: string): boolean {
+	return [...mergeKeyText(key)].length === MERGE_KEY_CUT_AT;
+}
+
 /** A merge of the same check and statement as its cause adds nothing to say but who merged and when. */
 export function mergeSameAsCause(cause: WrightCause, merge: AbsorbedCause): boolean {
 	const bare = (text: string): string => text.replace(/^query \S+: /, '').trim();

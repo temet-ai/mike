@@ -11,17 +11,25 @@
 	import type { VolatileLinePattern, VolatileLinePatternCreate } from '$lib/types';
 	import { ArrowLeft, Pencil, Trash2 } from '@lucide/svelte';
 	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
-	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
+	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import VolatileLineFields, {
+		blockLabel,
+		type VolatileBlockIndex
+	} from '$lib/components/prompts/VolatileLineFields.svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { Switch } from '$lib/components/ui/switch';
+	import * as DataTable from '$lib/components/ui/data-table';
 
-	function blockLabel(idx: 0 | 1 | 2): string {
-		if (idx === 0) return 'block[0] · billing-header';
-		if (idx === 1) return 'block[1] · identity preamble';
-		return 'block[2] · skeleton + role overlay';
-	}
+	const COLUMNS: DataTable.DataTableColumn[] = [
+		{ key: 'name', label: 'Name' },
+		{ key: 'pattern', label: 'Pattern' },
+		{ key: 'block', label: 'Block' },
+		{ key: 'enabled', label: 'On' },
+		{ key: 'actions', label: 'Actions', align: 'end' }
+	];
 
 	let patterns = $state<VolatileLinePattern[]>([]);
 	let loading = $state(false);
@@ -57,7 +65,7 @@
 
 	let formName = $state('');
 	let formPattern = $state('');
-	let formBlockIndex = $state<0 | 1 | 2>(2);
+	let formBlockIndex = $state<VolatileBlockIndex>(2);
 	let formEnabled = $state(true);
 	let formNotes = $state('');
 	let formError = $state<string | null>(null);
@@ -102,7 +110,7 @@
 	let editingId = $state<string | null>(null);
 	let editName = $state('');
 	let editPattern = $state('');
-	let editBlockIndex = $state<0 | 1 | 2>(2);
+	let editBlockIndex = $state<VolatileBlockIndex>(2);
 	let editEnabled = $state(true);
 	let editNotes = $state('');
 	let editError = $state<string | null>(null);
@@ -218,24 +226,19 @@
 	data-slot="volatile-lines-page"
 	aria-label="Volatile-line registry"
 >
-	<div class="flex flex-wrap items-baseline justify-between gap-4">
-		<PageIntro title="Volatile lines">
-			<span class="flex flex-wrap items-center gap-1.5">
-				<span>Lines matching these patterns are stripped before computing the</span>
-				<span class="inline-flex items-center gap-1">
-					<span>prompt class hash.</span>
-					<HelpHint slug="volatile-lines" />
-				</span>
-				<span>Bytes forwarded upstream to Anthropic are unchanged.</span>
-			</span>
-		</PageIntro>
-		<span class="pr-back-link-backing">
-			<a href={resolve('/prompts')} class="pr-back-link" data-augmented-ui="tr-clip bl-clip border">
+	<PageIntro
+		title="Volatile lines"
+		description="Lines matching these patterns are stripped before the prompt class hash is computed."
+		hint="Bytes forwarded upstream to Anthropic are unchanged."
+		learnMoreHref="/help/glossary#volatile-lines"
+	>
+		{#snippet actions()}
+			<Button variant="outline" size="sm" href={resolve('/prompts')}>
 				<ArrowLeft class="size-3" aria-hidden="true" />
-				<span>back to prompts</span>
-			</a>
-		</span>
-	</div>
+				Back to prompts
+			</Button>
+		{/snippet}
+	</PageIntro>
 
 	{#if listError}
 		<LoadErrorBanner
@@ -245,125 +248,31 @@
 		/>
 	{/if}
 
-	<section
-		class="pr-panel"
-		data-augmented-ui="tl-clip br-clip border"
-		aria-label="Volatile-line patterns"
-		data-slot="volatile-lines-panel"
-	>
-		<header class="pr-panel-head">
-			<span class="pr-panel-tag-backing">
-				<h3 class="pr-panel-tag" data-augmented-ui="tl-clip br-clip border">
-					Volatile-line patterns
-				</h3>
-			</span>
-			<span class="pr-panel-count">
-				{patterns.length}
-			</span>
-		</header>
+	<SectionCard title="Volatile-line patterns" ariaLabel="Volatile-line patterns">
+		{#snippet headerActions()}
+			<span class="machine" data-slot="volatile-lines-count">{patterns.length}</span>
+		{/snippet}
 
 		<div class="vl-add-block" data-slot="volatile-lines-add">
-			<h4 class="vl-subhead">Add pattern</h4>
-			<form class="flex flex-col gap-3" onsubmit={submitAdd}>
-				<label class="flex flex-col gap-1">
-					<span class="text-label uppercase tracking-kpi text-[var(--text-3)]"> Name </span>
-					<input
-						bind:value={formName}
-						type="text"
-						maxlength="120"
-						autocomplete="off"
-						spellcheck="false"
-						placeholder="e.g. working-directory-line"
-						class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-					/>
-				</label>
-
-				<label class="flex flex-col gap-1">
-					<span
-						class="flex items-center gap-1 text-label uppercase tracking-kpi text-[var(--text-3)]"
-					>
-						Pattern (regex)
-						<Tooltip text="A regular expression, matched per-line against the chosen block's text.">
-							<span class="normal-case">(?)</span>
-						</Tooltip>
-					</span>
-					<textarea
-						bind:value={formPattern}
-						rows="3"
-						autocomplete="off"
-						spellcheck="false"
-						placeholder="^Working directory: .+$"
-						class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-					></textarea>
-				</label>
-
-				<fieldset class="flex flex-col gap-1.5">
-					<legend
-						class="flex items-center gap-1 text-label uppercase tracking-kpi text-[var(--text-3)]"
-					>
-						Applies to block
-						<Tooltip
-							text="Scope the pattern to a single system block — only that block's text is normalised."
-						>
-							<span class="normal-case">(?)</span>
-						</Tooltip>
-					</legend>
-					{#each [0, 1, 2] as bi (bi)}
-						<label class="flex items-center gap-2 text-xs text-[var(--text-1)]">
-							<input
-								type="radio"
-								name="add-block-index"
-								value={bi}
-								checked={formBlockIndex === bi}
-								onchange={() => (formBlockIndex = bi as 0 | 1 | 2)}
-								class="accent-[var(--interactive-active-fg)]"
-							/>
-							{blockLabel(bi as 0 | 1 | 2)}
-						</label>
-					{/each}
-				</fieldset>
-
-				<label class="flex items-center gap-2 text-xs text-[var(--text-1)]">
-					<input
-						type="checkbox"
-						bind:checked={formEnabled}
-						class="accent-[var(--interactive-active-fg)]"
-					/>
-					<span class="flex items-center gap-1">
-						Enabled
-						<Tooltip
-							text="When off, this pattern is kept but not applied to the prompt class hash."
-						>
-							<span class="text-[var(--text-3)]">(?)</span>
-						</Tooltip>
-					</span>
-				</label>
-
-				<label class="flex flex-col gap-1">
-					<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">
-						Notes (optional)
-					</span>
-					<textarea
-						bind:value={formNotes}
-						rows="2"
-						autocomplete="off"
-						class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-					></textarea>
-				</label>
+			<p class="machine vl-subhead">Add pattern</p>
+			<form class="vl-form" onsubmit={submitAdd}>
+				<VolatileLineFields
+					idPrefix="add"
+					examples
+					bind:name={formName}
+					bind:pattern={formPattern}
+					bind:blockIndex={formBlockIndex}
+					bind:enabled={formEnabled}
+					bind:notes={formNotes}
+				/>
 
 				{#if formError}
-					<div
-						class="rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-label text-[var(--status-danger-fg)]"
-						role="alert"
-						data-slot="volatile-lines-add-error"
-					>
-						{formError}
-					</div>
+					<p class="vl-error" role="alert" data-slot="volatile-lines-add-error">{formError}</p>
 				{/if}
 
-				<div class="flex items-center justify-end">
+				<div class="vl-actions">
 					<Button type="submit" size="sm" disabled={!formCanSubmit}>
-						{formSubmitting ? 'adding…' : 'add pattern'}
+						{formSubmitting ? 'Adding…' : 'Add pattern'}
 					</Button>
 				</div>
 			</form>
@@ -373,85 +282,42 @@
 
 		<div class="vl-list-block" data-slot="volatile-lines-list-section">
 			{#if !initialized && loading}
-				<div class="flex flex-col gap-2" data-slot="volatile-lines-list-loading">
-					<div class="h-12 animate-pulse rounded bg-[var(--surface-2)]"></div>
-					<div class="h-12 animate-pulse rounded bg-[var(--surface-2)]"></div>
-					<div class="h-12 animate-pulse rounded bg-[var(--surface-2)]"></div>
-				</div>
+				<p class="machine" aria-busy="true" data-slot="volatile-lines-list-loading">
+					Loading patterns
+				</p>
 			{:else if patterns.length === 0}
-				<div
-					class="flex flex-col items-center justify-center gap-3 py-12 text-center"
-					data-slot="volatile-lines-list-empty"
-				>
-					<p class="text-sm font-medium text-[var(--text-strong)]">No patterns registered</p>
-					<p class="max-w-md text-label text-[var(--text-3)]">
-						Add a pattern above to start normalising volatile lines out of the prompt class hash.
-					</p>
-				</div>
+				<p class="machine" data-slot="volatile-lines-list-empty">No patterns registered</p>
 			{:else}
-				<div class="overflow-x-auto" data-slot="volatile-lines-table-wrapper">
-					<table class="volatile-lines-table w-full font-mono text-xs">
-						<thead>
-							<tr>
-								<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)]">
-									Name
-								</th>
-								<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)]">
-									Pattern
-								</th>
-								<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)]">
-									Block
-								</th>
-								<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)]">
-									Enabled
-								</th>
-								<th class="text-right text-label uppercase tracking-kpi text-[var(--text-3)]">
-									Actions
-								</th>
-							</tr>
-						</thead>
+				<div data-slot="volatile-lines-table-wrapper">
+					<DataTable.Root label="Volatile-line patterns" columns={COLUMNS}>
 						<tbody>
 							{#each patterns as p (p.id)}
 								{@const isEditing = editingId === p.id}
-								<tr
-									data-slot="volatile-lines-row"
-									data-pattern-id={p.id}
-									class="border-t border-[var(--border-subtle)]"
-								>
-									<td class="py-2 pr-3 align-top text-[var(--text-strong)]">
+								<DataTable.Row data-slot="volatile-lines-row" data-pattern-id={p.id}>
+									<DataTable.Cell>
 										{p.name}
-									</td>
-									<td class="py-2 pr-3 align-top text-[var(--text-1)]">
-										<code
-											class="block whitespace-pre-wrap break-all rounded bg-[var(--surface-2)] px-1.5 py-0.5"
-										>
-											{p.pattern}
-										</code>
-									</td>
-									<td class="py-2 pr-3 align-top text-[var(--text-2)]">
-										{blockLabel(p.applies_to_block_index)}
-									</td>
-									<td class="py-2 pr-3 align-top">
-										<label class="flex items-center gap-2">
-											<input
-												type="checkbox"
-												checked={p.enabled}
-												onchange={() => void toggleEnabled(p)}
-												class="accent-[var(--interactive-active-fg)]"
-												aria-label={`toggle ${p.name}`}
-											/>
-											<span class="text-[var(--text-2)]">
-												{p.enabled ? 'on' : 'off'}
-											</span>
-										</label>
-										{#if toggleErrors[p.id]}
-											<span class="ml-1 text-[var(--status-danger-fg)]" role="alert">
-												{toggleErrors[p.id]}
-											</span>
+										{#if p.notes}
+											<span class="vl-notes">{p.notes}</span>
 										{/if}
-									</td>
-									<td class="py-2 align-top">
-										<div class="flex items-center justify-end gap-1.5">
+									</DataTable.Cell>
+									<DataTable.Cell mono>
+										<code class="vl-code">{p.pattern}</code>
+									</DataTable.Cell>
+									<DataTable.Cell tone="quiet">
+										{blockLabel(p.applies_to_block_index)}
+									</DataTable.Cell>
+									<DataTable.Cell>
+										<Switch
+											checked={p.enabled}
+											onCheckedChange={() => void toggleEnabled(p)}
+											aria-label={`toggle ${p.name}`}
+										/>
+										{#if toggleErrors[p.id]}
+											<span class="vl-error" role="alert">{toggleErrors[p.id]}</span>
+										{/if}
+									</DataTable.Cell>
+									<DataTable.Cell align="end">
+										<div class="vl-row-actions">
 											<Tooltip text={`Edit ${p.name}`}>
 												{#snippet child({ props })}
 													<Button
@@ -486,35 +352,20 @@
 												{/snippet}
 											</Tooltip>
 										</div>
-									</td>
-								</tr>
+									</DataTable.Cell>
+								</DataTable.Row>
 								{#if confirmDeleteId === p.id}
 									<tr>
-										<td colspan="5" class="px-0 pb-3">
-											<div
-												class="vl-danger-card flex flex-col gap-2"
-												data-augmented-ui="tl-clip br-clip border"
-												data-slot="volatile-lines-delete-confirm"
-											>
-												<p class="text-xs text-[var(--text-1)]">
+										<td colspan="5" class="vl-expand">
+											<div class="vl-confirm" data-slot="volatile-lines-delete-confirm">
+												<p>
 													Delete pattern <span class="font-mono">{p.name}</span>? Matching lines
 													stop being stripped from the prompt class hash.
 												</p>
 												{#if deleteErrors[p.id]}
-													<p class="text-label text-[var(--status-danger-fg)]" role="alert">
-														delete failed: {deleteErrors[p.id]}
-													</p>
+													<p class="vl-error" role="alert">delete failed: {deleteErrors[p.id]}</p>
 												{/if}
-												<div class="flex items-center gap-2">
-													<Button
-														type="button"
-														variant="destructive"
-														size="sm"
-														onclick={() => void performDelete(p)}
-														disabled={deletingId === p.id}
-													>
-														{deletingId === p.id ? 'deleting…' : 'confirm delete'}
-													</Button>
+												<div class="vl-actions">
 													<Button
 														type="button"
 														variant="outline"
@@ -522,7 +373,16 @@
 														onclick={cancelDeleteConfirm}
 														disabled={deletingId === p.id}
 													>
-														cancel
+														Cancel
+													</Button>
+													<Button
+														type="button"
+														variant="destructive"
+														size="sm"
+														onclick={() => void performDelete(p)}
+														disabled={deletingId === p.id}
+													>
+														{deletingId === p.id ? 'Deleting…' : 'Confirm delete'}
 													</Button>
 												</div>
 											</div>
@@ -531,88 +391,29 @@
 								{/if}
 								{#if isEditing}
 									<tr>
-										<td colspan="5" class="px-0 pb-3">
+										<td colspan="5" class="vl-expand">
 											<form
-												class="flex flex-col gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-2)] p-3"
+												class="vl-form vl-edit"
 												onsubmit={submitEdit}
 												data-slot="volatile-lines-edit-form"
 											>
-												<label class="flex flex-col gap-1">
-													<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">
-														Name
-													</span>
-													<input
-														bind:value={editName}
-														type="text"
-														maxlength="120"
-														autocomplete="off"
-														spellcheck="false"
-														class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-													/>
-												</label>
-												<label class="flex flex-col gap-1">
-													<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">
-														Pattern (regex)
-													</span>
-													<textarea
-														bind:value={editPattern}
-														rows="3"
-														autocomplete="off"
-														spellcheck="false"
-														class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-													></textarea>
-												</label>
-												<fieldset class="flex flex-col gap-1.5">
-													<legend class="text-label uppercase tracking-kpi text-[var(--text-3)]">
-														Applies to block
-													</legend>
-													{#each [0, 1, 2] as bi (bi)}
-														<label class="flex items-center gap-2 text-xs text-[var(--text-1)]">
-															<input
-																type="radio"
-																name="edit-block-index"
-																value={bi}
-																checked={editBlockIndex === bi}
-																onchange={() => (editBlockIndex = bi as 0 | 1 | 2)}
-																class="accent-[var(--interactive-active-fg)]"
-															/>
-															{blockLabel(bi as 0 | 1 | 2)}
-														</label>
-													{/each}
-												</fieldset>
-												<label class="flex items-center gap-2 text-xs text-[var(--text-1)]">
-													<input
-														type="checkbox"
-														bind:checked={editEnabled}
-														class="accent-[var(--interactive-active-fg)]"
-													/>
-													Enabled
-												</label>
-												<label class="flex flex-col gap-1">
-													<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">
-														Notes (optional)
-													</span>
-													<textarea
-														bind:value={editNotes}
-														rows="2"
-														autocomplete="off"
-														class="rounded border border-[var(--border-default)] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-xs text-[var(--text-strong)] outline-none focus-visible:border-[var(--interactive-focus-ring)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-													></textarea>
-												</label>
+												<VolatileLineFields
+													idPrefix="edit"
+													bind:name={editName}
+													bind:pattern={editPattern}
+													bind:blockIndex={editBlockIndex}
+													bind:enabled={editEnabled}
+													bind:notes={editNotes}
+												/>
 												{#if editError}
-													<div
-														class="rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-label text-[var(--status-danger-fg)]"
-														role="alert"
-													>
-														{editError}
-													</div>
+													<p class="vl-error" role="alert">{editError}</p>
 												{/if}
-												<div class="flex items-center justify-end gap-2">
+												<div class="vl-actions">
 													<Button type="button" variant="outline" size="sm" onclick={cancelEdit}>
-														cancel
+														Cancel
 													</Button>
 													<Button type="submit" size="sm" disabled={editSubmitting}>
-														{editSubmitting ? 'saving…' : 'save'}
+														{editSubmitting ? 'Saving…' : 'Save'}
 													</Button>
 												</div>
 											</form>
@@ -621,145 +422,81 @@
 								{/if}
 							{/each}
 						</tbody>
-					</table>
+					</DataTable.Root>
 				</div>
 			{/if}
 		</div>
-	</section>
+	</SectionCard>
 </section>
 
 <style>
-	.pr-back-link-backing {
-		display: inline-flex;
-		background: var(--surface-card);
-	}
-	.pr-back-link {
-		--edge: 8px;
-		--aug-tl: 0;
-		--aug-tr: var(--edge);
-		--aug-br: 0;
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-default);
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		padding: 6px 14px;
-		background: var(--surface-card);
-		color: var(--text-2);
-		font-size: var(--text-label);
-		font-weight: 600;
-		text-decoration: none;
-		transition: color 0.12s ease;
-	}
-	.pr-back-link:hover,
-	.pr-back-link:focus-visible {
-		color: var(--text-strong);
-		--aug-border-bg: var(--interactive-active-border);
-	}
-	.pr-back-link:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
+	.vl-add-block,
+	.vl-form {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
 	}
 
 	.vl-subhead {
-		margin: 0 0 2px;
-		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-weight: 700;
-		font-size: 0.8125rem;
-		letter-spacing: -0.01em;
-		color: var(--text-strong);
+		margin: 0;
+		font-size: var(--text-xs);
+		color: var(--text-2);
 	}
 
 	.vl-divider {
 		height: 1px;
-		flex-shrink: 0;
+		margin-block: var(--space-4);
 		background: var(--border-subtle);
 	}
 
-	.vl-danger-card {
-		--edge: 6px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: linear-gradient(
-			135deg,
-			var(--status-danger-fg) 0%,
-			var(--status-danger-border) 60%
-		);
-		padding: calc(var(--edge) + 4px);
-		background: var(--status-danger-bg);
-	}
-
-	.pr-panel {
-		--edge-tl: 8px;
-		--edge-br: 12px;
-		--aug-tl: var(--edge-tl);
-		--aug-br: var(--edge-br);
-		--aug-border-all: 1px;
-		--aug-border-bg: linear-gradient(
-			135deg,
-			var(--data-teal-fg) 0%,
-			var(--data-teal-border) 35%,
-			var(--border-default) 70%
-		);
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		background: var(--surface-card);
-		padding: calc(var(--edge-tl) + 4px) calc(var(--edge-br) + 4px) calc(var(--edge-br) + 4px)
-			calc(var(--edge-tl) + 4px);
-	}
-	.pr-panel-head {
+	.vl-actions,
+	.vl-row-actions {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-	}
-	.pr-panel-tag-backing {
-		display: inline-flex;
-		align-self: flex-start;
-		background: var(--surface-card);
+		justify-content: flex-end;
+		gap: var(--space-2);
 	}
 
-	.pr-panel-tag {
-		--aug-tl: 6px;
-		--aug-tr: 0;
-		--aug-br: 6px;
-		--aug-bl: 0;
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--data-teal-border);
-		margin: 0;
-		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-weight: 800;
-		font-size: var(--text-label);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: var(--data-teal-fg);
-		padding: 3px 8px;
-		background:
-			linear-gradient(0deg, var(--data-teal-bg), var(--data-teal-bg)), var(--surface-card);
+	.vl-code {
+		display: block;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
-	.pr-panel-count {
-		font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-		font-size: var(--text-label);
+
+	.vl-notes {
+		display: block;
+		font-size: var(--text-caption);
 		color: var(--text-3);
+		overflow-wrap: anywhere;
 	}
 
-	.volatile-lines-table {
-		border-collapse: collapse;
+	.vl-error {
+		margin: 0;
+		font-size: var(--text-label);
+		color: var(--status-danger-fg);
+		overflow-wrap: anywhere;
 	}
-	.volatile-lines-table th,
-	.volatile-lines-table td {
-		padding: 0.5rem 0.75rem;
-		vertical-align: top;
+
+	.vl-expand {
+		padding: 0 0 var(--space-3);
 	}
-	.volatile-lines-table th:first-child,
-	.volatile-lines-table td:first-child {
-		padding-left: 0;
+
+	.vl-edit {
+		padding: var(--space-3);
+		border: var(--hairline) solid var(--border-subtle);
 	}
-	.volatile-lines-table th:last-child,
-	.volatile-lines-table td:last-child {
-		padding-right: 0;
+
+	/* A delete asks inside its row: the danger border says what is at stake, with no fill. */
+	.vl-confirm {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-3);
+		border: var(--hairline) solid var(--status-danger-border);
+	}
+
+	.vl-confirm p {
+		margin: 0;
+		font-size: var(--text-xs);
 	}
 </style>

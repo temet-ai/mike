@@ -283,9 +283,9 @@
 									</span>{/if}
 							</span>
 						{:else if s.auto_enrol}
-							<span class="st-enrolment st-enrolment--waiting">0 · auto-enrols</span>
+							<span class="st-enrolment st-enrolment--waiting">0 active · auto-enrols</span>
 						{:else}
-							<span class="st-enrolment st-enrolment--unreached">0 · manual only</span>
+							<span class="st-enrolment st-enrolment--unreached">0 active · manual</span>
 						{/if}
 					</div>
 

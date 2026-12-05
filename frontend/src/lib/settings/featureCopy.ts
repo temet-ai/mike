@@ -269,7 +269,7 @@ export interface OtherPageFeature extends FeatureCopy {
 // a search matches one, so a search here still finds every switch.
 export const OTHER_PAGE_FEATURES: Record<string, OtherPageFeature> = {
 	steerer: {
-		label: 'Steerer — acts on live sessions',
+		label: 'Steerer',
 		description:
 			'Checks each turn of an enrolled session and nudges it back while it is still running. Needs an OpenRouter key.',
 		page: 'Steering',

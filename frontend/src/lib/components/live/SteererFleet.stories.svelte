@@ -106,7 +106,7 @@
 		await expect(await canvas.findByText(/1 active/)).toBeInTheDocument();
 		await expect(await canvas.findByText('· manual')).toBeInTheDocument();
 
-		await expect(await canvas.findByText('0 · manual only')).toBeInTheDocument();
+		await expect(await canvas.findByText('0 active · manual')).toBeInTheDocument();
 
 		// Every steerer is global and none has a model: the header says so once and the columns are gone.
 		await expect(await canvas.findByText('All global')).toBeInTheDocument();

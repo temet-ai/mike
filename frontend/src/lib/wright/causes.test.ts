@@ -10,6 +10,7 @@ import {
 	canMove,
 	causeArea,
 	causeLinks,
+	mergeKeyCut,
 	causeState,
 	dropStep,
 	engineerLine,
@@ -549,5 +550,14 @@ describe('reordering', () => {
 			c.cause_id === 3 ? { ...c, operator_priority: target, rank_priority: target } : c
 		);
 		expect([...after].sort(byPriorityDesc).map((c) => c.cause_id)).toEqual([1, 3, 2]);
+	});
+});
+
+describe('mergeKeyCut', () => {
+	it('flags a statement stored cut at 60 characters, and no other', () => {
+		const cut = 'query N: SELECT i.item_id, i.turn_id, i.kind, i.name, i.stat';
+		expect([...cut]).toHaveLength(60);
+		expect(mergeKeyCut(`resource:${cut}`)).toBe(true);
+		expect(mergeKeyCut('resource:supplied lessons without a verdict on their use')).toBe(false);
 	});
 });

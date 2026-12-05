@@ -23,8 +23,7 @@ Continue the example from [Quickstart](quickstart.md): the `docs` session has th
 Suppose Claude then starts restyling the whole site instead. You want something to bring it back
 without you typing.
 
-1. Open <http://localhost:9990/settings/steering> and switch on **Steerer — acts on live
-   sessions**. The page keeps the switch disabled until an OpenRouter key is set; the
+1. Open <http://localhost:9990/settings/steering> and switch on **Steerer**. The page keeps the switch disabled until an OpenRouter key is set; the
    note beside it reads "Configure your OpenRouter key in Integrations to enable the steerer." You should see the switch on and the model table below it.
 2. Open **Steerers**. With none yet, the page reads **No steerers registered yet**. Choose
    **Create your first steerer**.

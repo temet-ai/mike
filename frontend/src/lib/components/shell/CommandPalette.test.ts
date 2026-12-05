@@ -10,6 +10,10 @@ const apiMock = vi.hoisted(() => ({
 	patchSessionPin: vi.fn()
 }));
 
+const settingsApiMock = vi.hoisted(() => ({
+	getFeatures: vi.fn()
+}));
+
 const pageMock = vi.hoisted(() => ({
 	page: {
 		url: { pathname: '/', searchParams: new URLSearchParams() },
@@ -29,6 +33,7 @@ vi.mock('$lib/api', async () => {
 	const { ApiError } = await import('$lib/test-support/apiError');
 	return { ...apiMock, ApiError };
 });
+vi.mock('$lib/api/settings', () => settingsApiMock);
 vi.mock('$lib/stores/shellState.svelte', async () =>
 	(await import('$lib/test-support/shellState-mock')).makeShellMock({ commandPaletteOpen: true })
 );
@@ -48,6 +53,11 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	apiMock.listSessions.mockReset();
 	apiMock.listSessions.mockResolvedValue([]);
+	settingsApiMock.getFeatures.mockReset();
+	settingsApiMock.getFeatures.mockResolvedValue([
+		{ key: 'recall_injector', enabled: true, scope: 'session', applies: 'new_sessions' },
+		{ key: 'client_serves_recall', enabled: true, scope: 'global', applies: 'immediate' }
+	]);
 	gotoMock.mockClear();
 	shellState.commandPaletteOpen = true;
 	if (typeof window !== 'undefined') {
@@ -192,6 +202,18 @@ describe('CommandPalette — settings', () => {
 		expect(optionTexts()[0]).toContain('Recall from project memory');
 		await pressEnter(input);
 		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Recall%20from%20project%20memory');
+	});
+
+	it('says where each setting lives, so two with one name are told apart', async () => {
+		const input = await renderPalette();
+		typeQuery(input, 'recall from project');
+		await tick();
+		await vi.advanceTimersByTimeAsync(50);
+		const rows = optionTexts().filter((t) => t.trim().startsWith('Recall from project memory'));
+		expect(rows).toHaveLength(2);
+		expect(rows.some((t) => t.includes('General › Session features'))).toBe(true);
+		expect(rows.some((t) => t.includes('General › Served by tether'))).toBe(true);
+		expect(optionTexts().join(' ')).not.toContain('in its search words');
 	});
 
 	it("opens the settings page with the switch searched for 'Live correction'", async () => {
