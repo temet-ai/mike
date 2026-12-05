@@ -250,8 +250,12 @@ pub async fn read_all(
     }
 }
 
-/// Notes a capture outage and returns the newest capture this process wrote.
-pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
+pub async fn read_capture_outage(
+    state: &AppState,
+) -> Option<(
+    capture_outage::OutageReading,
+    Option<chrono::DateTime<chrono::Utc>>,
+)> {
     let capture_pool = state.persist().map(|p| p.capture());
     let (reachable, capture) = tokio::join!(
         probe::probe_persistence(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
@@ -262,7 +266,14 @@ pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<ch
     }
     let newest_capture = capture.1;
     let persistence = persistence_health(state, reachable, capture);
-    capture_outage::note_reading(outage_reading(reachable, persistence.capture_stalled));
+    let reading = outage_reading(reachable, persistence.capture_stalled);
+    Some((reading, newest_capture))
+}
+
+/// Notes a capture outage and returns the newest capture this process wrote.
+pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
+    let (reading, newest_capture) = read_capture_outage(state).await?;
+    capture_outage::note_reading(reading);
     newest_capture
 }
 
@@ -310,3 +321,6 @@ pub fn spawn_health_refresher(state: &AppState) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod outage_pool_tests;
