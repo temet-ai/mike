@@ -144,6 +144,26 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
         .await
     }
 
+    pub async fn count_verifier_evaluations_for_session(
+        self,
+        session_uuid: uuid::Uuid,
+    ) -> Result<i64, PersistError> {
+        crate::metrics::time_db("count_verifier_evaluations_for_session", async move {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*)
+                   FROM steering.evaluations e
+                   JOIN steering.steerers st ON st.id = e.steerer_id AND st.kind = 'verifier'
+                   JOIN sessions.sessions s ON s.id = e.session_id
+                  WHERE s.session_uuid = $1 AND e.mode = 'live'",
+            )
+            .bind(session_uuid)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(count)
+        })
+        .await
+    }
+
     pub async fn fetch_verifier_rate(
         self,
         project: Option<&str>,

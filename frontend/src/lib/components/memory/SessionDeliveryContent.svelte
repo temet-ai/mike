@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import DeliveryRequestLink from '$lib/components/memory/DeliveryRequestLink.svelte';
-	import { formatRelative, formatClockAbsolute } from '$lib/time';
+	import { formatRelative } from '$lib/time';
 	import type { DeliveryTopic, SessionDelivery, TopicState } from '$lib/api/sessionDelivery';
 
 	interface Props {
@@ -31,6 +31,22 @@
 		available: 'Topics delivered'
 	};
 
+	// What every lesson shares goes in the heading; rows mark only the ones that differ.
+	const allOnce = $derived(data.lessons.every((l) => l.injection_count === 1));
+	const commonLane = $derived.by(() => {
+		const first = data.lessons[0]?.lanes.join(', ');
+		return first && data.lessons.every((l) => l.lanes.join(', ') === first) ? first : null;
+	});
+	const lessonsHeading = $derived(
+		[
+			`Lessons delivered (${data.lessons.length})`,
+			allOnce ? 'full text, once each' : 'full text',
+			commonLane ?? ''
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
+
 	function plural(n: number, word: string): string {
 		return `${n} ${word}${n === 1 ? '' : 's'}`;
 	}
@@ -54,38 +70,37 @@
 <div class="sdc" data-slot="session-delivery-content">
 	{#if data.lessons.length > 0}
 		<section class="sdc-section" aria-label="Lessons delivered">
-			<h4 class="sdc-heading">Lessons delivered ({data.lessons.length})</h4>
-			<ul class="sdc-list" role="list">
+			<h4 class="sdc-heading">{lessonsHeading}</h4>
+			<ul class="sdc-list sdc-list--lines" role="list">
 				{#each data.lessons as lesson (lesson.lesson_id)}
-					<li class="sdc-row" data-slot="session-delivery-lesson">
-						<div class="sdc-row__head">
-							<Badge variant="tag-default">lesson #{lesson.lesson_id}</Badge>
-							<Badge variant="tag-default">{lesson.kind}</Badge>
-							{#if lesson.topic}<Badge variant="tag-blue">topic {lesson.topic}</Badge>{/if}
-							<Badge variant="chip-active">full text injected {lesson.injection_count}×</Badge>
-							{#if lesson.archived_at}
-								<Badge variant="chip-warning">
-									now archived{lesson.archived_reason ? `: ${lesson.archived_reason}` : ''}
-								</Badge>
-							{/if}
-							<span class="sdc-when" title={formatClockAbsolute(lesson.first_injected_at)}>
-								first {formatRelative(lesson.first_injected_at)} · last {formatRelative(
-									lesson.last_injected_at
-								)}
-							</span>
-						</div>
-						<p class="sdc-text">{lesson.text}</p>
-						<div class="sdc-row__foot">
-							<DeliveryRequestLink {sessionId} requestId={lesson.first_request_id} />
-							{#if lesson.last_request_id !== lesson.first_request_id}
-								<DeliveryRequestLink {sessionId} requestId={lesson.last_request_id} />
-							{/if}
+					<li class="sdc-line" data-slot="session-delivery-lesson">
+						<span class="sdc-name">#{lesson.lesson_id}</span>
+						<span class="sdc-dim">{lesson.kind}</span>
+						{#if lesson.topic}<span class="sdc-dim">{lesson.topic}</span>{/if}
+						{#if !allOnce}<span class="sdc-dim">{lesson.injection_count}×</span>{/if}
+						{#if !commonLane && lesson.lanes.length > 0}
+							<span class="sdc-dim">{lesson.lanes.join(', ')}</span>
+						{/if}
+						{#if lesson.personas.length > 0}
+							<span class="sdc-dim">{lesson.personas.join(', ')}</span>
+						{/if}
+						{#if lesson.archived_at}
 							<span class="sdc-dim">
-								{lesson.lanes.join(', ')}{lesson.personas.length > 0
-									? ` · ${lesson.personas.join(', ')}`
-									: ''}
+								archived{lesson.archived_reason ? `: ${lesson.archived_reason}` : ''}
 							</span>
-						</div>
+						{/if}
+						<DeliveryRequestLink
+							{sessionId}
+							requestId={lesson.first_request_id}
+							label={`request #${lesson.first_request_id}`}
+						/>
+						{#if lesson.last_request_id !== lesson.first_request_id}
+							<DeliveryRequestLink
+								{sessionId}
+								requestId={lesson.last_request_id}
+								label={`#${lesson.last_request_id}`}
+							/>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -213,6 +228,16 @@
 		padding: 0;
 		list-style: none;
 	}
+	.sdc-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.sdc-list--lines {
+		gap: var(--space-1);
+	}
 	.sdc-row {
 		display: flex;
 		flex-direction: column;
@@ -233,12 +258,6 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.sdc-when {
-		margin-left: auto;
-		font-family: var(--font-mono, monospace);
-		font-size: var(--text-xs);
-		color: var(--text-3);
-	}
 	.sdc-name {
 		font-family: var(--font-mono, monospace);
 		font-size: var(--text-sm);
@@ -258,13 +277,5 @@
 		display: inline-flex;
 		gap: var(--space-1);
 		align-items: baseline;
-	}
-	.sdc-text {
-		margin: 0;
-		white-space: pre-wrap;
-		word-break: break-word;
-		font-size: var(--text-sm);
-		line-height: var(--leading-body);
-		color: var(--text-1);
 	}
 </style>

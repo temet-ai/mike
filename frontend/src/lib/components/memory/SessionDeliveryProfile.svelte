@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
+	import { FEATURE_COPY } from '$lib/settings/featureCopy';
 	import { formatClockAbsolute } from '$lib/time';
 	import type { DeliveryToggle, SessionDelivery, SettingBasis } from '$lib/api/sessionDelivery';
 
@@ -17,15 +19,32 @@
 		current_settings: 'current settings'
 	};
 
+	const FEATURES_HINT =
+		'Each feature is read as it stood when the session started: either frozen with the session, or taken from the settings change log at that time. Only features that were not on are listed.';
+
+	function plural(n: number, word: string): string {
+		return `${n} ${word}${n === 1 ? '' : 's'}`;
+	}
+
+	function featureLabel(key: string): string {
+		return FEATURE_COPY[key]?.label ?? key.replaceAll('_', ' ');
+	}
+
 	function stateLabel(toggle: DeliveryToggle): string {
 		if (toggle.enabled === null) return 'unknown';
 		return toggle.enabled ? 'on' : 'off';
 	}
 
-	function stateVariant(toggle: DeliveryToggle): 'chip-active' | 'chip-muted' | 'chip-warning' {
-		if (toggle.enabled === null) return 'chip-warning';
-		return toggle.enabled ? 'chip-active' : 'chip-muted';
-	}
+	const onCount = $derived(profile.toggles.filter((t) => t.enabled === true).length);
+	const differing = $derived(
+		profile.toggles.filter((t) => t.enabled !== true || t.changed_since_session_start)
+	);
+	const featuresHeading = $derived(
+		onCount === profile.toggles.length
+			? `Features · all ${profile.toggles.length} on`
+			: `Features · ${onCount} of ${profile.toggles.length} on`
+	);
+	const showPath = $derived(profile.project.path !== profile.project.name);
 </script>
 
 <div class="sdp" data-slot="session-delivery-profile">
@@ -34,7 +53,9 @@
 		<dt>Project</dt>
 		<dd>
 			{profile.project.name}
-			<span class="sdp-dim">{profile.project.path} · resolved by {profile.project.resolution}</span>
+			<span class="sdp-dim">
+				{showPath ? `${profile.project.path} · ` : ''}resolved by {profile.project.resolution}
+			</span>
 		</dd>
 		<dt>Seen</dt>
 		<dd>{formatClockAbsolute(profile.first_seen)} to {formatClockAbsolute(profile.last_seen)}</dd>
@@ -42,7 +63,7 @@
 		<dd>
 			{#each profile.models as model (model.model ?? 'none')}
 				<Badge variant="tag-default">
-					{model.model ?? 'unknown model'} · {model.request_count} requests
+					{model.model ?? 'unknown model'} · {plural(model.request_count, 'request')}
 				</Badge>
 			{:else}
 				<span class="sdp-dim">No requests captured.</span>
@@ -61,31 +82,38 @@
 			{profile.limits.inject_lessons ? 'lessons on' : 'lessons off'}, up to
 			{profile.limits.max_lessons_to_inject} per reminder and
 			{profile.limits.max_lessons_per_topic} per recalled topic
-			<span class="sdp-dim">({BASIS_LABEL[profile.limits.basis]})</span>
 		</dd>
 	</dl>
 
-	<ul class="sdp-toggles" role="list" aria-label="Delivery toggles for this session">
-		{#each profile.toggles as toggle (toggle.key)}
-			<li class="sdp-toggle" data-slot="session-delivery-toggle" data-key={toggle.key}>
-				<span class="sdp-toggle__key">{toggle.key}</span>
-				<Badge variant={stateVariant(toggle)}>{stateLabel(toggle)}</Badge>
-				{#if toggle.changed_since_session_start}
-					<Badge variant="chip-warning">
-						changed since, now {toggle.enabled_now ? 'on' : 'off'}
+	<h4 class="sdp-heading">
+		{featuresHeading}
+		<TitleHint text={FEATURES_HINT} title="Features" />
+	</h4>
+	{#if differing.length > 0}
+		<ul class="sdp-toggles" role="list" aria-label="Features that were not on for this session">
+			{#each differing as toggle (toggle.key)}
+				<li class="sdp-toggle" data-slot="session-delivery-toggle" data-key={toggle.key}>
+					<span class="sdp-toggle__key">{featureLabel(toggle.key)}</span>
+					<Badge variant={toggle.enabled === null ? 'chip-warning' : 'chip-muted'}>
+						{stateLabel(toggle)}
 					</Badge>
-				{/if}
-				<span class="sdp-dim">{BASIS_LABEL[toggle.basis]}</span>
-			</li>
-		{/each}
-	</ul>
+					{#if toggle.changed_since_session_start}
+						<Badge variant="chip-warning">
+							changed since, now {toggle.enabled_now ? 'on' : 'off'}
+						</Badge>
+					{/if}
+					<span class="sdp-dim">{BASIS_LABEL[toggle.basis]}</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 
 	{#if profile.toggle_changes.length > 0}
 		<h4 class="sdp-heading">Toggle changes since the session started</h4>
 		<ul class="sdp-changes" role="list">
 			{#each profile.toggle_changes as change (change.key + change.changed_at)}
 				<li>
-					<span class="sdp-toggle__key">{change.key}</span>
+					<span class="sdp-toggle__key">{featureLabel(change.key)}</span>
 					{change.enabled_before === null ? 'created' : change.enabled_before ? 'on' : 'off'}
 					to {change.enabled_after === null ? 'removed' : change.enabled_after ? 'on' : 'off'}
 					<span class="sdp-dim">
@@ -108,6 +136,9 @@
 	.sdp-heading {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
 		font-size: var(--text-xs);
 		font-weight: var(--weight-display);
 		text-transform: uppercase;
@@ -153,7 +184,6 @@
 		gap: var(--space-2);
 	}
 	.sdp-toggle__key {
-		font-family: var(--font-mono, monospace);
 		color: var(--text-1);
 	}
 </style>

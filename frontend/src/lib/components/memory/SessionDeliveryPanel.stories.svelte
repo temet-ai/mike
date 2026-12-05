@@ -242,17 +242,17 @@
 		await expect(canvas.queryByText(/Use scripts\/cx/)).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /^what mike delivered/i }));
 
-		await waitFor(() => expect(canvas.getByText(/Prefer scripts\/cx/)).toBeInTheDocument());
-		await expect(canvas.getByText('full text injected 4×')).toBeInTheDocument();
-		await expect(canvas.getByText('now archived: superseded')).toBeInTheDocument();
+		await waitFor(() => expect(canvas.getByText('#68')).toBeInTheDocument());
+		await expect(canvas.queryByText(/Prefer scripts\/cx/)).not.toBeInTheDocument();
+		await expect(canvas.getByText('4×')).toBeInTheDocument();
+		await expect(canvas.getByText('archived: superseded')).toBeInTheDocument();
 		await expect(canvas.getByText(/Topics recalled on request \(1\)/)).toBeInTheDocument();
 		await expect(canvas.getByText(/Available, not delivered \(1\)/)).toBeInTheDocument();
 		await expect(canvas.getByText('rust-lsp')).toBeInTheDocument();
 		await expect(canvas.getByText('load failed')).toBeInTheDocument();
 		await expect(canvas.getByText('unknown')).toBeInTheDocument();
 		await expect(canvas.getAllByText(/changed since, now on/)).toHaveLength(2);
-		await expect(canvas.getByText(/does not show that the model read it/)).toBeInTheDocument();
-		await expect(canvas.getAllByText(/Mike does not record which skills/)).toHaveLength(1);
+		await expect(canvas.getByText(/^Not recorded/)).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}

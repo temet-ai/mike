@@ -295,6 +295,7 @@ pub(crate) async fn get_session_enrolments(
 pub(crate) struct SessionVerifierCountsDto {
     pub(crate) fired: i64,
     pub(crate) delivered: i64,
+    pub(crate) evaluated: i64,
 }
 
 pub(crate) async fn get_session_verifier_counts(
@@ -304,12 +305,21 @@ pub(crate) async fn get_session_verifier_counts(
     let Some(handle) = state.persist() else {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     };
+    let evaluated = handle
+        .steerer()
+        .count_verifier_evaluations_for_session(session_uuid)
+        .await
+        .unwrap_or(0);
     match handle
         .steerer()
         .fetch_verifier_counts_for_session(session_uuid)
         .await
     {
-        Ok((fired, delivered)) => Ok(Json(SessionVerifierCountsDto { fired, delivered })),
+        Ok((fired, delivered)) => Ok(Json(SessionVerifierCountsDto {
+            fired,
+            delivered,
+            evaluated,
+        })),
         Err(e) => {
             tracing::warn!(
                 error = %e,

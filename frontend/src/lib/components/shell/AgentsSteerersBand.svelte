@@ -403,26 +403,43 @@
 												</abbr>
 											{/if}
 											<span class="asb-spacer" aria-hidden="true"></span>
-											<span class="asb-event-tally">
-												{agent.events.length}
-												{agent.events.length === 1 ? 'dispatch' : 'dispatches'}
-											</span>
+											{#if agent.events.length > 1}
+												<button
+													type="button"
+													class="asb-expand-btn asb-expand-btn--tally"
+													data-motion="hover"
+													aria-expanded={agentExpanded[i]}
+													aria-label="Dispatch history for {agent.subagentType}"
+													onclick={() => {
+														agentExpanded = toggled(agentExpanded, i);
+													}}
+												>
+													<DisclosureMarker open={agentExpanded[i] ?? false} size={11} />
+													{agent.events.length} dispatches
+												</button>
+											{/if}
 										</div>
 
-										<p class="asb-agent-desc">{agent.description}</p>
-
-										<button
-											type="button"
-											class="asb-expand-btn"
-											data-motion="hover"
-											aria-expanded={agentExpanded[i]}
-											onclick={() => {
-												agentExpanded = toggled(agentExpanded, i);
-											}}
-										>
-											<DisclosureMarker open={agentExpanded[i] ?? false} size={11} />
-											Dispatches ({agent.events.length})
-										</button>
+										{#if agent.events.length === 1 && agent.events[0]}
+											{@const only = agent.events[0]}
+											<div class="asb-agent-once">
+												<p class="asb-agent-desc">{agent.description}</p>
+												<span class="asb-event-time asb-event-time--inline">
+													{formatTimestamp(only.createdAt)}
+												</span>
+												<button
+													type="button"
+													class="asb-event-jump"
+													data-motion="hover"
+													onclick={() => onJumpTo(only.requestId)}
+													aria-label="Jump to request #{only.requestId}"
+												>
+													<ArrowUpRight size={10} aria-hidden="true" /> #{only.requestId}
+												</button>
+											</div>
+										{:else}
+											<p class="asb-agent-desc">{agent.description}</p>
+										{/if}
 
 										{#if agentExpanded[i]}
 											<div
@@ -453,7 +470,7 @@
 															</abbr>
 														{/if}
 
-														{#if event.description}
+														{#if event.description && event.description !== agent.description}
 															<span class="asb-event-reason">{event.description}</span>
 														{/if}
 
@@ -678,6 +695,21 @@
 		outline-offset: 2px;
 	}
 
+	.asb-agent-once {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 6px;
+	}
+
+	.asb-event-time--inline {
+		min-width: 0;
+	}
+
+	.asb-expand-btn--tally {
+		align-self: auto;
+	}
+
 	.asb-timeline {
 		display: flex;
 		flex-direction: column;
@@ -713,7 +745,9 @@
 	}
 
 	.asb-event-time {
-		flex: 0 0 44px;
+		flex: 0 0 auto;
+		min-width: 92px;
+		white-space: nowrap;
 		font-family: var(--font-mono, monospace);
 		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);

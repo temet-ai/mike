@@ -133,7 +133,10 @@
 		await expect(canvas.getByText('rust-developer')).toBeInTheDocument();
 		await expect(canvas.getByText('2 dispatches')).toBeInTheDocument();
 		await expect(canvas.getByText('general-purpose')).toBeInTheDocument();
-		await expect(canvas.getByText('1 dispatch')).toBeInTheDocument();
+		await expect(canvas.queryByText('1 dispatch')).not.toBeInTheDocument();
+		await expect(
+			canvas.getByRole('button', { name: 'Jump to request #2020' })
+		).toBeInTheDocument();
 		await expect(canvas.queryByText('unknown')).not.toBeInTheDocument();
 
 		const enrolToggle = canvas.getByRole('button', { name: /collapse verifiersteerer/i });

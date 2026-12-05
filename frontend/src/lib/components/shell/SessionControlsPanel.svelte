@@ -148,13 +148,18 @@
 				mode: null,
 				enrolled: false,
 				events: [],
-				tally: verifierCounts
-					? `${verifierCounts.fired} fired · ${verifierCounts.delivered} delivered`
-					: 'enabled'
+				tally: verifierCounts ? verifierTally(verifierCounts) : 'enabled'
 			});
 		}
 		return list;
 	});
+
+	function verifierTally(c: VerifierCounts): string {
+		const evaluated = c.evaluated === undefined ? '' : `${c.evaluated} evaluated · `;
+		return c.fired === 0 && c.evaluated !== undefined
+			? `${evaluated}0 fired`
+			: `${evaluated}${c.fired} fired · ${c.delivered} delivered`;
+	}
 
 	const metaLabel = $derived(
 		[
