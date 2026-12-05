@@ -77,7 +77,6 @@
 
 	<span
 		class="row-action inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-label text-[var(--text-3)] transition-colors group-hover:text-[var(--interactive-active-fg)]"
-		class:row-action--hover={row.state === 'registered'}
 	>
 		{row.actionLabel}
 		<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
@@ -89,12 +88,13 @@
 		text-decoration: none;
 	}
 
-	.row-action--hover {
+	/* The action shows on hover or keyboard focus; its slot stays reserved so the row never reflows. */
+	.row-action {
 		opacity: 0;
 		transition: opacity var(--dur-1) var(--ease-snap);
 	}
-	.catalogue-row:hover .row-action--hover,
-	.catalogue-row:focus-visible .row-action--hover {
+	.catalogue-row:hover .row-action,
+	.catalogue-row:focus-visible .row-action {
 		opacity: 1;
 	}
 

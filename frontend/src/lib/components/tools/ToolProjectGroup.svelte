@@ -78,13 +78,21 @@
 
 	const SUMMARY_FIELDS = [
 		'file_path',
+		'title',
+		'summary',
 		'description',
+		'skill',
 		'command',
 		'pattern',
 		'url',
 		'query',
+		'question',
 		'path',
-		'prompt'
+		'prompt',
+		'message',
+		'tldr',
+		'code',
+		'slug'
 	] as const;
 
 	interface Summary {
@@ -251,7 +259,7 @@
 											</span>
 										</span>
 									{/if}
-									{#if summary}
+									{#if summary && !isOpen}
 										<span class="tpg-file" title={summary.full}>
 											{#if summary.lead}<span class="tpg-file__lead">
 													{summary.lead}
@@ -573,10 +581,6 @@
 		--tpg-acc-bg: var(--data-teal-bg);
 		--tpg-acc-border: var(--data-teal-border);
 	}
-	.tpg-tool-backing.tpg-tool--mcp .tpg-tool {
-		text-transform: none;
-		letter-spacing: 0;
-	}
 	.tpg-tool {
 		--aug-tl: 4px;
 		--aug-br: 4px;
@@ -630,7 +634,10 @@
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		flex: 1 1 0;
 		min-width: 0;
-		overflow-wrap: anywhere;
+		/* One line per row: the full command or message is in the hover and, opened, in the body. */
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.tpg-file__lead {
 		color: var(--text-1);
