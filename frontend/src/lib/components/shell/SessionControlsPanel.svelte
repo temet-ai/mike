@@ -169,6 +169,7 @@
 <SectionCard
 	title="Session controls"
 	titleIcon={ShipWheel}
+	titleTooltip="Steerers are background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. Each entry shows how many times it evaluated and whether it fired."
 	collapsible
 	bordered={!grouped}
 	sectionKey={scpExpandKey}

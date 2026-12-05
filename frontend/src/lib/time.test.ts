@@ -4,6 +4,7 @@ import {
 	formatClockLabel,
 	formatClockAbsolute,
 	formatCompactCount,
+	formatSpan,
 	formatTimeSpent,
 	formatSastStamp
 } from './time';
@@ -120,5 +121,14 @@ describe('formatSastStamp', () => {
 	});
 	it('says Unknown for a missing instant', () => {
 		expect(formatSastStamp(null)).toBe('Unknown');
+	});
+});
+
+describe('formatSpan', () => {
+	it('uses one style from seconds to hours', () => {
+		expect(formatSpan(42)).toBe('42 s');
+		expect(formatSpan(3_358)).toBe('56 min');
+		expect(formatSpan(3_720)).toBe('1 h 2 min');
+		expect(formatSpan(7_200)).toBe('2 h');
 	});
 });

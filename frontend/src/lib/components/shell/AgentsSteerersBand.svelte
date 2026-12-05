@@ -142,6 +142,7 @@
 <div class="asb-band" class:asb-band--embedded={embedded}>
 	{#if steerers.length > 0}
 		<section class="asb-group asb-group--steerers" class:asb-group--embedded={embedded}>
+			{#if !embedded}
 			<div class="asb-group-hd">
 				<h3 class="asb-steerers-hd panel-subhd">
 					<button
@@ -161,8 +162,9 @@
 					definition="Background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. They run after every response with no added latency. Each entry shows how many times it evaluated and whether it fired."
 				/>
 			</div>
+			{/if}
 
-			{#if steerersGroupExpanded}
+			{#if embedded || steerersGroupExpanded}
 				{#if steerers.length > 0}
 					<div class="asb-entries asb-entries--steerers">
 						{#each steerers as steerer, i (steerer.steererName ?? i)}
@@ -302,7 +304,7 @@
 	}
 
 	.asb-group--embedded {
-		padding: 14px 16px;
+		padding: 0;
 	}
 
 	.asb-group-hd {

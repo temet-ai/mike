@@ -71,7 +71,7 @@
 		await expect(canvas.getByText('Session controls')).toBeInTheDocument();
 		await waitFor(() => expect(canvas.getByText(/1 steerer/)).toBeInTheDocument());
 
-		const panelToggle = canvas.getByRole('button', { name: /session controls/i });
+		const panelToggle = canvas.getByRole('button', { name: /^session controls/i });
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
 		await expect(canvas.queryByText('Steering activity')).not.toBeInTheDocument();
 		await userEvent.click(panelToggle);

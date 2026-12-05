@@ -9,7 +9,7 @@
 	import { Select } from '$lib/components/ui/select';
 	import { ShareBar } from '$lib/components/ui/share-bar';
 	import { getTimeSpent, type TimeSpentParams } from '$lib/api';
-	import { formatTimeSpent } from '$lib/time';
+	import { formatSpan, formatTimeSpent } from '$lib/time';
 	import { buildLabel, kindLabel, kindRunsShellCommands } from '$lib/timeSpent';
 	import type { TimeSpentCommandDto, TimeSpentDto, TimeSpentKindDto } from '$lib/types';
 
@@ -180,7 +180,7 @@
 		if (error) return "Couldn't load";
 		if (!data) return 'Loading';
 		if (data.totals.answers === 0) return 'No answers';
-		const core = `${formatTimeSpent(data.totals.model_seconds)} model · ${formatTimeSpent(data.totals.wait_seconds)} waiting`;
+		const core = `${formatSpan(data.totals.model_seconds)} model · ${formatSpan(data.totals.wait_seconds)} waiting`;
 		if (!hasPeriod) return core;
 		return `${core} · last ${periodDays === 1 ? 'day' : `${periodDays} days`}`;
 	});

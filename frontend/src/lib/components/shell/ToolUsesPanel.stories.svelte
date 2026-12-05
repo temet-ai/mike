@@ -354,28 +354,14 @@
 			await userEvent.click(section);
 		}
 		const toggle = await waitFor(() => {
-			const el = canvasElement.querySelector('button[aria-label="Expand Read tool call"]');
+			const el = canvasElement.querySelector('button[aria-label^="Expand Read call"]');
 			if (!el) throw new Error('row toggle not yet rendered');
 			return el as HTMLButtonElement;
 		});
 		await userEvent.click(toggle);
-		const rawToggle = await waitFor(() => {
-			const el = canvasElement.querySelector('button.tool-card__raw-toggle');
-			if (!el) throw new Error('raw toggle not yet rendered');
-			return el as HTMLButtonElement;
-		});
-		await userEvent.click(rawToggle);
-		const input = await waitFor(
-			() => {
-				const el = canvasElement.querySelector('[aria-label="Full tool input JSON"]');
-				if (!el) throw new Error('input JSON container not yet rendered');
-				return el as HTMLElement;
-			},
-			{ timeout: 3000 }
-		);
-		await expect(input).toBeInTheDocument();
+		await waitFor(() => expect(canvas.getByText('INPUT')).toBeInTheDocument());
 		await expect(
-			canvasElement.querySelector('button[aria-label="Collapse Read tool call"]')
+			canvasElement.querySelector('button[aria-label^="Collapse Read call"]')
 		).toBeInTheDocument();
 		void canvas;
 	}}

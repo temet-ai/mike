@@ -1,20 +1,3 @@
-<script module lang="ts">
-	function ordinalSuffix(n: number): string {
-		const v = n % 100;
-		if (v >= 11 && v <= 13) return 'th';
-		switch (n % 10) {
-			case 1:
-				return 'st';
-			case 2:
-				return 'nd';
-			case 3:
-				return 'rd';
-			default:
-				return 'th';
-		}
-	}
-</script>
-
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Wrench } from '@lucide/svelte';
@@ -112,11 +95,9 @@
 		return FILE_TOOLS.has(name);
 	}
 
-	function shortToolId(id: string): string {
-		if (id.length <= 12) return id;
-		return `${id.slice(0, 12)}…`;
-	}
-
+	const maxBytes = $derived(
+		rows.reduce((max, r) => Math.max(max, r.result?.content_bytes ?? 0), 1)
+	);
 	const remaining = $derived(Math.max(0, totalCount - rows.length));
 
 	async function loadMore(): Promise<void> {
@@ -152,7 +133,7 @@
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		<span class="tup-meta">{totalCount} {totalCount === 1 ? 'call' : 'calls'}</span>
+		<span class="tup-meta">{totalCount.toLocaleString()} {totalCount === 1 ? 'call' : 'calls'}</span>
 	{/snippet}
 	{#if loading && loadedSessionId !== sessionId}
 		<div class="tool-uses-status" role="status" aria-live="polite">Loading…</div>
@@ -173,47 +154,20 @@
 			{#each rows as row (row.tool_id)}
 				<li class="tool-row" class:tool-row--file={isFileTool(row.tool_name)}>
 					<ToolCallCard
-						name={row.tool_name}
-						input={row.input}
-						collapsible
-						result={row.result != null
-							? {
-									toolName: row.tool_name,
-									content: row.result.content,
-									isError: row.result.is_error
-								}
-							: undefined}
-					>
-						{#snippet meta()}
-							<span class="tool-row__meta">
-								<span
-									class="tool-row__ord"
-									title="{row.ord + 1}{ordinalSuffix(
-										row.ord + 1
-									)} tool call in request #{row.request_id}"
-								>
-									#{row.ord + 1}
-								</span>
-								<span class="tool-row__ts" title={row.created_at}>
-									{formatRelative(row.created_at, now)}
-								</span>
-								<span class="tool-row__req">req #{row.request_id}</span>
-								<span
-									class="tool-row__tool-id"
-									title="Anthropic tool call ID — matches the toolu_xxx ID in the raw SSE stream. Full ID: {row.tool_id}"
-								>
-									{shortToolId(row.tool_id)}
-								</span>
-							</span>
-						{/snippet}
-					</ToolCallCard>
+						tool={row}
+						{maxBytes}
+						title="{row.tool_id} · call {row.ord + 1} in request #{row.request_id} · {formatRelative(
+							row.created_at,
+							now
+						)}"
+					/>
 				</li>
 			{/each}
 		</ul>
 		{#if remaining > 0}
 			<div class="tool-uses-footer">
 				<span class="tool-uses-footer__count" role="status">
-					Showing {rows.length} of {totalCount}; {remaining} more not loaded.
+					Showing {rows.length.toLocaleString()} of {totalCount.toLocaleString()}; {remaining.toLocaleString()} more not loaded.
 				</span>
 				<span class="tool-uses-footer__load-more-backing">
 					<button
@@ -281,33 +235,6 @@
 	}
 	.tool-row {
 		min-width: 0;
-	}
-	.tool-row__ord {
-		font-size: var(--text-label);
-		font-weight: 500;
-		color: var(--text-3);
-		text-decoration: underline;
-		text-decoration-color: var(--border-default);
-		text-underline-offset: 2px;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-		font-family: var(--font-mono);
-	}
-	.tool-row__meta {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-	.tool-row__ts,
-	.tool-row__req,
-	.tool-row__tool-id {
-		font-size: var(--text-caption);
-		color: var(--text-3);
-		white-space: nowrap;
-	}
-	.tool-row__tool-id {
-		font-family: var(--font-mono);
 	}
 	.tool-uses-footer {
 		display: flex;

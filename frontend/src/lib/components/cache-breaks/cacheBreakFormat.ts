@@ -98,10 +98,19 @@ function list(values: string[] | undefined): string[] {
 }
 
 /** Short facts the scanner found about one break, for the line under its cause. */
+const FILTER_STATES: Record<string, string> = {
+	filter_rule_matched: 'rules matched',
+	filter_replay_applied: 'edits replayed'
+};
+
+function filterState(code: string): string {
+	return FILTER_STATES[code] ?? code.replaceAll('_', ' ');
+}
+
 function filterChange(from: string | null | undefined, to: string | null | undefined): string {
-	if (from && to) return `${from} → ${to}`;
-	if (to) return `set to ${to}`;
-	if (from) return `${from} removed`;
+	if (from && to) return `${filterState(from)} → ${filterState(to)}`;
+	if (to) return filterState(to);
+	if (from) return `${filterState(from)} removed`;
 	return 'changed';
 }
 

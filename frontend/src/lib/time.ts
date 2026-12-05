@@ -52,6 +52,17 @@ export function formatTimeSpent(seconds: number): string {
 	return hours >= 100 ? `${Math.round(s / 3_600)} h` : `${hours.toFixed(1)} h`;
 }
 
+/** A span in one style, minutes as the smallest unit from a minute up: "42 s", "56 min", "1 h 2 min". */
+export function formatSpan(seconds: number): string {
+	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+	if (s < 60) return `${Math.round(s)} s`;
+	const minutes = Math.round(s / 60);
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
 export function computeDurationMs(
 	createdAt: string,
 	completedAt: string | null,

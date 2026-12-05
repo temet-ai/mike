@@ -54,7 +54,11 @@
 		words.slice(0, 3).forEach((word, i) => {
 			if (names(word)) cut = i;
 		});
-		return words.slice(cut + 1).join(' ');
+		const rest = words.slice(cut + 1);
+		// "added by mod" under "Lessons delivered by the mike mod" says only what the stage name says.
+		const named = stageLabel(stage.stage).toLowerCase().split(/\s+/);
+		const filler = new Set(['added', 'delivered', 'by', 'the']);
+		return rest.every((w) => filler.has(w) || named.includes(w)) ? '' : rest.join(' ');
 	}
 </script>
 
@@ -64,7 +68,7 @@
 			<li class="sds-row" data-slot="session-delivery-stage" data-outcome={outcome}>
 				<span class="sds-name">{stageLabel(row.stage)}</span>
 				<span class="sds-dim sds-reasons">
-					{#if row.reasons.length === 1 && !row.reasons[0]?.label}
+					{#if row.reasons.length === 1 && (outcome === 'applied' || !row.reasons[0]?.label)}
 						{plural(row.total, 'request')}
 					{:else}
 						{#each row.reasons as reason, index (index)}
@@ -91,7 +95,11 @@
 	</ul>
 {/snippet}
 
-<div class="sds" data-slot="session-delivery-stages">
+<div
+	class="sds"
+	class:sds--split={applied.length > 0 && notApplied.length > 0}
+	data-slot="session-delivery-stages"
+>
 	{#if applied.length > 0}
 		<section class="sds-section" aria-label="Changes applied to requests">
 			<h4 class="sds-heading">Applied to requests ({applied.length})</h4>
@@ -100,7 +108,7 @@
 	{/if}
 
 	{#if notApplied.length > 0}
-		<section class="sds-section" aria-label="Stages that left requests unchanged">
+		<section class="sds-section sds-section--unchanged" aria-label="Stages that left requests unchanged">
 			<h4 class="sds-heading">Left requests unchanged ({notApplied.length})</h4>
 			{@render rows(notApplied, 'unchanged')}
 		</section>
@@ -112,6 +120,12 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);
+	}
+	.sds--split {
+		display: grid;
+		grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+		align-items: start;
+		gap: var(--space-4) var(--space-6);
 	}
 	.sds-section {
 		display: flex;
@@ -140,6 +154,15 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.sds-section--unchanged .sds-list {
+		display: block;
+		column-count: 3;
+		column-gap: var(--space-6);
+	}
+	.sds-section--unchanged .sds-row {
+		break-inside: avoid;
+		margin-bottom: var(--space-1);
 	}
 	.sds-row {
 		display: flex;

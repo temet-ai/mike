@@ -159,9 +159,9 @@
 			{isLive ? 'live' : 'idle'}
 		</span>
 		<span class="cb__dot">·</span>
-		<span class="cb__count">{requestCount} request{requestCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">{requestCount.toLocaleString()} request{requestCount === 1 ? '' : 's'}</span>
 		<span class="cb__dot">·</span>
-		<span class="cb__count">{turnCount} turn{turnCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">{turnCount.toLocaleString()} turn{turnCount === 1 ? '' : 's'}</span>
 	</div>
 
 	<div class="cb__search">

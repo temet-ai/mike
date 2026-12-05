@@ -79,6 +79,7 @@ describe('formatting', () => {
 			'stages applied: Session id reminder',
 			'from message 8'
 		]);
+		expect(detailNotes({ filter_to: 'filter_replay_applied' })).toEqual(['filter edits replayed']);
 		expect(detailNotes({})).toEqual([]);
 		expect(detailNotes({ message: 0 })).toEqual([]);
 	});
@@ -88,7 +89,7 @@ describe('formatting', () => {
 			detailNoteParts({ tools_added: ['mcp__a__b_c', 'mcp__a__d'], filter_to: 'y', message: 3 })
 		).toEqual([
 			{ lead: 'tools added:', items: ['mcp__a__b_c', 'mcp__a__d'] },
-			{ lead: 'filter', items: ['set to y'] },
+			{ lead: 'filter', items: ['y'] },
 			{ lead: 'from message 4', items: [] }
 		]);
 		expect(detailNoteParts(null)).toEqual([]);

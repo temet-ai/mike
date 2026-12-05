@@ -30,8 +30,7 @@
 	const lessonsHeading = $derived(
 		[
 			`Lessons delivered (${data.lessons.length})`,
-			allOnce ? 'full text, once each' : 'full text',
-			commonLane ?? ''
+			allOnce ? 'full text, once each' : 'full text'
 		]
 			.filter(Boolean)
 			.join(' · ')

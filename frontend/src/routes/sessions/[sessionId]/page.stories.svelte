@@ -475,7 +475,7 @@
 		await expect(canvas.getByRole('heading', { name: 'Requests' })).toBeVisible();
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-slot="time-spent-summary"]')?.textContent).toBe(
-				'108 h model · 116 h waiting'
+				'108 h model · 116 h 12 min waiting'
 			)
 		);
 		await expect(

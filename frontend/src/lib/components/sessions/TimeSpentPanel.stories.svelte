@@ -55,7 +55,7 @@
 			'true'
 		);
 		await expect(
-			canvas.getByText('108 h model · 116 h waiting · last 14 days')
+			canvas.getByText('108 h model · 116 h 12 min waiting · last 14 days')
 		).toBeInTheDocument();
 		await expect(canvas.getByText(/11 times as long/)).toBeInTheDocument();
 

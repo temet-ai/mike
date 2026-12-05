@@ -45,6 +45,7 @@
 		operation?: string | null;
 		loadContent?: () => Promise<LoadedContent>;
 		tool?: ToolUseDto;
+		title?: string;
 		requestNumber?: number | null;
 		maxBytes?: number;
 		running?: boolean;
@@ -64,6 +65,7 @@
 		loadContent,
 		operation = null,
 		tool,
+		title,
 		requestNumber = null,
 		maxBytes = 1,
 		running = false,
@@ -196,6 +198,7 @@
 		<button
 			type="button"
 			class="tcc-row grid w-full items-center gap-2.5 rounded-[2px] px-2.5 py-1.5 text-left hover:bg-[var(--surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
+			{title}
 			aria-expanded={cardExpanded}
 			aria-label={`${cardExpanded ? 'Collapse' : 'Expand'} ${effectiveName} call, request ${denseReqLabel}`}
 			onclick={toggleCard}
