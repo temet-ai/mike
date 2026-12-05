@@ -171,6 +171,8 @@ mod verifier_input_budget;
 mod volatile_lines_api;
 #[path = "e2e/weasel_intercept_evidence.rs"]
 mod weasel_intercept_evidence;
+#[path = "e2e/write_path_injected_blocks.rs"]
+mod write_path_injected_blocks;
 #[path = "e2e/write_path_messages_bridge.rs"]
 mod write_path_messages_bridge;
 #[path = "e2e/write_path_tool_results.rs"]

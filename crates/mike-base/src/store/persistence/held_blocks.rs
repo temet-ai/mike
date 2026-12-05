@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
-use crate::held_blocks::{BlockKey, Delivered};
+use crate::held_blocks::{BlockKey, Delivered, RequestRef};
 
 pub struct HeldRows {
     pub root: u64,
@@ -24,7 +24,7 @@ impl PersistHandle {
         let carriers: Vec<&str> = delivered.iter().map(|d| d.carrier.as_str()).collect();
         let repeats: Vec<Option<i64>> = delivered
             .iter()
-            .map(|d| d.repeat_of.map(as_db_id))
+            .map(|d| d.repeat_of.and_then(RequestRef::captured).map(as_db_id))
             .collect();
         crate::metrics::time_db("record_injected_blocks", async move {
             sqlx::query(

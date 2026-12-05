@@ -3,8 +3,11 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{StageBody, StageContext, is_session_own_lane};
-use crate::held_blocks::{self, Observation, Observed};
+use crate::held_blocks::{self, Observation, Observed, RequestRef};
+use crate::state::AppState;
+use crate::store::models::RequestId;
 use crate::store::persistence::{PersistError, PersistHandle};
+use mike_base::store::models::request_id::is_fallback;
 
 pub const STAGE: &str = "held_blocks";
 pub const REPEAT: &str = "injection_repeat";
@@ -45,32 +48,75 @@ fn load_problem(
     }
 }
 
-pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) {
+pub struct Pending {
+    session: String,
+    in_flight: u64,
+    step: Step,
+    bound: bool,
+}
+
+enum Step {
+    Keep(Observation),
+    Restore { original: Bytes, sent: Bytes },
+    Nothing,
+}
+
+pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> {
     if !is_session_own_lane(ctx) {
-        return;
+        return None;
     }
-    let request_id = ctx.request_id.as_u64();
-    let persist = ctx.state.persist().cloned();
-    let session = ctx.session_id.parse::<Uuid>().ok();
-    match held_blocks::observe(ctx.session_id, request_id, body.original(), body.body()) {
+    let in_flight = ctx.request_id.as_u64();
+    let step = match held_blocks::observe(ctx.session_id, in_flight, body.original(), body.body())
+    {
         Observed::Recorded(observation) => {
             record_repeats(body, &observation);
-            if let (Some(persist), Some(session)) = (persist, session) {
-                spawn_keep(persist, session, request_id, observation);
-            }
+            Step::Keep(observation)
         }
-        Observed::RootUnknown => {
-            if let (Some(persist), Some(session)) = (persist, session) {
-                spawn_restore(
-                    persist,
-                    session,
-                    request_id,
-                    body.original().clone(),
-                    body.body().clone(),
-                );
-            }
+        Observed::RootUnknown => Step::Restore {
+            original: body.original().clone(),
+            sent: body.body().clone(),
+        },
+        Observed::NotARequest => Step::Nothing,
+    };
+    Some(Pending {
+        session: ctx.session_id.to_owned(),
+        in_flight,
+        step,
+        bound: false,
+    })
+}
+
+impl Pending {
+    pub fn bind(mut self, state: &AppState, captured: RequestId) {
+        self.bound = true;
+        let captured = captured.as_u64();
+        if is_fallback(captured) {
+            return;
         }
-        Observed::NotARequest => {}
+        held_blocks::bind(&self.session, self.in_flight, captured);
+        let step = std::mem::replace(&mut self.step, Step::Nothing);
+        let (Some(persist), Ok(session)) = (state.persist().cloned(), self.session.parse::<Uuid>())
+        else {
+            return;
+        };
+        match step {
+            Step::Keep(observation) => {
+                let observation = observation.settled(self.in_flight, captured);
+                spawn_keep(persist, session, captured, observation);
+            }
+            Step::Restore { original, sent } => {
+                spawn_restore(persist, session, captured, original, sent);
+            }
+            Step::Nothing => {}
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if !self.bound {
+            held_blocks::abandon(&self.session, self.in_flight);
+        }
     }
 }
 
@@ -81,7 +127,7 @@ fn record_repeats(body: &mut StageBody, observation: &Observation) {
 
 fn record_kind<'a>(
     body: &mut StageBody,
-    root: u64,
+    root: RequestRef,
     reason: &str,
     found: impl Iterator<Item = &'a crate::held_blocks::Delivered>,
 ) {
@@ -90,7 +136,7 @@ fn record_kind<'a>(
             json!({
                 "source": d.key.source,
                 "carrier": d.carrier.as_str(),
-                "repeat_of_request_id": d.repeat_of,
+                "repeat_of_request_id": d.repeat_of.and_then(RequestRef::captured),
             })
         })
         .collect();
@@ -105,37 +151,45 @@ fn record_kind<'a>(
     body.decline(
         STAGE,
         reason,
-        json!({ "root_request_id": root, "blocks": repeats }),
+        json!({ "root_request_id": root.captured(), "blocks": repeats }),
     );
 }
 
-fn spawn_keep(persist: PersistHandle, session: Uuid, request_id: u64, observation: Observation) {
+fn spawn_keep(persist: PersistHandle, session: Uuid, captured: u64, observation: Observation) {
     if observation.delivered.is_empty() {
         return;
     }
     tokio::spawn(async move {
-        keep(&persist, session, request_id, &observation).await;
+        keep(&persist, session, captured, &observation).await;
     });
 }
 
-async fn keep(persist: &PersistHandle, session: Uuid, request_id: u64, observation: &Observation) {
-    if let Err(error) = persist
-        .record_injected_blocks(
-            session,
-            request_id,
-            observation.root,
-            &observation.delivered,
-        )
-        .await
-    {
-        tracing::warn!(session_id = %session, %error, "held blocks: write failed");
+async fn keep(persist: &PersistHandle, session: Uuid, captured: u64, observation: &Observation) {
+    if let Err(problem) = write(persist, session, captured, observation).await {
+        tracing::warn!(session_id = %session, error = %problem, "held blocks: write failed");
     }
+}
+
+async fn write(
+    persist: &PersistHandle,
+    session: Uuid,
+    captured: u64,
+    observation: &Observation,
+) -> Result<(), String> {
+    let root = observation
+        .root
+        .captured()
+        .ok_or("the root request was never captured")?;
+    persist
+        .record_injected_blocks(session, captured, root, &observation.delivered)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn spawn_restore(
     persist: PersistHandle,
     session: Uuid,
-    request_id: u64,
+    captured: u64,
     original: Bytes,
     sent: Bytes,
 ) {
@@ -147,9 +201,9 @@ fn spawn_restore(
             Err(error) => tracing::warn!(session_id = %id, %error, "held blocks: restore failed"),
         }
         if let Observed::Recorded(observation) =
-            held_blocks::adopt(&id, request_id, &original, &sent)
+            held_blocks::adopt(&id, captured, &original, &sent)
         {
-            keep(&persist, session, request_id, &observation).await;
+            keep(&persist, session, captured, &observation).await;
         }
     });
 }

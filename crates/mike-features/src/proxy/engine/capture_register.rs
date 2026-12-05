@@ -33,6 +33,7 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub manifest: crate::wire::manifest::ManifestBuilder,
     pub injected_lesson_ids: Vec<i64>,
     pub injected_reminders: Vec<SystemReminder>,
+    pub held: Option<crate::pipeline::held::Pending>,
 }
 
 pub struct CapturedPipelineTail {
@@ -104,6 +105,7 @@ pub async fn capture_and_register(
         mut manifest,
         injected_lesson_ids,
         injected_reminders,
+        held,
     } = args;
 
     let (lesson_injection_lane, lesson_injection_persona, mod_lesson_ids) =
@@ -138,6 +140,9 @@ pub async fn capture_and_register(
     .await;
 
     let request_id = mint_capture_id(state, &mut intercepted, is_new_session, request_id).await;
+    if let Some(held) = held {
+        held.bind(state, request_id);
+    }
 
     spawn_supply_records(
         state,

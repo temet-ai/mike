@@ -305,22 +305,25 @@ updated) and read once at startup (`run_client_stages_reload`, last 7 days).
 Added in migration `20261204110000_injected_blocks.sql` (temet-ai/mike#613). Every source-tagged
 `<system-reminder source="...">` block in a forwarded main-lane request, raw or escaped as Claude Code
 writes hook output, with the sender that placed it. Written from a spawned task by
-`pipeline::held::observe` (`crates/mike-features/src/pipeline/held.rs`); read back for one session
+`pipeline::held::Pending::bind` (`crates/mike-features/src/pipeline/held.rs`) once the request row
+has its id; read back for one session
 by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
 session's thread root is not in memory after a restart, and by
-the Wright check `injection_repeats` (migration `20261204110001`). No foreign keys: rows are written
-off the request path, before or after the request row.
+the Wright check `injection_repeats` (migration `20261204110001`). Every request id column holds a
+`requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
+before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
+request rows on its own schedule.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
 | `session_uuid` | `UUID NOT NULL` | The Claude Code session id |
-| `request_id` | `BIGINT NOT NULL` | The request that carried the block |
-| `root_request_id` | `BIGINT NOT NULL` | The thread root: the session's first request or the latest create request; `0` when the root was not known yet |
+| `request_id` | `BIGINT NOT NULL` | The `requests.requests.id` of the request that carried the block |
+| `root_request_id` | `BIGINT NOT NULL` | The thread root's `requests.requests.id`: the session's first request or the latest create request; `0` when the root was not known yet |
 | `source` | `TEXT NOT NULL` | The block's `source` attribute |
 | `content_sha256` | `TEXT NOT NULL` | SHA-256 of the block's trimmed inner text, unescaped |
 | `carrier` | `TEXT NOT NULL` | `proxy`, `client`, `context` (earlier messages of a create request) or `missed` (held by the previous root, not replayed by a re-create) |
-| `repeat_of_request_id` | `BIGINT NULL` | For a repeat, the request that first carried the same block under the same root; for `missed`, the request that first carried it |
+| `repeat_of_request_id` | `BIGINT NULL` | For a repeat, the `requests.requests.id` that first carried the same block under the same root; for `missed`, the request that first carried it |
 | `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Indexes:**

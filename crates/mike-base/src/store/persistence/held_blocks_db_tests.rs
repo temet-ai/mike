@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::held_blocks::{BlockKey, Carrier, Delivered};
+use crate::held_blocks::{BlockKey, Carrier, Delivered, RequestRef};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -11,7 +11,7 @@ fn delivered(source: &str, sha: &str, carrier: Carrier, repeat_of: Option<u64>) 
             sha256: sha.to_owned(),
         },
         carrier,
-        repeat_of,
+        repeat_of: repeat_of.map(RequestRef::Captured),
     }
 }
 
@@ -89,7 +89,10 @@ async fn load_held_blocks_rebuilds_the_record_after_a_restart() -> anyhow::Resul
     assert_eq!(crate::held_blocks::holds_text(&id, block), None);
     assert!(handle.load_held_blocks(&id).await?);
     assert_eq!(crate::held_blocks::holds_text(&id, block), Some(true));
-    assert_eq!(crate::held_blocks::root(&id), Some(70));
+    assert_eq!(
+        crate::held_blocks::root(&id),
+        Some(RequestRef::Captured(70))
+    );
     crate::held_blocks::forget(&id);
     db.cleanup().await
 }

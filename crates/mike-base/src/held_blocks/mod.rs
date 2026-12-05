@@ -1,4 +1,5 @@
 mod in_context;
+mod request_ref;
 pub mod scan;
 mod sent;
 
@@ -8,6 +9,7 @@ use std::sync::LazyLock;
 use dashmap::DashMap;
 
 pub use in_context::{InContext, in_context};
+pub use request_ref::RequestRef;
 pub use scan::{BlockKey, Thread};
 pub use sent::note_sent;
 
@@ -36,16 +38,30 @@ impl Carrier {
 pub struct Delivered {
     pub key: BlockKey,
     pub carrier: Carrier,
-    pub repeat_of: Option<u64>,
+    pub repeat_of: Option<RequestRef>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Observation {
-    pub root: u64,
+    pub root: RequestRef,
     pub delivered: Vec<Delivered>,
 }
 
 impl Observation {
+    pub fn settled(self, in_flight: u64, captured: u64) -> Self {
+        Observation {
+            root: self.root.settled(in_flight, captured),
+            delivered: self
+                .delivered
+                .into_iter()
+                .map(|d| Delivered {
+                    repeat_of: d.repeat_of.map(|r| r.settled(in_flight, captured)),
+                    ..d
+                })
+                .collect(),
+        }
+    }
+
     pub fn repeats(&self) -> impl Iterator<Item = &Delivered> {
         self.delivered
             .iter()
@@ -68,24 +84,65 @@ pub enum Observed {
 
 #[derive(Debug)]
 struct Epoch {
-    root: u64,
-    held: HashMap<BlockKey, u64>,
-    previous: Option<HashMap<BlockKey, u64>>,
+    root: RequestRef,
+    held: HashMap<BlockKey, RequestRef>,
+    previous: Option<HashMap<BlockKey, RequestRef>>,
+}
+
+impl Epoch {
+    fn rewrite(&mut self, from: RequestRef, to: RequestRef) {
+        if self.root == from {
+            self.root = to;
+        }
+        let previous = self.previous.iter_mut().flat_map(HashMap::values_mut);
+        for first in self.held.values_mut().chain(previous) {
+            if *first == from {
+                *first = to;
+            }
+        }
+    }
 }
 
 static EPOCHS: LazyLock<DashMap<String, Epoch>> = LazyLock::new(DashMap::new);
 
-pub fn observe(session: &str, request_id: u64, original: &[u8], sent: &[u8]) -> Observed {
-    observe_with(session, request_id, original, sent, false)
+pub fn observe(session: &str, in_flight: u64, original: &[u8], sent: &[u8]) -> Observed {
+    observe_with(
+        session,
+        RequestRef::InFlight(in_flight),
+        original,
+        sent,
+        false,
+    )
 }
 
-pub fn adopt(session: &str, request_id: u64, original: &[u8], sent: &[u8]) -> Observed {
-    observe_with(session, request_id, original, sent, true)
+pub fn adopt(session: &str, captured: u64, original: &[u8], sent: &[u8]) -> Observed {
+    observe_with(session, RequestRef::Captured(captured), original, sent, true)
+}
+
+pub fn bind(session: &str, in_flight: u64, captured: u64) {
+    request_ref::remember(in_flight, captured);
+    if let Some(mut epoch) = EPOCHS.get_mut(session) {
+        epoch.rewrite(
+            RequestRef::InFlight(in_flight),
+            RequestRef::Captured(captured),
+        );
+    }
+}
+
+pub fn abandon(session: &str, in_flight: u64) {
+    let request = RequestRef::InFlight(in_flight);
+    let rooted_here = EPOCHS.get_mut(session).is_some_and(|mut epoch| {
+        epoch.held.retain(|_, first| *first != request);
+        epoch.root == request
+    });
+    if rooted_here {
+        EPOCHS.remove(session);
+    }
 }
 
 fn observe_with(
     session: &str,
-    request_id: u64,
+    request_id: RequestRef,
     original: &[u8],
     sent: &[u8],
     adopt: bool,
@@ -109,7 +166,7 @@ fn observe_with(
     if adopt && !EPOCHS.contains_key(session) {
         make_room(session);
         EPOCHS.entry(session.to_owned()).or_insert_with(|| Epoch {
-            root: 0,
+            root: RequestRef::UNROOTED,
             held: HashMap::new(),
             previous: None,
         });
@@ -126,7 +183,7 @@ fn observe_with(
 
 fn start_epoch(
     session: &str,
-    request_id: u64,
+    request_id: RequestRef,
     thread: Thread,
     sent_blocks: scan::Scanned,
     client: &mut HashMap<BlockKey, usize>,
@@ -165,7 +222,7 @@ fn client_counts(original: &[u8]) -> HashMap<BlockKey, usize> {
 
 fn seed(
     epoch: &mut Epoch,
-    request_id: u64,
+    request_id: RequestRef,
     history: Vec<BlockKey>,
     thread: Thread,
 ) -> Vec<Delivered> {
@@ -184,7 +241,7 @@ fn seed(
 
 fn deliver(
     epoch: &mut Epoch,
-    request_id: u64,
+    request_id: RequestRef,
     tail: Vec<BlockKey>,
     client: &mut HashMap<BlockKey, usize>,
 ) -> Vec<Delivered> {
@@ -210,7 +267,7 @@ fn deliver(
         .collect()
 }
 
-fn not_replayed(previous: &HashMap<BlockKey, u64>, session: &str) -> Vec<Delivered> {
+fn not_replayed(previous: &HashMap<BlockKey, RequestRef>, session: &str) -> Vec<Delivered> {
     let Some(current) = EPOCHS.get(session) else {
         return Vec::new();
     };
@@ -261,18 +318,19 @@ pub fn holds_source(session: &str, source: &str) -> Option<bool> {
         .map(|epoch| epoch.held.keys().any(|key| key.source == source))
 }
 
-pub fn root(session: &str) -> Option<u64> {
+pub fn root(session: &str) -> Option<RequestRef> {
     EPOCHS
         .get(session)
         .map(|epoch| epoch.root)
-        .filter(|root| *root != 0)
+        .filter(|root| *root != RequestRef::UNROOTED)
 }
 
 pub fn knows(session: &str) -> bool {
     EPOCHS.contains_key(session)
 }
 
-pub fn begin(session: &str, request_id: u64, incoming: &[u8]) {
+pub fn begin(session: &str, in_flight: u64, incoming: &[u8]) {
+    let request_id = RequestRef::InFlight(in_flight);
     let Some((thread, scanned)) = scan::scan(incoming) else {
         return;
     };
@@ -300,15 +358,21 @@ pub fn begin(session: &str, request_id: u64, incoming: &[u8]) {
 }
 
 pub fn restore(session: &str, root: u64, held: Vec<(BlockKey, u64)>) {
-    if EPOCHS.get(session).is_some_and(|epoch| epoch.root >= root) {
+    if EPOCHS
+        .get(session)
+        .is_some_and(|epoch| epoch.root.not_older_than(root))
+    {
         return;
     }
     make_room(session);
     EPOCHS.insert(
         session.to_owned(),
         Epoch {
-            root,
-            held: held.into_iter().collect(),
+            root: RequestRef::Captured(root),
+            held: held
+                .into_iter()
+                .map(|(key, first)| (key, RequestRef::Captured(first)))
+                .collect(),
             previous: None,
         },
     );

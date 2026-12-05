@@ -46,6 +46,7 @@ pub async fn run_request_pipeline(
         injected_lesson_ids,
         mut manifest,
         injected_reminders,
+        held,
     } = mutation_stages::run_mutation_stages(MutationStageParams {
         state,
         body_bytes: &body_bytes,
@@ -103,6 +104,7 @@ pub async fn run_request_pipeline(
         manifest,
         injected_lesson_ids,
         injected_reminders,
+        held,
     })
     .await?
     {

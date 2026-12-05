@@ -23,6 +23,7 @@ pub struct MutationOutcome {
     pub injected_lesson_ids: Vec<i64>,
     pub manifest: ManifestBuilder,
     pub injected_reminders: Vec<SystemReminder>,
+    pub held: Option<pipeline::held::Pending>,
 }
 
 fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
@@ -33,6 +34,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         injected_lesson_ids: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
         injected_reminders: Vec::new(),
+        held: None,
     }
 }
 
@@ -119,7 +121,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         reply,
     });
     pipeline::run(&pipeline::stages_after_steerer(), &stage_ctx, &mut body).await;
-    pipeline::held::observe(&stage_ctx, &mut body);
+    let held = pipeline::held::observe(&stage_ctx, &mut body);
     let pipeline::StageBodyParts {
         body: post_filter_body,
         filter_applied,
@@ -136,6 +138,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         injected_lesson_ids,
         manifest,
         injected_reminders,
+        held,
     }
 }
 
