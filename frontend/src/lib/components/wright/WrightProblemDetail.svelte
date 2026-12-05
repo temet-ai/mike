@@ -6,11 +6,12 @@
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
 	import type { Feed } from '$lib/wright/feed';
+	import { observationsText } from '$lib/wright/causes';
 	import type { DetailFeed, ProblemDetailState, UndoStatus } from '$lib/wright/store.svelte';
 	import {
 		GITHUB_COMMIT,
 		REPAIR_STOPPED,
-		dayAndTime,
+		dayAndTimeInline,
 		findingEvidenceRef,
 		humanise,
 		repairSteps
@@ -121,7 +122,7 @@
 				{#if f.confirmed_cause}<p class="detail__text">Confirmed: {f.confirmed_cause}</p>{/if}
 				<p class="detail__meta">
 					{humanise(f.kind)}{#if f.owning_part}
-						· owned by {f.owning_part}{/if} · {dayAndTime(f.created_at)}
+						· owned by {f.owning_part}{/if} · {dayAndTimeInline(f.created_at)}
 				</p>
 				<p class="detail__text">Remedy: {f.remedy}</p>
 				<LinkChipRow items={chips} label="Evidence for finding {f.id}" />
@@ -137,8 +138,8 @@
 		{#each detail.investigations.rows as run (run.id)}
 			<p class="detail__text" id="run-{run.id}">
 				Run {run.id}: {humanise(run.state)}
-				{#if run.started_at}· started {dayAndTime(run.started_at)}{/if}
-				{#if run.ended_at}· finished {dayAndTime(run.ended_at)}{/if}
+				{#if run.started_at}· started {dayAndTimeInline(run.started_at)}{/if}
+				{#if run.ended_at}· finished {dayAndTimeInline(run.ended_at)}{/if}
 				{#if run.end_reason}· {run.end_reason}{/if}
 				{#if run.session_uuid}
 					<LinkChipRow
@@ -182,7 +183,7 @@
 				{/if}
 				<p class="detail__meta">
 					{humanise(r.state)}{#if r.branch}
-						· branch {r.branch}{/if} · {dayAndTime(r.created_at)}
+						· branch {r.branch}{/if} · {dayAndTimeInline(r.created_at)}
 				</p>
 				<LinkChipRow items={chips} label="Repair {r.id} links" />
 			</article>
@@ -218,9 +219,9 @@
 		{#each detail.episodes.rows as ep (ep.id)}
 			<article class="detail__card" id="episode-{ep.id}">
 				<p class="detail__meta">
-					Opened {dayAndTime(ep.opened_at)}
-					{#if ep.closed_at}· closed {dayAndTime(ep.closed_at)}{:else}· still open{/if}
-					· {ep.observations} observations
+					Opened {dayAndTimeInline(ep.opened_at)}
+					{#if ep.closed_at}· closed {dayAndTimeInline(ep.closed_at)}{:else}· still open{/if}
+					· {observationsText(ep.observations)}
 				</p>
 				<WrightFacts facts={ep.evidence} label="Evidence of episode {ep.id}" />
 			</article>

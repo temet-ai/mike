@@ -49,19 +49,8 @@
 	<header class="sh-intro" data-reveal>
 		<PageIntro level="h1" title="Steering" learnMoreHref="/help/guides/steering-concepts">
 			<span>
-				Attach cheap watcher agents, called steerers<HelpHint slug="steerer" term="steerers" />, to
-				a live session. After each turn a steerer evaluates drift and, when the work wanders off
-				track, sends a first-class corrective, a steered turn<HelpHint
-					slug="steered-turn"
-					term="steered turn"
-				/>, attributed to the steerer, never disguised as the operator. The <strong>Monitor</strong>
-				tab shows live fires across sessions; the <strong>Fleet</strong><HelpHint
-					slug="fleet"
-					term="fleet"
-				/> tab manages the roster and enrolments<HelpHint
-					slug="steering-enrolment"
-					term="enrolments"
-				/>.
+				Steerers<HelpHint slug="steerer" term="steerers" /> watch enrolled sessions and send a steered
+				turn<HelpHint slug="steered-turn" term="steered turn" /> when the work drifts.
 			</span>
 		</PageIntro>
 	</header>
@@ -74,14 +63,16 @@
 		<div class="sh-tabbar" data-reveal>
 			<Tabs.List aria-label="Steering sections">
 				<Tabs.Trigger value="monitor">
-					<span>Monitor<span class="sh-tab-count"> · {liveStore.enrolledSessionCount}</span></span>
+					<span>
+						Monitor{#if liveStore.enrolledSessionCount > 0}<span class="sh-tab-count">
+								· {liveStore.enrolledSessionCount}
+							</span>{/if}
+					</span>
 				</Tabs.Trigger>
 				<Tabs.Trigger value="fleet">
-					<span
-						>Fleet{#if fleetCount !== null}<span class="sh-tab-count">
-								· {fleetCount}</span
-							>{/if}</span
-					>
+					<span>
+						Fleet{#if fleetCount !== null}<span class="sh-tab-count"> · {fleetCount}</span>{/if}
+					</span>
 				</Tabs.Trigger>
 			</Tabs.List>
 		</div>

@@ -6,6 +6,7 @@
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
 	import {
 		dayAndTime,
+		dayAndTimeInline,
 		evidenceFigures,
 		problemLinks,
 		problemTitle,
@@ -56,7 +57,14 @@
 
 	const healthy = $derived(problem.state === 'healthy');
 	const lastSeen = $derived(dayAndTime(problem.last_seen_at));
-	const shown = $derived(resourceDisplay(problem.statement, problem.resource));
+	const shown = $derived(
+		resourceDisplay(
+			problem.statement,
+			problem.resource,
+			problem.check_name,
+			problem.latest_evidence
+		)
+	);
 	const figures = $derived(
 		evidenceFigures(problem.latest_evidence).filter((figure) => !sharedFigures.includes(figure))
 	);
@@ -105,9 +113,11 @@
 	</button>
 	<div class="problem__metaline">
 		<span class="problem__meta">
-			Opened {dayAndTime(problem.opened_at)}
-			{#if healthy && problem.healthy_at}· healthy {dayAndTime(problem.healthy_at)}
-			{:else if lastSeen !== commonLastSeen}· last seen {lastSeen}{/if}
+			Opened {dayAndTimeInline(problem.opened_at)}
+			{#if healthy && problem.healthy_at}· healthy {dayAndTimeInline(problem.healthy_at)}
+			{:else if lastSeen !== commonLastSeen}· last seen {dayAndTimeInline(
+					problem.last_seen_at
+				)}{/if}
 			· {problem.episodes}
 			{problem.episodes === 1 ? 'episode' : 'episodes'}
 		</span>

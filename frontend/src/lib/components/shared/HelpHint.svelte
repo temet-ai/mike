@@ -24,7 +24,7 @@
 
 <Popover.Root>
 	<Popover.Trigger
-		class="help-hint-trigger inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--text-3)] outline-none transition-colors hover:text-[var(--text-strong)] focus-visible:text-[var(--text-strong)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
+		class="help-hint-trigger inline-flex h-4 w-3.5 shrink-0 items-center justify-center rounded-full text-[var(--text-3)] outline-none transition-colors hover:text-[var(--text-strong)] focus-visible:text-[var(--text-strong)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
 		aria-label={triggerLabel}
 		data-slot="help-hint-trigger"
 	>

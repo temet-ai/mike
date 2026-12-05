@@ -76,7 +76,7 @@ function windowText(key: string, value: number | string): string | null {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The figures a problem row names first, in this order; the rest wait in the row's hover. */
-const LEADING_FIGURES = ['mean_ms', 'calls', 'max_ms', 'rows_per_call'];
+const LEADING_FIGURES = ['mean_ms', 'max_ms', 'calls', 'rows_per_call'];
 
 /** `window_mean_ms` and `mean_ms_since_counted` are the same figure as `mean_ms`: one name for the pair. */
 function figureStem(key: string): string {
@@ -88,6 +88,18 @@ function figureNumber(value: number): string {
 	return value.toLocaleString('en-GB', { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2 });
 }
 
+/** One figure in words: "mean 3,540 ms", "32 calls", "1,841 of 2,164 left undone". */
+function figureWords(key: string, value: number, evidence: Record<string, unknown>): string {
+	const stem = figureStem(key);
+	if (stem.endsWith('_ms'))
+		return `${humanise(stem.slice(0, -3)).toLowerCase()} ${figureNumber(value)} ms`;
+	if (stem === 'calls') return `${figureNumber(value)} ${value === 1 ? 'call' : 'calls'}`;
+	if (key === 'left_undone' && typeof evidence.total === 'number') {
+		return `${figureNumber(value)} of ${figureNumber(evidence.total)} left undone`;
+	}
+	return `${humanise(key).toLowerCase()} ${figureNumber(value)}`;
+}
+
 /**
  * Numbers in the latest evidence, one text each, the most telling first. A figure that repeats
  * another's value under a related key (`mean_ms` beside `window_mean_ms`) is left out, keeping the
@@ -95,6 +107,9 @@ function figureNumber(value: number): string {
  */
 export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 	const found: { key: string; stem: string; text: string; value: number | string }[] = [];
+	if (typeof evidence.repair_id === 'number' && typeof evidence.reason === 'string') {
+		found.push({ key: 'reason', stem: 'reason', text: evidence.reason, value: evidence.reason });
+	}
 	for (const [key, value] of Object.entries(evidence)) {
 		if (typeof value === 'number' && value === 0) continue;
 		const windowed =
@@ -121,11 +136,13 @@ export function evidenceFigures(evidence: Record<string, unknown>): string[] {
 				text: `${figureNumber(value)} of ${figureNumber(evidence.of_lessons)} lessons`,
 				value
 			});
+		} else if (key === 'total' && typeof evidence.left_undone === 'number') {
+			continue;
 		} else if (typeof value === 'number' && !key.endsWith('_id') && !key.endsWith('_run')) {
 			found.push({
 				key,
 				stem: figureStem(key),
-				text: `${humanise(key).toLowerCase()} ${figureNumber(value)}`,
+				text: figureWords(key, value, evidence),
 				value
 			});
 		}
@@ -158,9 +175,19 @@ const QUERY_RESOURCE = /^query \S+: ([\s\S]*)$/;
  */
 export function resourceDisplay(
 	statement: string | null | undefined,
-	resource: string
+	resource: string,
+	check?: string,
+	evidence?: Record<string, unknown>
 ): { text: string; title: string } {
 	if (statement) return { text: statement, title: statement };
+	if (check === 'wright_repairs' && /^\d+$/.test(resource)) {
+		const state = evidence?.state;
+		const text =
+			typeof state === 'string'
+				? `Repair ${resource} · ${humanise(state).toLowerCase()}`
+				: `Repair ${resource}`;
+		return { text, title: text };
+	}
 	const body = QUERY_RESOURCE.exec(resource)?.[1];
 	if (body !== undefined && body.length >= RESOURCE_QUERY_CHARS) {
 		return {
@@ -585,6 +612,11 @@ export function dayAndTime(iso: string, now: number = Date.now()): string {
 	return `${dayLabel(iso, now)} ${clockTime(iso)}`;
 }
 
+/** `dayAndTime` for the middle of a line: "opened today 02:55", not "opened Today 02:55". */
+export function dayAndTimeInline(iso: string, now: number = Date.now()): string {
+	return dayAndTime(iso, now).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
+}
+
 export function groupByDay<T>(
 	rows: T[],
 	at: (row: T) => string,
@@ -683,7 +715,7 @@ export function followupMeta(f: WrightFollowup): string {
 }
 
 function when(iso: string | null): string {
-	return iso === null ? '' : ` ${dayAndTime(iso)}`;
+	return iso === null ? '' : ` ${dayAndTimeInline(iso)}`;
 }
 
 /** "attempt 2 of 3" once the limit is known, "attempt 2" until then. */
@@ -700,7 +732,7 @@ export function followupLine(f: WrightFollowup, limits: FollowupLimits | null = 
 			return `Issue #${f.issue_number ?? '?'} is open. No session has picked it up.`;
 		case 'handed_off':
 			return `${f.fixer_machine ?? 'A session'}, ${attemptText(f.attempts, limits)}${
-				f.handed_off_at === null ? '' : `, since ${dayAndTime(f.handed_off_at)}`
+				f.handed_off_at === null ? '' : `, since ${dayAndTimeInline(f.handed_off_at)}`
 			}.`;
 		case 'fixed':
 			return `Closed${when(f.closed_at)}.`;

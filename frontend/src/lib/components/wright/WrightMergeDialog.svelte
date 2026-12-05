@@ -57,7 +57,8 @@ chosen to begin with. It closes when the merge worked.
 				<RadioGroup.Item
 					value={String(cause.cause_id)}
 					label={cause.check_name}
-					description="{resourceDisplay(cause.statement, cause.resource).text} · {problemsText(cause.problems)}"
+					description="{resourceDisplay(cause.statement, cause.resource, cause.check_name)
+						.text} · {problemsText(cause.problems)}"
 				/>
 			{/each}
 		</RadioGroup.Root>

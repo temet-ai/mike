@@ -93,7 +93,7 @@ export const NAV: NavGroup[] = [
 		caption: 'Overview',
 		accent: 'overview',
 		items: [
-			{ label: 'Home', href: '/', icon: House, hint: 'Home — overview + active sessions' },
+			{ label: 'Home', href: '/', icon: House, hint: 'Overview and active sessions' },
 			{
 				label: 'Projects',
 				href: '/projects',

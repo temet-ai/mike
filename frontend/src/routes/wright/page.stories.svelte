@@ -137,9 +137,8 @@ fixtures in the shapes of artifacts/2026-11-14/wright/BUILD_PLAN.md (installWrig
 		await expect(
 			within(rows[0]!).getByText('The engineer takes it when it reaches the top of the queue.')
 		).toBeVisible();
-		const problem = await within(rows[0]!).findByRole('button', {
-			name: /A tool called with the wrong inputs/
-		});
+		const nested = await within(rows[0]!).findByRole('list', { name: /Open problems of cause/ });
+		const problem = within(nested).getAllByRole('button')[0]!;
 		// A problem of the cause opens to the same detail a problem row opens.
 		await userEvent.click(problem);
 		await expect(

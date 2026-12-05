@@ -38,6 +38,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import {
 		attemptsText,
+		observationsText,
 		causeArea,
 		causeBadge,
 		causeLinks,
@@ -50,7 +51,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		type DropEdge,
 		type MoveDirection
 	} from '$lib/wright/causes';
-	import { dayAndTime, problemTitle, resourceDisplay } from '$lib/wright/present';
+	import { dayAndTimeInline, problemTitle, resourceDisplay } from '$lib/wright/present';
 
 	interface Props {
 		cause: WrightCause;
@@ -134,7 +135,7 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 		}
 	});
 
-	const shown = $derived(resourceDisplay(cause.statement, cause.resource));
+	const shown = $derived(resourceDisplay(cause.statement, cause.resource, cause.check_name));
 	const reached = $derived(causeState(cause, waitedHours));
 	const badge = $derived(causeBadge(reached));
 	const Glyph = $derived(GLYPH[reached]);
@@ -371,12 +372,12 @@ Unpaired, the checkbox, grip and actions are left out; paired, they show on hove
 			<div class="cause__section">
 				<h3 class="machine cause__h">Where it stands</h3>
 				<p class="cause__stand">
-					{problemsText(cause.problems)} open · {cause.observations} observations · {attemptsText(
+					{problemsText(cause.problems)} open · {observationsText(cause.observations)} · {attemptsText(
 						cause.attempts
 					)}
 				</p>
 				{#each stands as [label, at] (label)}
-					<p class="cause__stand">{label} {dayAndTime(at)}</p>
+					<p class="cause__stand">{label} {dayAndTimeInline(at)}</p>
 				{/each}
 			</div>
 			{@render children?.()}

@@ -11,8 +11,14 @@ confirm first.
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import type { Feed } from '$lib/wright/feed';
-	import { causeArea, engineerLine, problemsText, scoreBreakdown } from '$lib/wright/causes';
-	import { dayAndTime } from '$lib/wright/present';
+	import {
+		causeArea,
+		engineerLine,
+		mergeKeyText,
+		problemsText,
+		scoreBreakdown
+	} from '$lib/wright/causes';
+	import { dayAndTimeInline, problemTitle } from '$lib/wright/present';
 	import WrightNote from './WrightNote.svelte';
 	import WrightProblemRow from './WrightProblemRow.svelte';
 	import WrightSeparateDialog from './WrightSeparateDialog.svelte';
@@ -100,13 +106,13 @@ confirm first.
 				{#each cause.absorbed as merge (merge.merge_id)}
 					<li class="cd__merge">
 						<span class="cd__merge-text">
-							<span class="cd__line">{merge.check_name}</span>
-							<span class="cd__note">{merge.key}</span>
+							<span class="cd__line">{problemTitle(merge.check_name)}</span>
+							<span class="cd__note">{mergeKeyText(merge.key)}</span>
 							<span class="cd__note">
 								{problemsText(merge.problems)} · merged by {merge.by === 'operator'
 									? 'you'
 									: "Wright's engineer"}
-								{dayAndTime(merge.created_at)}
+								{dayAndTimeInline(merge.created_at)}
 							</span>
 						</span>
 						<span class="cd__merge-slot">
@@ -153,7 +159,7 @@ confirm first.
 		{:else}
 			<ul class="cd__problems" role="list" aria-label="Open problems of cause {cause.cause_id}">
 				{#each problems.rows as row (row.id)}
-					<WrightProblemRow problem={row} onOpen={onOpenProblem}>
+					<WrightProblemRow problem={row} grouped unmarkedState="open" onOpen={onOpenProblem}>
 						{@render problem?.(row)}
 					</WrightProblemRow>
 				{/each}

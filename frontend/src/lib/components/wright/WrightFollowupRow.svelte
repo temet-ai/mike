@@ -15,7 +15,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import {
-		dayAndTime,
+		dayAndTimeInline,
 		followupBadge,
 		followupLine,
 		followupMeta,
@@ -139,7 +139,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 				{#each stands as [label, at, reason] (label)}
 					<p class="followup__stand">
 						{label}
-						{dayAndTime(at)}{reason === null ? '' : `: ${reason}`}
+						{dayAndTimeInline(at)}{reason === null ? '' : `: ${reason}`}
 					</p>
 				{/each}
 				{#if followup.attempts > 0}

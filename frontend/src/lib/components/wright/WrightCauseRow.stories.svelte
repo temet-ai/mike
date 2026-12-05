@@ -182,7 +182,7 @@
 		await userEvent.click(canvas.getByRole('button', { name: /Slow database queries/, expanded: false }));
 		const full = canvasElement.querySelector('.cause__full') as HTMLElement;
 		await expect(full.textContent).toBe(LONG_STATEMENT);
-		await expect(canvas.getByText(/^7 problems open · 1733 observations/)).toBeVisible();
+		await expect(canvas.getByText(/^7 problems open · 1,733 observations/)).toBeVisible();
 	}}
 >
 	{#snippet template()}

@@ -362,13 +362,27 @@ describe('evidenceFigures', () => {
 			rows_per_call: 13
 		});
 		expect(figures.slice(0, 4)).toEqual([
-			'window mean ms 3,279',
-			'window calls 28',
-			'max ms 4,656',
+			'mean 3,279 ms',
+			'max 4,656 ms',
+			'28 calls',
 			'rows per call 13'
 		]);
 		expect(figures).toHaveLength(5);
 		expect(figures).toContain('window blocks per call 1,099,607');
+	});
+});
+
+describe('evidenceFigures wording', () => {
+	it('says a repair stopped by its reason, and left-undone against its total', () => {
+		expect(
+			evidenceFigures({ repair_id: 98, state: 'gate_failed', reason: 'measured as regression' })
+		).toEqual(['measured as regression']);
+		expect(evidenceFigures({ left_undone: 1841, total: 2164 })).toEqual([
+			'1,841 of 2,164 left undone'
+		]);
+		expect(resourceDisplay(null, '98', 'wright_repairs', { state: 'gate_failed' }).text).toBe(
+			'Repair 98 · gate failed'
+		);
 	});
 });
 

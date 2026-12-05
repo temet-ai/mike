@@ -180,7 +180,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<span>{group.title}</span> · {group.rows.length}{group.shared.length > 0
 						? ` · ${group.shared.join(' · ')}`
 						: ''}{group.lastSeen !== null && group.lastSeen !== seen
-						? ` · last seen ${group.lastSeen}`
+						? ` · last seen ${group.lastSeen.replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}`
 						: ''}
 				</p>
 			{/if}

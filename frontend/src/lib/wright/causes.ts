@@ -82,6 +82,15 @@ export function problemsText(count: number): string {
 	return `${count} ${count === 1 ? 'problem' : 'problems'}`;
 }
 
+/** A merge's key is `resource:<statement>`; the page says the statement. */
+export function mergeKeyText(key: string): string {
+	return key.replace(/^resource:/, '');
+}
+
+export function observationsText(count: number): string {
+	return `${count.toLocaleString('en-GB')} ${count === 1 ? 'observation' : 'observations'}`;
+}
+
 export function attemptsText(attempts: number): string {
 	if (attempts === 0) return 'no attempts';
 	return `${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`;

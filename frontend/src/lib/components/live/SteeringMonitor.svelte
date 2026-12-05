@@ -93,19 +93,23 @@
 		</div>
 	{/if}
 
-	<div class="sm-header">
-		<span class="sm-live-dot" class:sm-live-dot--down={wsDown} aria-hidden="true"></span>
-		<span class="sm-title-backing">
-			<span class="sm-title" data-augmented-ui="tl-clip br-clip border">
-				Live steering monitor
+	{#if !(store.awaitingFirstEvent && store.enrolledSessionCount === 0)}
+		<div class="sm-header">
+			{#if !store.awaitingFirstEvent}
+				<span class="sm-live-dot" class:sm-live-dot--down={wsDown} aria-hidden="true"></span>
+			{/if}
+			<span class="sm-title-backing">
+				<span class="sm-title" data-augmented-ui="tl-clip br-clip border">
+					Live steering monitor
+				</span>
 			</span>
-		</span>
-		<span class="sm-enrolled-backing">
-			<span class="sm-enrolled-badge" data-augmented-ui="tl-clip br-clip border">
-				{store.enrolledSessionCount} session{store.enrolledSessionCount === 1 ? '' : 's'} enrolled
+			<span class="sm-enrolled-backing">
+				<span class="sm-enrolled-badge" data-augmented-ui="tl-clip br-clip border">
+					{store.enrolledSessionCount} session{store.enrolledSessionCount === 1 ? '' : 's'} enrolled
+				</span>
 			</span>
-		</span>
-	</div>
+		</div>
+	{/if}
 
 	{#if perSteerer.length > 0}
 		<div class="sm-steerer-strip">
