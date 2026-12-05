@@ -344,7 +344,7 @@ async fn named_from(
         return Ok(who);
     }
     let paths = (git.root(), change.relative_path, change.absolute_path);
-    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell).await? {
+    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell, runs).await? {
         return Ok(who);
     }
     let naming: Vec<ToolCallNaming> = calls

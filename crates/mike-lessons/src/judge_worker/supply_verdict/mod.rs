@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use chrono::{DateTime, Timelike, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use tokio::time::{MissedTickBehavior, interval};
 
@@ -39,8 +39,6 @@ const STANDING_OVERLAP_MINUTES: i64 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tick {
     Off,
-    OutsideWindow,
-    Busy,
     NotLeader,
     NoClient,
     Ran(Pass),
@@ -156,26 +154,20 @@ pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<U
     tick
 }
 
+pub(super) fn closed_gate(judge_lessons: bool, leader: bool) -> Option<Tick> {
+    if !judge_lessons {
+        return Some(Tick::Off);
+    }
+    (!leader).then_some(Tick::NotLeader)
+}
+
 async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    if !state.feature_toggle_overlay.load().judge_lessons {
-        return Tick::Off;
+    let judge_lessons = state.feature_toggle_overlay.load().judge_lessons;
+    let leader = judge_lessons && persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await;
+    if let Some(skip) = closed_gate(judge_lessons, leader) {
+        return skip;
     }
     let settings = ProposerSettings::load(persist).await;
-    let idle_since = now - chrono::Duration::seconds(settings.quiet.idle_secs);
-    let idle = !persist
-        .has_recent_primary_activity(idle_since)
-        .await
-        .unwrap_or(true);
-    let in_window = settings.quiet.in_window(now.hour());
-    let last_ran_at = memory_workers::snapshot(SUPPLY_VERDICT).last_ran_at;
-    match memory_workers::gate(in_window, last_ran_at, now, idle) {
-        Some(Skip::OutsideWindow) => return Tick::OutsideWindow,
-        Some(_) => return Tick::Busy,
-        None => {}
-    }
-    if !persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await {
-        return Tick::NotLeader;
-    }
     judge_with_model(state, persist, settings, now).await
 }
 
@@ -194,8 +186,6 @@ pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {
     match tick {
         Tick::Ran(pass) => Ok(pass),
         Tick::Off => Err(Skip::Off),
-        Tick::OutsideWindow => Err(Skip::OutsideWindow),
-        Tick::Busy => Err(Skip::Busy),
         Tick::NotLeader => Err(Skip::NotLeader),
         Tick::NoClient => Err(Skip::NoClient),
     }

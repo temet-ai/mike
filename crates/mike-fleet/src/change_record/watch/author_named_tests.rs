@@ -1,7 +1,8 @@
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::{by_owner, from_named_calls, owns};
+use super::{by_owner, could_name, from_named_calls, owns};
+use crate::change_record::ShellRun;
 use crate::change_record::watch::author::Authorship;
 use crate::launch::fleet::{FleetDefinition, definition::TaskDefinition};
 use crate::store::persistence::change_record::NamedShellCall;
@@ -88,4 +89,17 @@ fn the_task_that_owns_the_path_ranks_its_seat_first() {
     assert_eq!(by_owner(&[(10, true), (40, false)]), Some(10));
     assert_eq!(by_owner(&[(10, true), (40, true)]), None);
     assert_eq!(by_owner(&[(10, false)]), None);
+}
+
+#[test]
+fn the_named_shell_lookup_reads_nothing_when_no_shell_command_ran_in_the_checkout() {
+    assert!(!could_name(&[]));
+    let run = ShellRun {
+        session_id: 1,
+        started: at(10),
+        finished: Some(at(11)),
+        names_checkout: false,
+        command: Some("cargo fmt".to_string()),
+    };
+    assert!(could_name(&[run]));
 }

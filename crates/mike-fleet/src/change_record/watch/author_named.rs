@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use super::author::{Authorship, Window};
+use crate::change_record::ShellRun;
 use crate::launch::fleet::FleetDefinition;
 use crate::launch::fleet::checks::normal;
 use crate::launch::fleet::commit::covers;
@@ -54,11 +55,19 @@ pub fn by_owner(candidates: &[(i64, bool)]) -> Option<i64> {
     }
 }
 
+pub fn could_name(runs: &[ShellRun]) -> bool {
+    !runs.is_empty()
+}
+
 pub async fn named_shell(
     persist: &PersistHandle,
     (root, relative, absolute): (&str, &str, &str),
     window: Window,
+    runs: &[ShellRun],
 ) -> Result<Option<Authorship>, PersistError> {
+    if !could_name(runs) {
+        return Ok(None);
+    }
     let calls = persist
         .fleet()
         .shell_calls_naming_path(root, (relative, absolute), window.from, window.to)
