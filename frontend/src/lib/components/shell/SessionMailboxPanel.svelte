@@ -78,6 +78,16 @@
 		);
 	});
 	const totalCount = $derived((envelope?.inbox?.length ?? 0) + (envelope?.outbox?.length ?? 0));
+	const readCount = $derived(deliveryBuckets.find((b) => b.label === 'Read')?.count ?? 0);
+	// The Read bucket is said once, in the header; the body lists only what is not read yet.
+	const pendingBuckets = $derived(deliveryBuckets.filter((b) => b.label !== 'Read'));
+	const readSplit = $derived(
+		readCount === totalCount
+			? 'all read'
+			: readCount === 0
+				? 'none read'
+				: `${readCount} read, ${totalCount - readCount} unread`
+	);
 
 	function retry(): void {
 		void store.reload();
@@ -109,6 +119,10 @@
 		});
 	});
 
+	const hasBody = $derived(
+		!loaded || !!error || pendingBuckets.length > 0 || (threadsLoaded && threads.length > 0)
+	);
+
 	const collapseKey = $derived(`session:${sessionId}:mailbox-open`);
 	const commsHref = $derived(
 		resolve(`sessions/${encodeURIComponent(sessionId)}/comms` as `sessions/${string}/comms`)
@@ -120,6 +134,7 @@
 	titleIcon={Inbox}
 	ariaLabel="Session mailbox summary"
 	collapsible
+	expandable={hasBody}
 	bordered={!grouped}
 	sectionKey={collapseKey}
 	defaultCollapsed
@@ -127,8 +142,15 @@
 >
 	{#snippet headerActions()}
 		{#if loaded && !error}
-			<span class="mbx-meta">{totalCount} {totalCount === 1 ? 'message' : 'messages'}</span>
+			<span class="mbx-meta">
+				{totalCount}
+				{totalCount === 1 ? 'message' : 'messages'}{totalCount > 0 ? ` · ${readSplit}` : ''}
+			</span>
 		{/if}
+		<a class="mbx-open-comms" href={commsHref}>
+			Open comms
+			<ArrowRight size={13} aria-hidden="true" />
+		</a>
 	{/snippet}
 	<div class="mbx-panel-body">
 		{#if loading && !loaded}
@@ -147,11 +169,9 @@
 		{/if}
 
 		{#if loaded && !error}
-			{#if totalCount === 0}
-				<p class="mbx-empty">No messages exchanged yet</p>
-			{:else}
+			{#if pendingBuckets.length > 0}
 				<ul class="mbx-counts" role="list">
-					{#each deliveryBuckets as bucket (bucket.label)}
+					{#each pendingBuckets as bucket (bucket.label)}
 						<li class="badge-nx {toneBadgeClass(bucket.tone)}">
 							{bucket.label}
 							{bucket.count}
@@ -174,11 +194,6 @@
 				</div>
 			{/if}
 		{/if}
-
-		<a class="mbx-open-comms" href={commsHref} data-augmented-ui="tl-clip br-clip border">
-			Open comms
-			<ArrowRight size={13} aria-hidden="true" />
-		</a>
 	</div>
 </SectionCard>
 
@@ -194,14 +209,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-	}
-
-	.mbx-empty {
-		margin: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-3);
-		padding: 2px 0 4px;
 	}
 
 	.mbx-counts {
@@ -262,28 +269,21 @@
 	}
 
 	.mbx-open-comms {
-		--edge: var(--edge-sm);
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-default);
 		display: inline-flex;
-		align-self: flex-start;
 		align-items: center;
-		gap: 6px;
-		padding: 5px 12px;
-		background: var(--surface-2);
+		gap: 4px;
 		color: var(--text-2);
 		text-decoration: none;
 		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		font-weight: 600;
+		font-size: var(--text-caption, 11px);
+		white-space: nowrap;
 		transition: color var(--dur-1) var(--ease-snap);
 	}
 
 	.mbx-open-comms:hover {
-		--aug-border-bg: var(--interactive-active-border);
 		color: var(--text-strong);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 
 	.mbx-open-comms:focus-visible {

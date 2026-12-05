@@ -155,7 +155,7 @@
 			expect(canvas.getByText(lessonText(ACTIONS[0]!.lesson_text))).toBeInTheDocument()
 		);
 		await expect(canvas.getByText(lessonText(ACTIONS[1]!.lesson_text))).toBeInTheDocument();
-		await expect(canvas.getByText('2')).toBeInTheDocument();
+		await expect(canvas.getByText('2 actions')).toBeInTheDocument();
 
 		const restoreButton = canvas.getByRole('button', { name: /restore this lesson/i });
 		await userEvent.click(restoreButton);

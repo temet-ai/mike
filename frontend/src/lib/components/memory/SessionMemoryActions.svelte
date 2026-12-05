@@ -106,7 +106,7 @@
 >
 	{#snippet headerActions()}
 		{#if actions.length > 0}
-			<span class="sma-meta">{actions.length}</span>
+			<span class="sma-meta">{actions.length} {actions.length === 1 ? 'action' : 'actions'}</span>
 		{/if}
 	{/snippet}
 	<span class="sr-only" role="status" aria-live="polite">{restoreAnnouncement}</span>
@@ -132,6 +132,7 @@
 					<li>
 						<DecisionActionCard
 							{action}
+							inSession
 							onRestore={handleRestore}
 							restoring={restoringActionId === action.id}
 							restoreError={restoreErrors[action.id] ?? null}

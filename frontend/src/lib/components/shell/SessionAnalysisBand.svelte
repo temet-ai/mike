@@ -2,7 +2,7 @@
 	import type { Finding } from '$lib/types';
 	import { resolve } from '$app/paths';
 	import { LineChart } from '@lucide/svelte';
-	import { CATEGORY_META, checkLabel } from '$lib/diagnostics';
+	import { CATEGORY_META, checkLabelBesideCategory } from '$lib/diagnostics';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 
 	interface Props {
@@ -32,7 +32,7 @@
 				open = !open;
 			}}
 		>
-			<DisclosureMarker {open} size={13} />
+			<DisclosureMarker {open} size={12} />
 			<LineChart size={13} aria-hidden="true" />
 			<span class="panel-hd">Flagged responses</span>
 			<span class="band-hd__meta">
@@ -59,11 +59,12 @@
 				<div class="sab-findings">
 					{#each findings as finding, i (i)}
 						{@const meta = CATEGORY_META[finding.category]}
+						{@const checkName = checkLabelBesideCategory(finding.analyzer, finding.category)}
 						<div class="sab-finding" data-motion="hover">
 							<div class="sab-finding-body">
 								<div class="sab-finding-header">
 									<span class={`sab-category-badge ${meta.badgeClass}`}>{meta.label}</span>
-									<span class="sab-analyzer">{checkLabel(finding.analyzer)}</span>
+									{#if checkName}<span class="sab-analyzer">{checkName}</span>{/if}
 									<a
 										href={resolve(
 											`sessions/${encodeURIComponent(finding.session_id)}/requests/${finding.request_id}` as `sessions/${string}/requests/${string}`
@@ -80,11 +81,9 @@
 								<p class="sab-advice">{finding.advice}</p>
 
 								{#if finding.other_hits > 0}
-									<span class="sab-other-hits"
-										>+{finding.other_hits} other similar hit{finding.other_hits === 1
-											? ''
-											: 's'}</span
-									>
+									<span class="sab-other-hits">
+										+{finding.other_hits} other similar hit{finding.other_hits === 1 ? '' : 's'}
+									</span>
 								{/if}
 							</div>
 						</div>
@@ -92,9 +91,9 @@
 				</div>
 
 				<div class="sab-footer">
-					<a href={resolve(analysisHref as `/analysis?${string}`)} class="sab-analysis-link"
-						>View all flagged responses →</a
-					>
+					<a href={resolve(analysisHref as `/analysis?${string}`)} class="sab-analysis-link">
+						View all flagged responses →
+					</a>
 				</div>
 			{/if}
 		</div>
@@ -102,8 +101,27 @@
 </div>
 
 <style>
+	/* Same inset as SectionCard's header, so the disclosure marker and icon line up with every other section. */
+	.sab-wrapper .band-hd-wrap {
+		padding: var(--sab-pad);
+	}
+
+	.sab-wrapper {
+		--sab-pad: var(--space-3);
+	}
+
+	.sab-wrapper .band-hd {
+		padding: 0;
+	}
+
+	.sab-wrapper .band-hd:hover {
+		background: transparent;
+		color: var(--text-strong);
+	}
+
 	.sab-body {
 		background: var(--surface-bg);
+		padding: 0 var(--sab-pad) var(--sab-pad);
 	}
 
 	.sab-loading,

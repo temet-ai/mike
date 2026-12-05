@@ -325,7 +325,9 @@
 		return label;
 	});
 
-	const suppress = $derived(steerers.length === 0 && evaluationCountLoaded && evaluationCount === 0);
+	const suppress = $derived(
+		steerers.length === 0 && evaluationCountLoaded && evaluationCount === 0
+	);
 
 	const sessionBasePath = $derived(
 		`/sessions/${encodeURIComponent(page.params.sessionId ?? sessionId)}`
@@ -484,8 +486,6 @@
 			<span class="sss-activity-label panel-subhd">Intervention timeline</span>
 			{#if activityExpanded && loaded && rows.length > 0}
 				<span class="sss-activity-hint">{countLabel}</span>
-			{:else if !activityExpanded}
-				<span class="sss-activity-hint">expand to load</span>
 			{/if}
 		</button>
 

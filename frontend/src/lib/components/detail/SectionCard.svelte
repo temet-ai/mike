@@ -99,6 +99,7 @@
 					</button>
 				{:else}
 					<h3 class="panel-hd flex min-w-0 flex-initial items-center gap-2">
+						{#if collapsible}<span class="inline-block w-3 shrink-0" aria-hidden="true"></span>{/if}
 						{#if TitleIcon}<TitleIcon size={13} aria-hidden="true" class="shrink-0" />{/if}
 						{title}
 					</h3>
