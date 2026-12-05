@@ -131,7 +131,6 @@ const PATTERNS = [
   ["Layout", "Session table head", "sessions/SessionTableHead.svelte", null],
   ["Layout", "Session row", "sessions/SessionRow.svelte", null],
   ["Layout", "Status strip", "home/PulseStrip.svelte", null],
-  ["Layout", "Task cards", "home/HomeLaunchpad.svelte", null],
   ["Layout", "Live sessions band", "home/NowBand.svelte", null],
   ["Layout", "Destination group", "home/DestinationGroup.svelte", null],
   ["Layout", "Destination card", "home/DestinationCard.svelte", null],

@@ -86,7 +86,7 @@
 		})) as HTMLElement;
 		await expect(tour).toHaveAttribute('role', 'dialog');
 		await expect(within(tour).getByText('The live pulse')).toBeInTheDocument();
-		await expect(within(tour).getByText('Step 1 of 6')).toBeInTheDocument();
+		await expect(within(tour).getByText('Step 1 of 5')).toBeInTheDocument();
 		await waitFor(() => {
 			const ring = document.body.querySelector('[data-slot="tour-spotlight"]');
 			const pulse = canvasElement.querySelector('[data-slot="pulse-strip"]');
@@ -97,7 +97,7 @@
 				throw new Error('spotlight does not cover the pulse strip');
 		});
 		await userEvent.keyboard('{ArrowRight}');
-		await waitFor(() => within(tour).getByText('Start from a task'));
+		await waitFor(() => within(tour).getByText('Sessions running now'));
 		await userEvent.keyboard('{Escape}');
 		await waitFor(() => {
 			if (document.body.querySelector('[data-slot="tour-popover"]'))

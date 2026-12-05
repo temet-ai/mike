@@ -18,7 +18,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 
 | URL Path | Route file | Mounts / renders | Purpose |
 | --- | --- | --- | --- |
-| `/` | `routes/+page.svelte` | `PageIntro`, `PulseStrip`, `NowBand`, `CapabilityBanner`, `DestinationGroup`/`DestinationCard`, `HomeLaunchpad`, `ScheduledJobsPanel` (`home/`); `EmptyStateOnboarding` when cold | Home — overview + active sessions; onboarding hint on zero traffic. |
+| `/` | `routes/+page.svelte` | `PageIntro`, `PulseStrip`, `NowBand`, `CapabilityBanner`, `DestinationGroup`/`DestinationCard`, `ScheduledJobsPanel` (`home/`); `EmptyStateOnboarding` when cold | Home — overview + active sessions; onboarding hint on zero traffic. |
 | `/projects` | `routes/projects/+page.svelte` | `ProjectDirectory`, `ProjectDetailPanel`, `ProjectSessionsPanel`, `ProjectEmbeddingPanel`, `ProjectSettingsDialog`; `EmptyStateOnboarding`, `LoadErrorBanner` | Every codebase or workspace captured on the wire. |
 | `/projects/[projectPath]` | `routes/projects/[projectPath]/+page.svelte` | `ProjectIdentityHeading`, `ProjectDetailPanel`, `ProjectSessionsPanel`, `TimeSpentPanel`, `ProjectEmbeddingPanel`, `ProjectMemoryPanel`, `ProjectKnowledgePanel`, `ProjectLaunchesPanel` | One project: its sessions, time spent, memory, knowledge and launches. |
 | `/projects/[projectPath]/graph` | `routes/projects/[projectPath]/graph/+page.svelte` | `graph/EmbeddingGraph` | Session map: the project's sessions laid out by embedding similarity. |

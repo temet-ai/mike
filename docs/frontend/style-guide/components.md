@@ -511,10 +511,6 @@ Story: Home/PulseStrip
 
 See it: `scripts/story-shot --shot home pulsestrip`
 
-### Task cards
-
-`frontend/src/lib/components/home/HomeLaunchpad.svelte`
-
 ### Live sessions band
 
 `frontend/src/lib/components/home/NowBand.svelte`
@@ -537,7 +533,6 @@ Props:
 
 - `accent: DestinationGroupAccent`
 - `title: string`
-- `purpose: string`
 - `columns?: 3 | 4`
 - `children: Snippet`
 
@@ -553,12 +548,9 @@ Props:
 
 - `group: DestinationGroupAccent`
 - `tag: string`
-- `whatItIs: string`
-- `why: [string, string]`
 - `stat?: LiveStat`
 - `openHref: DestinationOpenHref`
 - `howItWorksHref?: DestinationHowItWorksHref`
-- `wide?: boolean`
 
 Story: Home/DestinationCard
 
