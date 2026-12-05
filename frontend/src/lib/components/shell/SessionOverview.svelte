@@ -332,7 +332,7 @@
 						/>
 					</div>
 				{/snippet}
-				<div class="s-top-grid">
+				<div class="s-top-grid" class:s-top-grid--stacked={!panels.agents && !panels.files}>
 					<div class="s-tg-col">
 						<div class="s-tg-main">
 							<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
@@ -624,6 +624,13 @@
 		.s-tg-col--fit .s-tg-agents > :global(:last-child) {
 			min-height: 0;
 			overflow-y: auto;
+		}
+		/* Only the metrics beside the overview: stacked full width, so neither column frames empty space. */
+		.s-top-grid--stacked {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.s-top-grid--stacked .s-tg-col > :global(:last-child) {
+			flex: 0 0 auto;
 		}
 	}
 
