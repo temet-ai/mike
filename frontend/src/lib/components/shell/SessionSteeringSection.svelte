@@ -24,7 +24,9 @@
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import InterventionRow from './InterventionRow.svelte';
 	import { UserPlus, UserMinus } from '@lucide/svelte';
-	import type { SteererListRow } from './steererList';
+	import { Select } from '$lib/components/ui/select';
+	import { Button } from '$lib/components/ui/button';
+	import { commonSteererFacts, type SteererListRow } from './steererList';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 
 	interface Props {
@@ -65,13 +67,31 @@
 			.catch(() => {});
 	});
 
+	const AUTHORITY_OPTIONS = (['supply_context', 'redirect', 'command'] as const).map((a) => ({
+		value: a,
+		label: AUTHORITY_LABELS[a]
+	}));
+	const MODE_OPTIONS = (['augment', 'drive'] as const).map((m) => ({
+		value: m,
+		label: STEERING_MODE_LABELS[m]
+	}));
+
+	const common = $derived(
+		commonSteererFacts(
+			steerers,
+			(m) => STEERING_MODE_LABELS[m as SteeringMode] ?? m,
+			(a) => AUTHORITY_LABELS[a as Authority] ?? a
+		)
+	);
+
 	let enrolPanelOpen = $state(false);
 	let availableSteerers = $state<SteererDto[]>([]);
 	let steerersLoading = $state(false);
 	let steerersError = $state<string | null>(null);
-	let selectedSteererId = $state<number | null>(null);
-	let enrolAuthority = $state<Authority>('supply_context');
-	let enrolMode = $state<SteeringMode>('augment');
+	let selectedSteererValue = $state('');
+	const selectedSteererId = $derived(selectedSteererValue === '' ? null : Number(selectedSteererValue));
+	let enrolAuthority = $state<string>('supply_context');
+	let enrolMode = $state<string>('augment');
 	let enrolling = $state(false);
 	let enrolError = $state<string | null>(null);
 	let disenrollingId = $state<number | null>(null);
@@ -86,8 +106,8 @@
 		try {
 			const all = await listSteerers();
 			availableSteerers = all.filter((s) => s.enabled);
-			if (availableSteerers.length > 0 && selectedSteererId === null) {
-				selectedSteererId = availableSteerers[0]!.id;
+			if (availableSteerers.length > 0 && selectedSteererValue === '') {
+				selectedSteererValue = String(availableSteerers[0]!.id);
 			}
 		} catch (err) {
 			steerersError = err instanceof ApiError ? err.message : String(err);
@@ -102,8 +122,8 @@
 		enrolError = null;
 		const body: EnrolSessionBody = {
 			steerer_id: selectedSteererId,
-			authority: enrolAuthority,
-			mode: enrolMode,
+			authority: enrolAuthority as Authority,
+			mode: enrolMode as SteeringMode,
 			enrolled_by: 'ui'
 		};
 		try {
@@ -320,6 +340,9 @@
 	>
 		<div class="sss-header">
 			<span class="sss-title panel-subhd">Steerers</span>
+			{#if common.text}
+				<span class="sss-common">{common.text}</span>
+			{/if}
 			<button
 				type="button"
 				class="sss-enrol-btn"
@@ -334,19 +357,15 @@
 
 		<ul class="sss-steerers" role="list">
 			{#each steerers as steerer (steerer.key)}
+				{@const own = common.own(steerer)}
 				<li class="sss-steerer">
 					<span class="sss-steerer-name entity-name">{steerer.name}</span>
-					<span class="sss-steerer-tags">
-						{[
-							steerer.mode ? (STEERING_MODE_LABELS[steerer.mode as SteeringMode] ?? steerer.mode) : null,
-							steerer.authority
-								? (AUTHORITY_LABELS[steerer.authority as Authority] ?? steerer.authority)
-								: null
-						]
-							.filter((t) => t !== null)
-							.join(' · ')}
-					</span>
-					<span class="sss-steerer-tally">{steerer.tally}</span>
+					{#if own.tags}
+						<span class="sss-steerer-tags">{own.tags}</span>
+					{/if}
+					{#if own.tally}
+						<span class="sss-steerer-tally">{own.tally}</span>
+					{/if}
 					{#if steerer.enrolmentId !== null}
 						{@const enrolmentId = steerer.enrolmentId}
 						<button
@@ -392,78 +411,57 @@
 					</p>
 				{:else}
 					<div class="sss-panel-fields">
-						<div class="sss-panel-field">
-							<label class="sss-panel-label" for="sss-steerer-select">Steerer</label>
-							<select
-								id="sss-steerer-select"
-								class="sss-panel-select"
-								bind:value={selectedSteererId}
-							>
-								{#each availableSteerers as s (s.id)}
-									<option value={s.id}>{s.display_name}</option>
-								{/each}
-							</select>
-						</div>
-						<div class="sss-panel-field">
-							<label class="sss-panel-label" for="sss-authority-select">Authority</label>
-							<select
-								id="sss-authority-select"
-								class="sss-panel-select"
-								bind:value={enrolAuthority}
-							>
-								{#each ['supply_context', 'redirect', 'command'] as const as a (a)}
-									<option value={a}>{AUTHORITY_LABELS[a]}</option>
-								{/each}
-							</select>
-						</div>
-						<div class="sss-panel-field">
-							<label class="sss-panel-label" for="sss-mode-select">Mode</label>
-							<select id="sss-mode-select" class="sss-panel-select" bind:value={enrolMode}>
-								{#each ['augment', 'drive'] as const as m (m)}
-									<option value={m}>{STEERING_MODE_LABELS[m]}</option>
-								{/each}
-							</select>
-						</div>
-					</div>
-					{#if enrolError}
-						<p class="sss-inline-error" role="alert">{enrolError}</p>
-					{/if}
-					<div class="sss-panel-actions">
-						<span class="sss-enrol-submit-backing">
-							<button
-								type="button"
-								class="sss-enrol-submit"
-								data-augmented-ui="tr-clip bl-clip border"
+						<Select
+							class="sss-panel-field"
+							label="Steerer"
+							bind:value={selectedSteererValue}
+							options={availableSteerers.map((x) => ({
+								value: String(x.id),
+								label: x.display_name
+							}))}
+						/>
+						<Select
+							class="sss-panel-field"
+							label="Authority"
+							bind:value={enrolAuthority}
+							options={AUTHORITY_OPTIONS}
+						/>
+						<Select
+							class="sss-panel-field"
+							label="Mode"
+							bind:value={enrolMode}
+							options={MODE_OPTIONS}
+						/>
+						<div class="sss-panel-actions">
+							<Button
+								size="sm"
 								disabled={enrolling || selectedSteererId === null}
 								onclick={handleEnrol}
 							>
 								{enrolling ? 'Enrolling…' : 'Enrol session'}
-							</button>
-						</span>
-						<span class="sss-enrol-cancel-backing">
-							<button
-								type="button"
-								class="sss-enrol-cancel"
-								data-augmented-ui="tr-clip bl-clip border"
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
 								onclick={() => {
 									enrolPanelOpen = false;
 								}}
 							>
 								Cancel
-							</button>
-						</span>
-						<span class="sss-panel-new-steerer-backing">
-							<a
-								href={resolve(
-									`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
-								)}
-								class="sss-panel-new-steerer"
-								data-augmented-ui="tr-clip bl-clip border"
-							>
-								New steerer for this session →
-							</a>
-						</span>
+							</Button>
+						</div>
+						<a
+							href={resolve(
+								`steering/new?mode=guided&session=${sessionId}` as `steering/new?${string}`
+							)}
+							class="sss-panel-new-steerer"
+						>
+							New steerer for this session
+						</a>
 					</div>
+					{#if enrolError}
+						<p class="sss-inline-error" role="alert">{enrolError}</p>
+					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -825,122 +823,48 @@
 		text-underline-offset: 2px;
 	}
 
-	.sss-panel-new-steerer-backing {
-		display: inline-flex;
-		margin-left: auto;
-		background: var(--surface-2);
-	}
 	.sss-panel-new-steerer {
-		--edge: 4px;
-		--aug-tr: var(--edge);
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
+		margin-left: auto;
+		align-self: end;
 		display: inline-flex;
 		align-items: center;
-		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
-		background: transparent;
+		block-size: 28px;
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-2);
-		text-decoration: none;
+		color: var(--status-steering-fg);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 		white-space: nowrap;
 	}
-
 	.sss-panel-new-steerer:hover {
 		color: var(--text-1);
 	}
-
 	.sss-panel-new-steerer:focus-visible {
-		outline: none;
-		box-shadow: inset 0 0 0 2px var(--interactive-focus-ring);
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
 	}
 
 	.sss-panel-fields {
 		display: flex;
-		flex-direction: column;
-		gap: 8px;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-3, 12px);
 	}
-
-	.sss-panel-field {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-	}
-
-	.sss-panel-label {
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 600;
-		text-transform: uppercase;
-		color: var(--text-3);
-	}
-
-	.sss-panel-select {
-		padding: 4px 6px;
-		border: 1px solid var(--border-subtle);
-		border-radius: 2px;
-		background: var(--surface-2);
-		color: var(--text-1);
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
+	.sss-panel-fields :global(.sss-panel-field) {
+		flex: 0 1 200px;
+		min-inline-size: 0;
 	}
 
 	.sss-panel-actions {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--space-2, 8px);
 	}
 
-	.sss-enrol-submit-backing {
-		display: inline-flex;
-		background: var(--surface-2);
-	}
-	.sss-enrol-submit {
-		--edge: 4px;
-		--aug-tr: var(--edge);
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-default);
-		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
-		background: var(--surface-2);
+	.sss-common {
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
-		font-weight: 600;
-		color: var(--status-steering-fg);
-		cursor: pointer;
-	}
-
-	.sss-enrol-submit:hover {
-		background: var(--interactive-hover-surface);
-	}
-
-	.sss-enrol-submit:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.sss-enrol-cancel-backing {
-		display: inline-flex;
-		background: var(--surface-2);
-	}
-	.sss-enrol-cancel {
-		--edge: 4px;
-		--aug-tr: var(--edge);
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
-		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
-		background: transparent;
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-2);
-		cursor: pointer;
-	}
-
-	.sss-enrol-cancel:hover {
-		color: var(--text-1);
-		--aug-border-bg: var(--border-default);
+		color: var(--text-3);
 	}
 
 	.sss-inline-error {

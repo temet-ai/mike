@@ -26,12 +26,36 @@
 		}
 	];
 
-	function stubSteeringFetch(): () => void {
+	/** Three steerers enrolled with the same mode and authority, none having fired. */
+	const SHARED_ENROLMENTS: SessionEnrolmentRow[] = ['Verifier', 'Monitor over sleep', 'Turn guard'].map(
+		(name, i) => ({
+			...ENROLMENTS[0]!,
+			enrolment_id: 600 + i,
+			steerer_id: 10 + i,
+			steerer_name: name.toLowerCase().replaceAll(' ', '-'),
+			steerer_display_name: name,
+			mode: 'drive',
+			authority: 'command'
+		})
+	);
+
+	const ENROLLABLE = [
+		{ id: 21, display_name: 'Refocus', enabled: true },
+		{ id: 22, display_name: 'Memory keeper', enabled: true }
+	];
+
+	function stubSteeringFetch(enrolments: SessionEnrolmentRow[] = ENROLMENTS): () => void {
 		const orig = globalThis.fetch;
 		globalThis.fetch = (async (input: RequestInfo | URL) => {
 			const url = typeof input === 'string' ? input : input.toString();
+			if (url.includes('/api/steerers')) {
+				return new Response(JSON.stringify(ENROLLABLE), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
 			if (url.includes('/enrolments')) {
-				return new Response(JSON.stringify(ENROLMENTS), {
+				return new Response(JSON.stringify(enrolments), {
 					status: 200,
 					headers: { 'content-type': 'application/json' }
 				});
@@ -99,6 +123,48 @@
 	{#snippet template()}
 		<CollapseStoreProvider>
 			<div style="max-width: 760px; background: var(--surface-bg); padding: 16px;">
+				<SessionControlsPanel
+					sessionId={STORY_SESSION}
+					now={STATIC_NOW}
+					verifierEnabled={false}
+				/>
+			</div>
+		</CollapseStoreProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="SharedValuesOnce"
+	loaders={[
+		async () => {
+			localStorage.clear();
+			const restore = stubSteeringFetch(SHARED_ENROLMENTS);
+			return { restore };
+		}
+	]}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() => expect(canvas.getByText(/3 steerers/)).toBeInTheDocument());
+		await userEvent.click(canvas.getByRole('button', { name: /^session controls/i }));
+
+		await waitFor(() =>
+			expect(canvas.getByText('drive · command · none fired')).toBeInTheDocument()
+		);
+		await expect(canvas.queryAllByText('0 fired')).toHaveLength(0);
+		await expect(canvas.queryAllByText('drive · command')).toHaveLength(0);
+
+		await userEvent.click(canvas.getByRole('button', { name: /enrol session in a steerer/i }));
+		const steerer = await canvas.findByRole('combobox', { name: 'Steerer' });
+		const authority = canvas.getByRole('combobox', { name: 'Authority' });
+		const mode = canvas.getByRole('combobox', { name: 'Mode' });
+		await expect(steerer.closest('[data-slot="select"]')).not.toBeNull();
+		const tops = [steerer, authority, mode].map((el) => Math.round(el.getBoundingClientRect().top));
+		await expect(new Set(tops).size).toBe(1);
+	}}
+>
+	{#snippet template()}
+		<CollapseStoreProvider>
+			<div style="max-width: 1100px; background: var(--surface-bg); padding: 16px;">
 				<SessionControlsPanel
 					sessionId={STORY_SESSION}
 					now={STATIC_NOW}

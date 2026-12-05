@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { FastForward, Pause, Play, Radio, Rewind, SkipBack, SkipForward } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { Select } from '$lib/components/ui/select';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import InstrumentReadout from '$lib/components/shared/InstrumentReadout.svelte';
 	import { nextTransportStepMs, previousTransportStepMs } from '$lib/session-flow/transport';
@@ -118,18 +119,14 @@
 		</Button>
 	</div>
 
-	<label class="flow-transport__speed">
-		<span class="machine flow-transport__speed-label">SPEED</span>
-		<select
-			aria-label="Replay speed"
-			value={playback.speed}
-			onchange={(event) => playback.setSpeed(Number(event.currentTarget.value))}
-		>
-			{#each SPEEDS as speed (speed)}
-				<option value={speed}>{speed}×</option>
-			{/each}
-		</select>
-	</label>
+	<Select
+		class="flow-transport__speed"
+		label="SPEED"
+		aria-label="Replay speed"
+		value={String(playback.speed)}
+		onchange={(event) => playback.setSpeed(Number(event.currentTarget.value))}
+		options={SPEEDS.map((speed) => ({ value: String(speed), label: `${speed}×` }))}
+	/>
 
 	{#if playback.mode === 'live'}
 		<span class="flow-transport__mode" data-tone="live">LIVE</span>
@@ -154,26 +151,11 @@
 		align-items: center;
 		gap: var(--space-2);
 	}
-	.flow-transport__speed {
-		display: flex;
+	.flow-transport :global(.flow-transport__speed) {
+		flex-direction: row;
 		align-items: center;
 		gap: var(--space-2);
-	}
-	.flow-transport__speed-label {
-		font-size: max(9px, var(--text-floor, 0px));
-		color: var(--text-3);
-	}
-	.flow-transport__speed select {
-		font-family: var(--font-mono);
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-1);
-		background: var(--surface-2);
-		border: var(--hairline) solid var(--border-default);
-		padding: 2px 6px;
-	}
-	.flow-transport__speed select:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
+		inline-size: 9rem;
 	}
 	.flow-transport__mode {
 		display: inline-flex;

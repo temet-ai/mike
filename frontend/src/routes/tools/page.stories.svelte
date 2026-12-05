@@ -387,7 +387,7 @@
 
 		const checkbox = await waitFor(
 			() => {
-				const el = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+				const el = canvasElement.querySelector<HTMLInputElement>('.tu-filters input[type="checkbox"]');
 				if (!el) throw new Error('errors-only checkbox not yet rendered');
 				return el;
 			},
@@ -673,7 +673,7 @@
 		});
 		globalThis.fetch = onFetch as unknown as typeof fetch;
 
-		const selects = canvasElement.querySelectorAll<HTMLSelectElement>('.tu-filter__select');
+		const selects = canvasElement.querySelectorAll<HTMLSelectElement>('.tu-filters [data-slot="select"] select');
 		const [projectSelect, toolSelect, timeSelect] = Array.from(selects);
 		await waitFor(() => {
 			if (!canvasElement.querySelector('option[value="/Users/dev/other-project"]')) {
@@ -691,7 +691,7 @@
 		const dirtyNotice = canvasElement.querySelector('.filter-scope-status__dirty');
 		await expect(dirtyNotice).toHaveTextContent('Selection changed');
 
-		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-filters input[type="checkbox"]');
 		await expect(checkbox).toBeTruthy();
 		await userEvent.click(checkbox!);
 
@@ -769,7 +769,7 @@
 			},
 			{ timeout: 4000 }
 		);
-		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-filters input[type="checkbox"]');
 		await expect(checkbox?.checked).toBe(true);
 
 		const onClearFetch = fn(async (input: RequestInfo | URL) => {

@@ -9,6 +9,9 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import { Field } from '$lib/components/ui/field';
+	import { Select } from '$lib/components/ui/select';
+	import { Button } from '$lib/components/ui/button';
 	import {
 		createSessionNote,
 		getSessionNotes,
@@ -84,7 +87,7 @@
 	let draftStatus = $state('open');
 	let submitting = $state(false);
 	let submitError = $state<string | null>(null);
-	let titleInputEl: HTMLInputElement | undefined = $state();
+	let titleInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
 
 	const canSubmit = $derived(!submitting && draftTitle.trim().length > 0);
 
@@ -183,75 +186,69 @@
 						}}
 					>
 						<div class="snb-form-row">
-							<label class="snb-field snb-field--kind">
-								<span class="snb-label">Kind</span>
-								<input
-									class="snb-input"
-									type="text"
-									list="snb-kind-options"
-									bind:value={draftKind}
-									disabled={submitting}
-								/>
-								<datalist id="snb-kind-options">
-									{#each NOTE_KIND_OPTIONS as k (k)}
-										<option value={k}></option>
-									{/each}
-								</datalist>
-							</label>
+							<Field
+								class="snb-field--kind"
+								label="Kind"
+								list="snb-kind-options"
+								bind:value={draftKind}
+								disabled={submitting}
+							/>
+							<datalist id="snb-kind-options">
+								{#each NOTE_KIND_OPTIONS as k (k)}
+									<option value={k}></option>
+								{/each}
+							</datalist>
 							{#if draftKind.trim() === 'task'}
-								<label class="snb-field snb-field--status">
-									<span class="snb-label">Status</span>
-									<select class="snb-input" bind:value={draftStatus} disabled={submitting}>
-										{#each NOTE_TASK_STATUS_OPTIONS as s (s)}
-											<option value={s}>{s}</option>
-										{/each}
-									</select>
-								</label>
+								<Select
+									class="snb-field--status"
+									label="Status"
+									bind:value={draftStatus}
+									disabled={submitting}
+									options={NOTE_TASK_STATUS_OPTIONS.map((v) => ({ value: v }))}
+								/>
 							{/if}
 						</div>
-						<label class="snb-field">
-							<span class="snb-label">Title <span class="snb-hint">(required)</span></span>
-							<input
-								class="snb-input"
-								type="text"
-								bind:value={draftTitle}
-								bind:this={titleInputEl}
-								placeholder="what this note is about"
-								required
-								aria-required="true"
-								disabled={submitting}
-							/>
-						</label>
-						<label class="snb-field">
-							<span class="snb-label">Body</span>
-							<textarea
-								class="snb-textarea"
-								bind:value={draftBody}
-								rows="3"
-								placeholder="the detail — full text, never trimmed"
-								disabled={submitting}></textarea>
-						</label>
-						<label class="snb-field">
-							<span class="snb-label"
-								>Tags <span class="snb-hint">(optional, comma-separated)</span></span
-							>
-							<input
-								class="snb-input"
-								type="text"
-								bind:value={draftTags}
-								placeholder="blocker, db"
-								disabled={submitting}
-							/>
-						</label>
+						<Field
+							label="Title"
+							hint="(required)"
+							bind:value={draftTitle}
+							bind:ref={titleInputEl}
+							placeholder="what this note is about"
+							required
+							aria-required="true"
+							disabled={submitting}
+						/>
+						<Field
+							label="Body"
+							multiline
+							rows={3}
+							bind:value={draftBody}
+							placeholder="the detail — full text, never trimmed"
+							disabled={submitting}
+						/>
+						<Field
+							label="Tags"
+							hint="(optional, comma-separated)"
+							bind:value={draftTags}
+							placeholder="blocker, db"
+							disabled={submitting}
+						/>
 
 						{#if submitError}
 							<p class="snb-error" role="alert">{submitError}</p>
 						{/if}
 
 						<div class="snb-actions">
-							<button
-								type="button"
-								class="snb-cancel"
+							<Button
+								size="sm"
+								type="submit"
+								disabled={!canSubmit}
+							>
+								{submitting ? 'Saving' : 'Save note'}
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
 								onclick={() => {
 									resetComposer();
 									composerOpen = false;
@@ -259,15 +256,7 @@
 								disabled={submitting}
 							>
 								Cancel
-							</button>
-							<button
-								type="submit"
-								class="snb-submit"
-								data-augmented-ui="tl-clip br-clip border"
-								disabled={!canSubmit}
-							>
-								{submitting ? 'Saving' : 'Save note'}
-							</button>
+							</Button>
 						</div>
 					</form>
 				{/if}
@@ -426,56 +415,14 @@
 
 	.snb-form-row {
 		display: flex;
+		align-items: end;
 		gap: 8px;
 	}
 
-	.snb-field {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 3px;
-	}
-
-	.snb-field--kind,
-	.snb-field--status {
+	.snb-form-row :global(.snb-field--kind),
+	.snb-form-row :global(.snb-field--status) {
 		flex: none;
 		width: 140px;
-	}
-
-	.snb-label {
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 600;
-		text-transform: uppercase;
-		color: var(--text-3);
-	}
-
-	.snb-hint {
-		font-weight: 400;
-		text-transform: none;
-	}
-
-	.snb-input,
-	.snb-textarea {
-		padding: 5px 7px;
-		border: 1px solid var(--border-subtle);
-		border-radius: 2px;
-		background: var(--surface-card);
-		color: var(--text-1);
-		font-family: var(--font-mono, monospace);
-		font-size: max(12px, var(--text-floor, 0px));
-	}
-
-	.snb-textarea {
-		resize: vertical;
-		min-height: 56px;
-		line-height: 1.5;
-	}
-
-	.snb-input:focus-visible,
-	.snb-textarea:focus-visible {
-		outline: 2px solid var(--status-info-border);
-		outline-offset: 1px;
 	}
 
 	.snb-error {
@@ -488,58 +435,6 @@
 	.snb-actions {
 		display: flex;
 		gap: 8px;
-	}
-
-	.snb-cancel {
-		padding: 5px 14px;
-		border: 1px solid var(--border-subtle);
-		border-radius: 2px;
-		background: var(--surface-card);
-		color: var(--text-2);
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		cursor: pointer;
-	}
-
-	.snb-cancel:hover:not(:disabled) {
-		color: var(--text-strong);
-		border-color: var(--interactive-active-border);
-	}
-
-	.snb-cancel:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
-	}
-
-	.snb-cancel:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.snb-submit {
-		--edge: var(--edge-sm, 4px);
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-steering-border);
-		padding: 5px 14px;
-		background: var(--status-steering-bg);
-		color: var(--status-steering-fg);
-		font-family: var(--font-display);
-		font-size: var(--text-label);
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.08em;
-		cursor: pointer;
-	}
-
-	.snb-submit:hover:not(:disabled) {
-		background: var(--status-steering-border);
-	}
-
-	.snb-submit:disabled {
-		opacity: 0.55;
-		cursor: not-allowed;
 	}
 
 	.snb-status {

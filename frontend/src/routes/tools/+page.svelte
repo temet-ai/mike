@@ -6,6 +6,8 @@
 	import { Wrench } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
 	import { Button } from '$lib/components/ui/button';
+	import { Select } from '$lib/components/ui/select';
+	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { listToolUses, listToolUseFacets, ApiError } from '$lib/api';
 	import type { ToolUsesFeedRow, ToolUseFacets } from '$lib/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
@@ -333,36 +335,36 @@
 		data-augmented-ui="tl-clip br-clip border"
 		onsubmit={applyFilters}
 	>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Project</span>
-			<select bind:value={projectFilter} class="tu-filter__select">
-				<option value="">All projects</option>
-				{#each facets.projects as proj (proj)}
-					<option value={proj} title={proj}>{shortProject(proj)}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Tool name</span>
-			<select bind:value={toolNameFilter} class="tu-filter__select">
-				<option value="">All tools</option>
-				{#each facets.tool_names as name (name)}
-					<option value={name}>{name}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Time range</span>
-			<select bind:value={timeRangeValue} class="tu-filter__select">
-				{#each RANGE_OPTIONS as opt (opt.value)}
-					<option value={opt.value}>{opt.label}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter tu-filter--toggle">
-			<input type="checkbox" class="tu-checkbox" checked={errorsOnly} onchange={toggleErrorsOnly} />
-			<span class="tu-filter__toggle-label">Errors only</span>
-		</label>
+		<Select
+			class="tu-filter"
+			label="Project"
+			bind:value={projectFilter}
+			options={[
+				{ value: '', label: 'All projects' },
+				...facets.projects.map((proj) => ({ value: proj, label: shortProject(proj) }))
+			]}
+		/>
+		<Select
+			class="tu-filter"
+			label="Tool name"
+			bind:value={toolNameFilter}
+			options={[
+				{ value: '', label: 'All tools' },
+				...facets.tool_names.map((name) => ({ value: name }))
+			]}
+		/>
+		<Select
+			class="tu-filter"
+			label="Time range"
+			bind:value={timeRangeValue}
+			options={RANGE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+		/>
+		<Checkbox
+			class="tu-filter--toggle"
+			label="Errors only"
+			checked={errorsOnly}
+			onchange={toggleErrorsOnly}
+		/>
 		<div class="tu-filter__actions">
 			<Button type="submit" disabled={loading}>Apply</Button>
 			<Button variant="outline" onclick={clearFilters} disabled={loading}>Clear</Button>
@@ -478,57 +480,13 @@
 			calc(var(--edge-tl) + 4px);
 		background: var(--surface-card);
 	}
-	.tu-filter {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
+	.tu-filters :global(.tu-filter) {
 		min-width: 180px;
 		flex: 1 1 180px;
 	}
-	.tu-filter__label {
-		font-size: var(--text-label);
-		color: var(--text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.tu-filter__select {
-		padding: 6px 8px;
-		border: 1px solid var(--border-default);
-		background: var(--surface-bg);
-		color: var(--text-1);
-		font-size: max(12px, var(--text-floor, 0px));
-		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		appearance: none;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23adb5be' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-		background-repeat: no-repeat;
-		background-position: right 8px center;
-		padding-right: 28px;
-		cursor: pointer;
-	}
-	.tu-filter__select:focus-visible {
-		outline: none;
-		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
-	}
-	.tu-filter--toggle {
-		flex-direction: row;
-		align-items: center;
-		gap: 6px;
-		min-width: 0;
+	.tu-filters :global(.tu-filter--toggle) {
 		flex: 0 0 auto;
-		padding-bottom: 7px;
-	}
-	.tu-checkbox {
-		width: 14px;
-		height: 14px;
-		accent-color: var(--interactive-active-fg);
-		cursor: pointer;
-	}
-	.tu-filter__toggle-label {
-		font-size: var(--text-label);
-		color: var(--text-2);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		cursor: pointer;
+		margin-bottom: 6px;
 	}
 	.tu-filter__actions {
 		display: flex;
