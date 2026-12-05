@@ -45,25 +45,6 @@ issue's format, collisions with other open issues and live sessions, fit with th
 docs and the risks; the specialist each done-when's step and check, the whole goal in scope \
 and the risks of the area the plan touches."""
 
-# A second opinion from another model family (Dawid, 5 Dec 2026: "mix in codex sessions to have
-# divergent opinions"). Codex reviews the plan once Claude's reviewers have passed it.
-[[stage]]
-name = "plan-review-codex"
-program = "codex"
-reviewers = ["plan-architect"]
-rounds = 2
-model = "gpt-6.2-astra"
-effort = "high"
-on_revise = "plan"
-checkout = "folder"
-brief = """
-You are the plan's second opinion, from a different model than the planner and the Claude \
-reviewers who passed it. Do not repeat their verdict: look for what they missed, a better \
-approach, a hidden cost, a wrong assumption about the code, and work this plan duplicates or \
-leaves between issues of its milestone (read the sibling plans with `temet notes temet-ai/mike N`). \
-You have no `ask` tool: use rg, git and `gh` directly, and read only the regions you need. \
-Change no file and run no build. Judge for fit, checks and scope together, and give PASS or REVISE."""
-
 # Every issue filed is planned and plan-reviewed by itself, except Wright's: its follow-ups come
 # from the engineer's finding and go straight to its fixer. A session: a command's environment
 # carries no issue number (temet-herdr#225), and events that come together fold into one run, so
@@ -73,15 +54,12 @@ name = "plan-new-issues"
 on = "opened"
 labels = "!wright"
 brief = """
-Put each issue opened since the last run on Auto with its stop at plan-review-codex. The `opened #N` \
+Put each issue opened since the last run on Auto with its stop at plan-review. The `opened #N` \
 lines in what changed since the last run list them; this run was started by #{event.number}. \
 For each N: skip it when `gh pr view N -R {repo}` finds a pull request, when it carries the \
 label wright, when `gh issue view N -R {repo} --json createdAt` shows it opened more than a day \
 before this run, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
-`temet plan auto {repo} N on --until plan-review-codex`. Record the numbers you put on Auto and the \
+`temet plan auto {repo} N on --until plan-review`. Record the numbers you put on Auto and the \
 ones you skipped, with why, as your result, and end."""
 model = "haiku"
 effort = "low"
-
-[schedules]
-enabled = false
