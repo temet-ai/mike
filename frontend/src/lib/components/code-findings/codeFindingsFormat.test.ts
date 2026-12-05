@@ -76,7 +76,7 @@ describe('rule figures', () => {
 
 	it('formats the telling lag and a dash for none', () => {
 		expect(formatLag(null)).toBe('—');
-		expect(formatLag(95)).toBe('1m 35s');
+		expect(formatLag(95)).toBe('2 min');
 	});
 
 	it('sorts by found descending then rule id and totals every column', () => {

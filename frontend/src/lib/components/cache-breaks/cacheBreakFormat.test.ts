@@ -56,8 +56,10 @@ describe('formatting', () => {
 	});
 
 	it('formats gaps and counts', () => {
-		expect(formatGap(42)).toBe('42.0s');
-		expect(formatGap(5_400)).toBe('1h 30m');
+		expect(formatGap(0)).toBe('0 s');
+		expect(formatGap(42)).toBe('42 s');
+		expect(formatGap(345)).toBe('6 min');
+		expect(formatGap(5_400)).toBe('1 h 30 min');
 		expect(plural(1, 'break')).toBe('1 break');
 		expect(plural(1200, 'break')).toBe('1,200 breaks');
 	});
@@ -76,9 +78,10 @@ describe('formatting', () => {
 			'tools added: A',
 			'tools removed: B, C',
 			'filter x → y',
-			'stages applied: Session id reminder',
+			'also applied: Session id reminder',
 			'from message 8'
 		]);
+		expect(detailNotes({ applied_stages: ['self_identity'] }, 'self_identity')).toEqual([]);
 		expect(detailNotes({ filter_to: 'filter_replay_applied' })).toEqual(['filter edits replayed']);
 		expect(detailNotes({})).toEqual([]);
 		expect(detailNotes({ message: 0 })).toEqual([]);

@@ -20,38 +20,6 @@ export function formatRelative(iso: string | null, now: number = Date.now()): st
 	return `${day}d ago`;
 }
 
-export function formatDuration(ms: number): string {
-	const clamped = Math.max(0, ms);
-	if (clamped < 10_000) {
-		return `${(clamped / 1_000).toFixed(2)}s`;
-	}
-	if (clamped < 60_000) {
-		return `${(clamped / 1_000).toFixed(1)}s`;
-	}
-	if (clamped < 3_600_000) {
-		const min = Math.floor(clamped / 60_000);
-		const sec = Math.floor((clamped % 60_000) / 1_000);
-		return `${min}m ${sec.toString().padStart(2, '0')}s`;
-	}
-	const hr = Math.floor(clamped / 3_600_000);
-	const min = Math.floor((clamped % 3_600_000) / 60_000);
-	return `${hr}h ${min.toString().padStart(2, '0')}m`;
-}
-
-export function formatTimeSpent(seconds: number): string {
-	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-	const tenths = Math.round(s * 10) / 10;
-	if (tenths < 10) return `${tenths.toFixed(1)} s`;
-	const whole = Math.round(s);
-	if (whole < 60) return `${whole} s`;
-	if (whole < 3_600) {
-		const min = Math.floor(whole / 60);
-		return `${min} min ${String(whole % 60).padStart(2, '0')} s`;
-	}
-	const hours = Math.round((s / 3_600) * 10) / 10;
-	return hours >= 100 ? `${Math.round(s / 3_600)} h` : `${hours.toFixed(1)} h`;
-}
-
 /** A span in one style, minutes as the smallest unit from a minute up: "42 s", "56 min", "1 h 2 min". */
 export function formatSpan(seconds: number): string {
 	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
@@ -61,6 +29,24 @@ export function formatSpan(seconds: number): string {
 	const hours = Math.floor(minutes / 60);
 	const rest = minutes % 60;
 	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/**
+ * Every duration in the app reads in this one style: "0 s", "1.4 s", "29 s", "5 min", "1 h 2 min".
+ * Under ten seconds one decimal is kept when it is not zero; from a minute up, minutes are the smallest unit.
+ */
+export function formatTimeSpent(seconds: number): string {
+	const s = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+	if (s < 9.95) {
+		const tenths = Math.round(s * 10) / 10;
+		return Number.isInteger(tenths) ? `${tenths} s` : `${tenths.toFixed(1)} s`;
+	}
+	return formatSpan(s);
+}
+
+/** A duration given in milliseconds, in the same style as `formatTimeSpent`. */
+export function formatDuration(ms: number): string {
+	return formatTimeSpent(ms / 1_000);
 }
 
 export function computeDurationMs(

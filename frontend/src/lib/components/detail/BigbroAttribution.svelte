@@ -3,6 +3,7 @@
 	import { interventionStatus, verdictKind } from '$lib/steering';
 	import type { Authority, SteeringMode, InterventionStatus } from '$lib/steering';
 	import { ShipWheel, ArrowRight } from '@lucide/svelte';
+	import { formatDuration } from '$lib/time';
 	import { getSteeredRequest } from '$lib/api/steering';
 	import type { SteeredRequestRow } from '$lib/api/steering';
 
@@ -108,7 +109,7 @@
 		if (!a || !b) return null;
 		const ms = new Date(b).getTime() - new Date(a).getTime();
 		if (!Number.isFinite(ms) || ms < 0) return null;
-		return `${(ms / 1000).toFixed(1)}s`;
+		return formatDuration(ms);
 	}
 
 	async function copyAnchor(): Promise<void> {

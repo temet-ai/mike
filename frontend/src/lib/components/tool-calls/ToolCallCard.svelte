@@ -16,14 +16,13 @@
 	import McpCall from './McpCall.svelte';
 	import GenericCall from './GenericCall.svelte';
 	import ToolResultCard from './ToolResultCard.svelte';
-	import { cdSplit } from './cdSplit';
+	import { summariseToolCall, toolDisplayName } from './toolSummary';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { cn } from '$lib/utils';
 	import type { ToolUseDto } from '$lib/types';
 	import {
 		categoryOf,
 		categoryColorVar,
-		toolTarget,
 		toolInputText,
 		toolResultText,
 		type ToolCategory
@@ -83,8 +82,7 @@
 
 	const denseCategory = $derived<ToolCategory>(categoryOf(effectiveName));
 	const denseAccentVar = $derived(categoryColorVar(denseCategory));
-	const denseTarget = $derived(tool ? toolTarget(tool) : '');
-	const cdSplitView = $derived(cdSplit(denseTarget));
+	const denseSummary = $derived(tool ? summariseToolCall(tool) : null);
 	const denseIsError = $derived(tool?.result?.is_error === true);
 	const denseReqLabel = $derived(requestNumber ?? tool?.request_id);
 	const denseBytes = $derived(tool?.result?.content_bytes ?? null);
@@ -214,24 +212,20 @@
 			</span>
 			<span class="tcc-call flex min-w-0 items-baseline gap-2">
 				<span class="shrink-0 font-mono text-xs font-medium text-[var(--text-strong)]">
-					{effectiveName}
+					{toolDisplayName(effectiveName)}
 				</span>
-				{#if denseTarget}
+				{#if denseSummary}
 					<span
-						class={cn(
-							'tcc-call__target min-w-0 break-words font-mono text-xs text-[var(--text-2)]',
-							!cardExpanded && 'tcc-call__target--clamped'
-						)}
+						class="tcc-call__target min-w-0 font-mono text-xs text-[var(--text-2)]"
+						title={denseSummary.full}
 					>
-						{#if cdSplitView && !cardExpanded}
-							<span class="text-[var(--text-3)]">{cdSplitView.folder}</span><ChevronRight
+						{#if denseSummary.lead}<span class="text-[var(--text-3)]">
+								{denseSummary.lead}
+							</span><ChevronRight
 								size={10}
 								class="mx-0.5 inline text-[var(--text-faint)]"
 								aria-hidden="true"
-							/>{cdSplitView.rest}
-						{:else}
-							{denseTarget}
-						{/if}
+							/>{/if}{denseSummary.text}
 					</span>
 				{/if}
 			</span>
@@ -635,15 +629,11 @@
 	.tcc-icon {
 		grid-area: icon;
 	}
-	/* A collapsed row shows the first three lines of a long command; opening the row shows all of it. */
-	.tcc-call__target--clamped {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
+	/* One line; the whole command is in the hover and in the opened card's input. */
+	.tcc-call__target {
 		overflow: hidden;
-		/* Newlines collapse to spaces so a cut command ends mid-line, never on a lone ellipsis row. */
-		white-space: normal;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.tcc-call {
 		grid-area: call;

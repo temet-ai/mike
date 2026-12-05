@@ -69,7 +69,7 @@
 <DataTable {label} {columns} class="cbt">
 	<tbody>
 		{#each breaks as item (item.id)}
-			{@const notes = detailNoteParts(item.detail)}
+			{@const notes = detailNoteParts(item.detail, item.cause === 'mike' ? item.stage : null)}
 			<Row data-break-id={item.id}>
 				<Cell mono data-label="When">
 					<time datetime={item.occurred_at} title={item.occurred_at}>

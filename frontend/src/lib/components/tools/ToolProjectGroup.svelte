@@ -20,8 +20,7 @@
 	import { formatBytes, shortSessionId } from '$lib/format';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
-	import { parseMcpName, strField } from '$lib/components/tool-calls/toolRegistry';
-	import { cdSplit } from '$lib/components/tool-calls/cdSplit';
+	import { summariseToolCall, toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 	import BashCall from '$lib/components/tool-calls/BashCall.svelte';
 	import GenericCall from '$lib/components/tool-calls/GenericCall.svelte';
 	import { ChevronRight } from '@lucide/svelte';
@@ -66,83 +65,6 @@
 		if (name === 'Task' || name === 'Agent') return 'tpg-tool--task';
 		if (name.startsWith('mcp__')) return 'tpg-tool--mcp';
 		return '';
-	}
-
-	/** MCP tools read "server · method" in plain words; every other tool keeps its name. */
-	function displayName(name: string): string {
-		const mcp = parseMcpName(name);
-		if (!mcp) return name;
-		const server = mcp.server.replace(/^plugin_/, '').replace(/_/g, ' ');
-		return `${server} · ${mcp.method.replace(/_/g, ' ')}`;
-	}
-
-	const SUMMARY_FIELDS = [
-		'file_path',
-		'title',
-		'summary',
-		'description',
-		'skill',
-		'command',
-		'pattern',
-		'url',
-		'query',
-		'question',
-		'path',
-		'prompt',
-		'message',
-		'tldr',
-		'code',
-		'slug'
-	] as const;
-
-	interface Summary {
-		/** A leading folder or recipient, set apart from the text by a chevron. */
-		lead: string | null;
-		text: string;
-		/** The whole command or message, for the hover. */
-		full: string;
-	}
-
-	function firstLine(v: string): string | null {
-		const line = v.split('\n').find((l) => l.trim().length > 0);
-		return line ? line.trim() : null;
-	}
-
-	/** What the call did, in words: a Bash call reads `folder › description`, a message its first line. */
-	function summaryOf(row: ToolUsesFeedRow): Summary | null {
-		if (row.file_path) return { lead: null, text: row.file_path, full: row.file_path };
-		if (row.tool_name === 'Bash') {
-			const command = strField(row.input, 'command');
-			if (command) {
-				const split = cdSplit(command.trim());
-				const description = strField(row.input, 'description');
-				const text = (description && firstLine(description)) ?? firstLine(split?.rest ?? command);
-				if (text) return { lead: split?.folder ?? null, text, full: command };
-			}
-		}
-		if (row.tool_name === 'SendMessage') {
-			const message = strField(row.input, 'message');
-			const summary = strField(row.input, 'summary');
-			const line = (summary && firstLine(summary)) ?? (message ? firstLine(message) : null);
-			if (line) {
-				return { lead: strField(row.input, 'to'), text: line, full: message ?? line };
-			}
-		}
-		if (row.tool_name === 'TaskStop') {
-			const id = strField(row.input, 'task_id') ?? strField(row.input, 'shell_id');
-			if (id) return { lead: null, text: `task ${id.slice(0, 8)}`, full: id };
-		}
-		for (const field of SUMMARY_FIELDS) {
-			const v = strField(row.input, field);
-			if (v === null) continue;
-			const line = firstLine(v);
-			if (line) return { lead: null, text: line, full: v };
-		}
-		if (typeof row.input === 'object' && row.input !== null && Object.keys(row.input).length > 0) {
-			const json = JSON.stringify(row.input);
-			return { lead: null, text: json, full: json };
-		}
-		return null;
 	}
 
 	interface SessionRun {
@@ -233,7 +155,7 @@
 						{@const isOpen = isRowExpanded(key)}
 						{@const bodyId = `tpg-row-body-${row.use_id}`}
 						{@const errored = row.is_error === true}
-						{@const summary = summaryOf(row)}
+						{@const summary = summariseToolCall(row)}
 						<li class="tpg-row" class:tpg-row--expanded={isOpen}>
 							<div class="tpg-row__head">
 								<button
@@ -249,7 +171,7 @@
 									<DisclosureMarker open={isOpen} size={12} />
 									<span class="tpg-tool-backing {nameKindClass(row.tool_name)}">
 										<span class="tpg-tool" data-augmented-ui="tl-clip br-clip border">
-											{displayName(row.tool_name)}
+											{toolDisplayName(row.tool_name)}
 										</span>
 									</span>
 									{#if errored}

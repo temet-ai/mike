@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openDetail } from './capabilitySummary';
+import { openDetail, summarizeCapability } from './capabilitySummary';
 
 describe('openDetail', () => {
 	it('leaves the headline numbers out of the thread protocol row', () => {
@@ -16,5 +16,13 @@ describe('openDetail', () => {
 	});
 	it('shows other rows whole', () => {
 		expect(openDetail('persistence', 'Connected')).toBe('Connected');
+	});
+});
+
+describe('summarizeCapability', () => {
+	it('groups the thousands of a count the server sends as text', () => {
+		expect(summarizeCapability('project_knowledge', '1000+ sources embedded, 12 pending')).toBe(
+			'1,000+ embedded · 12 pending · 0 failed'
+		);
 	});
 });

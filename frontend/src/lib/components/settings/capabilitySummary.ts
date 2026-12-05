@@ -7,6 +7,19 @@ import { STALE_HEARTBEAT_SECONDS, parseJobsDetail, parseLeaseDetail } from './ca
  * as it is. The full text stays available behind the row's disclosure.
  */
 export function summarizeCapability(id: string, detail: string): string | null {
+	const line = summarizeRaw(id, detail);
+	return line === null ? null : groupThousands(line);
+}
+
+/** Counts of four digits or more read with a thousands separator: "1000+" is "1,000+". */
+export function groupThousands(
+	text: string,
+	pattern: RegExp = /(?<![\w.,:/-])(\d{4,})(?![\w:/-]|\.\d)/g
+): string {
+	return text.replace(pattern, (digits) => Number(digits).toLocaleString('en-US'));
+}
+
+function summarizeRaw(id: string, detail: string): string | null {
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	switch (id) {
 		case 'llm_worker_lease': {
@@ -93,6 +106,14 @@ export function summarizeCapability(id: string, detail: string): string | null {
  * without an entry show the full text.
  */
 export function openDetail(id: string, detail: string): string {
+	// Prose can hold years and ids, so only counts that say what they count are grouped.
+	return groupThousands(
+		openDetailRaw(id, detail),
+		/\b(\d{4,})(?=\+| sources| tables| rows| requests)/g
+	);
+}
+
+function openDetailRaw(id: string, detail: string): string {
 	if (id !== 'thread_protocol') return detail;
 	const n = (pattern: RegExp): string | null => pattern.exec(detail)?.[1] ?? null;
 	const problems = detail.includes('Last hour:') ? (detail.split(/\.?\s*Last hour:/)[0] ?? '') : '';

@@ -5,6 +5,7 @@ import {
 	formatClockAbsolute,
 	formatCompactCount,
 	formatSpan,
+	formatDuration,
 	formatTimeSpent,
 	formatSastStamp
 } from './time';
@@ -83,35 +84,35 @@ describe('formatCompactCount', () => {
 });
 
 describe('formatTimeSpent', () => {
-	it('keeps one decimal under ten seconds', () => {
+	it('keeps one decimal under ten seconds only when it is not zero', () => {
+		expect(formatTimeSpent(0)).toBe('0 s');
 		expect(formatTimeSpent(0.4)).toBe('0.4 s');
+		expect(formatTimeSpent(1)).toBe('1 s');
 		expect(formatTimeSpent(9.3)).toBe('9.3 s');
 	});
 
-	it('uses whole seconds under a minute', () => {
-		expect(formatTimeSpent(49)).toBe('49 s');
+	it('uses whole seconds, then minutes, then hours and minutes', () => {
 		expect(formatTimeSpent(9.97)).toBe('10 s');
-	});
-
-	it('uses minutes and padded seconds under an hour', () => {
-		expect(formatTimeSpent(308)).toBe('5 min 08 s');
-		expect(formatTimeSpent(544)).toBe('9 min 04 s');
-	});
-
-	it('rounds before choosing the unit', () => {
-		expect(formatTimeSpent(59.6)).toBe('1 min 00 s');
-		expect(formatTimeSpent(3_599.6)).toBe('1.0 h');
-	});
-
-	it('uses one decimal hours up to a hundred, whole hours after', () => {
-		expect(formatTimeSpent(24.8 * 3_600)).toBe('24.8 h');
-		expect(formatTimeSpent(108 * 3_600)).toBe('108 h');
-		expect(formatTimeSpent(99.97 * 3_600)).toBe('100 h');
+		expect(formatTimeSpent(29)).toBe('29 s');
+		expect(formatTimeSpent(345)).toBe('6 min');
+		expect(formatTimeSpent(3_720)).toBe('1 h 2 min');
+		expect(formatTimeSpent(5_220)).toBe('1 h 27 min');
+		expect(formatTimeSpent(67_860)).toBe('18 h 51 min');
 	});
 
 	it('clamps negative and non-finite input to zero', () => {
-		expect(formatTimeSpent(-5)).toBe('0.0 s');
-		expect(formatTimeSpent(Number.NaN)).toBe('0.0 s');
+		expect(formatTimeSpent(-5)).toBe('0 s');
+		expect(formatTimeSpent(Number.NaN)).toBe('0 s');
+	});
+});
+
+describe('formatDuration', () => {
+	it('reads milliseconds in the same style', () => {
+		expect(formatDuration(0)).toBe('0 s');
+		expect(formatDuration(1_000)).toBe('1 s');
+		expect(formatDuration(29_000)).toBe('29 s');
+		expect(formatDuration(345_000)).toBe('6 min');
+		expect(formatDuration(24_000_000)).toBe('6 h 40 min');
 	});
 });
 

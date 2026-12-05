@@ -4,7 +4,7 @@ import type {
 	CacheBreakGroup,
 	CacheBreakLocation
 } from '$lib/api/cacheBreaks';
-import { formatDuration } from '$lib/time';
+import { formatTimeSpent } from '$lib/time';
 import { stageLabel } from '$lib/settings/stageLabel';
 
 export const COLUMN_TOOLTIPS = {
@@ -39,7 +39,7 @@ export function formatTokens(tokens: number): string {
 }
 
 export function formatGap(seconds: number): string {
-	return formatDuration(seconds * 1_000);
+	return formatTimeSpent(seconds);
 }
 
 export function plural(count: number, noun: string): string {
@@ -119,7 +119,18 @@ function messageNote(index: number): string | null {
 	return index === 0 ? null : `from message ${index + 1}`;
 }
 
-export function detailNotes(detail: CacheBreakDetail | null | undefined): string[] {
+/** The other stages that touched the request; the one named as the cause is already the cause line. */
+function otherStages(detail: CacheBreakDetail, causeStage: string | null | undefined): string[] {
+	const cause = causeStage ? stageLabel(causeStage) : null;
+	return list(detail.applied_stages)
+		.map(stageLabel)
+		.filter((label) => label !== cause);
+}
+
+export function detailNotes(
+	detail: CacheBreakDetail | null | undefined,
+	causeStage?: string | null
+): string[] {
 	if (!detail) return [];
 	const notes: string[] = [];
 	const added = list(detail.tools_added);
@@ -129,8 +140,8 @@ export function detailNotes(detail: CacheBreakDetail | null | undefined): string
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
 		notes.push(`filter ${filterChange(detail.filter_from, detail.filter_to)}`);
 	}
-	const stages = list(detail.applied_stages).map(stageLabel);
-	if (stages.length > 0) notes.push(`stages applied: ${stages.join(', ')}`);
+	const stages = otherStages(detail, causeStage);
+	if (stages.length > 0) notes.push(`also applied: ${stages.join(', ')}`);
 	if (typeof detail.message === 'number') {
 		const line = messageNote(detail.message);
 		if (line) notes.push(line);
@@ -145,7 +156,10 @@ export interface DetailNotePart {
 }
 
 /** The same facts as `detailNotes`, with each tool, stage or value kept as its own item. */
-export function detailNoteParts(detail: CacheBreakDetail | null | undefined): DetailNotePart[] {
+export function detailNoteParts(
+	detail: CacheBreakDetail | null | undefined,
+	causeStage?: string | null
+): DetailNotePart[] {
 	if (!detail) return [];
 	const parts: DetailNotePart[] = [];
 	const added = list(detail.tools_added);
@@ -158,8 +172,8 @@ export function detailNoteParts(detail: CacheBreakDetail | null | undefined): De
 			items: [filterChange(detail.filter_from, detail.filter_to)]
 		});
 	}
-	const stages = list(detail.applied_stages).map(stageLabel);
-	if (stages.length > 0) parts.push({ lead: 'stages applied:', items: stages });
+	const stages = otherStages(detail, causeStage);
+	if (stages.length > 0) parts.push({ lead: 'also applied:', items: stages });
 	if (typeof detail.message === 'number') {
 		const line = messageNote(detail.message);
 		if (line) parts.push({ lead: line, items: [] });

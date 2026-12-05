@@ -136,7 +136,7 @@ Decisions: rose (#b8849e / --rose) is the colour family for steered turns; no ne
 					<span class="font-mono text-caption text-[var(--text-2)]">Sent: 2026-06-13 08:13:42Z</span
 					>
 					<span class="font-mono text-caption text-[var(--text-2)]"
-						>Processed: 2026-06-13 08:13:48Z <span class="text-[var(--text-3)]">(6.1s)</span></span
+						>Processed: 2026-06-13 08:13:48Z <span class="text-[var(--text-3)]">(6.1 s)</span></span
 					>
 				</div>
 			</div>
