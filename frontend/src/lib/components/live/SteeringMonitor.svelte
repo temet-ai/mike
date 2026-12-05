@@ -179,13 +179,7 @@
 				{@const isExpanded = expanded.has(ev.key)}
 				{@const isFired = ev.verdict === 'fired'}
 				{@const accent = verdictAccent(ev.verdict)}
-				<div class="sm-feed-row" role="listitem">
-					<div
-						class="sm-rail"
-						style="background: {isFired ? 'var(--status-success-fg)' : 'var(--border-subtle)'};"
-						aria-hidden="true"
-					></div>
-
+				<div class="sm-feed-row" class:sm-feed-row--fired={isFired} role="listitem">
 					<div class="sm-row-collapsed">
 						<button
 							type="button"
@@ -499,15 +493,11 @@
 		flex-direction: column;
 		border-bottom: 1px solid var(--border-subtle);
 	}
+	.sm-feed-row--fired {
+		background: var(--status-success-bg);
+	}
 	.sm-feed-row:last-child {
 		border-bottom: none;
-	}
-
-	.sm-rail {
-		position: absolute;
-		inset-block: 4px;
-		left: 0;
-		width: 3px;
 	}
 
 	.sm-row-collapsed {
@@ -515,7 +505,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 8px 12px 8px 20px;
+		padding: 8px 12px;
 		text-align: left;
 	}
 

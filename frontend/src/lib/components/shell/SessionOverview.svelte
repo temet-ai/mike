@@ -11,13 +11,8 @@
 	import { computeDurationMs } from '$lib/time';
 	import { listFindingsPaginated, ApiError } from '$lib/api';
 	import type { Finding } from '$lib/types';
-	import { getSessionEnrolments, listSteerers } from '$lib/api/steering';
-	import type { SessionEnrolmentRow } from '$lib/api/steering';
+	import { listSteerers } from '$lib/api/steering';
 	import type { SteererDto } from '$lib/types';
-	import { getSessionFilterRules } from '$lib/api/filterRules';
-	import type { SessionFilterRuleDto } from '$lib/api/filterRules';
-	import { getSessionAnalyzers } from '$lib/api/analyzers';
-	import type { SessionAnalyzerDto } from '$lib/api/analyzers';
 	import { deriveAgentDispatchGroups } from '$lib/agentDispatches';
 	import DetailSkeleton from '$lib/components/detail/DetailSkeleton.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -222,27 +217,7 @@
 	);
 	const totalDispatches = $derived(agentGroups.reduce((n, g) => n + g.events.length, 0));
 
-	let enrolments = $state<SessionEnrolmentRow[]>([]);
 	let steererDtos = $state<SteererDto[]>([]);
-	let enrolmentsReloadKey = $state(0);
-
-	$effect(() => {
-		const sid = sessionId;
-		void enrolmentsReloadKey;
-		untrack(() => {
-			enrolments = [];
-			if (!sid) return;
-			getSessionEnrolments(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					enrolments = rows;
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					enrolments = [];
-				});
-		});
-	});
 
 	$effect(() => {
 		listSteerers()
@@ -261,21 +236,14 @@
 			() => {
 				invalidateSessionToolUses(sid);
 				toolUsesReloadKey += 1;
-				enrolmentsReloadKey += 1;
 			},
 			{ prefix: true }
 		);
 	});
 
-	const activeEnrolmentSteererIds = $derived(
-		new Set(enrolments.filter((e) => e.disenrolled_at === null).map((e) => e.steerer_id))
+	const verifierEnabled = $derived(
+		steererDtos.some((dto) => dto.kind === 'verifier' && (dto.enabled ?? true))
 	);
-	const steerersEnrolledCount = $derived(
-		steererDtos.filter((dto) =>
-			dto.kind === 'verifier' ? (dto.enabled ?? true) : activeEnrolmentSteererIds.has(dto.id)
-		).length
-	);
-	const steerersTotalCount = $derived(steererDtos.length);
 
 	let findings = $state<Finding[]>([]);
 	let findingsLoading = $state(false);
@@ -307,46 +275,6 @@
 				});
 		});
 	});
-	let filterRuleRows = $state<SessionFilterRuleDto[]>([]);
-
-	$effect(() => {
-		const sid = sessionId;
-		untrack(() => {
-			filterRuleRows = [];
-			if (!sid) return;
-			getSessionFilterRules(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					filterRuleRows = Array.isArray(rows) ? rows : [];
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					filterRuleRows = [];
-				});
-		});
-	});
-
-	let analyzerRows = $state<SessionAnalyzerDto[]>([]);
-
-	$effect(() => {
-		const sid = sessionId;
-		untrack(() => {
-			analyzerRows = [];
-			if (!sid) return;
-			getSessionAnalyzers(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					analyzerRows = Array.isArray(rows) ? rows : [];
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					analyzerRows = [];
-				});
-		});
-	});
-
-	const rulesActiveCount = $derived(filterRuleRows.filter((r) => r.enabled).length);
-	const analyzersActiveCount = $derived(analyzerRows.filter((a) => a.enabled).length);
 
 	const showSkel = $derived(
 		(detailStore?.loading ?? false) && !detail && !(detailStore?.notFound ?? false)
@@ -541,11 +469,7 @@
 			grouped
 			{sessionId}
 			{now}
-			steerersEnrolled={steerersEnrolledCount}
-			steerersTotal={steerersTotalCount}
-			gradersActive={0}
-			rulesActive={rulesActiveCount}
-			analyzersActive={analyzersActiveCount}
+			{verifierEnabled}
 			agents={agentGroups}
 			onJumpTo={jumpToRequest}
 		/>

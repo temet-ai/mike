@@ -199,7 +199,6 @@
 	.dn-item {
 		--aug-br: var(--edge-sm);
 		--aug-border-all: var(--hairline);
-		--aug-border-left: 2px;
 		--aug-border-bg: transparent;
 		position: relative;
 		display: flex;
@@ -229,7 +228,6 @@
 		text-shadow: var(--glow-cyan);
 		--aug-br: var(--edge-sm);
 		--aug-border-all: 1px;
-		--aug-border-left: 2px;
 		--aug-border-bg: var(--funk-cyan-border);
 	}
 	.dn-item--ancestor {

@@ -70,10 +70,6 @@
 		return '';
 	}
 
-	function isFileTool(name: string): boolean {
-		return FILE_TOOLS.has(name);
-	}
-
 	const countsLabel = $derived.by(() => {
 		const n = group.rows.length;
 		const calls = `${n.toLocaleString()} call${n === 1 ? '' : 's'}`;
@@ -128,8 +124,6 @@
 					{@const errored = row.is_error === true}
 					<li
 						class="tpg-row"
-						class:tpg-row--file={isFileTool(row.tool_name)}
-						class:tpg-row--failed={errored}
 						class:tpg-row--expanded={isOpen}
 					>
 						<div class="tpg-row__head">
@@ -372,7 +366,6 @@
 		display: flex;
 		flex-direction: column;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--border-subtle);
 		transition: background var(--dur-1) var(--ease-snap);
 	}
 	.tpg-row:last-child {
@@ -386,12 +379,6 @@
 	.tpg-row:hover .tpg-failed-backing,
 	.tpg-row--expanded .tpg-failed-backing {
 		background: var(--surface-2);
-	}
-	.tpg-row--file {
-		border-left-color: var(--role-tool-border);
-	}
-	.tpg-row--failed {
-		border-left-color: var(--status-danger-border);
 	}
 	.tpg-row--expanded {
 		background: var(--surface-2);

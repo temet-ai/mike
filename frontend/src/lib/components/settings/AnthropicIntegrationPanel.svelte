@@ -763,7 +763,6 @@
 	}
 	.ani-mode-opt--selected {
 		background: var(--surface-2);
-		border-left-color: var(--interactive-active-border);
 	}
 	.ani-mode-check {
 		flex-shrink: 0;

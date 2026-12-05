@@ -551,7 +551,7 @@
 	}
 
 	.wbl-row--current {
-		border-left-color: var(--interactive-active-border);
+		background: var(--surface-2);
 	}
 
 	.wbl-row__identity {

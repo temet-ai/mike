@@ -6,40 +6,26 @@
 	import AgentsSteerersBand from './AgentsSteerersBand.svelte';
 	import type { SteererEntry } from './AgentsSteerersBand.svelte';
 	import type { AgentEntry } from '$lib/agentDispatches';
-	import { getSessionEnrolments, getSessionSteering } from '$lib/api/steering';
-	import type { SessionEnrolmentRow, SessionSteeringRow } from '$lib/api/steering';
+	import { getSessionEnrolments, getSessionSteering, getVerifierCounts } from '$lib/api/steering';
+	import type { SessionEnrolmentRow, SessionSteeringRow, VerifierCounts } from '$lib/api/steering';
 	import { proxyEvents } from '$lib/ws.svelte';
 
 	interface Props {
 		sessionId: string;
 		now: number;
-		steerersEnrolled: number;
-		steerersTotal: number;
-		gradersActive: number;
-		rulesActive: number;
-		analyzersActive: number;
+		verifierEnabled: boolean;
 		agents: AgentEntry[];
 		onJumpTo: (requestId: number) => void;
 		grouped?: boolean;
 	}
 
-	let {
-		sessionId,
-		now,
-		steerersEnrolled,
-		steerersTotal,
-		gradersActive,
-		rulesActive,
-		analyzersActive,
-		agents,
-		onJumpTo,
-		grouped = false
-	}: Props = $props();
+	let { sessionId, now, verifierEnabled, agents, onJumpTo, grouped = false }: Props = $props();
 
 	const scpExpandKey = $derived(`session:${sessionId}:controls-expanded`);
 
 	let enrolments = $state<SessionEnrolmentRow[]>([]);
 	let steeringRows = $state<SessionSteeringRow[]>([]);
+	let verifierCounts = $state<VerifierCounts | null>(null);
 	let steeringReloadKey = $state(0);
 
 	let prevSteerersSid = '';
@@ -50,6 +36,7 @@
 			prevSteerersSid = sid;
 			enrolments = [];
 			steeringRows = [];
+			verifierCounts = null;
 		});
 	});
 
@@ -64,6 +51,13 @@
 				})
 				.catch(() => {
 					if (sessionId === sid) enrolments = [];
+				});
+			getVerifierCounts(sid)
+				.then((c) => {
+					if (sessionId === sid) verifierCounts = c;
+				})
+				.catch(() => {
+					if (sessionId === sid) verifierCounts = null;
 				});
 			getSessionSteering(sid)
 				.then((rows) => {
@@ -144,8 +138,36 @@
 				sentRequestId: row.sent_request_id
 			});
 		}
-		return Array.from(byName.values());
+		const list = Array.from(byName.values());
+		if (verifierEnabled && !byName.has('verifier')) {
+			list.push({
+				steererDisplayName: 'Verifier',
+				steererName: 'verifier',
+				description: null,
+				authority: null,
+				mode: null,
+				enrolled: false,
+				events: [],
+				tally: verifierCounts
+					? `${verifierCounts.fired} fired · ${verifierCounts.delivered} delivered`
+					: 'enabled'
+			});
+		}
+		return list;
 	});
+
+	const metaLabel = $derived(
+		[
+			steererEntries.length > 0
+				? `${steererEntries.length} ${steererEntries.length === 1 ? 'steerer' : 'steerers'}`
+				: '',
+			agents.length > 0
+				? `${agents.length} ${agents.length === 1 ? 'sub-agent' : 'sub-agents'}`
+				: ''
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
 </script>
 
 <SectionCard
@@ -157,10 +179,9 @@
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		<span class="scp-meta">
-			{steerersEnrolled}/{steerersTotal} steerers · {gradersActive} graders · {rulesActive} rules · {analyzersActive}
-			analyzers
-		</span>
+		{#if steererEntries.length > 0 || agents.length > 0}
+			<span class="scp-meta">{metaLabel}</span>
+		{/if}
 	{/snippet}
 	<div class="scp-body">
 		<SessionSteeringSection {sessionId} {now} embedded />

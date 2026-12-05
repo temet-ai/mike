@@ -53,14 +53,6 @@
 		}
 	});
 
-	const railVar = $derived(
-		railRole === 'volatile'
-			? 'var(--status-danger-bg)'
-			: railRole === 'skeleton'
-				? 'var(--status-warning-bg)'
-				: 'var(--border-default)'
-	);
-
 	const badgeClass = $derived.by(() => {
 		switch (badge) {
 			case 'volatile':
@@ -104,9 +96,8 @@
 </script>
 
 <article
-	class="block-card flex bg-[var(--surface-card)] border-l-[3px] border-l-[var(--block-rail-color)]"
+	class="block-card flex bg-[var(--surface-card)]"
 	data-augmented-ui="tr-clip br-clip border"
-	style:--block-rail-color={railVar}
 	data-slot="prompt-block-card"
 	data-rail-role={railRole}
 >

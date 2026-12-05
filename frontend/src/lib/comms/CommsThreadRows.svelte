@@ -166,7 +166,6 @@
 			linear-gradient(0deg, var(--funk-cyan-dim), var(--funk-cyan-dim)), var(--surface-card);
 		--aug-br: var(--edge-sm);
 		--aug-border-all: 1px;
-		--aug-border-left: 2px;
 		--aug-border-bg: var(--funk-cyan-border);
 	}
 

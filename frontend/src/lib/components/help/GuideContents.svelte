@@ -141,7 +141,6 @@
 		color: var(--text-1);
 	}
 	a[aria-current] {
-		border-left-color: var(--funk-cyan);
 		background: var(--funk-chip-cyan);
 		color: var(--funk-cyan);
 	}

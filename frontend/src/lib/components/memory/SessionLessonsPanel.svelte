@@ -68,6 +68,24 @@
 
 	$effect(() => backoff.cancel);
 
+	/** The injection count most lessons share; named once in the heading, not on every row. */
+	const commonCount = $derived.by(() => {
+		const counts = (data?.injected ?? []).map((l) => l.injection_count);
+		let best = 0;
+		let bestN = 0;
+		for (const c of counts) {
+			const n = counts.filter((x) => x === c).length;
+			if (n > bestN) {
+				best = c;
+				bestN = n;
+			}
+		}
+		return best;
+	});
+	const allCommon = $derived(
+		(data?.injected ?? []).every((l) => l.injection_count === commonCount)
+	);
+
 	function retry(): void {
 		backoff.reset();
 		void load(sessionId);
@@ -106,7 +124,12 @@
 			/>
 		{:else if data}
 			<div class="slp-subsection">
-				<h4 class="slp-subheading">Shown to this session</h4>
+				<h4 class="slp-subheading">
+					Shown to this session
+					{#if data.injected.length > 0}
+						<span class="slp-subheading__note">{allCommon ? 'each' : 'most'} {commonCount}×</span>
+					{/if}
+				</h4>
 				{#if data.injected.length === 0}
 					<p class="slp-empty">No lessons were injected into this session.</p>
 				{:else}
@@ -116,7 +139,9 @@
 								<div class="slp-row__head">
 									<span class="slp-chip">lesson #{lesson.lesson_id}</span>
 									<span class="slp-chip">{lesson.kind}</span>
-									<span class="slp-chip">shown {lesson.injection_count}×</span>
+									{#if lesson.injection_count !== commonCount}
+										<span class="slp-chip">shown {lesson.injection_count}×</span>
+									{/if}
 									<span
 										class="slp-when font-mono text-micro tabular-nums text-[var(--text-faint)]"
 										title={`first shown ${formatClockAbsolute(lesson.first_injected_at)} · last shown ${formatClockAbsolute(lesson.last_injected_at)}`}
@@ -135,9 +160,9 @@
 				<h4 class="slp-subheading">Recorded from this session</h4>
 				{#if data.recorded.length === 0}
 					<p class="slp-empty">
-						No lessons have been recorded with this session as their source yet. Session
-						provenance on recorded lessons started being tracked recently, so this fills in for
-						sessions going forward — not retroactively.
+						No lessons have been recorded with this session as their source yet. Session provenance
+						on recorded lessons started being tracked recently, so this fills in for sessions going
+						forward — not retroactively.
 					</p>
 				{:else}
 					<ul class="slp-list" role="list">
@@ -160,9 +185,9 @@
 				{/if}
 			</div>
 
-			<a class="slp-memory-link" href={resolve(memoryHref)}
-				>View this session's memory on /memory →</a
-			>
+			<a class="slp-memory-link" href={resolve(memoryHref)}>
+				View this session's memory on /memory →
+			</a>
 		{/if}
 	</div>
 </SectionCard>
@@ -195,6 +220,14 @@
 		text-transform: uppercase;
 		letter-spacing: var(--track-display);
 		color: var(--text-2);
+	}
+
+	.slp-subheading__note {
+		margin-left: var(--space-2);
+		text-transform: none;
+		letter-spacing: 0;
+		font-weight: normal;
+		color: var(--text-3);
 	}
 
 	.slp-empty {

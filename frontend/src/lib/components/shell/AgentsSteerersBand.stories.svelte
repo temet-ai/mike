@@ -190,7 +190,7 @@
 			docs: {
 				description: {
 					component:
-						'Full-width stacked band: Steerers group on top (with explainer), Agents below. ' +
+						'Full-width stacked band: Steerers group on top, Agents below. ' +
 						'Groups collapse/expand as a whole (v3). ' +
 						'Each actor has an expandable mini-timeline of ALL invocation events. ' +
 						'Tooltips on authority, mode, verdict, confidence, outcome, model. ' +

@@ -116,6 +116,6 @@
 		border-color: var(--interactive-active-border);
 	}
 	:global(.class-chip-active) {
-		border-left-color: var(--interactive-active-border);
+		border-color: var(--interactive-active-border);
 	}
 </style>

@@ -3,6 +3,7 @@
 	import { ArrowUpRight } from '@lucide/svelte';
 	import type { AgentEntry, DispatchOutcome } from '$lib/agentDispatches';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 
 	export type VerdictCode =
 		| 'fired'
@@ -33,6 +34,8 @@
 		mode: ModeCode | null;
 		enrolled: boolean;
 		events: SteererEvent[];
+		/** Replaces the evaluation tally for entries with no event rows (the verifier). */
+		tally?: string;
 	}
 
 	const VERDICT_LABELS: Record<VerdictCode, string> = {
@@ -141,6 +144,7 @@
 	}
 
 	function steererStatusLabel(steerer: SteererEntry): string {
+		if (steerer.tally) return steerer.tally;
 		if (steerer.events.length === 0) {
 			return steerer.enrolled ? 'enrolled — not fired yet' : 'no evaluations recorded';
 		}
@@ -180,6 +184,27 @@
 		}
 	}
 
+	/** The outcome most dispatches share; its chip is left off and named once above the list. */
+	function commonOutcome(events: AgentEntry['events']): DispatchOutcome {
+		let best: DispatchOutcome = null;
+		let bestN = 0;
+		for (const candidate of events.map((e) => e.outcome)) {
+			const n = events.filter((e) => e.outcome === candidate).length;
+			if (n > bestN) {
+				best = candidate;
+				bestN = n;
+			}
+		}
+		return best;
+	}
+
+	function commonOutcomeLabel(events: AgentEntry['events']): string {
+		const common = commonOutcome(events);
+		const label = common ? OUTCOME_LABELS[common] : 'In progress';
+		const all = events.every((e) => e.outcome === common);
+		return all ? `All ${label.toLowerCase()}` : `${label} unless marked`;
+	}
+
 	function formatTimestamp(iso: string): string {
 		try {
 			return formatClockLabel(iso, Date.now());
@@ -190,284 +215,280 @@
 </script>
 
 <div class="asb-band" class:asb-band--embedded={embedded}>
-	<section class="asb-group asb-group--steerers" class:asb-group--embedded={embedded}>
-		<div class="asb-group-hd">
-			<h3 class="asb-steerers-hd panel-subhd">Steerers</h3>
-			<span class="asb-group-count">{steerers.length}</span>
-			<span class="asb-group-spacer" aria-hidden="true"></span>
-			<button
-				type="button"
-				class="asb-group-toggle"
-				data-motion="hover"
-				aria-expanded={steerersGroupExpanded}
-				onclick={() => (steerersGroupExpanded = !steerersGroupExpanded)}
-				aria-label={steerersGroupExpanded ? 'Collapse steerers' : 'Expand steerers'}
-			>
-				<DisclosureMarker open={steerersGroupExpanded} size={12} />
-			</button>
-		</div>
+	{#if steerers.length > 0}
+		<section class="asb-group asb-group--steerers" class:asb-group--embedded={embedded}>
+			<div class="asb-group-hd">
+				<h3 class="asb-steerers-hd panel-subhd">Steerers</h3>
+				<HelpHint
+					slug="session-steerers"
+					term="Steerers"
+					definition="Background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. They run after every response with no added latency. Each entry shows how many times it evaluated and whether it fired."
+				/>
+				<span class="asb-group-count">{steerers.length}</span>
+				<span class="asb-group-spacer" aria-hidden="true"></span>
+				<button
+					type="button"
+					class="asb-group-toggle"
+					data-motion="hover"
+					aria-expanded={steerersGroupExpanded}
+					onclick={() => (steerersGroupExpanded = !steerersGroupExpanded)}
+					aria-label={steerersGroupExpanded ? 'Collapse steerers' : 'Expand steerers'}
+				>
+					<DisclosureMarker open={steerersGroupExpanded} size={12} />
+				</button>
+			</div>
 
-		<p class="asb-group-explainer">
-			Background evaluators that watch the session for drift — such as a false "done" claim or scope
-			deviation — and nudge the agent on the next turn. They run after every response with no added
-			latency. Each steerer below shows how many times it evaluated and whether it fired.
-		</p>
-
-		{#if steerersGroupExpanded}
-			{#if steerers.length === 0}
-				<p class="asb-empty">No steerers enrolled or active in this session.</p>
-			{:else}
-				<div class="asb-entries asb-entries--steerers">
-					{#each steerers as steerer, i (steerer.steererName ?? i)}
-						{@const hasFired = steerer.events.some((e) => e.verdict === 'fired')}
-						<div class="asb-entry-elev" data-elevation="card" data-motion="hover">
-							<div class="asb-entry asb-entry--steerer" data-augmented-ui="tr-clip br-clip border">
+			{#if steerersGroupExpanded}
+				{#if steerers.length > 0}
+					<div class="asb-entries asb-entries--steerers">
+						{#each steerers as steerer, i (steerer.steererName ?? i)}
+							{@const hasFired = steerer.events.some((e) => e.verdict === 'fired')}
+							<div class="asb-entry-elev" data-elevation="card" data-motion="hover">
 								<div
-									class="asb-entry__rail"
-									style="background: {hasFired
-										? 'var(--status-steering-fg)'
-										: 'var(--border-subtle)'};"
-									aria-hidden="true"
-								></div>
-								<div class="asb-entry__body">
-									<div class="asb-entry__head">
-										<span class="asb-steerer-name entity-name">
-											{steerer.steererDisplayName ?? steerer.steererName ?? 'unknown'}
-										</span>
-										{#if steerer.enrolled}
-											<span class="asb-tag asb-tag--enrolled">Enrolled</span>
+									class="asb-entry asb-entry--steerer"
+									class:asb-entry--fired={hasFired}
+									data-augmented-ui="tr-clip br-clip border"
+								>
+									<div class="asb-entry__body">
+										<div class="asb-entry__head">
+											<span class="asb-steerer-name entity-name">
+												{steerer.steererDisplayName ?? steerer.steererName ?? 'unknown'}
+											</span>
+											{#if steerer.enrolled}
+												<span class="asb-tag asb-tag--enrolled">Enrolled</span>
+											{/if}
+											{#if steerer.authority}
+												<abbr class="asb-tag" title={AUTHORITY_TOOLTIPS[steerer.authority]}>
+													{AUTHORITY_LABELS[steerer.authority]}
+												</abbr>
+											{/if}
+											{#if steerer.mode}
+												<abbr class="asb-tag" title={MODE_TOOLTIPS[steerer.mode]}>
+													{MODE_LABELS[steerer.mode]}
+												</abbr>
+											{/if}
+											<span class="asb-spacer" aria-hidden="true"></span>
+											<span class="asb-event-tally">{steererStatusLabel(steerer)}</span>
+										</div>
+
+										{#if steerer.description}
+											<p class="asb-steerer-desc">{steerer.description}</p>
 										{/if}
-										{#if steerer.authority}
-											<abbr class="asb-tag" title={AUTHORITY_TOOLTIPS[steerer.authority]}>
-												{AUTHORITY_LABELS[steerer.authority]}
-											</abbr>
+
+										{#if steerer.events.length > 0}
+											<button
+												type="button"
+												class="asb-expand-btn"
+												data-motion="hover"
+												aria-expanded={steererExpanded[i]}
+												onclick={() => {
+													steererExpanded = toggled(steererExpanded, i);
+												}}
+											>
+												<DisclosureMarker open={steererExpanded[i] ?? false} size={11} />
+												{#if steererExpanded[i]}
+													Hide events
+												{:else}
+													Show events ({steerer.events.length})
+												{/if}
+											</button>
 										{/if}
-										{#if steerer.mode}
-											<abbr class="asb-tag" title={MODE_TOOLTIPS[steerer.mode]}>
-												{MODE_LABELS[steerer.mode]}
-											</abbr>
+
+										{#if steererExpanded[i]}
+											<div
+												class="asb-timeline"
+												role="list"
+												aria-label="Evaluation history for {steerer.steererDisplayName}"
+											>
+												{#each steerer.events as event (event.createdAt)}
+													{@const jumpTarget = event.sentRequestId ?? event.triggerRequestId}
+													<div class="asb-event asb-event--{event.verdict}" role="listitem">
+														<span class="asb-event-time">{formatTimestamp(event.createdAt)}</span>
+
+														<abbr
+															class="asb-event-chip"
+															style={verdictStyle(event.verdict)}
+															title={VERDICT_TOOLTIPS[event.verdict]}
+														>
+															{VERDICT_LABELS[event.verdict]}
+														</abbr>
+
+														{#if event.confidence !== null}
+															<abbr class="asb-event-conf" title={CONFIDENCE_TOOLTIP}>
+																confidence {event.confidence.toFixed(2)}
+															</abbr>
+														{/if}
+
+														{#if event.gateReason}
+															<span class="asb-event-reason">{event.gateReason}</span>
+														{/if}
+
+														<span class="asb-spacer" aria-hidden="true"></span>
+
+														{#if jumpTarget !== null}
+															<button
+																type="button"
+																class="asb-event-jump"
+																data-motion="hover"
+																onclick={() => onJumpTo(jumpTarget)}
+																aria-label="Jump to request #{jumpTarget}"
+															>
+																<ArrowUpRight size={10} aria-hidden="true" /> #{jumpTarget}
+															</button>
+														{/if}
+
+														{#if event.payloadText}
+															<div class="asb-payload-wrap">
+																<p class="asb-payload-label">What it did:</p>
+																<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+																<pre
+																	class="asb-payload"
+																	tabindex="0"
+																	role="region"
+																	aria-label="Payload for {steerer.steererDisplayName ??
+																		steerer.steererName ??
+																		'unknown'}">{event.payloadText}</pre>
+															</div>
+														{/if}
+													</div>
+												{/each}
+											</div>
 										{/if}
-										<span class="asb-spacer" aria-hidden="true"></span>
-										<span class="asb-event-tally">{steererStatusLabel(steerer)}</span>
 									</div>
+								</div>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+		</section>
+	{/if}
 
-									{#if steerer.description}
-										<p class="asb-steerer-desc">{steerer.description}</p>
-									{:else}
-										<p class="asb-steerer-desc asb-steerer-desc--missing">
-											<em>No description — requires SteererDto join by steerer_name.</em>
-										</p>
-									{/if}
+	{#if steerers.length > 0 && agents.length > 0}
+		<div class="asb-sep" aria-hidden="true"></div>
+	{/if}
 
-									{#if steerer.events.length > 0}
+	{#if agents.length > 0}
+		<section class="asb-group asb-group--agents" class:asb-group--embedded={embedded}>
+			<div class="asb-group-hd">
+				<h3 class="asb-agents-hd panel-subhd">Sub-agents</h3>
+				<HelpHint
+					slug="session-sub-agents"
+					term="Sub-agents"
+					definition="Specialist agents dispatched through the Agent tool to handle focused sub-tasks. Each entry lists every time that persona was invoked and what came of it."
+				/>
+				<span class="asb-group-count">{agents.length}</span>
+				<span class="asb-group-spacer" aria-hidden="true"></span>
+				<button
+					type="button"
+					class="asb-group-toggle"
+					data-motion="hover"
+					aria-expanded={agentsGroupExpanded}
+					onclick={() => (agentsGroupExpanded = !agentsGroupExpanded)}
+					aria-label={agentsGroupExpanded ? 'Collapse agents' : 'Expand agents'}
+				>
+					<DisclosureMarker open={agentsGroupExpanded} size={12} />
+				</button>
+			</div>
+
+			{#if agentsGroupExpanded}
+				{#if agents.length > 0}
+					<div class="asb-entries asb-entries--agents">
+						{#each agents as agent, i (agent.subagentType)}
+							{@const fg = agentFg(agent.subagentType)}
+							<div class="asb-entry-elev" data-elevation="card" data-motion="hover">
+								<div class="asb-entry asb-entry--agent" data-augmented-ui="tr-clip br-clip border">
+									<div class="asb-entry__body">
+										<div class="asb-entry__head">
+											<span class="asb-agent-type" style="color: {fg};">{agent.subagentType}</span>
+											{#if agent.model}
+												<abbr class="asb-model" title={modelTooltip(agent.model)}>
+													{agent.model}
+												</abbr>
+											{/if}
+											<span class="asb-spacer" aria-hidden="true"></span>
+											<span class="asb-event-tally">
+												{agent.events.length}
+												{agent.events.length === 1 ? 'dispatch' : 'dispatches'}
+											</span>
+										</div>
+
+										<p class="asb-agent-desc">{agent.description}</p>
+
 										<button
 											type="button"
 											class="asb-expand-btn"
 											data-motion="hover"
-											aria-expanded={steererExpanded[i]}
+											aria-expanded={agentExpanded[i]}
 											onclick={() => {
-												steererExpanded = toggled(steererExpanded, i);
+												agentExpanded = toggled(agentExpanded, i);
 											}}
 										>
-											<DisclosureMarker open={steererExpanded[i] ?? false} size={11} />
-											{#if steererExpanded[i]}
-												Hide events
+											<DisclosureMarker open={agentExpanded[i] ?? false} size={11} />
+											{#if agentExpanded[i]}
+												Hide dispatches
 											{:else}
-												Show events ({steerer.events.length})
+												Show dispatches ({agent.events.length})
 											{/if}
 										</button>
-									{/if}
 
-									{#if steererExpanded[i]}
-										<div
-											class="asb-timeline"
-											role="list"
-											aria-label="Evaluation history for {steerer.steererDisplayName}"
-										>
-											{#each steerer.events as event (event.createdAt)}
-												{@const jumpTarget = event.sentRequestId ?? event.triggerRequestId}
-												<div class="asb-event asb-event--{event.verdict}" role="listitem">
-													<span class="asb-event-time">{formatTimestamp(event.createdAt)}</span>
-
-													<abbr
-														class="asb-event-chip"
-														style={verdictStyle(event.verdict)}
-														title={VERDICT_TOOLTIPS[event.verdict]}
+										{#if agentExpanded[i]}
+											<div
+												class="asb-timeline"
+												role="list"
+												aria-label="Dispatch history for {agent.subagentType}"
+											>
+												<p class="asb-timeline-note">{commonOutcomeLabel(agent.events)}</p>
+												{#each agent.events as event (event.requestId)}
+													{@const outcomeKey = event.outcome}
+													<div
+														class="asb-event {outcomeKey
+															? `asb-event--${outcomeKey}`
+															: 'asb-event--inflight'}"
+														role="listitem"
 													>
-														{VERDICT_LABELS[event.verdict]}
-													</abbr>
+														<span class="asb-event-time">{formatTimestamp(event.createdAt)}</span>
 
-													{#if event.confidence !== null}
-														<abbr class="asb-event-conf" title={CONFIDENCE_TOOLTIP}>
-															confidence {event.confidence.toFixed(2)}
-														</abbr>
-													{/if}
+														{#if event.outcome !== commonOutcome(agent.events)}
+															<abbr
+																class="asb-event-chip"
+																style={outcomeStyle(event.outcome)}
+																title={outcomeKey
+																	? OUTCOME_TOOLTIPS[outcomeKey]
+																	: OUTCOME_TOOLTIPS['inflight']}
+															>
+																{outcomeKey ? OUTCOME_LABELS[outcomeKey] : 'In progress'}
+															</abbr>
+														{/if}
 
-													{#if event.gateReason}
-														<span class="asb-event-reason">{event.gateReason}</span>
-													{/if}
+														{#if event.description}
+															<span class="asb-event-reason">{event.description}</span>
+														{/if}
 
-													<span class="asb-spacer" aria-hidden="true"></span>
+														<span class="asb-spacer" aria-hidden="true"></span>
 
-													{#if jumpTarget !== null}
 														<button
 															type="button"
 															class="asb-event-jump"
 															data-motion="hover"
-															onclick={() => onJumpTo(jumpTarget)}
-															aria-label="Jump to request #{jumpTarget}"
+															onclick={() => onJumpTo(event.requestId)}
+															aria-label="Jump to request #{event.requestId}"
 														>
-															<ArrowUpRight size={10} aria-hidden="true" /> #{jumpTarget}
+															<ArrowUpRight size={10} aria-hidden="true" /> #{event.requestId}
 														</button>
-													{/if}
-
-													{#if event.payloadText}
-														<div class="asb-payload-wrap">
-															<p class="asb-payload-label">What it did:</p>
-															<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-															<pre
-																class="asb-payload"
-																tabindex="0"
-																role="region"
-																aria-label="Payload for {steerer.steererDisplayName ??
-																	steerer.steererName ??
-																	'unknown'}">{event.payloadText}</pre>
-														</div>
-													{/if}
-												</div>
-											{/each}
-										</div>
-									{/if}
-								</div>
-							</div>
-						</div>
-					{/each}
-				</div>
-			{/if}
-		{/if}
-	</section>
-
-	<div class="asb-sep" aria-hidden="true"></div>
-
-	<section class="asb-group asb-group--agents" class:asb-group--embedded={embedded}>
-		<div class="asb-group-hd">
-			<h3 class="asb-agents-hd panel-subhd">Sub-agents</h3>
-			<span class="asb-group-count">{agents.length}</span>
-			<span class="asb-group-spacer" aria-hidden="true"></span>
-			<button
-				type="button"
-				class="asb-group-toggle"
-				data-motion="hover"
-				aria-expanded={agentsGroupExpanded}
-				onclick={() => (agentsGroupExpanded = !agentsGroupExpanded)}
-				aria-label={agentsGroupExpanded ? 'Collapse agents' : 'Expand agents'}
-			>
-				<DisclosureMarker open={agentsGroupExpanded} size={12} />
-			</button>
-		</div>
-
-		<p class="asb-group-explainer">
-			Specialist agents dispatched via the Agent tool to handle focused sub-tasks. Each entry shows
-			all the times this persona was invoked and what came of it.
-		</p>
-
-		{#if agentsGroupExpanded}
-			{#if agents.length === 0}
-				<p class="asb-empty">No sub-agents were dispatched in this session.</p>
-			{:else}
-				<div class="asb-entries asb-entries--agents">
-					{#each agents as agent, i (agent.subagentType)}
-						{@const fg = agentFg(agent.subagentType)}
-						<div class="asb-entry-elev" data-elevation="card" data-motion="hover">
-							<div class="asb-entry asb-entry--agent" data-augmented-ui="tr-clip br-clip border">
-								<div class="asb-entry__rail" style="background: {fg};" aria-hidden="true"></div>
-								<div class="asb-entry__body">
-									<div class="asb-entry__head">
-										<span class="asb-agent-type" style="color: {fg};">{agent.subagentType}</span>
-										{#if agent.model}
-											<abbr class="asb-model" title={modelTooltip(agent.model)}>
-												{agent.model}
-											</abbr>
+													</div>
+												{/each}
+											</div>
 										{/if}
-										<span class="asb-spacer" aria-hidden="true"></span>
-										<span class="asb-event-tally">
-											{agent.events.length}
-											{agent.events.length === 1 ? 'dispatch' : 'dispatches'}
-										</span>
 									</div>
-
-									<p class="asb-agent-desc">{agent.description}</p>
-
-									<button
-										type="button"
-										class="asb-expand-btn"
-										data-motion="hover"
-										aria-expanded={agentExpanded[i]}
-										onclick={() => {
-											agentExpanded = toggled(agentExpanded, i);
-										}}
-									>
-										<DisclosureMarker open={agentExpanded[i] ?? false} size={11} />
-										{#if agentExpanded[i]}
-											Hide dispatches
-										{:else}
-											Show dispatches ({agent.events.length})
-										{/if}
-									</button>
-
-									{#if agentExpanded[i]}
-										<div
-											class="asb-timeline"
-											role="list"
-											aria-label="Dispatch history for {agent.subagentType}"
-										>
-											{#each agent.events as event (event.requestId)}
-												{@const outcomeKey = event.outcome}
-												<div
-													class="asb-event {outcomeKey
-														? `asb-event--${outcomeKey}`
-														: 'asb-event--inflight'}"
-													role="listitem"
-												>
-													<span class="asb-event-time">{formatTimestamp(event.createdAt)}</span>
-
-													<abbr
-														class="asb-event-chip"
-														style={outcomeStyle(event.outcome)}
-														title={outcomeKey
-															? OUTCOME_TOOLTIPS[outcomeKey]
-															: OUTCOME_TOOLTIPS['inflight']}
-													>
-														{outcomeKey ? OUTCOME_LABELS[outcomeKey] : 'In progress'}
-													</abbr>
-
-													{#if event.description}
-														<span class="asb-event-reason">{event.description}</span>
-													{/if}
-
-													<span class="asb-spacer" aria-hidden="true"></span>
-
-													<button
-														type="button"
-														class="asb-event-jump"
-														data-motion="hover"
-														onclick={() => onJumpTo(event.requestId)}
-														aria-label="Jump to request #{event.requestId}"
-													>
-														<ArrowUpRight size={10} aria-hidden="true" /> #{event.requestId}
-													</button>
-												</div>
-											{/each}
-										</div>
-									{/if}
 								</div>
 							</div>
-						</div>
-					{/each}
-				</div>
+						{/each}
+					</div>
+				{/if}
 			{/if}
-		{/if}
-	</section>
+		</section>
+	{/if}
 </div>
 
 <style>
@@ -539,16 +560,6 @@
 		outline-offset: 2px;
 	}
 
-	.asb-group-explainer {
-		margin: 0 0 14px;
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		line-height: 1.55;
-		color: var(--text-2);
-		max-width: 72ch;
-		overflow-wrap: break-word;
-	}
-
 	.asb-sep {
 		border-top: 1px solid var(--border-default);
 	}
@@ -571,8 +582,8 @@
 		box-shadow: inset 0 1px 0 var(--surface-shine);
 	}
 
-	.asb-entry__rail {
-		flex: 0 0 3px;
+	.asb-entry--fired {
+		background: var(--status-steering-bg);
 	}
 
 	.asb-entry__body {
@@ -658,10 +669,6 @@
 		word-break: break-word;
 	}
 
-	.asb-steerer-desc--missing {
-		color: var(--text-3);
-	}
-
 	.asb-expand-btn {
 		display: inline-flex;
 		align-items: center;
@@ -692,6 +699,13 @@
 		border-top: 1px solid var(--border-subtle);
 		padding-top: 6px;
 		margin-top: 2px;
+	}
+
+	.asb-timeline-note {
+		margin: 0 0 4px;
+		font-family: var(--font-mono, monospace);
+		font-size: max(10px, var(--text-floor, 0px));
+		color: var(--text-3);
 	}
 
 	.asb-event {
@@ -816,12 +830,5 @@
 		white-space: pre-wrap;
 		overflow-wrap: break-word;
 		word-break: break-word;
-	}
-
-	.asb-empty {
-		margin: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-3);
 	}
 </style>

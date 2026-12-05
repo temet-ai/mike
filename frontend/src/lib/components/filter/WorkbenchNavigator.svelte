@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
 	import { ChevronRight } from '@lucide/svelte';
 	import { formatCount, formatRelative } from '$lib/time';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -278,8 +278,10 @@
 					href={backHref === '/'
 						? resolve('/')
 						: resolve(backHref.slice(1) as `sessions/${string}/requests/${number}`)}
-					class="wbn-request-link">open request</a
+					class="wbn-request-link"
 				>
+					open request
+				</a>
 			</p>
 		</section>
 	</div>
@@ -512,7 +514,6 @@
 	}
 
 	.wbn-version-row--selected {
-		border-left-color: var(--funk-cyan-border);
 		background: linear-gradient(0deg, var(--funk-cyan-dim), var(--funk-cyan-dim)), var(--surface-2);
 	}
 	.wbn-version-row--selected .wbn-version-row__version {

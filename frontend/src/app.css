@@ -1264,13 +1264,7 @@
 	box-shadow:
 		inset 0 1px 0 var(--surface-shine),
 		var(--shadow-sm);
-	transition: border-left-color 0.15s ease;
 }
-.subrow-detail:hover,
-.subrow-detail:focus-within {
-	border-left-color: var(--interactive-active-fg);
-}
-
 .subsubbody {
 	margin: 4px 0 6px 14px;
 	border: 1px solid var(--border-subtle);
@@ -1284,13 +1278,7 @@
 	box-shadow:
 		inset 0 1px 0 var(--surface-shine),
 		var(--shadow-sm);
-	transition: border-left-color 0.15s ease;
 }
-.subsubbody:hover,
-.subsubbody:focus-within {
-	border-left-color: var(--interactive-active-fg);
-}
-
 .tsc-body {
 	display: flex;
 	flex-direction: column;
@@ -1967,17 +1955,6 @@
 		box-shadow:
 			inset 0 1px 0 var(--surface-shine),
 			0 0 14px -4px oklch(from var(--interactive-active-fg) l c h / 0.4);
-	}
-	.rail-link.active::before {
-		content: '';
-		position: absolute;
-		left: -10px;
-		top: 6px;
-		bottom: 6px;
-		width: 2px;
-		background: var(--interactive-active-fg);
-		border-radius: 0 2px 2px 0;
-		box-shadow: 0 0 8px oklch(from var(--interactive-active-fg) l c h / 0.65);
 	}
 	.rail-link-count {
 		font-size: max(9px, var(--text-floor, 0px));
@@ -2791,13 +2768,10 @@
 	background: transparent;
 	overflow-x: visible;
 	min-width: 0;
-	transition:
-		background-color 120ms ease,
-		border-left-color 120ms ease;
+	transition: background-color 120ms ease;
 }
 
 [data-slot='turn-user'][data-message-kind='user'].turn-bubble {
-	border-left-color: var(--status-info-fg);
 	background: color-mix(in srgb, var(--status-info-fg) 4%, transparent);
 }
 
@@ -2824,36 +2798,24 @@
 	max-width: 100%;
 }
 
-.turn-band--human {
-	--turn-rail-color: var(--status-info-fg);
-}
 .turn-chip--human {
 	color: var(--status-info-fg);
 	background: var(--status-info-bg);
 	border-color: var(--status-info-border);
 }
 
-.turn-band--assistant {
-	--turn-rail-color: var(--status-success-fg);
-}
 .turn-chip--assistant {
 	color: var(--status-success-fg);
 	background: var(--status-success-bg);
 	border-color: var(--status-success-border);
 }
 
-.turn-band--tool {
-	--turn-rail-color: var(--status-warning-fg);
-}
 .turn-chip--tool {
 	color: var(--status-warning-fg);
 	background: var(--status-warning-bg);
 	border-color: var(--status-warning-border);
 }
 
-.turn-band--thinking {
-	--turn-rail-color: var(--status-info-border);
-}
 .turn-chip--thinking {
 	color: var(--status-info-fg);
 	background: var(--status-info-bg);
@@ -2861,9 +2823,6 @@
 	opacity: 0.75;
 }
 
-.turn-band--harness {
-	--turn-rail-color: var(--border-default);
-}
 .turn-chip--harness {
 	color: var(--text-3);
 	background: var(--surface-2);

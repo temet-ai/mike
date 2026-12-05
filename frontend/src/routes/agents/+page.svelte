@@ -515,22 +515,6 @@
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: -2px;
 	}
-	.ag-row-wrap::before {
-		content: '';
-		position: absolute;
-		inset-block: 0;
-		left: 0;
-		width: 2px;
-		background: linear-gradient(180deg, var(--data-teal-fg), var(--data-teal-border));
-		opacity: var(--rev);
-		transform: scaleY(var(--rev));
-		transform-origin: center;
-		pointer-events: none;
-		transition:
-			opacity var(--dur-1, 0.12s) ease-out,
-			transform var(--dur-1, 0.12s) ease-out;
-	}
-
 	.ag-row-main {
 		display: flex;
 		flex-wrap: wrap;

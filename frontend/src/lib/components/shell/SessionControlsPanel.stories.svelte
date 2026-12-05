@@ -105,8 +105,7 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Session controls')).toBeInTheDocument();
-		await expect(canvas.getByText(/1\/1 steerers/)).toBeInTheDocument();
-		await expect(canvas.getByText(/8 analyzers/)).toBeInTheDocument();
+		await waitFor(() => expect(canvas.getByText(/1 steerer · 2 sub-agents/)).toBeInTheDocument());
 
 		const panelToggle = canvas.getByRole('button', { name: /session controls/i });
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
@@ -165,11 +164,7 @@
 				<SessionControlsPanel
 					sessionId={STORY_SESSION}
 					now={STATIC_NOW}
-					steerersEnrolled={1}
-					steerersTotal={1}
-					gradersActive={0}
-					rulesActive={0}
-					analyzersActive={8}
+					verifierEnabled={false}
 					agents={AGENTS}
 					onJumpTo={() => {}}
 				/>

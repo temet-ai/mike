@@ -258,18 +258,6 @@
 		background: var(--surface-2);
 	}
 
-	.ssn-row-wrap::before {
-		content: '';
-		position: absolute;
-		inset-block: 0;
-		left: 0;
-		width: 2px;
-		background: linear-gradient(180deg, var(--data-teal-fg), var(--data-teal-border));
-		opacity: var(--rev);
-		transform: scaleY(var(--rev));
-		transform-origin: center;
-		pointer-events: none;
-	}
 	.ssn-row {
 		display: grid;
 		grid-template-columns: 14px minmax(0, 1fr) 70px 110px 110px 190px;

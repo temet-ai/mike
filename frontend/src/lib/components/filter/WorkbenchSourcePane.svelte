@@ -561,7 +561,6 @@
 	}
 
 	.wb-para--highlight {
-		border-left-color: var(--funk-cyan);
 		background: var(--funk-cyan-dim);
 	}
 
