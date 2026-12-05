@@ -246,13 +246,13 @@
 		await expect(canvasElement.querySelector('.asb-entries--steerers')).not.toBeNull();
 
 		const groupToggles = canvas.getAllByRole('button', {
-			name: /collapse steerers|expand steerers/i
+			name: /^steerers$/i
 		});
 		await userEvent.click(groupToggles[0]!);
 		await expect(canvasElement.querySelector('.asb-entries--steerers')).toBeNull();
 		await userEvent.click(groupToggles[0]!);
 
-		const expandBtns = canvas.getAllByRole('button', { name: /show events|hide events/i });
+		const expandBtns = canvas.getAllByRole('button', { name: /^events \(/i });
 		await userEvent.click(expandBtns[0]!);
 
 		const events = canvasElement.querySelectorAll('.asb-event');
@@ -292,7 +292,7 @@
 		const anchorGuardTally = steererCards[2]!.querySelector('.asb-event-tally');
 		await expect(anchorGuardTally?.textContent?.trim()).toBe('enrolled — not fired yet');
 		await expect(
-			within(steererCards[2] as HTMLElement).queryByRole('button', { name: /show events/i })
+			within(steererCards[2] as HTMLElement).queryByRole('button', { name: /^events \(/i })
 		).toBeNull();
 	}}
 >

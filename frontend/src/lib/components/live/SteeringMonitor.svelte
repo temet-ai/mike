@@ -5,8 +5,7 @@
 	import type { LiveInterventionEvent, LiveSteeringStore } from '$lib/state/liveSteering.svelte';
 	import { VERDICT_LABELS } from '$lib/steering';
 	import type { Verdict } from '$lib/steering';
-	import { Button } from '$lib/components/ui/button';
-	import { Radio, Activity, ArrowRight, ChevronUp, ChevronDown } from '@lucide/svelte';
+	import { Activity, ChevronUp, ChevronDown } from '@lucide/svelte';
 
 	interface Props {
 		now: number;
@@ -142,22 +141,10 @@
 
 	{#if store.awaitingFirstEvent}
 		{#if store.enrolledSessionCount === 0}
-			<div class="sm-empty-state">
-				<div class="sm-empty-state__icon" aria-hidden="true">
-					<Radio size={28} />
-				</div>
-				<h3 class="sm-empty-state__heading">No sessions enrolled for steering</h3>
-				<p class="sm-empty-state__body">
-					Enrol a session in a steerer to start receiving live intervention events here.
-				</p>
-				<Button variant="outline" href={resolve('/steering?tab=fleet')}>
-					<span>Go to Fleet</span>
-					<ArrowRight class="size-3.5" aria-hidden="true" />
-				</Button>
-				<a href={resolve('/help/guides/steering-concepts')} class="sm-empty-state__learn">
-					What does an event look like?
-				</a>
-			</div>
+			<p class="sm-empty">
+				No sessions enrolled for steering.
+				<a class="sm-empty__link" href={resolve('/steering?tab=fleet')}>Enrol one in Fleet</a>
+			</p>
 		{:else}
 			<div class="sm-awaiting">
 				<div class="sm-awaiting__icon" aria-hidden="true">
@@ -409,48 +396,11 @@
 		margin: 0;
 	}
 
-	.sm-empty-state {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 10px;
-		padding: 40px 16px;
-		text-align: center;
-	}
-
-	.sm-empty-state__icon {
-		color: var(--text-3);
-		margin-bottom: 4px;
-	}
-
-	.sm-empty-state__heading {
-		margin: 0;
-		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		font-size: 14px;
-		color: var(--text-strong);
-	}
-
-	.sm-empty-state__body {
-		margin: 0;
-		font-size: var(--text-xs, 12px);
-		color: var(--text-2);
-		line-height: 1.5;
-		max-width: 280px;
-	}
-
-	.sm-empty-state__learn {
-		font-size: var(--text-label);
-		color: var(--text-3);
+	.sm-empty__link {
+		margin-left: 8px;
+		color: var(--status-info-fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;
-		transition: color 0.15s;
-	}
-
-	.sm-empty-state__learn:hover {
-		color: var(--text-1);
 	}
 
 	.sm-awaiting {

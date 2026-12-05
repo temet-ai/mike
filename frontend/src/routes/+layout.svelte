@@ -275,7 +275,8 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
-		min-height: 0;
+		/* A short page still spans the height of the navigation beside it. */
+		min-height: calc(100vh - 44px);
 		/* Tap-target halos on the right edge must not widen the page; clip is not a scroll container. */
 		overflow-x: clip;
 	}

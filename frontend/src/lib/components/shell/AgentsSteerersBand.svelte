@@ -218,24 +218,24 @@
 	{#if steerers.length > 0}
 		<section class="asb-group asb-group--steerers" class:asb-group--embedded={embedded}>
 			<div class="asb-group-hd">
-				<h3 class="asb-steerers-hd panel-subhd">Steerers</h3>
+				<h3 class="asb-steerers-hd panel-subhd">
+					<button
+						type="button"
+						class="asb-group-toggle"
+						data-motion="hover"
+						aria-expanded={steerersGroupExpanded}
+						onclick={() => (steerersGroupExpanded = !steerersGroupExpanded)}
+					>
+						<DisclosureMarker open={steerersGroupExpanded} size={12} />
+						Steerers
+					</button>
+				</h3>
 				<HelpHint
 					slug="session-steerers"
 					term="Steerers"
 					definition="Background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. They run after every response with no added latency. Each entry shows how many times it evaluated and whether it fired."
 				/>
 				<span class="asb-group-count">{steerers.length}</span>
-				<span class="asb-group-spacer" aria-hidden="true"></span>
-				<button
-					type="button"
-					class="asb-group-toggle"
-					data-motion="hover"
-					aria-expanded={steerersGroupExpanded}
-					onclick={() => (steerersGroupExpanded = !steerersGroupExpanded)}
-					aria-label={steerersGroupExpanded ? 'Collapse steerers' : 'Expand steerers'}
-				>
-					<DisclosureMarker open={steerersGroupExpanded} size={12} />
-				</button>
 			</div>
 
 			{#if steerersGroupExpanded}
@@ -286,11 +286,7 @@
 												}}
 											>
 												<DisclosureMarker open={steererExpanded[i] ?? false} size={11} />
-												{#if steererExpanded[i]}
-													Hide events
-												{:else}
-													Show events ({steerer.events.length})
-												{/if}
+												Events ({steerer.events.length})
 											</button>
 										{/if}
 
@@ -371,24 +367,24 @@
 	{#if agents.length > 0}
 		<section class="asb-group asb-group--agents" class:asb-group--embedded={embedded}>
 			<div class="asb-group-hd">
-				<h3 class="asb-agents-hd panel-subhd">Sub-agents</h3>
+				<h3 class="asb-agents-hd panel-subhd">
+					<button
+						type="button"
+						class="asb-group-toggle"
+						data-motion="hover"
+						aria-expanded={agentsGroupExpanded}
+						onclick={() => (agentsGroupExpanded = !agentsGroupExpanded)}
+					>
+						<DisclosureMarker open={agentsGroupExpanded} size={12} />
+						Sub-agents
+					</button>
+				</h3>
 				<HelpHint
 					slug="session-sub-agents"
 					term="Sub-agents"
 					definition="Specialist agents dispatched through the Agent tool to handle focused sub-tasks. Each entry lists every time that persona was invoked and what came of it."
 				/>
 				<span class="asb-group-count">{agents.length}</span>
-				<span class="asb-group-spacer" aria-hidden="true"></span>
-				<button
-					type="button"
-					class="asb-group-toggle"
-					data-motion="hover"
-					aria-expanded={agentsGroupExpanded}
-					onclick={() => (agentsGroupExpanded = !agentsGroupExpanded)}
-					aria-label={agentsGroupExpanded ? 'Collapse agents' : 'Expand agents'}
-				>
-					<DisclosureMarker open={agentsGroupExpanded} size={12} />
-				</button>
 			</div>
 
 			{#if agentsGroupExpanded}
@@ -425,11 +421,7 @@
 											}}
 										>
 											<DisclosureMarker open={agentExpanded[i] ?? false} size={11} />
-											{#if agentExpanded[i]}
-												Hide dispatches
-											{:else}
-												Show dispatches ({agent.events.length})
-											{/if}
+											Dispatches ({agent.events.length})
 										</button>
 
 										{#if agentExpanded[i]}
@@ -531,24 +523,18 @@
 		color: var(--text-2);
 	}
 
-	.asb-group-spacer {
-		flex: 1 1 auto;
-	}
-
 	.asb-group-toggle {
 		display: inline-flex;
 		align-items: center;
-		justify-content: center;
-		width: 20px;
-		height: 20px;
+		gap: 6px;
+		padding: 0;
 		border: none;
 		background: transparent;
-		font-family: var(--font-mono, monospace);
-		font-size: max(12px, var(--text-floor, 0px));
-		color: var(--text-2);
+		font: inherit;
+		letter-spacing: inherit;
+		text-transform: inherit;
+		color: inherit;
 		cursor: pointer;
-
-		flex-shrink: 0;
 	}
 
 	.asb-group-toggle:hover {
