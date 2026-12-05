@@ -14,7 +14,6 @@
 
 	type AuthorityCode = 'supply_context' | 'redirect' | 'command';
 	type ModeCode = 'augment' | 'drive';
-	type DispatchOutcome = 'completed' | 'abandoned' | 'error' | null;
 
 	interface SteererEvent {
 		createdAt: string;
@@ -34,20 +33,6 @@
 		mode: ModeCode | null;
 		enrolled: boolean;
 		events: SteererEvent[];
-	}
-
-	interface AgentEvent {
-		requestId: number;
-		createdAt: string;
-		outcome: DispatchOutcome;
-		description: string | null;
-	}
-
-	interface AgentEntry {
-		subagentType: string;
-		model: string | null;
-		description: string;
-		events: AgentEvent[];
 	}
 
 	const STEERERS: SteererEntry[] = [
@@ -136,49 +121,6 @@
 		}
 	];
 
-	const AGENTS: AgentEntry[] = [
-		{
-			subagentType: 'rust-developer',
-			model: 'claude-sonnet-4-6',
-			description:
-				'Implement the JWT middleware refactor: rewrite `crates/mike/src/auth/jwt.rs` ' +
-				'to use HMAC-SHA256 with a 1-hour sliding window. Update the `AuthGuard` extractor ' +
-				'to short-circuit on bearer-token absence and return 401 with a structured JSON error body. ' +
-				'Add integration tests covering the new guard path.',
-			events: [
-				{
-					requestId: 2089,
-					createdAt: '2026-06-25T09:52:18Z',
-					outcome: 'completed',
-					description:
-						'Re-run: add integration tests covering the new AuthGuard extractor path. All 14 tests must pass.'
-				},
-				{
-					requestId: 2042,
-					createdAt: '2026-06-25T09:38:44Z',
-					outcome: 'abandoned',
-					description:
-						'Implement the JWT middleware refactor and add integration tests covering the new AuthGuard extractor path.'
-				}
-			]
-		},
-		{
-			subagentType: 'frontend-developer',
-			model: 'claude-haiku-4-5-20251001',
-			description:
-				'Wire the refresh-token flow into authStore.svelte.ts. The store should ' +
-				'auto-refresh 60 seconds before token expiry using a $effect-based timer.',
-			events: [
-				{
-					requestId: 2101,
-					createdAt: '2026-06-25T10:01:44Z',
-					outcome: null,
-					description: 'Wire the refresh-token flow into authStore.svelte.ts with a $effect timer.'
-				}
-			]
-		}
-	];
-
 	const onJumpTo = fn();
 
 	const { Story } = defineMeta({
@@ -190,7 +132,7 @@
 			docs: {
 				description: {
 					component:
-						'Full-width stacked band: Steerers group on top, Agents below. ' +
+						'Steerers group. ' +
 						'Groups collapse/expand as a whole (v3). ' +
 						'Each actor has an expandable mini-timeline of ALL invocation events. ' +
 						'Tooltips on authority, mode, verdict, confidence, outcome, model. ' +
@@ -204,7 +146,7 @@
 </script>
 
 <Story
-	name="WithAgentsAndSteerers"
+	name="WithSteerers"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
@@ -237,11 +179,8 @@
 
 		await expect(canvasElement.querySelector('.asb-steerers-hd')).not.toBeNull();
 
-		await expect(canvasElement.querySelector('.asb-agents-hd')).not.toBeNull();
-
 		const allGroups = canvasElement.querySelectorAll('.asb-group');
 		await expect(allGroups[0]!.classList.contains('asb-group--steerers')).toBe(true);
-		await expect(allGroups[1]!.classList.contains('asb-group--agents')).toBe(true);
 
 		await expect(canvasElement.querySelector('.asb-entries--steerers')).not.toBeNull();
 
@@ -298,7 +237,7 @@
 >
 	{#snippet template()}
 		<div style="background: var(--surface-bg); padding: 0; width: 100%;">
-			<AgentsSteerersBand steerers={STEERERS} agents={AGENTS} {onJumpTo} />
+			<AgentsSteerersBand steerers={STEERERS} {onJumpTo} />
 		</div>
 	{/snippet}
 </Story>

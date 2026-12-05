@@ -5,7 +5,6 @@
 	import SessionSteeringSection from './SessionSteeringSection.svelte';
 	import AgentsSteerersBand from './AgentsSteerersBand.svelte';
 	import type { SteererEntry } from './AgentsSteerersBand.svelte';
-	import type { AgentEntry } from '$lib/agentDispatches';
 	import { getSessionEnrolments, getSessionSteering, getVerifierCounts } from '$lib/api/steering';
 	import type { SessionEnrolmentRow, SessionSteeringRow, VerifierCounts } from '$lib/api/steering';
 	import { proxyEvents } from '$lib/ws.svelte';
@@ -14,12 +13,11 @@
 		sessionId: string;
 		now: number;
 		verifierEnabled: boolean;
-		agents: AgentEntry[];
 		onJumpTo: (requestId: number) => void;
 		grouped?: boolean;
 	}
 
-	let { sessionId, now, verifierEnabled, agents, onJumpTo, grouped = false }: Props = $props();
+	let { sessionId, now, verifierEnabled, onJumpTo, grouped = false }: Props = $props();
 
 	const scpExpandKey = $derived(`session:${sessionId}:controls-expanded`);
 
@@ -162,16 +160,9 @@
 	}
 
 	const metaLabel = $derived(
-		[
-			steererEntries.length > 0
-				? `${steererEntries.length} ${steererEntries.length === 1 ? 'steerer' : 'steerers'}`
-				: '',
-			agents.length > 0
-				? `${agents.length} ${agents.length === 1 ? 'sub-agent' : 'sub-agents'}`
-				: ''
-		]
-			.filter(Boolean)
-			.join(' · ')
+		steererEntries.length > 0
+			? `${steererEntries.length} ${steererEntries.length === 1 ? 'steerer' : 'steerers'}`
+			: ''
 	);
 </script>
 
@@ -184,13 +175,13 @@
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		{#if steererEntries.length > 0 || agents.length > 0}
+		{#if steererEntries.length > 0}
 			<span class="scp-meta">{metaLabel}</span>
 		{/if}
 	{/snippet}
 	<div class="scp-body">
 		<SessionSteeringSection {sessionId} {now} embedded />
-		<AgentsSteerersBand steerers={steererEntries} {agents} {onJumpTo} embedded />
+		<AgentsSteerersBand steerers={steererEntries} {onJumpTo} embedded />
 	</div>
 </SectionCard>
 

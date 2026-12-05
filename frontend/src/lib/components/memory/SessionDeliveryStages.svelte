@@ -1,6 +1,6 @@
 <script lang="ts">
 	import DeliveryRequestLink from '$lib/components/memory/DeliveryRequestLink.svelte';
-	import TitleHint from '$lib/components/shared/TitleHint.svelte';
+	import { stageLabel } from '$lib/settings/stageLabel';
 	import type { InjectionStage, SessionDelivery } from '$lib/api/sessionDelivery';
 
 	interface Props {
@@ -34,28 +34,27 @@
 			entry.total += stage.request_count;
 			entry.firstRequestId = Math.min(entry.firstRequestId, stage.first_request_id);
 		}
-		return groups.sort((a, b) => a.stage.localeCompare(b.stage));
+		return groups.sort((a, b) => stageLabel(a.stage).localeCompare(stageLabel(b.stage)));
 	}
 
 	const applied = $derived(group(data.injection_stages.filter((s) => s.outcome === 'applied')));
 	const notApplied = $derived(group(data.injection_stages.filter((s) => s.outcome !== 'applied')));
 
-	const GAPS_HINT = $derived(
-		[
-			...data.evidence_gaps.map((gap) => gap.detail),
-			'Delivered means mike put the text into a request. It does not show that the model read it or followed it.'
-		].join(' ')
-	);
-
 	function plural(n: number, word: string): string {
 		return `${n} ${word}${n === 1 ? '' : 's'}`;
 	}
 
-	// The reason text without the stage's own name, so the row adds information.
+	// The reason without the words that name its stage, so the row adds information.
 	function reasonLabel(stage: InjectionStage): string {
-		const reason = stage.reason_code.replaceAll('_', ' ');
-		const stem = stage.stage.replaceAll('_', ' ').replace(/s$/, '');
-		return reason.replace(new RegExp(`^${stem}(?:s|ed)?(?=\\s|$)\\s*`), '');
+		const words = stage.reason_code.split('_');
+		const stageWords = stage.stage.split('_').filter((w) => w.length >= 3);
+		const names = (word: string) =>
+			stageWords.some((w) => w.slice(0, 4) === word.slice(0, 4) && word.length >= 3);
+		let cut = -1;
+		words.slice(0, 3).forEach((word, i) => {
+			if (names(word)) cut = i;
+		});
+		return words.slice(cut + 1).join(' ');
 	}
 </script>
 
@@ -63,7 +62,7 @@
 	<ul class="sds-list" role="list">
 		{#each groups as row (row.stage)}
 			<li class="sds-row" data-slot="session-delivery-stage" data-outcome={outcome}>
-				<span class="sds-name">{row.stage}</span>
+				<span class="sds-name">{stageLabel(row.stage)}</span>
 				<span class="sds-dim sds-reasons">
 					{#if row.reasons.length === 1 && !row.reasons[0]?.label}
 						{plural(row.total, 'request')}
@@ -106,11 +105,6 @@
 			{@render rows(notApplied, 'unchanged')}
 		</section>
 	{/if}
-
-	<h4 class="sds-heading" data-slot="session-delivery-gaps">
-		Not recorded
-		<TitleHint text={GAPS_HINT} title="Not recorded" />
-	</h4>
 </div>
 
 <style>

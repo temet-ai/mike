@@ -12,6 +12,9 @@
 	let { data }: Props = $props();
 
 	const profile = $derived(data.profile);
+	const models = $derived(
+		[...profile.models].sort((a, b) => b.request_count - a.request_count)
+	);
 
 	const BASIS_LABEL: Record<SettingBasis, string> = {
 		session_frozen: 'frozen when the session started',
@@ -61,12 +64,13 @@
 		<dd>{formatClockAbsolute(profile.first_seen)} to {formatClockAbsolute(profile.last_seen)}</dd>
 		<dt>Models</dt>
 		<dd>
-			{#each profile.models as model (model.model ?? 'none')}
-				<Badge variant="tag-default">
-					{model.model ?? 'unknown model'} · {plural(model.request_count, 'request')}
-				</Badge>
+			{#each models as model (model.model ?? 'none')}
+				<span class="sdp-model">
+					{(model.model ?? 'unknown model').toLowerCase()}
+					<span class="sdp-dim">{plural(model.request_count, 'request')}</span>
+				</span>
 			{:else}
-				<span class="sdp-dim">No requests captured.</span>
+				<span class="sdp-dim">no requests captured</span>
 			{/each}
 		</dd>
 		<dt>Agents</dt>
@@ -74,7 +78,7 @@
 			{#each profile.agents as agent, index (index)}
 				<Badge variant="tag-blue">{agent.persona ?? agent.agent_name ?? 'agent'}</Badge>
 			{:else}
-				<span class="sdp-dim">Main session only.</span>
+				<span class="sdp-dim">main session only</span>
 			{/each}
 		</dd>
 		<dt>Lesson limits</dt>
@@ -166,6 +170,10 @@
 	.sdp-dim {
 		font-size: var(--text-xs);
 		color: var(--text-3);
+	}
+	.sdp-model {
+		font-family: var(--font-mono, monospace);
+		margin-right: var(--space-3);
 	}
 	.sdp-toggles,
 	.sdp-changes {

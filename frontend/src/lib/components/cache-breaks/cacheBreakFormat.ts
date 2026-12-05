@@ -4,7 +4,8 @@ import type {
 	CacheBreakGroup,
 	CacheBreakLocation
 } from '$lib/api/cacheBreaks';
-import { formatDuration, formatCompactCount } from '$lib/time';
+import { formatDuration } from '$lib/time';
+import { stageLabel } from '$lib/settings/stageLabel';
 
 export const COLUMN_TOOLTIPS = {
 	kind: 'A break rewrote cache the request should have read. An expiry resumed after the cache had lapsed.',
@@ -34,7 +35,7 @@ export function locationLabel(location: string | null): string {
 }
 
 export function formatTokens(tokens: number): string {
-	return formatCompactCount(tokens);
+	return tokens.toLocaleString('en-US');
 }
 
 export function formatGap(seconds: number): string {
@@ -51,7 +52,7 @@ type Causal = Pick<CacheBreak, 'cause' | 'stage' | 'location' | 'woken_by'>;
 export function causeLabel(item: Causal): string {
 	switch (item.cause) {
 		case 'mike':
-			return item.stage ?? 'mike';
+			return item.stage ? stageLabel(item.stage) : 'mike';
 		case 'client':
 			return 'Claude Code';
 		case 'expired':
@@ -119,7 +120,7 @@ export function detailNotes(detail: CacheBreakDetail | null | undefined): string
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
 		notes.push(`filter ${filterChange(detail.filter_from, detail.filter_to)}`);
 	}
-	const stages = list(detail.applied_stages);
+	const stages = list(detail.applied_stages).map(stageLabel);
 	if (stages.length > 0) notes.push(`stages applied: ${stages.join(', ')}`);
 	if (typeof detail.message === 'number') {
 		const line = messageNote(detail.message);
@@ -148,7 +149,7 @@ export function detailNoteParts(detail: CacheBreakDetail | null | undefined): De
 			items: [filterChange(detail.filter_from, detail.filter_to)]
 		});
 	}
-	const stages = list(detail.applied_stages);
+	const stages = list(detail.applied_stages).map(stageLabel);
 	if (stages.length > 0) parts.push({ lead: 'stages applied:', items: stages });
 	if (typeof detail.message === 'number') {
 		const line = messageNote(detail.message);

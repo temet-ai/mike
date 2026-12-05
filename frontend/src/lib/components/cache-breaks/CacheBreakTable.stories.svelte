@@ -25,8 +25,8 @@
 		const table = canvas.getByRole('table', { name: 'Cache breaks' });
 		const rows = within(table).getAllByRole('row').slice(1);
 		await expect(rows).toHaveLength(4);
-		await expect(rows[0]).toHaveTextContent('self_identity');
-		await expect(rows[0]).toHaveTextContent('168.0K');
+		await expect(rows[0]).toHaveTextContent('Session id reminder');
+		await expect(rows[0]).toHaveTextContent('168,000');
 		await expect(rows[0]).toHaveTextContent('42.0s');
 		await expect(rows[1]).toHaveTextContent('tools added: mcp__mike__get_stats');
 		await expect(rows[1]).toHaveTextContent('tools removed: WebSearch');

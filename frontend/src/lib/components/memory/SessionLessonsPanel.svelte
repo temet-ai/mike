@@ -137,7 +137,7 @@
 						{#each data.injected as lesson (lesson.lesson_id)}
 							<li class="slp-row" data-signal="active" data-slot="session-lesson-injected">
 								<div class="slp-row__head">
-									<span class="slp-chip">lesson #{lesson.lesson_id}</span>
+									<span class="slp-chip">#{lesson.lesson_id}</span>
 									<span class="slp-chip">{lesson.kind}</span>
 									{#if lesson.injection_count !== commonCount}
 										<span class="slp-chip">shown {lesson.injection_count}×</span>
@@ -169,7 +169,7 @@
 						{#each data.recorded as lesson (lesson.lesson_id)}
 							<li class="slp-row" data-slot="session-lesson-recorded">
 								<div class="slp-row__head">
-									<span class="slp-chip">lesson #{lesson.lesson_id}</span>
+									<span class="slp-chip">#{lesson.lesson_id}</span>
 									<span class="slp-chip">{lesson.kind}</span>
 									<span
 										class="slp-when font-mono text-micro tabular-nums text-[var(--text-faint)]"

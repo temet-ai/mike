@@ -14,7 +14,7 @@ import {
 
 describe('causeLabel', () => {
 	it('names the mike stage first', () => {
-		expect(causeLabel(buildCacheBreak())).toBe('self_identity');
+		expect(causeLabel(buildCacheBreak())).toBe('Session id reminder');
 	});
 
 	it('names the client, unknown and expiry causes', () => {
@@ -38,7 +38,7 @@ describe('groups', () => {
 
 	it('adds the location for client and unknown groups only', () => {
 		const [expired, mike, client] = CACHE_BREAK_GROUPS;
-		expect(groupLabel(mike!)).toBe('self_identity');
+		expect(groupLabel(mike!)).toBe('Session id reminder');
 		expect(groupLabel(client!)).toBe('Claude Code · tools');
 		expect(groupLabel(expired!)).toBe('expired, woken by operator');
 	});
@@ -76,7 +76,7 @@ describe('formatting', () => {
 			'tools added: A',
 			'tools removed: B, C',
 			'filter x → y',
-			'stages applied: self_identity',
+			'stages applied: Session id reminder',
 			'from message 8'
 		]);
 		expect(detailNotes({})).toEqual([]);

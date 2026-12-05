@@ -65,6 +65,14 @@
 
 	$effect(() => backoff.cancel);
 
+	const tooltip = $derived(
+		[
+			'The profile this session ran under, the lessons, topics and skills it was given, and the record that each reached a request or was loaded.',
+			'Delivered means mike put the text into a request. It does not show that the model read it or followed it.',
+			...(data?.evidence_gaps.map((gap) => gap.detail) ?? [])
+		].join(' ')
+	);
+
 	function reload(): void {
 		backoff.reset();
 		void load(sessionId);
@@ -78,7 +86,7 @@
 	bordered={!grouped}
 	{sectionKey}
 	defaultCollapsed
-	titleTooltip="The profile this session ran under, the lessons, topics and skills it was given, and the record that each reached a request or was loaded."
+	titleTooltip={tooltip}
 >
 	{#snippet headerActions()}
 		{#if data}

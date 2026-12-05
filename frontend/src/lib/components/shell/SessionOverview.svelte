@@ -470,7 +470,6 @@
 			{sessionId}
 			{now}
 			{verifierEnabled}
-			agents={agentGroups}
 			onJumpTo={jumpToRequest}
 		/>
 

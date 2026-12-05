@@ -2,7 +2,7 @@
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import DeliveryRequestLink from '$lib/components/memory/DeliveryRequestLink.svelte';
 	import { formatRelative } from '$lib/time';
-	import type { DeliveryTopic, SessionDelivery, TopicState } from '$lib/api/sessionDelivery';
+	import type { DeliveryTopic, SessionDelivery } from '$lib/api/sessionDelivery';
 
 	interface Props {
 		sessionId: string;
@@ -11,25 +11,15 @@
 
 	let { sessionId, data }: Props = $props();
 
-	const TOPIC_LABEL: Record<TopicState, string> = {
-		recalled: 'recalled on request',
-		delivered_in_full: 'delivered as full lessons',
-		available: 'available'
-	};
-
-	const deliveredTopics = $derived(data.topics.filter((t) => t.state !== 'available'));
+	const recalledTopics = $derived(data.topics.filter((t) => t.state === 'recalled'));
 	const undeliveredTopics = $derived(data.topics.filter((t) => t.state === 'available'));
 
-	// When every delivered topic shares one state, the heading names it once and rows carry no tag.
-	const commonState = $derived.by(() => {
-		const first = deliveredTopics[0];
-		return first && deliveredTopics.every((t) => t.state === first.state) ? first.state : null;
-	});
-	const DELIVERED_HEADING: Record<TopicState, string> = {
-		recalled: 'Topics recalled on request',
-		delivered_in_full: 'Topics delivered as full lessons',
-		available: 'Topics delivered'
-	};
+	/** Lessons on a topic that were available when the session ran, shown on each delivered lesson. */
+	function topicSize(topic: string | null): number | null {
+		const found = topic ? data.topics.find((t) => t.topic === topic) : undefined;
+		const n = found ? found.available_project_lessons + found.available_shared_lessons : 0;
+		return n > 0 ? n : null;
+	}
 
 	// What every lesson shares goes in the heading; rows mark only the ones that differ.
 	const allOnce = $derived(data.lessons.every((l) => l.injection_count === 1));
@@ -59,12 +49,6 @@
 			parts.push(`${plural(topic.available_shared_lessons, 'shared lesson')}`);
 		return parts.length > 0 ? `${parts.join(' and ')} available now` : 'no lessons available now';
 	}
-
-	function topicVariant(topic: DeliveryTopic): 'chip-active' | 'tag-blue' | 'chip-muted' {
-		if (topic.state === 'recalled') return 'chip-active';
-		if (topic.state === 'delivered_in_full') return 'tag-blue';
-		return 'chip-muted';
-	}
 </script>
 
 <div class="sdc" data-slot="session-delivery-content">
@@ -77,6 +61,9 @@
 						<span class="sdc-name">#{lesson.lesson_id}</span>
 						<span class="sdc-dim">{lesson.kind}</span>
 						{#if lesson.topic}<span class="sdc-dim">{lesson.topic}</span>{/if}
+						{#if topicSize(lesson.topic)}
+							<span class="sdc-dim">{topicSize(lesson.topic)} on this topic</span>
+						{/if}
 						{#if !allOnce}<span class="sdc-dim">{lesson.injection_count}×</span>{/if}
 						{#if !commonLane && lesson.lanes.length > 0}
 							<span class="sdc-dim">{lesson.lanes.join(', ')}</span>
@@ -107,19 +94,14 @@
 		</section>
 	{/if}
 
-	{#if deliveredTopics.length > 0}
-		<section class="sdc-section" aria-label="Topics delivered">
-			<h4 class="sdc-heading">
-				{commonState ? DELIVERED_HEADING[commonState] : 'Topics delivered'} ({deliveredTopics.length})
-			</h4>
+	{#if recalledTopics.length > 0}
+		<section class="sdc-section" aria-label="Topics recalled on request">
+			<h4 class="sdc-heading">Topics recalled on request ({recalledTopics.length})</h4>
 			<ul class="sdc-list" role="list">
-				{#each deliveredTopics as topic (topic.topic)}
+				{#each recalledTopics as topic (topic.topic)}
 					<li class="sdc-row" data-slot="session-delivery-topic" data-state={topic.state}>
 						<div class="sdc-row__head">
 							<span class="sdc-name">{topic.topic}</span>
-							{#if !commonState}
-								<Badge variant={topicVariant(topic)}>{TOPIC_LABEL[topic.state]}</Badge>
-							{/if}
 							<span class="sdc-dim">{availableText(topic)}</span>
 						</div>
 						{#if topic.recall_request_ids.length > 0}

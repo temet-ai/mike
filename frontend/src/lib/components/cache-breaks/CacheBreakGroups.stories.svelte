@@ -19,12 +19,12 @@
 		const table = canvas.getByRole('table', { name: 'Cache breaks by cause' });
 		const rows = within(table).getAllByRole('row').slice(1);
 		await expect(rows).toHaveLength(4);
-		await expect(rows[0]).toHaveTextContent('self_identity');
+		await expect(rows[0]).toHaveTextContent('Session id reminder');
 		await expect(rows[0]).toHaveTextContent('3');
-		await expect(rows[0]).toHaveTextContent('500.0K');
+		await expect(rows[0]).toHaveTextContent('500,000');
 		await expect(rows[1]).toHaveTextContent('Claude Code · tools');
 		await expect(rows[3]).toHaveTextContent('expired, woken by operator');
-		await expect(rows[3]).toHaveTextContent('1.2M');
+		await expect(rows[3]).toHaveTextContent('1,200,000');
 		await expect(canvas.getAllByRole('columnheader')).toHaveLength(4);
 	}}
 >

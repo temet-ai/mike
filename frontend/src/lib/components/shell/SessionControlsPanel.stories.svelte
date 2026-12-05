@@ -4,43 +4,7 @@
 	import SessionControlsPanel from './SessionControlsPanel.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 	import type { SessionSteeringRow, SessionEnrolmentRow } from '$lib/api/steering';
-	import type { AgentEntry } from '$lib/agentDispatches';
 	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
-
-	const AGENTS: AgentEntry[] = [
-		{
-			subagentType: 'rust-developer',
-			model: 'claude-sonnet-4-6',
-			description: 'Fix the mailbox delivery race in persistence/mailbox.rs.',
-			events: [
-				{
-					requestId: 2001,
-					createdAt: '2026-07-02T09:10:00Z',
-					outcome: 'completed',
-					description: 'Fix the mailbox delivery race in persistence/mailbox.rs.'
-				},
-				{
-					requestId: 2010,
-					createdAt: '2026-07-02T09:25:00Z',
-					outcome: 'error',
-					description: 'Add a regression test for the race.'
-				}
-			]
-		},
-		{
-			subagentType: 'general-purpose',
-			model: null,
-			description: 'Investigate why the /steering endpoint 404s for older sessions.',
-			events: [
-				{
-					requestId: 2020,
-					createdAt: '2026-07-02T09:40:00Z',
-					outcome: null,
-					description: 'Investigate why the /steering endpoint 404s for older sessions.'
-				}
-			]
-		}
-	];
 
 	const STORY_SESSION = 'sess-controls-11111111-2222-3333-4444-555555555555';
 	const STATIC_NOW = new Date('2026-07-02T12:00:00Z').getTime();
@@ -105,7 +69,7 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Session controls')).toBeInTheDocument();
-		await waitFor(() => expect(canvas.getByText(/1 steerer · 2 sub-agents/)).toBeInTheDocument());
+		await waitFor(() => expect(canvas.getByText(/1 steerer/)).toBeInTheDocument());
 
 		const panelToggle = canvas.getByRole('button', { name: /session controls/i });
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
@@ -127,16 +91,6 @@
 			canvas.queryByText('No steerers enrolled or active in this session.')
 		).not.toBeInTheDocument();
 
-		await expect(
-			canvas.queryByText('No sub-agents were dispatched in this session.')
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText('rust-developer')).toBeInTheDocument();
-		await expect(canvas.getByText('2 dispatches')).toBeInTheDocument();
-		await expect(canvas.getByText('general-purpose')).toBeInTheDocument();
-		await expect(canvas.queryByText('1 dispatch')).not.toBeInTheDocument();
-		await expect(
-			canvas.getByRole('button', { name: 'Jump to request #2020' })
-		).toBeInTheDocument();
 		await expect(canvas.queryByText('unknown')).not.toBeInTheDocument();
 
 		const enrolToggle = canvas.getByRole('button', { name: /collapse verifiersteerer/i });
@@ -168,7 +122,6 @@
 					sessionId={STORY_SESSION}
 					now={STATIC_NOW}
 					verifierEnabled={false}
-					agents={AGENTS}
 					onJumpTo={() => {}}
 				/>
 			</div>

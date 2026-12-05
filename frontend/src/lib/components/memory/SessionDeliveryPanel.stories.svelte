@@ -252,7 +252,6 @@
 		await expect(canvas.getByText('load failed')).toBeInTheDocument();
 		await expect(canvas.getByText('unknown')).toBeInTheDocument();
 		await expect(canvas.getAllByText(/changed since, now on/)).toHaveLength(2);
-		await expect(canvas.getByText(/^Not recorded/)).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}
