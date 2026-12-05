@@ -869,7 +869,7 @@ every row captured before 2026-11-17.
 | `correction_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential |
 | `agent_instance_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `agents.instances(id)` ON DELETE SET NULL |
 | `operator_turn_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `memory.operator_turns(id)` ON DELETE SET NULL |
-| `claude_code_prompt_id` | `TEXT GENERATED ALWAYS AS (...) VIRTUAL` | The `x-claude-code-prompt-id` header read from `request_headers` (`20261204170100`); the operator prompt the request serves. A Workflow-started agent carries its launching prompt's id. Not indexed: reach it through a request id or the session's Workflow calls |
+| `claude_code_prompt_id` | `TEXT GENERATED ALWAYS AS (...) VIRTUAL` | The `x-claude-code-prompt-id` header read from `request_headers` (`20261205060300`); the operator prompt the request serves. A Workflow-started agent carries its launching prompt's id. Not indexed: reach it through a request id or the session's Workflow calls |
 | `claude_code_agent_id` | `TEXT NULL` | Captured `x-claude-code-agent-id` header, sent on every sub-agent request (Agent- and Workflow-started) and on agent label side calls. Matched within a session to `agents.dispatches.worker_producer_id`; not indexed, the session index narrows the rows first |
 | `predecessor_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential. Preceding request in the same session/agent-instance chain |
 | `predecessor_rule_id` | `SMALLINT NULL` | FK → `requests.predecessor_rules(id)` (`thread_link`=1, `thread_start`=2, `lane_fallback`=3, `none`=4): which rule chose `predecessor_request_id`. NULL on rows captured before 2026-11-17 |
@@ -1672,9 +1672,9 @@ on `agent_id` prevents retiring an agent from silently deleting dispatch history
 
 **Indexes:**
 - `idx_agent_dispatches_agent_id`: `agent_id` (BTree)
-- `idx_agent_dispatches_worker_producer_id`: `worker_producer_id WHERE NOT NULL` (BTree partial, `20261204170000`)
+- `idx_agent_dispatches_worker_producer_id`: `worker_producer_id WHERE NOT NULL` (BTree partial, `20261205060200`)
 
-**View `agents.instance_dispatch_pairs`** (`20261204170001`, #636): each Agent dispatch with the `subagent` instance whose
+**View `agents.instance_dispatch_pairs`** (`20261205060201`, #636): each Agent dispatch with the `subagent` instance whose
 first request's `claude_code_agent_id` equals its `worker_producer_id` (the oldest instance when an agent id has several);
 columns `session_id`, `dispatch_id`, `agent_id`, `instance_id`. Filter by `session_id`.
 
@@ -1684,7 +1684,7 @@ columns `session_id`, `dispatch_id`, `agent_id`, `instance_id`. Filter by `sessi
 
 Tracks the lifecycle of each spawned sub-agent. One row is created when a `subagent` or `workflow_subagent`
 request arrives with no instance to reuse, and is linked to the Agent dispatch whose `worker_producer_id` equals its first request's
-`claude_code_agent_id`, at creation or by the post-turn job (#636). Migration `20261204170002` re-paired instances that
+`claude_code_agent_id`, at creation or by the post-turn job (#636). Migration `20261205060202` re-paired instances that
 had been paired by row order and removed the stand-in instances (no first request, no requests) that lost their dispatch. `first_request_id` is a real FK ON DELETE SET NULL (not a soft reference).
 
 | Column | Type | Purpose |
@@ -2516,7 +2516,7 @@ it sees in a request); a client `refresh` deletes the session's rows (`forget_le
 startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage and the
 client route's selection check. A lesson the proxy injected counts as held only while the session's current
 thread root holds the block that carried it (`block_source`, `block_sha256`, added in
-`20261204160000_lesson_holdings_carrier_block.sql`, temet-ai/mike#617); after a compaction it may go again.
+`20261205060100_lesson_holdings_carrier_block.sql`, temet-ai/mike#617); after a compaction it may go again.
 Rows with no block (routes `mod` and `body`) count as held until the revision changes or the client refreshes.
 
 | Column | Type | Purpose |

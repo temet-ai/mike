@@ -10,7 +10,7 @@
 -- Requests whose agent neither link names keep their turn. On the capture database on
 -- 2026-12-04, counted read-only: step 1 moves 3,276 requests in 6 sessions (555 had no turn)
 -- from 37 turns into 15; step 2 moves 14,481 requests in 173 sessions (302 had no turn) from
--- 908 turns into 360. 20261204170103 recounts the turns.
+-- 908 turns into 360. 20261205060303 recounts the turns.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL jit = off;
 

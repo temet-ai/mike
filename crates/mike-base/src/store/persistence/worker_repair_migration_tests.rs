@@ -5,10 +5,10 @@ use crate::store::models::{InterceptedRequest, RequestId, RequestStatus};
 use crate::types::ToolCall;
 
 const REPAIRS: [&str; 4] = [
-    include_str!("migrations/20261204170002_repair_instance_dispatch_pairs.sql"),
-    include_str!("migrations/20261204170003_repair_session_prompt_instance_agents.sql"),
-    include_str!("migrations/20261204170102_repair_worker_request_turns.sql"),
-    include_str!("migrations/20261204170103_refresh_repaired_worker_turns.sql"),
+    include_str!("migrations/20261205060202_repair_instance_dispatch_pairs.sql"),
+    include_str!("migrations/20261205060203_repair_session_prompt_instance_agents.sql"),
+    include_str!("migrations/20261205060302_repair_worker_request_turns.sql"),
+    include_str!("migrations/20261205060303_refresh_repaired_worker_turns.sql"),
 ];
 
 const PROMPT_HEADER: &str = "x-claude-code-prompt-id";

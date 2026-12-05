@@ -1,5 +1,5 @@
 -- Recounts the closed turns whose stored counts no longer match their requests
--- (temet-ai/mike#637): 20261204170102 moved worker requests out of the turns open at their
+-- (temet-ai/mike#637): 20261205060302 moved worker requests out of the turns open at their
 -- time and into the turns that started their agents. A turn is recounted (tool calls, errors,
 -- tools, files, skills, agents, tokens and text) when its stored tool call count or token
 -- totals differ from its requests' tool uses and responses. Only sessions with an Agent

@@ -1,5 +1,5 @@
 -- A session prompt row stamped with an agent instance carries that instance's agent
--- (temet-ai/mike#636). 20261204170002 moved instances to their own dispatches, so a row
+-- (temet-ai/mike#636). 20261205060202 moved instances to their own dispatches, so a row
 -- stamped from a mispaired instance named the agent of the neighbouring dispatch.
 SET LOCAL lock_timeout = '5s';
 
