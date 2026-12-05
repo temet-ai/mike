@@ -34,6 +34,12 @@ describe('summariseCommand preambles', () => {
 			summariseCommand('F=$(git diff --name-only | tr "\\n" " "); (timeout 5 eslint $F)')?.text
 		).toBe('(timeout 5 eslint $F)');
 	});
+	it('reads past quotes nested inside $( ) in an export', () => {
+		const cmd = `export MIKE_TEST_ADMIN_URL="$(grep -m1 -E '^(export )?MIKE_TEST_ADMIN_URL=' /x/.env | sed -E 's/^(export )?MIKE_TEST_ADMIN_URL=//; s/^"//; s/"$//')"; scripts/cx nextest run --profile ci -p mike --test e2e`;
+		expect(summariseCommand(cmd)?.text).toBe(
+			'scripts/cx nextest run --profile ci -p mike --test e2e'
+		);
+	});
 	it('keeps a command with only preambles', () => {
 		expect(summariseCommand('export A=1')?.text).toBe('export A=1');
 	});

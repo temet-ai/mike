@@ -65,41 +65,49 @@ const PREAMBLE =
 	/^(?:export\s|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\$\([\s\S]*\)|\S*)$|set\s+[-+][a-z]|\.\s+\S|source\s+\S|cd\s+\S)/;
 
 /**
+ * Advances past one character of shell text, tracking open quotes and `$( )` on `stack`
+ * (innermost last). Returns the index of the next character to read.
+ */
+function stepShell(script: string, i: number, stack: string[]): number {
+	const c = script[i]!;
+	const top = stack[stack.length - 1];
+	if (top === "'") {
+		if (c === "'") stack.pop();
+		return i + 1;
+	}
+	const opensSub = c === '$' && script[i + 1] === '(';
+	if (top === '"') {
+		if (c === '\\') return i + 2;
+		if (c === '"') stack.pop();
+		else if (opensSub) stack.push('(');
+		return opensSub ? i + 2 : i + 1;
+	}
+	if (c === '"' || c === "'") stack.push(c);
+	else if (opensSub) stack.push('(');
+	else if (c === ')' && top === '(') stack.pop();
+	return opensSub ? i + 2 : i + 1;
+}
+
+/**
  * Where the first statement that is not a preamble begins. Statements end at a newline, `;` or
- * `&&` outside quotes and `$( )`, so a multi-line `export X="$(…)"` counts as one.
+ * `&&` outside every quote and `$( )`, so `export X="$(… sed 's/"$//')"` counts as one.
  */
 function afterPreamble(script: string): string {
-	let quote: string | null = null;
-	let depth = 0;
+	const stack: string[] = [];
 	let start = 0;
 	let i = 0;
-	const n = script.length;
-	const skipIfPreamble = (end: number, next: number): boolean => {
-		const stmt = script.slice(start, end).trim();
-		if (stmt === '') {
-			start = next;
-			return true;
-		}
-		if (!PREAMBLE.test(stmt)) return false;
-		start = next;
-		return true;
-	};
-	while (i < n) {
+	while (i < script.length) {
 		const c = script[i]!;
-		if (quote) {
-			if (c === '\\' && quote === '"') i++;
-			else if (c === quote) quote = null;
-		} else if (c === '"' || c === "'") quote = c;
-		else if (c === '$' && script[i + 1] === '(') {
-			depth++;
-			i++;
-		} else if (c === ')' && depth > 0) depth--;
-		else if (depth === 0 && (c === '\n' || c === ';' || (c === '&' && script[i + 1] === '&'))) {
+		const ends = c === '\n' || c === ';' || (c === '&' && script[i + 1] === '&');
+		if (stack.length === 0 && ends) {
 			const width = c === '&' ? 2 : 1;
-			if (!skipIfPreamble(i, i + width)) return script.slice(start);
-			i += width - 1;
+			const stmt = script.slice(start, i).trim();
+			if (stmt !== '' && !PREAMBLE.test(stmt)) return script.slice(start);
+			start = i + width;
+			i += width;
+			continue;
 		}
-		i++;
+		i = stepShell(script, i, stack);
 	}
 	const last = script.slice(start);
 	return PREAMBLE.test(last.trim()) ? script : last;

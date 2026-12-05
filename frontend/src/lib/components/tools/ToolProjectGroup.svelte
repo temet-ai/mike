@@ -21,6 +21,7 @@
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { summariseToolCall, toolDisplayName } from '$lib/components/tool-calls/toolSummary';
+	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
 	import BashCall from '$lib/components/tool-calls/BashCall.svelte';
 	import GenericCall from '$lib/components/tool-calls/GenericCall.svelte';
 	import { ChevronRight } from '@lucide/svelte';
@@ -117,7 +118,7 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path && group.path !== group.name}
+			{#if group.path && group.path !== group.name && !isPseudoProjectPath(group.path)}
 				<span class="tpg-path">{group.path}</span>
 			{/if}
 			<span class="tpg-fill"></span>
