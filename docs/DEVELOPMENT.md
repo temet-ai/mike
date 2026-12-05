@@ -33,12 +33,11 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 
 ## Builds share one machine-wide limit
 
-Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench, install) goes through the gate in `scripts/lib/heavy-build.sh`: `scripts/cx`, the deploy scripts, nightly, and plain cargo, which `~/.local/bin/cargo` sends through the same gate (`scripts/install-build-gate` installs it on every deploy).
+Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench, install) goes through temet-work's build gate: `scripts/cx`, the deploy scripts, nightly, and plain cargo, which the gate's `~/.local/bin/cargo` wrapper sends through it. The gate lives in temet-work ([`scripts/build-gate/`](https://github.com/temet-ai/temet-work/tree/main/scripts/build-gate), whose README says how it works); install or update it on a machine with `scripts/build-gate/install` from a temet-work checkout. This repository's scripts reach it through `scripts/lib/heavy-build.sh`, which sources the installed gate, or, where none is installed, runs builds at nice 19 (deploy builds at nice 10) on half the processors.
 
-- **Work builds** (sessions, nightly, make) take one of `MIKE_BUILD_SLOTS` slots: one per 16 GB of memory, so two on omit and one on the Mac. A running deploy build counts as one. A work build waits while every slot is taken, and it waits to start while available memory is under the floor, for at most ten minutes. A waiting build names the builds it waits for.
-- **Deploy builds** (`start-proxy.sh`, `deploy-proxy.sh`, release builds) have a slot of their own. They never wait for work builds, only for another deploy build.
-- **On Linux**, work builds run in `build-work.slice` and deploy builds in `build-deploy.slice`, both under `build.slice` (`scripts/systemd/build*.slice`). While any build runs, the gate sets `build-work.slice`'s `MemoryHigh` so that available memory stays above the floor (`MIKE_BUILD_FLOOR_MB`, a twentieth of memory and at least 2048 MB: 2403 MB on omit, where the sessions alone leave about 3 GB). Work builds are reclaimed and throttled first, and a deploy build is never squeezed.
-- Each build runs at nice 19 (deploy builds at nice 10) on at most half the processors. `MIKE_HEAVY_BUILD=off` runs one build without the gate.
+- **Work builds** (sessions, nightly, make) take one of the machine's slots: two on omit and one on the Mac. A work build waits while every slot is taken, and it names the builds it waits for.
+- **Deploy builds** (`start-proxy.sh`, `deploy-proxy.sh`, release builds: `heavy_build_run deploy`, or `BUILD_GATE_CLASS=deploy`) have a slot of their own and never wait for work builds.
+- **On Linux**, the gate keeps available memory above its floor (2403 MB on omit, where the sessions alone leave about 3 GB) by throttling work builds, never a deploy build. `BUILD_GATE=off` runs one build without the gate.
 
 ## Test databases
 

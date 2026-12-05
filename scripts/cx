@@ -88,19 +88,19 @@ fi
 
 # A heavy build takes a slot of the machine-wide build gate before it starts, then runs at low
 # priority on at most half the processors (scripts/lib/heavy-build.sh). It is a work build, or a
-# deploy build when MIKE_HEAVY_BUILD_CLASS=deploy (start-proxy.sh's make install). fmt, metadata
+# deploy build when BUILD_GATE_CLASS=deploy (start-proxy.sh's make install). fmt, metadata
 # and the rest are exempt.
 # shellcheck source=lib/heavy-build.sh
 source "$script_dir/lib/heavy-build.sh"
 cx_class=""
 if heavy_build_is_heavy "$cx_sub"; then
-  cx_class="${MIKE_HEAVY_BUILD_CLASS:-work}"
+  cx_class="${BUILD_GATE_CLASS:-work}"
   CARGO_BUILD_JOBS="$(heavy_build_jobs)"
   export CARGO_BUILD_JOBS
   cx_priority=()
   while IFS= read -r cx_word; do cx_priority+=("$cx_word"); done < <(heavy_build_priority "$cx_class")
   # Inside a build that holds a slot (release.sh under a deploy build), stay in its scope.
-  [[ -n "${MIKE_HEAVY_BUILD_HELD:-}" ]] || cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
+  [[ -n "${BUILD_GATE_HELD:-}" ]] || cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
 fi
 
 if [[ -n "${CX_PRINT_TARGET_DIR:-}" ]]; then

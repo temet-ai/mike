@@ -79,9 +79,7 @@ run_script_tests() {
     phase "Reference fleet script" "$SCRIPT_DIR/test-fleet-ref" &&
     phase "Kit reviews job script" "$SCRIPT_DIR/test-kit-reviews" &&
     phase "Deploy fleet guard" "$SCRIPT_DIR/test-fleet-deploy-guard" &&
-    phase "Deploy and heavy build decisions" "$SCRIPT_DIR/test-deploy-build" &&
-    phase "Machine-wide heavy-build gate" "$SCRIPT_DIR/test-heavy-build-gate" &&
-    phase "Deploy migration guard" "$SCRIPT_DIR/test-migration-guard" &&
+    phase "Deploy and heavy build decisions" "$SCRIPT_DIR/test-deploy-build" &&    phase "Deploy migration guard" "$SCRIPT_DIR/test-migration-guard" &&
     phase "ha deploy and swap" "$SCRIPT_DIR/test-ha-deploy" &&
     phase "Build sweep" "$SCRIPT_DIR/test-cargo-target-sweep" &&
     phase "Leftover sweep" "$SCRIPT_DIR/test-leftover-sweep" &&

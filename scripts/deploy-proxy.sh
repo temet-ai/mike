@@ -496,11 +496,6 @@ source "${SCRIPT_DIR}/lib/deploy-build.sh"
 source "${SCRIPT_DIR}/lib/heavy-build.sh"
 # shellcheck source=lib/migration-guard.sh
 source "${SCRIPT_DIR}/lib/migration-guard.sh"
-# Every deploy brings this machine's build gate (plain cargo's shim, the build slices) up to date.
-if [[ "${DRY_RUN}" == "false" ]]; then
-    "${SCRIPT_DIR}/install-build-gate" \
-        || echo "==> install-build-gate failed; plain cargo on this machine is not gated" >&2
-fi
 
 # Under the installed service the live binary is the file the service runs, not the record.
 LIVE_BIN="${DEPLOYED_BIN}"

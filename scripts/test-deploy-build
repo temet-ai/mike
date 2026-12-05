@@ -59,15 +59,15 @@ eq "MIKE_DEPLOY_BUILD_CACHE=cargo: cargo" cargo "$(MIKE_DEPLOY_BUILD_CACHE=cargo
 # ── heavy-build.sh: priority, jobs, which subcommands run at low priority ────
 # shellcheck source=lib/heavy-build.sh
 source "$root/scripts/lib/heavy-build.sh"
-prefix="$(MIKE_BUILD_SLICE= heavy_build_priority | tr '\n' ' ')"
+prefix="$(BUILD_GATE_SLICE= heavy_build_priority | tr '\n' ' ')"
 eq "lowest CPU priority first" "nice -n 19" "${prefix:0:10}"
-eq "MIKE_BUILD_SLICE empty: no scope" "" "$(MIKE_BUILD_SLICE= heavy_build_slice_prefix)"
-eq "already in the slice: no nested scope" "" "$(MIKE_BUILD_SLICE="$(awk -F/ '{print $(NF-1)}' /proc/self/cgroup 2>/dev/null)" heavy_build_slice_prefix)"
-if [[ -n "$(MIKE_BUILD_SLICE=mike-test.slice heavy_build_slice_prefix)" ]]; then
+eq "BUILD_GATE_SLICE empty: no scope" "" "$(BUILD_GATE_SLICE= heavy_build_slice_prefix)"
+eq "already in the slice: no nested scope" "" "$(BUILD_GATE_SLICE="$(awk -F/ '{print $(NF-1)}' /proc/self/cgroup 2>/dev/null)" heavy_build_slice_prefix)"
+if [[ -n "$(BUILD_GATE_SLICE=mike-test.slice heavy_build_slice_prefix)" ]]; then
     eq "a scope in the named slice comes first" "systemd-run --user --scope --quiet --slice=mike-test.slice -- nice -n 19" \
-        "$(MIKE_BUILD_SLICE=mike-test.slice heavy_build_priority | tr '\n' ' ' | cut -d' ' -f1-9)"
+        "$(BUILD_GATE_SLICE=mike-test.slice heavy_build_priority | tr '\n' ' ' | cut -d' ' -f1-9)"
 fi
-prefix="$(MIKE_BUILD_SLICE= heavy_build_priority | tr '\n' ' ')"
+prefix="$(BUILD_GATE_SLICE= heavy_build_priority | tr '\n' ' ')"
 if command -v ionice >/dev/null 2>&1; then
     eq "idle I/O class where ionice exists" "nice -n 19 ionice -c 3 " "$prefix"
 else
@@ -76,8 +76,8 @@ fi
 words=()
 while IFS= read -r w; do words+=("$w"); done < <(heavy_build_priority)
 eq "the prefix runs a command" "ran" "$("${words[@]}" sh -c 'echo ran')"
-eq "a deploy build runs at nice 10" "nice -n 10" "$(MIKE_BUILD_SLICE='' heavy_build_priority deploy | tr '\n' ' ' | cut -d' ' -f1-3)"
-eq "MIKE_BUILD_SLICE empty: no deploy scope either" "" "$(MIKE_BUILD_SLICE='' heavy_build_slice_prefix deploy)"
+eq "a deploy build runs at nice 10" "nice -n 10" "$(BUILD_GATE_SLICE='' heavy_build_priority deploy | tr '\n' ' ' | cut -d' ' -f1-3)"
+eq "BUILD_GATE_SLICE empty: no deploy scope either" "" "$(BUILD_GATE_SLICE='' heavy_build_slice_prefix deploy)"
 if [[ -n "$(heavy_build_slice_prefix deploy)" ]]; then
     eq "a deploy build runs in build-deploy.slice" "systemd-run --user --scope --quiet --slice=build-deploy.slice --" \
         "$(heavy_build_slice_prefix deploy | tr '\n' ' ' | sed 's/ $//')"
@@ -86,9 +86,10 @@ fi
 
 cpus="$(heavy_build_cpus)"
 half=$(( cpus / 2 )); (( half > 0 )) || half=1
-eq "jobs default to half the processors" "$half" "$(env -u MIKE_BUILD_JOBS -u CARGO_BUILD_JOBS bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
-eq "MIKE_BUILD_JOBS overrides" "3" "$(MIKE_BUILD_JOBS=3 CARGO_BUILD_JOBS=9 heavy_build_jobs)"
-eq "CARGO_BUILD_JOBS is kept when set" "5" "$(env -u MIKE_BUILD_JOBS CARGO_BUILD_JOBS=5 bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
+eq "jobs default to half the processors" "$half" "$(env -u MIKE_BUILD_JOBS -u BUILD_GATE_JOBS -u CARGO_BUILD_JOBS bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
+eq "BUILD_GATE_JOBS overrides" "3" "$(BUILD_GATE_JOBS=3 CARGO_BUILD_JOBS=9 heavy_build_jobs)"
+eq "MIKE_BUILD_JOBS (deus) sets the jobs" "2" "$(env -u BUILD_GATE_JOBS MIKE_BUILD_JOBS=2 CARGO_BUILD_JOBS=9 bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
+eq "CARGO_BUILD_JOBS is kept when set" "5" "$(env -u MIKE_BUILD_JOBS -u BUILD_GATE_JOBS CARGO_BUILD_JOBS=5 bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
 for sub in check clippy build test nextest; do
     if heavy_build_is_heavy "$sub"; then ok "$sub runs at low priority"; else bad "$sub runs at low priority"; fi
 done

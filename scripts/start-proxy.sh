@@ -370,7 +370,7 @@ MCP_BUILT="${MCP_TARGET_DIR}/release/mike-mcp"
 MCP_INSTALLED="${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp"
 if [[ "${FORCE}" == "true" ]] || bins_differ "${MCP_BUILT}" "${MCP_INSTALLED}"; then
     echo "==> mike-mcp changed — installing to ${MCP_INSTALLED} (restart Claude Code to pick it up)"
-    MIKE_HEAVY_BUILD_CLASS=deploy make install
+    BUILD_GATE_CLASS=deploy make install
 else
     echo "==> mike-mcp unchanged — skipping install (no Claude Code restart needed)"
 fi

@@ -101,7 +101,8 @@ run as systemd user units `mike-stack-*` (templates in
 and `scripts/deploy-infra` (deus builds and installs deus, infra and ha). There are no git hooks. Clippy and every test
 tier run nightly on main on omit (`scripts/nightly-tests`), so before a commit test and lint only the crates
 you changed (`scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`). Every heavy cargo build
-on omit and the Mac, plain cargo included, waits its turn for one machine-wide limit (`scripts/lib/heavy-build.sh`).
+on omit and the Mac, plain cargo included, waits its turn for one machine-wide limit (temet-work's build gate,
+reached through `scripts/lib/heavy-build.sh`).
 
 **Rust structural limits** (graded nightly by `scripts/lint-rust`): files ≤ 500 lines,
 functions ≤ 100 lines, cognitive complexity ≤ 15, ≤ 6 arguments;
