@@ -1,14 +1,5 @@
-use super::{Repo, db, quick, repo, stop, wait_for, watching};
+use super::{db, quick, repo, stop, wait_for, watching, with_remote};
 use crate::change_record::{ChangeEvent, ChangeKind};
-
-async fn with_remote(repo: &Repo) -> anyhow::Result<tempfile::TempDir> {
-    let remote = tempfile::tempdir()?;
-    let url = remote.path().to_string_lossy().into_owned();
-    repo.git(&["init", "-q", "--bare", &url]).await?;
-    repo.git(&["remote", "add", "origin", &url]).await?;
-    repo.git(&["push", "-q", "origin", "main"]).await?;
-    Ok(remote)
-}
 
 fn of_kind(events: &[ChangeEvent], kind: ChangeKind) -> Vec<&ChangeEvent> {
     events.iter().filter(|e| e.kind == kind).collect()

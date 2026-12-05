@@ -96,10 +96,12 @@ fn the_named_shell_lookup_reads_nothing_when_no_shell_command_ran_in_the_checkou
     assert!(!could_name(&[]));
     let run = ShellRun {
         session_id: 1,
+        tool_use_id: 10,
         started: at(10),
         finished: Some(at(11)),
         names_checkout: false,
         command: Some("cargo fmt".to_string()),
+        cwd: None,
     };
     assert!(could_name(&[run]));
 }

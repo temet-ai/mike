@@ -242,12 +242,12 @@ impl Watch {
         if moves.is_empty() {
             return;
         }
-        let (events, seats) = record::ref_events(&self.git, &self.checkout, &moves, at).await;
+        let (events, facts) = record::ref_events(&self.git, &self.checkout, &moves, at).await;
         let Some(ids) = self.insert(&events).await else {
             return;
         };
         let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
-        let items = record::ref_unnamed(&ids, &events, &seats, at, back);
+        let items = record::ref_unnamed(&ids, &events, &facts, at, back);
         self.schedule(items);
     }
 

@@ -2,7 +2,7 @@
 title: The change record
 status: active
 created: 2026-10-05
-updated: 2026-11-23
+updated: 2026-12-05
 summary: One record of what happened in a checkout, with who made each change and the content before it, the five answers a session reads from it, the lines added to answers it already gets and to the start of a turn, the two toggles that switch it on, and what it does not see.
 ---
 
@@ -85,8 +85,20 @@ a change feed it asks every 30 seconds.
   failing that the one session that had a shell command running; failing that nobody, with the
   candidates listed in the event's detail.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
-  with the commit's paths, and its author comes from the commit's `Fleet-Seat` trailer or else
-  the session whose shell ran `git commit`. A moved remote ref is one `push` event.
+  with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
+  their refs with the main checkout, so every watched checkout of the repository records the
+  move, and each names the same author (`watch/author_ref.rs`). The author comes from the
+  commit's `Fleet-Seat` trailer. Failing that, it is the session whose running shell command ran
+  a git command that moves that kind of ref (`commit`, `rebase`, `merge`, `pull`, `cherry-pick`,
+  `reset` and the like for a branch; `push`, `fetch`, `pull` for a remote ref). The folder git
+  ran in is read from the command's `cd` and `git -C` (`watch/git_calls.rs`), else the session's
+  folder. A command that ran git in the worktree holding the branch, or the worktree whose `HEAD`
+  is the pushed commit, comes first. A command that said it ran git in another worktree, or
+  outside the repository, is not counted. The event's detail names the tool call
+  (`named_by_tool_use_id`). When several sessions ran such a git command from equally likely
+  places, the decision model is asked as for files. When no command ran one (a script that
+  commits), the older rule applies: the one session with a shell running, or the one whose
+  command names the checkout.
 - **The backstop.** Notifications can be missed. Every 30 seconds the watcher compares one
   `git status --porcelain=v2 -z` with what it knows and records the difference. When
   notifications cannot start at all, it makes the same comparison every 2 seconds.

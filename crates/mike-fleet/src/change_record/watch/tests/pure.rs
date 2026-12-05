@@ -16,10 +16,12 @@ use crate::change_record::{ChangeKind, ShellRun, ToolCallNaming};
 fn run(session_id: i64) -> ShellRun {
     ShellRun {
         session_id,
+        tool_use_id: session_id * 10,
         started: Utc::now(),
         finished: None,
         names_checkout: false,
         command: None,
+        cwd: None,
     }
 }
 

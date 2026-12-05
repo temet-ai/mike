@@ -1,6 +1,7 @@
 WITH calls AS (
     SELECT u.id,
            u.session_id,
+           s.cwd,
            coalesce(b0.arrived_at, rs.completed_at, u.created_at) AS started,
            CASE WHEN b.backgrounded
                 THEN (SELECT min(q.created_at)
@@ -60,10 +61,12 @@ alive AS (
        AND q.created_at <= $3
 )
 SELECT c.session_id,
+       c.id AS "tool_use_id!",
        c.started AS "started!",
        c.finished AS "finished?",
        c.names_checkout AS "names_checkout!",
-       c.command AS "command?"
+       c.command AS "command?",
+       c.cwd AS "cwd?"
   FROM calls c
   LEFT JOIN overdue o ON o.id = c.id
   LEFT JOIN alive a ON a.id = c.id

@@ -1,8 +1,10 @@
 pub mod author;
 pub mod author_jev;
 pub mod author_named;
+pub mod author_ref;
 pub mod checkout;
 pub mod git;
+pub mod git_calls;
 pub mod notifications;
 pub mod record;
 pub mod refs;

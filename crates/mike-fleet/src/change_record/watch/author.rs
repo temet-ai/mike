@@ -435,41 +435,6 @@ async fn proven_late_by_content(
     proven_late(calls, at, before.as_deref(), &after)
 }
 
-pub async fn of_shell(
-    persist: &PersistHandle,
-    checkout: &str,
-    shell: Window,
-) -> Result<Authorship, PersistError> {
-    of_shell_with(persist, checkout, shell, None).await
-}
-
-pub async fn of_shell_with(
-    persist: &PersistHandle,
-    checkout: &str,
-    shell: Window,
-    decider: Option<&Decider>,
-) -> Result<Authorship, PersistError> {
-    let runs = persist
-        .fleet()
-        .shell_commands_running(checkout, shell.from, shell.to)
-        .await?;
-    let who = from_shell_runs(&runs);
-    let (Some(decider), Authorship::Unknown { candidates }) = (decider, &who) else {
-        return Ok(who);
-    };
-    if candidates.len() < 2 {
-        return Ok(who);
-    }
-    let facts = Facts {
-        path: checkout,
-        calls: &[],
-        runs: &runs,
-        after: None,
-        changed: shell,
-    };
-    Ok(resolve(decider, candidates, &facts).await.unwrap_or(who))
-}
-
 pub async fn of_seat(
     persist: &PersistHandle,
     seat: Option<uuid::Uuid>,

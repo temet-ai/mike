@@ -129,10 +129,12 @@ pub struct ToolCallNaming {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellRun {
     pub session_id: i64,
+    pub tool_use_id: i64,
     pub started: DateTime<Utc>,
     pub finished: Option<DateTime<Utc>>,
     pub names_checkout: bool,
     pub command: Option<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

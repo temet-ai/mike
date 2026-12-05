@@ -1,0 +1,238 @@
+use crate::store::persistence::fleet_repo::FleetPersist as _;
+use std::collections::BTreeSet;
+
+use super::author::{Authorship, Window, from_shell_runs};
+use super::author_jev::{Facts, resolve};
+use super::git::Git;
+use super::git_calls::{Dir, git_calls};
+use crate::change_record::ShellRun;
+use crate::llm::decisions::point::Decider;
+use crate::store::persistence::{PersistError, PersistHandle};
+
+const MOVES_HEAD: &[&str] = &[
+    "commit",
+    "rebase",
+    "cherry-pick",
+    "merge",
+    "pull",
+    "am",
+    "revert",
+    "reset",
+    "switch",
+    "checkout",
+];
+const MOVES_NAMED_BRANCH: &[&str] = &["branch", "update-ref", "fetch", "worktree", "rebase"];
+const MOVES_REMOTE: &[&str] = &["push", "fetch", "pull", "remote"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Moved {
+    Branch(String),
+    Remote { tip: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Worktree {
+    pub path: String,
+    pub head: Option<String>,
+    pub branch: Option<String>,
+}
+
+pub fn parse_worktrees(porcelain: &str) -> Vec<Worktree> {
+    let mut all = Vec::new();
+    let mut current: Option<Worktree> = None;
+    for line in porcelain.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            all.extend(current.take());
+            current = Some(Worktree {
+                path: path.to_owned(),
+                ..Worktree::default()
+            });
+        } else if let Some(tree) = current.as_mut() {
+            if let Some(head) = line.strip_prefix("HEAD ") {
+                tree.head = Some(head.to_owned());
+            } else if let Some(branch) = line.strip_prefix("branch refs/heads/") {
+                tree.branch = Some(branch.to_owned());
+            }
+        }
+    }
+    all.extend(current);
+    all
+}
+
+pub fn home<'a>(moved: &Moved, worktrees: &'a [Worktree]) -> Option<&'a str> {
+    let holding: Vec<&str> = worktrees
+        .iter()
+        .filter(|tree| match moved {
+            Moved::Branch(branch) => tree.branch.as_ref() == Some(branch),
+            Moved::Remote { tip } => tree.head.as_ref() == Some(tip),
+        })
+        .map(|tree| tree.path.as_str())
+        .collect();
+    match holding[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+fn worktree_of<'a>(dir: &str, worktrees: &'a [Worktree]) -> Option<&'a str> {
+    worktrees
+        .iter()
+        .map(|tree| tree.path.as_str())
+        .filter(|path| {
+            dir == *path
+                || dir
+                    .strip_prefix(*path)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|path| path.len())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place<'a> {
+    Said(&'a str),
+    Assumed(&'a str),
+    Unknown,
+    Outside,
+}
+
+fn place<'a>(dir: &Dir, worktrees: &'a [Worktree]) -> Place<'a> {
+    match dir {
+        Dir::Said(dir) => worktree_of(dir, worktrees).map_or(Place::Outside, Place::Said),
+        Dir::Assumed(dir) => worktree_of(dir, worktrees).map_or(Place::Unknown, Place::Assumed),
+        Dir::Unknown => Place::Unknown,
+    }
+}
+
+fn could_move(subcommand: &str, at: Place<'_>, moved: &Moved, home: Option<&str>) -> bool {
+    if at == Place::Outside {
+        return false;
+    }
+    match moved {
+        Moved::Remote { .. } => MOVES_REMOTE.contains(&subcommand),
+        Moved::Branch(_) => {
+            let elsewhere = matches!((at, home), (Place::Said(dir), Some(home)) if dir != home);
+            MOVES_NAMED_BRANCH.contains(&subcommand)
+                || (MOVES_HEAD.contains(&subcommand) && !elsewhere)
+        }
+    }
+}
+
+fn rank(at: Place<'_>, home: Option<&str>) -> u8 {
+    match (at, home) {
+        (Place::Said(dir), Some(home)) if dir == home => 0,
+        (Place::Assumed(dir), Some(home)) if dir == home => 1,
+        _ => 2,
+    }
+}
+
+fn best_rank(run: &ShellRun, moved: &Moved, worktrees: &[Worktree]) -> Option<u8> {
+    let home = home(moved, worktrees);
+    git_calls(run.command.as_deref()?, run.cwd.as_deref())
+        .iter()
+        .map(|call| (call, place(&call.dir, worktrees)))
+        .filter(|(call, at)| could_move(&call.subcommand, *at, moved, home))
+        .map(|(_, at)| rank(at, home))
+        .min()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pick {
+    Ran(Authorship),
+    Tied(Vec<i64>),
+    NoGit,
+}
+
+pub fn pick(runs: &[ShellRun], moved: &Moved, worktrees: &[Worktree]) -> Pick {
+    let ranked: Vec<(u8, &ShellRun)> = runs
+        .iter()
+        .filter_map(|run| best_rank(run, moved, worktrees).map(|rank| (rank, run)))
+        .collect();
+    let Some(best) = ranked.iter().map(|(rank, _)| *rank).min() else {
+        return Pick::NoGit;
+    };
+    let top: Vec<&ShellRun> = ranked
+        .iter()
+        .filter(|(rank, _)| *rank == best)
+        .map(|(_, run)| *run)
+        .collect();
+    let sessions: BTreeSet<i64> = top.iter().map(|run| run.session_id).collect();
+    if sessions.len() > 1 {
+        return Pick::Tied(sessions.into_iter().collect());
+    }
+    top.iter()
+        .max_by_key(|run| (run.started, run.tool_use_id))
+        .map_or(Pick::NoGit, |run| {
+            Pick::Ran(Authorship::Shell {
+                session: run.session_id,
+                named_by: Some(run.tool_use_id),
+            })
+        })
+}
+
+pub async fn worktrees(git: &Git) -> Vec<Worktree> {
+    match git.run(&["worktree", "list", "--porcelain"]).await {
+        Ok(raw) => parse_worktrees(&String::from_utf8_lossy(&raw)),
+        Err(err) => {
+            tracing::warn!(root = %git.root(), error = %err, "change record: the worktrees could not be listed");
+            vec![Worktree {
+                path: git.root().to_owned(),
+                ..Worktree::default()
+            }]
+        }
+    }
+}
+
+async fn runs_around(
+    persist: &PersistHandle,
+    root: &str,
+    home: Option<&str>,
+    shell: Window,
+) -> Result<Vec<ShellRun>, PersistError> {
+    let mut runs = persist
+        .fleet()
+        .shell_commands_running(root, shell.from, shell.to)
+        .await?;
+    if let Some(home) = home.filter(|home| *home != root) {
+        let seen: BTreeSet<i64> = runs.iter().map(|run| run.tool_use_id).collect();
+        let more = persist
+            .fleet()
+            .shell_commands_running(home, shell.from, shell.to)
+            .await?;
+        runs.extend(more.into_iter().filter(|run| !seen.contains(&run.tool_use_id)));
+    }
+    Ok(runs)
+}
+
+pub async fn of_ref_move(
+    persist: &PersistHandle,
+    git: &Git,
+    moved: &Moved,
+    shell: Window,
+    decider: Option<&Decider>,
+) -> Result<Authorship, PersistError> {
+    let worktrees = worktrees(git).await;
+    let runs = runs_around(persist, git.root(), home(moved, &worktrees), shell).await?;
+    let who = match pick(&runs, moved, &worktrees) {
+        Pick::Ran(who) => return Ok(who),
+        Pick::Tied(candidates) => Authorship::Unknown { candidates },
+        Pick::NoGit => from_shell_runs(&runs),
+    };
+    let (Some(decider), Authorship::Unknown { candidates }) = (decider, &who) else {
+        return Ok(who);
+    };
+    if candidates.len() < 2 {
+        return Ok(who);
+    }
+    let facts = Facts {
+        path: git.root(),
+        calls: &[],
+        runs: &runs,
+        after: None,
+        changed: shell,
+    };
+    Ok(resolve(decider, candidates, &facts).await.unwrap_or(who))
+}
+
+#[cfg(test)]
+#[path = "author_ref_tests.rs"]
+mod tests;

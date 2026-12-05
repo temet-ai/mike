@@ -6,6 +6,7 @@ pub mod idle;
 pub mod proof;
 pub mod pure;
 pub mod pushes;
+pub mod ref_authors;
 pub mod refs_moves;
 pub mod scope;
 pub mod shell;
@@ -100,11 +101,24 @@ pub fn quick(notifications: bool) -> WatchConfig {
     }
 }
 
+pub async fn with_remote(repo: &Repo) -> anyhow::Result<TempDir> {
+    let remote = tempfile::tempdir()?;
+    let url = remote.path().to_string_lossy().into_owned();
+    repo.git(&["init", "-q", "--bare", &url]).await?;
+    repo.git(&["remote", "add", "origin", &url]).await?;
+    repo.git(&["push", "-q", "origin", "main"]).await?;
+    Ok(remote)
+}
+
 pub async fn watching(db: &Db, repo: &Repo, config: WatchConfig) -> anyhow::Result<Running> {
+    watching_root(db, &repo.root, config).await
+}
+
+pub async fn watching_root(db: &Db, root: &str, config: WatchConfig) -> anyhow::Result<Running> {
     let running = start(
         db.persist.clone(),
         Checkout {
-            root: repo.root.clone(),
+            root: root.to_owned(),
             project_id: db.project_id,
         },
         config,
@@ -116,12 +130,11 @@ pub async fn watching(db: &Db, repo: &Repo, config: WatchConfig) -> anyhow::Resu
         }
         anyhow::ensure!(
             !running.handle.is_finished(),
-            "the watcher of {} ended before it was ready",
-            repo.root
+            "the watcher of {root} ended before it was ready"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    anyhow::bail!("the watcher of {} was not ready within 10 s", repo.root)
+    anyhow::bail!("the watcher of {root} was not ready within 10 s")
 }
 
 pub async fn events(db: &Db, root: &str) -> anyhow::Result<Vec<ChangeEvent>> {
