@@ -2,7 +2,6 @@
 	import { getContext, untrack } from 'svelte';
 	import { Users } from '@lucide/svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SESSION_DETAIL_STORE_KEY, SESSION_LIST_STORE_KEY } from '$lib/context-keys';
 	import type { SessionDetailStore } from '$lib/stores/cache/sessionDetailStore.svelte';
@@ -38,13 +37,6 @@
 	import SessionLaunchPanel from '$lib/components/shell/SessionLaunchPanel.svelte';
 	import RuntimeSessionPanel from '$lib/components/shell/RuntimeSessionPanel.svelte';
 
-	function jumpToRequest(requestId: number): void {
-		goto(
-			resolve(
-				`sessions/${encodeURIComponent(sessionId)}/requests/${requestId}` as `sessions/${string}/requests/${string}`
-			)
-		);
-	}
 	import {
 		loadSessionToolUses,
 		invalidateSessionToolUses
@@ -470,7 +462,6 @@
 			{sessionId}
 			{now}
 			{verifierEnabled}
-			onJumpTo={jumpToRequest}
 		/>
 
 		<TimeSpentPanel grouped scope="session" {sessionId} sessionFrom={summary.first_seen} />

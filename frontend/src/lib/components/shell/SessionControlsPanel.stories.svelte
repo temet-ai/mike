@@ -73,46 +73,27 @@
 
 		const panelToggle = canvas.getByRole('button', { name: /^session controls/i });
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
-		await expect(canvas.queryByText('Steering activity')).not.toBeInTheDocument();
+		await expect(canvas.queryByText('Steerers')).not.toBeInTheDocument();
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'true');
 
-		await waitFor(() => expect(canvas.getByText('Steering activity')).toBeInTheDocument());
-		await waitFor(() => expect(canvas.getByText('1 enrolled')).toBeInTheDocument());
+		await waitFor(() => expect(canvas.getByText('Steerers')).toBeInTheDocument());
 		await waitFor(() =>
 			expect(
 				canvas.getByRole('button', { name: /disenrol from verifiersteerer/i })
 			).toBeInTheDocument()
 		);
-
-		await waitFor(() => expect(canvas.getByText('Enrolled')).toBeInTheDocument());
-		await expect(canvas.getByText('enrolled — not fired yet')).toBeInTheDocument();
-		await expect(
-			canvas.queryByText('No steerers enrolled or active in this session.')
-		).not.toBeInTheDocument();
-
+		await expect(canvas.getByText('0 fired')).toBeInTheDocument();
+		await expect(canvas.getByText('augment · redirect')).toBeInTheDocument();
+		await expect(canvas.queryByText(/enrolled/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByText('unknown')).not.toBeInTheDocument();
-
-		const enrolToggle = canvas.getByRole('button', { name: /collapse verifiersteerer/i });
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'true');
-		const disenrolBtn = canvas.getByRole('button', { name: /disenrol from verifiersteerer/i });
-		await expect(disenrolBtn).toBeInTheDocument();
-		await userEvent.click(enrolToggle);
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'false');
-		await waitFor(() =>
-			expect(
-				canvas.queryByRole('button', { name: /disenrol from verifiersteerer/i })
-			).not.toBeInTheDocument()
-		);
-		await userEvent.click(enrolToggle);
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'true');
 
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
-		await waitFor(() => expect(canvas.queryByText('Steering activity')).not.toBeInTheDocument());
+		await waitFor(() => expect(canvas.queryByText('Steerers')).not.toBeInTheDocument());
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'true');
-		await expect(canvas.getByText('Steering activity')).toBeInTheDocument();
+		await expect(canvas.getByText('Steerers')).toBeInTheDocument();
 	}}
 >
 	{#snippet template()}
@@ -122,7 +103,6 @@
 					sessionId={STORY_SESSION}
 					now={STATIC_NOW}
 					verifierEnabled={false}
-					onJumpTo={() => {}}
 				/>
 			</div>
 		</CollapseStoreProvider>

@@ -485,7 +485,7 @@
 >
 	{#snippet template()}
 		<div class="bg-[var(--surface-bg)] p-6" style="max-width: 760px">
-			<SessionSteeringSection sessionId={LIVE_SESSION} now={Date.now()} embedded />
+			<SessionSteeringSection sessionId={LIVE_SESSION} now={Date.now()} embedded steerers={[]} />
 		</div>
 	{/snippet}
 </Story>

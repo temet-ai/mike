@@ -49,14 +49,6 @@
 
 	{#if open}
 		<div class="sab-body band-body" id="sab-body">
-			<div class="sab-header">
-				<h3 class="sab-hd">Diagnostic findings</h3>
-				<p class="sab-desc">
-					Flagged findings for this session. Each finding pairs a matched excerpt with full advice.
-					Full text — no truncation.
-				</p>
-			</div>
-
 			{#if loading}
 				<div class="sab-loading">Loading findings…</div>
 			{:else if error}
@@ -112,28 +104,6 @@
 <style>
 	.sab-body {
 		background: var(--surface-bg);
-	}
-
-	.sab-header {
-		padding: 12px 0;
-		border-bottom: 1px solid var(--border-subtle);
-	}
-
-	.sab-hd {
-		margin: 0 0 3px;
-		font-family: var(--font-display);
-		font-size: max(11px, var(--text-floor, 0px));
-		font-weight: 800;
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		color: var(--text-2);
-	}
-
-	.sab-desc {
-		margin: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-3);
 	}
 
 	.sab-loading,

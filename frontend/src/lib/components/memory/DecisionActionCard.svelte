@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Undo2 } from '@lucide/svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import { resolve } from '$app/paths';
 	import {
 		describeActionKind,
@@ -125,7 +126,7 @@
 	{/if}
 
 	{#if !hasCounterpart}
-		<p class="dac-text">{action.lesson_text}</p>
+		<p class="dac-text"><InlineMarkdown text={action.lesson_text} /></p>
 	{/if}
 
 	{#if action.error}
@@ -147,7 +148,7 @@
 		<div class="dac-compare-grid">
 			<div class="dac-compare-cell">
 				<span class="dac-compare-label">This lesson</span>
-				<p class="dac-compare-text">{action.lesson_text}</p>
+				<p class="dac-compare-text"><InlineMarkdown text={action.lesson_text} /></p>
 			</div>
 			<div class="dac-compare-cell">
 				<span class="dac-compare-label"
@@ -155,7 +156,7 @@
 						? ` — lesson #${action.counterpart_lesson_id}`
 						: ''}</span
 				>
-				<p class="dac-compare-text">{action.counterpart_text}</p>
+				<p class="dac-compare-text"><InlineMarkdown text={action.counterpart_text ?? ''} /></p>
 			</div>
 		</div>
 	{/if}

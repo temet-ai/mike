@@ -3,8 +3,7 @@
 	import { untrack } from 'svelte';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import SessionSteeringSection from './SessionSteeringSection.svelte';
-	import AgentsSteerersBand from './AgentsSteerersBand.svelte';
-	import type { SteererEntry } from './AgentsSteerersBand.svelte';
+	import { steererTally, type SteererListRow } from './steererList';
 	import { getSessionEnrolments, getSessionSteering, getVerifierCounts } from '$lib/api/steering';
 	import type { SessionEnrolmentRow, SessionSteeringRow, VerifierCounts } from '$lib/api/steering';
 	import { proxyEvents } from '$lib/ws.svelte';
@@ -13,11 +12,10 @@
 		sessionId: string;
 		now: number;
 		verifierEnabled: boolean;
-		onJumpTo: (requestId: number) => void;
 		grouped?: boolean;
 	}
 
-	let { sessionId, now, verifierEnabled, onJumpTo, grouped = false }: Props = $props();
+	let { sessionId, now, verifierEnabled, grouped = false }: Props = $props();
 
 	const scpExpandKey = $derived(`session:${sessionId}:controls-expanded`);
 
@@ -94,74 +92,69 @@
 		});
 	});
 
-	const steererEntries = $derived.by<SteererEntry[]>(() => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
-		const byName = new Map<string, SteererEntry>();
+	const steererRows = $derived.by<SteererListRow[]>(() => {
+		const stats: Record<string, { evaluated: number; fired: number }> = {};
+		for (const row of steeringRows) {
+			if (!row.verdict) continue;
+			const key = row.steerer_name ?? `intervention-${row.intervention_id}`;
+			const stat = (stats[key] ??= { evaluated: 0, fired: 0 });
+			stat.evaluated += 1;
+			if (row.verdict === 'fired') stat.fired += 1;
+		}
+		const list: SteererListRow[] = [];
+		const seen: string[] = [];
 		for (const e of enrolments) {
 			if (e.disenrolled_at !== null) continue;
 			const key = e.steerer_name ?? `enrolment-${e.enrolment_id}`;
-			byName.set(key, {
-				steererDisplayName: e.steerer_display_name,
-				steererName: e.steerer_name,
-				description: null,
-				authority: e.authority,
+			seen.push(key);
+			const stat = stats[key];
+			list.push({
+				key,
+				name: e.steerer_display_name ?? e.steerer_name ?? 'unknown',
 				mode: e.mode,
-				enrolled: true,
-				events: []
+				authority: e.authority,
+				enrolmentId: e.enrolment_id,
+				tally:
+					key === 'verifier' && verifierCounts
+						? verifierTally(verifierCounts)
+						: steererTally(stat?.evaluated ?? 0, stat?.fired ?? 0)
 			});
 		}
 		for (const row of steeringRows) {
 			if (!row.verdict) continue;
 			const key = row.steerer_name ?? `intervention-${row.intervention_id}`;
-			let entry = byName.get(key);
-			if (!entry) {
-				entry = {
-					steererDisplayName: row.steerer_display_name,
-					steererName: row.steerer_name,
-					description: null,
-					authority: row.authority,
-					mode: row.mode,
-					enrolled: false,
-					events: []
-				};
-				byName.set(key, entry);
-			}
-			entry.events.push({
-				createdAt: row.created_at,
-				verdict: row.verdict,
-				confidence: row.confidence,
-				gateReason: row.gate_reason,
-				payloadText: row.payload_text,
-				triggerRequestId: row.trigger_request_id,
-				sentRequestId: row.sent_request_id
+			if (seen.includes(key)) continue;
+			seen.push(key);
+			const stat = stats[key] ?? { evaluated: 0, fired: 0 };
+			list.push({
+				key,
+				name: row.steerer_display_name ?? row.steerer_name ?? 'unknown',
+				mode: row.mode,
+				authority: row.authority,
+				enrolmentId: null,
+				tally: steererTally(stat.evaluated, stat.fired)
 			});
 		}
-		const list = Array.from(byName.values());
-		if (verifierEnabled && !byName.has('verifier')) {
+		if (verifierEnabled && !seen.includes('verifier')) {
 			list.push({
-				steererDisplayName: 'Verifier',
-				steererName: 'verifier',
-				description: null,
-				authority: null,
+				key: 'verifier',
+				name: 'Verifier',
 				mode: null,
-				enrolled: false,
-				events: [],
-				tally: verifierCounts ? verifierTally(verifierCounts) : 'enabled'
+				authority: null,
+				enrolmentId: null,
+				tally: verifierCounts ? verifierTally(verifierCounts) : steererTally(0, 0)
 			});
 		}
 		return list;
 	});
 
 	function verifierTally(c: VerifierCounts): string {
-		const evaluated = c.evaluated === undefined ? '' : `${c.evaluated} evaluated · `;
-		return c.fired === 0 && c.evaluated !== undefined
-			? `${evaluated}0 fired`
-			: `${evaluated}${c.fired} fired · ${c.delivered} delivered`;
+		return steererTally(c.evaluated ?? 0, c.fired, c.delivered);
 	}
 
 	const metaLabel = $derived(
-		steererEntries.length > 0
-			? `${steererEntries.length} ${steererEntries.length === 1 ? 'steerer' : 'steerers'}`
+		steererRows.length > 0
+			? `${steererRows.length} ${steererRows.length === 1 ? 'steerer' : 'steerers'}`
 			: ''
 	);
 </script>
@@ -176,13 +169,18 @@
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		{#if steererEntries.length > 0}
+		{#if steererRows.length > 0}
 			<span class="scp-meta">{metaLabel}</span>
 		{/if}
 	{/snippet}
 	<div class="scp-body">
-		<SessionSteeringSection {sessionId} {now} embedded />
-		<AgentsSteerersBand steerers={steererEntries} {onJumpTo} embedded />
+		<SessionSteeringSection
+			{sessionId}
+			{now}
+			embedded
+			steerers={steererRows}
+			onChanged={() => (steeringReloadKey += 1)}
+		/>
 	</div>
 </SectionCard>
 

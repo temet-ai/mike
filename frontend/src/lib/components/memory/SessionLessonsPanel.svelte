@@ -3,6 +3,7 @@
 	import { getContext } from 'svelte';
 	import { resolve } from '$app/paths';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import { ApiError } from '$lib/api';
 	import { getSessionLessons, type SessionLessons } from '$lib/api/sessionLessons';
@@ -149,7 +150,7 @@
 										last shown {formatRelative(lesson.last_injected_at)}
 									</span>
 								</div>
-								<p class="slp-text">{lesson.lesson_text}</p>
+								<p class="slp-text"><InlineMarkdown text={lesson.lesson_text} /></p>
 							</li>
 						{/each}
 					</ul>
@@ -178,7 +179,7 @@
 										recorded {formatRelative(lesson.created_at)}
 									</span>
 								</div>
-								<p class="slp-text">{lesson.lesson_text}</p>
+								<p class="slp-text"><InlineMarkdown text={lesson.lesson_text} /></p>
 							</li>
 						{/each}
 					</ul>
@@ -284,8 +285,7 @@
 
 	.slp-text {
 		margin: 0;
-		white-space: pre-wrap;
-		word-break: break-word;
+		overflow-wrap: anywhere;
 		font-size: var(--text-sm);
 		line-height: var(--leading-body);
 		color: var(--text-1);

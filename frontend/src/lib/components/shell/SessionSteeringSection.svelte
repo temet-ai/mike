@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { untrack, getContext } from 'svelte';
+	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import {
 		getSessionSteeringPage,
-		getSessionEnrolments,
 		listSteerers,
 		enrolSession,
 		disenrolSession,
@@ -13,7 +12,6 @@
 	} from '$lib/api/steering';
 	import type {
 		SessionSteeringRow,
-		SessionEnrolmentRow,
 		SessionEvaluationRow,
 		SteeringVocabulary
 	} from '$lib/api/steering';
@@ -25,25 +23,26 @@
 	import { proxyEvents } from '$lib/ws.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import InterventionRow from './InterventionRow.svelte';
-	import { UserPlus, UserMinus, ChevronDown, ChevronUp } from '@lucide/svelte';
-	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
-	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
+	import { UserPlus, UserMinus } from '@lucide/svelte';
+	import type { SteererListRow } from './steererList';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 
 	interface Props {
 		sessionId: string;
 		now: number;
 		embedded?: boolean;
+		/** The session's steerers, one row each; the parent builds them from enrolments and evaluations. */
+		steerers: SteererListRow[];
+		/** Called after an enrolment or disenrolment so the parent reloads its list. */
+		onChanged?: () => void;
 	}
 
-	let { sessionId, now: _now, embedded = false }: Props = $props();
+	let { sessionId, now: _now, embedded = false, steerers, onChanged }: Props = $props();
 
 	let rows = $state<SessionSteeringRow[]>([]);
 	let totalCount = $state(0);
 	let loadingMore = $state(false);
 	let loadMoreError = $state<string | null>(null);
-	let enrolments = $state<SessionEnrolmentRow[]>([]);
-	let enrolLoaded = $state(false);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let loaded = $state(false);
@@ -111,6 +110,7 @@
 			await enrolSession(sessionId, body);
 			enrolPanelOpen = false;
 			reloadKey += 1;
+			onChanged?.();
 		} catch (err) {
 			enrolError = err instanceof ApiError ? err.message : String(err);
 		} finally {
@@ -125,6 +125,7 @@
 		try {
 			await disenrolSession(sessionId, enrolmentId);
 			reloadKey += 1;
+			onChanged?.();
 		} catch (err) {
 			disenrolError = err instanceof ApiError ? err.message : String(err);
 		} finally {
@@ -174,25 +175,6 @@
 					if (sessionId !== sid) return;
 					evaluationCount = 0;
 					evaluationCountLoaded = true;
-				});
-		});
-	});
-
-	$effect(() => {
-		const sid = sessionId;
-		void reloadKey;
-		untrack(() => {
-			if (!sid) return;
-			getSessionEnrolments(sid)
-				.then((enrolRows) => {
-					if (sessionId !== sid) return;
-					enrolments = enrolRows;
-					enrolLoaded = true;
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					enrolments = [];
-					enrolLoaded = true;
 				});
 		});
 	});
@@ -307,7 +289,6 @@
 		});
 	});
 
-	const activeEnrolments = $derived(enrolments.filter((e) => e.disenrolled_at === null));
 	const timeline = $derived(mergeTimeline(rows, evaluations, sessionId));
 	const firedCount = $derived(timeline.filter((e) => e.row.verdict === 'fired').length);
 	const otherCount = $derived(timeline.length - firedCount);
@@ -324,33 +305,11 @@
 		return label;
 	});
 
-	const suppress = $derived(
-		enrolLoaded && enrolments.length === 0 && evaluationCountLoaded && evaluationCount === 0
-	);
+	const suppress = $derived(steerers.length === 0 && evaluationCountLoaded && evaluationCount === 0);
 
 	const sessionBasePath = $derived(
 		`/sessions/${encodeURIComponent(page.params.sessionId ?? sessionId)}`
 	);
-
-	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
-	let enrolExpandedLocal = $state<Record<number, boolean>>({});
-
-	function enrolOpenKey(enrolmentId: number): string {
-		return `session:${sessionId}:enrol:${enrolmentId}-open`;
-	}
-
-	function isEnrolExpanded(enrolmentId: number): boolean {
-		if (collapseStore) return collapseStore.isExpanded(enrolOpenKey(enrolmentId), true);
-		return enrolExpandedLocal[enrolmentId] ?? true;
-	}
-
-	function toggleEnrol(enrolmentId: number): void {
-		if (collapseStore) {
-			collapseStore.toggle(enrolOpenKey(enrolmentId));
-			return;
-		}
-		enrolExpandedLocal = { ...enrolExpandedLocal, [enrolmentId]: !isEnrolExpanded(enrolmentId) };
-	}
 </script>
 
 {#if !suppress}
@@ -360,91 +319,52 @@
 		aria-label="Steering activity"
 	>
 		<div class="sss-header">
-			<span class="sss-title panel-subhd">Steering activity</span>
-			{#if rows.length > 0}
-				<span class="sss-count">{countLabel}</span>
-			{/if}
-			{#if activeEnrolments.length > 0}
-				<span class="sss-enrol-chip-backing">
-					<span class="sss-enrol-chip" data-augmented-ui="tl-clip br-clip border">
-						{activeEnrolments.length === 1 ? '1 enrolled' : `${activeEnrolments.length} enrolled`}
-					</span>
-				</span>
-			{/if}
-			<span class="sss-enrol-btn-backing">
-				<button
-					type="button"
-					class="sss-enrol-btn"
-					data-augmented-ui="tr-clip bl-clip border"
-					onclick={openEnrolPanel}
-					aria-expanded={enrolPanelOpen}
-					aria-label="Enrol session in a steerer"
-					title="Enrol in a steerer"
-				>
-					<UserPlus size={11} aria-hidden="true" />
-					{#if enrolPanelOpen}
-						<ChevronUp size={10} aria-hidden="true" />
-					{:else}
-						<ChevronDown size={10} aria-hidden="true" />
-					{/if}
-				</button>
-			</span>
+			<span class="sss-title panel-subhd">Steerers</span>
+			<button
+				type="button"
+				class="sss-enrol-btn"
+				onclick={openEnrolPanel}
+				aria-expanded={enrolPanelOpen}
+				aria-label="Enrol session in a steerer"
+			>
+				<UserPlus size={11} aria-hidden="true" />
+				Enrol
+			</button>
 		</div>
 
-		{#if activeEnrolments.length > 0}
-			<div class="sss-enrolments">
-				{#each activeEnrolments as e (e.enrolment_id)}
-					{@const enrolOpen = isEnrolExpanded(e.enrolment_id)}
-					{@const enrolName = e.steerer_display_name ?? e.steerer_name ?? 'unknown'}
-					<div class="sss-enrol-row" data-augmented-ui="tl-clip br-clip border">
+		<ul class="sss-steerers" role="list">
+			{#each steerers as steerer (steerer.key)}
+				<li class="sss-steerer">
+					<span class="sss-steerer-name entity-name">{steerer.name}</span>
+					<span class="sss-steerer-tags">
+						{[
+							steerer.mode ? (STEERING_MODE_LABELS[steerer.mode as SteeringMode] ?? steerer.mode) : null,
+							steerer.authority
+								? (AUTHORITY_LABELS[steerer.authority as Authority] ?? steerer.authority)
+								: null
+						]
+							.filter((t) => t !== null)
+							.join(' · ')}
+					</span>
+					<span class="sss-steerer-tally">{steerer.tally}</span>
+					{#if steerer.enrolmentId !== null}
+						{@const enrolmentId = steerer.enrolmentId}
 						<button
 							type="button"
-							class="sss-enrol-toggle"
-							onclick={() => toggleEnrol(e.enrolment_id)}
-							aria-expanded={enrolOpen}
-							aria-label="{enrolOpen ? 'Collapse' : 'Expand'} {enrolName}"
+							class="sss-disenrol-btn"
+							disabled={disenrollingId === enrolmentId}
+							onclick={() => handleDisenrol(enrolmentId)}
+							aria-label="Disenrol from {steerer.name}"
 						>
-							<DisclosureMarker open={enrolOpen} size={12} />
-							<span class="sss-enrol-name entity-name">{enrolName}</span>
+							<UserMinus size={10} aria-hidden="true" />
+							{disenrollingId === enrolmentId ? '…' : 'Disenrol'}
 						</button>
-						{#if enrolOpen}
-							<div class="sss-enrol-details">
-								{#if e.mode}
-									<span class="sss-enrol-tag-backing">
-										<span class="sss-enrol-tag" data-augmented-ui="tl-clip br-clip border"
-											>{STEERING_MODE_LABELS[e.mode as SteeringMode] ?? e.mode}</span
-										>
-									</span>
-								{/if}
-								{#if e.authority}
-									<span class="sss-enrol-tag-backing">
-										<span class="sss-enrol-tag" data-augmented-ui="tl-clip br-clip border"
-											>{AUTHORITY_LABELS[e.authority as Authority] ?? e.authority}</span
-										>
-									</span>
-								{/if}
-								<span class="sss-disenrol-btn-backing">
-									<button
-										type="button"
-										class="sss-disenrol-btn"
-										data-augmented-ui="tr-clip bl-clip border"
-										disabled={disenrollingId === e.enrolment_id}
-										onclick={() => handleDisenrol(e.enrolment_id)}
-										aria-label="Disenrol from {enrolName}"
-										title="Disenrol"
-									>
-										<UserMinus size={10} aria-hidden="true" />
-										{disenrollingId === e.enrolment_id ? '…' : 'Disenrol'}
-									</button>
-								</span>
-							</div>
-						{/if}
-					</div>
-				{/each}
-				{#if disenrolError}
-					<p class="sss-inline-error" role="alert">{disenrolError}</p>
-				{/if}
-			</div>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+		{#if disenrolError}
+			<p class="sss-inline-error" role="alert">{disenrolError}</p>
 		{/if}
 
 		{#if enrolPanelOpen}
@@ -636,11 +556,99 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 16px 0 8px;
+		padding: 0;
 	}
 
 	.sss-section--embedded {
-		padding: 14px 16px;
+		padding: 0;
+	}
+
+	.sss-enrol-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: auto;
+		padding: 2px 6px;
+		border: var(--hairline, 1px) solid var(--border-subtle);
+		background: transparent;
+		font-family: var(--font-mono, monospace);
+		font-size: max(11px, var(--text-floor, 0px));
+		color: var(--text-2);
+		cursor: pointer;
+	}
+	.sss-enrol-btn:hover {
+		color: var(--text-strong);
+		border-color: var(--border-default);
+	}
+	.sss-enrol-btn:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+
+	.sss-steerers {
+		display: flex;
+		flex-direction: column;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.sss-steerer {
+		display: grid;
+		grid-template-columns: 12rem max-content 1fr auto;
+		align-items: center;
+		column-gap: var(--space-3, 12px);
+		padding: 5px 0;
+		border-top: var(--hairline, 1px) solid var(--border-subtle);
+	}
+	.sss-steerer:first-child {
+		border-top: none;
+	}
+	.sss-steerer-name {
+		color: var(--text-strong);
+	}
+	.sss-steerer-tags,
+	.sss-steerer-tally {
+		font-family: var(--font-mono, monospace);
+		font-size: max(11px, var(--text-floor, 0px));
+		color: var(--text-3);
+	}
+	.sss-steerer-tally {
+		grid-column: 4;
+		grid-row: 1;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+	.sss-disenrol-btn {
+		grid-column: 3;
+		grid-row: 1;
+		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 1px 5px;
+		border: var(--hairline, 1px) solid var(--border-subtle);
+		background: transparent;
+		font-family: var(--font-mono, monospace);
+		font-size: max(10px, var(--text-floor, 0px));
+		color: var(--text-2);
+		cursor: pointer;
+		opacity: 0;
+	}
+	.sss-steerer:hover .sss-disenrol-btn,
+	.sss-steerer:focus-within .sss-disenrol-btn {
+		opacity: 1;
+	}
+	.sss-disenrol-btn:hover {
+		color: var(--status-danger-fg);
+		border-color: var(--status-danger-border);
+	}
+	.sss-disenrol-btn:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 1px;
+	}
+	.sss-disenrol-btn:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
 	}
 
 	.sss-header {
@@ -648,35 +656,6 @@
 		align-items: center;
 		gap: 8px;
 		flex-wrap: wrap;
-	}
-
-	.sss-count {
-		font-family: var(--font-mono, monospace);
-		font-size: max(11px, var(--text-floor, 0px));
-		color: var(--text-2);
-	}
-
-	.sss-enrol-chip-backing {
-		display: inline-flex;
-		flex-shrink: 0;
-		background: var(--surface-card);
-	}
-	.sss-enrol-chip {
-		--edge: 5px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-steering-border);
-		display: inline-flex;
-		align-items: center;
-		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
-		background: var(--status-steering-bg);
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 600;
-		color: var(--status-steering-fg);
-		text-transform: uppercase;
-		white-space: nowrap;
 	}
 
 	.sss-skeleton {
@@ -775,74 +754,6 @@
 		outline-offset: 2px;
 	}
 
-	.sss-enrol-btn-backing {
-		display: inline-flex;
-		margin-left: auto;
-		flex-shrink: 0;
-		background: var(--surface-card);
-	}
-	.sss-enrol-btn {
-		--edge: 5px;
-		--aug-tr: var(--edge);
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
-		display: inline-flex;
-		align-items: center;
-		gap: 3px;
-		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
-		background: transparent;
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-3);
-		cursor: pointer;
-	}
-
-	.sss-enrol-btn:hover {
-		--aug-border-bg: var(--status-steering-border);
-		color: var(--status-steering-fg);
-	}
-
-	.sss-enrolments {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.sss-enrol-row {
-		--edge: 6px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-steering-border);
-		display: flex;
-		flex-direction: column;
-		background: var(--status-steering-bg);
-	}
-
-	.sss-enrol-toggle {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		width: 100%;
-		padding: 4px 8px;
-		border: none;
-		background: transparent;
-		text-align: left;
-		cursor: pointer;
-		font: inherit;
-		color: inherit;
-	}
-
-	.sss-enrol-toggle:hover {
-		background: color-mix(in srgb, var(--status-steering-bg) 60%, var(--surface-2) 40%);
-	}
-
-	.sss-enrol-toggle:focus-visible {
-		outline: none;
-		box-shadow: inset 0 0 0 2px var(--interactive-focus-ring);
-	}
-
 	.sss-activity-toggle {
 		display: flex;
 		align-items: center;
@@ -858,7 +769,7 @@
 	}
 
 	.sss-activity-toggle:hover {
-		background: color-mix(in srgb, var(--status-steering-bg) 60%, var(--surface-2) 40%);
+		background: var(--interactive-hover-surface);
 		color: var(--text-strong);
 	}
 
@@ -880,83 +791,17 @@
 		color: var(--text-faint);
 	}
 
-	.sss-enrol-name {
-		color: var(--status-steering-fg);
-		flex: 1;
-	}
-
-	.sss-enrol-details {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding: 0 8px 6px 26px;
-	}
-
-	.sss-enrol-tag-backing {
-		display: inline-flex;
-		background: var(--status-steering-bg);
-	}
-	.sss-enrol-tag {
-		--edge: 3px;
-		--aug-tl: var(--edge);
-		--aug-br: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--border-subtle);
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		color: var(--text-3);
-		padding: calc(var(--edge) + 1px) calc(var(--edge) + 1px);
-		background: var(--surface-card);
-	}
-
-	.sss-disenrol-btn-backing {
-		display: inline-flex;
-		background: var(--status-steering-bg);
-	}
-	.sss-disenrol-btn {
-		--edge: 4px;
-		--aug-tr: var(--edge);
-		--aug-bl: var(--edge);
-		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-danger-border);
-		display: inline-flex;
-		align-items: center;
-		gap: 3px;
-		padding: calc(var(--edge) + 1px) calc(var(--edge) + 3px);
-		background: var(--status-danger-bg);
-		font-family: var(--font-mono, monospace);
-		font-size: max(10px, var(--text-floor, 0px));
-		font-weight: 600;
-		color: var(--status-danger-fg);
-		cursor: pointer;
-	}
-
-	.sss-disenrol-btn:hover {
-		background: var(--status-danger-border);
-	}
-
-	.sss-disenrol-btn:focus-visible {
-		outline: none;
-		box-shadow: inset 0 0 0 2px var(--interactive-focus-ring);
-	}
-
-	.sss-disenrol-btn:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
 	.sss-enrol-panel {
 		--edge: 8px;
 		--aug-tl: var(--edge);
 		--aug-br: var(--edge);
 		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-steering-border);
+		--aug-border-bg: var(--border-default);
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
 		padding: calc(var(--edge) + 4px);
-		background: var(--status-steering-bg);
+		background: var(--surface-2);
 	}
 
 	.sss-panel-loading,
@@ -983,7 +828,7 @@
 	.sss-panel-new-steerer-backing {
 		display: inline-flex;
 		margin-left: auto;
-		background: var(--status-steering-bg);
+		background: var(--surface-2);
 	}
 	.sss-panel-new-steerer {
 		--edge: 4px;
@@ -1049,16 +894,16 @@
 
 	.sss-enrol-submit-backing {
 		display: inline-flex;
-		background: var(--status-steering-bg);
+		background: var(--surface-2);
 	}
 	.sss-enrol-submit {
 		--edge: 4px;
 		--aug-tr: var(--edge);
 		--aug-bl: var(--edge);
 		--aug-border-all: 1px;
-		--aug-border-bg: var(--status-steering-border);
+		--aug-border-bg: var(--border-default);
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 5px);
-		background: var(--status-steering-bg);
+		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
 		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
@@ -1067,7 +912,7 @@
 	}
 
 	.sss-enrol-submit:hover {
-		background: var(--status-steering-border);
+		background: var(--interactive-hover-surface);
 	}
 
 	.sss-enrol-submit:disabled {
@@ -1077,7 +922,7 @@
 
 	.sss-enrol-cancel-backing {
 		display: inline-flex;
-		background: var(--status-steering-bg);
+		background: var(--surface-2);
 	}
 	.sss-enrol-cancel {
 		--edge: 4px;

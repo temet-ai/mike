@@ -67,39 +67,31 @@
 		{#each groups as row (row.stage)}
 			<li class="sds-row" data-slot="session-delivery-stage" data-outcome={outcome}>
 				<span class="sds-name">{stageLabel(row.stage)}</span>
-				<span class="sds-dim sds-reasons">
-					{#if row.reasons.length === 1 && (outcome === 'applied' || !row.reasons[0]?.label)}
-						{plural(row.total, 'request')}
-					{:else}
-						{#each row.reasons as reason, index (index)}
-							{#if index > 0}
-								<span aria-hidden="true">·</span>
-							{/if}
-							<span class:sds-failed={reason.failed}>
-								{reason.label || 'other'}
-								{reason.count}
-							</span>
-						{/each}
-					{/if}
-				</span>
+				{#if row.reasons.length === 1 && (outcome === 'applied' || !row.reasons[0]?.label)}
+					<span class="sds-line">{plural(row.total, 'request')}</span>
+				{:else}
+					{#each row.reasons as reason, index (index)}
+						<span class="sds-line" class:sds-failed={reason.failed}>
+							{reason.label || 'other'}
+							{reason.count}
+						</span>
+					{/each}
+				{/if}
 				{#if outcome === 'applied'}
-					<span class="sds-dim">·</span>
-					<DeliveryRequestLink
-						{sessionId}
-						requestId={row.firstRequestId}
-						label={`#${row.firstRequestId}`}
-					/>
+					<span class="sds-line">
+						<DeliveryRequestLink
+							{sessionId}
+							requestId={row.firstRequestId}
+							label={`#${row.firstRequestId}`}
+						/>
+					</span>
 				{/if}
 			</li>
 		{/each}
 	</ul>
 {/snippet}
 
-<div
-	class="sds"
-	class:sds--split={applied.length > 0 && notApplied.length > 0}
-	data-slot="session-delivery-stages"
->
+<div class="sds" data-slot="session-delivery-stages">
 	{#if applied.length > 0}
 		<section class="sds-section" aria-label="Changes applied to requests">
 			<h4 class="sds-heading">Applied to requests ({applied.length})</h4>
@@ -120,12 +112,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);
-	}
-	.sds--split {
-		display: grid;
-		grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-		align-items: start;
-		gap: var(--space-4) var(--space-6);
 	}
 	.sds-section {
 		display: flex;
@@ -148,40 +134,26 @@
 		color: var(--red-bright);
 	}
 	.sds-list {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
+		column-count: 4;
+		column-gap: var(--space-6);
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	.sds-section--unchanged .sds-list {
-		display: block;
-		column-count: 3;
-		column-gap: var(--space-6);
-	}
-	.sds-section--unchanged .sds-row {
-		break-inside: avoid;
-		margin-bottom: var(--space-1);
-	}
 	.sds-row {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
+		flex-direction: column;
+		break-inside: avoid;
+		margin-bottom: var(--space-2);
 		font-size: var(--text-sm);
 	}
 	.sds-name {
 		font-family: var(--font-mono, monospace);
 		color: var(--text-1);
 	}
-	.sds-reasons {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: var(--space-1);
-	}
-	.sds-dim {
+	.sds-line {
 		font-size: var(--text-xs);
 		color: var(--text-3);
+		overflow-wrap: anywhere;
 	}
 </style>
