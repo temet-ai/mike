@@ -312,7 +312,8 @@ mod tests {
 
     #[tokio::test]
     async fn apply_client_copy_in_the_tools_declines_on_every_request() -> anyhow::Result<()> {
-        let state = crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+        let state =
+            crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
         crate::state::serve_every_stage_for_tests(&state);
         let session = "11111111-1111-4111-8111-111111111111";
         for raw in [WITH_CLIENT_COPY, WITH_CLIENT_COPY_AND_A_LOADED_TOOL] {
@@ -326,18 +327,18 @@ mod tests {
     #[tokio::test]
     async fn apply_client_fetching_the_declared_tools_mid_session_keeps_the_tools_block()
     -> anyhow::Result<()> {
-        let state = crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+        let state =
+            crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
         crate::state::serve_every_stage_for_tests(&state);
         let session = "22222222-2222-4222-8222-222222222222";
         let (before, _) = decision_with_client_serving(&state, session, BODY).await?;
-        let fetched = crate::api::session_proxy_tools::get_proxy_tools(
-            axum::extract::State(state.clone()),
-            axum::extract::Path(session.to_owned()),
-        )
-        .await;
+        let fetched = crate::api::session_proxy_tools::served_tools(&state);
         anyhow::ensure!(fetched.is_ok(), "the client's fetch must be answered");
         let (after, reason) = decision_with_client_serving(&state, session, BODY).await?;
-        anyhow::ensure!(before, "mike declares for a session whose tools lack a copy");
+        anyhow::ensure!(
+            before,
+            "mike declares for a session whose tools lack a copy"
+        );
         anyhow::ensure!(
             after,
             "a fetch mid-session must not drop a tool the thread already holds: {reason}"
@@ -348,7 +349,10 @@ mod tests {
     #[tokio::test]
     async fn apply_client_copy_with_the_toggle_off_is_declared() -> anyhow::Result<()> {
         let (changed, reason) = decline_reason(WITH_CLIENT_COPY, TurnOrigin::Primary).await?;
-        assert!(changed, "with client serving off, mike answers the roster: {reason}");
+        assert!(
+            changed,
+            "with client serving off, mike answers the roster: {reason}"
+        );
         Ok(())
     }
 

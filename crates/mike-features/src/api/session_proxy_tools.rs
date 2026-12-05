@@ -30,10 +30,14 @@ pub async fn get_proxy_tools(
     Path(id): Path<String>,
 ) -> Result<Json<ToolsResponse>, StatusCode> {
     parse_session(&id)?;
-    crate::api::client_serves::require_client_serves(&state, "client_serves_proxy_tools")?;
     Ok(Json(ToolsResponse {
-        tools: declare::declared_tool_values(),
+        tools: served_tools(&state)?,
     }))
+}
+
+pub fn served_tools(state: &AppState) -> Result<Vec<Value>, StatusCode> {
+    crate::api::client_serves::require_client_serves(state, "client_serves_proxy_tools")?;
+    Ok(declare::declared_tool_values())
 }
 
 pub async fn post_proxy_tool(

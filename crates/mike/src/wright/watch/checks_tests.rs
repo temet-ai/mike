@@ -382,6 +382,7 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
             "decisions_health",
             "hook_errors",
             "idle_polls",
+            "injection_repeats",
             "llm_role_errors",
             "log_errors",
             "log_warnings",

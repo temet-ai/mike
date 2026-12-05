@@ -2,13 +2,18 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use std::sync::LazyLock;
+
 use crate::store::persistence::messages::delta::COMPACTION_CONTINUATION_MARKER;
 use crate::wire::manifest::sha256_hex;
+use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX, TAG};
 
-const FORMS: [(&str, &str); 2] = [
-    ("<system-reminder source=\"", "</system-reminder>"),
-    ("&lt;system-reminder source=\"", "&lt;/system-reminder>"),
-];
+static FORMS: LazyLock<[(String, String); 2]> = LazyLock::new(|| {
+    [
+        (format!("{OPEN_PREFIX} source=\""), CLOSE.to_owned()),
+        (format!("&lt;{TAG} source=\""), format!("&lt;/{TAG}>")),
+    ]
+});
 const SOURCE_MARK: &str = "system-reminder source=";
 const SUMMARY_MESSAGES: usize = 3;
 const SUMMARY_WINDOW_BYTES: usize = 200;
@@ -141,7 +146,7 @@ fn collect_texts<'v>(content: &'v Value, out: &mut Vec<&'v str>) {
 
 pub fn blocks_in(text: &str) -> Vec<BlockKey> {
     let mut found = Vec::new();
-    for (open, close) in FORMS {
+    for (open, close) in FORMS.iter() {
         let mut rest = text;
         while let Some((key, after)) = next_block(rest, open, close) {
             found.push(key);
