@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { ChevronRight } from '@lucide/svelte';
+	import { ChevronRight, Timer } from '@lucide/svelte';
 	import { summariseCommand } from '$lib/components/tool-calls/toolSummary';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import InstrumentReadout from '$lib/components/shared/InstrumentReadout.svelte';
@@ -196,6 +196,7 @@
 
 <SectionCard
 	title="Where the time went"
+	titleIcon={Timer}
 	collapsible
 	bordered={!grouped}
 	{sectionKey}
