@@ -216,8 +216,27 @@
 	}
 	.sfn--compact {
 		--edge: 3px;
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
 		padding: 3px 6px;
-		max-width: 160px;
+		max-width: 320px;
+	}
+	.sfn--compact .sfn-title {
+		min-width: 0;
+		padding-right: 10px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.sfn--compact .sfn-dot {
+		top: 50%;
+		transform: translateY(-50%);
+	}
+	.sfn--compact .sfn-badge {
+		align-self: center;
+		flex-shrink: 0;
+		padding-right: 8px;
 	}
 	.sfn--dimmed {
 		opacity: 0.5;

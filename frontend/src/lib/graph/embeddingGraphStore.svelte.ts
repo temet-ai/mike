@@ -1,5 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { layoutGraph, type LayoutEdge, type LayoutNode } from './forceLayout';
+import { layoutGraph, layoutRing, type LayoutEdge, type LayoutNode } from './forceLayout';
+import { sessionDisplayName } from '$lib/sessionName';
+import { shortSessionId } from '$lib/format';
 import {
 	getSessionEmbeddingGraph,
 	type EmbeddingSource,
@@ -49,6 +51,19 @@ export interface GraphViewport {
 	height: number;
 }
 
+/** `force` clusters by similarity; `ring` spreads the neighbours round the centre across the whole viewport. */
+export type GraphLayout = 'force' | 'ring';
+
+/**
+ * The name every other surface shows for the session: its title, else its project's folder, else
+ * the short id. An untitled session's folder is shared with its neighbours, so the short id follows it.
+ */
+function nodeName(id: string, title: string | null, projectPath: string | null): string {
+	const name = sessionDisplayName({ id, title, project: projectPath });
+	const short = shortSessionId(id);
+	return (title ?? '').trim() === '' && name !== short ? `${name} · ${short}` : name;
+}
+
 const EXPAND_K = 8;
 const EXPAND_SEED_RADIUS = 90;
 const DEFAULT_VIEWPORT: GraphViewport = { width: 960, height: 560 };
@@ -77,6 +92,7 @@ export class EmbeddingGraphStore {
 	generation = $state(0);
 
 	#viewport: GraphViewport = DEFAULT_VIEWPORT;
+	#layout: GraphLayout = 'force';
 	#fetchSessionGraph: SessionGraphFetcher;
 
 	constructor(fetchSessionGraph: SessionGraphFetcher = getSessionEmbeddingGraph) {
@@ -85,6 +101,23 @@ export class EmbeddingGraphStore {
 
 	get viewport(): GraphViewport {
 		return this.#viewport;
+	}
+
+	/** Sets the area the next layout fills, and optionally how it fills it. */
+	setViewport(viewport: GraphViewport, layout?: GraphLayout): void {
+		this.#viewport = viewport;
+		if (layout) this.#layout = layout;
+	}
+
+	#place(
+		nodes: readonly LayoutNode[],
+		edges: readonly LayoutEdge[],
+		seed = 0
+	): ReturnType<typeof layoutGraph> {
+		const { width, height } = this.#viewport;
+		return this.#layout === 'ring'
+			? layoutRing(nodes, width, height, this.centreId)
+			: layoutGraph(nodes, edges, width, height, this.centreId, seed);
 	}
 
 	readonly visibleNodes = $derived(Array.from(this.nodes.values()));
@@ -135,13 +168,7 @@ export class EmbeddingGraphStore {
 			to: e.to,
 			similarity: e.similarity
 		}));
-		const positions = layoutGraph(
-			layoutNodes,
-			layoutEdges,
-			viewport.width,
-			viewport.height,
-			this.centreId
-		);
+		const positions = this.#place(layoutNodes, layoutEdges);
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		const posById = new Map(positions.map((p) => [p.id, p]));
 
@@ -150,7 +177,7 @@ export class EmbeddingGraphStore {
 				const pos = posById.get(n.session_id) ?? { x: viewport.width / 2, y: viewport.height / 2 };
 				this.nodes.set(n.session_id, {
 					id: n.session_id,
-					title: n.title,
+					title: nodeName(n.session_id, n.title, n.project_path),
 					outcome: n.outcome,
 					lastSeen: n.last_seen,
 					lastStatus: n.last_status ?? '',
@@ -172,7 +199,7 @@ export class EmbeddingGraphStore {
 				const pos = posById.get(n.session_id) ?? { x: viewport.width / 2, y: viewport.height / 2 };
 				this.nodes.set(n.session_id, {
 					id: n.session_id,
-					title: n.title,
+					title: nodeName(n.session_id, n.title, graph.project_path),
 					outcome: n.outcome,
 					lastSeen: n.last_seen,
 					lastStatus: n.last_status ?? '',
@@ -216,7 +243,7 @@ export class EmbeddingGraphStore {
 				const angle = (2 * Math.PI * i) / Math.max(1, newNodes.length);
 				this.nodes.set(n.session_id, {
 					id: n.session_id,
-					title: n.title,
+					title: nodeName(n.session_id, n.title, n.project_path),
 					outcome: n.outcome,
 					lastSeen: n.last_seen,
 					lastStatus: n.last_status ?? '',
@@ -325,14 +352,7 @@ export class EmbeddingGraphStore {
 			to: e.to,
 			similarity: e.similarity
 		}));
-		const positions = layoutGraph(
-			layoutNodes,
-			layoutEdges,
-			this.#viewport.width,
-			this.#viewport.height,
-			this.centreId,
-			seed
-		);
+		const positions = this.#place(layoutNodes, layoutEdges, seed);
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		const posById = new Map(positions.map((p) => [p.id, p]));
 		for (const node of this.nodes.values()) {

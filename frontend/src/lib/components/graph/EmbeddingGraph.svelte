@@ -75,7 +75,7 @@
 	let relayoutPresses = $state(0);
 	let autoRelayoutedGeneration = $state<number | null>(null);
 	let fittedGeneration = $state<number | null>(null);
-	let canvasEl: HTMLElement | undefined = undefined;
+	let canvasEl = $state<HTMLElement>();
 
 	let hoveredId = $state<string | null>(null);
 	const activeId = $derived(hoveredId ?? store.selectedId);
@@ -225,6 +225,7 @@
 
 	async function handleRelayout(): Promise<void> {
 		relayoutPresses += 1;
+		fillCanvas();
 		store.relayout({ seed: relayoutPresses, unpinAll: true });
 		await fitAfterRelayout();
 	}
@@ -238,10 +239,7 @@
 		const generation = store.generation;
 		if (generation === autoRelayoutedGeneration) return;
 		const currentNodes = flowNodes;
-		if (currentNodes.length === 0) {
-			autoRelayoutedGeneration = generation;
-			return;
-		}
+		if (currentNodes.length === 0) return;
 		const allMeasured = currentNodes.every(
 			(n) => (n.measured?.width ?? 0) > 0 && (n.measured?.height ?? 0) > 0
 		);
@@ -255,8 +253,29 @@
 				height: n.measured!.height!
 			}))
 		);
+		fillCanvas();
 		store.relayout();
 		void fitAfterRelayout();
+	});
+
+	/** The compact graph is a wide strip: lay the nodes out across the canvas as it is now. */
+	function fillCanvas(): void {
+		if (mode !== 'compact' || !canvasEl) return;
+		const { clientWidth: width, clientHeight: height } = canvasEl;
+		if (width > 0 && height > 0) store.setViewport({ width, height }, 'ring');
+	}
+
+	$effect(() => {
+		if (mode !== 'compact' || !canvasEl) return;
+		let lastWidth = canvasEl.clientWidth;
+		const observer = new ResizeObserver(() => {
+			const width = canvasEl?.clientWidth ?? 0;
+			if (Math.abs(width - lastWidth) < 8) return;
+			lastWidth = width;
+			void handleRelayout();
+		});
+		observer.observe(canvasEl);
+		return () => observer.disconnect();
 	});
 
 	function cardsFitWithinCanvas(): boolean {
@@ -393,7 +412,7 @@
 			edges={flowEdges}
 			{nodeTypes}
 			fitView
-			fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+			fitViewOptions={{ padding: mode === 'compact' ? 0.02 : 0.15, maxZoom: 1 }}
 			minZoom={0.1}
 			maxZoom={2}
 			nodesConnectable={false}
@@ -456,21 +475,17 @@
 		</SvelteFlow>
 	</div>
 
-	{#if mode === 'compact'}
+	{#if mode === 'compact' && selected}
 		<div class="eg-caption" data-slot="embedding-graph-caption">
-			{#if selected}
-				<span class="eg-caption-title">{selected.title}</span>
-				<button
-					type="button"
-					class="eg-caption-open"
-					data-augmented-ui="tl-clip border"
-					onclick={() => onOpenSession(selected.id)}
-				>
-					Open
-				</button>
-			{:else}
-				<span class="eg-caption-hint">click a session to inspect it</span>
-			{/if}
+			<span class="eg-caption-title">{selected.title}</span>
+			<button
+				type="button"
+				class="eg-caption-open"
+				data-augmented-ui="tl-clip border"
+				onclick={() => onOpenSession(selected.id)}
+			>
+				Open
+			</button>
 		</div>
 	{/if}
 
@@ -711,11 +726,18 @@
 	}
 
 	.eg-caption {
+		position: absolute;
+		left: 6px;
+		bottom: 6px;
+		z-index: 5;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-2, 8px);
-		padding-top: var(--space-2, 8px);
+		max-width: min(420px, calc(100% - 12px));
+		padding: 4px 6px;
+		background: var(--surface-card);
+		border: 1px solid var(--border-subtle);
 		font-size: var(--text-caption, 11px);
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
@@ -740,9 +762,6 @@
 	}
 	.eg-caption-open:focus-visible {
 		outline: 2px solid var(--focus);
-	}
-	.eg-caption-hint {
-		font-style: italic;
 	}
 
 	.eg-details {
