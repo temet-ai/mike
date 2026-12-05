@@ -12,6 +12,7 @@ one frame with hairline seams.
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import EvalQuote from './EvalQuote.svelte';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { formatClock, formatDate, formatWhen } from './evalReview';
 	import type { TurnPosition } from './evalReview';
 
@@ -109,7 +110,7 @@ one frame with hairline seams.
 				<p class="esc-quiet">Loading the session</p>
 			{:else}
 				<div class="esc-title-row">
-					<h3 class="esc-title">{summary.title ?? 'Untitled session'}</h3>
+					<h3 class="esc-title">{sessionDisplayName(summary)}</h3>
 					<a class="esc-link" href={sessionHref} data-testid="open-session"
 						>Open the session<ArrowUpRight size={12} aria-hidden="true" /></a
 					>

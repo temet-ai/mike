@@ -38,11 +38,37 @@ const HARNESS_LINE_RE = /^\s*(<command-|<system-reminder)/;
 /** A leading Markdown heading marker: "# Plain writing" reads "Plain writing". */
 const HEADING_MARK_RE = /^\s*#{1,6}\s+/;
 
+/** The longest a prompt headline runs before it is cut at a word break and ends in "…". */
+export const HEADLINE_MAX_CHARS = 80;
+
+/** A sentence ends at ".", "!" or "?" followed by a space; "e.g." and "v1.2" do not end one. */
+const SENTENCE_END_RE = /^(.*?[^\s.][.!?])\s/;
+
+/** A shorter lead is an abbreviation ("e.g.", "No."), not a whole sentence. */
+const MIN_SENTENCE_CHARS = 12;
+
+/** Backticks mark code in a prompt; a name never shows them. */
+const BACKTICK_RE = /`+/g;
+
+/** The first sentence of a line, or its first ~80 characters at a word break ending in "…". */
+function shortenLine(line: string): string {
+	const text = line.replace(BACKTICK_RE, '').replace(/\s+/g, ' ').trim();
+	const first = SENTENCE_END_RE.exec(`${text} `)?.[1];
+	const sentence = first !== undefined && first.length >= MIN_SENTENCE_CHARS ? first : text;
+	if (sentence.length <= HEADLINE_MAX_CHARS) return sentence;
+	const cut = sentence.slice(0, HEADLINE_MAX_CHARS + 1);
+	const space = cut.lastIndexOf(' ');
+	const head =
+		space > HEADLINE_MAX_CHARS / 2 ? cut.slice(0, space) : cut.slice(0, HEADLINE_MAX_CHARS);
+	return `${head.replace(/[\s.,;:!?-]+$/, '')}…`;
+}
+
 /**
  * What an unnamed session is called from its first prompt, or '' when the prompt names nothing.
  * A skill start ("Base directory for this skill: <path>") is named after the skill's folder
  * ("plain-writing skill") because the text under the loader is the skill's own body, not the
- * operator's words. Otherwise the first line the operator wrote, without a heading marker.
+ * operator's words. Otherwise the first sentence of the first line the operator wrote, without
+ * a heading marker or backticks, cut at a word break near 80 characters ("…") when longer.
  */
 export function promptHeadline(raw: string | null | undefined): string {
 	if (typeof raw !== 'string') return '';
@@ -54,5 +80,5 @@ export function promptHeadline(raw: string | null | undefined): string {
 	const line = operatorPromptText(raw)
 		.split('\n')
 		.find((l) => l.trim().length > 0 && !HARNESS_LINE_RE.test(l));
-	return (line ?? '').replace(HEADING_MARK_RE, '').trim();
+	return shortenLine((line ?? '').replace(HEADING_MARK_RE, ''));
 }

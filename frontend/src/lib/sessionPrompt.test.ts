@@ -115,6 +115,25 @@ describe('promptHeadline', () => {
 		);
 		expect(promptHeadline('Fix the retry backoff\nsecond')).toBe('Fix the retry backoff');
 	});
+	it('ends at the first sentence and drops backticks', () => {
+		expect(
+			promptHeadline('Where is the `about` parameter set? I need the `ask` tool docs for kits.')
+		).toBe('Where is the about parameter set?');
+	});
+	it('cuts one long line at a word break with an ellipsis', () => {
+		const long =
+			'investigate why the nightly build of the proxy keeps failing on the arm machine when the cache is cold and the disk is nearly full';
+		const out = promptHeadline(long);
+		expect(out.endsWith('…')).toBe(true);
+		expect(out.length).toBeLessThanOrEqual(81);
+		expect(long.startsWith(out.slice(0, -1))).toBe(true);
+		expect(out).not.toMatch(/\s…$/);
+	});
+	it('keeps an abbreviation inside its sentence', () => {
+		expect(promptHeadline('Use e.g. the cache page to check hits')).toBe(
+			'Use e.g. the cache page to check hits'
+		);
+	});
 	it('is empty when the prompt names nothing', () => {
 		expect(promptHeadline(null)).toBe('');
 		expect(promptHeadline('')).toBe('');

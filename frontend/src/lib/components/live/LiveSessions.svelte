@@ -3,6 +3,7 @@
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import { shortSessionId } from '$lib/format';
 	import { formatDuration, formatRelative, parseIso } from '$lib/time';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
 	import StreamingIndicator from '$lib/components/shared/StreamingIndicator.svelte';
 
@@ -64,8 +65,9 @@
 				{@const session = entry.s}
 				{@const status = entry.status}
 				{@const isLive = entry.isLive}
-				{@const hasTitle = typeof session.title === 'string' && session.title.length > 0}
 				{@const shortId = shortSessionId(session.id)}
+				{@const name = sessionDisplayName(session)}
+				{@const hasTitle = name !== shortId}
 				{@const avg = session.avg_latency_ms}
 				{@const lastSeenIso = isoForLabel(session.last_seen)}
 				<li role="listitem">
@@ -82,7 +84,7 @@
 						<div class="ls-body">
 							<div class="ls-top">
 								{#if hasTitle}
-									<span class="ls-name ls-name--title">{session.title}</span>
+									<span class="ls-name ls-name--title" title={name}>{name}</span>
 								{:else}
 									<span class="ls-name ls-name--mono">{shortId}</span>
 								{/if}
@@ -229,6 +231,9 @@
 		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 500;
 		font-family: var(--font-sans);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.ls-name--mono {
 		font-family: var(--font-mono, monospace);

@@ -464,7 +464,7 @@
 		</span>
 		<div class="session-header__titles">
 			<div class="session-title-row">
-				<h2 class="session-title">{sessionTitle}</h2>
+				<h2 class="session-title" title={sessionTitle}>{sessionTitle}</h2>
 			</div>
 			<span class="session-subtitle">
 				{#if where}{#if project}<a
@@ -650,7 +650,10 @@
 		letter-spacing: -0.01em;
 		color: var(--text-1);
 		min-width: 0;
-		overflow-wrap: anywhere;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.session-subtitle__project {

@@ -879,7 +879,7 @@
 									<entry.icon class="size-4 cmdk-row-icon" aria-hidden="true" />
 									<span class="cmdk-row-text">
 										<span class="cmdk-row-title">
-											<span>{entry.title}</span>
+											<span class="cmdk-row-name" title={entry.title}>{entry.title}</span>
 											{#if entry.kind === 'external'}
 												<ExternalLink class="size-3 cmdk-row-external" aria-hidden="true" />
 											{/if}
@@ -1060,8 +1060,15 @@
 		min-width: 0;
 		flex: 1 1 auto;
 	}
+	.cmdk-row-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.cmdk-row-title {
-		display: inline-flex;
+		display: flex;
+		min-width: 0;
 		align-items: center;
 		gap: var(--space-2);
 		color: var(--text-strong);

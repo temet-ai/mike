@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { Switch } from '$lib/components/ui/switch';
 	import { tick, untrack } from 'svelte';
@@ -661,7 +662,7 @@
 			const found = fetchSession(uuid);
 			const [summary, turns] = await Promise.all([found.summary, found.turns]);
 			rowInfo.set(turn, {
-				title: summary.title ?? 'Untitled session',
+				title: sessionDisplayName(summary),
 				position: turnPosition(turns, turn)
 			});
 		} catch (e) {
