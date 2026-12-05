@@ -18,7 +18,8 @@
 	import { Compass } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
 	import ScheduledJobsPanel from '$lib/components/home/ScheduledJobsPanel.svelte';
-	import { getSkillProjects } from '$lib/api/skills';
+	import { NAV, type NavHref } from '$lib/components/shell/destinationNav';
+	import { HOME_CARDS } from '$lib/components/home/homeCards';
 
 	const sessionStore = getContext<SessionListStore>(SESSION_LIST_STORE_KEY);
 	const statsCtx = getContext<StatsContext>(STATS_KEY);
@@ -27,11 +28,16 @@
 		shellState.helpDrawerOpen = true;
 	}
 
-	let skillsWaiting = $state('—');
+	/** One figure per card, each from one request; "—" until it arrives or when it fails. */
+	let figures = $state<Partial<Record<NavHref, string>>>({});
 	onMount(() => {
-		getSkillProjects()
-			.then((r) => (skillsWaiting = formatCount(r.waiting)))
-			.catch(() => (skillsWaiting = '—'));
+		for (const card of HOME_CARDS) {
+			if (!card.load) continue;
+			card
+				.load()
+				.then((value) => (figures[card.href] = value))
+				.catch(() => (figures[card.href] = '—'));
+		}
 	});
 
 	let now = $state(Date.now());
@@ -57,6 +63,25 @@
 		return count;
 	});
 
+	/** The sidebar's groups and names; only the pages with a figure get a card. */
+	const homeGroups = $derived(
+		NAV.map((group) => ({
+			caption: group.caption,
+			accent: group.accent,
+			cards: group.items.flatMap((item) => {
+				const card = HOME_CARDS.find((c) => c.href === item.href);
+				if (!card) return [];
+				const value =
+					card.href === '/sessions'
+						? `${formatCount(sessions.length)}${hasMoreSessions ? '+' : ''}`
+						: (figures[card.href] ?? '—');
+				return [
+					{ href: item.href, label: item.label, value, statLabel: card.statLabel, how: card.how }
+				];
+			})
+		})).filter((g) => g.cards.length > 0)
+	);
+
 	const isColdStart = $derived(
 		stats !== null && !sessionsLoading && stats.request_count === 0 && sessions.length === 0
 	);
@@ -79,19 +104,24 @@
 			body: 'Only the sessions active right now, grouped by project. Open a row to read its turns as they arrive.'
 		},
 		{
-			target: '[data-slot="destination-group"][data-accent="insight"]',
-			title: 'Insight: read what happened',
-			body: 'Sessions, analysis, prompts, agents, tools and diagnostics. These pages only read captured traffic; nothing here changes a request.'
+			target: '[data-slot="destination-group"][data-accent="overview"]',
+			title: 'Overview: projects and sessions',
+			body: 'Every captured project and session, with a count. Each card opens its page.'
 		},
 		{
 			target: '[data-slot="destination-group"][data-accent="levers"]',
 			title: 'Levers: change the traffic',
-			body: 'Filters rewrite requests on the wire and steering corrects sessions that drift. Dry-run a filter against captured traffic before you turn it on.'
+			body: 'Filters rewrite requests on the wire and steerers correct sessions that drift. Dry-run a filter against captured traffic before you turn it on.'
+		},
+		{
+			target: '[data-slot="destination-group"][data-accent="insight"]',
+			title: 'Insight: read what happened',
+			body: 'Prompts, agents and tools seen in captured traffic. These pages only read; nothing here changes a request.'
 		},
 		{
 			target: '[data-slot="destination-group"][data-accent="system"]',
-			title: 'System, and where to learn more',
-			body: 'Memory, settings and help. Every card has Open and, where there is one, How it works. Replay this tour any time from Take a tour.'
+			title: 'System: skills and proposals',
+			body: 'What mike has written for you to review. Hover a card for How it works; replay this tour any time from Take a tour.'
 		}
 	];
 </script>
@@ -149,58 +179,23 @@
 				<NowBand {sessionStore} {now} />
 			{/if}
 
-			<DestinationGroup accent="insight" columns={4} title="Insight">
-				<DestinationCard
-					group="insight"
-					tag="Sessions"
-					stat={{
-						value: `${formatCount(sessions.length)}${hasMoreSessions ? '+' : ''}`,
-						label: 'sessions stored'
-					}}
-					openHref="/sessions"
-					howItWorksHref="/help/guides/inspecting-requests"
-				/>
-				<DestinationCard group="insight" tag="Analysis" openHref="/analysis" />
-				<DestinationCard
-					group="insight"
-					tag="Prompts"
-					openHref="/prompts"
-					howItWorksHref="/help/guides/anomalies"
-				/>
-				<DestinationCard group="insight" tag="Agents" openHref="/agents" />
-				<DestinationCard group="insight" tag="Tools" openHref="/tools" />
-				<DestinationCard group="insight" tag="Diagnostics" openHref="/diagnostics" />
-				<DestinationCard group="insight" tag="Projects" openHref="/projects" />
-			</DestinationGroup>
-
-			<DestinationGroup accent="levers" columns={4} title="Levers">
-				<DestinationCard
-					group="levers"
-					tag="Filters"
-					openHref="/filter/workbench"
-					howItWorksHref="/help/guides/filter-rules"
-				/>
-				<DestinationCard
-					group="levers"
-					tag="Steering"
-					openHref="/steering"
-					howItWorksHref="/help/guides/steering-concepts"
-				/>
-				<DestinationCard group="levers" tag="Steerer monitor" openHref="/steerers" />
-				<DestinationCard group="levers" tag="Fleet" openHref="/fleet" />
-			</DestinationGroup>
-
-			<DestinationGroup accent="system" columns={4} title="System">
-				<DestinationCard group="system" tag="Memory" openHref="/memory" />
-				<DestinationCard
-					group="system"
-					tag="Skills"
-					stat={{ value: skillsWaiting, label: 'skills waiting on you' }}
-					openHref="/skills"
-				/>
-				<DestinationCard group="system" tag="Settings" openHref="/settings" />
-				<DestinationCard group="system" tag="Help" openHref="/help" />
-			</DestinationGroup>
+			{#each homeGroups as group (group.caption)}
+				<DestinationGroup
+					accent={group.accent}
+					columns={Math.min(4, Math.max(2, group.cards.length)) as 2 | 3 | 4}
+					title={group.caption}
+				>
+					{#each group.cards as card (card.href)}
+						<DestinationCard
+							group={group.accent}
+							tag={card.label}
+							stat={{ value: card.value, label: card.statLabel }}
+							href={card.href}
+							howItWorksHref={card.how}
+						/>
+					{/each}
+				</DestinationGroup>
+			{/each}
 		</div>
 	</section>
 

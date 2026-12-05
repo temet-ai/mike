@@ -52,83 +52,101 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(canvas.getByRole('heading', { name: 'Insight' })).toBeInTheDocument();
-		await expect(canvas.getByRole('heading', { name: 'Levers' })).toBeInTheDocument();
-		await expect(canvas.getByRole('heading', { name: 'System' })).toBeInTheDocument();
-		await expect(canvas.getAllByRole('link', { name: /open/i })).toHaveLength(15);
+		for (const name of ['Overview', 'Levers', 'Insight', 'System'])
+			await expect(canvas.getByRole('heading', { name })).toBeInTheDocument();
+		await expect(canvas.queryAllByRole('link', { name: /^open/i })).toHaveLength(0);
+		await expect(canvas.getByRole('link', { name: /^projects 14 projects$/i })).toHaveAttribute(
+			'href',
+			'/projects'
+		);
 
-		const panels = canvasElement.querySelectorAll<HTMLElement>('.dg');
-		await expect(panels).toHaveLength(3);
-		const [insightEl, leversEl, systemEl] = panels;
-		if (!insightEl || !leversEl || !systemEl) throw new Error('expected 3 .dg panels');
-		const insightRect = insightEl.getBoundingClientRect();
-		const leversRect = leversEl.getBoundingClientRect();
-		const systemRect = systemEl.getBoundingClientRect();
-		await expect(Math.abs(leversRect.top - insightRect.bottom)).toBeLessThan(1);
-		await expect(Math.abs(systemRect.top - leversRect.bottom)).toBeLessThan(1);
-		await expect(canvasElement.querySelectorAll('.seam-marker')).toHaveLength(2);
+		const panels = Array.from(canvasElement.querySelectorAll<HTMLElement>('.dg'));
+		await expect(panels).toHaveLength(4);
+		for (let i = 1; i < panels.length; i += 1) {
+			const gap =
+				panels[i]!.getBoundingClientRect().top - panels[i - 1]!.getBoundingClientRect().bottom;
+			await expect(Math.abs(gap)).toBeLessThan(1);
+		}
+		await expect(canvasElement.querySelectorAll('.seam-marker')).toHaveLength(3);
 
-		const insightCards = Array.from(insightEl.querySelectorAll<HTMLElement>('.dc'));
-		await expect(insightCards).toHaveLength(7);
-		const firstW = insightCards[0]!.getBoundingClientRect().width;
-		const lastW = insightCards[6]!.getBoundingClientRect().width;
-		await expect(lastW).toBeGreaterThan(firstW * 1.5);
+		const insightCards = Array.from(panels[2]!.querySelectorAll<HTMLElement>('.dc'));
+		await expect(insightCards).toHaveLength(3);
 		await expect(insightCards[0]?.hasAttribute('data-edge-tl-free')).toBe(true);
-		await expect(insightCards[6]?.hasAttribute('data-edge-br-free')).toBe(true);
+		await expect(insightCards[2]?.hasAttribute('data-edge-br-free')).toBe(true);
 		await expect(insightCards[1]?.hasAttribute('data-edge-tl-free')).toBe(false);
 	}}
 >
 	{#snippet template()}
 		<div class="map-preview">
 			<div class="groups" use:gridEdgeAction use:seamMarkersAction>
-				<DestinationGroup accent="insight" columns={4} title="Insight">
+				<DestinationGroup accent="overview" columns={2} title="Overview">
 					<DestinationCard
-						group="insight"
+						group="overview"
+						tag="Projects"
+						href="/projects"
+						stat={{ value: '14', label: 'projects' }}
+					/>
+					<DestinationCard
+						group="overview"
 						tag="Sessions"
-						openHref="/sessions"
+						href="/sessions"
 						stat={{ value: '812', label: 'sessions stored' }}
 						howItWorksHref="/help/guides/inspecting-requests"
 					/>
-					<DestinationCard group="insight" tag="Analysis" openHref="/analysis" />
-					<DestinationCard
-						group="insight"
-						tag="Prompts"
-						openHref="/prompts"
-						howItWorksHref="/help/guides/anomalies"
-					/>
-					<DestinationCard group="insight" tag="Agents" openHref="/agents" />
-					<DestinationCard group="insight" tag="Tools" openHref="/tools" />
-					<DestinationCard group="insight" tag="Diagnostics" openHref="/diagnostics" />
-					<DestinationCard group="insight" tag="Projects" openHref="/projects" />
 				</DestinationGroup>
 
-				<DestinationGroup accent="levers" columns={4} title="Levers">
+				<DestinationGroup accent="levers" columns={2} title="Levers">
 					<DestinationCard
 						group="levers"
 						tag="Filters"
-						openHref="/filter/workbench"
+						href="/filter/workbench"
+						stat={{ value: '9', label: 'filter rules on' }}
 						howItWorksHref="/help/guides/filter-rules"
 					/>
 					<DestinationCard
 						group="levers"
-						tag="Steering"
-						openHref="/steering"
+						tag="Steerers"
+						href="/steerers"
+						stat={{ value: '5', label: 'steerers' }}
 						howItWorksHref="/help/guides/steering-concepts"
 					/>
-					<DestinationCard group="levers" tag="Steerer monitor" openHref="/steerers" />
-					<DestinationCard group="levers" tag="Fleet" openHref="/fleet" />
 				</DestinationGroup>
 
-				<DestinationGroup accent="system" columns={4} title="System">
-					<DestinationCard group="system" tag="Memory" openHref="/memory" />
+				<DestinationGroup accent="insight" columns={3} title="Insight">
+					<DestinationCard
+						group="insight"
+						tag="Prompts"
+						href="/prompts"
+						stat={{ value: '7', label: 'prompts' }}
+						howItWorksHref="/help/guides/anomalies"
+					/>
+					<DestinationCard
+						group="insight"
+						tag="Agents"
+						href="/agents"
+						stat={{ value: '31', label: 'agents' }}
+					/>
+					<DestinationCard
+						group="insight"
+						tag="Tools"
+						href="/tools"
+						stat={{ value: '48', label: 'tool names seen' }}
+					/>
+				</DestinationGroup>
+
+				<DestinationGroup accent="system" columns={2} title="System">
 					<DestinationCard
 						group="system"
 						tag="Skills"
-						openHref="/skills"
+						href="/skills"
 						stat={{ value: '27', label: 'skills waiting on you' }}
 					/>
-					<DestinationCard group="system" tag="Settings" openHref="/settings" />
-					<DestinationCard group="system" tag="Help" openHref="/help" />
+					<DestinationCard
+						group="system"
+						tag="Proposals"
+						href="/proposals"
+						stat={{ value: '3', label: 'proposals to decide' }}
+					/>
 				</DestinationGroup>
 			</div>
 		</div>

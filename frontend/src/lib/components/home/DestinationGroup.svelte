@@ -6,7 +6,7 @@
 		accent: DestinationGroupAccent;
 		title: string;
 		/** Cards per row. */
-		columns?: 3 | 4;
+		columns?: 2 | 3 | 4;
 		children: Snippet;
 	}
 
@@ -44,6 +44,11 @@
 	}
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
+		overview: {
+			fg: 'var(--status-success-fg)',
+			bg: 'var(--status-success-bg)',
+			border: 'var(--status-success-border)'
+		},
 		levers: {
 			fg: 'var(--status-danger-fg)',
 			bg: 'var(--status-danger-bg)',
@@ -63,11 +68,13 @@
 	const acc = $derived(ACCENT_VAR[accent]);
 
 	const SHAPE_FAMILY: Record<DestinationGroupAccent, string> = {
+		overview: 'tl-clip tr-2-clip-y br-2-clip-x bl-clip both',
 		insight: 'tl-clip tr-2-clip-y br-2-clip-x bl-clip both',
 		levers: 'tl-step-inset tr-2-step-inset br-2-step-inset bl-step-inset l-clip both',
 		system: 'tl-rect tr-2-rect-y br-2-rect-x bl-rect both'
 	};
 	const EDGE_SIZE: Record<DestinationGroupAccent, string> = {
+		overview: '0px',
 		insight: '0px',
 		levers: 'var(--edge-md)',
 		system: '0px'

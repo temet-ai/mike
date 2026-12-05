@@ -137,7 +137,7 @@
 					isProjectLoadingMore={false}
 					projectLoadMoreError={null}
 					onLoadMoreForProject={() => {}}
-					showColumnHeader={false}
+					showColumnHeader={true}
 				/>
 			{/each}
 		</div>

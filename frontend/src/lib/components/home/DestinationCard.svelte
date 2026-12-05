@@ -1,26 +1,9 @@
 <script lang="ts">
-	import { resolveAppPath, resolveStatic } from '$lib/resolveHref';
-	import { ArrowRight } from '@lucide/svelte';
+	import { resolveStatic, type StaticHref } from '$lib/resolveHref';
+	import type { NavHref } from '$lib/components/shell/destinationNav';
 
-	export type DestinationGroupAccent = 'levers' | 'insight' | 'system';
+	export type DestinationGroupAccent = 'overview' | 'levers' | 'insight' | 'system';
 
-	type DestinationOpenHref =
-		| '/sessions'
-		| '/analysis'
-		| '/prompts'
-		| '/agents'
-		| '/tools'
-		| '/diagnostics'
-		| '/projects'
-		| '/filter/workbench'
-		| '/memory'
-		| '/skills'
-		| '/steering'
-		| '/steerers'
-		| '/fleet'
-		| '/diagnostics/memory'
-		| '/settings'
-		| '/help';
 	type DestinationHowItWorksHref =
 		| '/help/guides/inspecting-requests'
 		| '/help/guides/anomalies'
@@ -34,15 +17,22 @@
 
 	interface Props {
 		group: DestinationGroupAccent;
+		/** The sidebar's name for the page. */
 		tag: string;
-		stat?: LiveStat;
-		openHref: DestinationOpenHref;
+		stat: LiveStat;
+		/** The page the whole card opens. */
+		href: NavHref;
 		howItWorksHref?: DestinationHowItWorksHref;
 	}
 
-	const { group, tag, stat, openHref, howItWorksHref }: Props = $props();
+	const { group, tag, stat, href, howItWorksHref }: Props = $props();
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
+		overview: {
+			fg: 'var(--status-success-fg)',
+			bg: 'var(--status-success-bg)',
+			border: 'var(--status-success-border)'
+		},
 		levers: {
 			fg: 'var(--status-danger-fg)',
 			bg: 'var(--status-danger-bg)',
@@ -60,13 +50,7 @@
 		}
 	};
 	const accent = $derived(ACCENT_VAR[group]);
-
-	// The Diagnostics card links to `/diagnostics`, which has no page of its own (only
-	// `/diagnostics/memory`, `/agent-dispatches` and `/tool-errors` exist), so Kit 3's typed
-	// `resolve()` rejects it as a route id, so it goes through the text-path resolver.
-	const openLink = $derived(
-		openHref === '/diagnostics' ? resolveAppPath(openHref) : resolveStatic(openHref)
-	);
+	const openLink = $derived(resolveStatic(href as StaticHref));
 </script>
 
 <div
@@ -76,32 +60,17 @@
 	data-augmented-ui="tl-clip br-clip border"
 	style="--acc-fg: {accent.fg}; --acc-bg: {accent.bg}; --acc-border: {accent.border}; --aug-border-bg: linear-gradient(135deg, {accent.fg} 0%, {accent.border} 35%, var(--border-default) 70%);"
 >
-	<span class="dc-tag-backing">
-		<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
-	</span>
-	{#if stat}
-		<p class="dc-stat"><strong>{stat.value}</strong> {stat.label}</p>
-	{/if}
-	<div class="dc-learn">
-		<a
-			class="dc-learn-link dc-learn-link--open"
-			data-motion="hover"
-			href={openLink}
-			aria-label={`Open ${tag}`}
-		>
-			Open <ArrowRight class="dc-open-arrow size-3" data-motion="hover" aria-hidden="true" />
+	<a class="dc-main" href={openLink}>
+		<span class="dc-tag-backing">
+			<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
+		</span>
+		<span class="dc-stat"><strong>{stat.value}</strong> {stat.label}</span>
+	</a>
+	{#if howItWorksHref}
+		<a class="dc-how" href={resolveStatic(howItWorksHref)} aria-label={`How ${tag} works`}>
+			How it works
 		</a>
-		{#if howItWorksHref}
-			<a
-				class="dc-learn-link"
-				data-motion="hover"
-				href={resolveStatic(howItWorksHref)}
-				aria-label={`How ${tag} works`}
-			>
-				How it works
-			</a>
-		{/if}
-	</div>
+	{/if}
 </div>
 
 <style>
@@ -114,6 +83,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
+		position: relative;
 		min-width: 0;
 		background: var(--surface-card);
 		padding: calc(var(--edge-tl) + var(--space-1)) calc(var(--edge-br) + var(--space-1))
@@ -121,10 +91,6 @@
 	}
 	.dc:focus-within {
 		transform: translateY(calc(-1 * var(--space-1)));
-	}
-	.dc-learn-link:hover :global(.dc-open-arrow),
-	.dc-learn-link:focus-visible :global(.dc-open-arrow) {
-		transform: translateX(var(--space-1));
 	}
 	.dc:hover,
 	.dc:focus-within {
@@ -167,40 +133,40 @@
 		font-weight: 700;
 	}
 
-	.dc-learn {
-		margin-top: auto;
-		padding-top: 4px;
+	.dc-main {
 		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		flex-wrap: wrap;
-		border-top: 1px solid var(--border-subtle);
-	}
-	.dc-learn-link {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		min-height: var(--control-h);
-		font-size: var(--text-label);
-		color: var(--text-3);
+		flex-direction: column;
+		gap: var(--space-2);
+		flex: 1 1 auto;
+		color: inherit;
 		text-decoration: none;
 		outline: none;
 	}
-	.dc-learn-link:hover,
-	.dc-learn-link:focus-visible {
-		color: var(--text-strong);
-	}
-	.dc-learn-link:focus-visible {
+	.dc-main:focus-visible {
 		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
 		border-radius: 2px;
 	}
-	.dc-learn-link--open {
-		color: var(--acc-fg);
-		font-weight: 600;
+	.dc-how {
+		position: absolute;
+		top: var(--space-2);
+		right: var(--space-2);
+		font-size: var(--text-label);
+		color: var(--text-3);
+		text-decoration: none;
+		opacity: 0;
+		outline: none;
 	}
-	.dc-learn-link--open:hover,
-	.dc-learn-link--open:focus-visible {
-		color: var(--acc-fg);
+	.dc:hover .dc-how,
+	.dc:focus-within .dc-how {
+		opacity: 1;
+	}
+	.dc-how:hover,
+	.dc-how:focus-visible {
+		color: var(--text-strong);
 		text-decoration: underline;
+	}
+	.dc-how:focus-visible {
+		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
+		border-radius: 2px;
 	}
 </style>

@@ -13,6 +13,9 @@
 	import SearchMatchRow from './SearchMatchRow.svelte';
 	import type { SessionSummary, ProxyEvent } from '$lib/types';
 
+	/** Lines the harness wrote into a first prompt (a skill loader, a command, a reminder), never the operator. */
+	const HARNESS_LINE = /^\s*(Base directory for this skill\b|<command-|<system-reminder)/;
+
 	interface Props {
 		session: SessionSummary;
 		now: number;
@@ -59,7 +62,7 @@
 		nameIsRedundant
 			? (prompt
 					.split('\n')
-					.find((l) => l.trim().length > 0)
+					.find((l) => l.trim().length > 0 && !HARNESS_LINE.test(l))
 					?.trim() ?? '')
 			: displayName
 	);

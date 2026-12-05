@@ -147,21 +147,36 @@
 			{@render plate('Destination group', '$lib/components/home/DestinationGroup.svelte')}
 			{@render plate('Destination card', '$lib/components/home/DestinationCard.svelte')}
 			<div use:seamMarkersAction>
-				<DestinationGroup accent="insight" title="Insight">
+				<DestinationGroup accent="insight" columns={2} title="Insight">
 					<DestinationCard
 						group="insight"
-						tag="Sessions"
-						stat={{ value: '812+', label: 'sessions stored' }}
-						openHref="/sessions"
-						howItWorksHref="/help/guides/inspecting-requests"
+						tag="Prompts"
+						stat={{ value: '7', label: 'prompts' }}
+						href="/prompts"
+						howItWorksHref="/help/guides/anomalies"
 					/>
-					<DestinationCard group="insight" tag="Tools" openHref="/tools" />
+					<DestinationCard
+						group="insight"
+						tag="Tools"
+						stat={{ value: '48', label: 'tool names seen' }}
+						href="/tools"
+					/>
 				</DestinationGroup>
-				<DestinationGroup accent="levers" title="Levers">
-					<DestinationCard group="levers" tag="Filters" openHref="/filter/workbench" />
+				<DestinationGroup accent="levers" columns={2} title="Levers">
+					<DestinationCard
+						group="levers"
+						tag="Filters"
+						stat={{ value: '9', label: 'filter rules on' }}
+						href="/filter/workbench"
+					/>
 				</DestinationGroup>
-				<DestinationGroup accent="system" title="System">
-					<DestinationCard group="system" tag="Settings" openHref="/settings" />
+				<DestinationGroup accent="system" columns={2} title="System">
+					<DestinationCard
+						group="system"
+						tag="Skills"
+						stat={{ value: '27', label: 'skills waiting on you' }}
+						href="/skills"
+					/>
 				</DestinationGroup>
 			</div>
 		</div>

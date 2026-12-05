@@ -173,7 +173,6 @@
 	<div data-slot="scheduled-jobs" id="scheduled-jobs">
 		<SectionCard
 			title="Scheduled jobs"
-			description="What mike runs on a timer, and when. The nightly learning jobs run in order, each after the one before it."
 			titleTooltip="Each bar is the window in which a job may start; the line under it is its last run. Run now starts one right away; the switch stops or resumes its schedule."
 		>
 			{#snippet headerActions()}

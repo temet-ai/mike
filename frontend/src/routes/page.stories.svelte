@@ -12,7 +12,7 @@
 			docs: {
 				description: {
 					component:
-						'Home (/) — a live Pulse strip, a compact band of live sessions, and three destination-card groups (Insight/Levers/System) teaching every capability.'
+						'Home (/) — a live Pulse strip, a compact band of live sessions, and destination-card groups named as in the sidebar (Overview/Levers/Insight/System), one linked card per page with a figure.'
 				}
 			}
 		}
@@ -35,47 +35,35 @@
 		await expect(canvas.getAllByText('Refactor DB migrations').length).toBeGreaterThan(0);
 		await expect(canvas.queryByText('Old finished session')).toBeNull();
 
-		await expect(canvas.getByRole('heading', { name: 'Insight' })).toBeInTheDocument();
-		await expect(canvas.getByRole('heading', { name: 'Levers' })).toBeInTheDocument();
-		await expect(canvas.getByRole('heading', { name: 'System' })).toBeInTheDocument();
-		const sessionsCard = canvas
-			.getAllByText('Sessions')
-			.map((el) => el.closest('[data-slot="destination-card"]'))
-			.find((el): el is HTMLElement => el !== null);
-		await expect(sessionsCard).toBeTruthy();
-		await expect(canvas.getByText('Steering')).toBeInTheDocument();
-		await expect(canvas.getByText('Settings')).toBeInTheDocument();
+		for (const name of ['Overview', 'Levers', 'Insight', 'System'])
+			await expect(canvas.getByRole('heading', { name })).toBeInTheDocument();
 
-		const fleetCard = canvas
-			.getByText('Fleet')
-			.closest('[data-slot="destination-card"]') as HTMLElement;
-		await expect(within(fleetCard).queryByText('How it works')).toBeNull();
-		await expect(within(fleetCard).getByRole('link', { name: /open/i })).toHaveAttribute(
-			'href',
-			'/fleet'
+		// Names and groups come from the sidebar; each card is one link, with no "Open".
+		const cards = Array.from(
+			canvasElement.querySelectorAll<HTMLElement>('[data-slot="destination-card"]')
 		);
-
-		const openLinks = canvas.getAllByRole('link', { name: /open/i });
-		const hrefs = openLinks.map((a) => a.getAttribute('href')).sort();
-		await expect(hrefs).toEqual(
+		await expect(cards).toHaveLength(9);
+		await expect(canvas.queryAllByRole('link', { name: /^open/i })).toHaveLength(0);
+		const mains = cards.map((c) => c.querySelector<HTMLAnchorElement>('a.dc-main')!);
+		await expect(mains.map((a) => a.getAttribute('href')).sort()).toEqual(
 			[
 				'/agents',
-				'/analysis',
-				'/diagnostics',
 				'/filter/workbench',
-				'/fleet',
-				'/help',
-				'/memory',
 				'/projects',
 				'/prompts',
+				'/proposals',
 				'/sessions',
-				'/settings',
 				'/skills',
 				'/steerers',
-				'/steering',
 				'/tools'
 			].sort()
 		);
+		for (const card of cards)
+			for (const how of card.querySelectorAll('.dc-how'))
+				await expect(how.closest('a.dc-main')).toBeNull();
+		await expect(canvas.getByText('Steerers')).toBeInTheDocument();
+		await expect(canvas.queryByText('Steering Monitor')).toBeNull();
+		await expect(canvas.queryByText('Fleet')).toBeNull();
 
 		await expect(document.body.querySelector('[data-slot="tour-popover"]')).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: /take a tour/i }));
@@ -86,7 +74,7 @@
 		})) as HTMLElement;
 		await expect(tour).toHaveAttribute('role', 'dialog');
 		await expect(within(tour).getByText('The live pulse')).toBeInTheDocument();
-		await expect(within(tour).getByText('Step 1 of 5')).toBeInTheDocument();
+		await expect(within(tour).getByText('Step 1 of 6')).toBeInTheDocument();
 		await waitFor(() => {
 			const ring = document.body.querySelector('[data-slot="tour-spotlight"]');
 			const pulse = canvasElement.querySelector('[data-slot="pulse-strip"]');
