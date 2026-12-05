@@ -65,7 +65,8 @@
 			id: page.params.sessionId ?? '',
 			title: detailStore.detail?.summary?.title,
 			cwd: detailStore.detail?.summary?.cwd,
-			project: detailStore.detail?.summary?.project
+			project: detailStore.detail?.summary?.project,
+			originating_operator_prompt: detailStore.detail?.summary?.originating_operator_prompt
 		})
 	);
 	const sessionTitle = $derived(

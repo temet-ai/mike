@@ -1,4 +1,5 @@
 import { shortSessionId } from './format';
+import { promptHeadline } from './sessionPrompt';
 
 /** The fields of a session that name it; a session list row, a summary and a palette hit all carry them. */
 export interface SessionNameSource {
@@ -6,6 +7,8 @@ export interface SessionNameSource {
 	title?: string | null;
 	cwd?: string | null;
 	project?: string | null;
+	/** The first prompt, when the caller has it; an untitled session is then named from it before its folder. */
+	originating_operator_prompt?: string | null;
 }
 
 /**
@@ -35,7 +38,7 @@ function cleanTitle(title: string | null | undefined): string {
 }
 
 /**
- * What a session is called everywhere: its title, else the folder it ran in (cwd), else its
+ * What a session is called everywhere: its title, else its first prompt's headline (a skill start reads "<skill> skill"), else the folder it ran in (cwd), else its
  * project's folder, else the short id. Generic folders ("cwd", "default") and keyed projects
  * ("machine:<uuid>") name nothing and are skipped. The palette, the session page, the flow
  * header and the lists all read it here, so one session never has two names.
@@ -43,6 +46,7 @@ function cleanTitle(title: string | null | undefined): string {
 export function sessionDisplayName(session: SessionNameSource): string {
 	return (
 		cleanTitle(session.title) ||
+		promptHeadline(session.originating_operator_prompt) ||
 		nameFromFolder(session.cwd) ||
 		nameFromFolder(session.project) ||
 		shortSessionId(session.id)

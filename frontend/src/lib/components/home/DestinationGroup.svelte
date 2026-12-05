@@ -87,7 +87,7 @@
 	data-slot="destination-group"
 	data-accent={accent}
 	data-augmented-ui={SHAPE_FAMILY[accent]}
-	style="--acc-fg: {acc.fg}; --acc-bg: {acc.bg}; --acc-border: {acc.border}; --aug-border-bg: linear-gradient(90deg, {acc.fg} 0%, {acc.border} 26%, var(--border-default) 55%); --aug-inlay-bg: {acc.bg}; --aug-l: {EDGE_SIZE[
+	style="--acc-fg: {acc.fg}; --acc-bg: {acc.bg}; --acc-border: {acc.border}; --aug-border-bg: linear-gradient(90deg, {acc.fg} 0%, {acc.border} 26%, var(--border-default) 55%); --aug-inlay-bg: var(--surface-bg); --aug-l: {EDGE_SIZE[
 		accent
 	]};"
 	aria-label={title}
@@ -120,7 +120,7 @@
 		--aug-border-all: 1.5px;
 		--aug-inlay-all: 3px;
 		padding: calc(var(--edge) + var(--space-1));
-		background: linear-gradient(105deg, var(--acc-bg), transparent 34%), var(--surface-bg);
+		background: var(--surface-bg);
 		display: grid;
 		grid-template-columns: var(--dg-label-col, 9rem) minmax(0, 1fr);
 		align-items: start;

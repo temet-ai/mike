@@ -5,7 +5,7 @@
 	import { deriveSessionActivity } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName } from '$lib/sessionName';
-	import { operatorPromptText, promptHeadline } from '$lib/sessionPrompt';
+	import { operatorPromptText } from '$lib/sessionPrompt';
 	import { formatClockLabel, formatClockAbsolute, formatCount } from '$lib/time';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
@@ -50,14 +50,12 @@
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	/** The session's one name (title, else its folder), the same as the palette and the page header. */
 	const displayName = $derived(sessionDisplayName(s));
-	/** No title, and the name would only repeat the id column or the group heading. */
+	/** No title or prompt headline, and the folder name would only repeat the id column or the group heading. */
 	const nameIsRedundant = $derived(
 		!hasTitle && (displayName === shortSessionId(s.id) || groupNames.includes(displayName))
 	);
 	/** An unnamed row shows its first prompt line; with no prompt either, a muted "untitled". */
-	const headline = $derived(
-		nameIsRedundant ? promptHeadline(s.originating_operator_prompt) : displayName
-	);
+	const headline = $derived(nameIsRedundant ? '' : displayName);
 	const headlineIsPlaceholder = $derived(nameIsRedundant);
 	const headlineText = $derived(headline || 'untitled');
 	/** Only a row that needs a look carries a status square: error, streaming or live. */

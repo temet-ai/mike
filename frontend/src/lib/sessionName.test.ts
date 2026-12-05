@@ -29,6 +29,16 @@ describe('sessionDisplayName', () => {
 	it('drops a Markdown heading marker from a title', () => {
 		expect(sessionDisplayName({ id: ID, title: '# Plain writing' })).toBe('Plain writing');
 	});
+	it('names an untitled session from its prompt before its folder', () => {
+		const skill = 'Base directory for this skill: /x/skills/plain-writing\n\n# Plain writing';
+		expect(
+			sessionDisplayName({ id: ID, cwd: '/a/temet-proxy', originating_operator_prompt: skill })
+		).toBe('plain-writing skill');
+		expect(
+			sessionDisplayName({ id: ID, title: 'Fix it', originating_operator_prompt: skill })
+		).toBe('Fix it');
+		expect(sessionDisplayName({ id: ID, cwd: '/a/b', originating_operator_prompt: '' })).toBe('b');
+	});
 	it('treats an empty title as none', () => {
 		expect(sessionDisplayName({ id: ID, title: '', cwd: '/x/y' })).toBe('y');
 	});
