@@ -257,8 +257,12 @@ pub async fn read_capture_outage(
     Option<chrono::DateTime<chrono::Utc>>,
 )> {
     let capture_pool = state.persist().map(|p| p.capture());
+    let writes = capture_pool
+        .as_ref()
+        .map(|p| p.take_capture_write_counts())
+        .unwrap_or_default();
     let (reachable, capture) = tokio::join!(
-        probe::probe_persistence(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
+        probe_capture_pool(capture_pool.as_ref(), writes),
         probe::probe_latest_capture(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
     );
     if reachable == probe::ProbeState::NotConfigured {
@@ -268,6 +272,16 @@ pub async fn read_capture_outage(
     let persistence = persistence_health(state, reachable, capture);
     let reading = outage_reading(reachable, persistence.capture_stalled);
     Some((reading, newest_capture))
+}
+
+async fn probe_capture_pool(
+    capture_pool: Option<&crate::store::persistence::PersistHandle>,
+    writes: crate::store::persistence::CaptureWriteCounts,
+) -> probe::ProbeState {
+    if writes.show_captures_saved() {
+        return probe::ProbeState::Ok;
+    }
+    probe::probe_persistence(capture_pool, probe::CAPABILITY_PROBE_DEADLINE).await
 }
 
 /// Notes a capture outage and returns the newest capture this process wrote.
