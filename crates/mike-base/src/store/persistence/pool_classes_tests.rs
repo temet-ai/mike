@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 
-use super::{PoolClass, PoolClassLimits, PoolClasses, PoolClassesConfig};
+use super::{PoolClass, PoolClassLimits, PoolClasses, PoolClassesConfig, pool};
 use crate::store::persistence::test_support as test_util;
 use crate::store::persistence::{PersistError, PersistHandle, SchemaPolicy};
 
@@ -34,6 +34,59 @@ async fn statement_timeout(handle: &PersistHandle) -> anyhow::Result<String> {
         .fetch_one(handle.pool())
         .await?;
     Ok(value)
+}
+
+async fn application_name(handle: &PersistHandle) -> anyhow::Result<String> {
+    let (value,): (String,) = sqlx::query_as("SHOW application_name")
+        .fetch_one(handle.pool())
+        .await?;
+    Ok(value)
+}
+
+fn class_limits(config: &PoolClassesConfig, class: PoolClass) -> PoolClassLimits {
+    match class {
+        PoolClass::Capture => config.capture,
+        PoolClass::Interactive => config.interactive,
+        PoolClass::Background => config.background,
+    }
+}
+
+#[test]
+fn default_classes_carry_their_own_slow_threshold_and_application_name() -> anyhow::Result<()> {
+    let config = PoolClassesConfig::default();
+    let mut thresholds = Vec::new();
+    let mut names = Vec::new();
+    for class in PoolClass::ALL {
+        let shape = class_limits(&config, class).shape(class);
+        let pool_options = pool::shaped_pool_options(&shape);
+        assert_eq!(
+            pool_options.get_acquire_slow_threshold(),
+            shape.acquire_timeout / 2,
+            "{class:?} slow-acquire threshold is half its acquire_timeout"
+        );
+        let connect_options = pool::shaped_connect_options("postgres://localhost/fixture", &shape)?;
+        let expected = format!("application_name={}", class.application_name());
+        assert!(
+            connect_options
+                .get_options()
+                .is_some_and(|options| options.contains(&expected)),
+            "{class:?} connections carry {expected}, got {:?}",
+            connect_options.get_options()
+        );
+        thresholds.push(pool_options.get_acquire_slow_threshold());
+        names.push(class.application_name());
+    }
+    thresholds.sort();
+    thresholds.dedup();
+    assert_eq!(
+        thresholds.len(),
+        3,
+        "a slow-acquire threshold names one class"
+    );
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 3, "pg_stat_activity tells the classes apart");
+    Ok(())
 }
 
 #[tokio::test]
@@ -76,9 +129,19 @@ async fn connect_classed_three_classes_distinct_pools_with_configured_limits() -
             "{class:?} acquire_timeout"
         );
         assert_eq!(
+            options.get_acquire_slow_threshold(),
+            Duration::from_millis(limits.acquire_timeout_ms / 2),
+            "{class:?} acquire_slow_threshold"
+        );
+        assert_eq!(
             statement_timeout(&classed).await?,
             expected_timeout,
             "{class:?} statement_timeout"
+        );
+        assert_eq!(
+            application_name(&classed).await?,
+            class.application_name(),
+            "{class:?} application_name"
         );
     }
 

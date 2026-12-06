@@ -10,6 +10,7 @@ pub mod drift_job;
 pub mod egress;
 pub mod embedder;
 pub mod facets;
+pub mod floor_watch;
 pub mod floors;
 pub mod floors_job;
 pub mod knowledge_state;

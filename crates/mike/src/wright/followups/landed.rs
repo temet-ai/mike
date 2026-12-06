@@ -96,7 +96,7 @@ where
     let web = ctx.persist.web();
     let mut waiting = web.tracked_wright_followups().await?;
     waiting.retain(|row| matches!(row.state.as_str(), "filed" | "stuck"));
-    waiting.extend(web.wright_followups_to_file(OPEN_READ).await?);
+    waiting.extend(web.open_wright_followups_with_findings(OPEN_READ).await?);
     if waiting.is_empty() {
         return Ok(Vec::new());
     }

@@ -44,6 +44,17 @@ impl Default for KeptTracked {
     }
 }
 
+struct KeptOpen(Memo<Vec<FollowupRow>>);
+
+impl Default for KeptOpen {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: &[RowChangedTable::WrightFollowups],
+            per_session: &[],
+        }))
+    }
+}
+
 fn followup_key(id: i64) -> Uuid {
     Uuid::from_u64_pair(0, id.cast_unsigned())
 }
@@ -128,11 +139,41 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         self,
         limit: i64,
     ) -> Result<Vec<FollowupRow>, PersistError> {
-        let rows = sqlx::query_as(TO_FILE) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
-            .bind(limit)
-            .fetch_all(self.pool())
-            .await?;
+        let rows = self.read_wright_followups_to_file(limit).await?;
         with_links(self.pool(), rows).await
+    }
+
+    async fn read_wright_followups_to_file(
+        self,
+        limit: i64,
+    ) -> Result<Vec<FollowupRow>, PersistError> {
+        Ok(
+            sqlx::query_as(TO_FILE) // grader-allow: runtime include_str! query, as the Wright persistence is written; no .sqlx entry on this branch
+                .bind(limit)
+                .fetch_all(self.pool())
+                .await?,
+        )
+    }
+
+    pub(crate) async fn open_wright_followups_with_findings(
+        self,
+        limit: i64,
+    ) -> Result<Vec<FollowupRow>, PersistError> {
+        let kept = self.memo::<KeptOpen>();
+        let memo = self
+            .feed_memos
+            .fed_feed()
+            .and(self.feed_memos.bound(&kept.0));
+        let key = followup_key(limit);
+        if let Some(rows) = memo.as_ref().and_then(|memo| memo.get(key)) {
+            return Ok(rows);
+        }
+        let ticket = memo.as_ref().map(|memo| memo.ticket());
+        let rows = self.read_wright_followups_to_file(limit).await?;
+        if let (Some(memo), Some(ticket)) = (memo, ticket) {
+            memo.remember(key, ticket, rows.clone());
+        }
+        Ok(rows)
     }
 
     pub(crate) async fn wright_followups_filed_today(self) -> Result<i64, PersistError> {

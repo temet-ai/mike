@@ -7,6 +7,9 @@ pub(crate) mod reads;
 pub(crate) mod store;
 pub(crate) mod thread_protocol;
 
+#[cfg(test)]
+mod scanner_tests;
+
 use std::time::Duration;
 
 use chrono::Utc;
@@ -19,6 +22,7 @@ use detect::{Candidate, Kind, Verdict};
 use store::Found;
 
 const TICK: Duration = Duration::from_secs(60);
+const LEASE_ROLE: &str = "prompt_cache_scan";
 const BATCH_IDS: i64 = 2_000;
 const BACKFILL_DAYS: i64 = 7;
 
@@ -145,7 +149,7 @@ pub(crate) async fn scan(
         let candidates = store::candidates(pool, at, to).await?;
         let rows = judge_batch(persist, &candidates).await;
         recorded += store::insert(pool, &rows).await?;
-        store::set_cursor(pool, to).await?;
+        store::advance_cursor(pool, to).await?;
         at = to;
     }
     Ok(ScanOutcome {
@@ -157,7 +161,17 @@ pub(crate) async fn scan(
 pub(crate) async fn rescan_from(persist: &PersistHandle, days: i64) -> Result<(), sqlx::Error> {
     let since = Utc::now() - chrono::Duration::days(days);
     let first = store::first_response_since(persist.pool(), since).await?;
-    store::set_cursor(persist.pool(), first).await
+    store::reset_cursor(persist.pool(), first).await
+}
+
+pub(crate) async fn tick(
+    persist: &PersistHandle,
+    shutdown: &CancellationToken,
+) -> Option<Result<ScanOutcome, sqlx::Error>> {
+    if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
+        return None;
+    }
+    Some(scan(persist, shutdown).await)
 }
 
 fn log_scan(result: &Result<ScanOutcome, sqlx::Error>) {
@@ -182,7 +196,9 @@ fn log_scan_failed(error: &sqlx::Error) {
 
 async fn run(persist: PersistHandle, shutdown: CancellationToken) {
     loop {
-        log_scan(&scan(&persist, &shutdown).await);
+        if let Some(result) = tick(&persist, &shutdown).await {
+            log_scan(&result);
+        }
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,
