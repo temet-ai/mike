@@ -136,13 +136,25 @@ async fn start_cursor(persist: &PersistHandle) -> Result<i64, sqlx::Error> {
     store::first_response_since(pool, since).await
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Scanned {
+    upper: Option<i64>,
+}
+
 pub(crate) async fn scan(
     persist: &PersistHandle,
     shutdown: &CancellationToken,
+    scanned: &mut Scanned,
 ) -> Result<ScanOutcome, sqlx::Error> {
     let pool = persist.pool();
-    let mut at = start_cursor(persist).await?;
     let upper = store::settled_upper(pool).await?;
+    if scanned.upper == Some(upper) {
+        return Ok(ScanOutcome {
+            scanned_to: upper,
+            recorded: 0,
+        });
+    }
+    let mut at = start_cursor(persist).await?;
     let mut recorded = 0;
     while at < upper && !shutdown.is_cancelled() {
         let to = (at + BATCH_IDS).min(upper);
@@ -151,6 +163,9 @@ pub(crate) async fn scan(
         recorded += store::insert(pool, &rows).await?;
         store::advance_cursor(pool, to).await?;
         at = to;
+    }
+    if at >= upper {
+        scanned.upper = Some(upper);
     }
     Ok(ScanOutcome {
         scanned_to: at,
@@ -167,11 +182,13 @@ pub(crate) async fn rescan_from(persist: &PersistHandle, days: i64) -> Result<()
 pub(crate) async fn tick(
     persist: &PersistHandle,
     shutdown: &CancellationToken,
+    scanned: &mut Scanned,
 ) -> Option<Result<ScanOutcome, sqlx::Error>> {
     if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
+        *scanned = Scanned::default();
         return None;
     }
-    Some(scan(persist, shutdown).await)
+    Some(scan(persist, shutdown, scanned).await)
 }
 
 fn log_scan(result: &Result<ScanOutcome, sqlx::Error>) {
@@ -195,8 +212,9 @@ fn log_scan_failed(error: &sqlx::Error) {
 }
 
 async fn run(persist: PersistHandle, shutdown: CancellationToken) {
+    let mut scanned = Scanned::default();
     loop {
-        if let Some(result) = tick(&persist, &shutdown).await {
+        if let Some(result) = tick(&persist, &shutdown, &mut scanned).await {
             log_scan(&result);
         }
         tokio::select! {
