@@ -105,8 +105,11 @@ fn annotation_is_user_global(annotation: &str) -> bool {
 }
 
 pub fn instruction_folder(path: &str) -> &str {
-    if let Some(folder) = path.strip_suffix("/CLAUDE.md") {
-        return folder;
+    if let Some(idx) = path.rfind("/CLAUDE.md") {
+        let folder = &path[..idx];
+        if !folder.ends_with("/.claude") {
+            return folder;
+        }
     }
     match path.rfind("/.claude/") {
         Some(idx) => &path[..idx],

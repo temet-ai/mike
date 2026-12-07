@@ -466,7 +466,7 @@ mod tests;
 pub mod junction_tests;
 
 #[cfg(test)]
-#[path = "filter_rules/scope_fixture.rs"]
+#[path = "filter_rules/scope_fixture_tests.rs"]
 mod scope_fixture;
 
 #[cfg(test)]
