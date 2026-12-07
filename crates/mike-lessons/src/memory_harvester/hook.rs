@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use crate::lessons_settings::HarvesterConfig;
 use crate::store::models::RequestId;
-use crate::store::persistence::PersistHandle;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::lessons::harvest_runs::NewHarvestRun;
 use crate::store::updater::{CompletedResponse, ResponseHook};
 
@@ -42,17 +42,7 @@ async fn run_harvester_hook(cfg: &HarvesterConfig, response: CompletedResponse<'
         text: text_for_analysis,
         ..
     } = response;
-    let session_db_id = persist
-        .resolve_session_db_id(session_uuid)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!(
-                request_id = %request_id,
-                error = %e,
-                "harvester: failed to resolve the session row"
-            );
-            None
-        });
+    let session_db_id = session_row(persist, session_uuid, request_id).await;
     match persist
         .knowledge()
         .resolve_lesson_project(session_uuid, project_path)
@@ -67,23 +57,52 @@ async fn run_harvester_hook(cfg: &HarvesterConfig, response: CompletedResponse<'
             };
             harvest_and_log(cfg, persist, text_for_analysis, &ids, session_uuid).await;
         }
-        Err(e @ crate::store::persistence::PersistError::Database(_)) => {
+        Err(e) => log_unresolved_project(request_id, project_path, &e),
+    }
+}
+
+async fn session_row(
+    persist: &PersistHandle,
+    session_uuid: &str,
+    request_id: RequestId,
+) -> Option<i64> {
+    persist
+        .resolve_session_db_id(session_uuid)
+        .await
+        .unwrap_or_else(|e| {
             tracing::warn!(
                 request_id = %request_id,
-                project_path = %project_path,
                 error = %e,
-                "harvester: failed to resolve project_id — skipping harvest"
+                "harvester: failed to resolve the session row"
             );
-        }
-        Err(e) => {
-            tracing::debug!(
-                request_id = %request_id,
-                project_path = %project_path,
-                error = %e,
-                "harvester: the session has no known project — skipping harvest"
-            );
-        }
+            None
+        })
+}
+
+fn log_unresolved_project(request_id: RequestId, project_path: &str, e: &PersistError) {
+    if matches!(e, PersistError::Database(_)) {
+        warn_project_lookup_failed(request_id, project_path, e);
+    } else {
+        note_no_known_project(request_id, project_path, e);
     }
+}
+
+fn warn_project_lookup_failed(request_id: RequestId, project_path: &str, e: &PersistError) {
+    tracing::warn!(
+        request_id = %request_id,
+        project_path = %project_path,
+        error = %e,
+        "harvester: failed to resolve project_id — skipping harvest"
+    );
+}
+
+fn note_no_known_project(request_id: RequestId, project_path: &str, e: &PersistError) {
+    tracing::debug!(
+        request_id = %request_id,
+        project_path = %project_path,
+        error = %e,
+        "harvester: the session has no known project — skipping harvest"
+    );
 }
 
 struct HarvestIds {

@@ -10,6 +10,7 @@ use crate::analysis::AnalyzerRegistry;
 use crate::filter::FilterConfig;
 use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
+use crate::store::persistence::PersistHandle;
 
 use super::construction_llm as llm_wiring;
 use super::construction_pipeline as pipeline;
@@ -151,7 +152,7 @@ struct Wired {
     tracker: TaskTracker,
     retention: crate::store::retention::RetentionPolicy,
     metrics_handle: metrics_exporter_prometheus::PrometheusHandle,
-    persist: Option<crate::store::persistence::PersistHandle>,
+    persist: Option<PersistHandle>,
     in_flight: Arc<crate::in_flight::InFlightRegistry>,
     feature_toggle_overlay: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
     settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
@@ -228,10 +229,22 @@ async fn finish(state: AppState) -> AppState {
 }
 
 async fn start_project_state(state: &AppState) {
-    use crate::store::persistence::project_state::refresh;
     let Some(persist) = state.persist.as_ref() else {
         return;
     };
+    record_this_machine(persist).await;
+    if let Err(error) = persist.reload_location_index().await {
+        tracing::warn!(%error, "project state: could not load the location index at boot");
+    }
+    crate::store::persistence::project_state::refresh::load_session_projects(
+        persist,
+        &state.session_projects,
+    )
+    .await;
+    spawn_project_state_followers(state, persist);
+}
+
+async fn record_this_machine(persist: &PersistHandle) {
     if let Ok(identity) = crate::machine_identity::load_default().await
         && let Err(error) = persist
             .ensure_machine(identity.machine_uuid, &identity.machine_name)
@@ -239,10 +252,10 @@ async fn start_project_state(state: &AppState) {
     {
         tracing::warn!(%error, "project state: could not record this machine");
     }
-    if let Err(error) = persist.reload_location_index().await {
-        tracing::warn!(%error, "project state: could not load the location index at boot");
-    }
-    refresh::load_session_projects(persist, &state.session_projects).await;
+}
+
+fn spawn_project_state_followers(state: &AppState, persist: &PersistHandle) {
+    use crate::store::persistence::project_state::refresh;
     refresh::spawn_location_refresher(
         &state.tracker,
         persist.clone(),

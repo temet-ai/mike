@@ -3,8 +3,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{Fixture, fixture, new_fleet};
-use crate::api::fleet::tree::on_its_checkout;
-use crate::launch::fleet::FleetDefinition;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::test_support::seed_project;
@@ -55,11 +53,7 @@ impl Host {
     }
 
     async fn commit_folder(&self, row: &FleetRow) -> String {
-        let def = FleetDefinition {
-            repo: row.project_path.clone(),
-            ..FleetDefinition::default()
-        };
-        on_its_checkout(Some(&self.f.handle), row, def).await.repo
+        self.f.handle.fleet().repo_folder(row, &row.project_path).await
     }
 }
 

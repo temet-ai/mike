@@ -86,7 +86,7 @@ impl Seeded {
             "--database-url",
             &self.db.database_url,
         ])?;
-        Ok(AppState::new(config).await?)
+        AppState::new(config).await
     }
 }
 
