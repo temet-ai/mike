@@ -52,6 +52,10 @@ services/prompt-assistant/dist/
 .claude/worktrees/
 .claude/.DS_Store
 .claude/settings.local.json
+.claude/handoff/
+.claude/lessons/
+# Written into every checkout by mike's lesson promotion run.
+.claude/rules/mike-lessons.md
 .claude/hooks/*.log
 # Hook runtime state: per-session recordings, not source (#201, #202, #203).
 .claude/hooks/*.jsonl
