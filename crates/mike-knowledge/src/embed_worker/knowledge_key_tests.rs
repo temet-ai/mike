@@ -220,7 +220,7 @@ async fn sweep_runs_only_on_the_machine_holding_the_lease() -> anyhow::Result<()
     sqlx::query(
         "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = $1",
     )
-    .bind(LEASE_ROLE)
+    .bind(LEASE_ROLE.name)
     .execute(seed.pool())
     .await?;
     let takeover = machine_handle(&db.database_url).await?;

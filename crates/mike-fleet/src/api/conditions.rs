@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{
-    ConditionError, ConditionFilter, ConditionRow, NewCondition,
+    ConditionError, ConditionFilter, ConditionRow, ListedCondition, NewCondition,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -259,7 +259,7 @@ pub struct ListConditionsQuery {
 pub async fn list_conditions(
     State(state): State<BaseState>,
     Query(query): Query<ListConditionsQuery>,
-) -> Result<Json<Vec<ConditionRow>>, Response> {
+) -> Result<Json<Vec<ListedCondition>>, Response> {
     let Some(persist) = state.persist() else {
         return Err(persist_unavailable_response());
     };

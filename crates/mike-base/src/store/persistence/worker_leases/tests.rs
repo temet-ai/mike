@@ -65,7 +65,7 @@ fn holder(machine_uuid: Uuid, age_secs: u64) -> LeaseHolder {
 fn wait_for_holder_another_live_holder_waits_until_its_heartbeat_expires() {
     let other = holder(Uuid::new_v4(), 40);
     assert_eq!(
-        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT),
+        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT, &[]),
         Some(Verdict {
             held: false,
             fresh_for: Duration::from_secs(140),
@@ -80,7 +80,7 @@ fn wait_for_holder_holder_about_to_expire_waits_at_least_the_floor() {
         age: MIN_LEASE_TIMEOUT - Duration::from_millis(100),
     };
     assert_eq!(
-        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT),
+        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT, &[]),
         Some(Verdict {
             held: false,
             fresh_for: RECHECK_FLOOR,
@@ -91,13 +91,13 @@ fn wait_for_holder_holder_about_to_expire_waits_at_least_the_floor() {
 #[test]
 fn wait_for_holder_free_own_or_expired_lease_is_claimed() {
     let me = Uuid::new_v4();
-    assert_eq!(wait_for_holder(None, me, MIN_LEASE_TIMEOUT), None);
+    assert_eq!(wait_for_holder(None, me, MIN_LEASE_TIMEOUT, &[]), None);
     assert_eq!(
-        wait_for_holder(Some(&holder(me, 40)), me, MIN_LEASE_TIMEOUT),
+        wait_for_holder(Some(&holder(me, 40)), me, MIN_LEASE_TIMEOUT, &[]),
         None
     );
     assert_eq!(
-        wait_for_holder(Some(&holder(Uuid::new_v4(), 180)), me, MIN_LEASE_TIMEOUT),
+        wait_for_holder(Some(&holder(Uuid::new_v4(), 180)), me, MIN_LEASE_TIMEOUT, &[]),
         None
     );
 }

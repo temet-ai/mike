@@ -96,7 +96,7 @@ async fn standing_covered_survives_reopen() -> anyhow::Result<()> {
 
     let reopened: StateStore<WorkerKey, WorkerMemo> = StateStore::new("worker_memos", 16);
     reopened.install_source(Arc::new(Saved(f.handle.clone())));
-    let key = (LEASE_ROLE.to_owned(), STANDING_COVERED.to_owned());
+    let key = (LEASE_ROLE.name.to_owned(), STANDING_COVERED.to_owned());
     assert_eq!(reopened.get(&key), Read::Unknown);
     let Read::Known(Some(WorkerMemo(value))) = reopened.get_or_load(&key, WORKER_READ_BUDGET).await
     else {

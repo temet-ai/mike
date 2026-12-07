@@ -14,7 +14,7 @@ use crate::store::persistence::roster_side_call::{RosterCandidate, RosterWindow,
 
 pub mod prompt;
 
-const LEASE_ROLE: &str = "side_call_roster";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SIDE_CALL_ROSTER;
 const PASS_EVERY: Duration = Duration::from_secs(60);
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const FAILURE_BACKOFF_MINUTES: i64 = 30;
@@ -46,7 +46,7 @@ pub fn spawn_roster_worker(state: &BaseState) {
 struct Worker {
     persist: PersistHandle,
     state: BaseState,
-    chain: Option<(Vec<String>, Arc<SideCallChain>)>,
+    chain: Option<(Vec<String>, u64, Arc<SideCallChain>)>,
     backoff: HashMap<i64, DateTime<Utc>>,
 }
 
@@ -68,18 +68,23 @@ impl Worker {
         }
     }
 
-    fn chain(&mut self) -> Arc<SideCallChain> {
+    async fn chain(&mut self) -> Arc<SideCallChain> {
         let models = self.state.settings_overlay.load().side_call_models.clone();
-        if let Some((built_for, chain)) = &self.chain
+        let version = self.persist.capabilities_version();
+        if let Some((built_for, built_at, chain)) = &self.chain
             && *built_for == models
+            && *built_at == version
         {
             return chain.clone();
         }
+        let capabilities = self.persist.capabilities().await;
         let chain = Arc::new(
-            SideCallChain::from_models(&models, |model| build_client(&self.state, model))
-                .with_max_fallback_calls_per_hour(FALLBACK_CALLS_PER_HOUR),
+            SideCallChain::from_models(&models, &capabilities, |model| {
+                build_client(&self.state, model)
+            })
+            .with_max_fallback_calls_per_hour(FALLBACK_CALLS_PER_HOUR),
         );
-        self.chain = Some((models, chain.clone()));
+        self.chain = Some((models, version, chain.clone()));
         chain
     }
 
@@ -93,7 +98,7 @@ impl Worker {
         };
         let now = Utc::now();
         self.backoff.retain(|_, until| *until > now);
-        let chain = self.chain();
+        let chain = self.chain().await;
         for candidate in candidates {
             if self.backoff.contains_key(&candidate.session_id) {
                 continue;

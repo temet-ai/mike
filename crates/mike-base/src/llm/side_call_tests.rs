@@ -239,7 +239,7 @@ async fn from_models_skips_models_the_builder_cannot_build() -> anyhow::Result<(
     let healthy = answering(false).await;
     let models = vec!["google/keyless".to_owned(), "google/keyed".to_owned()];
 
-    let chain = SideCallChain::from_models(&models, |model| {
+    let chain = SideCallChain::from_models(&models, &Capabilities::default(), |model| {
         (model == "google/keyed")
             .then(|| link(&healthy, model).ok())
             .flatten()
@@ -255,7 +255,7 @@ async fn from_models_skips_models_the_builder_cannot_build() -> anyhow::Result<(
 
 #[tokio::test]
 async fn verdict_empty_chain_returns_provider_unavailable() -> anyhow::Result<()> {
-    let chain = SideCallChain::from_models(&[], |_| None);
+    let chain = SideCallChain::from_models(&[], &Capabilities::default(), |_| None);
 
     let result = chain
         .verdict::<TestVerdict>("sys", "user", test_schema())
@@ -363,5 +363,67 @@ async fn note_failure_claude_usage_limit_opens_the_breaker_at_once() -> anyhow::
     );
 
     assert!(claude.skipped());
+    Ok(())
+}
+
+fn knows_every_provider_and(extra: &[(crate::machine_state::Capability, bool)]) -> Capabilities {
+    use crate::machine_state::{Capability, CapabilityState};
+    let now = chrono::Utc::now();
+    let rows = Provider::ALL
+        .into_iter()
+        .map(|provider| (Capability::Provider(provider), true))
+        .chain(extra.iter().copied())
+        .map(|(capability, ok)| {
+            (
+                capability.as_str().to_owned(),
+                CapabilityState {
+                    ok,
+                    detail: None,
+                    checked_at: now,
+                    since: now,
+                },
+            )
+        });
+    Capabilities::from_rows(rows)
+}
+
+#[tokio::test]
+async fn chain_skips_links_machine_cannot_run() -> anyhow::Result<()> {
+    use crate::machine_state::Capability;
+    let agy = answering(true).await;
+    let healthy = answering(false).await;
+    let models = vec!["agy/gemini-low".to_owned(), "google/keyed".to_owned()];
+    let capabilities = knows_every_provider_and(&[
+        (Capability::AgyCli, false),
+        (Capability::OpenRouterKey, true),
+    ]);
+
+    let chain = SideCallChain::from_models(&models, &capabilities, |model| {
+        let server = if model.starts_with("agy/") { &agy } else { &healthy };
+        link(server, model).ok()
+    });
+
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain.left_out().len(), 1);
+    let outcome = chain
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await?;
+    assert_eq!(outcome.model, "google/keyed");
+    assert!(agy.received_requests().await.unwrap_or_default().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn chain_with_every_link_left_out_names_why() -> anyhow::Result<()> {
+    use crate::machine_state::Capability;
+    let models = vec!["agy/gemini-low".to_owned()];
+    let capabilities = knows_every_provider_and(&[(Capability::AgyCli, false)]);
+    let chain = SideCallChain::from_models(&models, &capabilities, |_| None);
+
+    let error = chain
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await
+        .expect_err("an empty chain cannot answer");
+    assert!(error.to_string().contains("agy/gemini-low"), "{error}");
     Ok(())
 }

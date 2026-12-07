@@ -84,7 +84,7 @@ pub(super) async fn ready(
 }
 
 fn standing_key() -> (String, String) {
-    (LEASE_ROLE.to_owned(), STANDING_COVERED.to_owned())
+    (LEASE_ROLE.name.to_owned(), STANDING_COVERED.to_owned())
 }
 
 pub(super) async fn standing_covered() -> Option<DateTime<Utc>> {

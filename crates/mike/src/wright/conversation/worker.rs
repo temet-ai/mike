@@ -18,7 +18,7 @@ use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
 
-const LEASE_ROLE: &str = "wright_conversation";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_CONVERSATION;
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
 pub(crate) const IDLE_POLL: Duration = Duration::from_secs(5);
 const BACKSTOP: Duration = Duration::from_secs(600);

@@ -103,6 +103,8 @@ pub(crate) struct LiveRun {
     pub(crate) machine_uuid: Option<Uuid>,
     pub(crate) pid: Option<i32>,
     pub(crate) deadline_at: DateTime<Utc>,
+    pub(crate) machine_down: bool,
+    pub(crate) machine_restarted: bool,
 }
 
 #[derive(Debug, Clone)]

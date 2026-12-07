@@ -14,6 +14,7 @@ use super::provider::local::LOCAL_BUSY;
 use super::saved_breaker::SavedBreaker;
 use super::{LlmError, OpenRouterClient};
 use crate::circuit_breaker::CircuitBreaker;
+use crate::machine_state::{Capabilities, Verdict};
 use crate::state_store::LinkRow;
 
 #[cfg(test)]
@@ -114,6 +115,7 @@ pub struct SideCallOutcome<T> {
 
 pub struct SideCallChain {
     links: Vec<Link>,
+    left_out: Vec<String>,
     max_fallback_calls_per_hour: u32,
     fallback_calls: Mutex<VecDeque<Instant>>,
     escalate_after: Duration,
@@ -164,8 +166,13 @@ fn is_usage_limit(error: &LlmError) -> bool {
         .any(|marker| text.contains(marker))
 }
 
-fn nothing_available(links: usize) -> LlmError {
-    let missing = if links == 0 {
+fn nothing_available(links: usize, left_out: &[String]) -> LlmError {
+    let missing = if links == 0 && !left_out.is_empty() {
+        format!(
+            "this machine can run no model in the chain: {}",
+            left_out.join("; ")
+        )
+    } else if links == 0 {
         "no model in the chain could be built".to_owned()
     } else {
         format!(
@@ -183,6 +190,7 @@ impl SideCallChain {
     pub fn new(clients: Vec<OpenRouterClient>) -> Self {
         Self {
             links: clients.into_iter().map(Link::new).collect(),
+            left_out: Vec::new(),
             max_fallback_calls_per_hour: DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR,
             fallback_calls: Mutex::new(saved_fallback_calls()),
             escalate_after: DEFAULT_ESCALATE_AFTER,
@@ -202,9 +210,29 @@ impl SideCallChain {
 
     pub fn from_models(
         models: &[String],
+        capabilities: &Capabilities,
         build: impl Fn(&str) -> Option<OpenRouterClient>,
     ) -> Self {
-        Self::new(models.iter().filter_map(|model| build(model)).collect())
+        let mut left_out = Vec::new();
+        let clients = models
+            .iter()
+            .filter(|model| match capabilities.can_run_stored(model) {
+                Verdict::No(reason) => {
+                    tracing::debug!(model = %model, %reason, "side-call chain: this machine cannot run the model; leaving it out");
+                    left_out.push(format!("{model}: {reason}"));
+                    false
+                }
+                _ => true,
+            })
+            .filter_map(|model| build(model))
+            .collect();
+        let mut chain = Self::new(clients);
+        chain.left_out = left_out;
+        chain
+    }
+
+    pub fn left_out(&self) -> &[String] {
+        &self.left_out
     }
 
     pub fn len(&self) -> usize {
@@ -361,7 +389,7 @@ impl SideCallChain {
                 Some(Err(error)) => return Err(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| nothing_available(self.links.len())))
+        Err(last_error.unwrap_or_else(|| nothing_available(self.links.len(), &self.left_out)))
     }
 
     async fn attempt<T: DeserializeOwned>(

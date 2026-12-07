@@ -15,10 +15,12 @@ fn epoch() -> Instant {
     *EPOCH.get_or_init(Instant::now)
 }
 
+const CLOCK_ORIGIN_MS: u64 = 24 * 60 * 60 * 1000;
+
 fn millis_since_epoch(at: Instant) -> u64 {
     u64::try_from(at.saturating_duration_since(epoch()).as_millis())
         .unwrap_or(u64::MAX)
-        .max(1)
+        .saturating_add(CLOCK_ORIGIN_MS)
 }
 
 #[derive(Default)]
