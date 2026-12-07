@@ -15,6 +15,7 @@ use crate::state_store::{MemoSource, REQUEST_PRIME_BUDGET, SessionRows, session_
 use crate::store::persistence::PersistError;
 
 const TIMER_TICK: Duration = Duration::from_millis(1);
+const PROJECT: &str = "/tmp/project";
 
 struct Stalls;
 
@@ -38,6 +39,23 @@ async fn lessons_on() -> anyhow::Result<AppState> {
     toggles.mod_lesson_delivery = true;
     toggles.recall_injector = true;
     state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.lesson_cache.store(Arc::new(
+        crate::lesson_cache::LessonSnapshot::from_topic_fixtures(
+            PROJECT,
+            vec![
+                (
+                    "Run the narrow check before the full suite",
+                    Some("narrow-checks"),
+                    false,
+                ),
+                (
+                    "How the narrow check picks its tests",
+                    Some("narrow-checks"),
+                    true,
+                ),
+            ],
+        ),
+    ));
     crate::features_settings::register();
     state
         .settings_overlay
@@ -52,7 +70,7 @@ async fn lessons_on() -> anyhow::Result<AppState> {
 fn request(session: Uuid) -> Json<ForPromptRequest> {
     Json(ForPromptRequest {
         session: session.to_string(),
-        project: "/tmp/project".to_owned(),
+        project: PROJECT.to_owned(),
         prompt: "how do I run the narrow check".to_owned(),
         held: Vec::new(),
         held_versions: None,
@@ -72,6 +90,14 @@ async fn for_prompt_unprimed_session_waits_at_most_50ms_and_withholds() -> anyho
         .await
         .map_err(|status| anyhow::anyhow!("control answered {status}"))?;
     assert!(control.memory_grammar.is_some());
+    assert!(
+        !control.lessons.is_empty(),
+        "the primed control run offers the lesson"
+    );
+    assert!(
+        control.topic_catalog.is_some(),
+        "the primed control run names the topic"
+    );
 
     session_memos().install_source(Arc::new(Stalls));
     let started = tokio::time::Instant::now();

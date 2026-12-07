@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{TimeDelta, Utc};
@@ -13,6 +13,8 @@ use crate::store::persistence::{ActiveDbTarget, PersistHandle};
 
 pub(crate) const BOOT_LOAD_DEADLINE: Duration = Duration::from_secs(5);
 const RECENT: TimeDelta = TimeDelta::hours(24);
+
+static WRITER_STOP: OnceLock<tokio_util::sync::CancellationToken> = OnceLock::new();
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BootLoad {
@@ -194,11 +196,19 @@ pub(crate) fn spawn_writer(state: &AppState, boot: &BootLoad, boot_id: Option<i6
         persist: persist.clone(),
         machine: machine.machine_uuid,
     });
-    let cancel = state.shutdown();
+    let cancel = WRITER_STOP
+        .get_or_init(tokio_util::sync::CancellationToken::new)
+        .clone();
     crate::observability::spans::spawn_tracked(&state.tracker(), async move {
         let unsaved = crate::state_store::writer::run(queue, sink, cancel).await;
         record_stop(&persist, boot_id, unsaved).await;
     });
+}
+
+pub(crate) fn stop_writer() {
+    if let Some(stop) = WRITER_STOP.get() {
+        stop.cancel();
+    }
 }
 
 async fn record_stop(persist: &PersistHandle, boot_id: Option<i64>, unsaved: usize) {

@@ -120,6 +120,48 @@ async fn every_llm_link_reads_back_after_reopen() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn claude_gate_and_provider_backoff_hold_after_reopen() -> anyhow::Result<()> {
+    let reopen = Reopen::boot().await?;
+    let provider = crate::llm::model_ref::Provider::OpenRouter;
+    link_state::save(
+        link_state::CLAUDE_CLI,
+        LinkRow {
+            failing_since: Some(wall_ms(TimeDelta::minutes(-1))),
+            hold_until: Some(wall_ms(TimeDelta::minutes(10))),
+            hold_wait_ms: Some(120_000),
+            ..LinkRow::default()
+        },
+    );
+    link_state::save(
+        &link_state::provider_key(provider.as_str()),
+        LinkRow {
+            timeout_streak: 3,
+            failing_since: Some(wall_ms(TimeDelta::minutes(-1))),
+            ..LinkRow::default()
+        },
+    );
+    reopen.flush().await;
+    let rows = reopen.persist.load_llm_links(reopen.machine).await?;
+    assert!(!crate::llm::claude::limit::GATE.holding(Instant::now()));
+    assert_eq!(
+        crate::llm::backoff::pause(provider),
+        crate::llm::backoff::delay_for(0)
+    );
+    link_state::restore(rows);
+    assert!(crate::llm::claude::limit::GATE.holding(Instant::now()));
+    assert!(
+        crate::llm::claude::limit::GATE
+            .admit(Instant::now())
+            .is_err()
+    );
+    assert_eq!(
+        crate::llm::backoff::pause(provider),
+        crate::llm::backoff::delay_for(3)
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn both_limiter_windows_read_back_after_reopen() -> anyhow::Result<()> {
     let reopen = Reopen::boot().await?;
     let start = wall_ms(TimeDelta::seconds(-10));
@@ -168,6 +210,7 @@ async fn session_memos_and_held_lessons_read_back_through_the_boot_load() -> any
     session_memos().put(&id, MemoKind::LessonScore, "41", 0.75_f32, None);
     let snapshot = LessonSnapshot::default();
     assert!(snapshot.mark_agent_lesson_injected(&id, "reviewer"));
+    assert!(snapshot.mark_agent_lesson_served_by_client(&id, "planner"));
     let lesson = seed_lesson(&reopen.persist).await?;
     hold(&reopen.persist, session, lesson, Utc::now()).await?;
     reopen.flush().await;
@@ -182,6 +225,8 @@ async fn session_memos_and_held_lessons_read_back_through_the_boot_load() -> any
         Some(f64::from(0.75_f32))
     );
     assert!(!LessonSnapshot::default().mark_agent_lesson_injected(&id, "reviewer"));
+    assert!(LessonSnapshot::default().session_agent_lessons_served_by_client(&id));
+    assert!(LessonSnapshot::default().agent_lesson_served_by_client(&id, "planner"));
     assert!(reopen.relevance.holdings().holds(&id, lesson, 1));
     assert_eq!(
         reopen.relevance.holdings().holds_known(&id, lesson, 1),

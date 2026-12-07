@@ -131,6 +131,9 @@ async fn shutdown_flush_saves_dirty_keys_and_records_unsaved() -> anyhow::Result
     tokio::time::resume();
     assert_eq!(unsaved, 1);
     assert_eq!(super::health::unrecorded_state_writes(), 1);
+    stuck.put(memo_key(session, "3"), json(serde_json::json!(0.5)));
+    assert!(stuck.is_empty());
+    assert_eq!(super::health::unrecorded_state_writes(), 2);
     persist.record_boot_stop(boot_id, unsaved).await?;
     let recorded: Option<i32> =
         sqlx::query_scalar("SELECT unsaved_at_stop FROM state.boots WHERE id = $1")

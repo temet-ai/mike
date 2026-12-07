@@ -48,7 +48,9 @@ pub async fn run(overrides: CliOverrides) -> anyhow::Result<()> {
     let targets = listeners::bind_and_log(state).await?;
     announce_ownership(control.as_ref(), &service_token, &targets, &owner)?;
 
-    shutdown::serve_until_shutdown(targets).await?;
+    let served = shutdown::serve_until_shutdown(targets).await;
+    state_boot::stop_writer();
+    served?;
 
     log_shutting_down();
 

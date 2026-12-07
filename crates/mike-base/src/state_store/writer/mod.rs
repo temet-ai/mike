@@ -59,6 +59,7 @@ pub async fn flush_at_shutdown(queue: &WriteQueue, sink: &dyn StateSink) -> usiz
             tokio::time::sleep(TICK.min(deadline.saturating_duration_since(Instant::now()))).await;
         }
     }
+    queue.stop();
     let unsaved = queue.take_due(Instant::now(), true);
     for (key, _) in &unsaved {
         super::health::note_gave_up(key, "not saved before shutdown");

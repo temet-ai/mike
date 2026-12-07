@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -28,8 +28,12 @@ pub(crate) struct Retry {
 pub struct WriteQueue {
     pending: Mutex<BTreeMap<RowKey, Pending>>,
     wake: Notify,
-    accepting: AtomicBool,
+    mode: AtomicU8,
 }
+
+const IDLE: u8 = 0;
+const ACCEPTING: u8 = 1;
+const STOPPED: u8 = 2;
 
 static QUEUE: LazyLock<Arc<WriteQueue>> = LazyLock::new(|| Arc::new(WriteQueue::default()));
 
@@ -39,16 +43,26 @@ pub fn queue() -> &'static Arc<WriteQueue> {
 
 impl WriteQueue {
     pub fn set_accepting(&self, accepting: bool) {
-        self.accepting.store(accepting, Ordering::Release);
+        let mode = if accepting { ACCEPTING } else { IDLE };
+        self.mode.store(mode, Ordering::Release);
     }
 
     pub fn is_accepting(&self) -> bool {
-        self.accepting.load(Ordering::Acquire)
+        self.mode.load(Ordering::Acquire) == ACCEPTING
+    }
+
+    pub fn stop(&self) {
+        self.mode.store(STOPPED, Ordering::Release);
     }
 
     pub fn put(&self, key: RowKey, value: RowValue) {
-        if !self.is_accepting() {
-            return;
+        match self.mode.load(Ordering::Acquire) {
+            ACCEPTING => {}
+            STOPPED => {
+                super::health::note_gave_up(&key, "accepted after the state writer stopped");
+                return;
+            }
+            _ => return,
         }
         let len = {
             let mut pending = self.lock();
