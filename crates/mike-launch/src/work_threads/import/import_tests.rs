@@ -37,7 +37,10 @@ async fn handle_with_project(
     )
     .bind(project.id)
     .bind(machine)
-    .bind(vec![repo.to_string(), "/Users/vimes/projects/temet/temet-proxy".to_string()])
+    .bind(vec![
+        repo.to_string(),
+        "/Users/vimes/projects/temet/temet-proxy".to_string(),
+    ])
     .execute(handle.pool())
     .await?;
     Ok(Some((db, handle, project.id)))

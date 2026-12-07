@@ -183,7 +183,10 @@ fn calls_query(filter: &TimeSpentFilter) -> QueryBuilder<Postgres> {
         .push(" AND u.created_at < ")
         .push_bind(filter.to)
         .push(" AND q.completed_at IS NOT NULL");
-    for project_id in [filter.project_id, filter.project_path_id].into_iter().flatten() {
+    for project_id in [filter.project_id, filter.project_path_id]
+        .into_iter()
+        .flatten()
+    {
         qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
             .push_bind(project_id);
     }
@@ -256,7 +259,10 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                 .push_bind(filter.to)
                 .push(BUILDS_MIDDLE)
                 .push_bind(filter.from);
-            for project_id in [filter.project_id, filter.project_path_id].into_iter().flatten() {
+            for project_id in [filter.project_id, filter.project_path_id]
+                .into_iter()
+                .flatten()
+            {
                 qb.push(" AND b.project_id = ").push_bind(project_id);
             }
             if !filter.include_subagents {

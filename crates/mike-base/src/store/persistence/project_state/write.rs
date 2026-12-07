@@ -1,8 +1,8 @@
 use uuid::Uuid;
 
+use super::ProjectState;
 use super::is_transient_folder;
 use super::select::Selection;
-use super::ProjectState;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +83,11 @@ impl PersistHandle {
         Ok(AddedLocation::Existing(location))
     }
 
-    async fn after_location_added(&self, location: Uuid, machine: Uuid) -> Result<(), PersistError> {
+    async fn after_location_added(
+        &self,
+        location: Uuid,
+        machine: Uuid,
+    ) -> Result<(), PersistError> {
         if self.host_machine() != Some(machine) {
             return Ok(());
         }

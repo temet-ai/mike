@@ -6,8 +6,8 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
-use crate::store::persistence::workspace::roster::LiveCount;
 use crate::store::persistence::project_state::Selection;
+use crate::store::persistence::workspace::roster::LiveCount;
 use crate::web_base::{persist_error_response, persist_unavailable_response, selection_response};
 
 #[derive(Debug, Deserialize, Default)]

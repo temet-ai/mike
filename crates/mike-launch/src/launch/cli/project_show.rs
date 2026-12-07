@@ -98,7 +98,11 @@ pub fn render_project(state: &ProjectState, sessions: &[LocationSessions]) -> St
             location.location_uuid,
             location.machine_name,
             location.root_path,
-            if flags.is_empty() { String::new() } else { format!("  ({flags})") }
+            if flags.is_empty() {
+                String::new()
+            } else {
+                format!("  ({flags})")
+            }
         );
     }
     let _ = writeln!(out, "sessions:");
@@ -122,22 +126,42 @@ pub fn render_project(state: &ProjectState, sessions: &[LocationSessions]) -> St
     out
 }
 
-pub fn render_breakdown(breakdown: &Breakdown, since: DateTime<Utc>, until: DateTime<Utc>) -> String {
+pub fn render_breakdown(
+    breakdown: &Breakdown,
+    since: DateTime<Utc>,
+    until: DateTime<Utc>,
+) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "sessions first seen {since} to {until}");
     for row in &breakdown.rows {
-        let _ = writeln!(out, "  {:<11} {:<26} {:>7}", row.bucket, row.reason, row.sessions);
+        let _ = writeln!(
+            out,
+            "  {:<11} {:<26} {:>7}",
+            row.bucket, row.reason, row.sessions
+        );
     }
     let _ = writeln!(
         out,
         "misplaced: {}",
         breakdown.count("located", "misplaced")
     );
-    let _ = writeln!(out, "unresolved scope rows: {}", breakdown.unresolved_scope.len());
+    let _ = writeln!(
+        out,
+        "unresolved scope rows: {}",
+        breakdown.unresolved_scope.len()
+    );
     for row in &breakdown.unresolved_scope {
-        let _ = writeln!(out, "  {} {} {}", row.table_name, row.row_key, row.project_path);
+        let _ = writeln!(
+            out,
+            "  {} {} {}",
+            row.table_name, row.row_key, row.project_path
+        );
     }
-    let _ = writeln!(out, "projects with no location: {}", breakdown.unlocated_projects.len());
+    let _ = writeln!(
+        out,
+        "projects with no location: {}",
+        breakdown.unlocated_projects.len()
+    );
     for project in &breakdown.unlocated_projects {
         let _ = writeln!(
             out,

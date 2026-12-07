@@ -236,7 +236,11 @@ pub async fn patch_project_pin(
     let Some(persist) = state.persist.as_ref() else {
         return persist_unavailable_response();
     };
-    match persist.launch().pin_project(&project_path, body.pinned).await {
+    match persist
+        .launch()
+        .pin_project(&project_path, body.pinned)
+        .await
+    {
         Ok(project) => Json(serde_json::json!({
             "project_uuid": project.project_uuid,
             "project_path": project.project_path,

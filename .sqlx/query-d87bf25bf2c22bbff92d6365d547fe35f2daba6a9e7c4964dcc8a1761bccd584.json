@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(t.id, p.id) AS \"id!\", COALESCE(t.project_path, p.project_path) AS \"project_path!\"\n             FROM projects.projects p LEFT JOIN projects.projects t ON t.id = p.merged_into_id\n             WHERE p.project_uuid = $1 AND p.id IS DISTINCT FROM projects.sentinel_id()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "project_path!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d87bf25bf2c22bbff92d6365d547fe35f2daba6a9e7c4964dcc8a1761bccd584"
+}

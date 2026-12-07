@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(custom_name, display_name) AS \"name!\"\n                 FROM projects.projects\n                WHERE merged_into_id IS NULL\n                  AND (strpos(lower(COALESCE(custom_name, display_name)), lower($1)) > 0\n                       OR strpos(lower(project_path), lower($1)) > 0)\n                ORDER BY last_seen DESC\n                LIMIT 5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6e8cd8e7b39201f718efb03c9136d1182c57b96506e5689696376eab703ba75c"
+}

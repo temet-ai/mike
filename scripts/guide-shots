@@ -130,7 +130,8 @@ async function main() {
       if (i > 600) throw new Error(`mike did not start: ${log.join('').slice(-1500)}`);
       await new Promise((r) => setTimeout(r, 100));
     }
-    const ctx = { inspect, spa, proxy, work, log };
+    const [uuid, name] = psql('SELECT machine_uuid, name FROM projects.machines LIMIT 1', db).trim().split('|');
+    const ctx = { inspect, spa, proxy, work, log, machine: { uuid, name } };
     await seedDemo(ctx);
     mkdirSync(out, { recursive: true });
     const exe = existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined;

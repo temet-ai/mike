@@ -55,7 +55,9 @@ pub struct PromptShaping {
 }
 
 fn applicable(cfg: &FilterConfig, project_id: Option<i64>) -> impl Iterator<Item = &FilterRule> {
-    cfg.rules.iter().filter(move |r| rule_applies(r, project_id))
+    cfg.rules
+        .iter()
+        .filter(move |r| rule_applies(r, project_id))
 }
 
 fn shaping_rule(rule: &FilterRule) -> Option<ShapingRule> {

@@ -19,7 +19,10 @@ pub(super) async fn resolve_selector(
     let Some(selector) = selector.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    match persist.select_project(selector, persist.host_machine()).await {
+    match persist
+        .select_project(selector, persist.host_machine())
+        .await
+    {
         Ok(project) => Ok(Some(project)),
         Err(Selection::Db(error)) => Err(FilterServiceError::Persistence(error)),
         Err(selection) => Err(FilterServiceError::Project(selection)),

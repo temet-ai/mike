@@ -39,7 +39,9 @@ async fn mac_session_project(
     .fetch_one(fx.handle.pool())
     .await?;
     let placed = fx.handle.session_projects_of(&[session]).await?;
-    Ok(placed.into_iter().find_map(|(s, p)| (s == session).then_some(p).flatten()))
+    Ok(placed
+        .into_iter()
+        .find_map(|(s, p)| (s == session).then_some(p).flatten()))
 }
 
 #[tokio::test]

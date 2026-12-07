@@ -1,7 +1,7 @@
 use sqlx::{Postgres, Transaction};
 
-use super::{FleetRow, FleetScope};
 use super::lifecycle::{lock_fleet, same_lifecycle, write_state};
+use super::{FleetRow, FleetScope};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::launch::NewRun;
 use crate::store::persistence::project_state::mark_scope_writer;

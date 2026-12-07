@@ -28,20 +28,20 @@ pub mod lesson_sync;
 pub mod location_view;
 pub mod locations;
 pub mod nearest_first;
+pub mod project_select;
 pub mod reference;
 #[cfg(test)]
 pub mod reference_tests;
 pub mod rerank_passages;
 #[cfg(test)]
 pub mod rerank_passages_tests;
-pub mod project_select;
 pub mod search;
 pub mod semantic_hits;
 pub mod session_scope;
 pub mod source_roots;
-pub mod sources;
 #[cfg(test)]
 pub mod source_roots_db_tests;
+pub mod sources;
 pub mod twins;
 pub mod window;
 
@@ -70,8 +70,8 @@ fn invalid(message: &str) -> PersistError {
 #[cfg(test)]
 pub mod health_tests;
 #[cfg(test)]
-pub mod search_filters_tests;
-#[cfg(test)]
 pub mod location_register_tests;
+#[cfg(test)]
+pub mod search_filters_tests;
 #[cfg(test)]
 mod tests;

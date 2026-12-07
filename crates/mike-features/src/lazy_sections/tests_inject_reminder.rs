@@ -135,7 +135,12 @@ fn inject_reminder_disabled_is_unchanged() -> anyhow::Result<()> {
         ],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![rule]), None, &crate::conversation::NO_REPLY),
+        apply_lazy_sections(
+            &body,
+            &cfg(vec![rule]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())

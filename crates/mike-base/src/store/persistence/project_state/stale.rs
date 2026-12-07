@@ -12,7 +12,10 @@ pub struct StalePlacement {
 }
 
 impl PersistHandle {
-    pub async fn stale_placements(&self, machine: Uuid) -> Result<Vec<StalePlacement>, PersistError> {
+    pub async fn stale_placements(
+        &self,
+        machine: Uuid,
+    ) -> Result<Vec<StalePlacement>, PersistError> {
         Ok(sqlx::query_as!(
             StalePlacement,
             r#"WITH s AS (

@@ -235,7 +235,12 @@ fn disabled_rule_is_unchanged() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![rule]), None, &crate::conversation::NO_REPLY),
+        apply_lazy_sections(
+            &body,
+            &cfg(vec![rule]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -267,7 +272,12 @@ fn non_lazy_rules_are_ignored() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![other]), None, &crate::conversation::NO_REPLY),
+        apply_lazy_sections(
+            &body,
+            &cfg(vec![other]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())

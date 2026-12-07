@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE launch.runs\n   SET project_path = COALESCE($2, project_path),\n       project_id = CASE WHEN $2::text IS NULL THEN project_id ELSE $6 END,\n       location_uuid = CASE WHEN $2::text IS NULL THEN location_uuid ELSE $7 END,\n       backend = $3,\n       workspace_ref = COALESCE($4, workspace_ref),\n       tab_ref = COALESCE($5, tab_ref)\n WHERE run_id = $1\n   AND closed_at IS NULL\nRETURNING run_id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "run_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7de9c347b1409a237e1d3fbddc71d6e6edd3afc4f415fa0211823628ae4b6e0d"
+}

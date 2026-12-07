@@ -21,7 +21,10 @@ impl PersistHandle {
         locate_within(self.pool(), machine, path, floor).await
     }
 
-    pub async fn machine_by_name_or_uuid(&self, machine: &str) -> Result<Option<Uuid>, PersistError> {
+    pub async fn machine_by_name_or_uuid(
+        &self,
+        machine: &str,
+    ) -> Result<Option<Uuid>, PersistError> {
         if let Ok(uuid) = Uuid::parse_str(machine) {
             return Ok(Some(uuid));
         }

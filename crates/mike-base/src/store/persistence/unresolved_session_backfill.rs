@@ -99,7 +99,12 @@ impl PersistHandle {
             let placed = self.place_session(session.session_uuid, cwd).await?;
             return Ok(placed
                 .filter(|placement| placement.location_uuid.is_some())
-                .map(|placement| (format!("{:?}", placement.source), placement.project_id.to_string())));
+                .map(|placement| {
+                    (
+                        format!("{:?}", placement.source),
+                        placement.project_id.to_string(),
+                    )
+                }));
         }
         let Some(machine) = self.host_machine() else {
             return Ok(None);

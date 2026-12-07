@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.location_uuid AS \"location!\" FROM sessions.sessions s\n               JOIN projects.locations l ON l.location_uuid = s.location_uuid\n              WHERE s.session_uuid = $1 AND l.gone_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "location!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "location_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "cc0df9a79403eb89e318ac032e9f103d4998a8c63f76b819a217a8ca02339677"
+}

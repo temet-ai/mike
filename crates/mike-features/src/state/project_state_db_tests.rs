@@ -175,10 +175,9 @@ async fn location_index_follows_other_process_insert() -> anyhow::Result<()> {
     assert!(running.location_index().locate(&path, None).is_none());
 
     seeded.location(project, "gg").await?;
-    state.change_feed.record(
-        RowChangedTable::ChangeGenerations,
-        Some(PROJECT_LOCATIONS),
-    );
+    state
+        .change_feed
+        .record(RowChangedTable::ChangeGenerations, Some(PROJECT_LOCATIONS));
 
     assert!(
         wait_until(|| {

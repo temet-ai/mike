@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.locations SET replacement_done_at = now() WHERE location_uuid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9cf6a6587ff0aa1c13e8103a7927215bf6590ab2dfefe7d7334ca0df536f6c59"
+}

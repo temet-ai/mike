@@ -30,11 +30,11 @@ pub use carry::{CarryNote, CarryOutcome, NewCarry};
 pub use checks::TreeCheckRow;
 pub use introductions::SlowCommandRow;
 pub use retrospective::FleetCheckoutUser;
-pub use scope::FleetScope;
 pub use run_record::{
     ForkMeasure, InterventionMeasure, MailPair, OperationMeasure, QuestionMeasure, ReportMeasure,
     RunMeasures, RunPatterns, SeatMeasure, TimingMeasure, TokenMeasure,
 };
+pub use scope::FleetScope;
 pub use tree::{BackgroundEnd, ChangedPathRow, NewTreeChange, TreeChangeRow, TreeResultRow};
 pub use tripwires::ClosedMailAttempt;
 pub use types::{FleetHeaderRow, FleetNoteRow, FleetRow, FleetSeatRow, NewFleet};

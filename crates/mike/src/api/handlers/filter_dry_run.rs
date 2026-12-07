@@ -48,10 +48,7 @@ pub(crate) async fn dry_run_filter_rules(
     }))
 }
 
-async fn dry_run_select(
-    state: &AppState,
-    selector: &str,
-) -> Result<ProjectState, Response> {
+async fn dry_run_select(state: &AppState, selector: &str) -> Result<ProjectState, Response> {
     let Some(persist) = state.persist() else {
         return Err(crate::web_base::persist_unavailable_response());
     };

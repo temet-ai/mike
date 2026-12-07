@@ -60,7 +60,10 @@ impl Selection {
 }
 
 impl PersistHandle {
-    pub async fn project_filter(&self, selector: Option<&str>) -> Result<Option<i64>, PersistError> {
+    pub async fn project_filter(
+        &self,
+        selector: Option<&str>,
+    ) -> Result<Option<i64>, PersistError> {
         let Some(selector) = selector.map(str::trim).filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
@@ -76,7 +79,9 @@ impl PersistHandle {
         machine: Option<Uuid>,
     ) -> Result<ProjectState, Selection> {
         let id = self.select_project_id(selector, machine).await?;
-        self.project_state(id).await?.ok_or(Selection::Unknown { near: vec![] })
+        self.project_state(id)
+            .await?
+            .ok_or(Selection::Unknown { near: vec![] })
     }
 
     pub async fn select_project_id(
@@ -224,7 +229,11 @@ impl PersistHandle {
         )
         .fetch_all(self.pool())
         .await?;
-        Ok(live.into_iter().collect::<BTreeSet<_>>().into_iter().collect())
+        Ok(live
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect())
     }
 
     async fn ambiguous(&self, ids: &[i64]) -> Result<Selection, PersistError> {

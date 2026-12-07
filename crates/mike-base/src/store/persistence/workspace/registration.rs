@@ -24,9 +24,10 @@ async fn registration_project(
     let (Some(machine), Some(path), true) = (machine, path, unplaced) else {
         return Ok(assigned.project_id);
     };
-    let located =
-        crate::store::persistence::project_state::locate::locate_within(&mut **tx, machine, path, None)
-            .await?;
+    let located = crate::store::persistence::project_state::locate::locate_within(
+        &mut **tx, machine, path, None,
+    )
+    .await?;
     Ok(located.map_or(assigned.project_id, |found| found.project_id))
 }
 

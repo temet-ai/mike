@@ -57,7 +57,10 @@ fn log_index_failure(error: &crate::store::persistence::PersistError) {
 
 fn log_resumed(done: usize) {
     if done > 0 {
-        tracing::info!(done, "project state: re-placed sessions under new locations");
+        tracing::info!(
+            done,
+            "project state: re-placed sessions under new locations"
+        );
     }
 }
 
@@ -72,7 +75,11 @@ pub async fn load_session_projects(persist: &PersistHandle, map: &SessionProject
     }
 }
 
-async fn sync_dirty_sessions(persist: &PersistHandle, map: &SessionProjectMap, dirty: &DirtySessions) {
+async fn sync_dirty_sessions(
+    persist: &PersistHandle,
+    map: &SessionProjectMap,
+    dirty: &DirtySessions,
+) {
     let drained = dirty.drain();
     if drained.everything {
         load_session_projects(persist, map).await;

@@ -201,7 +201,8 @@ impl Wired {
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
             code_notes: Arc::new(mike_base::code_notes::CodeNotes::default()),
-            session_projects: crate::store::persistence::project_state::SessionProjectMap::default(),
+            session_projects: crate::store::persistence::project_state::SessionProjectMap::default(
+            ),
         };
         (base, remote_control_streams, injection_gate)
     }
@@ -231,6 +232,13 @@ async fn start_project_state(state: &AppState) {
     let Some(persist) = state.persist.as_ref() else {
         return;
     };
+    if let Ok(identity) = crate::machine_identity::load_default().await
+        && let Err(error) = persist
+            .ensure_machine(identity.machine_uuid, &identity.machine_name)
+            .await
+    {
+        tracing::warn!(%error, "project state: could not record this machine");
+    }
     if let Err(error) = persist.reload_location_index().await {
         tracing::warn!(%error, "project state: could not load the location index at boot");
     }

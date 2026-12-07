@@ -66,7 +66,10 @@ async fn list_filter_project_is_selector_not_substring() -> anyhow::Result<()> {
         Err(PersistError::UnknownProject(message)) => {
             assert!(message.contains("near"), "{message}");
             assert!(message.contains("mike-artifacts"), "{message}");
-            assert!(message.replace("mike-artifacts", "").contains("mike"), "{message}");
+            assert!(
+                message.replace("mike-artifacts", "").contains("mike"),
+                "{message}"
+            );
         }
         other => anyhow::bail!("expected UnknownProject, got {other:?}"),
     }
@@ -75,7 +78,10 @@ async fn list_filter_project_is_selector_not_substring() -> anyhow::Result<()> {
         .bind(mike)
         .fetch_one(handle.pool())
         .await?;
-    assert_eq!(listed(&handle, &uuid.to_string()).await?, vec![mike_session]);
+    assert_eq!(
+        listed(&handle, &uuid.to_string()).await?,
+        vec![mike_session]
+    );
 
     handle.pool().close().await;
     db.cleanup().await?;

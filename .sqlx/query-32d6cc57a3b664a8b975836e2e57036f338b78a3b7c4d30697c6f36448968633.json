@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH m AS (\n                 SELECT name FROM projects.machines WHERE machine_uuid = $1\n               )\n               INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)\n               SELECT $2, m.name || ' home', now(), now() FROM m\n               ON CONFLICT (project_path) DO UPDATE SET last_seen = now()\n               RETURNING COALESCE(merged_into_id, id) AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "32d6cc57a3b664a8b975836e2e57036f338b78a3b7c4d30697c6f36448968633"
+}

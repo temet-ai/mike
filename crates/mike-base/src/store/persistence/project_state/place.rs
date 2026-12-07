@@ -139,7 +139,10 @@ impl PersistHandle {
             }));
         }
         let identity = repo_identity_bounded(Path::new(cwd)).await;
-        if let Some(found) = self.checkout_location(machine, cwd, identity.as_ref()).await? {
+        if let Some(found) = self
+            .checkout_location(machine, cwd, identity.as_ref())
+            .await?
+        {
             return Ok(Some(found));
         }
         Ok(machine_home_location(self, machine, cwd)
@@ -157,18 +160,25 @@ impl PersistHandle {
         identity: Option<&RepoIdentity>,
     ) -> Result<Option<Expected>, PersistError> {
         let floor = identity.map(|identity| identity.main_root.to_string_lossy().into_owned());
-        let located = |source| move |found: super::LocatedPath| Expected {
-            location: found.location_uuid,
-            source,
+        let located = |source| {
+            move |found: super::LocatedPath| Expected {
+                location: found.location_uuid,
+                source,
+            }
         };
-        if let Some(found) = self.locate_path_within(machine, cwd, floor.as_deref()).await? {
+        if let Some(found) = self
+            .locate_path_within(machine, cwd, floor.as_deref())
+            .await?
+        {
             return Ok(Some(located(PlacementSource::Location)(found)));
         }
         let Some(identity) = identity else {
             return Ok(None);
         };
         if self.add_repo_location(machine, identity).await?
-            && let Some(found) = self.locate_path_within(machine, cwd, floor.as_deref()).await?
+            && let Some(found) = self
+                .locate_path_within(machine, cwd, floor.as_deref())
+                .await?
         {
             return Ok(Some(located(PlacementSource::Repo)(found)));
         }
@@ -196,8 +206,13 @@ impl PersistHandle {
         Ok(true)
     }
 
-    async fn parent_location(&self, session: Uuid, cwd: &str) -> Result<Option<Uuid>, PersistError> {
-        let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session) else {
+    async fn parent_location(
+        &self,
+        session: Uuid,
+        cwd: &str,
+    ) -> Result<Option<Uuid>, PersistError> {
+        let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session)
+        else {
             return Ok(None);
         };
         Ok(sqlx::query_scalar!(
@@ -216,7 +231,8 @@ impl PersistHandle {
         session: Uuid,
         cwd: &str,
     ) -> Result<Option<Placement>, PersistError> {
-        let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session) else {
+        let Some(parent) = scratchpad_parent_session(cwd).filter(|parent| *parent != session)
+        else {
             return Ok(None);
         };
         let project = sqlx::query_scalar!(

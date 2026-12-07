@@ -38,7 +38,11 @@ export async function sendTurn(ctx, session, messages) {
 }
 
 export async function seedDemo(ctx) {
-  const reg = (id, name, role, goal) => postJson(`${ctx.inspect}/api/workspace/register`, { session_id: id, cwd: DEMO.folder, registered_via: 'passive', name, role, goal });
+  const project = await call(ctx, 'POST', '/api/knowledge/projects', { name: 'site' });
+  await call(ctx, 'POST', '/api/knowledge/locations', {
+    project: project.project_uuid, machine_uuid: ctx.machine.uuid, machine_name: ctx.machine.name, root_path: DEMO.folder,
+  });
+  const reg =(id, name, role, goal) => postJson(`${ctx.inspect}/api/workspace/register`, { session_id: id, cwd: DEMO.folder, registered_via: 'passive', name, role, goal });
   await reg(DEMO.session, DEMO.name, DEMO.role, DEMO.goal);
   await reg(DEMO.peer, 'review', 'reviewer', 'Review the install page');
   await call(ctx, 'POST', '/api/filter/rules', { kind: 'text_substring', value: 'Always finish with a long summary of every change.', action: 'replace', text: 'Finish with a one-line summary.', title: 'Shorter summaries' });

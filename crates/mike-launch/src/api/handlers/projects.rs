@@ -129,7 +129,9 @@ pub async fn get_project(
 ) -> Response {
     match Uuid::parse_str(&project_uuid) {
         Ok(uuid) => project_response(&state, ProjectSelector::Uuid(uuid), &project_uuid).await,
-        Err(_) => project_response(&state, ProjectSelector::Path(&project_uuid), &project_uuid).await,
+        Err(_) => {
+            project_response(&state, ProjectSelector::Path(&project_uuid), &project_uuid).await
+        }
     }
 }
 
@@ -147,7 +149,12 @@ pub async fn get_project_locate(
     let Some(handle) = state.persist() else {
         return crate::web_base::persist_unavailable_response();
     };
-    let machine = match query.machine.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+    let machine = match query
+        .machine
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
         None => handle.host_machine(),
         Some(machine) => match handle.machine_by_name_or_uuid(machine).await {
             Ok(found) => found,

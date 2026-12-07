@@ -68,9 +68,30 @@ async fn project_show_lists_sessions_by_location() -> anyhow::Result<()> {
     let project = seed_project(db.handle.pool(), &format!("{root}/app")).await?;
     let main = location(&db, project, &format!("{root}/app")).await?;
     let worktree = location(&db, project, &format!("{root}/app-wt")).await?;
-    session(&db, Some(&format!("{root}/app")), project, Some(main), "location").await?;
-    session(&db, Some(&format!("{root}/app/src")), project, Some(main), "location").await?;
-    session(&db, Some(&format!("{root}/app-wt")), project, Some(worktree), "location").await?;
+    session(
+        &db,
+        Some(&format!("{root}/app")),
+        project,
+        Some(main),
+        "location",
+    )
+    .await?;
+    session(
+        &db,
+        Some(&format!("{root}/app/src")),
+        project,
+        Some(main),
+        "location",
+    )
+    .await?;
+    session(
+        &db,
+        Some(&format!("{root}/app-wt")),
+        project,
+        Some(worktree),
+        "location",
+    )
+    .await?;
     session(&db, None, project, None, "operator").await?;
 
     let state = db
@@ -81,8 +102,14 @@ async fn project_show_lists_sessions_by_location() -> anyhow::Result<()> {
     let groups = db.handle.sessions_by_location(state.id, 10).await?;
     let text = render_project(&state, &groups);
 
-    assert!(text.contains(&format!("showhost:{root}/app  (2 sessions)")), "{text}");
-    assert!(text.contains(&format!("showhost:{root}/app-wt  (1 sessions)")), "{text}");
+    assert!(
+        text.contains(&format!("showhost:{root}/app  (2 sessions)")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("showhost:{root}/app-wt  (1 sessions)")),
+        "{text}"
+    );
     assert!(text.contains("no location  (1 sessions)"), "{text}");
     Ok(())
 }
@@ -96,12 +123,40 @@ async fn unresolved_breakdown_counts_each_reason() -> anyhow::Result<()> {
     let container = seed_project(db.handle.pool(), &root).await?;
     let app = location(&db, project, &format!("{root}/app")).await?;
     let outer = location(&db, container, &root).await?;
-    session(&db, Some(&format!("{root}/app/src")), sentinel, None, "unresolved").await?;
-    session(&db, Some("/tmp/claude-1000/x/scratchpad"), sentinel, None, "unresolved").await?;
+    session(
+        &db,
+        Some(&format!("{root}/app/src")),
+        sentinel,
+        None,
+        "unresolved",
+    )
+    .await?;
+    session(
+        &db,
+        Some("/tmp/claude-1000/x/scratchpad"),
+        sentinel,
+        None,
+        "unresolved",
+    )
+    .await?;
     session(&db, None, sentinel, None, "unresolved").await?;
     session(&db, Some("/opt/elsewhere"), sentinel, None, "unresolved").await?;
-    session(&db, Some(&format!("{root}/app")), project, Some(app), "location").await?;
-    session(&db, Some(&format!("{root}/app/x")), container, Some(outer), "operator").await?;
+    session(
+        &db,
+        Some(&format!("{root}/app")),
+        project,
+        Some(app),
+        "location",
+    )
+    .await?;
+    session(
+        &db,
+        Some(&format!("{root}/app/x")),
+        container,
+        Some(outer),
+        "operator",
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, cwd, project_resolution, first_seen, last_seen)
          VALUES (gen_random_uuid(), $1, '/x', 'unresolved', now(), now())",

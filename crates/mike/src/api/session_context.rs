@@ -98,11 +98,7 @@ async fn memory_keeper_block(
         return None;
     }
     let project_id = request_project_id(state, id, &request.project).await;
-    let (state, prompt, cwd) = (
-        state.clone(),
-        request.prompt.clone(),
-        request.cwd.clone(),
-    );
+    let (state, prompt, cwd) = (state.clone(), request.prompt.clone(), request.cwd.clone());
     let block = by_deadline(Instant::now() + CARD_BUDGET, async move {
         card_for(
             &state,

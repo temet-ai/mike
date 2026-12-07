@@ -4,8 +4,7 @@ use super::{
     project_scope_matches, rule_applies,
 };
 
-const BODY: &[u8] =
-    br#"{"system":[{"type":"text","text":"<scope-probe>x</scope-probe>"}]}"#;
+const BODY: &[u8] = br#"{"system":[{"type":"text","text":"<scope-probe>x</scope-probe>"}]}"#;
 
 fn scoped(project_id: Option<i64>, project_path: Option<&str>) -> FilterRule {
     let mut rule = new_drop_rule(FilterKind::XmlTag, "scope-probe");

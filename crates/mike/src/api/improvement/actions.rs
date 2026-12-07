@@ -293,11 +293,7 @@ pub(crate) async fn list_actions(
         Ok(project_id) => project_id,
         Err(e) => return crate::web_base::persist_error_response(e),
     };
-    let lessons = match persist
-        .eval()
-        .list_lesson_actions(project_id)
-        .await
-    {
+    let lessons = match persist.eval().list_lesson_actions(project_id).await {
         Ok(rows) => rows,
         Err(e) => {
             return error(
@@ -330,11 +326,7 @@ pub(crate) async fn list_actions(
         let until = Utc::now();
         match persist
             .eval()
-            .list_lesson_exposures(
-                project_id,
-                until - chrono::Duration::days(7),
-                until,
-            )
+            .list_lesson_exposures(project_id, until - chrono::Duration::days(7), until)
             .await
         {
             Ok(rows) => {

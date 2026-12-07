@@ -51,7 +51,10 @@ struct Candidate {
 }
 
 impl PersistHandle {
-    pub async fn replace_under_location(&self, location: Uuid) -> Result<ReplaceReport, PersistError> {
+    pub async fn replace_under_location(
+        &self,
+        location: Uuid,
+    ) -> Result<ReplaceReport, PersistError> {
         let Some(machine) = self.host_machine() else {
             return Ok(ReplaceReport::default());
         };
@@ -146,7 +149,10 @@ impl PersistHandle {
             .collect())
     }
 
-    pub(crate) async fn apply_moves(&self, moves: Vec<Move>) -> Result<ReplaceReport, PersistError> {
+    pub(crate) async fn apply_moves(
+        &self,
+        moves: Vec<Move>,
+    ) -> Result<ReplaceReport, PersistError> {
         let mut report = ReplaceReport {
             proposed: moves.len(),
             ..ReplaceReport::default()
@@ -154,7 +160,14 @@ impl PersistHandle {
         for batch in batches(moves) {
             let mut tx = self.pool().begin().await?;
             for planned in &batch {
-                if move_session(&mut tx, planned.session_id, planned.expected, planned.winner).await? {
+                if move_session(
+                    &mut tx,
+                    planned.session_id,
+                    planned.expected,
+                    planned.winner,
+                )
+                .await?
+                {
                     report.moved += 1;
                     report.unresolved += usize::from(planned.winner.is_none());
                 }
@@ -197,7 +210,10 @@ impl PersistHandle {
         }
     }
 
-    pub async fn replace_local_sessions(&self, execute: bool) -> Result<ReplaceReport, PersistError> {
+    pub async fn replace_local_sessions(
+        &self,
+        execute: bool,
+    ) -> Result<ReplaceReport, PersistError> {
         let Some(machine) = self.host_machine() else {
             return Ok(ReplaceReport::default());
         };
@@ -206,7 +222,10 @@ impl PersistHandle {
         for row in &stale {
             let winner = match row.expected {
                 Some(location) => Some(location),
-                None if execute => self.fresh_expected(row.session_uuid, machine, row.cwd.as_deref()).await?,
+                None if execute => {
+                    self.fresh_expected(row.session_uuid, machine, row.cwd.as_deref())
+                        .await?
+                }
                 None => None,
             };
             planned.push((row.id, row.location_uuid, winner));
@@ -214,7 +233,10 @@ impl PersistHandle {
         if !execute {
             return Ok(ReplaceReport {
                 proposed: planned.len(),
-                unresolved: planned.iter().filter(|(_, _, winner)| winner.is_none()).count(),
+                unresolved: planned
+                    .iter()
+                    .filter(|(_, _, winner)| winner.is_none())
+                    .count(),
                 ..ReplaceReport::default()
             });
         }

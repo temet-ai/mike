@@ -62,8 +62,14 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
-    pub async fn pin_project(self, selector: &str, pinned: bool) -> Result<ProjectState, Selection> {
-        let id = self.select_project_id(selector, self.host_machine()).await?;
+    pub async fn pin_project(
+        self,
+        selector: &str,
+        pinned: bool,
+    ) -> Result<ProjectState, Selection> {
+        let id = self
+            .select_project_id(selector, self.host_machine())
+            .await?;
         sqlx::query!(
             "UPDATE projects.projects
                 SET pinned = $2,
@@ -83,7 +89,9 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         selector: &str,
         ttl: Option<std::time::Duration>,
     ) -> Result<ProjectState, Selection> {
-        let id = self.select_project_id(selector, self.host_machine()).await?;
+        let id = self
+            .select_project_id(selector, self.host_machine())
+            .await?;
         sqlx::query!(
             "UPDATE projects.projects
                 SET ttl_override = $2::interval,

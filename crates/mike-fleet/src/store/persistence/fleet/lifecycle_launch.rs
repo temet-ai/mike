@@ -1,11 +1,11 @@
 use sqlx::{Postgres, Transaction};
 
-use super::lifecycle_rows::FleetRunAdmission;
 use super::FleetScope;
+use super::lifecycle_rows::FleetRunAdmission;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::launch::{LaunchSurfaceRefs, NewRun};
 use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::store::persistence::launch::{LaunchSurfaceRefs, NewRun};
 
 pub struct FleetLaunchAdmission {
     transaction: Transaction<'static, Postgres>,

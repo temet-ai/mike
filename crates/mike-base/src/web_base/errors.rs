@@ -9,7 +9,9 @@ pub fn persist_unavailable_response() -> Response {
         .into_response()
 }
 
-pub fn selection_response(selection: crate::store::persistence::project_state::Selection) -> Response {
+pub fn selection_response(
+    selection: crate::store::persistence::project_state::Selection,
+) -> Response {
     use crate::store::persistence::project_state::Selection;
     let message = selection.to_string();
     match selection {

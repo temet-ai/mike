@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.root_path FROM projects.locations l\n                  WHERE l.project_id = $1 AND l.machine_uuid = $2 AND l.gone_at IS NULL\n                  ORDER BY l.last_seen DESC\n                  LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "root_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec0dd2ed46db14c4b82b38c9207eadc9b4f161d9ac8b69e5d86a52fc4a18f34b"
+}

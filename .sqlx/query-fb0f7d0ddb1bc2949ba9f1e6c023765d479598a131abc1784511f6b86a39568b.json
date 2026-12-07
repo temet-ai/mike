@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at)\n         SELECT $2, topic, mapped, seen_at FROM memory.recall_topics WHERE project_id = $1\n         ON CONFLICT (project_id, topic) DO UPDATE\n            SET mapped = EXCLUDED.mapped, seen_at = EXCLUDED.seen_at\n          WHERE (EXCLUDED.mapped IS NOT NULL AND memory.recall_topics.mapped IS NULL\n                 AND EXCLUDED.seen_at > now() - interval '24 hours')\n             OR ((EXCLUDED.mapped IS NULL) = (memory.recall_topics.mapped IS NULL)\n                 AND EXCLUDED.seen_at > memory.recall_topics.seen_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb0f7d0ddb1bc2949ba9f1e6c023765d479598a131abc1784511f6b86a39568b"
+}

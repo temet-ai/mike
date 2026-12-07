@@ -160,7 +160,10 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             ProjectSelector::Uuid(uuid) => {
                 rehydrate::find_project_id_by_uuid(&self.pool, uuid).await?
             }
-            ProjectSelector::Path(path) => match self.select_project_id(path, self.host_machine()).await {
+            ProjectSelector::Path(path) => match self
+                .select_project_id(path, self.host_machine())
+                .await
+            {
                 Ok(id) => Some(id),
                 Err(crate::store::persistence::project_state::Selection::Db(e)) => return Err(e),
                 Err(_) => None,

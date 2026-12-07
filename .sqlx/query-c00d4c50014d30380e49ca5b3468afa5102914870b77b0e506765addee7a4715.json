@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH\n    r AS (UPDATE rules.rules SET project_id = $2 WHERE project_id = $1),\n    f AS (UPDATE launch.fleets SET project_id = $2 WHERE project_id = $1)\nUPDATE launch.runs SET project_id = $2 WHERE project_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c00d4c50014d30380e49ca5b3468afa5102914870b77b0e506765addee7a4715"
+}

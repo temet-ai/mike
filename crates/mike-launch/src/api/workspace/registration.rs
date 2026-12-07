@@ -213,9 +213,7 @@ async fn bind_location(
         .place_session_at(session, location)
         .await
         .map_err(crate::web_base::knowledge_error)?;
-    state
-        .session_projects
-        .set(session.to_string(), project.id);
+    state.session_projects.set(session.to_string(), project.id);
     registered.project_id = project.id;
     registered.project_path = Some(project.project_path);
     registered.project_resolution = "location".to_string();
@@ -244,7 +242,9 @@ pub async fn assign_session_project(
     use crate::store::persistence::session_projects::AssignSessionProjectError;
 
     let requested_path = body.project_path.trim();
-    if requested_path.is_empty() || requested_path == crate::store::persistence::SENTINEL_PROJECT_PATH {
+    if requested_path.is_empty()
+        || requested_path == crate::store::persistence::SENTINEL_PROJECT_PATH
+    {
         return super::workspace_error(
             StatusCode::BAD_REQUEST,
             "invalid_project_path",
