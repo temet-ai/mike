@@ -40,9 +40,9 @@
 					<th class="panel-subhd" scope="col" data-align={column.align ?? 'start'}>
 						<span class="dt-th">
 							{#if column.tooltip}
-								{@const cut = column.label.lastIndexOf(' ') + 1}
-								{column.label.slice(0, cut)}<span class="dt-tail">
-									{column.label.slice(cut)}<TooltipUI.Root>
+								{@const words = column.label.split(/ (?=[^ ]*$)/)}
+								{words.length > 1 ? `${words[0]} ` : ''}<span class="dt-tail">
+									{words[words.length - 1]}<TooltipUI.Root>
 										<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
 											<Info size={11} aria-hidden="true" />
 										</TooltipUI.Trigger>

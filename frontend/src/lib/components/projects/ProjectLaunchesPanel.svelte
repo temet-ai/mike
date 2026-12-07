@@ -62,6 +62,9 @@
 	const visibleRows = $derived(
 		openOnly ? sortedRows.filter((r) => r.closed_at === null) : sortedRows
 	);
+	const countLabel = $derived(
+		`${visibleRows.length} ${visibleRows.length === 1 ? 'launch' : 'launches'}`
+	);
 
 	let expandedLocal = $state<Set<number>>(new Set());
 	function isExpanded(id: number): boolean {
@@ -165,10 +168,7 @@
 	>
 		{#snippet headerActions()}
 			{#if !loading && !errorMessage}
-				<span class="plp-count">
-					{visibleRows.length}
-					{visibleRows.length === 1 ? 'launch' : 'launches'}
-				</span>
+				<span class="plp-count">{countLabel}</span>
 			{/if}
 		{/snippet}
 		<div class="plp-toolbar">
