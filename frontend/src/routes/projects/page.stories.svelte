@@ -12,6 +12,7 @@
 	const PROJECTS: FleetProjectWithCounts[] = [
 		{
 			project_path: 'standalone/watchtower',
+			project_uuid: 'uuid-watchtower',
 			session_count: 5,
 			request_count: 120,
 			first_seen: '2026-07-01T08:00:00Z',
@@ -21,6 +22,7 @@
 		},
 		{
 			project_path: 'mobile/storefront/ios-app',
+			project_uuid: 'uuid-ios-app',
 			session_count: 12,
 			request_count: 340,
 			first_seen: '2026-06-01T08:00:00Z',
@@ -30,6 +32,7 @@
 		},
 		{
 			project_path: 'mobile/storefront/android-app',
+			project_uuid: 'uuid-android-app',
 			session_count: 8,
 			request_count: 210,
 			first_seen: '2026-06-05T08:00:00Z',
@@ -39,6 +42,7 @@
 		},
 		{
 			project_path: 'ai/tools/proxy\n\\',
+			project_uuid: 'uuid-ai-tools-proxy',
 			session_count: 7,
 			request_count: 33,
 			first_seen: '2026-07-09T10:00:00Z',
@@ -48,6 +52,7 @@
 		},
 		{
 			project_path: 'projects/temet/temet-proxy',
+			project_uuid: 'uuid-temet-proxy',
 			session_count: 42,
 			request_count: 1380,
 			first_seen: '2026-04-10T09:00:00Z',
@@ -57,6 +62,7 @@
 		},
 		{
 			project_path: 'projects/temet/temet-aide',
+			project_uuid: 'uuid-temet-aide',
 			session_count: 9,
 			request_count: 210,
 			first_seen: '2026-05-02T11:00:00Z',
@@ -66,6 +72,7 @@
 		},
 		{
 			project_path: 'work/ankh-morpork/night-watch',
+			project_uuid: 'uuid-night-watch',
 			session_count: 65,
 			request_count: 3200,
 			first_seen: '2026-06-11T08:00:00Z',
@@ -75,6 +82,7 @@
 		},
 		{
 			project_path: 'repositories/am-supplier-product/supplier-product-catalog',
+			project_uuid: 'uuid-supplier-product-catalog',
 			session_count: 1,
 			request_count: 44,
 			first_seen: '2026-07-03T09:00:00Z',
@@ -84,6 +92,7 @@
 		},
 		{
 			project_path: 'repositories/am-ledger-clerk/ledger-clerk-ui',
+			project_uuid: 'uuid-ledger-clerk-ui',
 			session_count: 3,
 			request_count: 40,
 			first_seen: '2026-06-30T10:00:00Z',
@@ -93,6 +102,7 @@
 		},
 		{
 			project_path: 'repositories',
+			project_uuid: 'uuid-repositories',
 			session_count: 1,
 			request_count: 2,
 			first_seen: '2026-07-14T09:00:00Z',
@@ -102,6 +112,7 @@
 		},
 		{
 			project_path: '(no project)',
+			project_uuid: 'uuid-no-project',
 			session_count: 225,
 			request_count: 791,
 			first_seen: '2026-06-09T06:43:00Z',
@@ -111,6 +122,7 @@
 		},
 		{
 			project_path: 'd309b653-5065-466a-bf4b-9f82bff2fd49/scratchpad/spawn-test',
+			project_uuid: 'uuid-spawn-test',
 			session_count: 1,
 			request_count: 5,
 			first_seen: '2026-07-10T11:24:00Z',
@@ -120,6 +132,7 @@
 		},
 		{
 			project_path: '2hhvhg9s7fg5f80flxq139d80000gn/T/tmp.qXWuJ926d2',
+			project_uuid: 'uuid-tmp',
 			session_count: 2,
 			request_count: 10,
 			first_seen: '2026-07-12T15:55:00Z',
@@ -129,6 +142,7 @@
 		},
 		{
 			project_path: 'projects/temet/temet-archived',
+			project_uuid: 'uuid-temet-archived',
 			session_count: 0,
 			request_count: 0,
 			first_seen: '2026-03-01T09:00:00Z',
@@ -177,13 +191,14 @@
 			stubFetchJsonRouter((method, url, body) => {
 				if (method === 'PATCH') {
 					const match = /\/api\/projects\/([^/]+)\/name$/.exec(url);
-					const projectPath = match?.[1] ? decodeURIComponent(match[1]) : '';
+					const selector = match?.[1] ? decodeURIComponent(match[1]) : '';
+					const target = liveProjects.find((p) => p.project_uuid === selector);
 					const customName = (body as { custom_name: string | null }).custom_name;
 					liveProjects = liveProjects.map((p) =>
-						p.project_path === projectPath ? { ...p, custom_name: customName } : p
+						p === target ? { ...p, custom_name: customName } : p
 					);
 					return typed<{ project_path: string; custom_name: string | null }>({
-						project_path: projectPath,
+						project_path: target?.project_path ?? selector,
 						custom_name: customName
 					});
 				}
@@ -348,10 +363,7 @@
 
 		const proxyText = await canvas.findByText('temet-proxy');
 		const proxyRow = proxyText.closest('[data-slot="project-row"]') as HTMLElement;
-		await expect(proxyRow).toHaveAttribute(
-			'href',
-			`/projects/${encodeURIComponent('projects/temet/temet-proxy')}`
-		);
+		await expect(proxyRow).toHaveAttribute('href', '/projects/uuid-temet-proxy');
 		await expect(within(proxyRow).queryByText('Pinned')).toBeNull();
 		expect(within(proxyRow).queryByText(/sessions?\b/)).toBeNull();
 		expect(within(proxyRow).queryByText(/requests?\b/)).toBeNull();
@@ -453,10 +465,7 @@
 		const nightWatchRow = (await canvas.findByText('work/ankh-morpork/night-watch')).closest(
 			'[data-slot="project-row"]'
 		) as HTMLElement;
-		await expect(nightWatchRow).toHaveAttribute(
-			'href',
-			`/projects/${encodeURIComponent('work/ankh-morpork/night-watch')}`
-		);
+		await expect(nightWatchRow).toHaveAttribute('href', '/projects/uuid-night-watch');
 		expect(within(nightWatchRow).queryByText(/sessions?\b/)).toBeNull();
 		expect(within(nightWatchRow).queryByText(/requests?\b/)).toBeNull();
 		expect(canvas.queryByRole('button', { name: /folder work\/ankh-morpork/ })).toBeNull();
@@ -486,10 +495,7 @@
 		const noProjectRow = canvas
 			.getByText('(no project)')
 			.closest('[data-slot="project-row"]') as HTMLElement;
-		await expect(noProjectRow).toHaveAttribute(
-			'href',
-			`/projects/${encodeURIComponent('(no project)')}`
-		);
+		await expect(noProjectRow).toHaveAttribute('href', '/projects/uuid-no-project');
 
 		const messyPath = 'ai/tools/proxy\n\\';
 		const projectRows = Array.from(
@@ -499,7 +505,7 @@
 			(el) => el.getAttribute('data-project-path') === messyPath
 		) as HTMLElement;
 		await expect(messyRow).toBeTruthy();
-		await expect(messyRow).toHaveAttribute('href', `/projects/${encodeURIComponent(messyPath)}`);
+		await expect(messyRow).toHaveAttribute('href', '/projects/uuid-ai-tools-proxy');
 
 		const messyNameSpan = messyRow.querySelector('[data-slot="project-row-path"]');
 		await expect(messyNameSpan?.textContent).toBe('AI tools scratch');

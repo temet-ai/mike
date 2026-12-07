@@ -105,14 +105,18 @@ fn push_use_filters(
     }
 }
 
-fn push_scope_filters(qb: &mut QueryBuilder<Postgres>, filter: &ToolUsesFilter) {
-    if let Some(project) = &filter.project {
+fn push_scope_filters(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &ToolUsesFilter,
+    project_id: Option<i64>,
+) {
+    if let Some(project_id) = project_id {
         qb.push(
             " AND EXISTS (SELECT 1 FROM requests.requests rq
                JOIN projects.projects p ON p.id = rq.project_id
-              WHERE rq.id = tu.request_id AND p.project_path = ",
+              WHERE rq.id = tu.request_id AND COALESCE(p.merged_into_id, p.id) = ",
         )
-        .push_bind(project.clone())
+        .push_bind(project_id)
         .push(")");
     }
     if filter.errors_only {
@@ -145,8 +149,9 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                 },
                 None => None,
             };
-            let total = self.count_tool_uses(filter, session).await?;
-            let rows = self.tool_uses_page(filter, session).await?;
+            let project_id = self.project_filter(filter.project.as_deref()).await?;
+            let total = self.count_tool_uses(filter, session, project_id).await?;
+            let rows = self.tool_uses_page(filter, session, project_id).await?;
             let (rows, next_cursor) = split_page(rows, filter.limit, |row| KeysetCursor {
                 at: row.created_at,
                 id: row.use_id,
@@ -164,12 +169,13 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         filter: &ToolUsesFilter,
         session: Option<i64>,
+        project_id: Option<i64>,
     ) -> Result<CappedCount, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(
             "SELECT count(*) FROM (SELECT 1 FROM tools.uses tu WHERE TRUE",
         );
         push_use_filters(&mut qb, filter, session);
-        push_scope_filters(&mut qb, filter);
+        push_scope_filters(&mut qb, filter, project_id);
         qb.push(" LIMIT ")
             .push_bind(probe_limit(super::keyset::COUNT_CAP))
             .push(") capped");
@@ -181,11 +187,13 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         filter: &ToolUsesFilter,
         session: Option<i64>,
+        project_id: Option<i64>,
     ) -> Result<Vec<ToolUsesFeedRow>, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(USES_PAGE_SELECT);
         push_use_filters(&mut qb, filter, session);
-        if let Some(project) = &filter.project {
-            qb.push(" AND p.project_path = ").push_bind(project.clone());
+        if let Some(project_id) = project_id {
+            qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
+                .push_bind(project_id);
         }
         if filter.errors_only {
             qb.push(" AND r.is_error");

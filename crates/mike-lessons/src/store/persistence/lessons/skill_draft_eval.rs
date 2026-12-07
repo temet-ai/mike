@@ -220,14 +220,19 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn skill_draft_project_path(
+    pub async fn skill_draft_checkout(
         self,
         project_id: i64,
+        machine: Option<uuid::Uuid>,
     ) -> Result<Option<String>, PersistError> {
-        crate::metrics::time_db("skill_draft_project_path", async move {
+        crate::metrics::time_db("skill_draft_checkout", async move {
             let path = sqlx::query_scalar!(
-                "SELECT p.project_path FROM projects.projects p WHERE p.id = $1",
-                project_id
+                "SELECT l.root_path FROM projects.locations l
+                  WHERE l.project_id = $1 AND l.machine_uuid = $2 AND l.gone_at IS NULL
+                  ORDER BY l.last_seen DESC
+                  LIMIT 1",
+                project_id,
+                machine
             )
             .fetch_optional(&self.pool)
             .await?;

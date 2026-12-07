@@ -98,8 +98,8 @@ async fn place_session_under_a_home_folder_of_projects_stays_unresolved() -> any
 }
 
 #[tokio::test]
-async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders()
--> anyhow::Result<()> {
+async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() -> anyhow::Result<()>
+{
     let fx = Fixture::new().await?;
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
     let trainer = fx.project("trainer-core").await?;

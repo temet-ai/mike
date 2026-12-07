@@ -331,7 +331,9 @@
 			if (method === 'GET' && url.includes('/api/projects')) return json(fleetProjects());
 			const pinMatch = url.match(/\/api\/projects\/([^/?]+)\/pin$/);
 			if (method === 'PATCH' && pinMatch) {
-				const path = decodeURIComponent(pinMatch[1] ?? '');
+				const selector = decodeURIComponent(pinMatch[1] ?? '');
+				const path =
+					fleetProjects().find((p) => p.project_uuid === selector)?.project_path ?? selector;
 				const pinned = (JSON.parse((init?.body as string) ?? '{}') as { pinned: boolean }).pinned;
 				pinState[path] = pinned;
 				return json({ project_path: path, pinned });
@@ -499,7 +501,7 @@
 			within(projectRow(PROJECT_B).closest('.pt-row') as HTMLElement).getByRole('link', {
 				name: 'Open project other-repo'
 			})
-		).toHaveAttribute('href', `/projects/${encodeURIComponent(PROJECT_B)}`);
+		).toHaveAttribute('href', '/projects/proj-b');
 		const startUrl = window.location.href;
 		await userEvent.click(projectRow(PROJECT_B));
 

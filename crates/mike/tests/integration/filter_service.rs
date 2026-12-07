@@ -67,7 +67,7 @@ fn create_input(value: &str, text: &str) -> FilterRuleCreateInput {
         trigger_token: None,
         inject_text: None,
         enabled: true,
-        project_path: None,
+        project: None,
         style_override: false,
         title: None,
     }
@@ -100,7 +100,7 @@ async fn create_reaches_the_live_arcswap_without_a_restart() -> anyhow::Result<(
             trigger_token: None,
             inject_text: None,
             enabled: true,
-            project_path: None,
+            project: None,
             style_override: false,
             title: None,
         })

@@ -5,6 +5,7 @@
 	import { onMount } from 'svelte';
 	import { getFleetProject, FleetApiError } from '$lib/fleet/api';
 	import { patchProjectName } from '$lib/api';
+	import { projectSelector as selectorFor } from '$lib/projectHref';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
@@ -18,9 +19,10 @@
 	import ProjectKnowledgePanel from '$lib/components/projects/ProjectKnowledgePanel.svelte';
 	import ProjectLaunchesPanel from '$lib/components/projects/ProjectLaunchesPanel.svelte';
 
-	const projectPath = $derived(page.params.projectPath ?? '');
+	/** The URL segment: a project uuid, or an old link's path or `mike:<uuid>` token. */
+	const projectSelector = $derived(page.params.projectPath ?? '');
 
-	let projects = $state<FleetProjectWithCounts[]>([]);
+	let project = $state<FleetProjectWithCounts | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
@@ -28,9 +30,9 @@
 		loading = true;
 		error = null;
 		try {
-			projects = [await getFleetProject(projectPath)];
+			project = await getFleetProject(projectSelector);
 		} catch (err) {
-			projects = [];
+			project = null;
 			if (!(err instanceof FleetApiError && err.status === 404)) {
 				error = err instanceof FleetApiError ? err.message : String(err);
 			}
@@ -43,23 +45,23 @@
 		void load();
 	});
 
-	const project = $derived(projects.find((p) => p.project_path === projectPath) ?? null);
+	/** The project's own path, which the panels below query by. */
+	const projectPath = $derived(project?.project_path ?? projectSelector);
 	const notFound = $derived(!loading && error === null && project === null);
 
 	async function renameProject(path: string, customName: string | null): Promise<void> {
-		const idx = projects.findIndex((p) => p.project_path === path);
-		if (idx === -1) return;
-		const previous = projects[idx]!.custom_name;
-		projects = projects.map((p, i) => (i === idx ? { ...p, custom_name: customName } : p));
+		const current = project;
+		if (current === null || current.project_path !== path) return;
+		const previous = current.custom_name;
+		project = { ...current, custom_name: customName };
 		try {
-			const res = await patchProjectName(path, customName);
-			projects = projects.map((p) =>
-				p.project_path === path ? { ...p, custom_name: res.custom_name } : p
+			const res = await patchProjectName(
+				selectorFor(current.project_uuid, current.project_path),
+				customName
 			);
+			if (project !== null) project = { ...project, custom_name: res.custom_name };
 		} catch (err) {
-			projects = projects.map((p) =>
-				p.project_path === path ? { ...p, custom_name: previous } : p
-			);
+			if (project !== null) project = { ...project, custom_name: previous };
 			throw err;
 		}
 	}
@@ -107,7 +109,7 @@
 		{:else if notFound}
 			<LoadErrorBanner
 				title="Project not found"
-				detail={`No captured traffic matches project path "${projectPath}".`}
+				detail={`No project matches "${projectSelector}".`}
 				hint="It may have been renamed, or its captured sessions may have aged out."
 				backHref="/projects"
 				backLabel="Back to projects"

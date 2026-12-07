@@ -4,7 +4,9 @@ use super::fixture::Fixture;
 use super::select::Selection;
 
 async fn select(fx: &Fixture, selector: &str) -> Result<i64, Selection> {
-    fx.handle.select_project_id(selector, Some(fx.machine)).await
+    fx.handle
+        .select_project_id(selector, Some(fx.machine))
+        .await
 }
 
 async fn select_ok(fx: &Fixture, selector: &str) -> anyhow::Result<i64> {
@@ -27,7 +29,9 @@ async fn select_former_root_resolves_after_move() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let project = fx.project("proj-moved").await?;
     let location = fx.location(project, &fx.root("sel/old")).await?;
-    fx.handle.move_location(location, &fx.root("sel/new")).await?;
+    fx.handle
+        .move_location(location, &fx.root("sel/new"))
+        .await?;
 
     assert_eq!(select_ok(&fx, &fx.root("sel/old")).await?, project);
     assert_eq!(select_ok(&fx, &fx.root("sel/new")).await?, project);
@@ -46,7 +50,10 @@ async fn select_former_root_beats_enclosing_location() -> anyhow::Result<()> {
         .await?;
 
     assert_eq!(select_ok(&fx, &fx.root("enc/outer/a-old")).await?, moved);
-    assert_eq!(select_ok(&fx, &fx.root("enc/outer/other")).await?, enclosing);
+    assert_eq!(
+        select_ok(&fx, &fx.root("enc/outer/other")).await?,
+        enclosing
+    );
     Ok(())
 }
 
@@ -124,11 +131,17 @@ async fn select_current_name_beats_other_projects_former_name() -> anyhow::Resul
 async fn select_legacy_display_token_path_and_uuid_give_same_project() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let uuid = Uuid::new_v4();
-    let defined = fx.handle.define_knowledge_project("legacy-token", uuid).await?;
+    let defined = fx
+        .handle
+        .define_knowledge_project("legacy-token", uuid)
+        .await?;
     fx.location(defined.id, &fx.root("legacy/checkout")).await?;
 
     assert_eq!(select_ok(&fx, &format!("mike:{uuid}")).await?, defined.id);
-    assert_eq!(select_ok(&fx, &fx.root("legacy/checkout")).await?, defined.id);
+    assert_eq!(
+        select_ok(&fx, &fx.root("legacy/checkout")).await?,
+        defined.id
+    );
     assert_eq!(select_ok(&fx, &uuid.to_string()).await?, defined.id);
     assert_eq!(select_ok(&fx, "legacy-token").await?, defined.id);
     Ok(())

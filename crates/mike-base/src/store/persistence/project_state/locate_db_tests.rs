@@ -21,7 +21,10 @@ async fn locate_deepest_location_wins() -> anyhow::Result<()> {
 
     assert_eq!(located(&fx, &fx.root("deep/repo/src")).await?, Some(outer));
     assert_eq!(located(&fx, &fx.root("deep/repo/wt")).await?, Some(inner));
-    assert_eq!(located(&fx, &fx.root("deep/repo/wt/src/x")).await?, Some(inner));
+    assert_eq!(
+        located(&fx, &fx.root("deep/repo/wt/src/x")).await?,
+        Some(inner)
+    );
     let found = fx
         .handle
         .locate_path(fx.machine, &fx.root("deep/repo/wt/src"))
@@ -41,7 +44,10 @@ async fn locate_component_boundary_repo_two_is_not_under_repo() -> anyhow::Resul
     assert_eq!(located(&fx, &fx.root("b/repo-two")).await?, None);
     assert_eq!(located(&fx, &fx.root("b/repo-two/src")).await?, None);
     assert_eq!(located(&fx, &fx.root("b/repo/src")).await?, Some(repo));
-    assert_eq!(located(&fx, &format!("{}/", fx.root("b/repo"))).await?, Some(repo));
+    assert_eq!(
+        located(&fx, &format!("{}/", fx.root("b/repo"))).await?,
+        Some(repo)
+    );
     Ok(())
 }
 
@@ -155,9 +161,17 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
         (r("idx/home"), None, Some(at.home)),
         (r("idx/home/notes"), None, None),
         (r("idx/tie/x"), None, Some(at.tie)),
-        (r("idx/repo/wt/src"), Some(r("idx/repo/wt")), Some(at.worktree)),
+        (
+            r("idx/repo/wt/src"),
+            Some(r("idx/repo/wt")),
+            Some(at.worktree),
+        ),
         (r("idx/repo/src"), Some(r("idx/repo/wt")), None),
-        (r("idx/repo/src"), Some(format!("{}/", r("idx/repo"))), Some(at.repo)),
+        (
+            r("idx/repo/src"),
+            Some(format!("{}/", r("idx/repo"))),
+            Some(at.repo),
+        ),
         ("/elsewhere/x".to_string(), None, None),
     ];
     for (path, floor, expected) in &cases {
@@ -206,7 +220,9 @@ async fn moving_last_child_away_parent_is_no_longer_container() -> anyhow::Resul
     let parent_project = fx.project("mv-parent").await?;
     let child_project = fx.project("mv-child").await?;
     let parent = fx.location(parent_project, &fx.root("mv/parent")).await?;
-    let child = fx.location(child_project, &fx.root("mv/parent/child")).await?;
+    let child = fx
+        .location(child_project, &fx.root("mv/parent/child"))
+        .await?;
     let loose = fx.root("mv/parent/loose");
     assert_eq!(located(&fx, &loose).await?, None);
 
@@ -217,7 +233,9 @@ async fn moving_last_child_away_parent_is_no_longer_container() -> anyhow::Resul
         .await?;
     assert_eq!(located(&fx, &loose).await?, Some(parent));
 
-    let second = fx.location(child_project, &fx.root("mv/parent/second")).await?;
+    let second = fx
+        .location(child_project, &fx.root("mv/parent/second"))
+        .await?;
     assert_eq!(located(&fx, &loose).await?, None);
     sqlx::query("UPDATE projects.locations SET gone_at = $2 WHERE location_uuid = $1")
         .bind(second)
@@ -250,7 +268,11 @@ async fn add_location_transient_root_is_refused() -> anyhow::Result<()> {
 
     let kept = fx
         .handle
-        .add_location(project, fx.machine, "/home/u/.local/state/temet-work/worktrees/x")
+        .add_location(
+            project,
+            fx.machine,
+            "/home/u/.local/state/temet-work/worktrees/x",
+        )
         .await?;
     assert!(matches!(kept, AddedLocation::Added(_)));
     Ok(())
@@ -265,8 +287,15 @@ async fn transient_predicate_matches_breakdown_sql() -> anyhow::Result<()> {
         let machine = Uuid::new_v4();
         fx.handle.ensure_machine(machine, "case").await?;
         fx.session_on(Some(machine), Some(path), None).await?;
-        let rows = fx.handle.session_breakdown(Some(machine), since, until).await?;
-        let reason = if transient { "transient_folder" } else { "other" };
+        let rows = fx
+            .handle
+            .session_breakdown(Some(machine), since, until)
+            .await?;
+        let reason = if transient {
+            "transient_folder"
+        } else {
+            "other"
+        };
         assert_eq!(rows.len(), 1, "{path}: {rows:?}");
         assert_eq!(rows[0].bucket, "unresolved", "{path}");
         assert_eq!(rows[0].reason, reason, "{path}");

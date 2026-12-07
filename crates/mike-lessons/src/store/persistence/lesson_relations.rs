@@ -74,7 +74,7 @@ pub struct CandidateLessonPair {
 
 #[derive(Debug, Clone, Default)]
 pub struct LessonRelationsFilter {
-    pub project: Option<String>,
+    pub project_id: Option<i64>,
     pub kind: Option<String>,
     pub status: Option<String>,
     pub limit: i64,
@@ -93,12 +93,13 @@ fn push_relation_filters(
     filter: &LessonRelationsFilter,
 ) {
     builder.push(" WHERE true");
-    if let Some(project) = &filter.project {
-        builder.push(" AND (pf.project_path = ");
-        builder.push_bind(project.clone());
-        builder.push(" OR pt.project_path = ");
-        builder.push_bind(project.clone());
-        builder.push(")");
+    if let Some(project_id) = filter.project_id {
+        builder.push(
+            " AND EXISTS (SELECT 1 FROM projects.projects p
+                           WHERE COALESCE(p.merged_into_id, p.id) = ",
+        );
+        builder.push_bind(project_id);
+        builder.push(" AND p.id IN (lf.project_id, lt.project_id))");
     }
     if let Some(kind) = &filter.kind {
         builder.push(" AND rk.code = ");
@@ -110,9 +111,6 @@ fn push_relation_filters(
     }
 }
 
-const PROJECT_JOINS: &str = " LEFT JOIN projects.projects pf ON pf.id = lf.project_id
-     LEFT JOIN projects.projects pt ON pt.id = lt.project_id";
-
 async fn count_relations(
     pool: &PgPool,
     filter: &LessonRelationsFilter,
@@ -123,12 +121,11 @@ async fn count_relations(
            JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id
            JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id",
     );
-    if filter.project.is_some() {
+    if filter.project_id.is_some() {
         builder.push(
             " JOIN memory.lessons lf ON lf.id = r.from_lesson_id
               JOIN memory.lessons lt ON lt.id = r.to_lesson_id",
         );
-        builder.push(PROJECT_JOINS);
     }
     push_relation_filters(&mut builder, filter);
     let total: i64 = builder.build_query_scalar().fetch_one(pool).await?;
@@ -143,9 +140,6 @@ async fn page_relations(
     builder.push(RELATION_SELECT);
     builder.push(" FROM ");
     builder.push(RELATION_FROM);
-    if filter.project.is_some() {
-        builder.push(PROJECT_JOINS);
-    }
     push_relation_filters(&mut builder, filter);
     builder.push(" ORDER BY r.proposed_at DESC OFFSET ");
     builder.push_bind(filter.offset);
@@ -340,23 +334,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)
-        })
-        .await
-    }
-
-    pub async fn lookup_project_id_by_path(
-        self,
-        project_path: &str,
-    ) -> Result<Option<i64>, PersistError> {
-        let project_path = project_path.to_owned();
-        crate::metrics::time_db("lesson_relations_lookup_project_id_by_path", async move {
-            let id = sqlx::query_scalar!(
-                r#"SELECT COALESCE(merged_into_id, id) AS "id!" FROM projects.projects WHERE project_path = $1"#,
-                project_path,
-            )
-            .fetch_optional(&self.pool)
-            .await?;
-            Ok(id)
         })
         .await
     }

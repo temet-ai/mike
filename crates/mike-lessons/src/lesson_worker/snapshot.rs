@@ -12,7 +12,7 @@ pub use crate::lesson_cache::snapshot::{
 
 pub struct LessonSet {
     pub fingerprint: ChangeMark,
-    pub by_project: HashMap<String, Vec<InjectableLesson>>,
+    pub by_project: HashMap<i64, Vec<InjectableLesson>>,
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
 }
 
@@ -36,10 +36,10 @@ pub async fn load_changed_lessons(
 fn group_injectable(
     rows: Vec<InjectableLessonRow>,
 ) -> (
-    HashMap<String, Vec<InjectableLesson>>,
+    HashMap<i64, Vec<InjectableLesson>>,
     HashMap<i64, Vec<InjectableLesson>>,
 ) {
-    let mut by_project: HashMap<String, Vec<InjectableLesson>> = HashMap::new();
+    let mut by_project: HashMap<i64, Vec<InjectableLesson>> = HashMap::new();
     let mut by_agent: HashMap<i64, Vec<InjectableLesson>> = HashMap::new();
     for row in rows {
         let lesson = InjectableLesson {
@@ -54,24 +54,9 @@ fn group_injectable(
         if let Some(agent_id) = lesson.agent_id {
             by_agent.entry(agent_id).or_default().push(lesson.clone());
         }
-        by_project.entry(row.project_path).or_default().push(lesson);
+        by_project.entry(row.project_id).or_default().push(lesson);
     }
-    merge_legacy_aliases(&mut by_project);
     (by_project, by_agent)
-}
-
-fn merge_legacy_aliases(by_project: &mut HashMap<String, Vec<InjectableLesson>>) {
-    let legacy_merges: Vec<(String, Vec<InjectableLesson>)> = by_project
-        .keys()
-        .filter_map(|root| {
-            let alias = crate::extract::request::legacy_trimmed_alias(root)?;
-            let lessons = by_project.get(&alias)?;
-            Some((root.clone(), lessons.clone()))
-        })
-        .collect();
-    for (root, lessons) in legacy_merges {
-        by_project.entry(root).or_default().extend(lessons);
-    }
 }
 
 struct AgentAliases;

@@ -155,7 +155,7 @@ pub(super) async fn route_lessons(persist: &PersistHandle, inputs: &RoutingInput
             continue;
         };
         let roots = inputs.locations.get(&project).cloned().unwrap_or_default();
-        let Some(checkout) = local_checkout(&first.project_path, &roots, inputs.eligible) else {
+        let Some(checkout) = local_checkout(&roots, inputs.eligible) else {
             continue;
         };
         let chunk_chars = inputs

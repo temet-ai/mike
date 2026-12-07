@@ -166,7 +166,13 @@ async fn replace_skips_session_assigned_by_operator_in_between() -> anyhow::Resu
         .await
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     let mut tx = fx.handle.pool().begin().await?;
-    let moved = move_session(&mut tx, session_id(&fx, session).await?, Some(repo), Some(sub)).await?;
+    let moved = move_session(
+        &mut tx,
+        session_id(&fx, session).await?,
+        Some(repo),
+        Some(sub),
+    )
+    .await?;
     tx.commit().await?;
 
     assert!(!moved);
@@ -267,7 +273,12 @@ async fn replace_under_location_splits_batches_by_request_rows() -> anyhow::Resu
     let mut sessions = Vec::new();
     for n in 0..3 {
         let session = fx
-            .located(&fx.root(&format!("rb/repo/sub/{n}")), host, repo, "location")
+            .located(
+                &fx.root(&format!("rb/repo/sub/{n}")),
+                host,
+                repo,
+                "location",
+            )
             .await?;
         fx.requests(session, 1_500).await?;
         sessions.push(session);
@@ -319,7 +330,8 @@ async fn remote_registration_is_replaced_only_by_owning_machine() -> anyhow::Res
 }
 
 #[tokio::test]
-async fn replace_container_session_without_winner_is_replaced_or_unresolved() -> anyhow::Result<()> {
+async fn replace_container_session_without_winner_is_replaced_or_unresolved() -> anyhow::Result<()>
+{
     let fx = Fixture::new().await?;
     let outer = fx.project("rw-box").await?;
     let inner = fx.project("rw-inner").await?;
@@ -369,7 +381,9 @@ async fn replace_keeps_inherited_scratchpad_location() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let project = fx.project("sp-repo").await?;
     let repo = fx.location(project, &fx.root("sp/repo")).await?;
-    let parent = fx.located(&fx.root("sp/repo"), project, repo, "location").await?;
+    let parent = fx
+        .located(&fx.root("sp/repo"), project, repo, "location")
+        .await?;
     let cwd = format!("/home/x/.claude/.cache/tmp/claude-1000/-proj/{parent}/scratchpad/y");
     let child = fx.located(&cwd, project, repo, "location").await?;
 
@@ -397,7 +411,12 @@ async fn replace_keeps_machine_home_descendant() -> anyhow::Result<()> {
             .fetch_one(fx.handle.pool())
             .await?;
     let session = fx
-        .located(&format!("{home}/notes/x"), home_project, location, "location")
+        .located(
+            &format!("{home}/notes/x"),
+            home_project,
+            location,
+            "location",
+        )
         .await?;
 
     let stale = fx.handle.stale_placements(fx.machine).await?;

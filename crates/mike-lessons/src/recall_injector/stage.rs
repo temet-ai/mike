@@ -40,9 +40,7 @@ impl RequestStage for RecallInjectorStage {
         let outcome = recall_injector::apply_recall_injection_with(
             RecallInjectionRequest {
                 raw: body.body(),
-                project_path: ctx
-                    .lesson_snapshot
-                    .project_for_session(ctx.session_id, ctx.project_path),
+                project_id: ctx.project_id,
                 persist: &ctx.state.persist,
                 cfg: &cfg,
                 request_id: ctx.request_id,
@@ -108,7 +106,7 @@ mod tests {
         filter_cfg: &'a FilterConfig,
         lesson_snapshot: &'a LessonSnapshot,
         turn_origin: &'a TurnOrigin,
-        project_path: &'a str,
+        project_id: Option<i64>,
     ) -> StageContext<'a> {
         StageContext {
             state,
@@ -116,7 +114,8 @@ mod tests {
             filter_cfg,
             lesson_snapshot,
             session_id: "session-recall-injector-stage-test",
-            project_path,
+            cwd: "",
+            project_id,
             turn_origin,
             request_id: RequestId::next(),
             is_tool_loop: false,
@@ -145,7 +144,7 @@ mod tests {
                 &filter_cfg,
                 &lesson_snapshot,
                 &turn_origin,
-                "",
+                None,
             );
             assert!(RecallInjectorStage.enabled(&ctx));
             anyhow::Ok(())
@@ -168,7 +167,7 @@ mod tests {
             &filter_cfg,
             &lesson_snapshot,
             &turn_origin,
-            "/test/project",
+            Some(1),
         );
 
         let raw = serde_json::to_vec(&serde_json::json!({
@@ -206,7 +205,7 @@ mod tests {
             &filter_cfg,
             &lesson_snapshot,
             &turn_origin,
-            "/test/project",
+            Some(1),
         );
 
         let raw = serde_json::to_vec(&serde_json::json!({
@@ -239,7 +238,8 @@ mod tests {
             filter_cfg: &filter_cfg,
             lesson_snapshot: &lesson_snapshot,
             session_id,
-            project_path: "/test/project",
+            cwd: "/test/project",
+            project_id: Some(1),
             turn_origin: &turn_origin,
             request_id: RequestId::next(),
             is_tool_loop: false,

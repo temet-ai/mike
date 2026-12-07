@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MCP fallback-adoption report — measures proxy-data access hygiene.
 # Compares mcp__mike__* calls vs SQL/curl fallbacks (proxy-q / psql / curl :9989).
-# Usage: ./scripts/mcp-fallback-report.sh [since_interval] [project_path]
+# Usage: ./scripts/mcp-fallback-report.sh [since_interval] [project uuid, id or name]
 
 set -euo pipefail
 
@@ -13,10 +13,23 @@ if [[ -z "${MIKE_DATABASE_URL:-}" && -f "$ROOT/.env" ]]; then
 fi
 DB_URL="${MIKE_DATABASE_URL:?set MIKE_DATABASE_URL (expected in .env)}"
 SINCE="${1:-7 days}"
-PROJECT="${2:-projects/temet/temet-proxy}"
+PROJECT="${2:-temet-proxy}"
 
 if ! psql "$DB_URL" -c "SELECT 1" >/dev/null 2>&1; then
   echo "ERROR: Cannot connect to $DB_URL" >&2
+  exit 1
+fi
+
+PROJECT_ID=$(psql "$DB_URL" -t -A -v "project=$PROJECT" <<'SQL'
+SELECT COALESCE(merged_into_id, id) FROM projects.projects
+ WHERE project_uuid::text = :'project' OR id::text = :'project'
+    OR lower(COALESCE(custom_name, display_name)) = lower(:'project')
+ ORDER BY merged_into_id IS NULL DESC, last_seen DESC
+ LIMIT 1;
+SQL
+)
+if [[ -z "$PROJECT_ID" ]]; then
+  echo "ERROR: no project named $PROJECT (pass a project uuid, id or name)" >&2
   exit 1
 fi
 
@@ -34,7 +47,7 @@ bar() {
 }
 
 q() {   # run a tuple-only query, strip whitespace
-  psql "$DB_URL" -t -A -v "project=$PROJECT" -v "since=$SINCE" 2>/dev/null <<< "$1" | xargs
+  psql "$DB_URL" -t -A -v "project_id=$PROJECT_ID" -v "since=$SINCE" 2>/dev/null <<< "$1" | xargs
 }
 
 # ── top-line metric ────────────────────────────────────────────────────────────
@@ -43,7 +56,7 @@ TOTAL_MCP=$(q "
   SELECT COUNT(*) FROM tools.uses tu
   JOIN requests.requests r ON tu.request_id = r.id
   JOIN projects.projects p ON r.project_id = p.id
-  WHERE p.project_path = :'project'
+  WHERE COALESCE(p.merged_into_id, p.id) = :project_id
     AND r.created_at > NOW() - (:'since')::interval
     AND tu.tool_name LIKE 'mcp__mike__%';")
 
@@ -51,7 +64,7 @@ TOTAL_FALLBACK=$(q "
   SELECT COUNT(*) FROM tools.uses tu
   JOIN requests.requests r ON tu.request_id = r.id
   JOIN projects.projects p ON r.project_id = p.id
-  WHERE p.project_path = :'project'
+  WHERE COALESCE(p.merged_into_id, p.id) = :project_id
     AND r.created_at > NOW() - (:'since')::interval
     AND tu.tool_name = 'Bash'
     AND (
@@ -119,7 +132,7 @@ FROM (
   FROM tools.uses tu
   JOIN requests.requests r ON tu.request_id = r.id
   JOIN projects.projects p ON r.project_id = p.id
-  WHERE p.project_path = :'project'
+  WHERE COALESCE(p.merged_into_id, p.id) = :project_id
     AND r.created_at > NOW() - (:'since')::interval
   GROUP BY 1
 ) sub
@@ -149,7 +162,7 @@ SELECT
 FROM tools.uses tu
 JOIN requests.requests r ON tu.request_id = r.id
 JOIN projects.projects p ON r.project_id = p.id
-WHERE p.project_path = :'project'
+WHERE COALESCE(p.merged_into_id, p.id) = :project_id
   AND r.created_at > NOW() - (:'since')::interval
   AND tu.tool_name LIKE 'mcp__mike__%'
 GROUP BY tu.tool_name
@@ -181,7 +194,7 @@ FROM tools.uses tu
 JOIN requests.requests r  ON tu.request_id = r.id
 JOIN sessions.sessions  s ON r.session_id  = s.id
 JOIN projects.projects  p ON r.project_id  = p.id
-WHERE p.project_path = :'project'
+WHERE COALESCE(p.merged_into_id, p.id) = :project_id
   AND r.created_at > NOW() - (:'since')::interval
   AND tu.tool_name = 'Bash'
   AND (
@@ -218,7 +231,7 @@ SELECT
 FROM tools.uses tu
 JOIN requests.requests r ON tu.request_id = r.id
 JOIN projects.projects p ON r.project_id  = p.id
-WHERE p.project_path = :'project'
+WHERE COALESCE(p.merged_into_id, p.id) = :project_id
   AND r.created_at > NOW() - (:'since')::interval
   AND tu.tool_name = 'Bash'
   AND (

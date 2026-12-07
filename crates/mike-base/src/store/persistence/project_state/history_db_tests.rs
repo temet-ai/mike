@@ -78,16 +78,30 @@ async fn move_checkout_with_nested_location_keeps_uuids_and_former_roots() -> an
     let checkout_project = fx.project("hist-checkout").await?;
     let nested_project = fx.project("hist-nested").await?;
     let checkout = fx.location(checkout_project, &fx.root("mc/co")).await?;
-    let nested = fx.location(nested_project, &fx.root("mc/co/nested")).await?;
+    let nested = fx
+        .location(nested_project, &fx.root("mc/co/nested"))
+        .await?;
 
-    let moved = fx.handle.move_location(checkout, &fx.root("mc/moved")).await?;
+    let moved = fx
+        .handle
+        .move_location(checkout, &fx.root("mc/moved"))
+        .await?;
 
     assert_eq!(moved.moved.len(), 2);
     assert_eq!(location_row(&fx, checkout).await?.1, fx.root("mc/moved"));
-    assert_eq!(location_row(&fx, nested).await?.1, fx.root("mc/moved/nested"));
+    assert_eq!(
+        location_row(&fx, nested).await?.1,
+        fx.root("mc/moved/nested")
+    );
     assert_eq!(former_roots(&fx, checkout).await?, vec![fx.root("mc/co")]);
-    assert_eq!(former_roots(&fx, nested).await?, vec![fx.root("mc/co/nested")]);
-    assert_eq!(select_on(&fx, fx.machine, &fx.root("mc/co")).await?, checkout_project);
+    assert_eq!(
+        former_roots(&fx, nested).await?,
+        vec![fx.root("mc/co/nested")]
+    );
+    assert_eq!(
+        select_on(&fx, fx.machine, &fx.root("mc/co")).await?,
+        checkout_project
+    );
     assert_eq!(
         select_on(&fx, fx.machine, &fx.root("mc/co/nested")).await?,
         nested_project
@@ -102,14 +116,19 @@ async fn machine_merge_without_collision_keeps_former_root_resolvable() -> anyho
     let location = fx
         .location_on(fx.other_machine, project, &fx.root("mm/old"))
         .await?;
-    fx.handle.move_location(location, &fx.root("mm/new")).await?;
+    fx.handle
+        .move_location(location, &fx.root("mm/new"))
+        .await?;
 
     fx.handle
         .merge_machine_identity(fx.other_machine, fx.machine, "host")
         .await?;
 
     assert_eq!(location_row(&fx, location).await?.0, fx.machine);
-    assert_eq!(select_on(&fx, fx.machine, &fx.root("mm/old")).await?, project);
+    assert_eq!(
+        select_on(&fx, fx.machine, &fx.root("mm/old")).await?,
+        project
+    );
     assert!(
         fx.handle
             .select_project_id(&fx.root("mm/old"), Some(fx.other_machine))
@@ -165,6 +184,9 @@ async fn machine_merge_repoints_parent_former_roots_and_rearms_replacement() -> 
             .await?;
     assert_eq!(loser_left, 0);
     assert_eq!(former_roots(&fx, winner).await?, vec![fx.root("mr/co-old")]);
-    assert_eq!(select_on(&fx, fx.machine, &fx.root("mr/co-old")).await?, project);
+    assert_eq!(
+        select_on(&fx, fx.machine, &fx.root("mr/co-old")).await?,
+        project
+    );
     Ok(())
 }

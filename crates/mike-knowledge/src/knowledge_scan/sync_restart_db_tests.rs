@@ -1,4 +1,4 @@
-use super::scan_test_support::{register, write};
+use super::scan_test_support::{durable_tempdir, register, write};
 use super::sync::{ScanMemo, scan_machine};
 use crate::store::persistence::{
     PersistHandle,
@@ -22,8 +22,8 @@ async fn a_restarted_scan_leaves_an_unchanged_source_alone() -> anyhow::Result<(
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-restart").await?;
-    let home = tempfile::tempdir()?;
-    let checkout = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let checkout = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-restart", machine, checkout.path()).await?;
     write(

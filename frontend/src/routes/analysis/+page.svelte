@@ -3,6 +3,7 @@
 	import { slide } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { MAX_EVENTS, proxyEvents } from '$lib/ws.svelte';
 	import { createDiagnosticsStore } from '$lib/stores/diagnostics.svelte';
 	import {
@@ -624,7 +625,7 @@
 														</span>
 														{#if session.project}
 															<a
-																href={resolve(`projects/${encodeURIComponent(session.project)}`)}
+																href={resolve(projectHref(session.project_uuid, session.project))}
 																class="text-label text-[var(--text-2)] whitespace-pre-wrap break-words underline decoration-[var(--border-default)] underline-offset-2 hover:text-[var(--text-strong)] hover:decoration-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
 																onclick={(e) => e.stopPropagation()}
 															>

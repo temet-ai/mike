@@ -13,6 +13,8 @@ pub mod vector_repair_tests;
 #[cfg(test)]
 pub mod session_consolidation_tests;
 #[cfg(test)]
+mod snapshot_db_tests;
+#[cfg(test)]
 pub mod snapshot_tests;
 
 use std::sync::Arc;

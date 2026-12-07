@@ -28,10 +28,19 @@ async fn handle_with_project(
     let project = handle
         .define_knowledge_project("import tests", Uuid::new_v4())
         .await?;
+    let machine = Uuid::new_v4();
+    handle.ensure_machine(machine, "test machine").await?;
+    handle.set_host_machine(machine);
     for root in [repo, "/Users/vimes/projects/temet/temet-proxy"] {
-        handle
-            .add_checkout_location(Uuid::new_v4(), "test machine", root, project.id)
-            .await?;
+        sqlx::query(
+            "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)
+             VALUES ($1, $2, $3, now())",
+        )
+        .bind(project.id)
+        .bind(machine)
+        .bind(root)
+        .execute(handle.pool())
+        .await?;
     }
     Ok(Some((db, handle, project.id)))
 }

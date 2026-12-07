@@ -25,16 +25,16 @@ pub struct LessonExposureRow {
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn list_lesson_exposures(
         self,
-        project_path: Option<&str>,
+        project_id: Option<i64>,
         since: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> Result<Vec<LessonExposureRow>, PersistError> {
-        let rows = match project_path {
-            Some(path) => {
+        let rows = match project_id {
+            Some(project_id) => {
                 sqlx::query_file_as!(
                     LessonExposureRow,
                     "src/store/persistence/improvement/lesson_exposures_for_project.sql",
-                    path,
+                    project_id,
                     since,
                     until,
                 )

@@ -185,7 +185,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
         &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"Run make targets"}]}]}),
     )?;
     let snap = LessonSnapshot::from_pairs([(
-        "my-project".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -194,7 +194,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
     let outcome = super::session_lessons::apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: &session.to_string(),
-        project_path: "my-project",
+        project_id: Some(1),
         is_tool_loop: false,
         turn_origin: &TurnOrigin::PrimaryFirst,
         snapshot: &snap,

@@ -22,6 +22,8 @@ pub use kinds::{
 };
 pub use model_keys::{ModelKeys, QueryEmbedding};
 pub mod health;
+#[cfg(test)]
+pub mod knowledge_roots_db_tests;
 pub mod lesson_sync;
 pub mod location_view;
 pub mod locations;
@@ -68,10 +70,8 @@ fn invalid(message: &str) -> PersistError {
 #[cfg(test)]
 pub mod health_tests;
 #[cfg(test)]
-pub mod location_lookup_tests;
-#[cfg(test)]
 pub mod search_filters_tests;
 #[cfg(test)]
-pub mod session_binding_tests;
+pub mod location_register_tests;
 #[cfg(test)]
 mod tests;

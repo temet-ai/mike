@@ -9,6 +9,7 @@
 
 	const PROJECT_PATH = '/Users/vimes/projects/temet/temet-proxy';
 	const PROJECT_ID = 12;
+	const PROJECT_UUID = '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a5b';
 	const S1 = 'f1111111-2222-4333-8444-555555555555';
 	const S2 = 'f2222222-3333-4444-8555-666666666666';
 	const S3 = 'f3333333-4444-4555-8666-777777777777';
@@ -22,7 +23,8 @@
 			last_seen: '2026-09-01T13:05:00Z',
 			pinned: false,
 			custom_name: null,
-			project_id: PROJECT_ID
+			project_id: PROJECT_ID,
+			project_uuid: PROJECT_UUID
 		}
 	];
 
@@ -69,6 +71,7 @@
 		sibling_projects: [
 			{
 				project_id: 7,
+				project_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a6c',
 				project_path: '/Users/vimes/projects/temet/temet-aide',
 				similarity: 0.64
 			}
@@ -87,7 +90,7 @@
 	function stubProjectRoutes(embeddingGraph: ProjectEmbeddingGraph): void {
 		stubFetchJsonRouter((_method, url) => {
 			if (url.includes('/embedding-graph')) return typed<ProjectEmbeddingGraph>(embeddingGraph);
-			if (url.endsWith('/api/projects')) return typed<FleetProjectSummary[]>(PROJECTS);
+			if (url.includes('/api/projects/by-path/')) return typed<FleetProjectSummary>(PROJECTS[0]!);
 			return typed<Record<string, never>>({});
 		});
 	}
@@ -112,8 +115,8 @@
 		sveltekit_experimental: {
 			state: {
 				page: {
-					url: new URL(`http://localhost/projects/${encodeURIComponent(PROJECT_PATH)}/graph`),
-					params: { projectPath: PROJECT_PATH }
+					url: new URL(`http://localhost/projects/${PROJECT_UUID}/graph`),
+					params: { projectPath: PROJECT_UUID }
 				}
 			}
 		}
@@ -122,7 +125,7 @@
 		const canvas = within(canvasElement);
 
 		const backLink = canvas.getByRole('link', { name: 'Back to project' });
-		await expect(backLink).toHaveAttribute('href', `/projects/${encodeURIComponent(PROJECT_PATH)}`);
+		await expect(backLink).toHaveAttribute('href', `/projects/${PROJECT_UUID}`);
 
 		await waitFor(() =>
 			expect(canvasElement.querySelector('.peg-subtitle')?.textContent).toContain(
@@ -169,6 +172,11 @@
 		const canvas = within(canvasElement);
 		const empty = await canvas.findByText('No embedded sessions for this project yet.');
 		await expect(empty).toBeInTheDocument();
+		// An old link carries the encoded path; once the project loads the back link carries its uuid.
+		await expect(canvas.getByRole('link', { name: 'Back to project' })).toHaveAttribute(
+			'href',
+			`/projects/${PROJECT_UUID}`
+		);
 		expect(canvasElement.querySelector('[data-slot="embedding-graph"]')).toBeNull();
 	}}
 >

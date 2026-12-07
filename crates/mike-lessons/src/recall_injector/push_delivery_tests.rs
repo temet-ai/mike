@@ -13,7 +13,7 @@ use super::{RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_r
 const CSE: &str = "cse_recall_push_test";
 const PROJECT_PATH: &str = "/tmp/recall-push-test-project";
 
-async fn seed(handle: &PersistHandle) -> anyhow::Result<Uuid> {
+async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, i64)> {
     let project_id: i64 = sqlx::query_scalar(
         "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen) \
          VALUES ($1, $1, NOW(), NOW()) RETURNING id",
@@ -43,7 +43,7 @@ async fn seed(handle: &PersistHandle) -> anyhow::Result<Uuid> {
         .bind(session)
         .execute(handle.pool())
         .await?;
-    Ok(session)
+    Ok((session, project_id))
 }
 
 #[tokio::test]
@@ -53,7 +53,7 @@ async fn apply_recall_injection_appends_instead_of_pushing_to_a_live_channel() -
         return Ok(());
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
-    let session = seed(&handle).await?;
+    let (session, project_id) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
     tokio::spawn(async move {
@@ -82,7 +82,7 @@ async fn apply_recall_injection_appends_instead_of_pushing_to_a_live_channel() -
     };
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: PROJECT_PATH,
+        project_id: Some(project_id),
         persist: &Some(handle.clone()),
         cfg: &cfg,
         request_id: RequestId::next(),

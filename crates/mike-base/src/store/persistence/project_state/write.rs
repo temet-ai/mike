@@ -34,10 +34,25 @@ impl PersistHandle {
             tracing::debug!(root, "project state: a transient folder is not a location");
             return Ok(AddedLocation::TransientRefused);
         }
+        let added = self.insert_location(project_id, machine, root).await?;
+        if let AddedLocation::Added(location) = added {
+            self.after_location_added(location, machine).await?;
+        }
+        Ok(added)
+    }
+
+    async fn insert_location(
+        &self,
+        project_id: i64,
+        machine: Uuid,
+        root: &str,
+    ) -> Result<AddedLocation, PersistError> {
         let row = sqlx::query!(
             r#"WITH existing AS (
                  SELECT location_uuid, project_id FROM projects.locations
-                  WHERE machine_uuid = $2 AND root_path = $3
+                  WHERE machine_uuid = $2 AND rtrim(root_path, '/') = $3
+                  ORDER BY gone_at IS NULL DESC, last_seen DESC
+                  LIMIT 1
                ), inserted AS (
                  INSERT INTO projects.locations (project_id, machine_uuid, root_path)
                  SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM existing)
@@ -53,18 +68,19 @@ impl PersistHandle {
         )
         .fetch_one(self.pool())
         .await?;
-        let added = match (row.inserted, row.existing, row.existing_project) {
-            (Some(location), _, _) => AddedLocation::Added(location),
-            (None, Some(location), Some(owner)) if self.same_project(owner, project_id).await? => {
-                self.touch_location(location).await?;
-                AddedLocation::Existing(location)
-            }
-            _ => AddedLocation::HeldByOtherProject,
+        if let Some(location) = row.inserted {
+            return Ok(AddedLocation::Added(location));
+        }
+        let (Some(location), Some(owner)) = (row.existing, row.existing_project) else {
+            return Ok(AddedLocation::HeldByOtherProject);
         };
-        if let AddedLocation::Added(location) = added {
+        if !self.same_project(owner, project_id).await? {
+            return Ok(AddedLocation::HeldByOtherProject);
+        }
+        if self.touch_location(location).await? {
             self.after_location_added(location, machine).await?;
         }
-        Ok(added)
+        Ok(AddedLocation::Existing(location))
     }
 
     async fn after_location_added(&self, location: Uuid, machine: Uuid) -> Result<(), PersistError> {
@@ -86,14 +102,17 @@ impl PersistHandle {
         .await?)
     }
 
-    async fn touch_location(&self, location: Uuid) -> Result<(), PersistError> {
-        sqlx::query!(
-            "UPDATE projects.locations SET last_seen = now() WHERE location_uuid = $1",
+    async fn touch_location(&self, location: Uuid) -> Result<bool, PersistError> {
+        let revived = sqlx::query_scalar!(
+            r#"UPDATE projects.locations l SET last_seen = now(), gone_at = NULL
+                 FROM projects.locations before
+                WHERE l.location_uuid = $1 AND before.location_uuid = l.location_uuid
+            RETURNING before.gone_at IS NOT NULL AS "revived!""#,
             location
         )
-        .execute(self.pool())
+        .fetch_optional(self.pool())
         .await?;
-        Ok(())
+        Ok(revived.unwrap_or(false))
     }
 
     pub async fn rename_project(

@@ -40,10 +40,10 @@ fn card_hashes_skips_a_marker_that_is_not_twelve_hex_characters() {
 #[test]
 fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "/repo".into(),
+        1,
         vec![("correction".into(), "cache invalidation rule".into())],
     )]);
-    let candidates: Vec<_> = snapshot.for_project("/repo").iter().collect();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
     let session = "supplied-tests-session";
     let chosen = snapshot.relevance.select(&candidates, session, "cache", 1);
     let Some(lesson) = chosen.first() else {

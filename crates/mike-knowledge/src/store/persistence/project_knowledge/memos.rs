@@ -153,15 +153,12 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             return Ok(Some(found));
         }
         memo.note_fetch();
-        let found = crate::metrics::time_db(
-            "knowledge_no_project_lookup",
-            async {
-                match self.project_by_display_key(SENTINEL_PROJECT_PATH).await? {
-                    Some(id) => self.project_identity(id).await,
-                    None => Ok(None),
-                }
-            },
-        )
+        let found = crate::metrics::time_db("knowledge_no_project_lookup", async {
+            match self.project_by_display_key(SENTINEL_PROJECT_PATH).await? {
+                Some(id) => self.project_identity(id).await,
+                None => Ok(None),
+            }
+        })
         .await?;
         if let Some(found) = &found {
             memo.put((), found.clone());

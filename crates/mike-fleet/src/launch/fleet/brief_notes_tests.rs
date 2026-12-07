@@ -17,7 +17,8 @@ use super::tests::{changed, complete, parsed};
 use crate::change_record::types::{ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::session_notes::{NoteOrder, SessionNoteFilter, SessionNoteRow};
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::fleet::tests::new_fleet;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 fn on(patch: Value) -> FleetDefinition {
     let mut value = complete();
@@ -362,7 +363,16 @@ async fn a_brief_note_is_an_event_in_the_change_record_only_while_the_toggle_is_
     facts.run_id = "fleet-notes-events".into();
     let seat = Uuid::from_u128(11);
     registered_seats(&persist, &[coordinator(), seat]).await?;
-    persist.upsert_project_returning_id("/srv/project").await?;
+    seed_project(persist.pool(), "/srv/project").await?;
+    let fleet = persist
+        .fleet()
+        .insert_fleet(&new_fleet("notes-events", "/srv/project"))
+        .await?;
+    sqlx::query("UPDATE launch.fleets SET run_id = $2 WHERE fleet_uuid = $1")
+        .bind(fleet.fleet_uuid)
+        .bind(&facts.run_id)
+        .execute(persist.pool())
+        .await?;
     let def = seated(json!({}));
     let everything = ChangeQuery::everything_after("/srv/project", 0, 50);
 

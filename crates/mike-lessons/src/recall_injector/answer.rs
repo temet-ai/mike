@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::topic::{self, NearMissContext};
-use super::{RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, topic_memory};
+use super::{RecallInjectorConfig, formatter, list_rows, order_by_requested_topics, recall_topics};
 use crate::llm::decisions::env::DecisionEnv;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::LessonRow;
@@ -20,31 +20,31 @@ pub struct NearMissLearning {
 
 pub async fn answer_recall(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: Option<i64>,
     topics: &[String],
     cfg: &RecallInjectorConfig,
 ) -> RecallAnswer {
-    answer_recall_with(persist, project_path, topics, cfg, None).await
+    answer_recall_with(persist, project_id, topics, cfg, None).await
 }
 
 pub async fn answer_recall_with(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: Option<i64>,
     topics: &[String],
     cfg: &RecallInjectorConfig,
     learning: Option<NearMissLearning>,
 ) -> RecallAnswer {
-    if project_path.is_empty() || topics.is_empty() {
+    let Some(project_id) = project_id.filter(|_| !topics.is_empty()) else {
         return RecallAnswer::default();
-    }
-    let read = topic_memory::expand(project_path, topics);
+    };
+    let read = recall_topics::expand(persist, project_id, topics);
     let per_topic_limit = i64::try_from(cfg.max_lessons_per_topic).unwrap_or(i64::MAX);
-    let Some(rows) = list_rows(persist, project_path, &read, per_topic_limit).await else {
+    let Some(rows) = list_rows(persist, project_id, &read, per_topic_limit).await else {
         return RecallAnswer::default();
     };
     if let Some(learning) = learning {
-        let missing = topic_memory::unasked(project_path, &unmatched(topics, &rows));
-        spawn_learning(persist.clone(), project_path.to_owned(), missing, learning);
+        let missing = recall_topics::unasked(persist, project_id, &unmatched(topics, &rows));
+        spawn_learning(persist.clone(), project_id, missing, learning);
     }
     let rows = order_by_requested_topics(&read, rows);
     match formatter::format_recall_reminder(&read, &rows) {
@@ -70,7 +70,7 @@ fn unmatched(typed: &[String], rows: &[LessonRow]) -> Vec<String> {
 
 fn spawn_learning(
     persist: PersistHandle,
-    project_path: String,
+    project_id: i64,
     mut missing: Vec<String>,
     learning: NearMissLearning,
 ) {
@@ -78,15 +78,15 @@ fn spawn_learning(
     if missing.is_empty() {
         return;
     }
-    topic_memory::mark_asked(&project_path, &missing);
+    recall_topics::mark_asked(&persist, project_id, &missing);
     tokio::spawn(async move {
-        learn(&persist, &project_path, &missing, &learning).await;
+        learn(&persist, project_id, &missing, &learning).await;
     });
 }
 
 async fn learn(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     missing: &[String],
     learning: &NearMissLearning,
 ) {
@@ -98,7 +98,7 @@ async fn learn(
     let mappings = topic::map_near_misses(
         Some(&learning.env),
         persist,
-        project_path,
+        project_id,
         missing,
         NearMissContext {
             text: &text,
@@ -108,7 +108,7 @@ async fn learn(
     )
     .await;
     for mapping in mappings {
-        topic_memory::remember(project_path, &mapping.typed, &mapping.mapped);
+        recall_topics::remember(persist, project_id, &mapping.typed, &mapping.mapped);
     }
 }
 

@@ -132,3 +132,7 @@ pub async fn list_sessions_paginated(
     };
     list_sessions_page(pool, filter, offset, limit, order).await
 }
+
+#[cfg(test)]
+#[path = "session_summary_db_tests.rs"]
+mod session_summary_db_tests;

@@ -8,11 +8,11 @@ pub mod formatter;
 pub mod parser;
 #[cfg(test)]
 pub mod push_delivery_tests;
+pub mod recall_topics;
 pub mod stage;
 #[cfg(test)]
 mod tests;
 pub mod topic;
-mod topic_memory;
 
 pub use answer::{NearMissLearning, RecallAnswer, answer_recall, answer_recall_with};
 
@@ -48,7 +48,7 @@ pub enum RecallOutcome {
 
 pub struct RecallInjectionRequest<'a> {
     pub raw: &'a [u8],
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub persist: &'a Option<PersistHandle>,
     pub cfg: &'a RecallInjectorConfig,
     pub request_id: RequestId,
@@ -67,7 +67,7 @@ pub async fn apply_recall_injection_with(
 ) -> RecallOutcome {
     let RecallInjectionRequest {
         raw,
-        project_path,
+        project_id,
         persist,
         cfg,
         request_id,
@@ -98,16 +98,16 @@ pub async fn apply_recall_injection_with(
     let Some(persist) = persist.as_ref() else {
         return RecallOutcome::Declined("recall_no_persist");
     };
-    if project_path.is_empty() {
+    let Some(project_id) = project_id else {
         return RecallOutcome::Declined("recall_no_project");
-    }
+    };
 
     let asking = i64::try_from(request_id.as_u64()).ok();
     let near = decisions.map(|env| (env, assistant_text.as_str(), asking));
     let Some(Gathered {
         rows: all_rows,
         topics,
-    }) = gather_lessons_for_topics(persist, project_path, &topics, cfg, near).await
+    }) = gather_lessons_for_topics(persist, project_id, &topics, cfg, near).await
     else {
         return RecallOutcome::Declined("recall_no_lessons");
     };
@@ -192,20 +192,20 @@ struct Gathered {
 
 async fn list_rows(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     topics: &[String],
     per_topic_limit: i64,
 ) -> Option<Vec<LessonRow>> {
     match persist
         .lessons()
-        .list_recall_lessons(project_path, topics, per_topic_limit)
+        .list_recall_lessons(project_id, topics, per_topic_limit)
         .await
     {
         Ok(rows) => Some(rows),
         Err(e) => {
             tracing::warn!(
                 error = %e,
-                project_path,
+                project_id,
                 "recall_injector: list_recall_lessons failed — skipping injection"
             );
             None
@@ -215,13 +215,13 @@ async fn list_rows(
 
 async fn gather_lessons_for_topics(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     topics: &[String],
     cfg: &RecallInjectorConfig,
     near: Option<(&DecisionEnv, &str, Option<i64>)>,
 ) -> Option<Gathered> {
     let per_topic_limit = i64::try_from(cfg.max_lessons_per_topic).unwrap_or(i64::MAX);
-    let mut rows = list_rows(persist, project_path, topics, per_topic_limit).await?;
+    let mut rows = list_rows(persist, project_id, topics, per_topic_limit).await?;
     let mut requested = topics.to_vec();
     if let Some((env, context, request)) = near {
         let missing: Vec<String> = topics
@@ -232,7 +232,7 @@ async fn gather_lessons_for_topics(
         let mapped = topic::map_near_misses(
             Some(env),
             persist,
-            project_path,
+            project_id,
             &missing,
             topic::NearMissContext {
                 text: context,
@@ -246,7 +246,7 @@ async fn gather_lessons_for_topics(
         .filter(|m| !requested.contains(m))
         .collect::<Vec<_>>();
         if !mapped.is_empty() {
-            rows.extend(list_rows(persist, project_path, &mapped, per_topic_limit).await?);
+            rows.extend(list_rows(persist, project_id, &mapped, per_topic_limit).await?);
             requested.extend(mapped);
         }
     }

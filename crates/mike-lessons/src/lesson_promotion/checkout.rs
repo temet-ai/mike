@@ -20,13 +20,9 @@ pub(super) fn eligible_checkout(path: &Path, home: &Path) -> bool {
     path.is_dir() && path.join(".git").exists()
 }
 
-pub(super) fn local_checkout(
-    recorded: &str,
-    roots: &[String],
-    eligible: Eligible<'_>,
-) -> Option<PathBuf> {
-    std::iter::once(recorded)
-        .chain(roots.iter().map(String::as_str))
+pub(super) fn local_checkout(roots: &[String], eligible: Eligible<'_>) -> Option<PathBuf> {
+    roots
+        .iter()
         .map(PathBuf::from)
         .find(|candidate| eligible(candidate))
 }

@@ -62,34 +62,27 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn list_recall_lessons(
         self,
-        project_path: &str,
+        project_id: i64,
         topics: &[String],
         per_topic_limit: i64,
     ) -> Result<Vec<LessonRow>, PersistError> {
-        let candidates =
-            crate::store::persistence::project_identity::project_path_candidates(project_path);
         let topics = topics.to_vec();
         crate::metrics::time_db("list_recall_lessons", async move {
             let rows = sqlx::query_as!(
                 LessonRow,
-                r#"WITH candidates AS (
-                       SELECT p.id, p.project_path,
-                              array_position($1::text[], p.project_path) AS rank
-                         FROM projects.projects p
-                        WHERE p.project_path = ANY($1::text[])
-                   ),
-                   ranked AS (
-                       SELECT l.id, l.project_id, c.project_path, lk.code AS kind, l.text,
+                r#"WITH ranked AS (
+                       SELECT l.id, l.project_id, p.project_path, lk.code AS kind, l.text,
                               l.agent_id, ls.code AS stage, l.source_turn_id, l.created_at,
                               l.expires_at, l.topic,
                               row_number() OVER (
-                                  PARTITION BY l.topic ORDER BY c.rank, l.created_at DESC
+                                  PARTITION BY l.topic ORDER BY l.created_at DESC
                               ) AS position
-                         FROM candidates c
-                         JOIN memory.lessons l ON l.project_id = c.id
+                         FROM memory.lessons l
+                         JOIN projects.projects p ON p.id = l.project_id
                          JOIN memory.lesson_kinds lk ON lk.id = l.kind_id
                          JOIN memory.lesson_stages ls ON ls.id = l.stage_id
-                        WHERE l.topic = ANY($2::text[])
+                        WHERE l.project_id = $1
+                          AND l.topic = ANY($2::text[])
                           AND l.archived_at IS NULL
                           AND (l.expires_at IS NULL OR l.expires_at > NOW())
                    )
@@ -101,7 +94,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      FROM ranked
                     WHERE position <= $3
                     ORDER BY topic, position"#,
-                &candidates,
+                project_id,
                 &topics,
                 per_topic_limit
             )

@@ -80,12 +80,11 @@ async fn recall_unknown_project_answers_null_text() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
-    let project_path = format!("/tmp/recall-unknown-{}", Uuid::new_v4());
     let cfg = RecallInjectorConfig {
         enabled: true,
         max_lessons_per_topic: 5,
     };
-    let answer = answer_recall(&handle, &project_path, &["deploy".to_owned()], &cfg).await;
+    let answer = answer_recall(&handle, Some(i64::MAX), &["deploy".to_owned()], &cfg).await;
     assert!(answer.text.is_none());
     assert!(answer.lesson_ids.is_empty());
     db.cleanup().await?;

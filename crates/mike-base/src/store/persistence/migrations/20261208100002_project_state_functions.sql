@@ -10,12 +10,14 @@ LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
         SELECT 1
           FROM projects.locations l
+          JOIN projects.projects lp ON lp.id = l.project_id
           JOIN projects.locations held
             ON held.machine_uuid = l.machine_uuid
-           AND held.project_id <> l.project_id
            AND held.gone_at IS NULL
            AND starts_with(held.root_path, rtrim(l.root_path, '/') || '/')
-         WHERE l.location_uuid = location)
+          JOIN projects.projects hp ON hp.id = held.project_id
+         WHERE l.location_uuid = location
+           AND COALESCE(hp.merged_into_id, hp.id) <> COALESCE(lp.merged_into_id, lp.id))
 $$;
 
 -- A folder holds projects when a live location of a project other than a machine home

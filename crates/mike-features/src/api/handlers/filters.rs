@@ -23,11 +23,19 @@ pub struct FilterRuleCreate {
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
     pub project_path: Option<String>,
     #[serde(default)]
     pub style_override: bool,
     #[serde(default)]
     pub title: Option<String>,
+}
+
+impl FilterRuleCreate {
+    pub fn project_selector(&self) -> Option<String> {
+        self.project.clone().or_else(|| self.project_path.clone())
+    }
 }
 
 pub fn default_enabled() -> bool {
@@ -58,6 +66,8 @@ pub struct FilterRulePatch {
     pub inject_text: OptionalField<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_optional_string_field")]
+    pub project: OptionalField<String>,
     #[serde(default, deserialize_with = "deserialize_optional_string_field")]
     pub project_path: OptionalField<String>,
     #[serde(default)]
@@ -140,13 +150,15 @@ pub async fn list_filter_rules(State(state): State<AppState>) -> Json<Vec<Filter
 pub async fn create_filter_rule(
     State(state): State<AppState>,
     Json(body): Json<FilterRuleCreate>,
-) -> Result<(StatusCode, Json<FilterRuleEnvelope>), (StatusCode, Json<FilterRuleErrorBody>)> {
+) -> Result<(StatusCode, Json<FilterRuleEnvelope>), Response> {
     let Some(svc) = state.filter_service() else {
         return Err(filter_error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "session persistence is disabled; filter rule mutation is not available",
-        ));
+        )
+        .into_response());
     };
+    let project = body.project_selector();
     let input = crate::filter::service::FilterRuleCreateInput {
         kind: body.kind,
         value: body.value,
@@ -155,7 +167,7 @@ pub async fn create_filter_rule(
         trigger_token: body.trigger_token,
         inject_text: body.inject_text,
         enabled: body.enabled,
-        project_path: body.project_path,
+        project,
         style_override: body.style_override,
         title: body.title,
     };
@@ -167,7 +179,7 @@ pub async fn create_filter_rule(
                 warnings: envelope.warnings,
             }),
         )),
-        Err(e) => Err(map_filter_service_error(e)),
+        Err(e) => Err(filter_service_error_response(e)),
     }
 }
 
@@ -175,18 +187,20 @@ pub async fn patch_filter_rule(
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(body): Json<FilterRulePatch>,
-) -> Result<Json<FilterRuleEnvelope>, (StatusCode, Json<FilterRuleErrorBody>)> {
+) -> Result<Json<FilterRuleEnvelope>, Response> {
     let Some(svc) = state.filter_service() else {
         return Err(filter_error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "session persistence is disabled; filter rule mutation is not available",
-        ));
+        )
+        .into_response());
     };
     let numeric_id = id.parse::<i64>().map_err(|_| {
         filter_error_response(
             StatusCode::BAD_REQUEST,
             "filter rule id must be a valid integer",
         )
+        .into_response()
     })?;
     if !state
         .filter_config
@@ -195,10 +209,10 @@ pub async fn patch_filter_rule(
         .iter()
         .any(|r| r.id == numeric_id)
     {
-        return Err(filter_error_response(
-            StatusCode::NOT_FOUND,
-            "no filter rule with that id",
-        ));
+        return Err(
+            filter_error_response(StatusCode::NOT_FOUND, "no filter rule with that id")
+                .into_response(),
+        );
     }
     let id = numeric_id;
     let input = crate::filter::service::FilterRulePatchInput {
@@ -221,10 +235,16 @@ pub async fn patch_filter_rule(
             OptionalField::Some(t) => crate::filter::service::OptionalField::Some(t),
         },
         enabled: body.enabled,
-        project_path: match body.project_path {
-            OptionalField::Absent => crate::filter::service::OptionalField::Absent,
-            OptionalField::Null => crate::filter::service::OptionalField::Null,
-            OptionalField::Some(p) => crate::filter::service::OptionalField::Some(p),
+        project: match (body.project, body.project_path) {
+            (OptionalField::Absent, OptionalField::Absent) => {
+                crate::filter::service::OptionalField::Absent
+            }
+            (OptionalField::Some(p), _) | (OptionalField::Absent, OptionalField::Some(p)) => {
+                crate::filter::service::OptionalField::Some(p)
+            }
+            (OptionalField::Null, _) | (OptionalField::Absent, OptionalField::Null) => {
+                crate::filter::service::OptionalField::Null
+            }
         },
         sort_order: body.sort_order,
         style_override: body.style_override,
@@ -259,7 +279,7 @@ pub async fn patch_filter_rule(
                 warnings: envelope.warnings,
             }))
         }
-        Err(e) => Err(map_filter_service_error(e)),
+        Err(e) => Err(filter_service_error_response(e)),
     }
 }
 
@@ -297,6 +317,15 @@ pub async fn delete_filter_rule(
     }
 }
 
+pub fn filter_service_error_response(e: crate::filter::service::FilterServiceError) -> Response {
+    match e {
+        crate::filter::service::FilterServiceError::Project(selection) => {
+            crate::web_base::selection_response(selection)
+        }
+        other => map_filter_service_error(other).into_response(),
+    }
+}
+
 pub fn map_filter_service_error(
     e: crate::filter::service::FilterServiceError,
 ) -> (StatusCode, Json<FilterRuleErrorBody>) {
@@ -307,6 +336,9 @@ pub fn map_filter_service_error(
         }
         FilterServiceError::NotFound => {
             filter_error_response(StatusCode::NOT_FOUND, "no filter rule with that id")
+        }
+        FilterServiceError::Project(selection) => {
+            filter_error_response(StatusCode::NOT_FOUND, &selection.to_string())
         }
         FilterServiceError::Persistence(persist_err) => {
             tracing::error!(error = %persist_err, "filter rule persistence failure");
@@ -322,6 +354,8 @@ pub fn map_filter_service_error(
 pub struct FilterDryRunRequest {
     pub request_id: u64,
     #[serde(default)]
+    pub project: Option<String>,
+    #[serde(default)]
     pub rules: Option<Vec<FilterRuleCreate>>,
 }
 
@@ -329,6 +363,9 @@ pub struct FilterDryRunRequest {
 pub struct FilterDryRunResponse {
     pub request_id: u64,
     pub changed: bool,
+    pub project_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_uuid: Option<uuid::Uuid>,
     pub project_path: String,
     pub firing_rule_ids: Vec<i64>,
     pub original_len: usize,

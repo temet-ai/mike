@@ -131,6 +131,8 @@ fn fleet_row(slug: &str, created_by: Option<Uuid>) -> crate::store::persistence:
         fleet_uuid: Uuid::new_v4(),
         slug: slug.to_string(),
         project_path: "/repo".to_string(),
+        project_id: None,
+        location_uuid: None,
         state: "done".to_string(),
         definition: json!({}),
         missing: json!([]),
@@ -264,6 +266,8 @@ async fn only_finding_entries_by_the_retrospective_session_count() -> anyhow::Re
     let row = fleet_row("findings", None);
     let row = crate::store::persistence::fleet::FleetRow {
         project_path: path.clone(),
+        project_id: None,
+        location_uuid: None,
         ..row
     };
     let def = FleetDefinition::default();
@@ -320,6 +324,8 @@ async fn the_launch_creates_a_missing_thread_and_the_outcome_can_tell_it_was_mis
     seed_project(persist.pool(), &path).await?;
     let row = crate::store::persistence::fleet::FleetRow {
         project_path: path,
+        project_id: None,
+        location_uuid: None,
         ..fleet_row("thread", None)
     };
     let def = FleetDefinition::default();

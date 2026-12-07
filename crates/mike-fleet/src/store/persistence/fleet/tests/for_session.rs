@@ -13,6 +13,7 @@ async fn session_lookup_finds_an_ended_fleet_outside_the_list_window() -> anyhow
     let Some(f) = fixture().await? else {
         return Ok(());
     };
+    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;
     let fleet = f
@@ -35,7 +36,7 @@ async fn session_lookup_finds_an_ended_fleet_outside_the_list_window() -> anyhow
     assert_ne!(
         f.handle
             .fleet()
-            .list_fleet_headers(Some("/tmp/fleet-a"), 1)
+            .list_fleet_headers(Some(project), 1)
             .await?[0]
             .fleet_uuid,
         fleet.fleet_uuid

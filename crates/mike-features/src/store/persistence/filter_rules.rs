@@ -464,3 +464,15 @@ mod tests;
 #[cfg(test)]
 #[path = "filter_rules/junction_tests.rs"]
 pub mod junction_tests;
+
+#[cfg(test)]
+#[path = "filter_rules/scope_fixture.rs"]
+mod scope_fixture;
+
+#[cfg(test)]
+#[path = "filter_rules/scope_db_tests.rs"]
+mod scope_db_tests;
+
+#[cfg(test)]
+#[path = "filter_rules/reload_db_tests.rs"]
+mod reload_db_tests;

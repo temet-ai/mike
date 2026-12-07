@@ -369,7 +369,7 @@ impl Env {
                 trigger_token: None,
                 inject_text: None,
                 enabled: true,
-                project_path: None,
+                project: None,
                 style_override: false,
                 title: None,
             })

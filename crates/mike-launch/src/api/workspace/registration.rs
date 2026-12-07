@@ -243,8 +243,8 @@ pub async fn assign_session_project(
 ) -> Response {
     use crate::store::persistence::session_projects::AssignSessionProjectError;
 
-    let project_path = body.project_path.trim();
-    if project_path.is_empty() || project_path == crate::store::persistence::SENTINEL_PROJECT_PATH {
+    let requested_path = body.project_path.trim();
+    if requested_path.is_empty() || requested_path == crate::store::persistence::SENTINEL_PROJECT_PATH {
         return super::workspace_error(
             StatusCode::BAD_REQUEST,
             "invalid_project_path",
@@ -257,7 +257,7 @@ pub async fn assign_session_project(
     };
 
     match handle
-        .assign_session_project(session_id, project_path)
+        .assign_session_project(session_id, requested_path)
         .await
     {
         Ok(assignment) => {

@@ -28,7 +28,7 @@ impl Carrier {
 #[derive(Debug, Clone)]
 pub struct SupplyRequest<'a> {
     pub session: Uuid,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub prompt: Option<&'a str>,
     pub cwd: Option<&'a str>,
     pub branch: Option<&'a str>,
@@ -71,7 +71,7 @@ fn plan<'a>(
     snapshot: &'a KeeperSnapshot,
     request: &SupplyRequest<'_>,
 ) -> Option<(&'a ProjectThreads, Vec<ThreadFacts>)> {
-    let project = snapshot.project_for(request.project_path)?;
+    let project = snapshot.projects.get(&request.project_id?)?.as_ref();
     let threads = project.facts();
     (!threads.is_empty()).then_some((project, threads))
 }

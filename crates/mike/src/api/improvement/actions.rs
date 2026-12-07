@@ -289,9 +289,13 @@ pub(crate) async fn list_actions(
     let Some(persist) = state.persist() else {
         return unavailable();
     };
+    let project_id = match persist.project_filter(q.project.as_deref()).await {
+        Ok(project_id) => project_id,
+        Err(e) => return crate::web_base::persist_error_response(e),
+    };
     let lessons = match persist
         .eval()
-        .list_lesson_actions(q.project.as_deref())
+        .list_lesson_actions(project_id)
         .await
     {
         Ok(rows) => rows,
@@ -327,7 +331,7 @@ pub(crate) async fn list_actions(
         match persist
             .eval()
             .list_lesson_exposures(
-                q.project.as_deref(),
+                project_id,
                 until - chrono::Duration::days(7),
                 until,
             )

@@ -4,6 +4,7 @@
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { pinnedProjectOrder } from '$lib/stores/pinnedProjectOrder.svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { formatRelative } from '$lib/time';
 	import CommsThreadFilters from './CommsThreadFilters.svelte';
 	import CommsThreadRows from './CommsThreadRows.svelte';
@@ -127,7 +128,7 @@
 						{#if group.path}
 							<a
 								class="thread-group__open"
-								href={resolve(`projects/${encodeURIComponent(group.path)}` as `projects/${string}`)}
+								href={resolve(projectHref(group.projectUuid, group.path))}
 								aria-label={`Open project ${group.name}`}
 								title="Open the project"
 							>

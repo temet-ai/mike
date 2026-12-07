@@ -18,6 +18,8 @@ fn row(author: Option<Uuid>, run: &str) -> FleetRow {
         fleet_uuid: Uuid::new_v4(),
         slug: "night-run".into(),
         project_path: "/repo".into(),
+        project_id: None,
+        location_uuid: None,
         state: "running".into(),
         definition: serde_json::json!({}),
         missing: serde_json::json!([]),

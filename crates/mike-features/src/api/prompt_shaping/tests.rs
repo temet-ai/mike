@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use bytes::Bytes;
 use uuid::Uuid;
 
-use super::{ProjectQuery, PromptShaping, get_prompt_shaping};
+use super::{ProjectQuery, PromptShaping, build, get_prompt_shaping};
 use crate::compose_prompt::stage::{TurnIdentity, run};
 use crate::config::ProxyConfig;
 use crate::extract::request::TurnOrigin;
@@ -20,8 +20,9 @@ use crate::wire::manifest::ManifestBuilder;
 const BODY: &[u8] =
     br#"{"system":[{"type":"text","text":"keep BANNED-PHRASE here"}],"messages":[]}"#;
 const PROJECT: &str = "/work/project-a";
+const PROJECT_ID: i64 = 1;
 
-fn rule(id: i64, kind: FilterKind, value: &str, project: Option<&str>) -> FilterRule {
+fn rule(id: i64, kind: FilterKind, value: &str, project: Option<i64>) -> FilterRule {
     FilterRule {
         id,
         uuid: Uuid::new_v4(),
@@ -35,8 +36,8 @@ fn rule(id: i64, kind: FilterKind, value: &str, project: Option<&str>) -> Filter
         text: None,
         trigger_token: None,
         inject_text: None,
-        project_path: project.map(str::to_owned),
-        project_id: None,
+        project_path: project.map(|id| format!("/work/project-{id}")),
+        project_id: project,
         project_uuid: None,
         style_override: false,
         title: None,
@@ -72,7 +73,8 @@ async fn reason_of_filter(state: &AppState, session: &str) -> anyhow::Result<(St
         filter_cfg: &cfg,
         lesson_snapshot: &lessons,
         session_id: session,
-        project_path: PROJECT,
+        cwd: PROJECT,
+        project_id: Some(PROJECT_ID),
         turn_origin: &origin,
         request_id: RequestId::next(),
         is_tool_loop: false,
@@ -102,7 +104,8 @@ async fn reason_of_lazy(state: &AppState, session: &str) -> anyhow::Result<Strin
         filter_cfg: &cfg,
         lesson_snapshot: &lessons,
         session_id: session,
-        project_path: PROJECT,
+        cwd: PROJECT,
+        project_id: Some(PROJECT_ID),
         turn_origin: &origin,
         request_id: RequestId::next(),
         is_tool_loop: false,
@@ -161,16 +164,13 @@ async fn prompt_shaping_answers_the_project_rules_and_omits_another_projects() -
     lazy.text = Some("stub".to_owned());
     lazy.trigger_token = Some("!!T!!".to_owned());
     let state = state_with(vec![
-        rule(1, FilterKind::TextSubstring, "mine", Some(PROJECT)),
-        rule(2, FilterKind::XmlTag, "other", Some("/work/project-b")),
+        rule(1, FilterKind::TextSubstring, "mine", Some(PROJECT_ID)),
+        rule(2, FilterKind::XmlTag, "other", Some(2)),
         lazy,
         rule(4, FilterKind::XmlTag, "global", None),
     ])
     .await?;
-    let id = Uuid::new_v4().to_string();
-    let shaping = call(&state, &id, PROJECT)
-        .await
-        .map_err(|s| anyhow::anyhow!("status {s}"))?;
+    let shaping = build(&state, Some(PROJECT_ID));
     let json = serde_json::to_value(&shaping)?;
     let rules = json["filter_rules"].as_array().cloned().unwrap_or_default();
     let ids: Vec<i64> = rules.iter().filter_map(|r| r["id"].as_i64()).collect();

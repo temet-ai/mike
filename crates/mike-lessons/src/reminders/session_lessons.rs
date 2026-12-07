@@ -8,7 +8,7 @@ use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminde
 pub struct SessionLessonsRequest<'a> {
     pub body_bytes: &'a [u8],
     pub session_id: &'a str,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub is_tool_loop: bool,
     pub turn_origin: &'a TurnOrigin,
     pub snapshot: &'a LessonSnapshot,
@@ -30,7 +30,7 @@ pub async fn apply_session_lessons_with_floor(
     let SessionLessonsRequest {
         body_bytes,
         session_id,
-        project_path,
+        project_id,
         is_tool_loop,
         turn_origin,
         snapshot,
@@ -44,7 +44,7 @@ pub async fn apply_session_lessons_with_floor(
         return RemindersOutcome::Unchanged;
     }
 
-    if project_path.is_empty() {
+    if project_id.is_none() {
         return RemindersOutcome::Unchanged;
     }
 
@@ -60,11 +60,7 @@ pub async fn apply_session_lessons_with_floor(
     let candidates: Vec<_> = snapshot
         .shared
         .iter()
-        .chain(
-            snapshot
-                .for_project(snapshot.project_for_session(session_id, project_path))
-                .iter(),
-        )
+        .chain(snapshot.for_project(project_id).iter())
         .filter(|lesson| lesson.route.is_injection())
         .filter(|lesson| !holdings.holds(session_id, lesson.id, lesson.revision))
         .filter(|lesson| seen.insert(lesson.id))

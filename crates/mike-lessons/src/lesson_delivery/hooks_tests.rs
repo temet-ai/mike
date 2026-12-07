@@ -30,7 +30,8 @@ async fn run_continuation_runs_recall_and_reminders_on_the_reply_and_self_identi
         lesson_snapshot: &lessons,
         turn_origin: &origin,
         session_id: &session,
-        project_path: "/test/project",
+        cwd: "/test/project",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     });

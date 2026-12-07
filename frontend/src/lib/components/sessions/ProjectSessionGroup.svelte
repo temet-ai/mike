@@ -18,6 +18,7 @@
 	import { ChevronDown } from '@lucide/svelte';
 	import { disclose } from '$lib/components/ui/motion';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import SessionTableHead from './SessionTableHead.svelte';
 	import { folderName } from '$lib/sessionName';
@@ -84,7 +85,9 @@
 		{#if !group.isUngrouped && group.path}
 			<a
 				class="ssn-project-name ssn-project-name--link"
-				href={resolve(`projects/${encodeURIComponent(group.path)}` as const)}
+				href={resolve(
+					projectHref(group.sessions.find((s) => s.project_uuid)?.project_uuid, group.path)
+				)}
 			>
 				{group.name}
 			</a>

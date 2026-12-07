@@ -31,16 +31,12 @@ fn eligible_checkout_accepts_a_real_checkout() {
 }
 
 #[test]
-fn local_checkout_prefers_the_recorded_path_then_this_machines_locations() {
+fn local_checkout_takes_the_first_eligible_location_of_this_machine() {
     let here = |path: &Path| path.starts_with("/local");
     let roots = vec!["/elsewhere/proj".to_owned(), "/local/proj".to_owned()];
     assert_eq!(
-        local_checkout("/local/recorded", &roots, &here),
-        Some(PathBuf::from("/local/recorded"))
-    );
-    assert_eq!(
-        local_checkout("/mnt/data/elsewhere/proj", &roots, &here),
+        local_checkout(&roots, &here),
         Some(PathBuf::from("/local/proj"))
     );
-    assert_eq!(local_checkout("/mnt/data/elsewhere/proj", &[], &here), None);
+    assert_eq!(local_checkout(&[], &here), None);
 }

@@ -30,9 +30,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                 .select_project_id(selector, self.host_machine())
                 .await
                 .map_err(|selection| selection_error(selector, selection))?;
-            self.project_identity(id).await?.ok_or_else(|| {
-                selection_error(selector, Selection::Unknown { near: vec![] })
-            })
+            self.project_identity(id)
+                .await?
+                .ok_or_else(|| selection_error(selector, Selection::Unknown { near: vec![] }))
         })
         .await
     }

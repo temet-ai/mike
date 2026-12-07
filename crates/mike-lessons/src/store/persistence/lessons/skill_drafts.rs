@@ -5,7 +5,7 @@ use crate::store::persistence::PersistError;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftTarget {
     pub project_id: i64,
-    pub project_path: String,
+    pub project_name: String,
     pub folder: String,
     pub topic: String,
     pub agent_id: Option<i64>,
@@ -67,7 +67,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                         GROUP BY l.project_id, l.topic
                        HAVING count(*) >= 2),
                    named AS (
-                       SELECT t.project_id, p.project_path, t.topic, t.agent_id,
+                       SELECT t.project_id, COALESCE(p.custom_name, p.display_name) AS project_name,
+                              t.topic, t.agent_id,
                               a.name AS agent_name, t.watermark, t.lesson_count, t.lesson_ids,
                               CASE WHEN a.name IS NULL THEN t.topic
                                    ELSE t.topic || '-' || a.name END AS folder
@@ -75,7 +76,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                          JOIN projects.projects p ON p.id = t.project_id
                          LEFT JOIN agents.agents a ON a.id = t.agent_id
                         WHERE p.project_path <> '(no project)')
-                   SELECT n.project_id AS "project_id!", n.project_path AS "project_path!",
+                   SELECT n.project_id AS "project_id!", n.project_name AS "project_name!",
                           n.topic AS "topic!", n.agent_id, n.agent_name AS "agent_name?",
                           n.folder AS "folder!", n.watermark AS "watermark!"
                      FROM named n
@@ -102,7 +103,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .await?;
             Ok(row.map(|r| DraftTarget {
                 project_id: r.project_id,
-                project_path: r.project_path,
+                project_name: r.project_name,
                 folder: r.folder,
                 topic: r.topic,
                 agent_id: r.agent_id,

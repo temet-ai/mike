@@ -42,14 +42,27 @@ pub async fn follow_generation<F, Fut>(
 
 pub async fn refresh_locations(persist: &PersistHandle) {
     if let Err(error) = persist.reload_location_index().await {
-        tracing::warn!(%error, "project state: could not reload the location index");
+        log_index_failure(&error);
         return;
     }
     match persist.resume_pending_replacements().await {
-        Ok(0) => {}
-        Ok(done) => tracing::info!(done, "project state: re-placed sessions under new locations"),
-        Err(error) => tracing::warn!(%error, "project state: re-placement under new locations failed"),
+        Ok(done) => log_resumed(done),
+        Err(error) => log_resume_failure(&error),
     }
+}
+
+fn log_index_failure(error: &crate::store::persistence::PersistError) {
+    tracing::warn!(%error, "project state: could not reload the location index");
+}
+
+fn log_resumed(done: usize) {
+    if done > 0 {
+        tracing::info!(done, "project state: re-placed sessions under new locations");
+    }
+}
+
+fn log_resume_failure(error: &crate::store::persistence::PersistError) {
+    tracing::warn!(%error, "project state: re-placement under new locations failed");
 }
 
 pub async fn load_session_projects(persist: &PersistHandle, map: &SessionProjectMap) {

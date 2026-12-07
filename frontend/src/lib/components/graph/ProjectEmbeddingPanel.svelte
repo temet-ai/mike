@@ -2,6 +2,7 @@
 	import { getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { projectGraphHref, projectHref } from '$lib/projectHref';
 	import { UnfoldHorizontal } from '@lucide/svelte';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -63,18 +64,14 @@
 		if (id != null) void load(project.project_path, id);
 	}
 
-	const graphHref = $derived(
-		resolve(
-			`projects/${encodeURIComponent(project.project_path)}/graph` as `projects/${string}/graph`
-		)
-	);
+	const graphHref = $derived(resolve(projectGraphHref(project.project_uuid, project.project_path)));
 
 	function goToSession(id: string): void {
 		void goto(resolve(`sessions/${encodeURIComponent(id)}` as `sessions/${string}`));
 	}
 
-	function goToProject(path: string): void {
-		void goto(resolve(`projects/${encodeURIComponent(path)}` as `projects/${string}`));
+	function goToProject(projectUuid: string | null | undefined, path: string): void {
+		void goto(resolve(projectHref(projectUuid, path)));
 	}
 </script>
 
@@ -134,7 +131,7 @@
 									<button
 										type="button"
 										class="pep-siblings__link"
-										onclick={() => goToProject(sibling.project_path)}
+										onclick={() => goToProject(sibling.project_uuid, sibling.project_path)}
 									>
 										{sibling.project_path}
 										<span class="pep-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>

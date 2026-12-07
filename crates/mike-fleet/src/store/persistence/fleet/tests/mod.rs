@@ -17,6 +17,8 @@ pub mod notes;
 #[cfg(test)]
 pub mod run_record;
 #[cfg(test)]
+pub mod scope;
+#[cfg(test)]
 pub mod seats;
 pub mod seed;
 #[cfg(test)]

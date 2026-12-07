@@ -52,7 +52,7 @@ fn a_session() -> Uuid {
 fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
     SupplyRequest {
         session,
-        project_path: ROOT,
+        project_id: Some(7),
         prompt,
         cwd: None,
         branch: None,
@@ -137,7 +137,7 @@ fn supply_unknown_project_returns_nothing_and_records_nothing() -> Result<()> {
     let me = a_session();
     let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
     let mut req = request(me, Some("continue"));
-    req.project_path = "/elsewhere";
+    req.project_id = Some(8);
     assert_eq!(supply(&snap, &req), Supply::nothing());
     Ok(())
 }

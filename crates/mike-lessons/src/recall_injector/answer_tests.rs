@@ -33,25 +33,36 @@ fn unmatched_with_no_rows_returns_every_typed_topic() {
     assert_eq!(missing, topics(&["deploy", "zzz"]));
 }
 
+fn offline() -> anyhow::Result<PersistHandle> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://127.0.0.1:1/answer_recall_offline")?;
+    Ok(PersistHandle::from_pools(
+        crate::store::persistence::pool_classes::PoolClasses::single(pool),
+    ))
+}
+
 #[test]
-fn read_topics_with_a_remembered_mapping_include_the_mapped_topic() {
-    let project = format!("/tmp/answer-recall-{}", Uuid::new_v4());
-    topic_memory::remember(&project, "deploy", "deploying-the-proxy");
-    let read = topic_memory::expand(&project, &topics(&["deploy", "other"]));
+fn read_topics_with_a_remembered_mapping_include_the_mapped_topic() -> anyhow::Result<()> {
+    let persist = offline()?;
+    recall_topics::remember(&persist, 1, "deploy", "deploying-the-proxy");
+    let read = recall_topics::expand(&persist, 1, &topics(&["deploy", "other"]));
     assert_eq!(read, topics(&["deploy", "other", "deploying-the-proxy"]));
+    Ok(())
 }
 
 #[test]
-fn read_topics_without_a_remembered_mapping_are_the_typed_topics() {
-    let project = format!("/tmp/answer-recall-{}", Uuid::new_v4());
-    let read = topic_memory::expand(&project, &topics(&["deploy"]));
+fn read_topics_without_a_remembered_mapping_are_the_typed_topics() -> anyhow::Result<()> {
+    let persist = offline()?;
+    let read = recall_topics::expand(&persist, 1, &topics(&["deploy"]));
     assert_eq!(read, topics(&["deploy"]));
+    Ok(())
 }
 
 #[test]
-fn unasked_topics_after_mark_asked_leave_out_the_marked_ones() {
-    let project = format!("/tmp/answer-recall-{}", Uuid::new_v4());
-    topic_memory::mark_asked(&project, &topics(&["zzz"]));
-    let left = topic_memory::unasked(&project, &topics(&["zzz", "new"]));
+fn unasked_topics_after_mark_asked_leave_out_the_marked_ones() -> anyhow::Result<()> {
+    let persist = offline()?;
+    recall_topics::mark_asked(&persist, 1, &topics(&["zzz"]));
+    let left = recall_topics::unasked(&persist, 1, &topics(&["zzz", "new"]));
     assert_eq!(left, topics(&["new"]));
+    Ok(())
 }

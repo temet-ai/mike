@@ -248,6 +248,9 @@ async fn start_project_state(state: &AppState) {
         state.shutdown(),
         state.session_projects.clone(),
     );
+    if let Some(filters) = state.filter_service() {
+        filters.spawn_rule_follower(&state.tracker, state.change_feed.clone(), state.shutdown());
+    }
 }
 
 fn log_constructed(state: &AppState) {

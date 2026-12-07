@@ -1,4 +1,4 @@
-use super::scan_test_support::{live_documents, register, write};
+use super::scan_test_support::{durable_tempdir, live_documents, register, write};
 use super::sync::{ScanMemo, encode_project_dir, scan_machine};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::project_knowledge::{KnowledgeQuery, ModelKeys, ShownGuidance};
@@ -25,9 +25,9 @@ async fn scan_machine_indexes_memory_and_skills_for_this_machines_locations_only
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-a").await?;
-    let home = tempfile::tempdir()?;
-    let mine = tempfile::tempdir()?;
-    let theirs = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let mine = durable_tempdir()?;
+    let theirs = durable_tempdir()?;
     let this_machine = Uuid::new_v4();
     register(&handle, "/test/scan-a", this_machine, mine.path()).await?;
     register(&handle, "/test/scan-a", Uuid::new_v4(), theirs.path()).await?;
@@ -100,8 +100,8 @@ async fn scan_machine_skips_locations_without_the_directories() -> anyhow::Resul
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-bare").await?;
-    let home = tempfile::tempdir()?;
-    let bare = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let bare = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-bare", machine, bare.path()).await?;
     let report = scan_machine(&handle, machine, home.path(), &mut ScanMemo::default()).await?;
@@ -118,8 +118,8 @@ async fn scan_machine_records_a_failure_and_keeps_the_index_when_a_file_is_not_u
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-bad").await?;
-    let home = tempfile::tempdir()?;
-    let root = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let root = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-bad", machine, root.path()).await?;
     write(
@@ -157,10 +157,10 @@ async fn closest_guidance_finds_memory_by_text_and_records_what_was_cited() -> a
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-find").await?;
     let other_id = seed_project(handle.pool(), "/test/scan-other").await?;
-    let home = tempfile::tempdir()?;
-    let root = tempfile::tempdir()?;
-    let worktree = tempfile::tempdir()?;
-    let other = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let root = durable_tempdir()?;
+    let worktree = durable_tempdir()?;
+    let other = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-find", machine, root.path()).await?;
     register(&handle, "/test/scan-find", machine, worktree.path()).await?;
@@ -231,8 +231,8 @@ async fn proposal_guidance_keeps_one_row_per_correction_and_search_reports_memor
     let handle = PersistHandle::connect(&db.database_url).await?;
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-find").await?;
-    let home = tempfile::tempdir()?;
-    let root = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let root = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-find", machine, root.path()).await?;
     write(
@@ -306,8 +306,8 @@ async fn closest_guidance_orders_by_vector_similarity_and_drops_unrelated_docume
     let handle = PersistHandle::connect(&db.database_url).await?;
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-vector").await?;
-    let home = tempfile::tempdir()?;
-    let root = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let root = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-vector", machine, root.path()).await?;
     write(
@@ -375,8 +375,8 @@ async fn scan_machine_indexes_declared_sources_and_records_a_vanished_root() -> 
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-declared").await?;
-    let home = tempfile::tempdir()?;
-    let repo = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let repo = durable_tempdir()?;
     let machine = Uuid::new_v4();
     let location = register(&handle, "/test/scan-declared", machine, repo.path()).await?;
     write(
