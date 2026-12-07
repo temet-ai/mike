@@ -193,3 +193,121 @@ fn unchecked_key_is_never_refused() {
         Ok(Vec::new())
     );
 }
+
+mod db {
+    use std::sync::Arc;
+
+    use arc_swap::ArcSwap;
+    use serde_json::json;
+    use tokio::sync::Mutex;
+    use uuid::Uuid;
+
+    use crate::change_log::ChangeSource;
+    use crate::config::SettingsWriteGuard;
+    use crate::machine_state::join::join_as;
+    use crate::machine_state::{Capability, CapabilityRow};
+    use crate::settings::service::{SettingsService, SettingsServiceError};
+    use crate::settings::{SettingsOverlay, meta_turn_judge};
+    use crate::store::persistence::PersistHandle;
+    use crate::store::persistence::change_log::ChangeLogFilter;
+    use crate::store::persistence::test_support;
+
+    async fn up_machine_without_codex(persist: &PersistHandle) -> anyhow::Result<()> {
+        let uuid = Uuid::new_v4();
+        let machine = persist.clone().as_machine(uuid);
+        join_as(&machine, uuid, "no-codex", &[]).await?;
+        machine
+            .record_capabilities(&[
+                CapabilityRow::new(Capability::CodexCli, false, Some("not logged in".to_owned())),
+                CapabilityRow::new(Capability::OpenRouterKey, true, None),
+            ])
+            .await?;
+        sqlx::query(
+            "INSERT INTO state.boots (machine_uuid, boot_generation, db_tier, heartbeat_at)
+             VALUES ($1, $2, 'shared', now())",
+        )
+        .bind(uuid)
+        .bind(Uuid::new_v4())
+        .execute(persist.pool())
+        .await?;
+        Ok(())
+    }
+
+    async fn service_for(persist: &PersistHandle) -> anyhow::Result<Arc<SettingsService>> {
+        let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
+        SettingsService::reconcile_on_startup(
+            overlay,
+            Arc::new(Mutex::new(SettingsWriteGuard)),
+            persist.clone(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn refused_write_writes_no_change_log_row() -> anyhow::Result<()> {
+        let Some(db) = test_support::acquire_ephemeral_db().await? else {
+            return Ok(());
+        };
+        let persist = PersistHandle::connect(&db.database_url).await?;
+        up_machine_without_codex(&persist).await?;
+        let service = service_for(&persist).await?;
+
+        let refused = service
+            .set("judge_worker.model", json!("codex/gpt-6-sol"))
+            .await;
+        assert!(
+            matches!(&refused, Err(SettingsServiceError::NotRunnable { machines, .. }) if machines == &["no-codex".to_owned()]),
+            "{refused:?}"
+        );
+        let changes = persist
+            .list_config_changes(&ChangeLogFilter {
+                subject_key: Some("judge_worker.model".to_owned()),
+                limit: 10,
+                ..ChangeLogFilter::default()
+            })
+            .await?;
+        assert!(changes.is_empty(), "{changes:?}");
+        let stored: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT value FROM config.settings WHERE key = 'judge_worker.model'")
+                .fetch_optional(persist.pool())
+                .await?;
+        assert_eq!(stored, None);
+        db.cleanup().await
+    }
+
+    #[tokio::test]
+    async fn follow_provider_change_skips_refused_move() -> anyhow::Result<()> {
+        let Some(db) = test_support::acquire_ephemeral_db().await? else {
+            return Ok(());
+        };
+        let persist = PersistHandle::connect(&db.database_url).await?;
+        let components = json!({"model": "google/gemini-3.8-flash", "system_prompt": "judge"});
+        let sha = crate::eval::bundles::content_sha256(&components);
+        let bundle: i64 = sqlx::query_scalar(
+            "INSERT INTO eval.bundles (role, subject_key, origin, status, components, content_sha256, build_sha, build_dirty, cause, promoted_at)
+             VALUES ('turn_judge', '', 'candidate', 'live', $1, $2, 'test', false, '{}'::jsonb, now()) RETURNING id",
+        )
+        .bind(&components)
+        .bind(sha)
+        .fetch_one(persist.pool())
+        .await?;
+        let service = service_for(&persist).await?;
+        service
+            .set(meta_turn_judge::LIVE_BUNDLE_ID_KEY, json!(bundle))
+            .await?;
+        up_machine_without_codex(&persist).await?;
+        persist.upsert_setting("llm.provider", &json!("codex")).await?;
+        let service = service_for(&persist).await?;
+
+        let swaps = service
+            .follow_provider_change(&ChangeSource::internal())
+            .await;
+
+        assert!(swaps.is_empty(), "{swaps:?}");
+        assert_eq!(
+            service.live_pointer(meta_turn_judge::LIVE_BUNDLE_ID_KEY),
+            Some(bundle)
+        );
+        db.cleanup().await
+    }
+}

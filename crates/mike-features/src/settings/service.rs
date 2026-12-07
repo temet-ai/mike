@@ -21,6 +21,20 @@ pub enum SettingsServiceError {
 
     #[error("persistence error: {0}")]
     Persistence(#[from] PersistError),
+
+    #[error("setting '{key}' was not saved: {reason}")]
+    NotRunnable {
+        key: String,
+        reason: String,
+        machines: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct SetOutcome {
+    pub value: serde_json::Value,
+    pub ids: Vec<i64>,
+    pub not_run_on: Vec<super::capability_check::NotRunOn>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -265,12 +279,47 @@ impl SettingsService {
         machine: Option<Uuid>,
         source: &ChangeSource,
     ) -> Result<(serde_json::Value, Vec<i64>), SettingsServiceError> {
+        let outcome = self.set_checked(key, value, machine, source).await?;
+        Ok((outcome.value, outcome.ids))
+    }
+
+    pub async fn capability_check(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<Vec<super::capability_check::NotRunOn>, SettingsServiceError> {
+        if !super::capability_check::is_checked_key(key) {
+            return Ok(Vec::new());
+        }
+        let machines = self.persist.machines_now().await?;
+        let policy = self.overlay.load().llm_provider.clone();
+        let policy = policy.as_ref();
+        super::capability_check::check(key, value, policy, &machines).map_err(|refusal| {
+            SettingsServiceError::NotRunnable {
+                key: key.to_owned(),
+                reason: refusal.reason,
+                machines: refusal.machines,
+            }
+        })
+    }
+
+    pub async fn set_checked(
+        &self,
+        key: &str,
+        value: serde_json::Value,
+        machine: Option<Uuid>,
+        source: &ChangeSource,
+    ) -> Result<SetOutcome, SettingsServiceError> {
         let validated = validated_value(key, value)?;
         let meta = super::SETTINGS_META
             .iter()
             .find(|m| m.key == key)
             .ok_or_else(|| SettingsServiceError::NotFound(key.to_owned()))?;
         let (target, source_json) = self.write_target(meta, machine, source).await?;
+        let not_run_on = match target {
+            Some(_) => Vec::new(),
+            None => self.capability_check(key, &validated).await?,
+        };
 
         let _guard = self.write_lock.lock().await;
 
@@ -291,7 +340,11 @@ impl SettingsService {
             self.refresh_overlay(key, &ids).await;
         }
 
-        Ok((validated, ids))
+        Ok(SetOutcome {
+            value: validated,
+            ids,
+            not_run_on,
+        })
     }
 
     pub async fn fetch_all(&self) -> Result<Vec<(String, serde_json::Value)>, PersistError> {

@@ -197,10 +197,11 @@ pub(crate) async fn patch_setting(
         .map_err(|(status, error)| setting_error(status, error.to_owned()))?;
     let source = crate::web_base::change_source::change_source_from_headers(&headers);
     let previous_pointer = svc.live_pointer(&key);
-    let (validated_value, _change_ids) = svc
-        .set_for_machine_with_source(&key, body.value, body.machine, &source)
+    let outcome = svc
+        .set_checked(&key, body.value, body.machine, &source)
         .await
         .map_err(service_error)?;
+    let validated_value = outcome.value;
     if key.starts_with("embedding.") {
         let _ = state
             .embedding_service()
@@ -239,6 +240,12 @@ pub(crate) async fn patch_setting(
             );
         }
         insert_swaps(obj, &key, swaps);
+        if crate::settings::capability_check::is_checked_key(&key) {
+            obj.insert(
+                "not_run_on".to_owned(),
+                serde_json::json!(outcome.not_run_on),
+            );
+        }
     }
     Ok(Json(entry))
 }

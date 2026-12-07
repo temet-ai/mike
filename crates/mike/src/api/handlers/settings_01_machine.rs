@@ -61,6 +61,17 @@ pub(super) fn service_error(e: crate::settings::service::SettingsServiceError) -
             StatusCode::BAD_REQUEST,
             format!("invalid value for setting '{k}': {reason}"),
         ),
+        E::NotRunnable {
+            key: k,
+            reason,
+            machines,
+        } => setting_error(
+            StatusCode::CONFLICT,
+            format!(
+                "setting '{k}' was not saved: {reason} (machines: {})",
+                machines.join(", ")
+            ),
+        ),
         E::Persistence(e) => {
             tracing::error!(error = %e, "failed to persist settings update");
             setting_error(
