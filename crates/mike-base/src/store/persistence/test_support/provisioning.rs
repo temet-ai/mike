@@ -18,7 +18,7 @@ async fn template_db_name() -> anyhow::Result<&'static str> {
                 hasher.update(&m.checksum);
             }
             let digest = hex::encode(&hasher.finalize()[..6]);
-            anyhow::Ok(format!("claude_proxy_test_template_{digest}"))
+            anyhow::Ok(format!("{TEMPLATE_NAME_PREFIX}{digest}"))
         })
         .await?;
     Ok(name.as_str())
@@ -35,6 +35,10 @@ const CAPTURE_INSTANCE_PORT: &str = "5440";
 const SWEEP_MIN_AGE_MINUTES: i32 = 60;
 
 const SWEEP_NAME_PREFIX: &str = "claude_proxy_test_";
+
+const TEMPLATE_NAME_PREFIX: &str = "claude_proxy_test_template_";
+
+const TEMPLATE_SWEEP_MIN_AGE_MINUTES: i32 = 24 * 60;
 
 pub fn guard_against_dev_db(admin_url: &str) -> anyhow::Result<()> {
     let db = extract_db_name(admin_url)?;
@@ -170,8 +174,15 @@ pub async fn ensure_run_db(admin_url: &str, run_db: &str) -> anyhow::Result<()> 
         .fetch_optional(&admin_pool)
         .await?;
         if exists.is_none() {
-            sweep_orphan_test_dbs(&admin_pool, run_db).await?;
             let template_name = template_db_name().await?;
+            sweep_orphan_test_dbs(&admin_pool, run_db).await?;
+            sweep_stale_templates(
+                &admin_pool,
+                TEMPLATE_NAME_PREFIX,
+                template_name,
+                TEMPLATE_SWEEP_MIN_AGE_MINUTES,
+            )
+            .await?;
             let stmt = format!(
                 "CREATE DATABASE \"{run_db}\" TEMPLATE \"{template_name}\" STRATEGY FILE_COPY"
             );
@@ -229,12 +240,39 @@ async fn sweep_orphans(
     )
     .fetch_all(admin_pool)
     .await?;
-    for name in orphans {
+    drop_databases(admin_pool, orphans).await;
+    Ok(())
+}
+
+async fn sweep_stale_templates(
+    admin_pool: &PgPool,
+    name_prefix: &str,
+    keep_template: &str,
+    min_age_minutes: i32,
+) -> anyhow::Result<()> {
+    let stale: Vec<String> = sqlx::query_scalar(
+        "SELECT d.datname::text FROM pg_database d
+          WHERE starts_with(d.datname, $1)
+            AND d.datname <> $2
+            AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)
+            AND (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification
+                < now() - make_interval(mins => $3)",
+    )
+    .bind(name_prefix)
+    .bind(keep_template)
+    .bind(min_age_minutes)
+    .fetch_all(admin_pool)
+    .await?;
+    drop_databases(admin_pool, stale).await;
+    Ok(())
+}
+
+async fn drop_databases(admin_pool: &PgPool, names: Vec<String>) {
+    for name in names {
         let _ = admin_pool
             .execute(AssertSqlSafe(format!("DROP DATABASE IF EXISTS \"{name}\"")))
             .await;
     }
-    Ok(())
 }
 
 fn ignore_duplicate_database(res: Result<(), sqlx::Error>) -> anyhow::Result<()> {

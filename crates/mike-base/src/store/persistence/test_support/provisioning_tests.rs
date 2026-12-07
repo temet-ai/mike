@@ -189,6 +189,57 @@ async fn sweep_leaves_databases_outside_its_prefix_alone() -> anyhow::Result<()>
     Ok(())
 }
 
+fn unique_template_prefix(case: &str) -> String {
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    format!("{TEMPLATE_NAME_PREFIX}{case}_{}_", &id[..12])
+}
+
+#[tokio::test]
+async fn template_sweep_drops_an_old_unused_template_and_keeps_the_current_one(
+) -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    let admin_pool = connect_single(&admin_url).await?;
+    let prefix = unique_template_prefix("stale");
+    let current = format!("{prefix}current");
+    let stale = format!("{prefix}stale");
+    create_empty_db(&admin_pool, &current).await?;
+    create_empty_db(&admin_pool, &stale).await?;
+    sweep_stale_templates(&admin_pool, &prefix, &current, 0).await?;
+    let current_survived = db_exists(&admin_pool, &current).await?;
+    let stale_survived = db_exists(&admin_pool, &stale).await?;
+    force_drop(&admin_pool, &current).await;
+    force_drop(&admin_pool, &stale).await;
+    admin_pool.close().await;
+    assert!(current_survived, "the current template must survive");
+    assert!(
+        !stale_survived,
+        "an old template with no connection must be dropped"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn template_sweep_spares_a_template_younger_than_the_minimum_age() -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    let admin_pool = connect_single(&admin_url).await?;
+    let prefix = unique_template_prefix("young");
+    let young = format!("{prefix}db");
+    create_empty_db(&admin_pool, &young).await?;
+    sweep_stale_templates(&admin_pool, &prefix, "unrelated_keep", 60).await?;
+    let survived = db_exists(&admin_pool, &young).await?;
+    force_drop(&admin_pool, &young).await;
+    admin_pool.close().await;
+    assert!(
+        survived,
+        "a template built seconds ago must survive a 60 minute sweep"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn acquire_returns_the_shared_run_database_and_isolated_returns_its_own() -> anyhow::Result<()>
 {
