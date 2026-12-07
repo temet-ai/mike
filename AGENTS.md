@@ -96,7 +96,7 @@ new MCP tool or route.
 run as systemd user units `mike-stack-*` (templates in
 `scripts/systemd/`); logs in `.deploy/*.log`.
 
-**Shipping a change.** Commit, push to `main`, then deploy every machine at once: `git -C /mnt/data/projects/temet/temet-proxy pull -q --ff-only origin main && /mnt/data/projects/temet/temet-proxy/scripts/start-proxy.sh` on omit (the main checkout, never a worktree),
+**Shipping a change.** Rust changes reach `main` through a pull request (CI fails a direct push); docs can go straight to `main`. Once it merges, deploy every machine at once: `git -C /mnt/data/projects/temet/temet-proxy pull -q --ff-only origin main && /mnt/data/projects/temet/temet-proxy/scripts/start-proxy.sh` on omit (the main checkout, never a worktree),
 `ssh mac 'cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release'`,
 and `scripts/deploy-infra` (deus builds and installs deus, infra and ha). There are no git hooks. Clippy and every test
 tier run nightly on main on omit (`scripts/nightly-tests`), so before a commit test and lint only the crates
