@@ -5,6 +5,7 @@ mod sent;
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dashmap::DashMap;
 
@@ -87,9 +88,33 @@ struct Epoch {
     root: RequestRef,
     held: HashMap<BlockKey, RequestRef>,
     previous: Option<HashMap<BlockKey, RequestRef>>,
+    used: AtomicU64,
+}
+
+static USE: AtomicU64 = AtomicU64::new(0);
+
+fn next_use() -> u64 {
+    USE.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Epoch {
+    fn new(
+        root: RequestRef,
+        held: HashMap<BlockKey, RequestRef>,
+        previous: Option<HashMap<BlockKey, RequestRef>>,
+    ) -> Self {
+        Epoch {
+            root,
+            held,
+            previous,
+            used: AtomicU64::new(next_use()),
+        }
+    }
+
+    fn touch(&self) {
+        self.used.store(next_use(), Ordering::Relaxed);
+    }
+
     fn rewrite(&mut self, from: RequestRef, to: RequestRef) {
         if self.root == from {
             self.root = to;
@@ -171,15 +196,14 @@ fn observe_with(
     }
     if adopt && !EPOCHS.contains_key(session) {
         make_room(session);
-        EPOCHS.entry(session.to_owned()).or_insert_with(|| Epoch {
-            root: RequestRef::UNROOTED,
-            held: HashMap::new(),
-            previous: None,
-        });
+        EPOCHS
+            .entry(session.to_owned())
+            .or_insert_with(|| Epoch::new(RequestRef::UNROOTED, HashMap::new(), None));
     }
     let Some(mut epoch) = EPOCHS.get_mut(session) else {
         return Observed::RootUnknown;
     };
+    epoch.touch();
     let delivered = deliver(&mut epoch, request_id, sent_blocks.tail, &mut client);
     Observed::Recorded(Observation {
         root: epoch.root,
@@ -194,11 +218,7 @@ fn start_epoch(
     sent_blocks: scan::Scanned,
     client: &mut HashMap<BlockKey, usize>,
 ) -> Observation {
-    let mut epoch = Epoch {
-        root: request_id,
-        held: HashMap::new(),
-        previous: None,
-    };
+    let mut epoch = Epoch::new(request_id, HashMap::new(), None);
     let recreated = thread == Thread::Create && !sent_blocks.compacted;
     let mut delivered = seed(&mut epoch, request_id, sent_blocks.history, thread);
     delivered.extend(deliver(&mut epoch, request_id, sent_blocks.tail, client));
@@ -291,8 +311,15 @@ fn not_replayed(previous: &HashMap<BlockKey, RequestRef>, session: &str) -> Vec<
 }
 
 fn make_room(session: &str) {
-    if EPOCHS.len() >= MAX_SESSIONS && !EPOCHS.contains_key(session) {
-        EPOCHS.clear();
+    if EPOCHS.len() < MAX_SESSIONS || EPOCHS.contains_key(session) {
+        return;
+    }
+    let least = EPOCHS
+        .iter()
+        .min_by_key(|entry| entry.value().used.load(Ordering::Relaxed))
+        .map(|entry| entry.key().clone());
+    if let Some(least) = least {
+        EPOCHS.remove(&least);
     }
 }
 
@@ -300,9 +327,10 @@ pub fn holds(session: &str, key: &BlockKey) -> Option<bool> {
     if sent::contains(session, key) {
         return Some(true);
     }
-    EPOCHS
-        .get(session)
-        .map(|epoch| epoch.held.contains_key(key))
+    EPOCHS.get(session).map(|epoch| {
+        epoch.touch();
+        epoch.held.contains_key(key)
+    })
 }
 
 pub fn holds_text(session: &str, block_text: &str) -> Option<bool> {
@@ -353,14 +381,7 @@ pub fn begin(session: &str, in_flight: u64, incoming: &[u8]) {
         .chain(scanned.tail)
         .map(|key| (key, request_id))
         .collect();
-    EPOCHS.insert(
-        session.to_owned(),
-        Epoch {
-            root: request_id,
-            held,
-            previous,
-        },
-    );
+    EPOCHS.insert(session.to_owned(), Epoch::new(request_id, held, previous));
 }
 
 pub fn restore(session: &str, root: u64, held: Vec<(BlockKey, u64)>) {
@@ -371,17 +392,24 @@ pub fn restore(session: &str, root: u64, held: Vec<(BlockKey, u64)>) {
         return;
     }
     make_room(session);
+    let held = held
+        .into_iter()
+        .map(|(key, first)| (key, RequestRef::Captured(first)))
+        .collect();
     EPOCHS.insert(
         session.to_owned(),
-        Epoch {
-            root: RequestRef::Captured(root),
-            held: held
-                .into_iter()
-                .map(|(key, first)| (key, RequestRef::Captured(first)))
-                .collect(),
-            previous: None,
-        },
+        Epoch::new(RequestRef::Captured(root), held, None),
     );
+}
+
+pub fn restore_many(
+    rows: Vec<(uuid::Uuid, crate::store::persistence::held_blocks::HeldRows)>,
+) -> usize {
+    let count = rows.len();
+    for (session, rows) in rows {
+        restore(&session.to_string(), rows.root, rows.held);
+    }
+    count
 }
 
 #[cfg(any(test, feature = "test-seams"))]

@@ -72,3 +72,21 @@ fn stage_known_name_maps_to_its_constant() {
     }
     assert_eq!(stage("mail"), None);
 }
+
+#[test]
+fn declare_at_the_cap_evicts_only_sessions_not_declared_for_seven_days() {
+    let start = Instant::now();
+    let old = session();
+    declare_at(&old, &[RECALL], start);
+    let later = start + KEPT_FOR + Duration::from_secs(1);
+    let recent = session();
+    declare_at(&recent, &[RECALL], later);
+    while DECLARED.len() < MAX_SESSIONS {
+        declare_at(&session(), &[RECALL], later);
+    }
+    let newcomer = session();
+    declare_at(&newcomer, &[RECALL], later);
+    assert!(!serves(&old, RECALL));
+    assert!(serves(&recent, RECALL));
+    assert!(serves(&newcomer, RECALL));
+}

@@ -37,6 +37,7 @@ clap = { version = "4", features = ["derive"] }
 # and the types stop lining up.
 crossterm = "0.29"
 dashmap = { workspace = true }
+lru = "0.18"
 notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
 directories = { workspace = true }
 dotenvy = "0.15"

@@ -51,8 +51,13 @@ impl PersistHandle {
 
 const SET_UP_CAPACITY: usize = 50_000;
 
-#[derive(Default)]
-struct SessionsSetUp(dashmap::DashSet<Uuid>);
+struct SessionsSetUp(crate::bounded_map::BoundedMap<Uuid, ()>);
+
+impl Default for SessionsSetUp {
+    fn default() -> Self {
+        Self(crate::bounded_map::BoundedMap::new(SET_UP_CAPACITY))
+    }
+}
 
 impl PersistHandle {
     /// Whether this process already stamped the session's machine and ran the
@@ -69,10 +74,6 @@ impl PersistHandle {
         let Ok(uuid) = session_id.parse::<Uuid>() else {
             return;
         };
-        let set = self.memo::<SessionsSetUp>();
-        if set.0.len() >= SET_UP_CAPACITY {
-            set.0.clear();
-        }
-        set.0.insert(uuid);
+        self.memo::<SessionsSetUp>().0.insert(uuid, ());
     }
 }

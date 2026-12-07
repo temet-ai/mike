@@ -40,7 +40,7 @@ fn deps(persist: PersistHandle, streams: ReplyStreams) -> PushDeps {
     PushDeps {
         persist: Some(persist),
         remote_control_streams: streams,
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(tokio::sync::RwLock::new(RequestStore::new(
             RetentionPolicy::default(),
         ))),

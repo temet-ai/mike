@@ -55,7 +55,7 @@ async fn unacked_mail_push_is_released_and_pushed_again_once() -> anyhow::Result
     let message_uuid = seed_mail(&handle, session).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
 
     assert!(deliver_or_enqueue(&deps, session, mail(message_uuid)).await);
     let first = injection_events(&handle, message_uuid).await?;
@@ -93,7 +93,7 @@ async fn acked_mail_push_is_never_released() -> anyhow::Result<()> {
     let message_uuid = seed_mail(&handle, session).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
 
     assert!(deliver_or_enqueue(&deps, session, mail(message_uuid)).await);
     let events = injection_events(&handle, message_uuid).await?;

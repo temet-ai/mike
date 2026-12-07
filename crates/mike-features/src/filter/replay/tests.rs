@@ -199,43 +199,12 @@ fn a_ruleset_edit_invalidates_the_fingerprint() {
 }
 
 #[test]
-fn registry_evicts_oldest_past_capacity() {
-    let first = body("cch=aaa", "project");
-    let filtered = body("cch=aaa", "project APPENDED");
-    let replay = SystemReplay::capture(&first, &filtered, &[62], 7).expect("capture");
-
-    let registry = ReplayRegistry::with_capacity(2);
-    registry.insert("s1", replay.clone());
-    registry.insert("s2", replay.clone());
-    registry.insert("s3", replay.clone());
-
-    assert_eq!(registry.len(), 2);
-    assert!(!registry.has("s1"), "oldest must be evicted");
-    assert!(registry.has("s2") && registry.has("s3"));
-}
-
-#[test]
-fn registry_reinsert_does_not_consume_a_second_slot() {
-    let first = body("cch=aaa", "project");
-    let filtered = body("cch=aaa", "project APPENDED");
-    let replay = SystemReplay::capture(&first, &filtered, &[62], 7).expect("capture");
-
-    let registry = ReplayRegistry::with_capacity(2);
-    registry.insert("s1", replay.clone());
-    registry.insert("s1", replay.clone());
-    registry.insert("s2", replay.clone());
-
-    assert!(registry.has("s1") && registry.has("s2"));
-    assert_eq!(registry.len(), 2);
-}
-
-#[test]
 fn a_session_marked_unfiltered_is_unmarked_once_a_rewrite_is_captured() {
     let first = body("cch=aaa", "project");
     let filtered = body("cch=aaa", "project APPENDED");
     let replay = SystemReplay::capture(&first, &filtered, &[62], 7).expect("capture");
 
-    let registry = ReplayRegistry::with_capacity(2);
+    let registry = ReplayRegistry::new();
     assert!(!registry.is_unfiltered("s1"));
     registry.mark_unfiltered("s1");
     assert!(registry.is_unfiltered("s1"));

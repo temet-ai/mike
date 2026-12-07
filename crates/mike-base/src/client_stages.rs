@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
@@ -29,8 +30,14 @@ pub const STAGES: [&str; 8] = [
 ];
 
 const MAX_SESSIONS: usize = 16_384;
+pub const KEPT_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-static DECLARED: LazyLock<DashMap<String, BTreeSet<&'static str>>> = LazyLock::new(DashMap::new);
+struct Declared {
+    stages: BTreeSet<&'static str>,
+    at: Instant,
+}
+
+static DECLARED: LazyLock<DashMap<String, Declared>> = LazyLock::new(DashMap::new);
 
 pub fn stage(name: &str) -> Option<&'static str> {
     STAGES.iter().copied().find(|known| *known == name)
@@ -57,21 +64,31 @@ pub fn left_to_client(state: &BaseState, session: &str, stage: &str) -> bool {
 pub fn serves(session: &str, stage: &str) -> bool {
     DECLARED
         .get(session)
-        .is_some_and(|stages| stages.contains(stage))
+        .is_some_and(|declared| declared.stages.contains(stage))
 }
 
 pub fn declare(session: &str, stages: &[&'static str]) -> Vec<&'static str> {
+    declare_at(session, stages, Instant::now())
+}
+
+fn declare_at(session: &str, stages: &[&'static str], now: Instant) -> Vec<&'static str> {
     if stages.is_empty() {
         return Vec::new();
     }
     if DECLARED.len() >= MAX_SESSIONS && !DECLARED.contains_key(session) {
-        DECLARED.clear();
+        DECLARED.retain(|_, declared| now.saturating_duration_since(declared.at) < KEPT_FOR);
     }
-    let mut held = DECLARED.entry(session.to_owned()).or_default();
+    let mut held = DECLARED
+        .entry(session.to_owned())
+        .or_insert_with(|| Declared {
+            stages: BTreeSet::new(),
+            at: now,
+        });
+    held.at = held.at.max(now);
     stages
         .iter()
         .copied()
-        .filter(|stage| held.insert(stage))
+        .filter(|stage| held.stages.insert(stage))
         .collect()
 }
 

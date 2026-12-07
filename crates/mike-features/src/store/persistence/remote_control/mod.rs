@@ -12,8 +12,13 @@ const LEASE_RENEWALS_CAPACITY: usize = 10_000;
 
 /// What each channel's heartbeat learned last time it asked: the session row
 /// it renews, or, when it has no open registration, when to ask again.
-#[derive(Default)]
-struct LeaseRenewals(dashmap::DashMap<String, ChannelLease>);
+struct LeaseRenewals(crate::bounded_map::BoundedMap<String, ChannelLease>);
+
+impl Default for LeaseRenewals {
+    fn default() -> Self {
+        Self(crate::bounded_map::BoundedMap::new(LEASE_RENEWALS_CAPACITY))
+    }
+}
 
 #[derive(Clone, Copy)]
 enum ChannelLease {
@@ -157,9 +162,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 return;
             }
         };
-        if renewals.0.len() >= LEASE_RENEWALS_CAPACITY {
-            renewals.0.clear();
-        }
         let learned = match rows.first() {
             Some(row) => {
                 self.note_lease(row.session_id, row.lease_expires_at);
@@ -175,7 +177,7 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     /// would renew nothing. A lease renewed elsewhere only moves later, so a
     /// stale value costs one statement, which returns the current expiry.
     fn lease_needs_heartbeat(&self, renewals: &LeaseRenewals, cse_id: &str) -> bool {
-        match renewals.0.get(cse_id).map(|entry| *entry) {
+        match renewals.0.get(&cse_id.to_owned()) {
             None => true,
             Some(ChannelLease::Unregistered(retry_at)) => std::time::Instant::now() >= retry_at,
             Some(ChannelLease::Session(session_id)) => {

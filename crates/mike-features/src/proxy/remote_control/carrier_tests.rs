@@ -18,7 +18,7 @@ async fn push_and_ack(
     let (session, intervention_uuid) = seed(handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
     assert!(deliver_or_enqueue(&deps, session, steerer_reminder(intervention_uuid)).await);
     sqlx::query("UPDATE remote_control.injections SET acked_at = $1")
         .bind(Utc::now() - acked_ago)

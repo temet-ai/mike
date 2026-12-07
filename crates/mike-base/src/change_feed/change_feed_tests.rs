@@ -127,3 +127,25 @@ async fn a_lagged_receiver_is_treated_as_a_resync() -> anyhow::Result<()> {
     assert_eq!(drained.sessions, vec!["a".to_owned()]);
     Ok(())
 }
+
+#[test]
+fn evicting_one_session_keeps_the_others_watermarks() {
+    let feed = ChangeFeed::new();
+    let table = RowChangedTable::Requests;
+    for i in 0..super::MAX_TRACKED_SESSIONS {
+        feed.record(table, Some(&format!("s{i}")));
+    }
+    let first = feed.session_generation(table, "s0");
+    let second = feed.session_generation(table, "s1");
+    let last = feed.session_generation(table, &format!("s{}", super::MAX_TRACKED_SESSIONS - 1));
+    feed.record(table, Some("newcomer"));
+    assert_eq!(feed.session_generation(table, "s0"), first);
+    assert_eq!(feed.session_generation(table, "never-seen"), first);
+    assert_eq!(feed.session_generation(table, "s1"), second);
+    assert_eq!(
+        feed.session_generation(table, &format!("s{}", super::MAX_TRACKED_SESSIONS - 1)),
+        last
+    );
+    assert!(feed.session_generation(table, "newcomer") > last);
+    assert!(second > first);
+}

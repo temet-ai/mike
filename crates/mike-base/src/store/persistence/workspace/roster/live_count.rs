@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use dashmap::DashMap;
 use serde::Serialize;
 use uuid::Uuid;
 
 use super::Assembled;
 use super::assemble::earliest_flip;
+use crate::bounded_map::BoundedMap;
 use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -69,8 +69,13 @@ impl Held {
     }
 }
 
-#[derive(Default)]
-struct LiveCounts(DashMap<i64, Held>);
+struct LiveCounts(BoundedMap<i64, Held>);
+
+impl Default for LiveCounts {
+    fn default() -> Self {
+        Self(BoundedMap::new(CAPACITY))
+    }
+}
 
 impl PersistHandle {
     pub async fn count_live_peers(
@@ -103,9 +108,6 @@ impl PersistHandle {
         if let (Some(feed), Some(watermark)) = (feed, watermark) {
             held.stamp = held.generations(feed);
             if held.stamp.iter().all(|generation| *generation <= watermark) {
-                if counts.0.len() >= CAPACITY && !counts.0.contains_key(&project_id) {
-                    counts.0.clear();
-                }
                 counts.0.insert(project_id, held);
             } else {
                 counts.0.remove(&project_id);

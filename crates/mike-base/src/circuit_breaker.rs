@@ -1,5 +1,12 @@
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BreakerState {
+    pub failures: u32,
+    pub cooldown: Duration,
+    pub open_until: Option<Instant>,
+}
+
 pub struct CircuitBreaker {
     consecutive_failures: u32,
     threshold: u32,
@@ -38,6 +45,20 @@ impl CircuitBreaker {
         self.consecutive_failures = self.consecutive_failures.max(self.threshold);
         self.open_until = Some(now + self.cooldown);
         self.cooldown = (self.cooldown * 2).min(self.max_cooldown);
+    }
+
+    pub fn snapshot(&self) -> BreakerState {
+        BreakerState {
+            failures: self.consecutive_failures,
+            cooldown: self.cooldown,
+            open_until: self.open_until,
+        }
+    }
+
+    pub fn restore(&mut self, state: BreakerState) {
+        self.consecutive_failures = state.failures;
+        self.cooldown = state.cooldown.clamp(self.base_cooldown, self.max_cooldown);
+        self.open_until = state.open_until;
     }
 
     pub fn record(&mut self, succeeded: bool, now: Instant) {
@@ -166,6 +187,18 @@ mod tests {
         b.trip_for_max_cooldown(t0);
         assert!(b.should_skip(t0 + Duration::from_secs(59)));
         assert!(!b.should_skip(t0 + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn restore_of_a_snapshot_keeps_the_breaker_open_and_its_cooldown() {
+        let mut b = CircuitBreaker::new(2, Duration::from_secs(10), Duration::from_secs(60));
+        let t0 = Instant::now();
+        b.record(false, t0);
+        b.record(false, t0);
+        let mut reopened = CircuitBreaker::new(2, Duration::from_secs(10), Duration::from_secs(60));
+        reopened.restore(b.snapshot());
+        assert!(reopened.should_skip(t0 + Duration::from_secs(5)));
+        assert_eq!(reopened.snapshot(), b.snapshot());
     }
 
     #[test]

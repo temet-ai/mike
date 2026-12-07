@@ -107,7 +107,7 @@ pub fn make_fleet_ctx(
         config: SteererConfig::default(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate::default()),
+        injection_gate: Arc::new(crate::injection::InjectionGate),
         settings: Arc::new(arc_swap::ArcSwap::from_pointee(
             crate::settings::SettingsOverlay::default(),
         )),
@@ -131,6 +131,7 @@ pub async fn evaluate_turn_outcome(
     trigger_request_id: Option<i64>,
     eval_inputs: EvalInputs,
 ) -> LlmCallOutcome {
+    crate::steerer::fleet::context::forget_debounce(&session_id);
     let mut debounce = HashMap::new();
     let mut llm_outcome = LlmCallOutcome::default();
     let target = EvalTarget {

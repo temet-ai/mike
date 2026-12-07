@@ -1,26 +1,36 @@
-use dashmap::DashMap;
+use std::num::NonZeroUsize;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use lru::LruCache;
 
 use crate::store::persistence::PersistError;
 
 const PLACE_CAPACITY: usize = 4096;
 
-#[derive(Debug, Default)]
-pub struct PlaceMemo(DashMap<(i64, String), i64>);
+#[derive(Debug)]
+pub struct PlaceMemo(Mutex<LruCache<(i64, String), i64>>);
+
+impl Default for PlaceMemo {
+    fn default() -> Self {
+        Self(Mutex::new(LruCache::new(
+            NonZeroUsize::new(PLACE_CAPACITY).unwrap_or(NonZeroUsize::MIN),
+        )))
+    }
+}
 
 impl PlaceMemo {
     pub fn get(&self, session: i64, checkout: &str) -> Option<i64> {
-        self.0.get(&(session, checkout.to_owned())).map(|p| *p)
+        self.places().get(&(session, checkout.to_owned())).copied()
     }
 
     pub fn remember(&self, session: i64, checkout: &str, place: i64) {
-        let key = (session, checkout.to_owned());
-        if self.0.len() >= PLACE_CAPACITY && !self.0.contains_key(&key) {
-            self.0.clear();
-        }
-        self.0
-            .entry(key)
-            .and_modify(|seen| *seen = (*seen).max(place))
-            .or_insert(place);
+        let mut places = self.places();
+        let seen = places.get_or_insert_mut((session, checkout.to_owned()), || place);
+        *seen = (*seen).max(place);
+    }
+
+    fn places(&self) -> MutexGuard<'_, LruCache<(i64, String), i64>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

@@ -167,9 +167,14 @@ async fn handle_response_complete(
     }
 
     if let Some(sid) = entry.session_id.clone() {
+        crate::state_store::session_memos()
+            .reload_worker_kinds(&sid, crate::state_store::WORKER_READ_BUDGET)
+            .await;
         let registry = ctx.steerer_registry.load_full();
         for s in registry.steerers.iter() {
-            debounce.entry((sid.clone(), s.id)).or_default().tick();
+            if let Some(ledger) = super::context::ledger_for(debounce, &sid, s.id) {
+                ledger.tick();
+            }
         }
     }
 

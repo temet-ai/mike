@@ -173,6 +173,10 @@ path = "tests/stalled_stream_contracts.rs"
 name = "release_preflight"
 path = "tests/release_preflight.rs"
 
+[[test]]
+name = "state_store_inventory"
+path = "tests/state_store_inventory.rs"
+
 
 [[test]]
 name = "doctor_database_contracts"

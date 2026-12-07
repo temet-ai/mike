@@ -1,5 +1,8 @@
 use std::time::{Duration, Instant};
 
+use chrono::Utc;
+
+use super::persist::{self, Saved};
 use crate::llm::budget::{RoleShares, calls_available};
 use crate::llm::usage::{LlmRole, ROLE_COUNT};
 
@@ -12,6 +15,7 @@ pub struct RoleWindow {
     start: Instant,
     epoch: u64,
     used: [u32; ROLE_COUNT],
+    saved: Option<Saved>,
 }
 
 impl RoleWindow {
@@ -22,6 +26,35 @@ impl RoleWindow {
             start: now,
             epoch: 0,
             used: [0; ROLE_COUNT],
+            saved: None,
+        }
+    }
+
+    pub fn save_as(&mut self, limiter: &'static str, window: &'static str, now: Instant) {
+        self.saved = Some(Saved {
+            limiter,
+            window,
+            start: Utc::now(),
+        });
+        self.reload(now);
+    }
+
+    pub fn reload(&mut self, now: Instant) {
+        let Some(saved) = self.saved.as_mut() else {
+            return;
+        };
+        let Some(loaded) = persist::load(saved.limiter, saved.window, self.window, now) else {
+            return;
+        };
+        saved.start = loaded.start_wall;
+        self.start = loaded.start;
+        self.used = loaded.used;
+        self.epoch += 1;
+    }
+
+    fn save(&self, role: LlmRole) {
+        if let (Some(saved), Some(used)) = (self.saved.as_ref(), self.used.get(role.index())) {
+            persist::save(saved, role, *used);
         }
     }
 
@@ -32,9 +65,18 @@ impl RoleWindow {
 
     pub fn roll_if_elapsed(&mut self, now: Instant) {
         if now.duration_since(self.start) >= self.window {
+            let before = self.used;
             self.start = now;
             self.epoch += 1;
             self.used = [0; ROLE_COUNT];
+            if let Some(saved) = self.saved.as_mut() {
+                saved.start = Utc::now();
+            }
+            for role in LlmRole::ALL {
+                if before.get(role.index()).is_some_and(|used| *used > 0) {
+                    self.save(role);
+                }
+            }
         }
     }
 
@@ -46,6 +88,7 @@ impl RoleWindow {
         if let Some(slot) = self.used.get_mut(role.index()) {
             *slot = slot.saturating_add(calls);
         }
+        self.save(role);
     }
 
     pub fn release(&mut self, role: LlmRole, calls: u32, epoch: u64) {
@@ -55,6 +98,7 @@ impl RoleWindow {
         if let Some(slot) = self.used.get_mut(role.index()) {
             *slot = slot.saturating_sub(calls);
         }
+        self.save(role);
     }
 
     pub fn remaining(&self, now: Instant) -> Duration {

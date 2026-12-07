@@ -329,6 +329,80 @@ request rows on its own schedule.
 **Indexes:**
 - `idx_injected_blocks_session_root`: `(session_uuid, root_request_id)` — the restore read
 - `idx_injected_blocks_repeats`: `(seen_at DESC) WHERE repeat_of_request_id IS NOT NULL` — the Wright check
+- `idx_injected_blocks_seen_at`: `(seen_at)` — the boot load's held blocks of sessions seen in 24 h
+  (migration `20261208090005`, built concurrently; temet-ai/mike#632)
+
+---
+
+## Domain: `state`
+
+Added by temet-ai/mike#632, one table per migration (`20261208090000` to `20261208090004`). Facts that
+mike or a session's stages decide from and that used to live only in process memory: a restart reads
+them back. Every part reads them through one handle (`crates/mike-base/src/state_store/`) and writes
+them through one `StateWriter` per process, which saves dirty keys every 250 ms. `mike_adhoc` reads
+the schema through `pg_read_all_data`. #633's views and #634's action record come in later migrations.
+
+### `state.boots`
+
+One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` before the listener binds
+(never by a smoke run). The writer sets `stopped_at` and `unsaved_at_stop` at shutdown.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `machine_uuid` | `UUID NOT NULL REFERENCES projects.machines` | The machine (`ensure_machine` runs first) |
+| `instance_id` | `TEXT` | `config.instance_id` |
+| `boot_generation` | `UUID NOT NULL UNIQUE` | `/api/health`'s `instance.boot_generation` |
+| `build_version`, `build_sha` | `TEXT` | The package version and `/api/health`'s `build.sha` |
+| `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `migration_version` | `BIGINT` | The newest migration the binary embeds |
+| `db_tier` | `TEXT NOT NULL` | `shared` or `local_fallback` |
+| `open_links` | `JSONB NOT NULL DEFAULT '[]'` | LLM links the boot load found open: `{link, open_until, cooldown_ms}` |
+| `boot_load_ms` | `INTEGER` | How long the boot load took (capped at 5 s) |
+| `stopped_at` | `TIMESTAMPTZ` | Set by the writer's shutdown flush |
+| `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
+
+**Indexes:** `idx_state_boots_machine_started`: `(machine_uuid, started_at DESC)`.
+
+### `state.llm_links`
+
+Per machine and link: the LLM link stores (steering health, role outages with `announced`, the
+claude CLI usage-limit gate, provider timeout backoff, the decision breaker, side-call link breakers
+and their fallback window, the reranker breaker). Primary key `(machine_uuid, link)`; `link` is
+`steering`, `claude_cli`, `decisions`, `rerank`, `side_call_fallback`, `role:<role>`, `provider:<name>`
+or `side_call:<model>`. Columns: `failures`, `failing_since`, `announced`, `open_until`, `cooldown_ms`,
+`hold_until`, `hold_wait_ms`, `timeout_streak`, `recent_calls TIMESTAMPTZ[]`, `last_failure JSONB`,
+`updated_at`. Loaded whole for this machine at boot (`llm/link_state.rs::restore`).
+
+### `state.llm_limiter_windows`
+
+The call limiter's windows. Primary key `(machine_uuid, limiter, "window", role)`, `limiter` in
+(`global`, `decisions`), `window` in (`rate`, `ceiling`); columns `used`, `window_start`, `updated_at`.
+
+### `state.session_memos`
+
+What mike gave, held back or decided for a session. Primary key `(session_uuid, kind, subkey)`, no
+foreign key (a memo can come before the session row; the retention worker deletes the memos of swept
+sessions and rows expired more than an hour ago).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID NOT NULL` | |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, or `''` |
+| `value` | `JSONB NOT NULL` | |
+| `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the deferral's end |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** `idx_state_session_memos_kind_updated` `(kind, updated_at)`;
+`idx_state_session_memos_expires` `(expires_at) WHERE expires_at IS NOT NULL`. The prime reads by the
+primary key's leading `session_uuid`.
+
+### `state.worker_memos`
+
+A lease-held worker's progress cursor, shared across machines so the next lease holder carries on.
+Primary key `(worker, key)`; `worker` in (`supply_verdict`); columns `value JSONB`, `updated_at`. Today
+one row: `('supply_verdict', 'standing_covered')`.
 
 ---
 

@@ -53,6 +53,8 @@ pub struct Prelabel {
     pub record_id: Option<i64>,
 }
 
+const REUSE_FOR: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
 static PRELABELS: LazyLock<DashMap<i64, Prelabel>> = LazyLock::new(DashMap::new);
 
 fn question_key(turn_id: i64) -> String {
@@ -188,6 +190,20 @@ async fn fill(env: &DecisionEnv, persist: &PersistHandle, missing: &[i64]) {
     };
     let mut pace = Pace::new(MAX_CALLS);
     for group in refs.chunks(GROUP) {
+        if let Some((record_id, asked)) = crate::llm::decisions::reuse::recent_answers(
+            decider.persist(),
+            POINT,
+            QUESTION_SET,
+            &state(group),
+            REUSE_FOR,
+        )
+        .await
+        {
+            for (id, prelabel) in compose(&asked, group, Some(record_id)) {
+                PRELABELS.insert(id, prelabel);
+            }
+            continue;
+        }
         if !pace.may_ask() {
             break;
         }

@@ -3,7 +3,6 @@ use chrono::{TimeDelta, Utc};
 
 use crate::held_blocks::BlockKey;
 use crate::lesson_cache::LessonRelevance;
-use crate::lesson_cache::holdings::HeldRow;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
@@ -66,33 +65,26 @@ pub fn spawn_record_call(state: &AppState, session: &str, lessons: i32, bytes: i
 pub async fn restore(persist: &PersistHandle, relevance: &LessonRelevance) -> bool {
     let since = Utc::now() - TimeDelta::days(RESTORE_DAYS);
     let clients = persist.lessons().recent_client_sessions(since).await;
-    let held = persist.lessons().recent_lesson_holdings(since).await;
     let declared = persist.lessons().recent_declared_sessions(since).await;
-    match (clients, held, declared) {
-        (Ok(clients), Ok(held), Ok(declared)) => {
-            apply_restored(relevance, clients, held, declared);
+    match (clients, declared) {
+        (Ok(clients), Ok(declared)) => {
+            apply_restored(relevance, clients, declared);
             true
         }
-        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => {
+        (Err(error), _) | (_, Err(error)) => {
             log_restore_failed(&error);
             false
         }
     }
 }
 
-fn apply_restored(
-    relevance: &LessonRelevance,
-    clients: Vec<String>,
-    held: Vec<HeldRow>,
-    declared: Vec<String>,
-) {
+fn apply_restored(relevance: &LessonRelevance, clients: Vec<String>, declared: Vec<String>) {
     tracing::info!(
         clients = clients.len(),
-        held = held.len(),
         declared = declared.len(),
-        "lesson delivery: client sessions and held lessons restored"
+        "lesson delivery: client and declared sessions restored"
     );
-    relevance.holdings().restore(clients, held);
+    relevance.holdings().restore_clients(clients);
     relevance.holdings().restore_declared(declared);
 }
 
@@ -119,3 +111,7 @@ pub fn declare_client(state: &AppState, session: &str) {
         }
     });
 }
+
+#[cfg(test)]
+#[path = "holdings_state_memos_tests.rs"]
+mod state_memos;

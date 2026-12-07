@@ -8,6 +8,7 @@ fn item() -> PendingVerdict {
         route: "injected".to_owned(),
         item_text: "Never nohup the proxy.".to_owned(),
         session_id: 5,
+        session_uuid: uuid::Uuid::nil(),
         turn_id: 9,
         user_prompt: Some("deploy it".to_owned()),
         final_assistant_text: Some("deployed through the script".to_owned()),

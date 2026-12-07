@@ -140,7 +140,7 @@ pub(super) fn peers_section(roster: &[RosterEntryDto], now: DateTime<Utc>) -> St
     out
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DeliveredRoster {
     peers: Vec<(Uuid, String)>,
 }

@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use dashmap::DashMap;
 use serde_json::json;
 
 pub use compose::{DECIDE_AT, Decided, Decision, compose, rewrite};
@@ -28,19 +27,17 @@ const MAX_REMEMBERED: usize = 50_000;
 const MAX_LOOKUPS: usize = 4;
 const REUSE_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
 
-static MEMO: LazyLock<DashMap<(i64, &'static str), Option<Decision>>> = LazyLock::new(DashMap::new);
+static MEMO: LazyLock<crate::bounded_map::BoundedMap<(i64, &'static str), Option<Decision>>> =
+    LazyLock::new(|| crate::bounded_map::BoundedMap::new(MAX_REMEMBERED));
 
 fn remember(unit: &Unit, decided: Option<Decision>) {
-    if MEMO.len() > MAX_REMEMBERED {
-        MEMO.clear();
-    }
     MEMO.insert((unit.request_id, unit.class), decided);
 }
 
 fn pending(units: &[Unit]) -> Vec<&Unit> {
     units
         .iter()
-        .filter(|u| !MEMO.contains_key(&(u.request_id, u.class)))
+        .filter(|u| !MEMO.contains(&(u.request_id, u.class)))
         .take(GROUP * MAX_CALLS * MAX_LOOKUPS)
         .collect()
 }
@@ -118,7 +115,7 @@ fn decided_map(units: &[Unit]) -> HashMap<(i64, String), (i64, Decision)> {
     units
         .iter()
         .filter_map(|u| {
-            let decision = MEMO.get(&(u.request_id, u.class)).and_then(|d| *d)?;
+            let decision = MEMO.get(&(u.request_id, u.class)).flatten()?;
             Some(((u.turn_id, u.class.to_owned()), (u.request_id, decision)))
         })
         .collect()

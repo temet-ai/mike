@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use dashmap::{DashMap, DashSet};
 use serde_json::{Value, json};
@@ -7,6 +8,7 @@ use serde_json::{Value, json};
 use super::env::{DecisionEnv, Pace};
 use super::point::{Asked, Decider, choice, record_outcome};
 use super::record::DecisionSubject;
+use super::reuse::recent_answers;
 use super::{Answer, Question};
 use crate::store::persistence::PersistHandle;
 
@@ -15,6 +17,7 @@ pub const QUESTION_SET: &str = "proposal_order_v1";
 const GROUP: usize = 5;
 const MAX_CALLS: usize = 4;
 const ACCEPT: &str = "accept";
+const REUSE_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
 
 const OUTCOMES: &[(&str, &str)] = &[
     (ACCEPT, "the operator will accept the proposal as written"),
@@ -130,10 +133,46 @@ fn confidence_score(guesses: &[(String, f64, String)]) -> f64 {
     guesses.iter().map(|(_, a, _)| a.max(1.0 - a)).sum::<f64>() / guesses.len() as f64
 }
 
+fn keep(guesses: Vec<(String, f64, String)>, record_id: Option<i64>) {
+    for (key, accept, top) in guesses {
+        GUESSES.insert(
+            key,
+            Guess {
+                accept,
+                top,
+                record_id,
+            },
+        );
+    }
+}
+
+async fn reused(decider: &Decider, group: &[&Candidate]) -> bool {
+    let Some((record_id, asked)) = recent_answers(
+        decider.persist(),
+        POINT,
+        QUESTION_SET,
+        &state(group),
+        REUSE_WITHIN,
+    )
+    .await
+    else {
+        return false;
+    };
+    let guesses = compose(&asked, group);
+    if guesses.len() < group.len() {
+        return false;
+    }
+    keep(guesses, Some(record_id));
+    true
+}
+
 async fn fill(decider: &Decider, candidates: &[Candidate]) {
     let all: Vec<&Candidate> = candidates.iter().collect();
     let mut pace = Pace::new(MAX_CALLS);
     for group in all.chunks(GROUP) {
+        if reused(decider, group).await {
+            continue;
+        }
         if !pace.may_ask() {
             break;
         }
@@ -155,16 +194,7 @@ async fn fill(decider: &Decider, candidates: &[Candidate]) {
         };
         let composed = asked.composed(json!({ "score": confidence_score(&guesses) }));
         decider.mark(&asked, composed, applied).await;
-        for (key, accept, top) in guesses {
-            GUESSES.insert(
-                key,
-                Guess {
-                    accept,
-                    top,
-                    record_id: asked.record_id,
-                },
-            );
-        }
+        keep(guesses, asked.record_id);
     }
 }
 

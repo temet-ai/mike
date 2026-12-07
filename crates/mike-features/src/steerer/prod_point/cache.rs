@@ -49,10 +49,21 @@ impl NudgeCache {
             self.answers
                 .retain(|_, (at, _)| now.saturating_duration_since(*at) < ttl);
             if self.answers.len() >= self.limit {
-                self.answers.clear();
+                self.evict_oldest();
             }
         }
         self.answers.insert(key, (now, answer));
+    }
+
+    fn evict_oldest(&self) {
+        let oldest = self
+            .answers
+            .iter()
+            .min_by_key(|entry| entry.value().0)
+            .map(|entry| *entry.key());
+        if let Some(key) = oldest {
+            self.answers.remove(&key);
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -63,3 +74,7 @@ impl NudgeCache {
         self.answers.is_empty()
     }
 }
+
+#[cfg(test)]
+#[path = "state_memos_tests.rs"]
+mod state_memos;

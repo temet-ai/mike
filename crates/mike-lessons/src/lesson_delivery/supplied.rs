@@ -111,9 +111,24 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     }
     let persist = persist.clone();
     let request_id = capture.request_id.as_u64() as i64;
+    let session_id = capture.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        let evidence = scored_after_prime(&session_id, evidence).await;
         record_evidence(&persist, request_id, session, &evidence).await;
     });
+}
+
+async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> SupplyEvidence {
+    let primed =
+        crate::state_store::prime_session(session, crate::state_store::WORKER_READ_BUDGET).await;
+    if primed == crate::state_store::Primed::Loaded {
+        for lesson in &mut evidence.lessons {
+            lesson.score = lesson
+                .score
+                .or_else(|| chosen_score(session, lesson.lesson_id));
+        }
+    }
+    evidence
 }
 
 pub async fn record_evidence(

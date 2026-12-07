@@ -123,12 +123,28 @@ fn remembered() -> &'static DashMap<PairKey, Remembered> {
     MEMORY.get_or_init(DashMap::new)
 }
 
+async fn recorded_probability(decider: &Decider, pair: &Pair<'_>) -> Option<f64> {
+    let (_, asked) = crate::llm::decisions::reuse::recent_answers(
+        decider.persist(),
+        POINT,
+        QUESTION_SET,
+        &state(pair),
+        REMEMBER_FOR,
+    )
+    .await?;
+    compose(&asked)
+}
+
 async fn probability_of(decider: &Decider, pair: &Pair<'_>, pace: &mut Pace) -> Option<f64> {
     let pair_key = (pair.source.project_uuid, pair.target.project_uuid);
     if let Some(known) = remembered().get(&pair_key)
         && known.0.elapsed() < REMEMBER_FOR
     {
         return known.1;
+    }
+    if let Some(recorded) = recorded_probability(decider, pair).await {
+        remembered().insert(pair_key, (Instant::now(), Some(recorded)));
+        return Some(recorded);
     }
     if !pace.may_ask() {
         return None;
