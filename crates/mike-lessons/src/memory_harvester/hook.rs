@@ -6,8 +6,8 @@ use std::pin::Pin;
 
 use crate::lessons_settings::HarvesterConfig;
 use crate::store::models::RequestId;
-use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::lessons::harvest_runs::NewHarvestRun;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::updater::{CompletedResponse, ResponseHook};
 
 pub struct HarvesterHook {

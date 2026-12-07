@@ -53,7 +53,11 @@ impl Host {
     }
 
     async fn commit_folder(&self, row: &FleetRow) -> String {
-        self.f.handle.fleet().repo_folder(row, &row.project_path).await
+        self.f
+            .handle
+            .fleet()
+            .repo_folder(row, &row.project_path)
+            .await
     }
 }
 
