@@ -21,7 +21,8 @@
 		state: 'handed_off',
 		attempts: 2,
 		fixer_session: SESSION,
-		fixer_machine: 'omit',
+		fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+		fixer_machine_name: 'omit',
 		handed_off_at: ago(45)
 	});
 	const STUCK = { ...BEING_FIXED, state: 'stuck' as const, attempts: 3 };
@@ -32,7 +33,8 @@
 		issue_number: null,
 		issue_url: null,
 		fixer_session: SESSION,
-		fixer_machine: 'omit'
+		fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+		fixer_machine_name: null
 	});
 	const LONG_TITLE = followupFixture({
 		id: 33,

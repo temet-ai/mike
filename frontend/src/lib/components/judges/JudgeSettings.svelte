@@ -8,6 +8,7 @@ not used; with no configuration in use they are ordinary rows at the top of the 
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
 	import ModelPickerPopover from '$lib/components/settings/ModelPickerPopover.svelte';
+	import NotRunOnLine from '$lib/components/settings/NotRunOnLine.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { SETTING_TEXT } from './judges';
 
@@ -88,7 +89,7 @@ not used; with no configuration in use they are ordinary rows at the top of the 
 		</div>
 		{#if errors[modelKey]}<p class="jst-err" role="alert">
 				Could not save the model: {errors[modelKey]}
-			</p>{/if}
+			</p>{:else}<NotRunOnLine rows={byKey.get(modelKey)?.not_run_on} />{/if}
 	</div>
 	<div class="jst-list">{@render row(promptKey)}</div>
 {/snippet}

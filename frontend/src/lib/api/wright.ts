@@ -245,7 +245,9 @@ export interface WrightFollowup {
 	issue_url: string | null;
 	attempts: number;
 	fixer_session: string | null;
-	fixer_machine: string | null;
+	fixer_machine_uuid: string | null;
+	/** The fixer machine's name; null when the machine has none, then show the short uuid. */
+	fixer_machine_name: string | null;
 	filed_at: string | null;
 	handed_off_at: string | null;
 	closed_at: string | null;

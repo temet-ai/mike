@@ -1,4 +1,5 @@
 import { ApiError } from '$lib/api';
+import { machineLabel } from '$lib/format';
 import { cachedGet, invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 
 export interface SettingMeta {
@@ -23,6 +24,25 @@ export interface SettingMeta {
 	max_f64?: number;
 	max_len?: number;
 	enum_variants?: string[];
+	/**
+	 * Only on the answer to a save of a model setting: the machines that cannot run the saved
+	 * value, each with the reason. The value is stored and used everywhere else.
+	 */
+	not_run_on?: NotRunOn[];
+}
+
+/** One machine a saved model setting will not be used on, and why. */
+export interface NotRunOn {
+	machine_uuid: string;
+	name: string;
+	reason: string;
+}
+
+/** "Not used on infra: cli:agy reads false: not logged in", or null when every machine runs it. */
+export function notRunOnText(rows: NotRunOn[] | undefined): string | null {
+	if (!rows || rows.length === 0) return null;
+	const parts = rows.map((row) => `${machineLabel(row.name, row.machine_uuid)}: ${row.reason}`);
+	return `Not used on ${parts.join('; ')}`;
 }
 
 /**

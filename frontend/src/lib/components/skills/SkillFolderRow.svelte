@@ -6,6 +6,7 @@ real use, and why mike removed it when it did.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { machineLabel } from '$lib/format';
 	import SkillStateBadge from './SkillStateBadge.svelte';
 	import AcceptChance from '$lib/components/shared/AcceptChance.svelte';
 	import { formatDay } from '$lib/components/eval/evalReview';
@@ -124,10 +125,12 @@ real use, and why mike removed it when it did.
 			<span class="sfr-where-none">Not written to any checkout yet.</span>
 		{:else}
 			<ul>
-				{#each skill.installs as install (install.machine_name + install.path)}
+				{#each skill.installs as install (install.machine.uuid + install.path)}
 					{@const label = installTextLabel(install, skill.draft_id, install.retired_at !== null)}
 					<li>
-						<span class="sfr-machine">{install.machine_name}</span>
+						<span class="sfr-machine" title={install.machine.uuid}
+							>{machineLabel(install.machine.name, install.machine.uuid)}</span
+						>
 						<code>{install.path}</code>
 						<span class="sfr-holds" data-quiet={label.quiet}>{label.text}</span>
 						{#if install.retired_at}

@@ -3,6 +3,7 @@
 	import Field from '$lib/components/ui/field/field.svelte';
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import SettingsSection from './SettingsSection.svelte';
+	import NotRunOnLine from './NotRunOnLine.svelte';
 
 	/**
 	 * The LLM provider section: one grid of model names, a row per provider and a column per tier.
@@ -77,7 +78,8 @@
 								aria-invalid={error[s.key] ? true : undefined}
 								onblur={(e: Event) => save(s, e)}
 							/>
-							{#if error[s.key]}<span class="pmg-error" role="alert">{error[s.key]}</span>{/if}
+							{#if error[s.key]}<span class="pmg-error" role="alert">{error[s.key]}</span
+								>{:else}<NotRunOnLine rows={s.not_run_on} />{/if}
 						</div>
 					{:else}
 						<span></span>

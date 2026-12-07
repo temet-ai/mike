@@ -25,6 +25,8 @@ export interface ScheduledJob {
 	schedule: string;
 	scope: ScheduledJobScope;
 	owner_machine_uuid: string | null;
+	/** The owner machine's name; null when it has none, then show the short uuid. */
+	owner_machine_name: string | null;
 	enabled: boolean;
 	state: ScheduledJobState;
 	last_started_at: string | null;

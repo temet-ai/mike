@@ -12,6 +12,7 @@ import type {
 	WrightRemedy
 } from '$lib/api/wright';
 import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
+import { machineLabel } from '$lib/format';
 
 /**
  * What the Wright page says about the rows its API returns. Pure functions, so the wording and
@@ -767,6 +768,12 @@ export function attemptText(attempts: number, limits: FollowupLimits | null): st
 	return limits === null ? `attempt ${attempts}` : `attempt ${attempts} of ${limits.max_attempts}`;
 }
 
+/** The machine the fix was handed to, by name or short uuid; null when no machine is known. */
+export function fixerMachine(f: WrightFollowup): string | null {
+	if (f.fixer_machine_name === null && f.fixer_machine_uuid === null) return null;
+	return machineLabel(f.fixer_machine_name, f.fixer_machine_uuid);
+}
+
 /** What the row says its state is, in one sentence. */
 export function followupLine(f: WrightFollowup, limits: FollowupLimits | null = null): string {
 	switch (f.state) {
@@ -775,7 +782,7 @@ export function followupLine(f: WrightFollowup, limits: FollowupLimits | null = 
 		case 'filed':
 			return `Issue #${f.issue_number ?? '?'} is open. No session has picked it up.`;
 		case 'handed_off':
-			return `${f.fixer_machine ?? 'A session'}, ${attemptText(f.attempts, limits)}${
+			return `${fixerMachine(f) ?? 'A session'}, ${attemptText(f.attempts, limits)}${
 				f.handed_off_at === null ? '' : `, since ${dayAndTimeInline(f.handed_off_at)}`
 			}.`;
 		case 'fixed':

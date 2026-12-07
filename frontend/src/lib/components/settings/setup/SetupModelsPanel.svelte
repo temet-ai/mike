@@ -2,7 +2,12 @@
 	import { resolve } from '$app/paths';
 	import { Select, type SelectOption } from '$lib/components/ui/select';
 	import { Button } from '$lib/components/ui/button';
-	import type { FeatureDto, SettingMeta, SettingValue } from '$lib/api/settings';
+	import {
+		notRunOnText,
+		type FeatureDto,
+		type SettingMeta,
+		type SettingValue
+	} from '$lib/api/settings';
 	import type { LlmProvider, LlmProvidersResponse } from '$lib/api/setup';
 	import {
 		decisionsModelRow,
@@ -49,6 +54,11 @@
 		} finally {
 			saving = { ...saving, [key]: false };
 		}
+	}
+
+	/** The machines a just-saved model setting will not be used on, as one line; null when none. */
+	function notRunOn(key: string): string | null {
+		return notRunOnText(settings.find((s) => s.key === key)?.not_run_on);
 	}
 
 	function text(key: string): string {
@@ -178,6 +188,8 @@
 		</SetupRow>
 		{#if errors['llm.provider']}
 			<SetupRow label="Could not save" tone="fail" detail={errors['llm.provider'] ?? ''} />
+		{:else if notRunOn('llm.provider')}
+			<SetupRow label="Not used on every machine" tone="warn" detail={notRunOn('llm.provider') ?? ''} />
 		{/if}
 
 		{#if mode === PER_JOB}
@@ -202,6 +214,12 @@
 				</SetupRow>
 				{#if errors[job.key]}
 					<SetupRow label="Could not save {job.name}" tone="fail" detail={errors[job.key] ?? ''} />
+				{:else if notRunOn(job.key)}
+					<SetupRow
+						label="Not used on every machine"
+						tone="warn"
+						detail={notRunOn(job.key) ?? ''}
+					/>
 				{/if}
 			{/each}
 		{:else}
@@ -219,6 +237,12 @@
 				</SetupRow>
 				{#if errors[key]}
 					<SetupRow label="Could not save the {tier} tier" tone="fail" detail={errors[key] ?? ''} />
+				{:else if notRunOn(key)}
+					<SetupRow
+						label="Not used on every machine"
+						tone="warn"
+						detail={notRunOn(key) ?? ''}
+					/>
 				{/if}
 			{/each}
 		{/if}

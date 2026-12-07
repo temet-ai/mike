@@ -418,6 +418,7 @@
 				cargo_sweep: {
 					scope: 'one_machine',
 					owner_machine_uuid: OTHER_MACHINE,
+					owner_machine_name: 'mac',
 					last_started_at: null,
 					last_finished_at: null,
 					next_run_at: null,
