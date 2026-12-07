@@ -98,7 +98,14 @@ async fn record_boot_skips_smoke_run() -> anyhow::Result<()> {
     let load = boot(machine);
     assert_eq!(record_boot(&state, &load).await, None);
     spawn_writer(&state, &load, None);
-    assert!(!crate::state_store::queue().is_accepting());
+    crate::state_store::queue().put(
+        crate::state_store::RowKey::WorkerMemo {
+            worker: "supply_verdict".to_owned(),
+            key: "smoke".to_owned(),
+        },
+        crate::state_store::RowValue::Delete,
+    );
+    assert!(crate::state_store::queue().is_empty());
     assert_eq!(boots_of(&state, machine).await?, 0);
     Ok(())
 }

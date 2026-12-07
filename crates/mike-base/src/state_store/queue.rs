@@ -47,10 +47,6 @@ impl WriteQueue {
         self.mode.store(mode, Ordering::Release);
     }
 
-    pub fn is_accepting(&self) -> bool {
-        self.mode.load(Ordering::Acquire) == ACCEPTING
-    }
-
     pub fn stop(&self) {
         self.mode.store(STOPPED, Ordering::Release);
     }

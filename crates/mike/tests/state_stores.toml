@@ -441,6 +441,12 @@ kind = "local"
 reason = "lock"
 
 [[store]]
+file = "crates/mike/src/serve/state_boot.rs"
+name = "WRITER_STOP"
+kind = "local"
+reason = "the state writer's own stop token, cancelled once the listeners have drained; a process-only signal"
+
+[[store]]
 file = "crates/mike-base/src/state_store/queue.rs"
 name = "QUEUE"
 kind = "handle"
