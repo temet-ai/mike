@@ -55,7 +55,6 @@ pub fn already_present_ids(
 
 pub fn revisions_of(
     snapshot: &LessonSnapshot,
-    session_id: &str,
     project_id: Option<i64>,
     ids: &[i64],
 ) -> Vec<(i64, i32)> {
@@ -70,7 +69,6 @@ pub fn revisions_of(
 
 pub fn client_held(
     snapshot: &LessonSnapshot,
-    session_id: &str,
     project_id: Option<i64>,
     held_versions: &HashMap<i64, String>,
 ) -> Vec<(i64, i32)> {
@@ -86,7 +84,6 @@ pub fn client_held(
 
 pub fn tagged_in_body(
     snapshot: &LessonSnapshot,
-    session_id: &str,
     project_id: Option<i64>,
     body: &[u8],
 ) -> Vec<(i64, i32)> {

@@ -14,7 +14,9 @@ WITH ranked AS (
            s.overview,
            s.overview_generated_at,
            s.machine_uuid,
-           sm.name AS machine_name
+           sm.name AS machine_name,
+           CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS project_uuid
     FROM sessions.sessions s
     JOIN projects.projects p ON p.id = s.project_id
+    JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)
     LEFT JOIN projects.machines sm ON sm.machine_uuid = s.machine_uuid

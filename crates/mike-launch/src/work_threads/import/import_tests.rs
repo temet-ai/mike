@@ -31,17 +31,15 @@ async fn handle_with_project(
     let machine = Uuid::new_v4();
     handle.ensure_machine(machine, "test machine").await?;
     handle.set_host_machine(machine);
-    for root in [repo, "/Users/vimes/projects/temet/temet-proxy"] {
-        sqlx::query(
-            "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)
-             VALUES ($1, $2, $3, now())",
-        )
-        .bind(project.id)
-        .bind(machine)
-        .bind(root)
-        .execute(handle.pool())
-        .await?;
-    }
+    sqlx::query(
+        "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)
+         SELECT $1, $2, root, now() FROM unnest($3::text[]) AS root",
+    )
+    .bind(project.id)
+    .bind(machine)
+    .bind(vec![repo.to_string(), "/Users/vimes/projects/temet/temet-proxy".to_string()])
+    .execute(handle.pool())
+    .await?;
     Ok(Some((db, handle, project.id)))
 }
 

@@ -317,7 +317,8 @@ fn rewrite_with_briefing(
             policy_id: "workspace_briefing",
             policy_version: 1,
             resolved_parameters: serde_json::json!({
-                "project_path": ctx.project_path,
+                "cwd": ctx.cwd,
+                "project_id": ctx.project_id,
                 "peer_count": peer_count,
             }),
             new_bytes: new_bytes.as_ref(),

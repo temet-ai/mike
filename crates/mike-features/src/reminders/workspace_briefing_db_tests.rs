@@ -62,8 +62,13 @@ async fn roster_rows_for_session(
     project_path: &str,
     session_uuid: Uuid,
 ) -> anyhow::Result<Vec<WorkspaceRosterRow>> {
-    let Some(project_id) = persist.find_project_id_by_path(project_path).await? else {
-        return Ok(Vec::new());
+    let project_id = match persist
+        .select_project_id(project_path, persist.host_machine())
+        .await
+    {
+        Ok(id) => id,
+        Err(selection) if !selection.is_db() => return Ok(Vec::new()),
+        Err(selection) => return Err(selection.into()),
     };
     let roster = persist
         .proxy()
@@ -109,7 +114,8 @@ async fn apply_stage_to(
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path,
+        cwd: project_path,
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

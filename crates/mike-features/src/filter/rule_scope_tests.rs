@@ -5,10 +5,10 @@ use super::{
 };
 
 const BODY: &[u8] =
-    br#"{"system":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}"#;
+    br#"{"system":[{"type":"text","text":"<scope-probe>x</scope-probe>"}]}"#;
 
 fn scoped(project_id: Option<i64>, project_path: Option<&str>) -> FilterRule {
-    let mut rule = new_drop_rule(FilterKind::XmlTag, "system-reminder");
+    let mut rule = new_drop_rule(FilterKind::XmlTag, "scope-probe");
     rule.project_id = project_id;
     rule.project_path = project_path.map(str::to_string);
     rule

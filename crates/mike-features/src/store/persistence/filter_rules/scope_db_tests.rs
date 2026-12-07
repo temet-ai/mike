@@ -7,7 +7,7 @@ use crate::filter::{FilterOutcome, apply_request_filter};
 fn create_input(project: Option<String>) -> FilterRuleCreateInput {
     FilterRuleCreateInput {
         kind: "xml_tag".to_owned(),
-        value: "system-reminder".to_owned(),
+        value: "scope-probe".to_owned(),
         action: "drop".to_owned(),
         text: None,
         trigger_token: None,

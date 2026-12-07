@@ -197,6 +197,7 @@ Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and t
 | Work threads: work that outlives a session, with checkpoints and dependencies | `work_threads/` | `mike thread import`; REST `/api/work-threads/*`; MCP `work_thread_list\|get\|checkpoint\|add_entry`; mod `thread` | user guide [threads](user-guide/threads.md) |
 | Knowledge kinds defined as data (a table and its columns become a searchable kind; no code) | `api/project_knowledge/kinds.rs`, `memory.define_knowledge_kind` | REST `GET`/`POST /api/knowledge/kinds`, `GET /api/knowledge/kinds/tables`, `POST /api/knowledge/kinds/preview`, `PATCH`/`DELETE /api/knowledge/kinds/{kind}`; UI `/settings/knowledge` | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md#knowledge-kinds) |
 | Project knowledge: projects, locations, knowledge sources (memory files, skills), hybrid search | `knowledge_scan/`, `api/handlers/knowledge*`, `scripts/knowledge/` | REST `/api/knowledge/*`, `/api/projects/*`; MCP `define_project`, `register_project_location`, `search_project_knowledge`, `read_project_knowledge`; UI `/projects/<path>` | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md), user guide [projects](user-guide/projects.md) |
+| Projects: which project and location each session is in, placed once from its working directory and re-placed when a deeper location appears; filter rules, fleets, runs and recall topics keyed by project id | `mike-base` `store/persistence/project_state/` (placement, selector, `LocationIndex`, session project map, refreshers), `project_merge.rs`, migrations `20261208100000`–`20261208100012` | `mike project show <uuid\|path\|name>`, `mike project show --unresolved [--machine <name\|uuid\|all>] [--since] [--until]`, `mike resolve-session-projects [--rule replace] [--execute]`; REST `GET /api/projects/locate?path=&machine=`; `scripts/project-breakdown <machine\|all> <since> <until>` | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`SCHEMA.md`](SCHEMA.md#domain-projects) |
 | Skills: drafts from accepted lessons, policy, install and retire, live outcomes | `lesson_proposer/`, `lesson_promotion/` (`mike learning promote`; standing lessons to `.claude/rules/mike-lessons.md`, routes in `memory.lesson_routes`) | REST `/api/skills/*`; CLI `mike learning promote`; UI `/skills` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
 | Claude Code mods: sessions pane, mail on the status line, `/recall`, fleet pane, `/mods`, thread skills, wiretap | `mods/` | `mike claude-code mods [--with-wiretap]` | [`mods/README.md`](../mods/README.md), user guide [mods](user-guide/mods.md) |
 
@@ -261,7 +262,7 @@ mike service install|status|restart|uninstall
 mike forward [serve|export-ca|ca-path|print-config]
 mike spawn open|list|kill|doctor|warm|fork|templates|reap
 mike fleet status|list|start|stop|summary|focus|commit|check|where|gate|record
-mike discover | thread import
+mike discover | thread import | project move|show | resolve-session-projects
 mike config path|import-env    mike import-dotenv | print-config | migrate-check
 mike backfill-* | reclassify-system-prompts | repair-session-prompts
 mike restamp-sidecar-origins | demote-duplicate-first-turns | origin-backfill

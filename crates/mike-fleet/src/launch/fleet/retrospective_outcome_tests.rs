@@ -266,7 +266,7 @@ async fn only_finding_entries_by_the_retrospective_session_count() -> anyhow::Re
     let row = fleet_row("findings", None);
     let row = crate::store::persistence::fleet::FleetRow {
         project_path: path.clone(),
-        project_id: None,
+        project_id: Some(project),
         location_uuid: None,
         ..row
     };
@@ -321,10 +321,10 @@ async fn the_launch_creates_a_missing_thread_and_the_outcome_can_tell_it_was_mis
     };
     let persist = PersistHandle::connect(&db.database_url).await?;
     let path = format!("/tmp/thread-{}", Uuid::new_v4());
-    seed_project(persist.pool(), &path).await?;
+    let project = seed_project(persist.pool(), &path).await?;
     let row = crate::store::persistence::fleet::FleetRow {
         project_path: path,
-        project_id: None,
+        project_id: Some(project),
         location_uuid: None,
         ..fleet_row("thread", None)
     };

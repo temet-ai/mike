@@ -103,6 +103,7 @@ pub struct DiagnosticFindingRow {
     pub request_created_at: DateTime<Utc>,
     pub total_rows: i64,
     pub project_path: Option<String>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -186,12 +187,14 @@ pub async fn list_diagnostic_findings(
     );
     qb.push(total_expr).push(
         ",
-                p.project_path     AS project_path
+                p.project_path     AS project_path,
+                live.project_uuid  AS project_uuid
          FROM requests.diagnostics rd
          INNER JOIN requests.requests r ON r.id = rd.request_id
          INNER JOIN requests.statuses rs ON rs.id = r.status_id
          LEFT JOIN sessions.sessions s ON s.id = r.session_id
-         LEFT JOIN projects.projects p ON p.id = s.project_id",
+         LEFT JOIN projects.projects p ON p.id = s.project_id
+         LEFT JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)",
     );
     push_findings_where(&mut qb, &filter);
     qb.push(" ORDER BY rd.created_at ")

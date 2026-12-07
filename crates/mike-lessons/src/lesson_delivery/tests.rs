@@ -124,8 +124,8 @@ fn already_present_names_routed_and_held_lessons() {
 fn tagged_in_body_maps_tags_to_held_revisions() {
     let snapshot = snapshot();
     let body = b"{\"text\":\"[lesson:1 rev:1] a [lesson:2 rev:9] b [lesson:77] c\"}";
-    assert_eq!(tagged_in_body(&snapshot, "s1", Some(1), body), vec![(1, 1)]);
-    assert!(tagged_in_body(&snapshot, "s1", Some(1), b"{}").is_empty());
+    assert_eq!(tagged_in_body(&snapshot, Some(1), body), vec![(1, 1)]);
+    assert!(tagged_in_body(&snapshot, Some(1), b"{}").is_empty());
 }
 
 #[test]
@@ -135,10 +135,7 @@ fn client_held_keeps_only_versions_that_match_the_current_text() {
     let mut versions: std::collections::HashMap<i64, String> =
         given.iter().map(|l| (l.id, l.revision.clone())).collect();
     versions.insert(2, "obsolete".into());
-    assert_eq!(
-        client_held(&snapshot, "s1", Some(1), &versions),
-        vec![(1, 1)]
-    );
+    assert_eq!(client_held(&snapshot, Some(1), &versions), vec![(1, 1)]);
 }
 
 fn snapshot() -> LessonSnapshot {

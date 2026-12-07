@@ -54,8 +54,13 @@ async fn roster_rows_for_session(
     project_path: &str,
     session_uuid: Uuid,
 ) -> anyhow::Result<Vec<WorkspaceRosterRow>> {
-    let Some(project_id) = persist.find_project_id_by_path(project_path).await? else {
-        return Ok(Vec::new());
+    let project_id = match persist
+        .select_project_id(project_path, persist.host_machine())
+        .await
+    {
+        Ok(id) => id,
+        Err(selection) if !selection.is_db() => return Ok(Vec::new()),
+        Err(selection) => return Err(selection.into()),
     };
     let roster = persist
         .proxy()
@@ -99,9 +104,12 @@ async fn capture_path_registers_a_fresh_session_on_the_roster() -> anyhow::Resul
         tokio::time::sleep(Duration::from_millis(25)).await;
     };
     assert_eq!(row.registered_via, "passive");
-    let minted_from_marker = env.persist.find_project_id_by_path(&project_path).await?;
+    let minted_from_marker = env
+        .persist
+        .select_project_id(&project_path, env.persist.host_machine())
+        .await;
     assert!(
-        minted_from_marker.is_none(),
+        matches!(&minted_from_marker, Err(selection) if !selection.is_db()),
         "capture-path registration must never mint a project from the captured project_path"
     );
 

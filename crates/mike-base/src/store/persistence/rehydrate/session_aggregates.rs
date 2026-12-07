@@ -29,6 +29,7 @@ pub struct SessionSummaryRow {
     pub machine_name: Option<String>,
     pub pending_inbox_count: i32,
     pub projects_touched: Vec<String>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 impl SessionSummaryRow {

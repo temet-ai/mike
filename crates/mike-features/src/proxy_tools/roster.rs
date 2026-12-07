@@ -28,20 +28,22 @@ pub async fn answer(state: &AppState, project_path: &str) -> String {
         return "The mike proxy has persistence disabled, so it has no roster to read.".to_string();
     };
 
-    let project_id = match persist.find_project_id_by_path(project_path).await {
-        Ok(Some(id)) => id,
-        Ok(None) => {
-            return format!(
-                "No project is registered at {project_path}, so no sessions are on its roster."
-            );
-        }
-        Err(e) => {
+    let selected = persist
+        .select_project(project_path, persist.host_machine())
+        .await;
+    let (project_id, project_path) = match selected {
+        Ok(project) => (project.id, project.name),
+        Err(crate::store::persistence::project_state::Selection::Db(e)) => {
             warn_project_lookup_failed(project_path, &e);
             return "The roster could not be read: the project lookup against the capture \
                     database failed."
                 .to_string();
         }
+        Err(other) => {
+            return format!("{other}, so no sessions are on its roster.");
+        }
     };
+    let project_path = project_path.as_str();
 
     let rows = match persist
         .proxy()

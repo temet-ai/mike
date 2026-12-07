@@ -151,9 +151,9 @@ pub(super) async fn route_lessons(persist: &PersistHandle, inputs: &RoutingInput
     let mut standing_checkouts = BTreeMap::new();
     let mut covered_total = 0;
     for (project, lessons) in group_by_project(inputs.lessons) {
-        let Some(first) = lessons.first() else {
+        if lessons.is_empty() {
             continue;
-        };
+        }
         let roots = inputs.locations.get(&project).cloned().unwrap_or_default();
         let Some(checkout) = local_checkout(&roots, inputs.eligible) else {
             continue;

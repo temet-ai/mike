@@ -76,7 +76,7 @@ pub(crate) async fn recall_project_context(
 
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(&project_path)
+        .select_knowledge_project(&project_path)
         .await
         .map_err(crate::api::project_knowledge::knowledge_error)?;
     let display_path = project.project_path.clone();
@@ -185,7 +185,7 @@ pub(crate) async fn recall_file_history(
 
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(project_path)
+        .select_knowledge_project(project_path)
         .await
         .map_err(crate::api::project_knowledge::knowledge_error)?;
     let rows = handle

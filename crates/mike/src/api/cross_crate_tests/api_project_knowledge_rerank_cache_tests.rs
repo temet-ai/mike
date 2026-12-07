@@ -161,7 +161,7 @@ async fn knowledge_search_two_searches_inside_the_lifetime_run_the_coverage_coun
     let id = harness
         .handle
         .knowledge()
-        .resolve_knowledge_project(&project)
+        .select_knowledge_project(&project)
         .await?
         .id;
     let key = crate::embed_worker::knowledge::model_keys(&harness.state.embedding_service());

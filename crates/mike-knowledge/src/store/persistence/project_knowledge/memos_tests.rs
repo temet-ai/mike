@@ -8,7 +8,7 @@ use super::memos::{
     COVERAGE_LIFETIME, KIND_HEALTH_LIFETIME, NEAREST_FIRST_LIFETIME, NO_PROJECT_LIFETIME,
 };
 use super::{KnowledgeEmbeddingSource, ModelKeys};
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 use crate::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH};
 
 struct Fixture {
@@ -232,7 +232,7 @@ async fn knowledge_nearest_first_after_its_lifetime_runs_the_count_again() -> an
 #[tokio::test]
 async fn no_project_knowledge_project_is_looked_up_once_while_it_exists() -> anyhow::Result<()> {
     let fx = fixture().await?;
-    let wanted = seed_project(fx.handle.pool(), SENTINEL_PROJECT_PATH).await?;
+    let wanted = fx.handle.sentinel_project_id().await?;
 
     let first = fx.handle.knowledge().no_project_knowledge_project().await?;
     let second = fx.handle.knowledge().no_project_knowledge_project().await?;
@@ -259,6 +259,10 @@ async fn no_project_knowledge_project_is_looked_up_once_while_it_exists() -> any
 #[tokio::test]
 async fn no_project_knowledge_project_that_is_missing_is_not_remembered() -> anyhow::Result<()> {
     let fx = fixture().await?;
+    sqlx::query("DELETE FROM projects.projects WHERE project_path = $1")
+        .bind(SENTINEL_PROJECT_PATH)
+        .execute(fx.handle.pool())
+        .await?;
 
     assert!(
         fx.handle

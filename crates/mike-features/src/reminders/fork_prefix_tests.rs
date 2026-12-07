@@ -114,7 +114,8 @@ async fn a_fork_stage_leaves_message_zero_as_it_came_in() -> anyhow::Result<()> 
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id,
-        project_path: "p",
+        cwd: "p",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

@@ -168,6 +168,11 @@ pub(crate) fn finding_dto_from_row(
         })
         .unwrap_or((0, 0));
     let other_hits: usize = row.other_hits.as_array().map(|arr| arr.len()).unwrap_or(0);
+    let project = row
+        .project_path
+        .clone()
+        .filter(|p| p != crate::store::persistence::SENTINEL_PROJECT_PATH);
+    let project_uuid = row.project_uuid.filter(|_| project.is_some());
     Some(FindingDto {
         request_id,
         session_id: row.session_id.clone(),
@@ -182,10 +187,8 @@ pub(crate) fn finding_dto_from_row(
             model: row.request_model.clone(),
             status: row.request_status.clone(),
             path: row.request_path.clone(),
-            project: row
-                .project_path
-                .clone()
-                .filter(|p| p != crate::store::persistence::SENTINEL_PROJECT_PATH),
+            project,
+            project_uuid,
             human_prompt: row.request_human_prompt.clone(),
             created_at: row.request_created_at.to_rfc3339(),
         },

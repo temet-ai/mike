@@ -16,6 +16,7 @@ pub struct FindingRequestRef {
     pub status: String,
     pub path: String,
     pub project: Option<String>,
+    pub project_uuid: Option<uuid::Uuid>,
     pub human_prompt: String,
     pub created_at: DateTime<Utc>,
 }

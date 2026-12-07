@@ -28,7 +28,8 @@ async fn self_identity_enabled_requires_toggle_primary_turn_and_no_tool_loop() -
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -41,7 +42,8 @@ async fn self_identity_enabled_requires_toggle_primary_turn_and_no_tool_loop() -
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -54,7 +56,8 @@ async fn self_identity_enabled_requires_toggle_primary_turn_and_no_tool_loop() -
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -68,7 +71,8 @@ async fn self_identity_enabled_requires_toggle_primary_turn_and_no_tool_loop() -
         lesson_snapshot: &snapshot,
         turn_origin: &subagent,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -92,7 +96,8 @@ async fn self_identity_apply_injects_on_first_request_and_skips_while_marker_sti
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "self-identity-stage-apply-test",
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -146,7 +151,8 @@ async fn self_identity_apply_reinjects_once_the_marker_drops_out_of_the_request(
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "self-identity-stage-reassert-test",
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -187,7 +193,8 @@ async fn self_identity_apply_leaves_body_untouched_when_not_a_user_turn() -> any
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "self-identity-stage-non-user-turn-test",
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -225,7 +232,8 @@ async fn self_identity_enabled_only_on_session_own_lane_without_agent_id() -> an
         lesson_snapshot: &snapshot,
         turn_origin: origin,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     };
@@ -259,7 +267,8 @@ async fn self_identity_apply_leaves_a_template_session_body_unchanged() -> anyho
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

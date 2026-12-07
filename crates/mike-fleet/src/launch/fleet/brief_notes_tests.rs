@@ -16,8 +16,9 @@ use super::plan_tests::{acceptance, coordinator, facts};
 use super::tests::{changed, complete, parsed};
 use crate::change_record::types::{ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::session_notes::{NoteOrder, SessionNoteFilter, SessionNoteRow};
 use crate::store::persistence::fleet::tests::new_fleet;
+use crate::store::persistence::fleet::tests::seed::seed_run;
+use crate::store::persistence::session_notes::{NoteOrder, SessionNoteFilter, SessionNoteRow};
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 fn on(patch: Value) -> FleetDefinition {
@@ -364,6 +365,7 @@ async fn a_brief_note_is_an_event_in_the_change_record_only_while_the_toggle_is_
     let seat = Uuid::from_u128(11);
     registered_seats(&persist, &[coordinator(), seat]).await?;
     seed_project(persist.pool(), "/srv/project").await?;
+    seed_run(&persist, &facts.run_id).await?;
     let fleet = persist
         .fleet()
         .insert_fleet(&new_fleet("notes-events", "/srv/project"))

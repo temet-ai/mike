@@ -164,6 +164,23 @@ cycle: the failure is recorded in the source's health row and the earlier index
 stays. Each machine therefore indexes its own files; a second machine with the
 same project registers separate sources under its own locations.
 
+### Where a source's root comes from
+
+A source of a checkout stores its root by kind (`memory.knowledge_sources.root_kind`):
+
+| Kind | Root |
+|---|---|
+| `checkout` | the location root joined with `rel_root` (`''` is the root itself) |
+| `claude_memory` | `<memory_base>/<location root with every non-alphanumeric character replaced by "-">/memory`, where `memory_base` is the machine's `<claude home>/projects` |
+| `absolute` | `root_path` as stored, for a root outside the checkout or a source with no location |
+
+A `checkout` or `claude_memory` root follows its location, so when a checkout moves
+(`mike project move`, or the automatic move after a knowledge scan) its sources need no
+rewrite. `memory.knowledge_source_roots` gives each source's effective root. The location
+keeps every root it had before in `projects.location_former_roots`, so the old path still
+names the project in `mike project show` and wherever mike takes a project by path,
+such as a filter rule's project.
+
 Search results carry `source_kind` `memory` or `skill` for these documents, and
 `search_project_knowledge` accepts `kind: "memory"` or `"skill"` as a filter
 (`kind: "artifact"` now means the other collected Markdown). The reference stays
@@ -265,7 +282,8 @@ scripts/mike-knowledge session --repo /path/to/repo --session-id SESSION_UUID --
 
 A session is bound to its location without any Claude Code hook. Three paths do it,
 and all three end in the same `sessions.sessions.location_uuid` binding, which sets
-`project_resolution` to `operator`:
+`project_resolution` to `location`. Only an operator's own assignment of a project
+records `operator`, and mike never moves such a session:
 
 1. **`mike spawn open`.** When `<repo_root>/.mike/knowledge.json` exists, the
    launcher reads its `project_uuid`, reads this machine's identity from
@@ -274,14 +292,15 @@ and all three end in the same `sessions.sessions.location_uuid` binding, which s
    checkout, and puts `location_uuid` in the workspace registration it posts before
    the session's first request. Without `machine.json` the launcher does not invent
    an identity: it says so on stderr and registers the session without a location.
-2. **First captured request.** When a session first appears in captured traffic and
-   its working directory lies at or below a `projects.locations.root_path` registered
-   for the proxy host's own `machine_uuid`, the proxy binds the session to the
-   longest matching root. The host identity is read from the same `machine.json`
-   the first time a session needs it; the match itself is one query against rows
-   already in Postgres. A session that already has a location, or whose project an
-   operator assigned, is left alone. After running the collector's `init` or `sync`
-   on the proxy host for the first time, sessions that start afterwards are matched.
+2. **First captured request.** When a session first appears in captured traffic,
+   the proxy registers it in the background and then places it
+   (`project_state::place_session`): the deepest location on the proxy host's own
+   machine that holds its working directory, else a git checkout found at that
+   directory (which becomes a new location), else the machine's home project. The
+   host identity is read from the same `machine.json` the first time a session needs
+   it. A session whose project an operator assigned is left alone. When a location is
+   added later, the sessions of that machine whose folders lie under it move to it;
+   [`ARCHITECTURE.md`](ARCHITECTURE.md) has the full order.
 3. **Reconnection.** The collector `session` command registers the location again
    before every bind, so a resumed session re-binds to the same location.
    Registering an existing `(machine, root)` for the same project returns the same
@@ -289,10 +308,10 @@ and all three end in the same `sessions.sessions.location_uuid` binding, which s
    again changes nothing.
 
 A location that already belongs to a different project is refused with HTTP 409 and
-its owner is not changed. So is binding a session that already holds a location of
-one project to a location of another. The launcher prints the refusal and registers
-the session without a location, the proxy logs it, and the session keeps its
-path-derived project. Legacy `repo_root` registration is unchanged.
+its owner is not changed. The launcher prints the refusal and registers the session
+without a location, and the session is placed from its working directory instead. A
+registration that names a location moves an automatic session to it, whichever
+project the session was in before. Legacy `repo_root` registration is unchanged.
 
 The registration briefing names the knowledge tools. Use the same workflow from
 Claude and Codex:

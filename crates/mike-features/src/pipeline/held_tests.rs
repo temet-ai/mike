@@ -33,7 +33,8 @@ async fn observed(origin: TurnOrigin, original: Bytes, sent: Bytes) -> anyhow::R
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: &session_id,
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

@@ -107,12 +107,11 @@ async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
     };
     let (project, _) = h.located_project("app").await?;
     let stray = format!("/srv/no-such-checkout-{}/repo", Uuid::new_v4().simple());
-    let row = h
-        .f
-        .handle
-        .fleet()
-        .insert_fleet(&new_fleet("stray", &stray))
-        .await?;
+    let row =
+        h.f.handle
+            .fleet()
+            .insert_fleet(&new_fleet("stray", &stray))
+            .await?;
     assert_eq!(row.project_id, None);
     assert_eq!(row.location_uuid, None);
     let (legacy,): (Option<i64>,) = sqlx::query_as(
@@ -123,12 +122,11 @@ async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
     .fetch_one(h.pool())
     .await?;
     assert_eq!(legacy, None);
-    let listed = h
-        .f
-        .handle
-        .fleet()
-        .list_fleet_headers(Some(project), 50)
-        .await?;
+    let listed =
+        h.f.handle
+            .fleet()
+            .list_fleet_headers(Some(project), 50)
+            .await?;
     assert!(listed.iter().all(|fleet| fleet.project_path != stray));
     let in_any: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM launch.fleets WHERE project_path = $1 AND project_id IS NOT NULL",
@@ -152,7 +150,10 @@ async fn fleet_commit_runs_in_its_own_worktree_of_two() -> anyhow::Result<()> {
     let fleets = h.f.handle.fleet();
     let fleet_a = fleets.insert_fleet(&new_fleet("wt-a", &wt_a)).await?;
     let fleet_b = fleets.insert_fleet(&new_fleet("wt-b", &wt_b)).await?;
-    assert_eq!((fleet_a.project_id, fleet_b.project_id), (Some(project), Some(project)));
+    assert_eq!(
+        (fleet_a.project_id, fleet_b.project_id),
+        (Some(project), Some(project))
+    );
     assert_eq!(fleet_a.location_uuid, Some(location_a));
     assert_eq!(fleet_b.location_uuid, Some(location_b));
     assert_eq!(h.commit_folder(&fleet_a).await, wt_a);

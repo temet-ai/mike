@@ -67,12 +67,20 @@ async fn run_harvester_hook(cfg: &HarvesterConfig, response: CompletedResponse<'
             };
             harvest_and_log(cfg, persist, text_for_analysis, &ids, session_uuid).await;
         }
-        Err(e) => {
+        Err(e @ crate::store::persistence::PersistError::Database(_)) => {
             tracing::warn!(
                 request_id = %request_id,
                 project_path = %project_path,
                 error = %e,
                 "harvester: failed to resolve project_id — skipping harvest"
+            );
+        }
+        Err(e) => {
+            tracing::debug!(
+                request_id = %request_id,
+                project_path = %project_path,
+                error = %e,
+                "harvester: the session has no known project — skipping harvest"
             );
         }
     }

@@ -66,13 +66,11 @@ async fn a_location_on_this_machine_outranks_a_bare_project_path_and_a_shared_na
         matches!(&ambiguous, Err(WorkThreadError::Invalid(m)) if m.contains("project UUID")),
         "{ambiguous:?}"
     );
-    for merged in [rival.id, duplicate.id] {
-        sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1")
-            .bind(merged)
-            .bind(canonical.id)
-            .execute(f.handle.pool())
-            .await?;
-    }
+    sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = ANY($1)")
+        .bind(vec![rival.id, duplicate.id])
+        .bind(canonical.id)
+        .execute(f.handle.pool())
+        .await?;
     let by_name = f
         .handle
         .launch()

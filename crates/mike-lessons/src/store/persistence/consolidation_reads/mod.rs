@@ -77,6 +77,7 @@ pub struct ConsolidationActionRow {
     pub rank_detail: Option<Json<serde_json::Value>>,
     pub injection_count: Option<i32>,
     pub created_at: DateTime<Utc>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -108,6 +109,7 @@ pub struct ArchivedLessonRow {
     pub archived_at: Option<DateTime<Utc>>,
     pub archived_reason: Option<String>,
     pub duplicate_of_id: Option<i64>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -175,7 +177,7 @@ const ACTION_SELECT: &str = "a.id, a.run_id, rk.code AS run_kind,
     bs.code AS before_stage, as_.code AS after_stage, db.code AS decided_by,
     a.distance, a.threshold, a.embedding_model,
     a.counterpart_lesson_id, a.counterpart_uuid::text AS counterpart_uuid, a.counterpart_text,
-    a.runners_up, a.rank_detail, a.injection_count, a.created_at";
+    a.runners_up, a.rank_detail, a.injection_count, a.created_at, p.project_uuid";
 
 const ACTION_FROM: &str = "memory.consolidation_actions a
     JOIN memory.consolidation_runs r ON r.id = a.run_id

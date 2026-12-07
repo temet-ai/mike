@@ -76,7 +76,8 @@ async fn apply_with_body(
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id,
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

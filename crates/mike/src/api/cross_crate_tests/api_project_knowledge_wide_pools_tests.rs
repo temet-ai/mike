@@ -18,10 +18,9 @@ const WANTED: i64 = 50;
 
 pub(super) async fn seed_unassigned_document(harness: &Harness) -> anyhow::Result<ProjectIdentity> {
     let handle = &harness.handle;
-    seed_project(handle.pool(), SENTINEL_PROJECT_PATH).await?;
+    let sentinel_id = handle.sentinel_project_id().await?;
     let sentinel = handle
-        .knowledge()
-        .find_knowledge_project(SENTINEL_PROJECT_PATH)
+        .project_identity(sentinel_id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("the (no project) project is missing"))?;
     let location = handle
@@ -89,7 +88,7 @@ async fn candidate_rows_with_the_no_project_setting_on_equal_the_sequential_merg
     let identity = harness
         .handle
         .knowledge()
-        .resolve_knowledge_project(&project)
+        .select_knowledge_project(&project)
         .await?;
     let input = query(&project);
 
@@ -137,7 +136,7 @@ async fn candidate_rows_with_the_no_project_setting_off_query_only_the_callers_p
     let identity = harness
         .handle
         .knowledge()
-        .resolve_knowledge_project(&project)
+        .select_knowledge_project(&project)
         .await?;
     let input = query(&project);
     let pool = Pool {
@@ -172,7 +171,7 @@ async fn candidate_rows_for_several_searches_look_the_no_project_project_up_once
     let identity = harness
         .handle
         .knowledge()
-        .resolve_knowledge_project(&project)
+        .select_knowledge_project(&project)
         .await?;
     let input = query(&project);
 

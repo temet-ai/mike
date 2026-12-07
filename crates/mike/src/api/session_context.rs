@@ -70,6 +70,21 @@ pub(crate) async fn post_session_context(
     }))
 }
 
+async fn request_project_id(state: &AppState, session: &str, project: &str) -> Option<i64> {
+    if let Some(project_id) = state.session_projects.get(session) {
+        return Some(project_id);
+    }
+    let persist = state.persist()?;
+    let selector = project.trim();
+    if selector.is_empty() {
+        return None;
+    }
+    persist
+        .select_project_id(selector, persist.host_machine())
+        .await
+        .ok()
+}
+
 async fn memory_keeper_block(
     state: &AppState,
     session: Uuid,
@@ -82,9 +97,9 @@ async fn memory_keeper_block(
     if !matches!(seat_role(state, id).await, SeatRole::Plain | SeatRole::Fork) {
         return None;
     }
-    let (state, project, prompt, cwd) = (
+    let project_id = request_project_id(state, id, &request.project).await;
+    let (state, prompt, cwd) = (
         state.clone(),
-        request.project.clone(),
         request.prompt.clone(),
         request.cwd.clone(),
     );
@@ -93,7 +108,7 @@ async fn memory_keeper_block(
             &state,
             &CardAsk {
                 session,
-                project_path: &project,
+                project_id,
                 prompt: prompt.as_deref(),
                 cwd: cwd.as_deref(),
                 carrier: Carrier::Tether,

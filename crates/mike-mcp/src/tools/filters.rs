@@ -108,7 +108,7 @@ fn create_filter_rule_tool() -> Tool {
                 "project_path",
                 json!({
                     "type": "string",
-                    "description": "Optional project scope. Omit (or null) for a global rule; set to an exact project path to fire only for that project."
+                    "description": "Optional project scope. Omit (or null) for a global rule; set to a project (its uuid, name, or a path on this machine) to fire only for that project, on every machine it has a location on."
                 }),
             ),
             (
@@ -190,7 +190,7 @@ fn update_filter_rule_tool() -> Tool {
                 "project_path",
                 json!({
                     "type": ["string", "null"],
-                    "description": "Send null to clear project scope (make rule global); omit to leave unchanged."
+                    "description": "A project (uuid, name, or a path on this machine) to scope the rule to; send null to clear project scope (make rule global); omit to leave unchanged."
                 }),
             ),
             (

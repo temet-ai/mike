@@ -31,8 +31,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         {
             return Ok(FleetScope {
                 project_id: Some(located.project_id),
-                location_uuid: same_root(&located.root_path, path)
-                    .then_some(located.location_uuid),
+                location_uuid: same_root(&located.root_path, path).then_some(located.location_uuid),
             });
         }
         match self.select_project_id(path, host).await {
@@ -104,11 +103,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
         self.checkout_folder(location, repo).await
     }
 
-    pub async fn run_scope(
-        self,
-        fleet: &FleetRow,
-        path: &str,
-    ) -> Result<FleetScope, PersistError> {
+    pub async fn run_scope(self, fleet: &FleetRow, path: &str) -> Result<FleetScope, PersistError> {
         if same_root(&fleet.project_path, path) {
             return Ok(FleetScope::of(fleet));
         }

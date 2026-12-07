@@ -388,5 +388,6 @@ pub(crate) fn sample_session_summary_row_matching_view() -> SessionSummaryRow {
         machine_name: None,
         pending_inbox_count: 0,
         projects_touched: Vec::new(),
+        project_uuid: None,
     }
 }

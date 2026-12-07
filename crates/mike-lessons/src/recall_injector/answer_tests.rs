@@ -41,8 +41,8 @@ fn offline() -> anyhow::Result<PersistHandle> {
     ))
 }
 
-#[test]
-fn read_topics_with_a_remembered_mapping_include_the_mapped_topic() -> anyhow::Result<()> {
+#[tokio::test]
+async fn read_topics_with_a_remembered_mapping_include_the_mapped_topic() -> anyhow::Result<()> {
     let persist = offline()?;
     recall_topics::remember(&persist, 1, "deploy", "deploying-the-proxy");
     let read = recall_topics::expand(&persist, 1, &topics(&["deploy", "other"]));
@@ -50,16 +50,16 @@ fn read_topics_with_a_remembered_mapping_include_the_mapped_topic() -> anyhow::R
     Ok(())
 }
 
-#[test]
-fn read_topics_without_a_remembered_mapping_are_the_typed_topics() -> anyhow::Result<()> {
+#[tokio::test]
+async fn read_topics_without_a_remembered_mapping_are_the_typed_topics() -> anyhow::Result<()> {
     let persist = offline()?;
     let read = recall_topics::expand(&persist, 1, &topics(&["deploy"]));
     assert_eq!(read, topics(&["deploy"]));
     Ok(())
 }
 
-#[test]
-fn unasked_topics_after_mark_asked_leave_out_the_marked_ones() -> anyhow::Result<()> {
+#[tokio::test]
+async fn unasked_topics_after_mark_asked_leave_out_the_marked_ones() -> anyhow::Result<()> {
     let persist = offline()?;
     recall_topics::mark_asked(&persist, 1, &topics(&["zzz"]));
     let left = recall_topics::unasked(&persist, 1, &topics(&["zzz", "new"]));

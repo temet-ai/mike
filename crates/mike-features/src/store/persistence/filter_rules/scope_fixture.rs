@@ -12,7 +12,7 @@ use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 pub(super) const BODY: &[u8] =
-    br#"{"system":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}"#;
+    br#"{"system":[{"type":"text","text":"<scope-probe>x</scope-probe>"}]}"#;
 
 pub(super) struct ScopeFixture {
     pub(super) db: TestDbHandle,
@@ -83,7 +83,7 @@ impl ScopeFixture {
         Ok(sqlx::query_scalar(
             "INSERT INTO rules.rules
                  (uuid, kind_id, value, action_id, source_id, project_path, project_id)
-             SELECT gen_random_uuid(), k.id, 'system-reminder', a.id, s.id, $1, $2
+             SELECT gen_random_uuid(), k.id, 'scope-probe', a.id, s.id, $1, $2
                FROM rules.kinds k, rules.actions a, rules.sources s
               WHERE k.code = 'xml_tag' AND a.code = 'drop' AND s.code = 'ui'
              RETURNING id",

@@ -1,4 +1,3 @@
-use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -13,7 +12,7 @@ use crate::proxy_tools::{declare, roster};
 use crate::state::AppState;
 use crate::weasel_intercept::evidence::weasel_armed;
 
-const PROJECT: &str = "/tmp/session-proxy-tools-test";
+const PROJECT_ID: i64 = 4242;
 
 #[tokio::test]
 async fn non_uuid_session_is_400_on_every_route() -> anyhow::Result<()> {
@@ -55,9 +54,7 @@ async fn post_proxy_tool_answers_with_the_roster() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let id = Uuid::new_v4().to_string();
-    state
-        .lesson_cache
-        .rcu(|current| Arc::new(current.with_session_project(id.clone(), PROJECT.to_owned())));
+    state.session_projects.set(id.clone(), PROJECT_ID);
     let Ok(Json(answer)) = post_proxy_tool(
         State(state.clone()),
         Path((id, roster::TOOL_NAME.to_owned())),
@@ -68,7 +65,7 @@ async fn post_proxy_tool_answers_with_the_roster() -> anyhow::Result<()> {
     };
     assert_eq!(
         answer.content,
-        answer_tool_call(&state, roster::TOOL_NAME, PROJECT).await
+        answer_tool_call(&state, roster::TOOL_NAME, &PROJECT_ID.to_string()).await
     );
     Ok(())
 }

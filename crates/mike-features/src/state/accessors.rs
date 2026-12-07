@@ -53,9 +53,9 @@ impl AppState {
 
     pub fn injectable_lessons(
         &self,
-        project_path: &str,
+        project_id: Option<i64>,
     ) -> Vec<crate::lesson_cache::InjectableLesson> {
-        self.lesson_cache.load().for_project(project_path).to_vec()
+        self.lesson_cache.load().for_project(project_id).to_vec()
     }
 
     pub fn spawn_db_pool_gauge_updater(&self) -> Option<tokio::task::JoinHandle<()>> {

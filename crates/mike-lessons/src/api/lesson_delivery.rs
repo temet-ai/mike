@@ -203,7 +203,7 @@ fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &
     let Some(versions) = request.held_versions.as_ref() else {
         return;
     };
-    let held = lesson_delivery::client_held(snapshot, session, request.project_id, versions);
+    let held = lesson_delivery::client_held(snapshot, request.project_id, versions);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
     spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }

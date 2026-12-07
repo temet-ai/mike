@@ -189,10 +189,9 @@ async fn run_detection_with_clients(
     let project_ids = if let Some(path) = args.project.as_ref() {
         vec![
             handle
-                .lessons()
-                .lookup_project_id_by_path(path)
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("no project registered at path {path:?}"))?,
+                .select_project_id(path, handle.host_machine())
+                .await
+                .map_err(|selection| anyhow::anyhow!("{selection}"))?,
         ]
     } else {
         handle

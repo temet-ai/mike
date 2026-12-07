@@ -43,6 +43,7 @@ pub struct ToolUsesFeedRow {
     pub error_content: Option<serde_json::Value>,
     pub error_content_bytes: Option<i64>,
     pub error_content_sha256: Option<String>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 pub struct ToolUsesPage {
@@ -65,11 +66,13 @@ const USES_PAGE_SELECT: &str = "SELECT tu.id AS use_id,
        r.id AS result_id,
        CASE WHEN r.is_error THEN r.content END AS error_content,
        CASE WHEN r.is_error THEN r.content_bytes END AS error_content_bytes,
-       CASE WHEN r.is_error THEN r.content_sha256 END AS error_content_sha256
+       CASE WHEN r.is_error THEN r.content_sha256 END AS error_content_sha256,
+       live.project_uuid AS project_uuid
   FROM tools.uses tu
   JOIN sessions.sessions s ON s.id = tu.session_id
   JOIN requests.requests rq ON rq.id = tu.request_id
   LEFT JOIN projects.projects p ON p.id = rq.project_id
+  LEFT JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)
   LEFT JOIN tools.results r ON r.tool_use_id = tu.id
  WHERE TRUE";
 

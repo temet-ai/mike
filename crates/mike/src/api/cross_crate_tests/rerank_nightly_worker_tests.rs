@@ -53,7 +53,7 @@ async fn project_id(harness: &Harness, project: &str) -> anyhow::Result<i64> {
     Ok(harness
         .handle
         .knowledge()
-        .resolve_knowledge_project(project)
+        .select_knowledge_project(project)
         .await?
         .id)
 }
