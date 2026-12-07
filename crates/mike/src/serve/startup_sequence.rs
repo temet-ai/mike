@@ -1,6 +1,6 @@
 use crate::state::AppState;
 
-pub(super) async fn run_startup_sequence(state: &AppState) {
+pub(super) async fn run_startup_sequence(state: &AppState) -> Option<i64> {
     warn_on_non_loopback_binds(state);
 
     crate::startup::run_crash_recovery(state).await;
@@ -30,6 +30,8 @@ pub(super) async fn run_startup_sequence(state: &AppState) {
     state.spawn_change_feed();
 
     crate::db_listener::spawn_listener(state);
+
+    boot_id
 }
 
 fn install_fleet_files() {

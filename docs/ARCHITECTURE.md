@@ -558,6 +558,12 @@ restart forgot all of them. Nothing recorded when or why mike restarted.
   memos and held lessons of sessions active in 24 h (marked primed), every unexpired `client_take`,
   the worker memos and the held blocks of sessions seen in 24 h, under a 5 s deadline; then records
   the boot in `state.boots`.
+- **Machine join and heartbeat** (`crates/mike-base/src/machine_state/`, called from
+  `crates/mike/src/serve/machine_join.rs`; #628) — before the startup sequence, `serve` joins this
+  machine: its `projects.machines` row, its known providers in `projects.machine_capabilities`, and
+  the removal of its lease rows for roles no build runs. A failed join stops `serve`. After the boot
+  row is written, a heartbeat task sets `state.boots.heartbeat_at` every 60 s; `state.machine_beat`
+  and `state.machine_now` read it. `PersistHandle::host_machine()` is the one host-machine handle.
 - **The prime** — `run_mutation_stages`, tether's `/context` and `/api/lessons/for-prompt` prime a
   session not primed yet with one statement capped at 50 ms; the stages then read memos synchronously.
   What each stage does on `Unknown` is in [`REQUEST_FLOW.md`](REQUEST_FLOW.md).

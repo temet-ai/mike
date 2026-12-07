@@ -46,5 +46,6 @@ pub mod types;
 pub mod web_base;
 pub mod wire;
 pub mod work_items;
+pub mod worker_roles;
 pub mod workspace;
 pub mod workspace_reaper;
