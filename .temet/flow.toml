@@ -17,8 +17,8 @@ checkout = "folder"
 brief = """
 First read the issue against its sections: What it is for, What changes, Done when (each line \
 says how and where it is checked, and one names the live figure that shows it running) and Out \
-of scope. When one is missing or a Done when line names no check, rewrite the issue's body into \
-them with `gh issue edit N -R temet-ai/mike --body-file -`, keeping every line its filer wrote, \
+of scope. When one is missing or a Done when line names no check, add them below the filer's words, which stay unchanged under `## Asked` at the top \
+of the issue (add that heading when it is missing), with `gh issue edit N -R temet-ai/mike --body-file -`, \
 and say in the plan what you added. \
 Record the plan as your result note, with the `temet note` command your prompt gives: what \
 changes, in which crates, files and functions, and how each done-when of the issue is checked: \
@@ -54,12 +54,12 @@ name = "plan-new-issues"
 on = "opened"
 labels = "!wright"
 brief = """
-Put each issue opened since the last run on Auto with its stop at plan-review. The `opened #N` \
+Make each issue opened since the last run run its workflow by itself, with its stop at plan-review. The `opened #N` \
 lines in what changed since the last run list them; this run was started by #{event.number}. \
 For each N: skip it when `gh pr view N -R {repo}` finds a pull request, when it carries the \
 label wright, when `gh issue view N -R {repo} --json createdAt` shows it opened more than a day \
 before this run, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
-`temet plan auto {repo} N on --until plan-review`. Record the numbers you put on Auto and the \
+`temet plan workflow {repo} N run --until plan-review`. Record the numbers whose workflow you set running and the \
 ones you skipped, with why, as your result, and end."""
 model = "haiku"
 effort = "low"
