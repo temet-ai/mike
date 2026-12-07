@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::PendingEmbeddingRow;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -17,11 +17,34 @@ impl Default for TurnEmbedsOwed {
     }
 }
 
+static TURN_WRITE_HANDLE_EPOCHS: AtomicU64 = AtomicU64::new(0);
+
+struct TurnCountWrites(AtomicU64);
+
+impl Default for TurnCountWrites {
+    fn default() -> Self {
+        Self(AtomicU64::new(
+            TURN_WRITE_HANDLE_EPOCHS.fetch_add(1 << 32, Ordering::Relaxed),
+        ))
+    }
+}
+
 impl PersistHandle {
     pub fn note_turn_embed_owed(&self) {
         self.memo::<TurnEmbedsOwed>()
             .0
             .store(true, Ordering::Release);
+        self.note_turn_count_write();
+    }
+
+    pub fn note_turn_count_write(&self) {
+        self.memo::<TurnCountWrites>()
+            .0
+            .fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn turn_count_writes(&self) -> u64 {
+        self.memo::<TurnCountWrites>().0.load(Ordering::Acquire)
     }
 
     /// Clears the flag and says whether it was set.
@@ -85,6 +108,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(())
         })
         .await
@@ -111,6 +135,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(result.rows_affected())
         })
         .await
@@ -132,6 +157,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(result.rows_affected())
         })
         .await

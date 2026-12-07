@@ -51,6 +51,7 @@ fn renewed_sections_advance_only_the_sections_that_were_read() {
                 closed_unembedded: Some(2),
                 open_unembedded: Some(1),
             }),
+            turns_through: None,
             capture_activity: None,
             capture_activity_through: None,
         },
