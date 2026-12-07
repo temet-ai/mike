@@ -1,7 +1,7 @@
 name: Frontend quality
 
-# Typecheck, unit tests and formatting run on every frontend push. Storybook runs
-# on pull requests, a release candidate and on request.
+# Typecheck, unit tests and formatting run on every frontend push and each night.
+# Storybook runs on pull requests, a release candidate and on request.
 on:
   pull_request:
     paths:
@@ -21,6 +21,9 @@ on:
       - 'frontend/**'
       - 'scripts/sb-test'
       - '.github/workflows/storybook.yml'
+  # The checks job each night, so a new advisory shows on main without waiting for a push.
+  schedule:
+    - cron: "41 2 * * *"
   workflow_dispatch:
   workflow_call:
 
@@ -52,26 +55,48 @@ jobs:
           cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install dependencies
+        id: install
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      # A new advisory is not a pull request's fault: on a pull request the audit runs only
+      # when it changes a lockfile, the package files or the audit itself. Every push to main
+      # and the nightly run audit.
+      - name: Did the pull request change what the audit reads?
+        id: lockfiles
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qxE '(frontend|services/prompt-assistant)/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)|scripts/frontend-audit|scripts/lib/frontend_audit\.py'; then
+            echo changed=true
+          else
+            echo changed=false
+          fi >> "$GITHUB_OUTPUT"
+
+      # Each check runs even when one before it failed, so one round shows every failure.
       - name: Frontend dependency advisory audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && (github.event_name != 'pull_request' || steps.lockfiles.outputs.changed == 'true') }}
         run: scripts/test-suite frontend-audit
 
       - name: Reject redundant visual unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/frontend-test-overlap.mjs --gate
 
       - name: Formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: frontend
         run: pnpm exec prettier --check .
 
       - name: Typecheck and logic tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: frontend
         run: ../scripts/sb-test --unit --integration
 
   storybook:
     name: Storybook browser tests and build
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

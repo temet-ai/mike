@@ -502,6 +502,24 @@ class PreparationTests(unittest.TestCase):
         self.assertIn("another preparation may be running", result.stderr)
         self.assertFalse(any(c["tool"] == "pnpm" and c["args"][0] == "install" for c in self.calls()))
 
+    def test_a_live_lock_holder_blocks_build(self):
+        lock = self.repo / "dist-out/.prepare.lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text(f"{os.getpid()}\n")
+        result = self.invoke(success=False)
+        self.assertIn("another preparation may be running", result.stderr)
+        self.assertTrue(lock.is_dir())
+
+    def test_a_lock_left_by_an_ended_process_is_cleared(self):
+        ended = subprocess.Popen(["true"])
+        ended.wait()
+        lock = self.repo / "dist-out/.prepare.lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text(f"{ended.pid}\n")
+        result = self.invoke()
+        self.assertIn(f"left by ended process {ended.pid}", result.stderr)
+        self.assertFalse(lock.exists())
+
     def test_symlink_staging_is_refused(self):
         outside = self.base / "outside"
         outside.mkdir()

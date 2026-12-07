@@ -127,17 +127,47 @@ def finalize_candidate(staging, output, manifest):
     return destination
 
 
+def process_ended(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+def take_prepare_lock(lock):
+    """Take dist-out/.prepare.lock. A lock whose recorded process has ended (a killed deploy)
+    is cleared; a lock with no pid yet, or a live one, refuses."""
+    busy = ReleaseError("another preparation may be running (dist-out/.prepare.lock); "
+                        "do not remove its lock until that process has stopped")
+    try:
+        lock.mkdir()
+        return
+    except FileExistsError:
+        pass
+    try:
+        pid = int((lock / "pid").read_text().strip())
+    except (OSError, ValueError):
+        raise busy from None
+    if not process_ended(pid):
+        raise busy
+    print(f"release.sh: clearing dist-out/.prepare.lock left by ended process {pid}", file=sys.stderr)
+    shutil.rmtree(lock)
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise busy from None
+
+
 def prepare(root, requested, target, reviewed_notices=None, glibc=None, deploy=False):
     version, commit, target, versions, env, epoch = preflight(root, requested, target, glibc)
     migrations = source_migration_inventory(root, commit)
     output = root / "dist-out"
     plain_directory(output)
     lock = output / ".prepare.lock"
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise ReleaseError("another preparation may be running (dist-out/.prepare.lock); "
-                           "do not remove its lock until that process has stopped") from exc
+    take_prepare_lock(lock)
     staging = None
     try:
         (lock / "pid").write_text(str(os.getpid()) + "\n")
