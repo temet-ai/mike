@@ -350,6 +350,37 @@ table = "state.llm_links"
 reason = "side-call fallback window, key side_call_fallback"
 
 [[store]]
+file = "crates/mike-base/src/machine_state/nudge.rs"
+name = "NUDGES"
+kind = "local"
+reason = "capability rechecks asked for by failures, drained by the machine probe"
+
+[[store]]
+file = "crates/mike-base/src/machine_state/store.rs"
+name = "CapabilitiesMemo"
+kind = "cache_of"
+table = "projects.machine_capabilities"
+reason = "this machine's capability rows as last read or written"
+
+[[store]]
+file = "crates/mike-base/src/machine_state/store.rs"
+name = "CapabilitiesVersion"
+kind = "local"
+reason = "counter that wakes readers when the capability rows change"
+
+[[store]]
+file = "crates/mike-base/src/machine_state/store.rs"
+name = "EPOCH"
+kind = "local"
+reason = "process start instant the heartbeat age is measured from"
+
+[[store]]
+file = "crates/mike-base/src/machine_state/store.rs"
+name = "LastBeat"
+kind = "local"
+reason = "time of this process's last written heartbeat"
+
+[[store]]
 file = "crates/mike-base/src/mailbox_served.rs"
 name = "MAILBOX_SERVED"
 kind = "local"
@@ -439,6 +470,69 @@ file = "crates/mike-base/src/settings/registry.rs"
 name = "WRITER"
 kind = "local"
 reason = "lock"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/session_machine.rs"
+name = "HostMachineSlot"
+kind = "local"
+reason = "this process's machine uuid, set once when serve joins"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "DownList"
+kind = "cache_of"
+table = "state.machine_beat"
+reason = "machines whose heartbeat is stale, short-lived"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "FenceLog"
+kind = "local"
+reason = "whether the fence warning was already logged"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "MachinesMemo"
+kind = "cache_of"
+table = "state.machine_now"
+reason = "machine state rows for the lease gate, short-lived"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "VerdictLog"
+kind = "local"
+reason = "last logged gate verdict per role, to log only changes"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "VerdictMemo"
+kind = "cache_of"
+table = "projects.machine_capabilities"
+reason = "gate verdict per role keyed by the capabilities version, short-lived"
+
+[[store]]
+file = "crates/mike-features/src/machine_probe/nudger.rs"
+name = "Nudger"
+kind = "local"
+reason = "per-capability backoff for nudged rechecks, owned by the probe loop"
+
+[[store]]
+file = "crates/mike-features/src/machine_probe/record.rs"
+name = "WRITTEN"
+kind = "local"
+reason = "capability rows written lately, to skip unchanged repeats"
+
+[[store]]
+file = "crates/mike-features/src/machine_probe/sidecar.rs"
+name = "START"
+kind = "local"
+reason = "process start instant the sidecar throttle counts from"
+
+[[store]]
+file = "crates/mike-features/src/machine_probe/sidecar.rs"
+name = "THROTTLE"
+kind = "local"
+reason = "time of the last sidecar version write, to throttle writes"
 
 [[store]]
 file = "crates/mike/src/serve/state_boot.rs"
