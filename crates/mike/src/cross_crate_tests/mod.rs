@@ -1,6 +1,7 @@
 mod api_fleet_definition_db_tests;
 mod api_fleet_report_http_tests;
 mod api_handlers_project_identity_tests;
+mod api_handlers_project_locate_tests;
 mod api_launch_brief_delivery_tests;
 mod api_launch_fleet_admission_tests;
 mod api_launch_fleet_carry_tests;

@@ -136,16 +136,37 @@ pub(super) async fn insert_lesson(
     Ok(id)
 }
 
-pub(super) async fn project_id_for_path(
-    pool: &PgPool,
-    project_path: &str,
+pub(super) async fn locate_project_at(
+    state: &AppState,
+    project_id: i64,
+    root: &str,
+) -> anyhow::Result<()> {
+    let persist = state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("the proxy runs without persistence"))?;
+    let host = persist
+        .host_machine()
+        .ok_or_else(|| anyhow::anyhow!("the proxy has no host machine"))?;
+    persist.ensure_machine(host, "e2e-host").await?;
+    let added = persist.add_location(project_id, host, root).await?;
+    anyhow::ensure!(added.location().is_some(), "{root}: {added:?}");
+    Ok(())
+}
+
+pub(super) async fn project_id_of_location(
+    state: &AppState,
+    path: &str,
 ) -> anyhow::Result<Option<i64>> {
-    let id: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
-            .bind(project_path)
-            .fetch_optional(pool)
-            .await?;
-    Ok(id)
+    let persist = state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("the proxy runs without persistence"))?;
+    let Some(host) = persist.host_machine() else {
+        return Ok(None);
+    };
+    Ok(persist
+        .locate_path(host, path)
+        .await?
+        .map(|located| located.project_id))
 }
 
 pub(super) async fn create_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {

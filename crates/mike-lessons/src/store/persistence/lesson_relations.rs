@@ -394,9 +394,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn list_injectable_lessons(
         self,
-        project_path: &str,
+        project: &str,
     ) -> Result<Vec<super::lessons::LessonRow>, PersistError> {
-        let project_path = project_path.to_owned();
+        let project_id = self.project_filter(Some(project)).await?;
         crate::metrics::time_db("list_injectable_lessons", async move {
             let rows = sqlx::query_as::<_, super::lessons::LessonRow>( // grader-allow: reads memory.lessons.retired_at, added in 20261111170700, before its .sqlx entry is prepared
                 r#"SELECT l.id, l.project_id, p.project_path, lk.code AS kind, l.text, l.agent_id,
@@ -408,7 +408,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      JOIN memory.lesson_sources src ON src.id = l.source_id
                      LEFT JOIN memory.lesson_shape_findings open_shape
                        ON open_shape.lesson_id = l.id AND open_shape.resolution IS NULL
-                    WHERE p.project_path = $1
+                    WHERE COALESCE(p.merged_into_id, p.id) = $1
                       AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND src.code = 'operator'))
                       AND (l.expires_at IS NULL OR l.expires_at > NOW())
                       AND l.retired_at IS NULL
@@ -422,7 +422,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                       AND (ls.code <> 'raw' OR open_shape.lesson_id IS NULL)
                     ORDER BY l.created_at DESC"#,
             )
-            .bind(project_path)
+            .bind(project_id)
             .fetch_all(&self.pool)
             .await?;
             Ok(rows)

@@ -37,10 +37,12 @@ fn machine() -> MachineIdentity {
 
 async fn located_project(handle: &PersistHandle, path: &str) -> anyhow::Result<i64> {
     let project = seed_project(handle.pool(), path).await?;
+    let mac = Uuid::new_v4();
+    handle.ensure_machine(mac, "mac").await?;
     let location = handle
-        .knowledge()
-        .add_checkout_location(Uuid::new_v4(), "mac", path, project)
+        .add_location(project, mac, path)
         .await?
+        .location()
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
     handle
         .knowledge()

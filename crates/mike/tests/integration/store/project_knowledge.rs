@@ -261,7 +261,7 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
     .await?;
     let loc = location(&handle, "/test/lesson-target").await?;
     let note = seed_notebook(&handle, session).await?;
-    knowledge_db.bind_session_location(session, loc).await?;
+    handle.place_session_at(session, loc).await?;
     let note_ref = format!("note:{}", note);
     assert!(
         knowledge_db

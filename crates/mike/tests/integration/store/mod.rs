@@ -22,7 +22,6 @@ mod llm_role_health;
 mod mailbox;
 mod memory_ask_ledger;
 mod messages;
-mod meta;
 mod migrations;
 mod model_usage;
 

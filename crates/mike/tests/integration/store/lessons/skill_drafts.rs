@@ -6,6 +6,7 @@ use mike::store::test_support::{self, TestDb, TestDbHandle};
 use serde_json::json;
 
 const TOPIC: &str = "database-migrations";
+pub(super) const CHECKOUT: &str = "/srv/skill-drafts";
 
 pub(super) struct Fixture {
     pub(super) db: TestDbHandle,
@@ -21,6 +22,11 @@ pub(super) async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let db = factory.acquire_isolated().await?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project_id = test_support::seed_project(handle.pool(), "/tmp/skill-drafts").await?;
+    let host = uuid::Uuid::new_v4();
+    handle.ensure_machine(host, "skill-drafts-host").await?;
+    handle.set_host_machine(host);
+    let added = handle.add_location(project_id, host, CHECKOUT).await?;
+    anyhow::ensure!(added.location().is_some(), "{CHECKOUT}: {added:?}");
     Ok(Some(Fixture {
         db,
         handle,
@@ -265,7 +271,7 @@ async fn record_failure_for_unknown_project_is_err() -> anyhow::Result<()> {
     };
     let target = DraftTarget {
         project_id: fx.project_id + 1_000_000,
-        project_path: "/tmp/none".to_owned(),
+        project_name: "none".to_owned(),
         folder: TOPIC.to_owned(),
         topic: TOPIC.to_owned(),
         agent_id: None,
@@ -289,7 +295,7 @@ async fn reads_on_a_closed_pool_are_err() -> anyhow::Result<()> {
     };
     let target = DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: TOPIC.to_owned(),
         topic: TOPIC.to_owned(),
         agent_id: None,

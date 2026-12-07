@@ -72,7 +72,7 @@ impl UnresolvedScopeLog {
             if logged.insert(rule.id) {
                 tracing::warn!(
                     rule_id = rule.id,
-                    project_path = rule.project_path.as_deref().unwrap_or_default(),
+                    scope_path = rule.project_path.as_deref().unwrap_or_default(),
                     "filter rule names a project path that matches no single project; it applies to no request until its project is set"
                 );
             }

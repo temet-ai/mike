@@ -239,7 +239,7 @@ async fn list_recall_lessons_limits_each_topic_newest_first() -> anyhow::Result<
 
     let limited = handle
         .lessons()
-        .list_recall_lessons(&project_path, &topics, 1)
+        .list_recall_lessons(project_id, &topics, 1)
         .await?;
     let limited_topics: Vec<Option<&str>> = limited.iter().map(|r| r.topic.as_deref()).collect();
     assert_eq!(limited.len(), 2, "one lesson per requested topic");
@@ -255,7 +255,7 @@ async fn list_recall_lessons_limits_each_topic_newest_first() -> anyhow::Result<
 
     let all = handle
         .lessons()
-        .list_recall_lessons(&project_path, &topics, 5)
+        .list_recall_lessons(project_id, &topics, 5)
         .await?;
     let error_ids: Vec<i64> = all
         .iter()
@@ -264,11 +264,8 @@ async fn list_recall_lessons_limits_each_topic_newest_first() -> anyhow::Result<
         .collect();
     assert_eq!(error_ids, vec![errors_b.id, errors_a.id]);
 
-    let unknown = handle
-        .lessons()
-        .list_recall_lessons("recall-no-such-project", &topics, 5)
-        .await?;
-    assert!(unknown.is_empty(), "an unknown project path yields nothing");
+    let unknown = handle.lessons().list_recall_lessons(-1, &topics, 5).await?;
+    assert!(unknown.is_empty(), "an unknown project id yields nothing");
 
     Ok(())
 }

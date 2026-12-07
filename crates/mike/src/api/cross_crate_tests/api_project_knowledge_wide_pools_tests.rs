@@ -8,11 +8,9 @@ use crate::api::cross_crate_tests::api_project_knowledge_rerank_tests::seed_proj
 use crate::api::project_knowledge::wide::{Pool, candidate_rows, merge};
 use crate::api::rerank_search::harness::Harness;
 use crate::search_ranking::mark_outside_project;
-use crate::store::persistence::SENTINEL_PROJECT_PATH;
 use crate::store::persistence::project_knowledge::{
     DocumentInput, KnowledgeQuery, LocationInput, ProjectIdentity, ScanInput, SourceInput,
 };
-use crate::store::persistence::test_support::seed_project;
 
 const WANTED: i64 = 50;
 

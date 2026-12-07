@@ -1,5 +1,4 @@
 use crate::change_record::{ChangeKind, NewChangeEvent};
-use crate::store::persistence::SENTINEL_PROJECT_PATH;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use chrono::Utc;
@@ -16,11 +15,7 @@ impl Harness {
         detail: Value,
         sha: Option<&str>,
     ) -> anyhow::Result<()> {
-        let project_id = self
-            .persist
-            .find_project_id_by_path(SENTINEL_PROJECT_PATH)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("the seeded sessions have no project"))?;
+        let project_id = self.persist.sentinel_project_id().await?;
         let session_id = self
             .persist
             .resolve_session_db_id(&id(WORKER).to_string())

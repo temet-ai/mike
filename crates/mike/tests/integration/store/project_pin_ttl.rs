@@ -1,6 +1,7 @@
 use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use mike::store::persistence::meta;
+use mike::store::persistence::test_support::seed_project;
 use mike::store::retention::RetentionPolicy;
 use mike::store::test_support::TestDb;
 
@@ -19,8 +20,9 @@ async fn patch_project_pin_updates_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let project_path = format!("patch-proj-{}", uuid::Uuid::new_v4());
+    seed_project(handle.pool(), &project_path).await?;
 
-    handle.launch().pin_project(&project_path).await?;
+    handle.launch().pin_project(&project_path, true).await?;
     let (pinned,): (bool,) =
         sqlx::query_as("SELECT pinned FROM projects.projects WHERE project_path = $1")
             .bind(&project_path)
@@ -28,13 +30,13 @@ async fn patch_project_pin_updates_db() -> anyhow::Result<()> {
             .await?;
     assert!(pinned, "project must be pinned after pin_project");
 
-    handle.launch().unpin_project(&project_path).await?;
+    handle.launch().pin_project(&project_path, false).await?;
     let (pinned,): (bool,) =
         sqlx::query_as("SELECT pinned FROM projects.projects WHERE project_path = $1")
             .bind(&project_path)
             .fetch_one(handle.pool())
             .await?;
-    assert!(!pinned, "project must be unpinned after unpin_project");
+    assert!(!pinned, "project must be unpinned after pin_project(false)");
 
     handle.pool().close().await;
     Ok(())
@@ -48,8 +50,9 @@ async fn effective_pinned_cascades_from_project_when_session_unset() -> anyhow::
 
     let session_id = uuid::Uuid::new_v4().to_string();
     let project_path = format!("cascade-proj-{}", uuid::Uuid::new_v4());
+    seed_project(handle.pool(), &project_path).await?;
 
-    handle.launch().pin_project(&project_path).await?;
+    handle.launch().pin_project(&project_path, true).await?;
 
     let session_db_id = handle.launch().ensure_session_exists(&session_id).await?;
     let (project_id,): (i64,) =

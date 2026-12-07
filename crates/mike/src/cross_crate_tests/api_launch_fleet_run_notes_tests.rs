@@ -23,7 +23,7 @@ use crate::store::persistence::session_notes::{
     NoteOrder, ProjectNoteFilter, SessionNoteFilter, SessionNoteRow,
 };
 use crate::store::persistence::test_support::{
-    TestDbHandle, acquire_ephemeral_db, seed_fleet_running,
+    TestDbHandle, acquire_ephemeral_db, seed_fleet_running, seed_project,
 };
 
 struct Setup {
@@ -175,16 +175,13 @@ async fn with_no_coordinator_session_the_notes_go_to_mikes_own_session_under_the
     project_file(setup.repo.path(), "rules.md", "PROJECT RULES")?;
     let repo = setup.repo.path().to_string_lossy().into_owned();
     let def = definition(setup.repo.path(), "");
+    let project = seed_project(persist.pool(), &repo).await?;
 
     record_in(persist, (&def, &facts), setup.state.path()).await;
 
     let own = own_session(&facts.run_id);
     let rules = only(notes_with_tag(persist, own, "rules").await?)?;
     assert!(rules.body.contains("PROJECT RULES"));
-    let project = persist
-        .find_project_id_by_path(&repo)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("the project was not found"))?;
     let filter = ProjectNoteFilter {
         role: None,
         name: None,

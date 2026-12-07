@@ -39,7 +39,7 @@ fn outcome(project: uuid::Uuid, loads: i32, corrected: i32) -> SkillLiveOutcome 
 fn target(fx: &Fixture, watermark: i64) -> DraftTarget {
     DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: FOLDER.to_owned(),
         topic: FOLDER.to_owned(),
         agent_id: None,

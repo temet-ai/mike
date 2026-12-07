@@ -76,7 +76,7 @@ async fn seed_scoped_rows(handle: &PersistHandle, project: i64) -> anyhow::Resul
     Ok(())
 }
 
-async fn count(handle: &PersistHandle, sql: &str, project: i64) -> anyhow::Result<i64> {
+async fn count(handle: &PersistHandle, sql: &'static str, project: i64) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(sql)
         .bind(project)
         .fetch_one(handle.pool())
@@ -107,10 +107,22 @@ async fn merge_moves_rules_fleets_runs_and_topics() -> anyhow::Result<()> {
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
 
-    for table in ["rules.rules", "launch.fleets", "launch.runs"] {
-        let sql = format!("SELECT count(*) FROM {table} WHERE project_id = $1");
-        assert_eq!(count(handle, &sql, main).await?, 1, "{table}");
-        assert_eq!(count(handle, &sql, worktree).await?, 0, "{table}");
+    for (table, sql) in [
+        (
+            "rules.rules",
+            "SELECT count(*) FROM rules.rules WHERE project_id = $1",
+        ),
+        (
+            "launch.fleets",
+            "SELECT count(*) FROM launch.fleets WHERE project_id = $1",
+        ),
+        (
+            "launch.runs",
+            "SELECT count(*) FROM launch.runs WHERE project_id = $1",
+        ),
+    ] {
+        assert_eq!(count(handle, sql, main).await?, 1, "{table}");
+        assert_eq!(count(handle, sql, worktree).await?, 0, "{table}");
     }
     let topics: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT topic, mapped FROM memory.recall_topics WHERE project_id = $1 ORDER BY topic",
@@ -170,7 +182,10 @@ async fn merge_keeps_session_resolution_then_deeper_location_replaces() -> anyho
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     assert_eq!(merged.sessions_moved, 2);
-    assert_eq!(project_of(handle, sessions[0]).await?, (main, "location".into()));
+    assert_eq!(
+        project_of(handle, sessions[0]).await?,
+        (main, "location".into())
+    );
 
     let deeper = handle
         .add_location(main, db.machine, "/src/side/deep")

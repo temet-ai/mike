@@ -1,4 +1,3 @@
-use mike::store::persistence::launch_repo::LaunchPersist as _;
 use mike::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH, id_resolvers};
 use mike::store::test_support::TestDb;
 
@@ -57,73 +56,6 @@ async fn run_display_name_backfill(pool: &sqlx::PgPool, project_id: i64) -> anyh
     .execute(pool)
     .await?;
     Ok(result.rows_affected())
-}
-
-#[tokio::test]
-async fn pin_project_autocreate_derives_trimmed_display_name() -> anyhow::Result<()> {
-    let Some(test_db) = TestDb::bootstrap().await? else {
-        return Ok(());
-    };
-    let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
-    let project_path = format!(
-        "/Users/tester-{}/projects/temet/temet-proxy",
-        uuid::Uuid::new_v4()
-    );
-
-    handle.launch().pin_project(&project_path).await?;
-
-    let (display_name,): (String,) =
-        sqlx::query_as("SELECT display_name FROM projects.projects WHERE project_path = $1")
-            .bind(&project_path)
-            .fetch_one(handle.pool())
-            .await?;
-    assert_ne!(
-        display_name, project_path,
-        "display_name must never equal the raw project_path for a >2-segment path"
-    );
-    assert_eq!(
-        display_name, "projects/temet/temet-proxy",
-        "display_name must drop the assumed /Users/<username> prefix"
-    );
-
-    handle.pool().close().await;
-    Ok(())
-}
-
-#[tokio::test]
-async fn set_project_ttl_autocreate_derives_trimmed_display_name() -> anyhow::Result<()> {
-    let Some(test_db) = TestDb::bootstrap().await? else {
-        return Ok(());
-    };
-    let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
-    let project_path = format!(
-        "/home/tester-{}/work/deep/nested/repo",
-        uuid::Uuid::new_v4()
-    );
-
-    handle
-        .launch()
-        .set_project_ttl(&project_path, Some(std::time::Duration::from_secs(3600)))
-        .await?;
-
-    let (display_name,): (String,) =
-        sqlx::query_as("SELECT display_name FROM projects.projects WHERE project_path = $1")
-            .bind(&project_path)
-            .fetch_one(handle.pool())
-            .await?;
-    assert_ne!(
-        display_name, project_path,
-        "display_name must never equal the raw project_path for a >2-segment path"
-    );
-    assert_eq!(
-        display_name, "work/deep/nested/repo",
-        "display_name must drop the assumed /home/<username> prefix"
-    );
-
-    handle.pool().close().await;
-    Ok(())
 }
 
 #[tokio::test]

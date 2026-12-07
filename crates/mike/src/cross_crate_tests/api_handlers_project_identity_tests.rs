@@ -11,14 +11,14 @@ use crate::store::persistence::{PersistHandle, test_support::acquire_ephemeral_d
 
 use crate::api::handlers::ProjectDto;
 
-struct Inspect {
+pub(super) struct Inspect {
     base: String,
     client: reqwest::Client,
     server: tokio::task::JoinHandle<()>,
 }
 
 impl Inspect {
-    async fn start(state: AppState) -> anyhow::Result<Self> {
+    pub(super) async fn start(state: AppState) -> anyhow::Result<Self> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let router = crate::app::inspect_router_on(state, listener.local_addr()?);
         let base = format!("http://{}", listener.local_addr()?);
@@ -32,7 +32,7 @@ impl Inspect {
         })
     }
 
-    async fn get(&self, segments: &[&str]) -> anyhow::Result<(StatusCode, Value)> {
+    pub(super) async fn get(&self, segments: &[&str]) -> anyhow::Result<(StatusCode, Value)> {
         let mut url = reqwest::Url::parse(&self.base)?;
         url.path_segments_mut()
             .map_err(|()| anyhow::anyhow!("base url cannot carry a path"))?
@@ -57,7 +57,36 @@ impl Inspect {
         Ok(response.json().await?)
     }
 
-    fn stop(self) {
+    pub(super) async fn get_query(
+        &self,
+        route: &str,
+        query: &[(&str, &str)],
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let response = self
+            .client
+            .get(format!("{}{route}", self.base))
+            .query(query)
+            .send()
+            .await?;
+        let status = response.status();
+        Ok((status, response.json().await?))
+    }
+
+    pub(super) async fn patch(
+        &self,
+        segments: &[&str],
+        body: Value,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let mut url = reqwest::Url::parse(&self.base)?;
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("base url cannot carry a path"))?
+            .extend(segments);
+        let response = self.client.patch(url).json(&body).send().await?;
+        let status = response.status();
+        Ok((status, response.json().await?))
+    }
+
+    pub(super) fn stop(self) {
         self.server.abort();
     }
 }
@@ -134,21 +163,6 @@ async fn project_lookup_without_persistence_returns_503() -> anyhow::Result<()> 
             "{segments:?}: {body}"
         );
     }
-    inspect.stop();
-    Ok(())
-}
-
-#[tokio::test]
-async fn project_lookup_with_non_uuid_returns_400_naming_the_input() -> anyhow::Result<()> {
-    let inspect = Inspect::start(AppState::new(ProxyConfig::for_tests_in_memory()).await?).await?;
-    let (status, body) = inspect.get(&["api", "projects", "not-a-uuid"]).await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["project_uuid"], "not-a-uuid");
-    let message = body["error"].as_str().unwrap_or_default();
-    assert!(
-        message.contains("not-a-uuid") && message.contains("by-path"),
-        "{body}"
-    );
     inspect.stop();
     Ok(())
 }
@@ -242,7 +256,12 @@ async fn assert_legacy_path_and_misses(
     handle: &PersistHandle,
 ) -> anyhow::Result<()> {
     let legacy = "/Users/legacy/repo";
-    let project_id = handle.upsert_project_returning_id(legacy).await?;
+    let project_id: i64 = sqlx::query_scalar(
+        "INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id",
+    )
+    .bind(legacy)
+    .fetch_one(handle.pool())
+    .await?;
     sqlx::query("INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2)")
         .bind(Uuid::new_v4())
         .bind(project_id)
