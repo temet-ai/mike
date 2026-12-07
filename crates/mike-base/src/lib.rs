@@ -26,6 +26,7 @@ pub mod lesson_shape;
 pub mod llm;
 pub mod logged;
 pub mod machine_identity;
+pub mod machine_state;
 pub mod mailbox_served;
 pub mod mcp_channel;
 pub mod memory_cap;

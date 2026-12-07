@@ -1,0 +1,248 @@
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::llm::model_ref::{ModelRef, Provider};
+
+#[cfg(test)]
+mod tests;
+
+pub const HEARTBEAT_SECS: u64 = 60;
+pub const UP_LIMIT_SECS: u64 = 180;
+pub const FENCE_AFTER_SECS: u64 = 120;
+pub const PROBE_PERIOD_SECS: u64 = 600;
+pub const NUDGE_FLOOR_SECS: u64 = 120;
+
+pub const BASELINE_PROVIDERS: [Provider; 4] = [
+    Provider::OpenRouter,
+    Provider::Claude,
+    Provider::Codex,
+    Provider::Local,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Capability {
+    Provider(Provider),
+    ClaudeCli,
+    CodexCli,
+    AgyCli,
+    OpenRouterKey,
+    LocalLlmKey,
+    LocalLlmEndpoint,
+    EmbedderEndpoint,
+    RerankerEndpoint,
+}
+
+impl Capability {
+    pub const PROBED: [Capability; 8] = [
+        Self::ClaudeCli,
+        Self::CodexCli,
+        Self::AgyCli,
+        Self::OpenRouterKey,
+        Self::LocalLlmKey,
+        Self::LocalLlmEndpoint,
+        Self::EmbedderEndpoint,
+        Self::RerankerEndpoint,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Provider(Provider::OpenRouter) => "provider:openrouter",
+            Self::Provider(Provider::Claude) => "provider:claude",
+            Self::Provider(Provider::Codex) => "provider:codex",
+            Self::Provider(Provider::Local) => "provider:local",
+            Self::Provider(Provider::Agy) => "provider:agy",
+            Self::ClaudeCli => "cli:claude",
+            Self::CodexCli => "cli:codex",
+            Self::AgyCli => "cli:agy",
+            Self::OpenRouterKey => "key:openrouter",
+            Self::LocalLlmKey => "key:local_llm",
+            Self::LocalLlmEndpoint => "endpoint:local_llm",
+            Self::EmbedderEndpoint => "endpoint:embedder",
+            Self::RerankerEndpoint => "endpoint:reranker",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Provider::ALL
+            .into_iter()
+            .map(Self::Provider)
+            .chain(Self::PROBED)
+            .find(|capability| capability.as_str() == text)
+    }
+
+    pub fn for_provider(provider: Provider) -> &'static [Capability] {
+        match provider {
+            Provider::OpenRouter => &[Self::OpenRouterKey],
+            Provider::Claude => &[Self::ClaudeCli],
+            Provider::Codex => &[Self::CodexCli],
+            Provider::Agy => &[Self::AgyCli],
+            Provider::Local => &[Self::LocalLlmEndpoint, Self::LocalLlmKey],
+        }
+    }
+}
+
+impl Serialize for Capability {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CapabilityRow {
+    pub capability: Capability,
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+impl CapabilityRow {
+    pub fn new(capability: Capability, ok: bool, detail: impl Into<Option<String>>) -> Self {
+        Self {
+            capability,
+            ok,
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapabilityState {
+    pub ok: bool,
+    pub detail: Option<String>,
+    pub checked_at: DateTime<Utc>,
+    pub since: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum Verdict {
+    Yes,
+    Unknown,
+    No(String),
+}
+
+impl Verdict {
+    pub fn is_no(&self) -> bool {
+        matches!(self, Self::No(_))
+    }
+
+    fn and(self, other: Verdict) -> Verdict {
+        match (self, other) {
+            (Self::No(reason), _) | (_, Self::No(reason)) => Self::No(reason),
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            _ => Self::Yes,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Capabilities {
+    pub rows: HashMap<String, CapabilityState>,
+}
+
+impl Capabilities {
+    pub fn from_rows(rows: impl IntoIterator<Item = (String, CapabilityState)>) -> Self {
+        Self {
+            rows: rows.into_iter().collect(),
+        }
+    }
+
+    pub fn known(&self) -> bool {
+        self.rows.keys().any(|key| key.starts_with("provider:"))
+    }
+
+    pub fn get(&self, capability: Capability) -> Option<&CapabilityState> {
+        self.rows.get(capability.as_str())
+    }
+
+    pub fn knows(&self, provider: Provider) -> bool {
+        if !self.known() {
+            return BASELINE_PROVIDERS.contains(&provider);
+        }
+        self.get(Capability::Provider(provider))
+            .is_some_and(|state| state.ok)
+    }
+
+    pub fn has(&self, capability: Capability) -> Verdict {
+        match self.get(capability) {
+            None => Verdict::Unknown,
+            Some(state) if state.ok => Verdict::Yes,
+            Some(state) => Verdict::No(format!(
+                "{} reads false{}",
+                capability.as_str(),
+                state
+                    .detail
+                    .as_deref()
+                    .map(|detail| format!(": {detail}"))
+                    .unwrap_or_default()
+            )),
+        }
+    }
+
+    pub fn can_run(&self, model: &ModelRef) -> Verdict {
+        if !self.known() {
+            return Verdict::Unknown;
+        }
+        if !self.knows(model.provider) {
+            return Verdict::No(format!(
+                "this build does not know the {} provider",
+                model.provider.as_str()
+            ));
+        }
+        Capability::for_provider(model.provider)
+            .iter()
+            .fold(Verdict::Yes, |verdict, capability| {
+                verdict.and(self.has(*capability))
+            })
+    }
+
+    pub fn can_run_stored(&self, stored: &str) -> Verdict {
+        self.can_run(&ModelRef::parse(stored))
+    }
+
+    pub fn ok_since(&self, capability: Capability) -> Option<DateTime<Utc>> {
+        self.get(capability)
+            .filter(|state| state.ok)
+            .map(|state| state.since)
+    }
+
+    pub fn deciding_since(&self, model: &ModelRef) -> Option<DateTime<Utc>> {
+        Capability::for_provider(model.provider)
+            .iter()
+            .map(|capability| self.ok_since(*capability))
+            .try_fold(DateTime::<Utc>::MIN_UTC, |latest, since| {
+                since.map(|since| latest.max(since))
+            })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+pub struct MachineNow {
+    pub machine_uuid: Uuid,
+    pub name: String,
+    pub name_source: String,
+    pub host_name: Option<String>,
+    pub version: i64,
+    pub boot_id: Option<i64>,
+    pub build_sha: Option<String>,
+    pub build_version: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub heartbeat_at: Option<DateTime<Utc>>,
+    pub heartbeat_age_secs: Option<f64>,
+    pub up: bool,
+    pub up_basis: String,
+    pub caps_known: bool,
+    pub capabilities: sqlx::types::Json<Capabilities>,
+    pub roles: Vec<String>,
+    pub sidecar_version: Option<String>,
+    pub sidecar_seen_at: Option<DateTime<Utc>>,
+    pub sidecar_up: bool,
+}
+
+impl MachineNow {
+    pub fn capabilities(&self) -> &Capabilities {
+        &self.capabilities.0
+    }
+}
