@@ -32,7 +32,11 @@ async fn share_a_path(harness: &Harness) -> anyhow::Result<Shared> {
     harness
         .handle
         .knowledge()
-        .add_checkout_location(Uuid::new_v4(), "host", &path, other)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(pool, Uuid::new_v4()).await?,
+            &path,
+            other,
+        )
         .await?
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
     Ok(Shared {

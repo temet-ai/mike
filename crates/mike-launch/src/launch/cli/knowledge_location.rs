@@ -87,7 +87,6 @@ pub async fn resolve_location(
     let body = json!({
         "project": project,
         "machine_uuid": identity.machine_uuid,
-        "machine_name": identity.machine_name,
         "root_path": root.to_string_lossy(),
     });
     post_location(inspect_addr, &body).await

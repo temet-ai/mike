@@ -37,7 +37,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     };
     let handle = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(Uuid::new_v4());
+        .as_machine(Uuid::new_v4());
     let project = handle
         .knowledge()
         .define_knowledge_project("keeper worker tests", Uuid::new_v4())
@@ -187,7 +187,7 @@ async fn card_worker_without_lease_builds_nothing() -> anyhow::Result<()> {
     let thread_id = f.checkpoint("held elsewhere").await?;
     let other = PersistHandle::connect(&f.db.database_url)
         .await?
-        .with_llm_machine(Uuid::new_v4());
+        .as_machine(Uuid::new_v4());
     assert!(other.holds_worker_role(LEASE_ROLE, TICK).await);
 
     let mut keeper = Keeper::new(Instant::now());

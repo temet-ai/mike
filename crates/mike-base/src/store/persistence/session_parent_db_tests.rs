@@ -30,7 +30,7 @@ impl Fixture {
         .fetch_one(handle.pool())
         .await?;
         let machine = Uuid::new_v4();
-        handle.ensure_machine(machine, "host").await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
         Ok(Self {
             _db: db,
             handle,

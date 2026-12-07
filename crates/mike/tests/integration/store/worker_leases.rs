@@ -177,7 +177,7 @@ async fn claim_on_a_closed_pool_returns_an_error() -> anyhow::Result<()> {
     assert!(
         !handle
             .clone()
-            .with_llm_machine(Uuid::new_v4())
+            .as_machine(Uuid::new_v4())
             .holds_llm_role(LlmRole::Steerer, Duration::ZERO)
             .await,
         "a proxy that cannot reach the database must not run the role"
@@ -193,8 +193,8 @@ async fn holds_llm_role_only_the_first_machine_runs_a_role() -> anyhow::Result<(
     };
     let db = factory.acquire_isolated().await?;
     let base = PersistHandle::connect(&db.database_url).await?;
-    let mac = base.clone().with_llm_machine(Uuid::new_v4());
-    let omit = base.clone().with_llm_machine(Uuid::new_v4());
+    let mac = base.clone().as_machine(Uuid::new_v4());
+    let omit = base.clone().as_machine(Uuid::new_v4());
 
     assert!(mac.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
     assert!(!omit.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
@@ -233,8 +233,8 @@ async fn holds_worker_role_rival_of_a_live_holder_reads_without_running_the_clai
     };
     let db = factory.acquire_isolated().await?;
     let base = PersistHandle::connect(&db.database_url).await?;
-    let owner = base.clone().with_llm_machine(Uuid::new_v4());
-    let rival = base.clone().with_llm_machine(Uuid::new_v4());
+    let owner = base.clone().as_machine(Uuid::new_v4());
+    let rival = base.clone().as_machine(Uuid::new_v4());
 
     assert!(owner.holds_worker_role("wright_watch", TIMEOUT).await);
     assert_eq!(row_lock_xid(base.pool(), "wright_watch").await?, 0);
@@ -280,7 +280,7 @@ async fn holds_worker_role_rival_takes_a_stale_lease_over() -> anyhow::Result<()
     assert!(holder.is_some_and(|h| h.age >= TIMEOUT));
     assert!(
         base.clone()
-            .with_llm_machine(rival)
+            .as_machine(rival)
             .holds_worker_role("rerank_nightly", Duration::ZERO)
             .await
     );
@@ -301,7 +301,7 @@ async fn insert_llm_call_records_the_machine_that_made_the_call() -> anyhow::Res
     let machine = Uuid::new_v4();
     let handle = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(machine);
+        .as_machine(machine);
 
     let id = handle
         .insert_llm_call(LlmCallInsert {

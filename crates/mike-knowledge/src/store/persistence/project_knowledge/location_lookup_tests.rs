@@ -34,8 +34,11 @@ impl World {
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.project_uuid.to_string(),
-                machine_uuid: machine,
-                machine_name: "machine".into(),
+                machine_uuid: crate::store::persistence::test_support::seed_machine(
+                    self.handle.pool(),
+                    machine,
+                )
+                .await?,
                 root_path: root.into(),
             })
             .await?;

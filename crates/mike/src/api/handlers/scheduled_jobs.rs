@@ -11,15 +11,20 @@ pub(crate) struct ScheduledJobsResponse {
     pub(crate) jobs: Vec<JobView>,
 }
 
-async fn machine_identity() -> Option<crate::machine_identity::MachineIdentity> {
-    let dir = crate::machine_identity::default_state_dir().ok()?;
-    match crate::machine_identity::load_from(&dir).await {
-        Ok(identity) => Some(identity),
-        Err(e) => {
-            tracing::debug!(error = %e, "scheduled jobs: no machine identity to report");
-            None
-        }
-    }
+async fn host_machine(state: &AppState) -> (Option<Uuid>, Option<String>) {
+    let Some(persist) = state.persist() else {
+        return (None, None);
+    };
+    let Some(machine) = persist.host_machine() else {
+        return (None, None);
+    };
+    let name = persist
+        .machine_name(machine)
+        .await
+        .inspect_err(|e| tracing::debug!(error = %e, "scheduled jobs: no machine name to report"))
+        .ok()
+        .flatten();
+    (Some(machine), name)
 }
 
 async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
@@ -39,7 +44,7 @@ async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
 }
 
 async fn gather(state: &AppState) -> ScheduledJobsResponse {
-    let identity = machine_identity().await;
+    let (machine_uuid, machine_name) = host_machine(state).await;
     let owners = lease_owners(state).await;
     let now = chrono::Utc::now();
     let jobs = JOBS
@@ -53,8 +58,8 @@ async fn gather(state: &AppState) -> ScheduledJobsResponse {
         })
         .collect();
     ScheduledJobsResponse {
-        machine_uuid: identity.as_ref().map(|i| i.machine_uuid),
-        machine_name: identity.map(|i| i.machine_name),
+        machine_uuid,
+        machine_name,
         jobs,
     }
 }

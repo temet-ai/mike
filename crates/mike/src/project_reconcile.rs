@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
-use crate::machine_identity::MachineIdentity;
 use crate::state::AppState;
 use crate::store::persistence::project_placement::{MachineLocationRoot, UnplacedProject};
 use crate::store::persistence::web_repo::WebPersist as _;
@@ -56,14 +56,13 @@ async fn run(persist: PersistHandle, shutdown: CancellationToken) {
 }
 
 async fn tick(persist: &PersistHandle) {
-    let machine = match crate::machine_identity::load_default().await {
-        Ok(machine) => machine,
-        Err(error) => {
-            tracing::warn!(%error, "project_reconcile: no machine identity, skipping this cycle");
-            return;
-        }
+    let Some(machine) = persist.host_machine() else {
+        tracing::warn!(
+            "project_reconcile: this server has not joined mike as a machine, skipping this cycle"
+        );
+        return;
     };
-    log_cycle(reconcile_unplaced_projects(persist, &machine).await);
+    log_cycle(reconcile_unplaced_projects(persist, machine).await);
 }
 
 fn log_cycle(outcome: Result<ReconcileReport, PersistError>) {
@@ -84,7 +83,7 @@ fn log_changes(report: ReconcileReport) {
 
 pub(crate) async fn reconcile_unplaced_projects(
     persist: &PersistHandle,
-    machine: &MachineIdentity,
+    machine: Uuid,
 ) -> Result<ReconcileReport, PersistError> {
     let mut report = ReconcileReport::default();
     let mut roots: Option<Vec<MachineLocationRoot>> = None;
@@ -93,7 +92,7 @@ pub(crate) async fn reconcile_unplaced_projects(
             continue;
         };
         if roots.is_none() {
-            roots = Some(persist.machine_location_roots(machine.machine_uuid).await?);
+            roots = Some(persist.machine_location_roots(machine).await?);
         }
         let known = roots.as_deref().unwrap_or_default();
         match place_candidate(persist, machine, (&candidate, &identity), known).await {
@@ -113,7 +112,7 @@ pub(crate) async fn reconcile_unplaced_projects(
 
 async fn place_candidate(
     persist: &PersistHandle,
-    machine: &MachineIdentity,
+    machine: Uuid,
     (candidate, identity): (&UnplacedProject, &RepoIdentity),
     roots: &[MachineLocationRoot],
 ) -> Result<Placement, PersistError> {
@@ -153,7 +152,7 @@ fn log_merged(candidate: &UnplacedProject, identity: &RepoIdentity, target: i64)
 
 async fn merge_phantom(
     persist: &PersistHandle,
-    machine: &MachineIdentity,
+    machine: Uuid,
     (candidate, identity): (&UnplacedProject, &RepoIdentity),
     target: i64,
 ) -> Result<(), PersistError> {
@@ -176,13 +175,13 @@ async fn merge_phantom(
 
 async fn record_location(
     persist: &PersistHandle,
-    machine: &MachineIdentity,
+    machine: Uuid,
     identity: &RepoIdentity,
     project: i64,
 ) -> Result<(), PersistError> {
     let root = identity.checkout_root.to_string_lossy();
     let location = persist
-        .add_checkout_location(machine.machine_uuid, &machine.machine_name, &root, project)
+        .add_checkout_location(machine, &root, project)
         .await?;
     if let (Some(location), Some(origin)) = (location, identity.origin_url.as_deref()) {
         persist.set_location_origin(location, origin).await?;

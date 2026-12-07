@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.machine_uuid AS \"machine_uuid!\",\n       m.name AS \"name?\",\n       COALESCE(b.stale, false) AS \"down!\"\n  FROM unnest($1::uuid[]) AS u(machine_uuid)\n  LEFT JOIN projects.machines m ON m.machine_uuid = u.machine_uuid\n  LEFT JOIN state.machine_beat b ON b.machine_uuid = u.machine_uuid\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "machine_uuid!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "down!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "71271b6a267a784a76f13ed0f5c8d09b306585ea30105685f050704595ed117f"
+}

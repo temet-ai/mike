@@ -18,7 +18,7 @@ impl Fixture {
         let handle = PersistHandle::connect(&db.database_url).await?;
         let project = seed_project(handle.pool(), "/test/location-move").await?;
         let machine = Uuid::new_v4();
-        handle.ensure_machine(machine, "host").await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
         Ok(Self {
             _db: db,
             handle,

@@ -215,7 +215,7 @@ pub async fn post_condition(
     let Some(persist) = state.persist() else {
         return persist_unavailable_response();
     };
-    let Some(machine_uuid) = state.resolve_host_machine_uuid().await else {
+    let Some(machine_uuid) = persist.host_machine() else {
         return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "no_machine_identity",

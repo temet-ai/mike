@@ -52,7 +52,11 @@ async fn location(
 ) -> anyhow::Result<Uuid> {
     handle
         .knowledge()
-        .add_checkout_location(machine, "host", root, project)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?,
+            root,
+            project,
+        )
         .await?
         .ok_or_else(|| anyhow::anyhow!("the location is free"))
 }
@@ -85,7 +89,12 @@ async fn a_checkout_finds_the_project_of_its_remote_on_another_machine() -> anyh
     let inside = checkout.join("src").to_string_lossy().into_owned();
 
     assert_eq!(
-        place_folder(&handle, mac, "mac", &inside).await?,
+        place_folder(
+            &handle,
+            crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?,
+            &inside
+        )
+        .await?,
         Some(project)
     );
     assert_eq!(handle.knowledge().locations_on_machine(mac).await?.len(), 1);
@@ -116,7 +125,12 @@ async fn a_remote_on_two_projects_places_nothing() -> anyhow::Result<()> {
     let checkout = repo(tmp.path(), "tether")?;
 
     assert_eq!(
-        place_folder(&handle, machine, "mac", &checkout.to_string_lossy()).await?,
+        place_folder(
+            &handle,
+            crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?,
+            &checkout.to_string_lossy()
+        )
+        .await?,
         None
     );
     assert!(
@@ -141,8 +155,18 @@ async fn a_repository_no_project_holds_gets_one_project_across_machines() -> any
     let here = repo(tmp.path(), "here")?;
     let there = repo(tmp.path(), "there")?;
 
-    let first = place_folder(&handle, mac, "mac", &here.to_string_lossy()).await?;
-    let second = place_folder(&handle, omit, "omit", &there.to_string_lossy()).await?;
+    let first = place_folder(
+        &handle,
+        crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?,
+        &here.to_string_lossy(),
+    )
+    .await?;
+    let second = place_folder(
+        &handle,
+        crate::store::persistence::test_support::seed_machine(handle.pool(), omit).await?,
+        &there.to_string_lossy(),
+    )
+    .await?;
 
     assert!(first.is_some());
     assert_eq!(first, second);
@@ -168,7 +192,13 @@ async fn a_clone_in_a_scratch_folder_makes_no_project() -> anyhow::Result<()> {
     let clone = repo(tmp.path(), "clone")?;
 
     assert_eq!(
-        place_folder(&handle, Uuid::new_v4(), "mac", &clone.to_string_lossy()).await?,
+        place_folder(
+            &handle,
+            crate::store::persistence::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
+            &clone.to_string_lossy()
+        )
+        .await?,
         None
     );
 
@@ -187,7 +217,13 @@ async fn a_repository_with_no_remote_makes_no_project() -> anyhow::Result<()> {
     git(&path, &["init", "-q"])?;
 
     assert_eq!(
-        place_folder(&handle, Uuid::new_v4(), "mac", &path.to_string_lossy()).await?,
+        place_folder(
+            &handle,
+            crate::store::persistence::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
+            &path.to_string_lossy()
+        )
+        .await?,
         None
     );
 
@@ -209,7 +245,12 @@ async fn a_folder_outside_a_repository_takes_the_location_above_it() -> anyhow::
     location(&handle, machine, &root.to_string_lossy(), project).await?;
 
     assert_eq!(
-        place_folder(&handle, machine, "mac", &inner.to_string_lossy()).await?,
+        place_folder(
+            &handle,
+            crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?,
+            &inner.to_string_lossy()
+        )
+        .await?,
         Some(project)
     );
 

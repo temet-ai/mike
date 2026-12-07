@@ -6,10 +6,15 @@ use uuid::Uuid;
 
 use crate::llm::model_ref::{ModelRef, Provider};
 
-pub mod nudge;
+pub mod heartbeat;
+pub mod join;
+mod store;
 
-pub use nudge::{Nudges, nudge, nudge_after_failure};
+pub use heartbeat::{first_beat, spawn_heartbeat};
+pub use join::join;
 
+#[cfg(test)]
+mod machine_state_join;
 #[cfg(test)]
 mod tests;
 

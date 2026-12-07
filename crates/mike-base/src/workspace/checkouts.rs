@@ -54,7 +54,6 @@ pub async fn project_or_new(
 pub async fn place_folder(
     persist: &PersistHandle,
     machine: Uuid,
-    machine_name: &str,
     path: &str,
 ) -> Result<Option<i64>, PersistError> {
     let Some(identity) = repo_identity_bounded(Path::new(path)).await else {
@@ -65,7 +64,7 @@ pub async fn place_folder(
     };
     let root = identity.checkout_root.to_string_lossy();
     let location = persist
-        .add_checkout_location(machine, machine_name, &root, project)
+        .add_checkout_location(machine, &root, project)
         .await?;
     if let (Some(location), Some(origin)) = (location, identity.origin_url.as_deref()) {
         persist.set_location_origin(location, origin).await?;

@@ -30,7 +30,15 @@ async fn handle_with_project(
         .await?;
     for root in [repo, "/Users/vimes/projects/temet/temet-proxy"] {
         handle
-            .add_checkout_location(Uuid::new_v4(), "test machine", root, project.id)
+            .add_checkout_location(
+                crate::store::persistence::test_support::seed_machine(
+                    handle.pool(),
+                    Uuid::new_v4(),
+                )
+                .await?,
+                root,
+                project.id,
+            )
             .await?;
     }
     Ok(Some((db, handle, project.id)))

@@ -59,8 +59,11 @@ impl Fixture {
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.path.clone(),
-                machine_uuid: machine,
-                machine_name: format!("host-{machine}"),
+                machine_uuid: crate::store::persistence::test_support::seed_machine(
+                    self.handle.pool(),
+                    machine,
+                )
+                .await?,
                 root_path: format!("/checkout/{machine}"),
             })
             .await?;

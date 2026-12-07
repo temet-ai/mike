@@ -17,7 +17,7 @@ pub(super) async fn resolve_from_cwd(
     session: Uuid,
     cwd: &str,
 ) {
-    match cwd_project(state, handle, session, cwd).await {
+    match cwd_project(handle, session, cwd).await {
         Ok(Some(project)) => {
             state
                 .session_projects
@@ -37,7 +37,6 @@ pub(super) async fn resolve_from_cwd(
 }
 
 async fn cwd_project(
-    state: &LaunchState,
     handle: &PersistHandle,
     session: Uuid,
     cwd: &str,
@@ -47,7 +46,7 @@ async fn cwd_project(
     {
         return Ok(Some(project));
     }
-    let Some(machine) = state.resolve_host_machine_uuid().await else {
+    let Some(machine) = handle.host_machine() else {
         return Ok(None);
     };
     let identity = repo_identity_bounded(Path::new(cwd)).await;

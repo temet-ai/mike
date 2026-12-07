@@ -143,23 +143,18 @@ impl SettingsService {
             .await
     }
 
-    pub async fn own_machine(&self) -> Option<crate::machine_identity::MachineIdentity> {
-        crate::machine_identity::load_default()
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "settings: no machine identity"))
-            .ok()
+    pub fn own_machine(&self) -> Option<Uuid> {
+        self.persist.host_machine()
     }
 
     pub async fn machine_view(
         &self,
         machine: Option<Uuid>,
     ) -> Result<MachineView, SettingsServiceError> {
-        let own = self.own_machine().await;
-        let machine_uuid = machine.or(own.as_ref().map(|m| m.machine_uuid));
-        let machine_name = match (machine_uuid, &own) {
-            (Some(uuid), Some(own)) if own.machine_uuid == uuid => Some(own.machine_name.clone()),
-            (Some(uuid), _) => self.persist.machine_name(uuid).await?,
-            (None, _) => None,
+        let machine_uuid = machine.or(self.own_machine());
+        let machine_name = match machine_uuid {
+            Some(uuid) => self.persist.machine_name(uuid).await?,
+            None => None,
         };
         let own_values = match machine_uuid {
             Some(uuid) => self.persist.fetch_machine_settings(uuid).await?,
@@ -209,13 +204,10 @@ impl SettingsService {
             Some(uuid) => Ok(uuid),
             None => self
                 .own_machine()
-                .await
-                .map(|m| m.machine_uuid)
                 .ok_or_else(|| SettingsServiceError::InvalidValue {
                     key: key.to_owned(),
-                    reason: "this machine has no identity file (machine.json in the mike state \
-                             directory), so a machine-scoped value has no machine to belong to; \
-                             name the machine in the request"
+                    reason: "this server has not joined mike as a machine, so a machine-scoped \
+                             value has no machine to belong to; name the machine in the request"
                         .to_owned(),
                 }),
         }

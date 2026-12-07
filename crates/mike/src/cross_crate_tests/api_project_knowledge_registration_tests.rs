@@ -63,10 +63,10 @@ impl Harness {
         machine: Uuid,
         root: &str,
     ) -> anyhow::Result<(StatusCode, Value)> {
+        crate::store::persistence::test_support::seed_machine(self.handle.pool(), machine).await?;
         self.post(
             "/api/knowledge/locations",
-            json!({"project": project, "machine_uuid": machine,
-                   "machine_name": "machine", "root_path": root}),
+            json!({"project": project, "machine_uuid": machine, "root_path": root}),
         )
         .await
     }

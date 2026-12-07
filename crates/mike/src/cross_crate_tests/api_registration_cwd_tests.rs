@@ -22,17 +22,9 @@ impl Harness {
         let handle = PersistHandle::connect(&db.database_url).await?;
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
-        let machine = match state.host_machine_uuid.get() {
-            Some(resolved) => *resolved,
-            None => {
-                let generated = Uuid::new_v4();
-                state
-                    .host_machine_uuid
-                    .set(generated)
-                    .map_err(|_| anyhow::anyhow!("host machine identity resolved concurrently"))?;
-                generated
-            }
-        };
+        let machine = Uuid::new_v4();
+        crate::machine_state::join::join_as(&handle, machine, &format!("test-{machine}"), &[])
+            .await?;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let router = crate::app::inspect_router_on(state, listener.local_addr()?);
         let base = format!("http://{}", listener.local_addr()?);
@@ -68,7 +60,7 @@ impl Harness {
             .post(
                 "/api/knowledge/locations",
                 json!({"project": project["project_uuid"], "machine_uuid": self.machine,
-                       "machine_name": "host", "root_path": root}),
+                       "root_path": root}),
             )
             .await?;
         Ok(serde_json::from_value(location["location_uuid"].clone())?)

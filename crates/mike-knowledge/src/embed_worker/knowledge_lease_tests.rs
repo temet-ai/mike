@@ -15,10 +15,10 @@ async fn a_machine_whose_embedder_fails_leaves_the_lease_to_one_that_works() -> 
     let (_server, service) = embedding_server().await;
     let failing = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(Uuid::new_v4());
+        .as_machine(Uuid::new_v4());
     let working = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(Uuid::new_v4());
+        .as_machine(Uuid::new_v4());
     let mut open = breaker();
     for _ in 0..3 {
         open.record(false, Instant::now());

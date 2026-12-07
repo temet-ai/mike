@@ -20,14 +20,10 @@ pub async fn bind_by_repo(
     let Some(project_id) = project_or_new(persist, machine, &identity).await? else {
         return Ok(None);
     };
-    let Ok(machine_identity) = crate::machine_identity::load_default().await else {
-        return Ok(None);
-    };
     let checkout_root = identity.checkout_root.to_string_lossy();
     let adoption = RepoLocationAdoption {
         session,
         machine,
-        machine_name: &machine_identity.machine_name,
         checkout_root: &checkout_root,
         project_id,
     };

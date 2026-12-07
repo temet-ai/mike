@@ -13,7 +13,6 @@ const FILE_NAME: &str = "machine.json";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct MachineIdentity {
     pub machine_uuid: Uuid,
-    pub machine_name: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -96,23 +95,11 @@ pub async fn load_or_create_in(state_dir: &Path) -> Result<MachineIdentity, Mach
     }
     let fresh = MachineIdentity {
         machine_uuid: Uuid::new_v4(),
-        machine_name: host_name().await,
     };
     create_once(state_dir, &path, &fresh).await?;
     read_file(&path)
         .await?
         .ok_or(MachineIdentityError::Missing { path })
-}
-
-async fn host_name() -> String {
-    tokio::process::Command::new("hostname")
-        .output()
-        .await
-        .ok()
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown".to_owned())
 }
 
 async fn create_once(

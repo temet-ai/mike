@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT boot_id AS \"boot_id!\" FROM state.machine_beat WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "boot_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.machine_beat",
+            "name": "boot_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e313d20fa901fde1dcda2e9ff6468a21ade40d9104805e4220867df94a4956c3"
+}

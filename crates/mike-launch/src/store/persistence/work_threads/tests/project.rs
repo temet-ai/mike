@@ -23,7 +23,12 @@ async fn a_registered_location_outranks_a_bare_project_path_and_two_locations_ar
         .define_knowledge_project("canonical", Uuid::new_v4())
         .await?;
     f.handle
-        .add_checkout_location(Uuid::new_v4(), "machine", "/shared/checkout", canonical.id)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(f.handle.pool(), Uuid::new_v4())
+                .await?,
+            "/shared/checkout",
+            canonical.id,
+        )
         .await?;
 
     let by_location = f
@@ -39,8 +44,8 @@ async fn a_registered_location_outranks_a_bare_project_path_and_two_locations_ar
         .await?;
     f.handle
         .add_checkout_location(
-            Uuid::new_v4(),
-            "other machine",
+            crate::store::persistence::test_support::seed_machine(f.handle.pool(), Uuid::new_v4())
+                .await?,
             "/shared/checkout",
             rival.id,
         )

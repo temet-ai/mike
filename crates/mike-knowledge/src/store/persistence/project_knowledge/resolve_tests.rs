@@ -98,7 +98,12 @@ async fn resolve_knowledge_project_by_location_root_returns_the_owning_project()
     let project = seed(&fx.handle, "/r/by-root/home", "home", None).await?;
     fx.handle
         .knowledge()
-        .add_checkout_location(Uuid::new_v4(), "host", "/r/by-root/checkout", project.id)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(fx.handle.pool(), Uuid::new_v4())
+                .await?,
+            "/r/by-root/checkout",
+            project.id,
+        )
         .await?
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
 
@@ -164,7 +169,12 @@ async fn resolve_knowledge_project_shared_path_names_every_match_with_its_uuid()
     let other = seed(&fx.handle, "/r/shared/gg", "gg", None).await?;
     fx.handle
         .knowledge()
-        .add_checkout_location(Uuid::new_v4(), "host", "/r/shared/radar", other.id)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(fx.handle.pool(), Uuid::new_v4())
+                .await?,
+            "/r/shared/radar",
+            other.id,
+        )
         .await?
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
 

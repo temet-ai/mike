@@ -184,7 +184,7 @@ fn disabled(service: &EmbeddingService) -> EmbeddingService {
 async fn machine_handle(url: &str) -> anyhow::Result<PersistHandle> {
     Ok(PersistHandle::connect(url)
         .await?
-        .with_llm_machine(Uuid::new_v4()))
+        .as_machine(Uuid::new_v4()))
 }
 
 #[tokio::test]

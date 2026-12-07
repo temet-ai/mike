@@ -127,10 +127,7 @@ async fn run(
     events: Receiver<ProxyEvent>,
     shutdown: CancellationToken,
 ) {
-    ctx.machine = crate::machine_identity::load_default()
-        .await
-        .ok()
-        .map(|m| m.machine_uuid);
+    ctx.machine = ctx.persist.host_machine();
     ctx.repo_root = logs_collect::discover_root().await;
     let mut schedule = Schedule {
         events: Some(events),

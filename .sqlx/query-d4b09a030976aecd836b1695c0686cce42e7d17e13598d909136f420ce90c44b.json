@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.machines SET sidecar_version = $2, sidecar_seen_at = now()\n              WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4b09a030976aecd836b1695c0686cce42e7d17e13598d909136f420ce90c44b"
+}

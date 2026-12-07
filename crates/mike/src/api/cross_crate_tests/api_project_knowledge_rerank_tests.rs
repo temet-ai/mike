@@ -39,8 +39,11 @@ pub(crate) async fn seed_project_with_documents(harness: &Harness) -> anyhow::Re
         .knowledge()
         .register_project_location(&LocationInput {
             project: project_uuid.clone(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "test".into(),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             root_path: "/work".into(),
         })
         .await?;

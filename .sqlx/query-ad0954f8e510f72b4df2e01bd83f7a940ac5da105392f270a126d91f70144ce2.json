@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM projects.machine_capabilities\n          WHERE machine_uuid = $1 AND capability LIKE 'provider:%'\n            AND capability <> ALL($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad0954f8e510f72b4df2e01bd83f7a940ac5da105392f270a126d91f70144ce2"
+}

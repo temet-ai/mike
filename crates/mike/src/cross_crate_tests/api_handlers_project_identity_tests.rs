@@ -153,7 +153,10 @@ async fn project_lookup_with_non_uuid_returns_400_naming_the_input() -> anyhow::
     Ok(())
 }
 
-async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Value> {
+async fn define_project_with_locations(
+    inspect: &Inspect,
+    handle: &PersistHandle,
+) -> anyhow::Result<Value> {
     let project = inspect
         .post(
             "/api/knowledge/projects",
@@ -161,12 +164,18 @@ async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Valu
         )
         .await?;
     for (machine, root) in [("Studio", "/Users/test/app"), ("Laptop", "/home/test/app")] {
+        let machine_uuid = crate::store::persistence::test_support::seed_named_machine(
+            handle.pool(),
+            Uuid::new_v4(),
+            &format!("{machine} {}", Uuid::new_v4().simple()),
+        )
+        .await?;
         inspect
             .post(
                 "/api/knowledge/locations",
                 json!({
-                    "project": project["project_uuid"], "machine_uuid": Uuid::new_v4(),
-                    "machine_name": machine, "root_path": root
+                    "project": project["project_uuid"], "machine_uuid": machine_uuid,
+                    "root_path": root
                 }),
             )
             .await?;
@@ -197,6 +206,7 @@ async fn assert_lookups_agree(inspect: &Inspect, project: &Value) -> anyhow::Res
         .ok_or_else(|| anyhow::anyhow!("locations missing: {by_uuid}"))?
         .iter()
         .filter_map(|l| l["machine_name"].as_str())
+        .filter_map(|name| name.split_once(' ').map(|(label, _)| label))
         .collect();
     assert_eq!(machines, ["Laptop", "Studio"]);
     let first = &by_uuid["locations"][0];
@@ -277,7 +287,7 @@ async fn project_lookups_return_one_identity_and_the_list_carries_it() -> anyhow
     let handle = PersistHandle::connect(&db.database_url).await?;
     state.persist = Some(handle.clone());
     let inspect = Inspect::start(state).await?;
-    let project = define_project_with_locations(&inspect).await?;
+    let project = define_project_with_locations(&inspect, &handle).await?;
     assert_lookups_agree(&inspect, &project).await?;
     assert_list_carries_uuids(&inspect, &project).await?;
     assert_legacy_path_and_misses(&inspect, &handle).await?;

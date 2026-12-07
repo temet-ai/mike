@@ -41,7 +41,7 @@ pub struct RepoLocation {
 
 impl PersistHandle {
     pub async fn fetch_settings(&self) -> Result<Vec<(String, serde_json::Value)>, PersistError> {
-        let machine = self.llm_machine_uuid().await;
+        let machine = self.host_machine();
         self.fetch_settings_for_machine(machine).await
     }
 

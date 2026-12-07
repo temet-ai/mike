@@ -122,7 +122,7 @@ fn decision_is_fresh_until_its_deadline() {
 
 #[test]
 fn memo_returns_the_remembered_verdict_only_for_its_fresh_period() {
-    let memo = LeaseMemo::for_machine(Uuid::new_v4());
+    let memo = LeaseMemo::default();
     let start = Instant::now();
     let waiting = Verdict {
         held: false,
@@ -142,13 +142,6 @@ fn memo_returns_the_remembered_verdict_only_for_its_fresh_period() {
     );
 }
 
-#[test]
-fn memo_for_machine_presets_the_machine_identity() {
-    let machine = Uuid::new_v4();
-    let memo = LeaseMemo::for_machine(machine);
-    assert_eq!(memo.machine.get().copied(), Some(machine));
-}
-
 fn expired_at_once(held: bool) -> Option<Verdict> {
     Some(Verdict {
         held,
@@ -159,7 +152,7 @@ fn expired_at_once(held: bool) -> Option<Verdict> {
 #[tokio::test]
 async fn decide_after_an_expired_verdict_hands_its_answer_to_the_next_claim() -> anyhow::Result<()>
 {
-    let memo = LeaseMemo::for_machine(Uuid::new_v4());
+    let memo = LeaseMemo::default();
     let mut seen = Vec::new();
     for held in [true, false, false] {
         let answer = memo
@@ -176,7 +169,7 @@ async fn decide_after_an_expired_verdict_hands_its_answer_to_the_next_claim() ->
 
 async fn claims_once_while_callers_wait(outcome: Option<bool>) -> anyhow::Result<()> {
     const CALLERS: usize = 8;
-    let memo = LeaseMemo::for_machine(Uuid::new_v4());
+    let memo = LeaseMemo::default();
     let gate = memo.claim_gate("single_flight");
     let gate = &gate;
     let claims = std::sync::atomic::AtomicUsize::new(0);
@@ -209,7 +202,7 @@ async fn decide_with_concurrent_callers_shares_a_failed_claim_without_retrying()
 
 #[tokio::test]
 async fn decide_after_a_failed_claim_claims_again_for_a_later_caller() -> anyhow::Result<()> {
-    let memo = LeaseMemo::for_machine(Uuid::new_v4());
+    let memo = LeaseMemo::default();
     assert_eq!(memo.decide("retry", |_| async { None }).await, None);
     assert_eq!(
         memo.decide("retry", |_| async {

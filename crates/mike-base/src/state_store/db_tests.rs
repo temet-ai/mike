@@ -108,7 +108,7 @@ async fn shutdown_flush_saves_dirty_keys_and_records_unsaved() -> anyhow::Result
     assert_eq!(saved.memos.len(), 1);
 
     let machine = Uuid::new_v4();
-    persist.ensure_machine(machine, "test-machine").await?;
+    crate::store::persistence::test_support::seed_machine(persist.pool(), machine).await?;
     let boot_id = persist
         .insert_boot(&BootRow {
             machine_uuid: machine,

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
@@ -80,19 +80,11 @@ type ClaimGate = Arc<Mutex<Option<Attempt>>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct LeaseMemo {
-    machine: Arc<OnceCell<Uuid>>,
     decisions: Arc<DashMap<&'static str, Decision>>,
     claims: Arc<DashMap<&'static str, ClaimGate>>,
 }
 
 impl LeaseMemo {
-    fn for_machine(machine: Uuid) -> Self {
-        Self {
-            machine: Arc::new(OnceCell::new_with(Some(machine))),
-            ..Self::default()
-        }
-    }
-
     fn remembered(&self, role: &'static str, now: Instant) -> Option<bool> {
         let decision = *self.decisions.get(role)?;
         decision_is_fresh(decision, now).then_some(decision.held)
@@ -150,26 +142,6 @@ pub struct WorkerLeaseRow {
 }
 
 impl PersistHandle {
-    #[must_use]
-    pub fn with_llm_machine(mut self, machine: Uuid) -> Self {
-        self.llm_leases = LeaseMemo::for_machine(machine);
-        self
-    }
-
-    pub async fn llm_machine_uuid(&self) -> Option<Uuid> {
-        self.llm_leases
-            .machine
-            .get_or_try_init(|| async {
-                crate::machine_identity::load_default()
-                    .await
-                    .map(|identity| identity.machine_uuid)
-            })
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "llm worker lease: no machine identity"))
-            .ok()
-            .copied()
-    }
-
     pub async fn claim_llm_worker_lease(
         &self,
         role: &str,
@@ -255,7 +227,7 @@ impl PersistHandle {
     }
 
     pub async fn holds_worker_role(&self, name: &'static str, loop_interval: Duration) -> bool {
-        let Some(machine) = self.llm_machine_uuid().await else {
+        let Some(machine) = self.host_machine() else {
             return true;
         };
         match self.lease_decision(name, machine, loop_interval).await {

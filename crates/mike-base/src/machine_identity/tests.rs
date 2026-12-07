@@ -32,7 +32,6 @@ async fn read_file_parses_the_file_the_python_collector_writes() -> anyhow::Resu
     let identity = read_file(&path)
         .await?
         .ok_or_else(|| anyhow::anyhow!("identity file was not read"))?;
-    assert_eq!(identity.machine_name, "desktop");
     assert_eq!(
         identity.machine_uuid.to_string(),
         "6f1c5c1e-3a52-4f0b-8a0d-0f8e6a4b9c11"
@@ -77,10 +76,10 @@ async fn load_or_create_in_writes_an_identity_the_collector_can_read() -> anyhow
     let dir = tempfile::tempdir()?;
     let state = dir.path().join("mike");
     let made = load_or_create_in(&state).await?;
-    assert!(!made.machine_name.is_empty());
     let text = tokio::fs::read_to_string(file_in(&state)).await?;
     let parsed: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(parsed["machine_uuid"], made.machine_uuid.to_string());
+    assert!(parsed.get("machine_name").is_none());
     assert_eq!(load_or_create_in(&state).await?, made);
     Ok(())
 }
@@ -90,7 +89,10 @@ async fn load_or_create_in_keeps_an_existing_collector_file() -> anyhow::Result<
     let dir = tempfile::tempdir()?;
     tokio::fs::write(file_in(dir.path()), COLLECTOR_FILE).await?;
     let identity = load_or_create_in(dir.path()).await?;
-    assert_eq!(identity.machine_name, "desktop");
+    assert_eq!(
+        identity.machine_uuid.to_string(),
+        "6f1c5c1e-3a52-4f0b-8a0d-0f8e6a4b9c11"
+    );
     Ok(())
 }
 
