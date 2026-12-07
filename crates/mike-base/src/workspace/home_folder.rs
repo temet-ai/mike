@@ -69,7 +69,7 @@ pub async fn bind_in_machine_home(
     }
     let root = workspace_folder(cwd, &home, &claude_home(&home)).unwrap_or(home);
     let Some(location) = persist
-        .ensure_machine_home_location(machine, &root.to_string_lossy())
+        .ensure_home_location(machine, &root.to_string_lossy())
         .await?
     else {
         return Ok(None);
