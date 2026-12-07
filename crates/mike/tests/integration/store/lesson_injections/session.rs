@@ -249,3 +249,51 @@ async fn session_lessons_empty_session_returns_empty_lists_and_unknown_session_r
 
     Ok(())
 }
+
+#[tokio::test]
+async fn session_lessons_returns_the_sessions_delivery_arm_and_none_without_one()
+-> anyhow::Result<()> {
+    let Some(factory) = TestDb::bootstrap().await? else {
+        eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
+        return Ok(());
+    };
+    let handle_db = factory.acquire_shared().await?;
+    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&handle_db.database_url)
+        .await?;
+
+    let project_id =
+        test_support::seed_project(&pool, &format!("w-session-lessons-arm-{}", Uuid::new_v4()))
+            .await?;
+    let with_arm = Uuid::new_v4().to_string();
+    let without_arm = Uuid::new_v4().to_string();
+    test_support::seed_two_sessions(&pool, &with_arm, &without_arm, project_id).await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_delivery_arms (session_uuid, arm) VALUES ($1::text::uuid, 'mod')",
+    )
+    .bind(&with_arm)
+    .execute(&pool)
+    .await?;
+
+    let Some(result) = handle
+        .lessons()
+        .session_lessons(Uuid::parse_str(&with_arm)?)
+        .await?
+    else {
+        anyhow::bail!("a session that exists must return Some");
+    };
+    assert_eq!(result.arm.as_deref(), Some("mod"));
+
+    let Some(result) = handle
+        .lessons()
+        .session_lessons(Uuid::parse_str(&without_arm)?)
+        .await?
+    else {
+        anyhow::bail!("a session that exists must return Some");
+    };
+    assert_eq!(result.arm, None, "a session with no arm row has no arm");
+
+    Ok(())
+}

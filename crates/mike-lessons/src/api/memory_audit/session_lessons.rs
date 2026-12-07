@@ -62,6 +62,8 @@ pub struct SessionLessonsDto {
     pub injected_count: i64,
     pub recorded: Vec<SessionRecordedLessonDto>,
     pub recorded_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
 }
 
 pub async fn list_session_lessons(
@@ -97,5 +99,42 @@ pub async fn list_session_lessons(
         recorded_count: recorded.len() as i64,
         injected,
         recorded,
+        arm: rows.arm,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionLessonsDto;
+
+    fn dto(arm: Option<&str>) -> SessionLessonsDto {
+        SessionLessonsDto {
+            injected: Vec::new(),
+            injected_count: 0,
+            recorded: Vec::new(),
+            recorded_count: 0,
+            arm: arm.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn session_lessons_json_carries_the_arm_at_top_level() -> serde_json::Result<()> {
+        let json = serde_json::to_value(dto(Some("mod")))?;
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "injected": [], "injected_count": 0,
+                "recorded": [], "recorded_count": 0,
+                "arm": "mod"
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn session_lessons_json_leaves_arm_out_when_the_session_has_none() -> serde_json::Result<()> {
+        let json = serde_json::to_value(dto(None))?;
+        assert!(json.get("arm").is_none(), "arm must be absent, got {json}");
+        Ok(())
+    }
 }
