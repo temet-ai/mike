@@ -18,6 +18,8 @@ pub use nudge::{Nudges, nudge, nudge_after_failure};
 #[cfg(test)]
 mod machine_state_join;
 #[cfg(test)]
+mod machine_state_migrations;
+#[cfg(test)]
 mod tests;
 
 pub const HEARTBEAT_SECS: u64 = 60;
