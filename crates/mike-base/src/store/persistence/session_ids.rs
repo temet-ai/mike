@@ -66,10 +66,6 @@ impl PersistHandle {
     pub fn forget_cached_sessions(&self) {
         self.id_cache.forget_sessions();
     }
-
-    pub fn forget_cached_projects(&self) {
-        self.id_cache.forget_projects();
-    }
 }
 
 impl PersistHandle {

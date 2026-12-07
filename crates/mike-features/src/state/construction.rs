@@ -201,6 +201,7 @@ impl Wired {
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
             code_notes: Arc::new(mike_base::code_notes::CodeNotes::default()),
+            session_projects: crate::store::persistence::project_state::SessionProjectMap::default(),
         };
         (base, remote_control_streams, injection_gate)
     }

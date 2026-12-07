@@ -158,14 +158,21 @@ async fn load_thread_list(
     params: ListThreadsParams,
 ) -> Result<Loaded<Bytes>, Response> {
     let project_ids = match params.project.as_deref() {
-        Some(path) => match handle.get_project_ids_for_path(path).await {
-            Ok(ids) => Some(ids),
-            Err(e) => {
-                tracing::warn!(error = %e, project = path, "list_threads: project_path resolution failed");
+        Some(path) => match handle.select_project_id(path, handle.host_machine()).await {
+            Ok(id) => Some(vec![id]),
+            Err(crate::store::persistence::project_state::Selection::Db(e)) => {
+                tracing::warn!(error = %e, project = path, "list_threads: project resolution failed");
                 return Err(mailbox_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "database_error",
                     "failed to resolve project".to_string(),
+                ));
+            }
+            Err(other) => {
+                return Err(mailbox_error(
+                    StatusCode::BAD_REQUEST,
+                    "unknown_project",
+                    other.to_string(),
                 ));
             }
         },

@@ -122,6 +122,7 @@ pub(super) async fn merge_collisions(
         return Ok(CollisionCounts::default());
     }
     let sessions = repoint_sessions(tx, pairs).await?;
+    carry_location_links(tx, pairs).await?;
     let (sources, documents) = merge_sources(tx, pairs).await?;
     merge_lesson_files(tx, pairs).await?;
     sqlx::query!(
@@ -148,6 +149,50 @@ async fn repoint_sessions(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<u64, sqlx::E
     .execute(&mut **tx)
     .await?
     .rows_affected())
+}
+
+async fn carry_location_links(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE projects.locations l SET parent_location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE l.parent_location_uuid = p.loser AND l.location_uuid <> p.winner",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO projects.location_former_roots (location_uuid, root_path, moved_at)
+         SELECT p.winner, f.root_path, f.moved_at
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+           JOIN projects.location_former_roots f ON f.location_uuid = p.loser
+           JOIN projects.locations w ON w.location_uuid = p.winner
+          WHERE f.root_path <> rtrim(w.root_path, '/')
+         ON CONFLICT (location_uuid, root_path) DO NOTHING",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE launch.fleets f SET location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE f.location_uuid = p.loser",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE launch.runs r SET location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE r.location_uuid = p.loser",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn merge_sources(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<(u64, u64), sqlx::Error> {

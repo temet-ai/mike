@@ -63,6 +63,8 @@ mod tests {
         .await?;
 
         let session_uuid = uuid::Uuid::parse_str(&session_id)?;
+
+        test_util::seed_project(&handle.pool, "bar-project").await?;
         handle
             .assign_session_project(session_uuid, "bar-project")
             .await
@@ -178,6 +180,8 @@ mod tests {
             handle1.snapshot_request(&sidecar).await?;
 
             let session_uuid = uuid::Uuid::parse_str(&session_id)?;
+
+            test_util::seed_project(&handle1.pool, "roundtrip-proj").await?;
             handle1
                 .assign_session_project(session_uuid, "roundtrip-proj")
                 .await

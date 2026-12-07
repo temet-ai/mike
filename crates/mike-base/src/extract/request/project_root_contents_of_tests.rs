@@ -13,11 +13,11 @@ fn extract_project_basic_claude_md_path() {
 }
 
 #[test]
-fn extract_project_worktree_normalized() {
+fn extract_project_worktree_is_its_own_folder() {
     let prompt = "Contents of /Users/user/projects/ai/tools/proxy/.claude/worktrees/xyz/CLAUDE.md (project instructions):";
     assert_eq!(
         extract_project(sig_from_prompt(prompt)),
-        Some("/Users/user/projects/ai/tools/proxy".to_string())
+        Some("/Users/user/projects/ai/tools/proxy/.claude/worktrees/xyz".to_string())
     );
 }
 
@@ -68,11 +68,11 @@ fn extract_project_user_global_plus_project_returns_project() {
 }
 
 #[test]
-fn extract_project_worktree_rules_path() {
+fn extract_project_worktree_rules_path_is_the_worktree() {
     let prompt = "Contents of /Users/user/projects/ai/tools/proxy/.claude/worktrees/abc/.claude/rules/testing.md (instructions):";
     assert_eq!(
         extract_project(sig_from_prompt(prompt)),
-        Some("/Users/user/projects/ai/tools/proxy".to_string())
+        Some("/Users/user/projects/ai/tools/proxy/.claude/worktrees/abc".to_string())
     );
 }
 
@@ -236,7 +236,7 @@ fn user_global_claude_md_does_not_count() {
 }
 
 #[test]
-fn worktree_path_normalized_via_working_directory() {
+fn worktree_working_directory_is_kept_as_the_cwd() {
     let sys = "You are Claude Code.\n\
                Working directory: /Users/x/projects/proxy/.claude/worktrees/foo";
     assert_eq!(
@@ -245,7 +245,7 @@ fn worktree_path_normalized_via_working_directory() {
             system_messages: Vec::new(),
             message_sources: vec![],
         }),
-        Some("/Users/x/projects/proxy".to_string())
+        Some("/Users/x/projects/proxy/.claude/worktrees/foo".to_string())
     );
 }
 

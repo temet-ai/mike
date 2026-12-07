@@ -7,34 +7,59 @@ use super::{
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::RegisteredVia;
 
-async fn heal_project_assignment(
+async fn registration_project(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     session_id: i64,
-    project_path: Option<&str>,
+    machine: Option<uuid::Uuid>,
+    path: Option<&str>,
 ) -> Result<i64, PersistError> {
     let assigned = sqlx::query!(
-        "SELECT project_id, project_resolution FROM sessions.sessions WHERE id = $1",
+        "SELECT project_id, project_resolution, location_uuid FROM sessions.sessions WHERE id = $1",
         session_id,
     )
     .fetch_one(&mut **tx)
     .await?;
-    let (mut project_id, project_resolution) = (assigned.project_id, assigned.project_resolution);
+    let unplaced = assigned.location_uuid.is_none()
+        && matches!(assigned.project_resolution.as_str(), "unresolved" | "git");
+    let (Some(machine), Some(path), true) = (machine, path, unplaced) else {
+        return Ok(assigned.project_id);
+    };
+    let located =
+        crate::store::persistence::project_state::locate::locate_within(&mut **tx, machine, path, None)
+            .await?;
+    Ok(located.map_or(assigned.project_id, |found| found.project_id))
+}
 
-    if let Some(project_path) = project_path.filter(|path| !path.trim().is_empty())
-        && matches!(project_resolution.as_str(), "unresolved" | "git")
-    {
-        project_id = crate::store::persistence::session_projects::upsert_canonical_project(
-            &mut *tx,
-            project_path.trim(),
+impl PersistHandle {
+    async fn place_registered(
+        &self,
+        registered: &mut RegisteredWorkspaceSession,
+        session: uuid::Uuid,
+        path: Option<&str>,
+    ) {
+        let Some(path) = path else {
+            return;
+        };
+        if let Err(error) = self.place_session(session, path).await {
+            tracing::warn!(session_id = %session, path, %error, "registration could not place the session");
+            return;
+        }
+        let placed = sqlx::query!(
+            "SELECT s.project_id, p.project_path, s.project_resolution
+               FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id
+              WHERE s.session_uuid = $1",
+            session,
         )
-        .await?;
-        crate::store::persistence::session_projects::repoint_session_project(
-            &mut *tx, session_id, project_id, "git",
-        )
-        .await?;
+        .fetch_optional(self.pool())
+        .await;
+        if let Ok(Some(placed)) = placed {
+            registered.project_id = placed.project_id;
+            registered.project_path = (placed.project_resolution != "unresolved"
+                && placed.project_path != crate::store::persistence::SENTINEL_PROJECT_PATH)
+                .then_some(placed.project_path);
+            registered.project_resolution = placed.project_resolution;
+        }
     }
-
-    Ok(project_id)
 }
 
 async fn upsert_registration_row(
@@ -246,8 +271,11 @@ impl PersistHandle {
             .execute(&mut *tx)
             .await?;
 
+            let place_by = Some(input.cwd)
+                .filter(|cwd| !cwd.trim().is_empty())
+                .or(input.project_path.filter(|path| !path.trim().is_empty()));
             let project_id =
-                heal_project_assignment(&mut tx, session_id, input.project_path).await?;
+                registration_project(&mut tx, session_id, self.host_machine(), place_by).await?;
 
             if runtime_bounded {
                 sqlx::query!("INSERT INTO runtime.project_identities (project_id) VALUES ($1) ON CONFLICT DO NOTHING", project_id)
@@ -301,8 +329,7 @@ impl PersistHandle {
             if identity_written {
                 self.session_goals_changed(input.session_uuid);
             }
-            self.registrations_changed(Some(input.session_uuid));
-            Ok(RegisteredWorkspaceSession {
+            let mut registered = RegisteredWorkspaceSession {
                 flow_admission,
                 project_id,
                 project_path: (project_resolution != "unresolved"
@@ -311,7 +338,11 @@ impl PersistHandle {
                 project_resolution,
                 registered_via: registered_via_str,
                 lease_expires_at,
-            })
+            };
+            self.place_registered(&mut registered, input.session_uuid, place_by)
+                .await;
+            self.registrations_changed(Some(input.session_uuid));
+            Ok(registered)
         })
         .await
     }

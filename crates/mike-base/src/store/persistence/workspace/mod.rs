@@ -9,7 +9,6 @@ pub use launch_brief::QueuedLaunchBrief;
 pub mod launch_brief;
 pub mod ledger;
 pub mod project_lookup;
-pub use project_lookup::PathMatch;
 pub mod reap;
 pub mod registration;
 pub mod roster;

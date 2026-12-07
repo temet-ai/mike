@@ -1,5 +1,6 @@
 use super::PersistError;
 use super::SENTINEL_PROJECT_PATH;
+
 use super::flow_capture_admission::{
     FLOW_HOOK_EVENT_NAME, FLOW_PRODUCER, FLOW_START_SOURCE_LIVE, capture_admits,
 };
@@ -78,11 +79,7 @@ where
 {
     let row = sqlx::query!(
         r#"WITH p AS (
-                     INSERT INTO projects.projects
-                         (project_path, display_name, first_seen, last_seen)
-                     VALUES ($2, $2, NOW(), NOW())
-                     ON CONFLICT (project_path) DO SELECT
-                     RETURNING id
+                     SELECT id FROM projects.projects WHERE project_path = $2
                  )
                      INSERT INTO sessions.sessions
                          (session_uuid, project_id, first_seen, last_seen,

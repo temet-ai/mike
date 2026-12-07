@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use super::{Bounded, CachedProject, IdCache};
+use super::{Bounded, IdCache};
 
 #[test]
 fn bounded_past_capacity_keeps_newest_half() {
@@ -27,42 +27,17 @@ fn bounded_under_capacity_keeps_every_entry() {
 }
 
 #[test]
-fn session_forget_clears_every_session_and_keeps_projects() {
-    let cache = IdCache::with_capacity(8, 8);
+fn session_forget_clears_every_session() {
+    let cache = IdCache::with_capacity(8);
     let session = Uuid::new_v4();
     cache.remember_session(cache.session_epoch(), session, 7);
-    let project = CachedProject {
-        id: 3,
-        path: "/repo".to_owned(),
-        via_suffix: false,
-    };
-    cache.remember_project("/repo", project.clone());
     cache.forget_sessions();
     assert_eq!(cache.session(&session), None);
-    assert_eq!(cache.project("/repo"), Some(project));
-}
-
-#[test]
-fn project_forget_clears_projects_and_keeps_sessions() {
-    let cache = IdCache::with_capacity(8, 8);
-    let session = Uuid::new_v4();
-    cache.remember_session(cache.session_epoch(), session, 7);
-    cache.remember_project(
-        "/repo",
-        CachedProject {
-            id: 3,
-            path: "/repo".to_owned(),
-            via_suffix: false,
-        },
-    );
-    cache.forget_projects();
-    assert_eq!(cache.project("/repo"), None);
-    assert_eq!(cache.session(&session), Some(7));
 }
 
 #[test]
 fn session_read_before_forget_is_not_remembered() {
-    let cache = IdCache::with_capacity(8, 8);
+    let cache = IdCache::with_capacity(8);
     let session = Uuid::new_v4();
     let read_at = cache.session_epoch();
     cache.forget_sessions();

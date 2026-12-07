@@ -1,11 +1,14 @@
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 use super::PersistHandle;
 use super::error::PersistError;
+use super::project_state::Selection;
 
 #[derive(Debug, Clone)]
 pub struct SessionProjectAssignment {
     pub project_id: i64,
+    pub project_uuid: Uuid,
     pub project_path: String,
     pub cwd: Option<String>,
 }
@@ -13,6 +16,7 @@ pub struct SessionProjectAssignment {
 #[derive(Debug)]
 pub enum AssignSessionProjectError {
     UnknownSession,
+    UnknownProject(Selection),
     Db(PersistError),
 }
 
@@ -28,61 +32,20 @@ impl From<sqlx::Error> for AssignSessionProjectError {
     }
 }
 
-pub async fn upsert_canonical_project(
-    connection: &mut PgConnection,
-    project_path: &str,
-) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"INSERT INTO projects.projects
-             (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         ON CONFLICT (project_path) DO UPDATE
-             SET last_seen = GREATEST(projects.projects.last_seen, EXCLUDED.last_seen)
-         RETURNING COALESCE(merged_into_id, id) AS "id!""#,
-        project_path,
-    )
-    .fetch_one(connection)
-    .await
+impl From<Selection> for AssignSessionProjectError {
+    fn from(selection: Selection) -> Self {
+        match selection {
+            Selection::Db(error) => Self::Db(error),
+            other => Self::UnknownProject(other),
+        }
+    }
 }
 
-pub async fn repoint_session_project(
+pub async fn repoint_requests(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     project_id: i64,
-    resolution: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE sessions.sessions s SET location_uuid = NULL
-        FROM projects.locations l WHERE s.id = $1 AND s.location_uuid = l.location_uuid
-          AND l.project_id <> $2",
-        session_id,
-        project_id
-    )
-    .execute(&mut **tx)
-    .await?;
-    repoint_session_and_requests(tx, session_id, project_id, resolution).await?;
-    repoint_remaining_project_copies(tx, session_id, project_id).await?;
-    Ok(())
-}
-
-async fn repoint_session_and_requests(
-    tx: &mut Transaction<'_, Postgres>,
-    session_id: i64,
-    project_id: i64,
-    resolution: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE sessions.sessions
-         SET project_id = $2, project_resolution = $3
-         WHERE id = $1
-           AND (project_id, project_resolution) IS DISTINCT FROM ($2, $3)",
-        session_id,
-        project_id,
-        resolution,
-    )
-    .execute(&mut **tx)
-    .await?;
-
     sqlx::query!(
         "UPDATE requests.requests SET project_id = $2
           WHERE session_id = $1 AND project_id IS DISTINCT FROM $2",
@@ -94,7 +57,7 @@ async fn repoint_session_and_requests(
     Ok(())
 }
 
-async fn repoint_remaining_project_copies(
+pub async fn repoint_project_copies(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     project_id: i64,
@@ -141,20 +104,15 @@ async fn repoint_remaining_project_copies(
 impl PersistHandle {
     pub async fn assign_session_project(
         &self,
-        session_uuid: uuid::Uuid,
-        target_project_path: &str,
+        session_uuid: Uuid,
+        project: &str,
     ) -> Result<SessionProjectAssignment, AssignSessionProjectError> {
-        let target = target_project_path.trim();
-        if target.is_empty() {
-            return Err(AssignSessionProjectError::Db(PersistError::Database(
-                sqlx::Error::Protocol("target project path must not be empty".to_string()),
-            )));
-        }
-
+        let state = self.select_project(project, self.host_machine()).await?;
         crate::metrics::time_db("assign_session_project", async move {
             let mut tx = self.pool.begin().await?;
             let session = sqlx::query!(
-                "SELECT id, cwd FROM sessions.sessions WHERE session_uuid = $1",
+                "SELECT id, cwd, project_id FROM sessions.sessions
+                  WHERE session_uuid = $1 FOR NO KEY UPDATE",
                 session_uuid,
             )
             .fetch_optional(&mut *tx)
@@ -163,16 +121,25 @@ impl PersistHandle {
                 tx.rollback().await?;
                 return Err(AssignSessionProjectError::UnknownSession);
             };
-            let (session_id, cwd) = (session.id, session.cwd);
-
-            let project_id = upsert_canonical_project(&mut tx, target).await?;
-            repoint_session_project(&mut tx, session_id, project_id, "operator").await?;
+            sqlx::query!(
+                "UPDATE sessions.sessions
+                    SET project_id = $2, project_resolution = 'operator', location_uuid = NULL
+                  WHERE id = $1",
+                session.id,
+                state.id,
+            )
+            .execute(&mut *tx)
+            .await?;
+            if session.project_id != state.id {
+                repoint_requests(&mut tx, session.id, state.id).await?;
+                repoint_project_copies(&mut tx, session.id, state.id).await?;
+            }
             tx.commit().await?;
-
             Ok(SessionProjectAssignment {
-                project_id,
-                project_path: target.to_string(),
-                cwd,
+                project_id: state.id,
+                project_uuid: state.project_uuid,
+                project_path: state.project_path,
+                cwd: session.cwd,
             })
         })
         .await

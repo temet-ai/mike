@@ -51,6 +51,8 @@ mod tests {
         .await?;
 
         let session_uuid = uuid::Uuid::parse_str(&session_id)?;
+
+        test_util::seed_project(&handle.pool, "foo-project").await?;
         let assignment = handle
             .assign_session_project(session_uuid, "foo-project")
             .await
