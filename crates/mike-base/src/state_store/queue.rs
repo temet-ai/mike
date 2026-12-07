@@ -76,10 +76,6 @@ impl WriteQueue {
             .collect()
     }
 
-    pub fn pending_value(&self, key: &RowKey) -> Option<RowValue> {
-        self.lock().get(key).map(|pending| pending.value.clone())
-    }
-
     pub(crate) fn take_due(&self, now: Instant, all: bool) -> Vec<(RowKey, Pending)> {
         let mut pending = self.lock();
         let due: Vec<RowKey> = pending

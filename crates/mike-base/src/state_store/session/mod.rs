@@ -288,6 +288,7 @@ impl SessionMemos {
         }
     }
 
+    #[cfg(test)]
     pub fn memo_count(&self) -> usize {
         let inner = self.lock();
         inner

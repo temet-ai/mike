@@ -230,7 +230,11 @@ impl RequestStage for WorkspaceBriefingStage {
             );
             return;
         }
-        if !crate::state_store::session_memos().is_known(ctx.session_id) {
+        if ctx
+            .state
+            .workspace_roster_deliveries
+            .state_unknown(ctx.session_id)
+        {
             body.record_unchanged(
                 "workspace_briefing",
                 "workspace_briefing",
