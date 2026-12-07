@@ -43,6 +43,9 @@
 	});
 
 	const projectPath = $derived(project?.project_path ?? projectSelector);
+	const projectTitle = $derived(
+		project === null ? 'Project' : (project.custom_name ?? project.project_path)
+	);
 	const backHref = $derived(resolve(projectHref(project?.project_uuid, projectPath)));
 	const projectNotFound = $derived(!projectsLoading && projectsError === null && project === null);
 
@@ -90,7 +93,7 @@
 </script>
 
 <svelte:head>
-	<title>Session map — {projectPath || 'Project'} — mike</title>
+	<title>Session map — {projectTitle} — mike</title>
 </svelte:head>
 
 <section class="peg-page" aria-label="Project embedding graph">
@@ -107,12 +110,14 @@
 		</span>
 		<div class="peg-header__titles">
 			<h2 class="peg-title">Session map</h2>
-			<span class="peg-subtitle">
-				{projectPath}
-				{#if data && data.centroid.present}
-					· {data.nodes.length} of {data.centroid.session_count} sessions plotted
-				{/if}
-			</span>
+			{#if project !== null}
+				<span class="peg-subtitle">
+					{projectTitle}
+					{#if data && data.centroid.present}
+						· {data.nodes.length} of {data.centroid.session_count} sessions plotted
+					{/if}
+				</span>
+			{/if}
 		</div>
 	</header>
 
@@ -135,7 +140,7 @@
 			<LoadErrorBanner
 				title="Project not found"
 				detail={`No project matches "${projectSelector}".`}
-				hint="It may have been renamed, or its captured sessions may have aged out."
+				hint="It may have been removed, or its captured sessions may have aged out."
 				backHref="/projects"
 				backLabel="Back to projects"
 			/>

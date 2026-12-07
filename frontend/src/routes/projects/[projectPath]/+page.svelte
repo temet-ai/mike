@@ -47,6 +47,9 @@
 
 	/** The project's own path, which the panels below query by. */
 	const projectPath = $derived(project?.project_path ?? projectSelector);
+	const projectTitle = $derived(
+		project === null ? 'Project' : (project.custom_name ?? project.project_path)
+	);
 	const notFound = $derived(!loading && error === null && project === null);
 
 	async function renameProject(path: string, customName: string | null): Promise<void> {
@@ -68,7 +71,7 @@
 </script>
 
 <svelte:head>
-	<title>{projectPath || 'Project'} — mike</title>
+	<title>{projectTitle} — mike</title>
 </svelte:head>
 
 <section class="flex h-full flex-col overflow-hidden" data-slot="project-detail-page">
@@ -84,7 +87,7 @@
 		{#if project !== null}
 			<ProjectIdentityHeading {project} onRenameProject={renameProject} />
 		{:else}
-			<PageIntro title={projectPath || 'Project'} />
+			<PageIntro title="Project" />
 		{/if}
 	</header>
 
@@ -110,7 +113,7 @@
 			<LoadErrorBanner
 				title="Project not found"
 				detail={`No project matches "${projectSelector}".`}
-				hint="It may have been renamed, or its captured sessions may have aged out."
+				hint="It may have been removed, or its captured sessions may have aged out."
 				backHref="/projects"
 				backLabel="Back to projects"
 			/>
