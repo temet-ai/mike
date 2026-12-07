@@ -6,9 +6,9 @@ argument-hint: <mod name>
 
 # Testing a mod
 
-Read first: `~/.claude/skills/claude-code-docs/docs/plugins/mods/test.md`
-(<https://code.claude.com/docs/en/plugins/mods/test>), and `troubleshoot.md` beside it
-(<https://code.claude.com/docs/en/plugins/mods/troubleshoot>) when a mod does nothing. The kit's
+Read first: <https://code.claude.com/docs/en/plugins/mods/test>, and
+<https://code.claude.com/docs/en/plugins/mods/troubleshoot> when a mod does nothing
+(a local copy, when the `claude-code-docs` skill is installed, is under `~/.claude/skills/claude-code-docs/docs/plugins/`). The kit's
 types are in `mods/<name>/.claude-plugin/types/claude-code/index.d.ts` (`Mounted`, `MountedMembers`,
 `MountPressTarget`, `MountInputTarget`).
 

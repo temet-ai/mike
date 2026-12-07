@@ -13,7 +13,7 @@ Name the area from the files the plan changes in your first finding line, and re
 - the proxy and request path (`crates/mike-features/src/proxy/`, `crates/proxy-forward`): `docs/REQUEST_FLOW.md`, `.claude/rules/agent-behavior-and-data.md`;
 - workers, steerers, judges and side calls: `docs/ARCHITECTURE.md`'s worker sections, `.claude/rules/rust-database-reliability.md`;
 - the database and migrations (`crates/*/src/store/`, `crates/mike-base/src/store/persistence/migrations/`): the `database-migrations` skill;
-- the SPA (`frontend/`): `.claude/rules/visual-design-and-ui.md` and the `frontend-review` skill;
+- the SPA (`frontend/`): `.claude/rules/visual-design-and-ui.md` (its "Checking visual work" section) and the `frontend-review` skill when installed;
 - scripts (`scripts/`), mods (`mods/`) or the MCP bridge (`crates/mike-mcp/`): the module's own head and tests.
 
 A plan across areas gets each area's risks.

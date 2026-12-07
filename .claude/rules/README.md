@@ -18,7 +18,8 @@ summary: Rule groups, loading scope and maintenance.
 
 ## Loading and scope
 
-`workflow-and-documentation.md` and the generated `mike-lessons.md` are always loaded. Other groups declare
+`workflow-and-documentation.md` and `mike-lessons.md` are always loaded. mike generates `mike-lessons.md` in
+each checkout from its accepted lessons; a fresh clone has none until mike writes it. Other groups declare
 `paths:`; each section applies only to its named concern. Grouping broadens the context
 loaded for a matching file, not the scope of each instruction. Keep the files top-level
 for rule discovery.

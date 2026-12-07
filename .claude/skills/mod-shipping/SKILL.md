@@ -6,11 +6,10 @@ argument-hint: <mod name, or "all">
 
 # Shipping a mod
 
-Read first: `~/.claude/skills/claude-code-docs/docs/plugins/loading.md`
-(<https://code.claude.com/docs/en/plugins/loading>) for plugin ids and scopes,
-`~/.claude/skills/claude-code-docs/docs/plugins/mods/overview.md`
-(<https://code.claude.com/docs/en/plugins/mods/overview>) for where mods run, and "Developing one" and
-"Sharing a mod" in `~/.claude/skills/claude-code-docs/docs/plugins/mods/reference.md`.
+Read first: <https://code.claude.com/docs/en/plugins/loading> for plugin ids and scopes,
+<https://code.claude.com/docs/en/plugins/mods/overview> for where mods run, and "Developing one" and
+"Sharing a mod" in <https://code.claude.com/docs/en/plugins/mods/reference>
+(a local copy, when the `claude-code-docs` skill is installed, is under `~/.claude/skills/claude-code-docs/docs/plugins/`).
 
 ## Global: every project (the default here)
 

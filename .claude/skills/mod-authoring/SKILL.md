@@ -13,22 +13,22 @@ link points at the checkout, and an interactive session reloads a mod when its f
 
 ## Read the documentation first, not memory
 
-The official docs are kept locally by the `claude-code-docs` skill. Read the page that answers the
-question; each is also on the web at the URL shown.
+Read the official page that answers the question, on the web at the URL shown. When the
+`claude-code-docs` skill is installed, it keeps a local copy of each page.
 
-| Question | Local page (`~/.claude/skills/claude-code-docs/docs/plugins/mods/`) | Web |
+| Question | Web | Local copy, when installed (`~/.claude/skills/claude-code-docs/docs/plugins/mods/`) |
 |---|---|---|
-| What a mod can do, where mods run | `overview.md` | <https://code.claude.com/docs/en/plugins/mods/overview> |
-| The write, reload, validate loop | `create.md` | <https://code.claude.com/docs/en/plugins/mods/create> |
-| Every event, method, render site, element and limit | `reference.md` | <https://code.claude.com/docs/en/plugins/mods/reference> |
-| Hooks on tool calls, prompts, turns; matchers; other mods | `events.md` | <https://code.claude.com/docs/en/plugins/mods/events> |
-| Commands, tools, model calls, timers, files, network, messaging | `api.md` | <https://code.claude.com/docs/en/plugins/mods/api> |
-| Panes, bands, buttons, fields, state | `interface.md`, `gallery.md` | <https://code.claude.com/docs/en/plugins/mods/interface> |
-| Tests | `test.md` | <https://code.claude.com/docs/en/plugins/mods/test> |
-| "My mod does nothing" | `troubleshoot.md` | <https://code.claude.com/docs/en/plugins/mods/troubleshoot> |
-| Managed settings and policy | `admin.md` | <https://code.claude.com/docs/en/plugins/mods/admin> |
-| How plugins load, ids, `@inline` / `@skills-dir` | `../loading.md` | <https://code.claude.com/docs/en/plugins/loading> |
-| `plugin.json` fields | `../manifest-reference.md` | <https://code.claude.com/docs/en/plugins/manifest-reference> |
+| What a mod can do, where mods run | <https://code.claude.com/docs/en/plugins/mods/overview> | `overview.md` |
+| The write, reload, validate loop | <https://code.claude.com/docs/en/plugins/mods/create> | `create.md` |
+| Every event, method, render site, element and limit | <https://code.claude.com/docs/en/plugins/mods/reference> | `reference.md` |
+| Hooks on tool calls, prompts, turns; matchers; other mods | <https://code.claude.com/docs/en/plugins/mods/events> | `events.md` |
+| Commands, tools, model calls, timers, files, network, messaging | <https://code.claude.com/docs/en/plugins/mods/api> | `api.md` |
+| Panes, bands, buttons, fields, state | <https://code.claude.com/docs/en/plugins/mods/interface> | `interface.md`, `gallery.md` |
+| Tests | <https://code.claude.com/docs/en/plugins/mods/test> | `test.md` |
+| "My mod does nothing" | <https://code.claude.com/docs/en/plugins/mods/troubleshoot> | `troubleshoot.md` |
+| Managed settings and policy | <https://code.claude.com/docs/en/plugins/mods/admin> | `admin.md` |
+| How plugins load, ids, `@inline` / `@skills-dir` | <https://code.claude.com/docs/en/plugins/loading> | `../loading.md` |
+| `plugin.json` fields | <https://code.claude.com/docs/en/plugins/manifest-reference> | `../manifest-reference.md` |
 
 **The types are the final word.** Every loaded mod has this build's API declarations beside it:
 `mods/<name>/.claude-plugin/types/claude-code/index.d.ts` (very large, git-ignored,

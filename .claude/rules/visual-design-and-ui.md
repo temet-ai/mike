@@ -61,4 +61,4 @@ summary: Follow the visual sources, preserve layout and list stability, and use 
 
 ## Checking visual work
 
-Load the `frontend-review` skill (~/.claude/skills/frontend-review) for any visual change and follow its order of work: `look` on the changed screens, then the `frontend-reviewer` agent until PASS, then show the operator. A push of page code is refused without the reviewer's stamp.
+Every visual change is checked in the running app before the operator sees it: screenshots of the changed screens are read, a separate reviewer judges them against the ask until it passes, and only then is the work shown to the operator. When the user-level `frontend-review` skill (~/.claude/skills/frontend-review), `look` and the `frontend-reviewer` agent are installed, use them for this, in that order. A push of page code is refused without the reviewer's stamp where that gate is installed.

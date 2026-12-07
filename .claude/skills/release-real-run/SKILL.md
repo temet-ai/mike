@@ -5,7 +5,7 @@ description: What the release tools need on this host - the clean checkout, pinn
 
 # Release tools on this host
 
-This host has docker, mise, readelf and the toolchain.
+Needs docker, mise, readelf and the toolchain.
 
 ## The candidate build
 

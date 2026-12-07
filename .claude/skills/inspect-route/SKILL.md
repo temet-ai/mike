@@ -5,7 +5,7 @@ description: Add a route to mike's inspect API (crates/mike/src/api/) and its ma
 
 # Inspect route, and a stage that stands aside
 
-The worked example is commit `4f66f23f` (`POST /api/sessions/{id}/context`): read
+The worked example is `POST /api/sessions/{id}/context`: read
 `api/session_context.rs`, `api/session_context/tests.rs` and
 `reminders/client_context_tests.rs` before writing your own.
 

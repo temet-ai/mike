@@ -6,9 +6,9 @@ argument-hint: <mod name and what to draw>
 
 # Drawing a mod's interface
 
-Read first: `~/.claude/skills/claude-code-docs/docs/plugins/mods/interface.md`
-(<https://code.claude.com/docs/en/plugins/mods/interface>) and `gallery.md` beside it
-(<https://code.claude.com/docs/en/plugins/mods/gallery>) for every element with screenshots, then the
+Read first: <https://code.claude.com/docs/en/plugins/mods/interface> and
+<https://code.claude.com/docs/en/plugins/mods/gallery> for every element with screenshots
+(a local copy, when the `claude-code-docs` skill is installed, is under `~/.claude/skills/claude-code-docs/docs/plugins/`), then the
 element's props in `mods/<name>/.claude-plugin/types/claude-code/index.d.ts` (`BoxProps`,
 `TextProps`, `ButtonProps`, `InputProps`, `SelectProps`, `LinkProps`). The pane in
 `mods/mods/hooks/register.tsx` is a worked example of everything below.

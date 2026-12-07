@@ -42,8 +42,7 @@ description: Where mike's OpenAI Codex support lives, the facts its runtime cont
 
 ## Run Codex isolated
 
-The operator's `~/.codex` holds his login (`auth.json`), `config.toml`, a `hooks.json` with a
-SessionStart hook, his sessions and state databases. This checkout also has an untracked
+The operator's `~/.codex` holds his login, config, hooks and sessions. This checkout also has an untracked
 `.codex/` with PreToolUse and Stop gate hooks and an MCP server. Codex picks up the home it is
 given and the project `.codex/` of its working directory.
 

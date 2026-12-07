@@ -76,7 +76,7 @@ When a reason does not apply to a case, say so and do what the case needs.
 
 ## Techniques
 
-Check current browser support (MDN and browser-compat-data, web.dev, Chrome release notes, WebKit blog) before using anything newer than a plain transition, decide what a browser without it shows (the finished state, never a broken one), and guard it with `@supports` or a feature test. The last survey is `artifacts/2026-09-29/motion/research.md`.
+Check current browser support (MDN and browser-compat-data, web.dev, Chrome release notes, WebKit blog) before using anything newer than a plain transition, decide what a browser without it shows (the finished state, never a broken one), and guard it with `@supports` or a feature test.
 
 Candidates by need: `@property` for custom values; `@starting-style` with `transition-behavior: allow-discrete` for appearing and leaving; `interpolate-size`/`calc-size()` for natural height (fallback: the layer's `grid-template-rows` disclose); same-document View Transitions from SvelteKit's `onNavigate`; `sibling-index()` for staggers; scroll-driven timelines and triggers (fallback: `reveal.ts`); `linear()` for springs (a new easing is a token to propose); Svelte `Tween`/`Spring` for followed numbers. Prefer CSS over script, compositor properties over layout, transitions over keyframes. Before changing how an overlay leaves, read how bits-ui decides the exit has finished, since it removes the element then.
 
