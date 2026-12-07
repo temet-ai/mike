@@ -24,7 +24,7 @@ pub use rehydrate::RequestListFilters;
 pub struct SessionListFilters<'a> {
     pub search: Option<&'a str>,
     pub min_request_count: Option<i64>,
-    pub project: Option<&'a str>,
+    pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
 }
 
@@ -119,7 +119,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     },
                     search: filters.search,
                     min_request_count: filters.min_request_count,
-                    project: filters.project,
+                    project_id: filters.project_id,
                     machine: filters.machine,
                 },
             ),

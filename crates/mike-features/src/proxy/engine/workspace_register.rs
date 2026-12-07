@@ -73,7 +73,7 @@ async fn register_via_cell(
 
     let result = cell
         .get_or_try_init(|| async {
-            let mut registered = persist
+            let registered = persist
                 .register_workspace_session(RegisterWorkspaceSession {
                     session_uuid,
                     project_path: None,
@@ -87,14 +87,11 @@ async fn register_via_cell(
                     pid: None,
                 })
                 .await?;
-            super::workspace_location::bind_host_location(
-                state,
-                persist,
-                session_uuid,
-                project_path,
-                &mut registered,
-            )
-            .await;
+            if registered.project_path.is_some() {
+                state
+                    .session_projects
+                    .set(session_id.to_owned(), registered.project_id);
+            }
             Ok::<_, crate::store::persistence::PersistError>(registered)
         })
         .await;

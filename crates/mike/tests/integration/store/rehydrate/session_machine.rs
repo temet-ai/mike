@@ -23,7 +23,7 @@ async fn listed_ids(pool: &sqlx::PgPool, machine: &str) -> anyhow::Result<Vec<St
             window: window(),
             search: None,
             min_request_count: None,
-            project: None,
+            project_id: None,
             machine: Some(machine),
         },
     )
@@ -73,7 +73,7 @@ async fn stamped_session_lists_its_machine_and_the_machine_filter_selects_it() -
             window: window(),
             search: Some(&stamped_uuid.to_string()),
             min_request_count: None,
-            project: None,
+            project_id: None,
             machine: None,
         },
     )

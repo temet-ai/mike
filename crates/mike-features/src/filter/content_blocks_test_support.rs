@@ -23,6 +23,8 @@ pub fn rule_with_id(
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }

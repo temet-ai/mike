@@ -12,6 +12,7 @@ pub mod lifecycle_start;
 pub mod read;
 pub mod retrospective;
 pub mod run_record;
+pub mod scope;
 pub mod seat_prompts;
 pub mod seats;
 pub mod session_lookup;
@@ -29,6 +30,7 @@ pub use carry::{CarryNote, CarryOutcome, NewCarry};
 pub use checks::TreeCheckRow;
 pub use introductions::SlowCommandRow;
 pub use retrospective::FleetCheckoutUser;
+pub use scope::FleetScope;
 pub use run_record::{
     ForkMeasure, InterventionMeasure, MailPair, OperationMeasure, QuestionMeasure, ReportMeasure,
     RunMeasures, RunPatterns, SeatMeasure, TimingMeasure, TokenMeasure,

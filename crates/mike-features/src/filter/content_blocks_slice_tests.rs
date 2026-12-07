@@ -19,7 +19,7 @@ fn slice_drop_removes_matched_slice_only() -> anyhow::Result<()> {
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let block = &v["system"][0];
     assert_eq!(block["text"], "Keep this. Keep that.");
     assert_eq!(block["cache_control"]["type"], "ephemeral");
@@ -38,7 +38,7 @@ fn slice_replace_swaps_first_occurrence_only() -> anyhow::Result<()> {
         FilterAction::Replace,
         Some("gamma"),
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     assert_eq!(v["system"][0]["text"], "gamma beta ALPHA");
     Ok(())
 }
@@ -55,7 +55,7 @@ fn slice_append_inserts_text_after_slice_inside_block() -> anyhow::Result<()> {
         FilterAction::Append,
         Some(" [annotated]"),
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;
@@ -92,7 +92,7 @@ fn multiple_narrowed_rules_compose_on_one_block() -> anyhow::Result<()> {
             Some(" END"),
         ),
     ]);
-    let (v, firing) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, firing) = rewrote(transform_body(&body, &c, None))?;
     assert_eq!(v["system"][0]["text"], "LINE 2. line three. END");
     assert_eq!(
         firing,
@@ -123,7 +123,7 @@ fn whole_block_drop_short_circuits_remaining_rules() -> anyhow::Result<()> {
             Some("must not appear"),
         ),
     ]);
-    let (v, firing) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, firing) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;
@@ -160,7 +160,7 @@ fn whole_block_replace_short_circuits_remaining_rules() -> anyhow::Result<()> {
             Some(" MORE"),
         ),
     ]);
-    let (v, firing) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, firing) = rewrote(transform_body(&body, &c, None))?;
     assert_eq!(
         v["system"][0]["text"], "fresh content",
         "whole-block replace short-circuits; later append must not fire"
@@ -181,7 +181,7 @@ fn slice_offsets_are_correct_with_case_insensitive_non_ascii_text() -> anyhow::R
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     assert_eq!(v["system"][0]["text"], "Übergröße: prose");
     Ok(())
 }

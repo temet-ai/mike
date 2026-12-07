@@ -25,13 +25,14 @@ WITH source_freshness AS (
 SELECT jsonb_build_object('reference', 'artifact:' || r.id, 'body', r.body,
     'title', r.title, 'status', r.status, 'kind', r.kind, 'metadata', r.metadata,
     'revision', r.id, 'content_hash', r.content_hash, 'observed_at', r.observed_at,
-    'path', d.relative_path, 'root_path', s.root_path, 'last_scan_at', s.last_scan_at,
+    'path', d.relative_path, 'root_path', sr.effective_root, 'last_scan_at', s.last_scan_at,
     'location_uuid', loc.location_uuid, 'machine_uuid', COALESCE(loc.machine_uuid, s.machine_uuid),
     'deleted', d.deleted_at IS NOT NULL, 'current', d.current_revision = r.id,
     'freshness', sf.freshness), loc.project_id
 FROM memory.knowledge_revisions r
 JOIN memory.knowledge_documents d ON d.document_uuid = r.document_uuid
 JOIN memory.knowledge_sources s ON s.source_uuid = d.source_uuid
+JOIN memory.knowledge_source_roots sr ON sr.source_uuid = s.source_uuid
 LEFT JOIN projects.locations loc ON loc.location_uuid = s.location_uuid
 JOIN source_freshness sf ON sf.source_uuid = s.source_uuid
 WHERE ($1::bigint IS NULL OR loc.project_id = $1 OR s.machine_uuid IS NOT NULL) AND $2 = 'artifact' AND r.id = $3

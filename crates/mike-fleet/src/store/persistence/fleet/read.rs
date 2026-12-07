@@ -106,16 +106,16 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
 
     pub async fn list_fleet_headers(
         self,
-        project_path: Option<&str>,
+        project_id: Option<i64>,
         limit: i64,
     ) -> Result<Vec<FleetHeaderRow>, PersistError> {
         crate::metrics::time_db("launch_list_fleet_headers", async move {
-            let rows = match project_path {
-                Some(project_path) => {
+            let rows = match project_id {
+                Some(project_id) => {
                     sqlx::query_file_as!(
                         FleetHeaderRow,
                         "src/store/persistence/fleet/list_project_fleet_headers.sql",
-                        project_path,
+                        project_id,
                         limit,
                     )
                     .fetch_all(&self.pool)

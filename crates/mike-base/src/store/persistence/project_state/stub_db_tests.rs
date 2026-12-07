@@ -19,9 +19,10 @@ async fn exists(fx: &Fixture, project: i64) -> anyhow::Result<bool> {
     )
 }
 
-async fn update(fx: &Fixture, set: &str, project: i64) -> anyhow::Result<()> {
-    sqlx::query(&format!("UPDATE projects.projects SET {set} WHERE id = $1"))
+async fn update(fx: &Fixture, sql: &'static str, project: i64, other: i64) -> anyhow::Result<()> {
+    sqlx::query(sql)
         .bind(project)
+        .bind(other)
         .execute(fx.handle.pool())
         .await?;
     Ok(())
@@ -41,9 +42,12 @@ async fn stub_delete_keeps_defined_project_awaiting_location() -> anyhow::Result
     let target = fx.project("target").await?;
     let merged = fx.project("merged").await?;
     let used = fx.project("used").await?;
-    update(&fx, "custom_name = 'kept'", named).await?;
-    update(&fx, "pinned = true", pinned).await?;
-    update(&fx, &format!("merged_into_id = {target}"), merged).await?;
+    let name = "UPDATE projects.projects SET custom_name = 'kept' || $2 WHERE id = $1";
+    let pin = "UPDATE projects.projects SET pinned = $2 > 0 WHERE id = $1";
+    let merge = "UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1";
+    update(&fx, name, named, 1).await?;
+    update(&fx, pin, pinned, 1).await?;
+    update(&fx, merge, merged, target).await?;
     fx.session_on(Some(fx.machine), None, Some((used, None, "operator")))
         .await?;
 

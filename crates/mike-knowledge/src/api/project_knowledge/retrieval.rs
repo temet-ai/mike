@@ -119,7 +119,7 @@ async fn retrieve_with(
     let (vector, fallback) = embed_for(&service, &key, &input.query).await;
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(&input.project)
+        .select_knowledge_project(&input.project)
         .await
         .map_err(knowledge_error)?;
     let searching = search_stage(state, handle, &project, (input, vector.as_ref()), rerank);

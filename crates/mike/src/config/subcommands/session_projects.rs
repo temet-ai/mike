@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Context, Result};
 use clap::Args;
 
 use crate::config::{CliOverrides, load};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::unresolved_session_backfill::ProposedSessionProject;
+use crate::store::persistence::unresolved_session_backfill::BackfillReport;
 use crate::workspace::checkouts::project_for_repo;
 use crate::workspace::git_repo::repo_identity;
 
@@ -32,47 +30,43 @@ pub(super) async fn resolve_session_projects(
     let handle = PersistHandle::connect_existing(database_url)
         .await
         .context("resolve-session-projects: could not connect to the database")?;
-    let wright_project = mike_checkout_project(&handle).await?;
-    place_home_roots(&handle, args.execute).await?;
-    let proposals: Vec<ProposedSessionProject> = handle
-        .propose_unresolved_session_projects(wright_project)
-        .await?
-        .into_iter()
-        .filter(|p| args.rules.is_empty() || args.rules.contains(&p.rule))
-        .collect();
-    report(&proposals, args.examples);
-    if !args.execute {
-        println!("dry run: nothing written; pass --execute to apply");
-        return Ok(());
+    let machine = crate::machine_identity::load_default()
+        .await
+        .context("this machine has no mike identity; it places only its own sessions")?;
+    handle.set_host_machine(machine.machine_uuid);
+    println!(
+        "placing the sessions of {} ({}) only",
+        machine.machine_name, machine.machine_uuid
+    );
+    if args.rules.iter().any(|rule| rule == "replace") {
+        return replace(&handle, args.execute).await;
     }
-    for proposal in &proposals {
-        handle
-            .apply_proposed_session_project(proposal)
-            .await
-            .with_context(|| format!("could not resolve session {}", proposal.session_uuid))?;
-    }
-    println!("applied {} session project(s)", proposals.len());
+    let wright_project = mike_checkout_project(&handle, machine.machine_uuid).await?;
+    let report = handle
+        .backfill_local_sessions(wright_project, args.execute, args.examples)
+        .await?;
+    print_backfill(&report, args.execute);
     Ok(())
 }
 
-async fn place_home_roots(handle: &PersistHandle, execute: bool) -> Result<()> {
-    let roots = handle.unresolved_home_roots().await?;
-    let verb = if execute { "placing" } else { "would place" };
-    for root in &roots {
+async fn replace(handle: &PersistHandle, execute: bool) -> Result<()> {
+    let report = handle.replace_local_sessions(execute).await?;
+    if execute {
         println!(
-            "{verb} {} session(s) under {} on {} in project '{} home'",
-            root.sessions, root.home_root, root.machine_name, root.machine_name
+            "re-placed {} of {} stale session(s) in {} transaction(s); {} became unresolved",
+            report.moved, report.proposed, report.transactions, report.unresolved
         );
-        if execute {
-            handle
-                .ensure_machine_home_location(root.machine_uuid, &root.home_root)
-                .await?;
-        }
+    } else {
+        println!(
+            "{} session(s) sit in a location the placement rule would not give them; {} have no deeper location and would be placed again or become unresolved",
+            report.proposed, report.unresolved
+        );
+        println!("dry run: nothing written; pass --execute to apply");
     }
     Ok(())
 }
 
-async fn mike_checkout_project(handle: &PersistHandle) -> Result<Option<i64>> {
+async fn mike_checkout_project(handle: &PersistHandle, machine: uuid::Uuid) -> Result<Option<i64>> {
     let Some(identity) = std::env::current_dir()
         .ok()
         .and_then(|dir| repo_identity(&dir))
@@ -81,38 +75,22 @@ async fn mike_checkout_project(handle: &PersistHandle) -> Result<Option<i64>> {
         println!("not run from mike's checkout: Wright engineer sessions are left out");
         return Ok(None);
     };
-    let machine = crate::machine_identity::load_default()
-        .await
-        .context("this machine has no mike identity")?
-        .machine_uuid;
     Ok(project_for_repo(handle, machine, &identity).await?)
 }
 
-fn report(proposals: &[ProposedSessionProject], examples: usize) {
-    let mut by_rule: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
-    for proposal in proposals {
-        *by_rule
-            .entry(proposal.rule.as_str())
-            .or_default()
-            .entry(proposal.project_path.as_str())
-            .or_default() += 1;
-    }
+fn print_backfill(report: &BackfillReport, execute: bool) {
+    let verb = if execute { "placed" } else { "would place" };
     println!(
-        "{} unresolved session(s) have a project to take",
-        proposals.len()
+        "{} of {} automatic session(s) with no location {verb}",
+        report.placed, report.candidates
     );
-    for (rule, projects) in &by_rule {
-        println!("rule {rule}: {}", projects.values().sum::<usize>());
-        for (project, count) in projects {
-            println!("  {count:>5}  {project}");
-        }
-        for proposal in proposals.iter().filter(|p| p.rule == *rule).take(examples) {
-            println!(
-                "    e.g. {}  cwd={}  -> {}",
-                proposal.session_uuid,
-                proposal.cwd.as_deref().unwrap_or("(none)"),
-                proposal.project_path
-            );
-        }
+    for (source, count) in &report.by_source {
+        println!("  {count:>5}  {source}");
+    }
+    for (session, cwd, project) in &report.examples {
+        println!("    e.g. {session}  cwd={cwd}  -> {project}");
+    }
+    if !execute {
+        println!("dry run: nothing written; pass --execute to apply");
     }
 }

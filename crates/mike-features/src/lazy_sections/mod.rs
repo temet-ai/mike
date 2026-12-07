@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::conversation::ContinuedReply;
 use crate::conversation::reply::message_has_thinking;
-use crate::filter::{FilterConfig, FilterKind, FilterRule, project_scope_matches};
+use crate::filter::{FilterConfig, FilterKind, FilterRule, rule_applies};
 
 #[derive(Debug)]
 pub enum LazySectionsOutcome {
@@ -22,21 +22,18 @@ pub enum LazySectionsOutcome {
     },
 }
 
-fn active_lazy_rules<'a>(cfg: &'a FilterConfig, project_path: &str) -> Vec<&'a FilterRule> {
+fn active_lazy_rules(cfg: &FilterConfig, project_id: Option<i64>) -> Vec<&FilterRule> {
     cfg.rules
         .iter()
         .filter(|r| {
             matches!(r.kind, FilterKind::LazySection | FilterKind::InjectReminder)
-                && r.enabled
-                && r.project_path
-                    .as_deref()
-                    .is_none_or(|p| project_scope_matches(p, project_path))
+                && rule_applies(r, project_id)
         })
         .collect()
 }
 
-pub fn has_active_rules(cfg: &FilterConfig, project_path: &str) -> bool {
-    !active_lazy_rules(cfg, project_path).is_empty()
+pub fn has_active_rules(cfg: &FilterConfig, project_id: Option<i64>) -> bool {
+    !active_lazy_rules(cfg, project_id).is_empty()
 }
 
 #[derive(Default)]
@@ -97,10 +94,10 @@ fn apply_rule(
 pub fn apply_lazy_sections(
     raw: &[u8],
     cfg: &FilterConfig,
-    project_path: &str,
+    project_id: Option<i64>,
     reply: &ContinuedReply,
 ) -> LazySectionsOutcome {
-    let active = active_lazy_rules(cfg, project_path);
+    let active = active_lazy_rules(cfg, project_id);
     if active.is_empty() {
         return LazySectionsOutcome::Unchanged;
     }

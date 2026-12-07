@@ -27,7 +27,7 @@ fn block_emptied_by_slice_drops_is_dropped_entirely() -> anyhow::Result<()> {
             None,
         ),
     ]);
-    let (v, firing) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, firing) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;
@@ -49,7 +49,7 @@ fn block_left_whitespace_only_by_slice_drop_is_dropped() -> anyhow::Result<()> {
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;
@@ -71,7 +71,7 @@ fn string_system_is_never_touched() -> anyhow::Result<()> {
         None,
     )]);
     assert!(matches!(
-        transform_body(&body, &c, ""),
+        transform_body(&body, &c, None),
         FilterOutcome::Unchanged
     ));
     Ok(())
@@ -95,7 +95,7 @@ fn non_text_blocks_passthrough() -> anyhow::Result<()> {
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["messages"][0]["content"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("content must be array"))?;
@@ -115,7 +115,7 @@ fn malformed_json_returns_unchanged() {
         None,
     )]);
     assert!(matches!(
-        transform_body(b"not json {{{", &c, ""),
+        transform_body(b"not json {{{", &c, None),
         FilterOutcome::Unchanged
     ));
 }
@@ -133,7 +133,7 @@ fn no_matching_block_returns_unchanged() -> anyhow::Result<()> {
         None,
     )]);
     assert!(matches!(
-        transform_body(&body, &c, ""),
+        transform_body(&body, &c, None),
         FilterOutcome::Unchanged
     ));
     Ok(())
@@ -156,7 +156,7 @@ fn replace_with_none_text_keeps_block_untouched_and_warns() -> anyhow::Result<()
         None,
     );
     let c = cfg(vec![bad]);
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
             "expected Unchanged when Replace rule has text=None"
@@ -181,7 +181,7 @@ fn append_with_none_text_keeps_block_untouched_and_warns() -> anyhow::Result<()>
         None,
     );
     let c = cfg(vec![bad]);
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
             "expected Unchanged when Append rule has text=None"

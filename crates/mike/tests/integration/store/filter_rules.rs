@@ -33,6 +33,8 @@ async fn insert_filter_rule_does_not_inherit_updated_at_as_created_at() -> anyho
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -97,6 +99,8 @@ async fn insert_filter_rule_does_not_seed_composition_row() -> anyhow::Result<()
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };

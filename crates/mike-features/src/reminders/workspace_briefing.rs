@@ -244,7 +244,7 @@ impl RequestStage for WorkspaceBriefingStage {
             state: ctx.state,
             body_bytes: body.body(),
             session_id: ctx.session_id,
-            project_path: ctx.project_path,
+            project_path: ctx.cwd,
             request_id: ctx.request_id,
             push_deps: &push_deps,
         })

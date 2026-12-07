@@ -1,5 +1,4 @@
 use super::PersistError;
-use super::SENTINEL_PROJECT_PATH;
 
 use super::flow_capture_admission::{
     FLOW_HOOK_EVENT_NAME, FLOW_PRODUCER, FLOW_START_SOURCE_LIVE, capture_admits,
@@ -79,23 +78,22 @@ where
 {
     let row = sqlx::query!(
         r#"WITH p AS (
-                     SELECT id FROM projects.projects WHERE project_path = $2
+                     SELECT projects.sentinel_id() AS id
                  )
                      INSERT INTO sessions.sessions
                          (session_uuid, project_id, first_seen, last_seen,
                           flow_capture_version, flow_admitted_at, flow_producer,
                           flow_hook_event_name, flow_start_source)
                      SELECT $1::text::uuid, pid.id, NOW(), NOW(),
-                            CASE WHEN $3 THEN 1 END,
-                            CASE WHEN $3 THEN clock_timestamp() END,
-                            CASE WHEN $3 THEN $4 END,
-                            CASE WHEN $3 THEN $5 END,
-                            CASE WHEN $3 THEN $6 END
+                            CASE WHEN $2 THEN 1 END,
+                            CASE WHEN $2 THEN clock_timestamp() END,
+                            CASE WHEN $2 THEN $3 END,
+                            CASE WHEN $2 THEN $4 END,
+                            CASE WHEN $2 THEN $5 END
                        FROM p AS pid
                      ON CONFLICT (session_uuid) DO SELECT
                      RETURNING id AS "id!", project_id AS "project_id!""#,
         session_id,
-        SENTINEL_PROJECT_PATH,
         admits,
         FLOW_PRODUCER,
         FLOW_HOOK_EVENT_NAME,

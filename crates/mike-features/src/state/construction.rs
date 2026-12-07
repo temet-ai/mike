@@ -221,8 +221,33 @@ async fn finish(state: AppState) -> AppState {
     {
         persist.set_host_machine(machine);
     }
+    start_project_state(&state).await;
     log_constructed(&state);
     state
+}
+
+async fn start_project_state(state: &AppState) {
+    use crate::store::persistence::project_state::refresh;
+    let Some(persist) = state.persist.as_ref() else {
+        return;
+    };
+    if let Err(error) = persist.reload_location_index().await {
+        tracing::warn!(%error, "project state: could not load the location index at boot");
+    }
+    refresh::load_session_projects(persist, &state.session_projects).await;
+    refresh::spawn_location_refresher(
+        &state.tracker,
+        persist.clone(),
+        state.change_feed.clone(),
+        state.shutdown(),
+    );
+    refresh::spawn_session_project_sync(
+        &state.tracker,
+        persist.clone(),
+        state.change_feed.clone(),
+        state.shutdown(),
+        state.session_projects.clone(),
+    );
 }
 
 fn log_constructed(state: &AppState) {

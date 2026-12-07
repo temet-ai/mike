@@ -50,7 +50,26 @@ impl Selection {
 
 type Step = Vec<i64>;
 
+impl Selection {
+    pub fn into_persist(self) -> PersistError {
+        match self {
+            Self::Db(error) => error,
+            other => PersistError::UnknownProject(other.to_string()),
+        }
+    }
+}
+
 impl PersistHandle {
+    pub async fn project_filter(&self, selector: Option<&str>) -> Result<Option<i64>, PersistError> {
+        let Some(selector) = selector.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        self.select_project_id(selector, self.host_machine())
+            .await
+            .map(Some)
+            .map_err(Selection::into_persist)
+    }
+
     pub async fn select_project(
         &self,
         selector: &str,

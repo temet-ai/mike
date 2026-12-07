@@ -20,7 +20,7 @@ fn drops_system_text_block_by_xml_tag() -> anyhow::Result<()> {
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;
@@ -48,7 +48,7 @@ fn drops_messages_content_blocks_not_just_system() -> anyhow::Result<()> {
         FilterAction::Drop,
         None,
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["messages"][0]["content"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("content must be array"))?;
@@ -77,7 +77,7 @@ fn system_walk_skips_slice_replace_inside_a_global_scoped_block() -> anyhow::Res
         FilterAction::Replace,
         Some("MUTATED"),
     )]);
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
             "expected Unchanged — a globally-scoped block must never be mutated"
@@ -105,7 +105,7 @@ fn system_walk_skips_append_anchored_before_the_global_block() -> anyhow::Result
         FilterAction::Append,
         Some("INJECTED"),
     )]);
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
             "expected Unchanged — an Append anchored before the global block must not insert ahead of it"
@@ -129,7 +129,7 @@ fn whole_block_replace_preserves_type_and_cache_control() -> anyhow::Result<()> 
         FilterAction::Replace,
         Some("Skills present; invoke by name."),
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let block = &v["system"][0];
     assert_eq!(block["type"], "text");
     assert_eq!(block["text"], "Skills present; invoke by name.");
@@ -152,7 +152,7 @@ fn whole_block_append_inserts_after_match_without_mutating_original() -> anyhow:
         FilterAction::Append,
         Some("House rules: prefer tool calls."),
     )]);
-    let (v, _) = rewrote(transform_body(&body, &c, ""))?;
+    let (v, _) = rewrote(transform_body(&body, &c, None))?;
     let arr = v["system"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("system must be array"))?;

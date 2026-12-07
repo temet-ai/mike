@@ -2,8 +2,10 @@ use std::future::Future;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
-use crate::change_feed::ChangeFeed;
+use super::SessionProjectMap;
+use crate::change_feed::{ChangeFeed, DirtySessions};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 
@@ -48,6 +50,55 @@ pub async fn refresh_locations(persist: &PersistHandle) {
         Ok(done) => tracing::info!(done, "project state: re-placed sessions under new locations"),
         Err(error) => tracing::warn!(%error, "project state: re-placement under new locations failed"),
     }
+}
+
+pub async fn load_session_projects(persist: &PersistHandle, map: &SessionProjectMap) {
+    match persist.placed_session_projects().await {
+        Ok(rows) => map.replace_all(rows),
+        Err(error) => tracing::warn!(%error, "project state: could not load the session projects"),
+    }
+}
+
+async fn sync_dirty_sessions(persist: &PersistHandle, map: &SessionProjectMap, dirty: &DirtySessions) {
+    let drained = dirty.drain();
+    if drained.everything {
+        load_session_projects(persist, map).await;
+        return;
+    }
+    let sessions: Vec<Uuid> = drained
+        .sessions
+        .iter()
+        .filter_map(|session| Uuid::parse_str(session).ok())
+        .collect();
+    if sessions.is_empty() {
+        return;
+    }
+    match persist.session_projects_of(&sessions).await {
+        Ok(rows) => map.apply(rows),
+        Err(error) => tracing::warn!(%error, "project state: could not refresh session projects"),
+    }
+}
+
+pub fn spawn_session_project_sync(
+    tracker: &tokio_util::task::TaskTracker,
+    persist: PersistHandle,
+    feed: ChangeFeed,
+    shutdown: CancellationToken,
+    map: SessionProjectMap,
+) {
+    tracker.spawn(async move {
+        let watched = [RowChangedTable::Sessions];
+        let dirty = feed.subscribe_sessions(&watched);
+        loop {
+            let since = feed.generation();
+            sync_dirty_sessions(&persist, &map, &dirty).await;
+            tokio::select! {
+                biased;
+                () = shutdown.cancelled() => break,
+                _ = feed.wait_for_change(&watched, since, WAKE_AT_LEAST_EVERY) => {}
+            }
+        }
+    });
 }
 
 pub fn spawn_location_refresher(

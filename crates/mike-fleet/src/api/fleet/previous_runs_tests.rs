@@ -58,7 +58,7 @@ async fn the_next_definition_sees_the_previous_runs_findings() -> anyhow::Result
     let path = format!("/tmp/previous-runs-{}", Uuid::new_v4());
     let project = seed_project(persist.pool(), &path).await?;
     let def = FleetDefinition::default();
-    assert_eq!(load(&persist, &path, &def).await, None);
+    assert_eq!(load(&persist, Some(project), &def).await, None);
     persist
         .launch()
         .checkpoint_work_thread(
@@ -92,7 +92,7 @@ async fn the_next_definition_sees_the_previous_runs_findings() -> anyhow::Result
             },
         )
         .await?;
-    let shown = load(&persist, &path, &def)
+    let shown = load(&persist, Some(project), &def)
         .await
         .ok_or_else(|| anyhow::anyhow!("findings not shown"))?;
     assert_eq!(shown.thread, "fleet-runs");

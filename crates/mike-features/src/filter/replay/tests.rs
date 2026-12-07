@@ -168,6 +168,8 @@ fn a_ruleset_edit_invalidates_the_fingerprint() {
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -184,16 +186,16 @@ fn a_ruleset_edit_invalidates_the_fingerprint() {
         rules: vec![disabled_rule],
     };
 
-    let base = ruleset_fingerprint(&before, "");
-    assert_eq!(base, ruleset_fingerprint(&before, ""), "must be stable");
+    let base = ruleset_fingerprint(&before, None);
+    assert_eq!(base, ruleset_fingerprint(&before, None), "must be stable");
     assert_ne!(
         base,
-        ruleset_fingerprint(&touched, ""),
+        ruleset_fingerprint(&touched, None),
         "an edit must differ"
     );
     assert_ne!(
         base,
-        ruleset_fingerprint(&disabled, ""),
+        ruleset_fingerprint(&disabled, None),
         "disabling a rule must differ"
     );
 }

@@ -1,12 +1,16 @@
 use sqlx::{Postgres, Transaction};
 
 use super::lifecycle_rows::FleetRunAdmission;
-use crate::store::persistence::PersistError;
+use super::FleetScope;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::project_state::mark_scope_writer;
+use crate::store::persistence::{PersistError, PersistHandle};
 use crate::store::persistence::launch::{LaunchSurfaceRefs, NewRun};
 
 pub struct FleetLaunchAdmission {
     transaction: Transaction<'static, Postgres>,
     run_id: String,
+    persist: PersistHandle,
 }
 
 impl FleetLaunchAdmission {
@@ -61,6 +65,17 @@ impl FleetLaunchAdmission {
         })
     }
 
+    async fn scope(&self, path: Option<&str>) -> Result<FleetScope, PersistError> {
+        let Some(path) = path else {
+            return Ok(FleetScope::default());
+        };
+        let fleets = self.persist.fleet();
+        match fleets.find_fleet_by_run(&self.run_id).await? {
+            Some(fleet) => fleets.run_scope(&fleet, path).await,
+            None => fleets.scope_of_path(path).await,
+        }
+    }
+
     pub async fn record_run(mut self, run: &NewRun) -> Result<(), PersistError> {
         if run.run_id != self.run_id {
             return Err(PersistError::DataInvariant(format!(
@@ -68,6 +83,8 @@ impl FleetLaunchAdmission {
                 run.run_id, self.run_id
             )));
         }
+        let scope = self.scope(run.project_path.as_deref()).await?;
+        mark_scope_writer(&mut self.transaction).await?;
         let recorded = sqlx::query_file_scalar!(
             "src/store/persistence/fleet/lifecycle_sql/update_open_run.sql",
             run.run_id,
@@ -75,6 +92,8 @@ impl FleetLaunchAdmission {
             run.backend,
             run.workspace_ref,
             run.tab_ref,
+            scope.project_id,
+            scope.location_uuid,
         )
         .fetch_optional(&mut *self.transaction)
         .await?;
@@ -115,6 +134,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
             Ok(Some(FleetLaunchAdmission {
                 transaction,
                 run_id: run_id.to_owned(),
+                persist: PersistHandle::clone(&self),
             }))
         })
         .await

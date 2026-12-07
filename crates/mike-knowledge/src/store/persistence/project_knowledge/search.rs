@@ -201,7 +201,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         input: &KnowledgeQuery,
         vector: Option<&QueryEmbedding>,
     ) -> Result<Value, PersistError> {
-        let project = self.resolve_knowledge_project(&input.project).await?;
+        let project = self.select_knowledge_project(&input.project).await?;
         self.search_resolved_knowledge(&project, input, vector)
             .await
     }
@@ -302,7 +302,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         reference: &str,
     ) -> Result<Value, PersistError> {
         let project_id = match project.filter(|p| !p.trim().is_empty()) {
-            Some(selector) => Some(self.resolve_knowledge_project(selector).await?.id),
+            Some(selector) => Some(self.select_knowledge_project(selector).await?.id),
             None => None,
         };
         let kinds = self.known_knowledge_kinds().await?;

@@ -57,9 +57,8 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                 return Ok(project);
             }
         }
-        if let Some(project) = self.find_knowledge_project(path).await? {
-            return Ok(project.id);
-        }
-        self.upsert_project_returning_id(path).await
+        self.select_project_id(path, self.host_machine())
+            .await
+            .map_err(|selection| super::project_select::selection_error(path, selection))
     }
 }

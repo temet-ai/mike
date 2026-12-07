@@ -204,7 +204,7 @@ async fn record_event(
     if !change_record_on(persist).await {
         return;
     }
-    let Ok(Some(project_id)) = persist.find_project_id_by_path(&def.repo).await else {
+    let Some(project_id) = fleet_project(persist, &facts.run_id).await else {
         return;
     };
     let session_id = persist
@@ -443,5 +443,15 @@ pub async fn sync(
             continue;
         }
         refresh_task_part(persist, (def, facts), (task_id, session)).await;
+    }
+}
+
+async fn fleet_project(persist: &PersistHandle, run: &str) -> Option<i64> {
+    match persist.fleet().find_fleet_by_run(run).await {
+        Ok(row) => row.and_then(|row| row.project_id),
+        Err(err) => {
+            tracing::warn!(%run, error = %err, "mike could not read the fleet's project; the brief change is not recorded");
+            None
+        }
     }
 }

@@ -21,6 +21,8 @@ pub(super) fn inject_reminder_rule(id: i64) -> FilterRule {
         trigger_token: Some(REMINDER_TOKEN.to_string()),
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }
@@ -44,7 +46,7 @@ fn inject_reminder_injects_body_wrapped_per_marker_once_per_window() -> anyhow::
     let out = apply_lazy_sections(
         &body,
         &cfg(vec![inject_reminder_rule(42)]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     );
     let (v, stripped, injected, firing) = rewrote(out)?;
@@ -91,7 +93,7 @@ fn inject_reminder_in_older_turn_is_noop() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -113,7 +115,7 @@ fn inject_reminder_marker_absent_is_unchanged() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -133,7 +135,7 @@ fn inject_reminder_disabled_is_unchanged() -> anyhow::Result<()> {
         ],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![rule]), "", &crate::conversation::NO_REPLY),
+        apply_lazy_sections(&body, &cfg(vec![rule]), None, &crate::conversation::NO_REPLY),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -156,7 +158,7 @@ fn inject_reminder_thinking_blocks_present_skips_r1_guard() -> anyhow::Result<()
         apply_lazy_sections(
             &body,
             &cfg(vec![inject_reminder_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -170,7 +172,7 @@ fn inject_reminder_malformed_json_is_unchanged() {
         apply_lazy_sections(
             b"not json {{{",
             &cfg(vec![inject_reminder_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -191,7 +193,7 @@ fn inject_reminder_non_tag_marker_uses_default_wrapper() -> anyhow::Result<()> {
     let (v, _, injected, _) = rewrote(apply_lazy_sections(
         &body,
         &cfg(vec![rule]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);

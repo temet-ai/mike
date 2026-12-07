@@ -49,13 +49,16 @@ impl PersistHandle {
         filter: &AgentDispatchFilter,
     ) -> Result<Vec<AgentDispatchRow>, PersistError> {
         crate::metrics::time_db("list_agent_dispatches_filtered", async {
+            let project_id = self.project_filter(filter.project.as_deref()).await?;
             let mut query = QueryBuilder::<Postgres>::new(DISPATCH_SELECT);
-            if filter.project.is_some() {
+            if project_id.is_some() {
                 query.push(" JOIN projects.projects p ON p.id = rq.project_id");
             }
             query.push(" WHERE TRUE");
-            if let Some(project) = &filter.project {
-                query.push(" AND p.project_path = ").push_bind(project);
+            if let Some(project_id) = project_id {
+                query
+                    .push(" AND COALESCE(p.merged_into_id, p.id) = ")
+                    .push_bind(project_id);
             }
             if let Some(since) = filter.since {
                 query.push(" AND tu.created_at >= ").push_bind(since);

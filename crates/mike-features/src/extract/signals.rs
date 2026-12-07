@@ -26,8 +26,23 @@ pub struct RequestSignals {
     pub dropped_header_count: usize,
     pub dropped_header_bytes: usize,
     pub claude_code_agent_id: Option<String>,
-    pub project_path: String,
+    pub cwd: String,
+    pub project_id: Option<i64>,
     pub mutation_exempt: bool,
+}
+
+pub fn session_project(state: &AppState, session_id: &str, cwd: &str) -> Option<i64> {
+    if let Some(project) = state.session_projects.get(session_id) {
+        return Some(project);
+    }
+    if cwd.is_empty() {
+        return None;
+    }
+    let found = state.persist()?.location_index().locate(cwd, None)?;
+    state
+        .session_projects
+        .set(session_id.to_owned(), found.project_id);
+    Some(found.project_id)
 }
 
 struct BasicFields {
@@ -126,8 +141,8 @@ impl RequestSignals {
 
         let (request_headers, dropped_header_count, dropped_header_bytes) =
             capture_request_headers(parts);
-        let project_path =
-            derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
+        let cwd = derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
+        let project_id = session_project(state, &session_id, &cwd);
         let mutation_exempt = crate::extract::headers::is_mutation_exempt_client(&parts.headers);
 
         Ok(Self {
@@ -147,7 +162,8 @@ impl RequestSignals {
             dropped_header_count,
             dropped_header_bytes,
             claude_code_agent_id,
-            project_path,
+            cwd,
+            project_id,
             mutation_exempt,
         })
     }

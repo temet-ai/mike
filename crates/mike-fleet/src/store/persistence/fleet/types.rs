@@ -8,6 +8,8 @@ pub struct FleetRow {
     pub fleet_uuid: Uuid,
     pub slug: String,
     pub project_path: String,
+    pub project_id: Option<i64>,
+    pub location_uuid: Option<Uuid>,
     pub state: String,
     pub definition: serde_json::Value,
     pub missing: serde_json::Value,

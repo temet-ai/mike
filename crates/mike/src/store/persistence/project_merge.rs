@@ -2,7 +2,8 @@ use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{PersistError, SENTINEL_PROJECT_PATH};
+use super::PersistError;
+use crate::store::persistence::project_state::Selection;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ProjectMerge {
@@ -32,12 +33,19 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         source_path: &str,
         target_uuid: Uuid,
     ) -> Result<ProjectMerge, ProjectMergeError> {
+        let selected = self
+            .select_project_id(source_path, self.host_machine())
+            .await
+            .map_err(|selection| match selection {
+                Selection::Db(error) => ProjectMergeError::Db(error),
+                _ => ProjectMergeError::UnknownSource,
+            })?;
         let mut tx = self.pool().begin().await?;
         let source = sqlx::query_scalar!(
-            "SELECT id FROM projects.projects WHERE project_path = $1 AND project_path <> $2
+            "SELECT id FROM projects.projects
+              WHERE id = $1 AND id IS DISTINCT FROM projects.sentinel_id() AND merged_into_id IS NULL
              FOR UPDATE",
-            source_path,
-            SENTINEL_PROJECT_PATH,
+            selected,
         )
         .fetch_optional(&mut *tx)
         .await?
@@ -45,9 +53,8 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         let resolved = sqlx::query!(
             r#"SELECT COALESCE(t.id, p.id) AS "id!", COALESCE(t.project_path, p.project_path) AS "project_path!"
              FROM projects.projects p LEFT JOIN projects.projects t ON t.id = p.merged_into_id
-             WHERE p.project_uuid = $1 AND p.project_path <> $2"#,
+             WHERE p.project_uuid = $1 AND p.id IS DISTINCT FROM projects.sentinel_id()"#,
             target_uuid,
-            SENTINEL_PROJECT_PATH,
         )
         .fetch_optional(&mut *tx)
         .await?
@@ -57,9 +64,9 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             return Err(ProjectMergeError::SameProject);
         }
         let sessions_moved = move_project_rows(&mut tx, source, target).await?;
+        move_scoped_rows(&mut tx, source, target).await?;
         mark_merged(&mut tx, source, target).await?;
         tx.commit().await?;
-        self.forget_cached_projects();
         Ok(ProjectMerge {
             source_path: source_path.to_string(),
             target_uuid,
@@ -75,8 +82,7 @@ async fn move_project_rows(
     target: i64,
 ) -> Result<i64, sqlx::Error> {
     let sessions = sqlx::query!(
-        "UPDATE sessions.sessions SET project_id = $2, project_resolution = 'operator'
-         WHERE project_id = $1",
+        "UPDATE sessions.sessions SET project_id = $2 WHERE project_id = $1",
         source,
         target
     )
@@ -106,6 +112,44 @@ UPDATE work.threads s SET project_id = $2 WHERE s.project_id = $1
     .execute(&mut **tx)
     .await?;
     Ok(i64::try_from(sessions).unwrap_or(i64::MAX))
+}
+
+async fn move_scoped_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    source: i64,
+    target: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "WITH
+    r AS (UPDATE rules.rules SET project_id = $2 WHERE project_id = $1),
+    f AS (UPDATE launch.fleets SET project_id = $2 WHERE project_id = $1)
+UPDATE launch.runs SET project_id = $2 WHERE project_id = $1",
+        source,
+        target
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO memory.recall_topics (project_id, topic, mapped, seen_at)
+         SELECT $2, topic, mapped, seen_at FROM memory.recall_topics WHERE project_id = $1
+         ON CONFLICT (project_id, topic) DO UPDATE
+            SET mapped = EXCLUDED.mapped, seen_at = EXCLUDED.seen_at
+          WHERE (EXCLUDED.mapped IS NOT NULL AND memory.recall_topics.mapped IS NULL
+                 AND EXCLUDED.seen_at > now() - interval '24 hours')
+             OR ((EXCLUDED.mapped IS NULL) = (memory.recall_topics.mapped IS NULL)
+                 AND EXCLUDED.seen_at > memory.recall_topics.seen_at)",
+        source,
+        target
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM memory.recall_topics WHERE project_id = $1",
+        source
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn mark_merged(

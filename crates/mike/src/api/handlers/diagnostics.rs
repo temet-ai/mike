@@ -3,7 +3,7 @@ use super::*;
 pub(crate) async fn get_diagnostic_stats(
     State(state): State<AppState>,
     Query(params): Query<DiagnosticStatsParams>,
-) -> Result<Json<DiagnosticStats>, StatusCode> {
+) -> Result<Json<DiagnosticStats>, Response> {
     let Some(handle) = state.persist() else {
         let view = {
             let store = state.store.read().await;
@@ -37,12 +37,15 @@ pub(crate) async fn get_diagnostic_stats(
                 last_24h,
             }))
         }
+        Err(e @ crate::store::persistence::PersistError::UnknownProject(_)) => {
+            Err(crate::web_base::persist_error_response(e))
+        }
         Err(e) => {
             tracing::warn!(
                 error = %e,
                 "get_diagnostic_stats: DB query failed"
             );
-            Err(StatusCode::SERVICE_UNAVAILABLE)
+            Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
 }
@@ -81,6 +84,9 @@ pub(crate) async fn get_diagnostic_findings(
         .await;
     let rows = match rows_result {
         Ok(rows) => rows,
+        Err(e @ crate::store::persistence::PersistError::UnknownProject(_)) => {
+            return crate::web_base::persist_error_response(e);
+        }
         Err(e) => {
             tracing::warn!(error = %e, "get_diagnostic_findings: DB query failed");
             return StatusCode::SERVICE_UNAVAILABLE.into_response();

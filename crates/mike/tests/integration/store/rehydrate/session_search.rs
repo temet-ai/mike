@@ -19,7 +19,7 @@ async fn searched_ids(pool: &sqlx::PgPool, search: &str) -> anyhow::Result<Vec<S
             },
             search: Some(search),
             min_request_count: None,
-            project: None,
+            project_id: None,
             machine: None,
         },
     )

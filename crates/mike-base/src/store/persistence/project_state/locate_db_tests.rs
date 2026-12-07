@@ -12,17 +12,6 @@ async fn located(fx: &Fixture, path: &str) -> anyhow::Result<Option<Uuid>> {
         .map(|found| found.location_uuid))
 }
 
-async fn sql_deepest(fx: &Fixture, path: &str, floor: Option<&str>) -> anyhow::Result<Option<Uuid>> {
-    Ok(
-        sqlx::query_scalar("SELECT projects.deepest_location($1, $2, $3)")
-            .bind(fx.machine)
-            .bind(path)
-            .bind(floor)
-            .fetch_one(fx.handle.pool())
-            .await?,
-    )
-}
-
 #[tokio::test]
 async fn locate_deepest_location_wins() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
@@ -172,7 +161,7 @@ async fn location_index_matches_sql_function() -> anyhow::Result<()> {
         ("/elsewhere/x".to_string(), None, None),
     ];
     for (path, floor, expected) in &cases {
-        let sql = sql_deepest(&fx, path, floor.as_deref()).await?;
+        let sql = fx.deepest(fx.machine, path, floor.as_deref()).await?;
         let memory = index
             .locate(path, floor.as_deref())
             .map(|found| found.location_uuid);

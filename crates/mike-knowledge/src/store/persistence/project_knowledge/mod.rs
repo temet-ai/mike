@@ -32,19 +32,18 @@ pub mod reference_tests;
 pub mod rerank_passages;
 #[cfg(test)]
 pub mod rerank_passages_tests;
-pub mod resolve;
-#[cfg(test)]
-pub mod resolve_tests;
+pub mod project_select;
 pub mod search;
 pub mod semantic_hits;
 pub mod session_scope;
 pub mod source_roots;
+pub mod sources;
 #[cfg(test)]
 pub mod source_roots_db_tests;
 pub mod twins;
 pub mod window;
 
-pub use crate::store::persistence::project_placement::{MachineLocationRoot, RepoLocationAdoption};
+pub use crate::store::persistence::project_placement::MachineLocationRoot;
 pub use documents::{
     DocumentInput, MachineSourceInput, RegisteredSource, ScanInput, SourceInput, SourceOwner,
 };

@@ -13,6 +13,7 @@ use crate::base_state::BaseState;
 use crate::launch::{LaunchError, PaneRequest, RunSeat, Surface, backend_for};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
+use crate::store::persistence::fleet::scope::same_root;
 use crate::store::persistence::launch::NewRun;
 use crate::store::persistence::settings::RepoLocation;
 
@@ -134,7 +135,7 @@ async fn prepare(
         return Err("fleet startup was cancelled before preparation".into());
     }
     let mut def = FleetDefinition::from_value(&row.definition)?;
-    resolve_repo_on_this_machine(state, persist, fleet, &mut def).await?;
+    resolve_repo_on_this_machine(state, persist, &row, &mut def).await?;
     let run_id = run_id_for(&row);
     let fence = super::owned_execution::registry().fence(&run_id).await;
     if fence.is_stopping() {
@@ -148,7 +149,8 @@ async fn prepare(
         .ok_or("fleet startup changed before its run was initialized")?;
     fence.establish_known_empty()?;
     drop(fence);
-    super::cleanup::mark_run_clone(&def, std::path::Path::new(&row.project_path), &row.slug);
+    let checkout = persist.fleet().fleet_folder(&row).await;
+    super::cleanup::mark_run_clone(&def, std::path::Path::new(&checkout), &row.slug);
     let facts = FleetFacts {
         fleet: fleet.to_string(),
         slug: row.slug.clone(),
@@ -185,17 +187,14 @@ async fn existing(persist: &PersistHandle, session: Option<Uuid>) -> Option<Uuid
 async fn resolve_repo_on_this_machine(
     state: &BaseState,
     persist: &PersistHandle,
-    fleet: Uuid,
+    row: &FleetRow,
     def: &mut FleetDefinition,
 ) -> Result<(), String> {
+    let fleet = row.fleet_uuid;
     let Some(machine) = state.resolve_host_machine_uuid().await else {
         return Ok(());
     };
-    let location = persist
-        .repo_location_on_machine(&def.repo, machine)
-        .await
-        .map_err(|error| error.to_string())?;
-    let Some(repo) = repo_for_machine(&def.repo, machine, &location)? else {
+    let Some(repo) = repo_here(persist, row, def, machine).await? else {
         return Ok(());
     };
     if !seat::patch_definition(persist, fleet, &json!({"repo": repo})).await {
@@ -207,6 +206,27 @@ async fn resolve_repo_on_this_machine(
     tracing::info!(%fleet, from = %def.repo, to = %repo, "fleet repo resolved through this machine's project location");
     def.repo = repo;
     Ok(())
+}
+
+async fn repo_here(
+    persist: &PersistHandle,
+    row: &FleetRow,
+    def: &FleetDefinition,
+    machine: Uuid,
+) -> Result<Option<String>, String> {
+    let own = persist
+        .fleet()
+        .location_root_on(row.location_uuid, machine)
+        .await
+        .map_err(|error| error.to_string())?;
+    if let Some(root) = own.filter(|_| same_root(&def.repo, &row.project_path)) {
+        return Ok((root != def.repo).then_some(root));
+    }
+    let location = persist
+        .repo_location_on_machine(&def.repo, machine)
+        .await
+        .map_err(|error| error.to_string())?;
+    repo_for_machine(&def.repo, machine, &location)
 }
 
 pub fn repo_for_machine(

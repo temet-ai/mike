@@ -53,6 +53,9 @@ pub enum PersistError {
 
     #[error("request {0} has no row in requests.requests")]
     RequestNotFound(i64),
+
+    #[error("{0}")]
+    UnknownProject(String),
 }
 
 #[cfg(test)]

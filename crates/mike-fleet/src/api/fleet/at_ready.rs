@@ -112,7 +112,7 @@ pub async fn view(state: &BaseState, row: &FleetRow) -> FleetView {
     let planned = starts(&def);
     let capacity = capacity::plan(state.persist(), &def, planned.most_at_once).await;
     let previous_runs = match state.persist() {
-        Some(persist) => previous_runs::load(persist, &row.project_path, &def).await,
+        Some(persist) => previous_runs::load(persist, row.project_id, &def).await,
         None => None,
     };
     view.with_at_ready(AtReady {

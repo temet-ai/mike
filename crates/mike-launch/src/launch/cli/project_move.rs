@@ -16,6 +16,7 @@ pub struct ProjectArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum ProjectCommand {
     Move(MoveArgs),
+    Show(super::project_show::ShowArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -30,6 +31,7 @@ pub async fn run(args: ProjectArgs, overrides: CliOverrides) -> anyhow::Result<(
     let config = crate::config::load(overrides).context("failed to resolve config")?;
     match args.command {
         ProjectCommand::Move(request) => move_location(&config.inspect_listen_addr, request).await,
+        ProjectCommand::Show(request) => super::project_show::run(&config, request).await,
     }
 }
 

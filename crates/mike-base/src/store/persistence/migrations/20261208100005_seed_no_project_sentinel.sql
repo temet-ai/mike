@@ -3,3 +3,8 @@
 INSERT INTO projects.projects (project_path, display_name)
 VALUES ('(no project)', '(no project)')
 ON CONFLICT (project_path) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION projects.sentinel_id() RETURNS bigint
+LANGUAGE sql STABLE AS $$
+    SELECT id FROM projects.projects WHERE project_path = '(no project)'
+$$;

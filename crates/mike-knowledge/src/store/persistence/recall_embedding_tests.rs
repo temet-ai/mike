@@ -69,7 +69,7 @@ async fn recalled_with(fx: &Fixture, model: &str) -> anyhow::Result<Vec<i64>> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let rows = fx
         .handle

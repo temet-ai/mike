@@ -62,7 +62,15 @@ async fn own_notebook(persist: &PersistHandle, repo: &str, run: &str) -> Option<
         say_not_opened(run, &err);
         return None;
     }
-    if let Err(err) = persist.assign_session_project(own, repo).await {
+    let fleet_project = match persist.fleet().find_fleet_by_run(run).await {
+        Ok(row) => row.and_then(|row| row.project_id),
+        Err(err) => {
+            say_not_filed(run, &err);
+            None
+        }
+    };
+    let selector = fleet_project.map_or_else(|| repo.to_string(), |id| id.to_string());
+    if let Err(err) = persist.assign_session_project(own, &selector).await {
         say_not_filed(run, &err);
     }
     Some(own)

@@ -137,7 +137,7 @@ async fn recall_reads_skip_machine_rows() -> anyhow::Result<()> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let fts = fx
         .handle
@@ -217,7 +217,7 @@ async fn recall_by_file_skips_machine_rows() -> anyhow::Result<()> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let rows = fx
         .handle

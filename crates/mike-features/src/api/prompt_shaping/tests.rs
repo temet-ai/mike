@@ -36,6 +36,8 @@ fn rule(id: i64, kind: FilterKind, value: &str, project: Option<&str>) -> Filter
         trigger_token: None,
         inject_text: None,
         project_path: project.map(str::to_owned),
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }

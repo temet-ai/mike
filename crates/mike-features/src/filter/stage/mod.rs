@@ -8,7 +8,7 @@ use bytes::Bytes;
 
 use crate::extract::request::TurnOrigin;
 use crate::filter::replay::{SystemReplay, carries_session_system, ruleset_fingerprint};
-use crate::filter::{self, FilterOutcome, project_scope_matches};
+use crate::filter::{self, FilterOutcome, rule_applies};
 use crate::pipeline::{RequestStage, StageBody, StageContext};
 use crate::wire::manifest::AppliedStage;
 
@@ -17,7 +17,7 @@ pub struct FilterStage;
 impl FilterStage {
     fn apply_fresh(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
         let original = body.body().clone();
-        let outcome = filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_path);
+        let outcome = filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_id);
         let FilterOutcome::Rewrote {
             new_body,
             original_len,
@@ -59,7 +59,7 @@ impl FilterStage {
             return;
         };
         let ruleset_changed =
-            !replay.matches_ruleset(ruleset_fingerprint(ctx.filter_cfg, ctx.project_path));
+            !replay.matches_ruleset(ruleset_fingerprint(ctx.filter_cfg, ctx.project_id));
         if ruleset_changed {
             log_pinned_stale_replay(ctx);
         }
@@ -110,7 +110,7 @@ impl FilterStage {
             new_body,
             firing_rule_ids,
             ..
-        } = filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_path)
+        } = filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_id)
         {
             capture_replay(ctx, &original, &new_body, &firing_rule_ids);
         }
@@ -160,12 +160,11 @@ fn fresh_decline_reason(ctx: &StageContext<'_>) -> &'static str {
     if ctx.filter_cfg.rules.is_empty() {
         return "filter_no_rules";
     }
-    let any_applicable = ctx.filter_cfg.rules.iter().any(|r| {
-        r.enabled
-            && r.project_path
-                .as_deref()
-                .is_none_or(|p| project_scope_matches(p, ctx.project_path))
-    });
+    let any_applicable = ctx
+        .filter_cfg
+        .rules
+        .iter()
+        .any(|r| rule_applies(r, ctx.project_id));
     if any_applicable {
         "filter_no_match"
     } else {
@@ -195,7 +194,7 @@ fn capture_replay(
     new_body: &Bytes,
     firing_rule_ids: &[i64],
 ) {
-    let fingerprint = ruleset_fingerprint(ctx.filter_cfg, ctx.project_path);
+    let fingerprint = ruleset_fingerprint(ctx.filter_cfg, ctx.project_id);
     match SystemReplay::capture(original, new_body, firing_rule_ids, fingerprint) {
         Some(replay) => ctx.state.system_replay.insert(ctx.session_id, replay),
         None => tracing::debug!(

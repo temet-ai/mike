@@ -13,6 +13,7 @@ use crate::api::poll_answers::{FLEET, Loaded, Poll, answer_json, json_bytes};
 use crate::base_state::BaseState;
 use crate::launch::fleet::status::assemble;
 use crate::launch::seat_fact::is_fleet_seat;
+use crate::web_base::selection_response;
 
 fn fleet_poll(key: String, headers: &HeaderMap) -> Poll<'_> {
     Poll {
@@ -71,10 +72,19 @@ async fn listed(
     project_path: Option<&str>,
     limit: i64,
 ) -> Result<Loaded<Bytes>, Response> {
-    let rows = persistence(state)
-        .map_err(IntoResponse::into_response)?
+    let persist = persistence(state).map_err(IntoResponse::into_response)?;
+    let project_id = match project_path {
+        Some(selector) => Some(
+            persist
+                .select_project_id(selector, persist.host_machine())
+                .await
+                .map_err(selection_response)?,
+        ),
+        None => None,
+    };
+    let rows = persist
         .fleet()
-        .list_fleet_headers(project_path, limit)
+        .list_fleet_headers(project_id, limit)
         .await
         .map_err(|e| DefinitionError::from(e).into_response())?;
     let fleets: Vec<FleetView> = rows.iter().map(FleetView::listed).collect();

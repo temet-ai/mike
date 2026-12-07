@@ -12,9 +12,9 @@ pub struct DiagnosticAggregateRows {
 
 pub async fn aggregate_diagnostic_stats(
     pool: &PgPool,
-    project: Option<&str>,
+    project_id: Option<i64>,
 ) -> Result<DiagnosticAggregateRows, PersistError> {
-    let Some(project) = project else {
+    let Some(project_id) = project_id else {
         let by_category = sqlx::query!(
             r#"SELECT category AS "category!", COUNT(*)::bigint AS "total!"
                FROM requests.diagnostics
@@ -52,9 +52,9 @@ pub async fn aggregate_diagnostic_stats(
            JOIN sessions.sessions s ON s.id = r.session_id
            JOIN projects.projects p ON p.id = s.project_id
            WHERE rd.created_at > NOW() - INTERVAL '24 hours'
-             AND p.project_path ILIKE '%' || $1 || '%'
+             AND COALESCE(p.merged_into_id, p.id) = $1
            GROUP BY rd.category"#,
-        project,
+        project_id,
     )
     .fetch_all(pool)
     .await?;
@@ -66,9 +66,9 @@ pub async fn aggregate_diagnostic_stats(
            JOIN sessions.sessions s ON s.id = r.session_id
            JOIN projects.projects p ON p.id = s.project_id
            WHERE rd.created_at > NOW() - INTERVAL '24 hours'
-             AND p.project_path ILIKE '%' || $1 || '%'
+             AND COALESCE(p.merged_into_id, p.id) = $1
            GROUP BY rd.analyzer"#,
-        project,
+        project_id,
     )
     .fetch_all(pool)
     .await?;
@@ -121,7 +121,7 @@ struct FindingsFilter<'a> {
     category: Option<&'a str>,
     analyzer: Option<&'a str>,
     session_id: Option<&'a str>,
-    project: Option<&'a str>,
+    project_id: Option<i64>,
 }
 
 fn push_findings_where(qb: &mut QueryBuilder<Postgres>, filter: &FindingsFilter<'_>) {
@@ -145,23 +145,23 @@ fn push_findings_where(qb: &mut QueryBuilder<Postgres>, filter: &FindingsFilter<
             .push("::text)");
         sep = " AND ";
     }
-    if let Some(project) = filter.project {
+    if let Some(project_id) = filter.project_id {
         qb.push(sep)
-            .push("p.project_path ILIKE '%' || ")
-            .push_bind(project.to_owned())
-            .push(" || '%'");
+            .push("COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
     }
 }
 
 pub async fn list_diagnostic_findings(
     pool: &PgPool,
     query: &FindingsQuery<'_>,
+    project_id: Option<i64>,
 ) -> Result<Vec<DiagnosticFindingRow>, PersistError> {
     let filter = FindingsFilter {
         category: query.category,
         analyzer: query.analyzer,
         session_id: query.session_id,
-        project: query.project,
+        project_id,
     };
     let total_expr = if query.with_total {
         "COUNT(*) OVER ()::bigint AS total_rows"
@@ -209,13 +209,13 @@ pub async fn count_diagnostic_findings(
     category: Option<&str>,
     analyzer: Option<&str>,
     session_id: Option<&str>,
-    project: Option<&str>,
+    project_id: Option<i64>,
 ) -> Result<i64, PersistError> {
     let filter = FindingsFilter {
         category,
         analyzer,
         session_id,
-        project,
+        project_id,
     };
     let mut qb = QueryBuilder::<Postgres>::new(
         "SELECT COUNT(*)::bigint

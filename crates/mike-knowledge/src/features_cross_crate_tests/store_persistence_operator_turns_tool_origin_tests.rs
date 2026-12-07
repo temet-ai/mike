@@ -216,7 +216,7 @@ async fn backfill_reclassifies_tool_written_turns_once_and_recall_skips_them() -
 
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(seeded.project)
+        .select_knowledge_project(seeded.project)
         .await?;
     let recalled: Vec<i64> = handle
         .knowledge()

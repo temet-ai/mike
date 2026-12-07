@@ -164,11 +164,17 @@ impl Fixture {
         .await?)
     }
 
-    pub(crate) async fn deepest(&self, machine: Uuid, path: &str) -> anyhow::Result<Option<Uuid>> {
+    pub(crate) async fn deepest(
+        &self,
+        machine: Uuid,
+        path: &str,
+        floor: Option<&str>,
+    ) -> anyhow::Result<Option<Uuid>> {
         Ok(
-            sqlx::query_scalar("SELECT projects.deepest_location($1, $2)")
+            sqlx::query_scalar("SELECT projects.deepest_location($1, $2, $3)")
                 .bind(machine)
                 .bind(path)
+                .bind(floor)
                 .fetch_one(self.handle.pool())
                 .await?,
         )

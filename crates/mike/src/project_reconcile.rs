@@ -163,7 +163,7 @@ async fn merge_phantom(
     record_location(persist, machine, identity, target).await?;
     persist
         .web()
-        .merge_project_into(&candidate.project_path, uuid)
+        .merge_project_into(&candidate.id.to_string(), uuid)
         .await
         .map_err(|error| {
             PersistError::DataInvariant(format!(
@@ -181,9 +181,13 @@ async fn record_location(
     project: i64,
 ) -> Result<(), PersistError> {
     let root = identity.checkout_root.to_string_lossy();
-    let location = persist
-        .add_checkout_location(machine.machine_uuid, &machine.machine_name, &root, project)
+    persist
+        .ensure_machine(machine.machine_uuid, &machine.machine_name)
         .await?;
+    let location = persist
+        .add_location(project, machine.machine_uuid, &root)
+        .await?
+        .location();
     if let (Some(location), Some(origin)) = (location, identity.origin_url.as_deref()) {
         persist.set_location_origin(location, origin).await?;
     }
