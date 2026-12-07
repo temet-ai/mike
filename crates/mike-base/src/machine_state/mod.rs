@@ -8,10 +8,12 @@ use crate::llm::model_ref::{ModelRef, Provider};
 
 pub mod heartbeat;
 pub mod join;
+pub mod nudge;
 mod store;
 
 pub use heartbeat::{first_beat, spawn_heartbeat};
 pub use join::join;
+pub use nudge::{Nudges, nudge, nudge_after_failure};
 
 #[cfg(test)]
 mod machine_state_join;
