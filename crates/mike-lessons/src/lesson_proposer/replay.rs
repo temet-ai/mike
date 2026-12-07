@@ -2,6 +2,7 @@ use super::dedupe::Embedded;
 use super::relate::{self, NewLessonContext, RelateAnswer, WriteTimeVerdict};
 use super::relate_pick::{self, Jev};
 use super::{ProposerDeps, ProposerReport, WriteOutcome, embedding_for_rule, guidance, write};
+use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons::write_time::NeighbourLesson;
@@ -133,8 +134,10 @@ fn wants_relation(deps: &ProposerDeps<'_>, saved: &SavedProposal, prod: bool) ->
     write::accepted_rule(&saved.proposed, prod).map(str::to_owned)
 }
 
-static PROD_ANSWERS: std::sync::LazyLock<dashmap::DashMap<i64, bool>> =
-    std::sync::LazyLock::new(dashmap::DashMap::new);
+const PROD_ANSWERS_KEPT: usize = 10_000;
+
+static PROD_ANSWERS: std::sync::LazyLock<BoundedMap<i64, bool>> =
+    std::sync::LazyLock::new(|| BoundedMap::new(PROD_ANSWERS_KEPT));
 
 async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool {
     let candidate = &saved.candidate;
@@ -142,7 +145,7 @@ async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool
         return false;
     };
     if let Some(known) = PROD_ANSWERS.get(&candidate.verdict_id) {
-        return *known;
+        return known;
     }
     let decider = deps
         .decisions
@@ -158,9 +161,6 @@ async fn is_prod_message(deps: &ProposerDeps<'_>, saved: &SavedProposal) -> bool
         },
     )
     .await;
-    if PROD_ANSWERS.len() > 10_000 {
-        PROD_ANSWERS.clear();
-    }
     PROD_ANSWERS.insert(candidate.verdict_id, answer);
     answer
 }

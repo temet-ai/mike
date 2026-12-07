@@ -52,7 +52,7 @@ pub fn turn_close_fleet_ctx(deps: &JudgeDeps<'_>) -> FleetCtx {
         config: deps.config.clone(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate::default()),
+        injection_gate: Arc::new(crate::injection::InjectionGate),
         settings: deps.settings.clone(),
     }
 }

@@ -8,10 +8,13 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use super::link_state::{self, SIDE_CALL_FALLBACK};
 use super::model_ref::{ModelRef, Provider};
 use super::provider::local::LOCAL_BUSY;
+use super::saved_breaker::SavedBreaker;
 use super::{LlmError, OpenRouterClient};
 use crate::circuit_breaker::CircuitBreaker;
+use crate::state_store::LinkRow;
 
 #[cfg(test)]
 #[path = "side_call_tests.rs"]
@@ -28,21 +31,25 @@ const USAGE_LIMIT_MARKERS: [&str; 3] = ["usage limit", "limit reached", "rate_li
 struct Link {
     client: OpenRouterClient,
     provider: Provider,
-    breaker: Mutex<CircuitBreaker>,
+    breaker: Mutex<SavedBreaker>,
     local_gate: Option<Semaphore>,
 }
 
 impl Link {
     fn new(client: OpenRouterClient) -> Self {
         let provider = ModelRef::parse(client.model()).provider;
-        Self {
-            client,
-            provider,
-            breaker: Mutex::new(CircuitBreaker::new(
+        let breaker = SavedBreaker::new(
+            link_state::side_call_key(client.model()),
+            CircuitBreaker::new(
                 BREAKER_THRESHOLD,
                 BREAKER_BASE_COOLDOWN,
                 BREAKER_MAX_COOLDOWN,
-            )),
+            ),
+        );
+        Self {
+            client,
+            provider,
+            breaker: Mutex::new(breaker),
             local_gate: (provider == Provider::Local).then(|| Semaphore::new(1)),
         }
     }
@@ -78,6 +85,25 @@ impl Link {
             .unwrap_or_else(|e| e.into_inner())
             .trip_for_max_cooldown(Instant::now());
     }
+}
+
+fn saved_fallback_calls() -> VecDeque<Instant> {
+    link_state::get(SIDE_CALL_FALLBACK)
+        .map(|row| {
+            row.recent_calls
+                .into_iter()
+                .filter_map(link_state::instant)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_fallback_calls(calls: &VecDeque<Instant>) {
+    let row = LinkRow {
+        recent_calls: calls.iter().copied().map(link_state::wall).collect(),
+        ..LinkRow::default()
+    };
+    link_state::save(SIDE_CALL_FALLBACK, row);
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -158,7 +184,7 @@ impl SideCallChain {
         Self {
             links: clients.into_iter().map(Link::new).collect(),
             max_fallback_calls_per_hour: DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR,
-            fallback_calls: Mutex::new(VecDeque::new()),
+            fallback_calls: Mutex::new(saved_fallback_calls()),
             escalate_after: DEFAULT_ESCALATE_AFTER,
         }
     }
@@ -205,6 +231,7 @@ impl SideCallChain {
             return false;
         }
         calls.push_back(now);
+        save_fallback_calls(&calls);
         true
     }
 

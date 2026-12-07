@@ -54,10 +54,8 @@ pub fn debounce_allows_fire(
     session_id: &str,
     steerer: &Steerer,
 ) -> bool {
-    debounce
-        .entry((session_id.to_owned(), steerer.id))
-        .or_default()
-        .check_and_record_fire("_", steerer.params.debounce_turns)
+    crate::steerer::fleet::context::ledger_for(debounce, session_id, steerer.id)
+        .is_some_and(|ledger| ledger.check_and_record_fire("_", steerer.params.debounce_turns))
 }
 
 fn log_already_fired_for_turn(target: &EvalTarget, steerer_id: i64, turn_id: i64) {

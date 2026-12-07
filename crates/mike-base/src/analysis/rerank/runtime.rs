@@ -5,6 +5,8 @@ use serde::Serialize;
 
 use super::{BREAKER_BASE_COOLDOWN, BREAKER_MAX_COOLDOWN, BREAKER_THRESHOLD, COLD_AFTER_SECS};
 use crate::circuit_breaker::CircuitBreaker;
+use crate::llm::link_state::RERANK;
+use crate::llm::saved_breaker::SavedBreaker;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -35,7 +37,7 @@ pub struct RerankStatus {
 }
 
 pub struct Runtime {
-    breaker: CircuitBreaker,
+    breaker: SavedBreaker,
     last: Option<Outcome>,
     last_ok_at: Option<DateTime<Utc>>,
     last_error: Option<(DateTime<Utc>, String)>,
@@ -43,19 +45,23 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Self {
+        Self::with_breaker(SavedBreaker::new(RERANK.to_owned(), breaker()))
+    }
+
+    pub fn fresh() -> Self {
+        Self::with_breaker(SavedBreaker::fresh(RERANK.to_owned(), breaker()))
+    }
+
+    fn with_breaker(breaker: SavedBreaker) -> Self {
         Self {
-            breaker: CircuitBreaker::new(
-                BREAKER_THRESHOLD,
-                BREAKER_BASE_COOLDOWN,
-                BREAKER_MAX_COOLDOWN,
-            ),
+            breaker,
             last: None,
             last_ok_at: None,
             last_error: None,
         }
     }
 
-    pub fn breaker_open(&self, now: Instant) -> bool {
+    pub fn breaker_open(&mut self, now: Instant) -> bool {
         self.breaker.should_skip(now)
     }
 
@@ -90,7 +96,7 @@ impl Runtime {
         self.last_error = Some((Utc::now(), message));
     }
 
-    pub fn status(&self, enabled: bool, url: String, model: String) -> RerankStatus {
+    pub fn status(&mut self, enabled: bool, url: String, model: String) -> RerankStatus {
         let breaker_open = self.breaker_open(Instant::now());
         let phase = if !enabled {
             RerankPhase::Off
@@ -114,6 +120,14 @@ impl Runtime {
             last_error_at: self.last_error.as_ref().map(|(at, _)| *at),
         }
     }
+}
+
+fn breaker() -> CircuitBreaker {
+    CircuitBreaker::new(
+        BREAKER_THRESHOLD,
+        BREAKER_BASE_COOLDOWN,
+        BREAKER_MAX_COOLDOWN,
+    )
 }
 
 impl Default for Runtime {

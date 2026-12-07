@@ -82,7 +82,7 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
         config: SteererConfig::default(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate::default()),
+        injection_gate: Arc::new(crate::injection::InjectionGate),
         settings: Arc::new(ArcSwap::from_pointee(
             crate::settings::SettingsOverlay::default(),
         )),

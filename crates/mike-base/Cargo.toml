@@ -44,6 +44,7 @@ humantime = { workspace = true }
 # in `crate::diagnostics::rss`. Already a transitive dep through tokio
 # / sqlx; explicit here is cheaper than peeling those features apart.
 libc = "0.2"
+lru = "0.18"
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
 # Embeds the built SvelteKit SPA (`frontend/build/`) into the binary for
@@ -89,5 +90,6 @@ insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = "0.6"

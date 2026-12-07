@@ -64,7 +64,7 @@ async fn apply_recall_injection_appends_instead_of_pushing_to_a_live_channel() -
     let push_deps = PushDeps {
         persist: Some(handle.clone()),
         remote_control_streams: streams,
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(tokio::sync::RwLock::new(RequestStore::new(
             RetentionPolicy::default(),
         ))),

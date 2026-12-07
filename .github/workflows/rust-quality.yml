@@ -67,18 +67,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - uses: ./.github/actions/rust-setup
+      - id: setup
+        uses: ./.github/actions/rust-setup
 
+      # Each check runs even when one before it failed, so one round shows every failure.
       - name: cargo fmt --check
         run: cargo fmt --check
 
       - name: Rust lint-policy self-test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./scripts/test-rust-lint-policy
 
       - name: Rust size and complexity lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./scripts/lint-rust
 
+      # A new advisory is not a pull request's fault: on a pull request cargo deny runs only
+      # when it changes Cargo.lock or deny.toml. Every push to main and the nightly run check it.
+      - name: Did the pull request change Cargo.lock or deny.toml?
+        id: lockfile
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qxE 'Cargo\.lock|deny\.toml'; then
+            echo changed=true
+          else
+            echo changed=false
+          fi >> "$GITHUB_OUTPUT"
+
       - name: cargo deny check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name != 'pull_request' || steps.lockfile.outputs.changed == 'true') }}
         run: cargo deny check
 
   fast:
@@ -170,6 +190,7 @@ jobs:
           docker exec mike-ci-pg psql -U postgres -d claude_proxy_ci -c "CREATE EXTENSION pg_stat_statements;"
 
       - name: Run migrations for sqlx prepare check
+        id: migrations
         run: cargo sqlx migrate run --source crates/mike-base/src/store/persistence/migrations
 
       - name: cargo nextest (DB tier, this shard)
@@ -178,5 +199,5 @@ jobs:
           cargo nextest run --all --profile db --partition count:${{ matrix.shard }}/3
 
       - name: cargo sqlx prepare --check
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.migrations.outcome == 'success' }}
         run: cargo sqlx prepare --workspace --check -- --all-targets

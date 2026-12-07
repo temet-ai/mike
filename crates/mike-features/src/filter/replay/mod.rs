@@ -4,16 +4,16 @@ mod cache_control_tests;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bytes::Bytes;
-use dashmap::DashMap;
-use serde::Deserialize;
+use chrono::{DateTime, TimeDelta, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
-const DEFAULT_CAPACITY: usize = 256;
+use crate::state_store::{MemoKind, MemoView, Read};
 const BILLING_HEADER: &str = "x-anthropic-billing-header";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,9 +116,11 @@ pub fn ruleset_fingerprint(cfg: &super::FilterConfig, project_id: Option<i64>) -
     hasher.finish()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemReplay {
+    #[serde(with = "as_text")]
     source: Vec<u8>,
+    #[serde(with = "as_text")]
     replacement: Vec<u8>,
     controls: Option<cache_control::ControlMap>,
     firing_rule_ids: Vec<i64>,
@@ -186,74 +188,85 @@ impl SystemReplay {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct ReplayRegistry {
-    unfiltered: DashMap<String, ()>,
-    entries: DashMap<String, Arc<SystemReplay>>,
-    order: Mutex<VecDeque<String>>,
-    capacity: usize,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+enum ReplayMemo {
+    Unfiltered,
+    Replay {
+        replay: SystemReplay,
+        written_at: DateTime<Utc>,
+    },
 }
+
+static REPLAYS: MemoView<ReplayMemo> = MemoView::new(MemoKind::FilterReplay);
+
+const KEPT_AFTER_LAST_USE: TimeDelta = TimeDelta::hours(1);
+const REFRESH_AFTER: TimeDelta = TimeDelta::minutes(10);
+
+#[derive(Debug, Default)]
+pub struct ReplayRegistry;
 
 impl ReplayRegistry {
     pub fn new() -> Self {
-        Self::with_capacity(DEFAULT_CAPACITY)
-    }
-
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self {
-            unfiltered: DashMap::new(),
-            entries: DashMap::new(),
-            order: Mutex::new(VecDeque::new()),
-            capacity: capacity.max(1),
-        }
+        Self
     }
 
     pub fn is_unfiltered(&self, session_id: &str) -> bool {
-        self.unfiltered.contains_key(session_id)
+        matches!(
+            REPLAYS.get(session_id, ""),
+            Read::Known(Some(memo)) if matches!(*memo, ReplayMemo::Unfiltered)
+        )
     }
 
     pub fn mark_unfiltered(&self, session_id: &str) {
-        if self.unfiltered.len() >= self.capacity {
-            self.unfiltered.clear();
-        }
-        self.unfiltered.insert(session_id.to_string(), ());
+        let now = Utc::now();
+        REPLAYS.put(
+            session_id,
+            "",
+            ReplayMemo::Unfiltered,
+            Some(now + KEPT_AFTER_LAST_USE),
+        );
     }
 
     pub fn has(&self, session_id: &str) -> bool {
-        self.entries.contains_key(session_id)
+        self.get(session_id).is_some()
     }
 
     pub fn get(&self, session_id: &str) -> Option<Arc<SystemReplay>> {
-        self.entries.get(session_id).map(|e| Arc::clone(e.value()))
+        let Read::Known(Some(memo)) = REPLAYS.get(session_id, "") else {
+            return None;
+        };
+        let ReplayMemo::Replay { replay, written_at } = memo.as_ref() else {
+            return None;
+        };
+        if Utc::now() - *written_at >= REFRESH_AFTER {
+            self.insert(session_id, replay.clone());
+        }
+        Some(Arc::new(replay.clone()))
     }
 
     pub fn insert(&self, session_id: &str, replay: SystemReplay) {
-        self.unfiltered.remove(session_id);
-        let is_new = self
-            .entries
-            .insert(session_id.to_string(), Arc::new(replay))
-            .is_none();
-        let mut order = match self.order.lock() {
-            Ok(o) => o,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if is_new {
-            order.push_back(session_id.to_string());
-        }
-        while order.len() > self.capacity {
-            if let Some(oldest) = order.pop_front() {
-                self.entries.remove(&oldest);
-            }
-        }
+        let now = Utc::now();
+        REPLAYS.put(
+            session_id,
+            "",
+            ReplayMemo::Replay {
+                replay,
+                written_at: now,
+            },
+            Some(now + KEPT_AFTER_LAST_USE),
+        );
+    }
+}
+
+mod as_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        let text = std::str::from_utf8(bytes).map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(text)
     }
 
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        Ok(String::deserialize(deserializer)?.into_bytes())
     }
 }

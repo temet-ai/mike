@@ -67,6 +67,12 @@ class RustPathTests(unittest.TestCase):
             self.assertTrue(set(overrides).isdisjoint(env))
             self.assertNotIn("-A all", cargo_path_config(self.root, env))
 
+    def test_a_held_build_gate_slot_reaches_the_build(self):
+        # build-local-release holds the deploy slot around the release; the deploy build
+        # inside must see that, or it waits for its own caller's slot.
+        with patch.dict(os.environ, {"BUILD_GATE_HELD": "4242"}):
+            self.assertEqual(build_environment().get("BUILD_GATE_HELD"), "4242")
+
 
 class CompilerPathTests(unittest.TestCase):
     @classmethod

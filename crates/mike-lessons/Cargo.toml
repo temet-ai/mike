@@ -100,5 +100,6 @@ insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
 serial_test = { version = "4", default-features = false }
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = "0.6"

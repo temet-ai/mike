@@ -62,7 +62,10 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let filter_cfg = state.filter_config.load_full();
     let lesson_snapshot = state.lesson_cache.load();
     let lane = crate::injected_replay::lane_key(signals);
-    let mut body = stage_body(state, body_bytes).await;
+    let (mut body, _primed) = tokio::join!(
+        stage_body(state, body_bytes),
+        crate::state_store::prime_session(session_id, crate::state_store::REQUEST_PRIME_BUDGET),
+    );
     crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {

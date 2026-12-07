@@ -5,6 +5,7 @@
     "agents",
     "analysis",
     "anthropic_cli",
+    "api::lesson_delivery::for_prompt_unprimed",
     "app",
     "cache_scope",
     "capture",
@@ -71,6 +72,7 @@
     "observability",
     "owner_only_file",
     "pipeline",
+    "proxy::engine::state_prime",
     "proxy_tools",
     "quiescence_worker",
     "read_dedup",
@@ -118,6 +120,8 @@
     "sse",
     "stack",
     "startup",
+    "state_store::session",
+    "state_store::store",
     "tui",
     "types",
     "work_items",
@@ -133,7 +137,8 @@
     "provider_setup_contracts",
     "release_contracts",
     "reminder_on_token",
-    "schema"
+    "schema",
+    "state_store_inventory"
   ],
   "fast_mike_cli_modules": [
     "claude_wrapper",

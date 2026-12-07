@@ -523,6 +523,59 @@ Upstream SSE stream (Bytes chunks)
 
 Eviction now runs **DB-side** via the per-session TTL sweep in `crates/mike/src/retention_worker.rs` (the old `sweep.rs` is gone), with pin/TTL cascade through the `effective_ttl_for_session` helper. The in-memory pruner is retained but is no longer the retention authority.
 
+### Decision: State Survives Restarts
+
+temet-ai/mike#632. A restart of mike, of tether or of a machine forgets no state fact: a link that was
+open stays open, a hold keeps running, and a block a session already holds is not sent again.
+
+**Problem**: about thirty per-session records, the LLM link breakers, outage tracker, usage-limit
+gate, provider backoff and the call limiter lived only in process memory, and several emptied
+themselves whole at a size limit. omit's proxy restarted 11 times in 31 hours on 4 Dec 2026, and each
+restart forgot all of them. Nothing recorded when or why mike restarted.
+
+**Design** (`crates/mike-base/src/state_store/`):
+
+- **The `state` schema** — `state.boots`, `state.llm_links` (per machine and link),
+  `state.llm_limiter_windows`, `state.session_memos` (per session, kind and subkey) and
+  `state.worker_memos` ([`SCHEMA.md`](SCHEMA.md#domain-state)).
+- **The handle** — `StateStore<K, V>` is a cache over one source that can load one key, fill rows at
+  boot and save through the writer; a read-only source (#634's session view) has no writer. A store
+  filled whole at boot reads a miss as absent; any other store reads it as `Read::Unknown` until
+  `get_or_load` (workers, 2,000 ms) answers. Eviction is per entry, least recently used; no store
+  clears itself whole. `SessionMemos` is the one cache of `state.session_memos`, keyed by session;
+  each per-session store is a typed `MemoView<T>` on it, decoded once. A session is *primed* once
+  its rows are loaded; until then its memos read `Unknown`, never a false absent. Eviction drops a
+  whole session with its primed mark and its held lessons, so the next request primes it again.
+  `client_take` rows (#631's) are loaded whole at boot and kept outside session eviction until they
+  are settled or expire. Memos past `expires_at` leave memory; at most 256 decoded filter replays stay
+  in memory, and a session pushed out of that cap is primed again from its row.
+- **The writer** — a put changes the cache and marks the key dirty; it never waits on the database.
+  One `StateWriter` per process (`writer/`) saves dirty keys every 250 ms, or at once at 500, latest
+  value wins, each batch sorted by primary key so row locks are taken in one order. Transient errors
+  (SQLSTATE classes 08, 40, 53, 57) retry from 1 s doubling to 60 s and are given up after 30
+  minutes. A refused batch (any other error, classes 22 and 23 above all) is written again in halves
+  down to single rows, so one bad row costs only itself. At shutdown it flushes for up to 5 s and
+  writes `stopped_at` and `unsaved_at_stop` to its boot row. Every give-up is logged at error level
+  and counted in `/api/health`'s `unrecorded_state_writes`. A smoke run starts no writer.
+- **The boot load and boot row** (`crates/mike/src/serve/state_boot.rs`, before the workers and the
+  bind; [`STARTUP_FLOW.md`](STARTUP_FLOW.md)) — reads this machine's links and limiter windows, the
+  memos and held lessons of sessions active in 24 h (marked primed), every unexpired `client_take`,
+  the worker memos and the held blocks of sessions seen in 24 h, under a 5 s deadline; then records
+  the boot in `state.boots`.
+- **The prime** — `run_mutation_stages`, tether's `/context` and `/api/lessons/for-prompt` prime a
+  session not primed yet with one statement capped at 50 ms; the stages then read memos synchronously.
+  What each stage does on `Unknown` is in [`REQUEST_FLOW.md`](REQUEST_FLOW.md).
+- **Caches of a table** keep their table and lose their whole clear: `client_stages::DECLARED`
+  (`sessions.client_stages`, evicting entries not declared for 7 days), `seat_fact::FACTS`, the held
+  lessons in `SessionHoldings` (`memory.lesson_holdings`) and `held_blocks` `EPOCHS`
+  (`requests.injected_blocks`). Model-answer memos (prod point, guard, proposer, proposal guesses,
+  eval prelabels, merge suggestions) read the recorded answer from `decisions.records` before they
+  call a model.
+- **The inventory** — `crates/mike/tests/state_store_inventory.rs` with `state_stores.toml` lists every
+  static store and every listed field store with one kind (`handle`, `cache_of`, `in_flight`, `local`,
+  `display_only`, `derived`) and fails on an unlisted store or a whole clear on a handle, cache or
+  in-flight store.
+
 ### Decision: Normalised Tool Data Plane + Operator-Turn Lifecycle (cutover 2026-05-05)
 
 **Problem**: The tool surface lived as JSONB blobs on `requests` (`tool_calls`, `tool_results`) plus three compatibility views and a per-process in-memory `tool_use_id → request_id` matcher in `store/mod.rs`. Operator turns carried 13 denormalised aggregate columns maintained by a periodic `recompute_for_session` recompute job. Three compounding failure modes:

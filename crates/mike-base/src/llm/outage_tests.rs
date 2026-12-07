@@ -64,3 +64,22 @@ fn roles_are_tracked_separately() {
     let other = tracker.record_failure(LlmRole::SessionJudge, "e", t0() + Duration::minutes(16));
     assert_eq!(other, None);
 }
+
+#[test]
+fn restored_announced_outage_is_not_announced_again() {
+    let tracker = OutageTracker::default();
+    let role = LlmRole::JudgeWorker;
+    tracker.restore(
+        role,
+        &LinkRow {
+            failures: 40,
+            failing_since: Some(t0()),
+            announced: true,
+            ..LinkRow::default()
+        },
+    );
+    let later = t0() + Duration::minutes(60);
+    assert_eq!(tracker.record_failure(role, "timed out", later), None);
+    let back = tracker.record_success(role, later);
+    assert!(back.is_some_and(|notice| notice.kind == NoticeKind::Recovered));
+}

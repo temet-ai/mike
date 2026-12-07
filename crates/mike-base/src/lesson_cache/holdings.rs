@@ -60,6 +60,18 @@ impl SessionHoldings {
     }
 
     pub fn holds(&self, session: &str, lesson_id: i64, revision: i32) -> bool {
+        self.holds_known(session, lesson_id, revision)
+            .unwrap_or(true)
+    }
+
+    pub fn holds_known(&self, session: &str, lesson_id: i64, revision: i32) -> Option<bool> {
+        if !crate::state_store::session_memos().is_known(session) {
+            return None;
+        }
+        Some(self.holds_in_memory(session, lesson_id, revision))
+    }
+
+    fn holds_in_memory(&self, session: &str, lesson_id: i64, revision: i32) -> bool {
         let carrier = {
             let held = self.held.read().unwrap_or_else(PoisonError::into_inner);
             match held
@@ -96,12 +108,6 @@ impl SessionHoldings {
             return Vec::new();
         }
         let mut held = self.held.write().unwrap_or_else(PoisonError::into_inner);
-        if held.len() >= SESSION_CAPACITY
-            && !held.contains_key(session)
-            && let Some(evicted) = held.keys().next().cloned()
-        {
-            held.remove(&evicted);
-        }
         let entry = held.entry(session.to_owned()).or_default();
         lessons
             .iter()
@@ -123,11 +129,14 @@ impl SessionHoldings {
             .remove(session);
     }
 
-    pub fn restore(&self, clients: Vec<String>, rows: Vec<HeldRow>) {
-        {
-            let mut known = self.clients.write().unwrap_or_else(PoisonError::into_inner);
-            known.extend(clients);
-        }
+    pub fn restore_clients(&self, clients: Vec<String>) {
+        self.clients
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(clients);
+    }
+
+    pub fn apply_held_rows(&self, rows: Vec<HeldRow>) {
         let mut held = self.held.write().unwrap_or_else(PoisonError::into_inner);
         for row in rows {
             held.entry(row.session)

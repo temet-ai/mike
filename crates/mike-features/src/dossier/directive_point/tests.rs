@@ -183,7 +183,7 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
     );
     let row = source("Don't commit yet.");
     for _ in 0..2 {
-        MEMO.clear();
+        MEMO.forget_all();
         let entries = entries_for(std::slice::from_ref(&row));
         let kept = refine(Some(&env), std::slice::from_ref(&row), entries).await;
         let commit: Vec<_> = kept

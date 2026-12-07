@@ -230,6 +230,18 @@ impl RequestStage for WorkspaceBriefingStage {
             );
             return;
         }
+        if ctx
+            .state
+            .workspace_roster_deliveries
+            .state_unknown(ctx.session_id)
+        {
+            body.record_unchanged(
+                "workspace_briefing",
+                "workspace_briefing",
+                "workspace_briefing_state_unknown",
+            );
+            return;
+        }
         let role = super::seat_role::seat_role(ctx.state, ctx.session_id).await;
         if role == super::seat_role::SeatRole::Template {
             body.record_unchanged(

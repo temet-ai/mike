@@ -1,14 +1,16 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use std::sync::LazyLock;
+use std::time::Duration;
 
-use dashmap::DashMap;
 use uuid::Uuid;
 
 use super::seat::TEMPLATE_SEAT_PREFIX;
 use crate::base_state::BaseState;
+use crate::bounded_map::BoundedMap;
 use crate::store::persistence::PersistHandle;
 
 const CACHED_SESSIONS_CAP: usize = 4096;
+const MISS_READ_BUDGET: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatRole {
@@ -37,7 +39,8 @@ impl SeatFact {
     }
 }
 
-static FACTS: LazyLock<DashMap<String, SeatFact>> = LazyLock::new(DashMap::new);
+static FACTS: LazyLock<BoundedMap<String, SeatFact>> =
+    LazyLock::new(|| BoundedMap::new(CACHED_SESSIONS_CAP));
 
 pub fn role_from_launch(seat: Option<&str>, template_id: Option<i64>) -> SeatRole {
     if seat.is_some_and(|s| s.starts_with(TEMPLATE_SEAT_PREFIX)) {
@@ -52,9 +55,18 @@ pub fn role_from_launch(seat: Option<&str>, template_id: Option<i64>) -> SeatRol
 pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
     let key = session.to_string();
     if let Some(known) = FACTS.get(&key) {
-        return *known;
+        return known;
     }
-    match persist.launch().find_launch_by_session(session).await {
+    let read = tokio::time::timeout(
+        MISS_READ_BUDGET,
+        persist.launch().find_launch_by_session(session),
+    )
+    .await;
+    let Ok(read) = read else {
+        warn_slow_launch_row(session);
+        return SeatFact::OUTSIDE_ANY_FLEET;
+    };
+    match read {
         Ok(row) => {
             let fact = row.as_ref().map_or(SeatFact::OUTSIDE_ANY_FLEET, |launch| {
                 SeatFact::from_launch(
@@ -67,10 +79,18 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
             fact
         }
         Err(err) => {
-            tracing::warn!(error = %err, session_id = %session, "could not read the launch row of this session; treating it as a session outside any fleet for this call");
+            warn_launch_row_failed(session, &err);
             SeatFact::OUTSIDE_ANY_FLEET
         }
     }
+}
+
+fn warn_slow_launch_row(session: Uuid) {
+    tracing::warn!(session_id = %session, "the launch row of this session did not arrive within 50 ms; treating it as a session outside any fleet for this call");
+}
+
+fn warn_launch_row_failed(session: Uuid, err: &impl std::fmt::Display) {
+    tracing::warn!(error = %err, session_id = %session, "could not read the launch row of this session; treating it as a session outside any fleet for this call");
 }
 
 pub async fn is_fleet_seat(persist: &PersistHandle, session: Uuid) -> bool {
@@ -78,7 +98,7 @@ pub async fn is_fleet_seat(persist: &PersistHandle, session: Uuid) -> bool {
 }
 
 pub async fn seat_role(state: &BaseState, session_id: &str) -> SeatRole {
-    if let Some(known) = FACTS.get(session_id) {
+    if let Some(known) = FACTS.get(&session_id.to_owned()) {
         return known.role;
     }
     let (Some(persist), Ok(session)) = (state.persist(), session_id.parse::<Uuid>()) else {
@@ -88,9 +108,6 @@ pub async fn seat_role(state: &BaseState, session_id: &str) -> SeatRole {
 }
 
 fn remember(key: String, fact: SeatFact) {
-    if FACTS.len() >= CACHED_SESSIONS_CAP {
-        FACTS.clear();
-    }
     FACTS.insert(key, fact);
 }
 
@@ -158,7 +175,6 @@ mod tests {
         );
         let known = FACTS
             .get(&session.to_string())
-            .map(|fact| *fact)
             .unwrap_or(SeatFact::OUTSIDE_ANY_FLEET);
         assert_eq!(
             known,

@@ -32,15 +32,13 @@ fn forget_session_releases_only_that_session() {
 #[test]
 fn restore_after_restart_brings_back_clients_and_held_lessons() {
     let holdings = SessionHoldings::default();
-    holdings.restore(
-        vec!["client".to_owned()],
-        vec![HeldRow {
-            session: "s1".to_owned(),
-            lesson_id: 9,
-            revision: 3,
-            carrier: None,
-        }],
-    );
+    holdings.restore_clients(vec!["client".to_owned()]);
+    holdings.apply_held_rows(vec![HeldRow {
+        session: "s1".to_owned(),
+        lesson_id: 9,
+        revision: 3,
+        carrier: None,
+    }]);
     assert!(holdings.is_client("client"));
     assert!(!holdings.is_client("s1"));
     assert!(holdings.holds("s1", 9, 3));
@@ -50,15 +48,12 @@ fn restore_after_restart_brings_back_clients_and_held_lessons() {
 fn restore_keeps_a_revision_held_since_startup() {
     let holdings = SessionHoldings::default();
     holdings.hold("s1", &[(9, 4)]);
-    holdings.restore(
-        Vec::new(),
-        vec![HeldRow {
-            session: "s1".to_owned(),
-            lesson_id: 9,
-            revision: 3,
-            carrier: None,
-        }],
-    );
+    holdings.apply_held_rows(vec![HeldRow {
+        session: "s1".to_owned(),
+        lesson_id: 9,
+        revision: 3,
+        carrier: None,
+    }]);
     assert!(holdings.holds("s1", 9, 4));
 }
 

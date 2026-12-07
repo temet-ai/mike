@@ -1,8 +1,9 @@
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use dashmap::DashMap;
+use lru::LruCache;
 use uuid::Uuid;
 
 use super::PersistHandle;
@@ -35,7 +36,7 @@ pub struct Memo<V> {
     scope: Scope,
     names: &'static [&'static str],
     revision: AtomicU64,
-    entries: DashMap<Uuid, (Vec<Generation>, V)>,
+    entries: Mutex<LruCache<Uuid, (Vec<Generation>, V)>>,
 }
 
 impl<V> Memo<V> {
@@ -48,13 +49,19 @@ impl<V> Memo<V> {
             scope,
             names,
             revision: AtomicU64::new(0),
-            entries: DashMap::new(),
+            entries: Mutex::new(LruCache::new(
+                NonZeroUsize::new(CAPACITY).unwrap_or(NonZeroUsize::MIN),
+            )),
         }
     }
 
     pub fn forget_all(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
-        self.entries.clear();
+        self.entries().clear();
+    }
+
+    fn entries(&self) -> MutexGuard<'_, LruCache<Uuid, (Vec<Generation>, V)>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -79,8 +86,10 @@ impl<V: Clone> Bound<'_, V> {
     }
 
     pub fn get(&self, session: Uuid) -> Option<V> {
-        let entry = self.memo.entries.get(&session)?;
-        (entry.0 == self.stamp(session)).then(|| entry.1.clone())
+        let stamp = self.stamp(session);
+        let mut entries = self.memo.entries();
+        let entry = entries.get(&session)?;
+        (entry.0 == stamp).then(|| entry.1.clone())
     }
 
     pub fn ticket(&self) -> Ticket {
@@ -98,10 +107,7 @@ impl<V: Clone> Bound<'_, V> {
         if moved || self.memo.revision.load(Ordering::Acquire) != ticket.revision {
             return;
         }
-        if self.memo.entries.len() >= CAPACITY && !self.memo.entries.contains_key(&session) {
-            self.memo.entries.clear();
-        }
-        self.memo.entries.insert(session, (stamp, value));
+        self.memo.entries().put(session, (stamp, value));
     }
 }
 
@@ -132,7 +138,7 @@ impl fmt::Debug for FeedMemos {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FeedMemos")
             .field("attached", &self.inner.feed.get().is_some())
-            .field("briefs", &self.inner.briefs.entries.len())
+            .field("briefs", &self.inner.briefs.entries().len())
             .finish()
     }
 }

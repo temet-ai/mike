@@ -24,7 +24,7 @@ fn push_deps() -> PushDeps {
     PushDeps {
         persist: None,
         remote_control_streams: ReplyStreams::default(),
-        gate: Arc::new(crate::injection::InjectionGate::default()),
+        gate: Arc::new(crate::injection::InjectionGate),
         store: Arc::new(tokio::sync::RwLock::new(crate::store::RequestStore::new(
             crate::store::retention::RetentionPolicy::default(),
         ))),

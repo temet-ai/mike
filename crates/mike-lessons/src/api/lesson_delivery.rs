@@ -16,6 +16,7 @@ use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::recall_injector::formatter;
 use crate::state::AppState;
+use crate::state_store;
 
 #[derive(Debug, Deserialize)]
 pub struct ForPromptRequest {
@@ -66,11 +67,16 @@ pub async fn post_for_prompt(
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
     request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
-    let context = PromptContext::load(state.persist(), session).await;
-    let query = match_text(&state, &context, &request.prompt).await;
-    let mut lessons = lessons(&state, &request, &query);
-    lessons.lessons = above_floor(&state, &request, context, lessons.lessons).await;
-    if lessons.arm == CLIENT_ROUTE {
+    let (context, primed) = tokio::join!(
+        PromptContext::load(state.persist(), session),
+        state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
+    );
+    let lessons = if primed.known() {
+        chosen(&state, &request, context).await
+    } else {
+        withheld(&request.session)
+    };
+    if primed.known() && lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
         record_given(&state, &snapshot, &request.session, &lessons.lessons);
     }
@@ -91,6 +97,26 @@ pub async fn post_for_prompt(
         memory_keeper_hash: card.as_ref().map(|block| block.hash.clone()),
         memory_keeper: card.map(|block| block.text),
     }))
+}
+
+async fn chosen(state: &AppState, request: &ForPromptRequest, context: PromptContext) -> Lessons {
+    let query = match_text(state, &context, &request.prompt).await;
+    let mut lessons = lessons(state, request, &query);
+    lessons.lessons = above_floor(state, request, context, lessons.lessons).await;
+    lessons
+}
+
+fn withheld(session: &str) -> Lessons {
+    tracing::info!(
+        session_id = %session,
+        outcome = "lessons_state_unknown",
+        "lessons withheld for this prompt: the session's state did not load in time"
+    );
+    Lessons {
+        arm: CLIENT_ROUTE,
+        lessons: Vec::new(),
+        memory_topics: None,
+    }
 }
 
 async fn match_text(state: &AppState, context: &PromptContext, prompt: &str) -> String {
@@ -228,3 +254,7 @@ fn record_given(
         i64::try_from(bytes).unwrap_or(i64::MAX),
     );
 }
+
+#[cfg(test)]
+#[path = "lesson_delivery_for_prompt_unprimed.rs"]
+mod for_prompt_unprimed;

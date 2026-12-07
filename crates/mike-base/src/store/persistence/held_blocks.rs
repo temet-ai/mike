@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
@@ -98,6 +99,57 @@ impl PersistHandle {
         })
         .await
     }
+}
+
+const RECENT_HELD_SQL: &str = r"WITH recent AS (
+      SELECT DISTINCT session_uuid
+        FROM requests.injected_blocks
+       WHERE seen_at >= $1
+  ), roots AS (
+      SELECT b.session_uuid, max(b.root_request_id) AS root
+        FROM requests.injected_blocks b
+        JOIN recent r ON r.session_uuid = b.session_uuid
+       GROUP BY b.session_uuid
+  )
+  SELECT b.session_uuid, b.root_request_id, b.source, b.content_sha256, min(b.request_id)
+    FROM requests.injected_blocks b
+    JOIN roots r ON r.session_uuid = b.session_uuid AND r.root = b.root_request_id
+   WHERE b.carrier <> 'missed'
+   GROUP BY b.session_uuid, b.root_request_id, b.source, b.content_sha256
+   ORDER BY b.session_uuid";
+
+impl PersistHandle {
+    pub async fn recent_held_blocks(
+        &self,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<(Uuid, HeldRows)>, PersistError> {
+        crate::metrics::time_db("recent_held_blocks", async move {
+            let rows: Vec<(Uuid, i64, String, String, i64)> = sqlx::query_as(RECENT_HELD_SQL)
+                .bind(since)
+                .fetch_all(&self.pool)
+                .await?;
+            Ok(group_by_session(rows))
+        })
+        .await
+    }
+}
+
+fn group_by_session(rows: Vec<(Uuid, i64, String, String, i64)>) -> Vec<(Uuid, HeldRows)> {
+    let mut sessions: Vec<(Uuid, HeldRows)> = Vec::new();
+    for (session, root, source, sha256, first) in rows {
+        let key = BlockKey { source, sha256 };
+        match sessions.last_mut() {
+            Some((last, rows)) if *last == session => rows.held.push((key, from_db_id(first))),
+            _ => sessions.push((
+                session,
+                HeldRows {
+                    root: from_db_id(root),
+                    held: vec![(key, from_db_id(first))],
+                },
+            )),
+        }
+    }
+    sessions
 }
 
 fn as_db_id(id: u64) -> i64 {

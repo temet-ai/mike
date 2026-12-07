@@ -53,6 +53,8 @@ pub struct HealthResponse {
     pub persistence: PersistenceHealth,
     pub capture_gap: gap::CaptureGapHealth,
     pub unrecorded_captures: crate::store::persistence::capture_retry::CaptureRetryHealth,
+    pub unrecorded_state_writes: u64,
+    pub state_read_timeouts: u64,
     pub llm: SteeringHealth,
     pub judge: JudgeHealth,
     pub db_cost: Option<crate::db_cost::health::DbCostHealth>,

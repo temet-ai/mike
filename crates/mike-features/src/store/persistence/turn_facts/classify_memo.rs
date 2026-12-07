@@ -1,16 +1,24 @@
-use dashmap::DashMap;
 use uuid::Uuid;
 
+use crate::bounded_map::BoundedMap;
 use crate::store::persistence::dossier_repo::{DossierDb, DossierPersist as _};
 use crate::store::persistence::prompt_classification::MissedClassifications;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const CAPACITY: usize = 8192;
 
-#[derive(Default)]
 pub(super) struct ClassifiedSessionsMemo {
-    classified: DashMap<i64, String>,
-    uuids: DashMap<i64, Uuid>,
+    classified: BoundedMap<i64, String>,
+    uuids: BoundedMap<i64, Uuid>,
+}
+
+impl Default for ClassifiedSessionsMemo {
+    fn default() -> Self {
+        Self {
+            classified: BoundedMap::new(CAPACITY),
+            uuids: BoundedMap::new(CAPACITY),
+        }
+    }
 }
 
 pub(super) struct Unchecked<'a> {
@@ -53,7 +61,7 @@ impl ClassifiedSessionsMemo {
         let remembered: Vec<i64> = session_ids
             .iter()
             .copied()
-            .filter(|id| self.classified.contains_key(id))
+            .filter(|id| self.classified.contains(id))
             .collect();
         for id in remembered {
             match self.uuid_for(persist.dossier(), id).await? {
@@ -68,10 +76,7 @@ impl ClassifiedSessionsMemo {
 
     async fn uuid_for(&self, db: DossierDb<'_>, id: i64) -> Result<Option<Uuid>, PersistError> {
         if let Some(uuid) = self.uuids.get(&id) {
-            return Ok(Some(*uuid));
-        }
-        if self.uuids.len() >= CAPACITY {
-            self.uuids.clear();
+            return Ok(Some(uuid));
         }
         let found = db.session_uuids(&[id]).await?;
         for (id, uuid) in &found {
@@ -87,9 +92,6 @@ impl Unchecked<'_> {
         for id in &self.session_ids {
             if pending_sessions.contains(id) {
                 continue;
-            }
-            if classified.len() >= CAPACITY && !classified.contains_key(id) {
-                classified.clear();
             }
             classified.insert(*id, classifier_version.to_owned());
         }

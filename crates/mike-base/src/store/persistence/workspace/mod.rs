@@ -50,20 +50,21 @@ const KNOWN_LEASES_CAPACITY: usize = 20_000;
 /// Lease expiries this process wrote or read, by session row id. A session
 /// heartbeat renews its lease about once a minute; a Remote Control
 /// heartbeat reads this to see that the lease needs nothing from it.
-#[derive(Default)]
-struct KnownLeases(dashmap::DashMap<i64, DateTime<Utc>>);
+struct KnownLeases(crate::bounded_map::BoundedMap<i64, DateTime<Utc>>);
+
+impl Default for KnownLeases {
+    fn default() -> Self {
+        Self(crate::bounded_map::BoundedMap::new(KNOWN_LEASES_CAPACITY))
+    }
+}
 
 impl super::PersistHandle {
     pub fn note_lease(&self, session_id: i64, expires_at: DateTime<Utc>) {
-        let known = self.memo::<KnownLeases>();
-        if known.0.len() >= KNOWN_LEASES_CAPACITY {
-            known.0.clear();
-        }
-        known.0.insert(session_id, expires_at);
+        self.memo::<KnownLeases>().0.insert(session_id, expires_at);
     }
 
     pub fn known_lease(&self, session_id: i64) -> Option<DateTime<Utc>> {
-        self.memo::<KnownLeases>().0.get(&session_id).map(|at| *at)
+        self.memo::<KnownLeases>().0.get(&session_id)
     }
 }
 

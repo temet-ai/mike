@@ -74,7 +74,6 @@ fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
         by_agent,
         persona_alias_map: refreshed.persona_alias_map,
         topic_withheld: refreshed.topic_withheld,
-        agent_lesson_injected: previous.agent_lesson_injected.clone(),
         lessons_fingerprint,
         sessions_fingerprint: None,
     }

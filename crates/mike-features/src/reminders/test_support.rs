@@ -100,7 +100,7 @@ pub fn noop_push_deps() -> crate::proxy::remote_control::inject::PushDeps {
     crate::proxy::remote_control::inject::PushDeps {
         persist: None,
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(empty_store()),
     }
 }

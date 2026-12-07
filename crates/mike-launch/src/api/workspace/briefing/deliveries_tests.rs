@@ -5,7 +5,7 @@ use super::RosterDeliveries;
 use crate::api::workspace::briefing::RosterDelivery;
 use crate::api::workspace::roster::RosterEntryDto;
 
-fn captured_peer() -> RosterEntryDto {
+pub(super) fn captured_peer() -> RosterEntryDto {
     let now = Utc::now();
     RosterEntryDto {
         observation: None,
@@ -46,7 +46,7 @@ fn captured_peer() -> RosterEntryDto {
 
 #[test]
 fn next_for_proxy_without_a_record_sends_the_full_roster() {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     let delivery = deliveries.next_for_proxy("s", None, &roster, Utc::now());
     assert!(
@@ -57,7 +57,7 @@ fn next_for_proxy_without_a_record_sends_the_full_roster() {
 
 #[test]
 fn next_for_proxy_after_its_own_delivery_sends_nothing_unchanged() -> anyhow::Result<()> {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     let first = deliveries.next_for_proxy("s", None, &roster, Utc::now());
     let Some(update) = first.update() else {
@@ -73,7 +73,7 @@ fn next_for_proxy_after_its_own_delivery_sends_nothing_unchanged() -> anyhow::Re
 
 #[test]
 fn next_for_client_records_so_a_second_call_sends_nothing_unchanged() {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     assert!(
         deliveries
@@ -89,7 +89,7 @@ fn next_for_client_records_so_a_second_call_sends_nothing_unchanged() {
 
 #[test]
 fn next_for_proxy_client_roster_in_the_body_counts_as_delivered() {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     let _ = deliveries.next_for_client("s", None, &roster, Utc::now());
     assert_eq!(
@@ -105,7 +105,7 @@ fn next_for_proxy_client_roster_in_the_body_counts_as_delivered() {
 
 #[test]
 fn next_for_proxy_client_roster_that_never_arrived_is_sent_in_full() {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     let _ = deliveries.next_for_client("s", None, &roster, Utc::now());
     assert!(
@@ -117,7 +117,7 @@ fn next_for_proxy_client_roster_that_never_arrived_is_sent_in_full() {
 
 #[test]
 fn next_for_client_after_a_proxy_delivery_sends_only_the_change() -> anyhow::Result<()> {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let mut roster = vec![captured_peer()];
     let first = deliveries.next_for_proxy("s", None, &roster, Utc::now());
     let Some(update) = first.update() else {
@@ -138,7 +138,7 @@ fn next_for_client_after_a_proxy_delivery_sends_only_the_change() -> anyhow::Res
 
 #[test]
 fn after_a_restart_a_session_whose_thread_holds_a_roster_gets_only_changes() -> anyhow::Result<()> {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let mut roster = vec![captured_peer()];
     assert_eq!(
         deliveries.next_for_client("s", Some(true), &roster, Utc::now()),
@@ -159,7 +159,7 @@ fn after_a_restart_a_session_whose_thread_holds_a_roster_gets_only_changes() -> 
 
 #[test]
 fn a_compaction_that_cut_the_roster_off_sends_it_in_full_again() {
-    let deliveries = RosterDeliveries::default();
+    let deliveries = RosterDeliveries;
     let roster = vec![captured_peer()];
     assert!(
         deliveries

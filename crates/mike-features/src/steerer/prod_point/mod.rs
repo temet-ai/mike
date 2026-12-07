@@ -50,6 +50,24 @@ pub async fn detect(
         .is_prod
 }
 
+async fn recorded_answer(
+    decider: &Decider,
+    message: &str,
+    previous_reply: Option<&str>,
+) -> Option<bool> {
+    let (_, asked) = crate::llm::decisions::reuse::recent_answers(
+        decider.persist(),
+        POINT,
+        QUESTION_SET,
+        &state(message, previous_reply),
+        cache::TTL,
+    )
+    .await?;
+    compose(&asked)
+        .filter(|_| decider.applies())
+        .map(|verdict| verdict.is_prod)
+}
+
 pub async fn detect_checked(
     decider: Option<&Decider>,
     message: &str,
@@ -69,6 +87,13 @@ pub async fn detect_checked(
     }
     let key = cache::NudgeCache::key(message, reply_tail(previous_reply));
     if let Some(is_prod) = cache::SHARED.get(key, Instant::now()) {
+        return Detected {
+            is_prod,
+            failed: false,
+        };
+    }
+    if let Some(is_prod) = recorded_answer(decider, message, previous_reply).await {
+        cache::SHARED.put(key, is_prod, Instant::now());
         return Detected {
             is_prod,
             failed: false,
