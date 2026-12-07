@@ -387,10 +387,13 @@ impl Bench {
 
     pub(super) async fn handed_off_followup(&self, number: i32) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
-            "INSERT INTO wright.followups (kind, owning_part, title, body, state, issue_number,
-                                          fixer_session, fixer_machine, filed_at, handed_off_at)
-             VALUES ('code_defect', $2, 'a fixer works on it', 'body', 'handed_off', $1,
-                     gen_random_uuid(), 'omit', now(), now())
+            "WITH m AS (INSERT INTO projects.machines (machine_uuid, name)
+                        VALUES (gen_random_uuid(), 'fixer-' || $1::text) RETURNING machine_uuid)
+             INSERT INTO wright.followups (kind, owning_part, title, body, state, issue_number,
+                                          fixer_session, fixer_machine_uuid, filed_at, handed_off_at)
+             SELECT 'code_defect', $2, 'a fixer works on it', 'body', 'handed_off', $1,
+                    gen_random_uuid(), m.machine_uuid, now(), now()
+               FROM m
              RETURNING id",
         )
         .bind(number)
