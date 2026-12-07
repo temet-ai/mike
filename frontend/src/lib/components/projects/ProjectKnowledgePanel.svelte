@@ -150,8 +150,9 @@
 						{data.has_more ? 'results so far' : data.items.length === 1 ? 'result' : 'results'}
 					</span>
 					<span>{data.retrieval_path === 'hybrid' ? 'text + semantic' : 'text search'}</span>
-					{#if data.embedding?.fallback}<span>semantic fallback: {data.embedding.fallback}</span
-						>{/if}
+					{#if data.embedding?.fallback}<span>
+							semantic fallback: {data.embedding.fallback}
+						</span>{/if}
 				</div>
 				{#if data.items.length === 0}
 					<p class="pk-muted">No current project knowledge matches this query.</p>
@@ -201,9 +202,9 @@
 				<h3>{selected.title ?? selected.reference}</h3>
 				{#if selected.path}<p>{selected.path}</p>{/if}
 			</div>
-			<button type="button" aria-label="Close source" onclick={() => (selected = null)}
-				><X size={16} /></button
-			>
+			<button type="button" aria-label="Close source" onclick={() => (selected = null)}>
+				<X size={16} />
+			</button>
 		</div>
 		{#if reading}<p class="pk-muted">
 				Reading retained source…
@@ -211,9 +212,9 @@
 		<div class="pk-drawer__meta">
 			<span>{selected.status ?? 'unclassified'}</span>
 			{#if selected.current === false}<span>historical revision</span>{/if}
-			{#if selected.freshness?.state === 'stale'}<span
-					>out of date: {selected.freshness.reasons.join('; ')}</span
-				>{/if}
+			{#if selected.freshness?.state === 'stale'}<span>
+					out of date: {selected.freshness.reasons.join('; ')}
+				</span>{/if}
 			{#if selected.content_hash}<span class="pk-hash">{selected.content_hash}</span>{/if}
 		</div>
 	</div>

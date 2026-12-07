@@ -424,11 +424,11 @@
 
 				<div class="ir-wb-card__reminder">
 					<span class="ir-wb-card__reminder-label" aria-hidden="true">→</span>
-					<code
-						>Use the browser_action tool to interact with web browsers. Always call screenshot()
+					<code>
+						Use the browser_action tool to interact with web browsers. Always call screenshot()
 						after each interaction to verify the result. Navigate with goto(), click elements with
-						click(), and type with type().</code
-					>
+						click(), and type with type().
+					</code>
 				</div>
 			</div>
 		</div>
@@ -469,18 +469,20 @@
 					<button
 						type="button"
 						class="ir-icon-btn ir-icon-btn--danger"
-						aria-label="Delete rule inject_reminder browser-guidance">⊗</button
+						aria-label="Delete rule inject_reminder browser-guidance"
 					>
+						⊗
+					</button>
 				</div>
 				<div class="ir-wb-card__value">
 					<code>browser-guidance</code>
 				</div>
 				<div class="ir-wb-card__reminder">
 					<span class="ir-wb-card__reminder-label" aria-hidden="true">→</span>
-					<code
-						>Use the browser_action tool to interact with web browsers. Always call screenshot()
-						after each interaction to verify the result.</code
-					>
+					<code>
+						Use the browser_action tool to interact with web browsers. Always call screenshot()
+						after each interaction to verify the result.
+					</code>
 				</div>
 			</div>
 		</div>
@@ -519,8 +521,10 @@
 					<button
 						type="button"
 						class="ir-icon-btn ir-icon-btn--danger"
-						aria-label="Delete rule inject_reminder browser-guidance">⊗</button
+						aria-label="Delete rule inject_reminder browser-guidance"
 					>
+						⊗
+					</button>
 				</div>
 				<div class="ir-wb-card__value">
 					<code>browser-guidance</code>
@@ -570,16 +574,17 @@
 						type="button"
 						class="ir-icon-btn ir-icon-btn--danger"
 						aria-label="Delete rule inject_reminder comprehensive-browser-automation-guidance"
-						>⊗</button
 					>
+						⊗
+					</button>
 				</div>
 				<div class="ir-wb-card__value">
 					<code>comprehensive-browser-automation-guidance</code>
 				</div>
 				<div class="ir-wb-card__reminder">
 					<span class="ir-wb-card__reminder-label" aria-hidden="true">→</span>
-					<code
-						>Use the browser_action tool to interact with web browsers. Always call screenshot()
+					<code>
+						Use the browser_action tool to interact with web browsers. Always call screenshot()
 						after each interaction to verify the result. Navigate with goto(), click elements with
 						click(), type with type(), and scroll with scroll(). When automating browser tasks: 1.
 						Start every session with screenshot() to confirm the initial state. 2. After every
@@ -589,8 +594,8 @@
 						dynamically-loaded elements. 6. Prefer aria-label selectors over XPath; CSS class
 						selectors are fragile. 7. If a navigation causes a page reload, wait for
 						domcontentloaded before interacting. Never proceed past a failed action without logging
-						the failure and taking a screenshot for diagnosis.</code
-					>
+						the failure and taking a screenshot for diagnosis.
+					</code>
 				</div>
 			</div>
 		</div>
@@ -640,18 +645,20 @@
 					<button
 						type="button"
 						class="ir-icon-btn ir-icon-btn--danger"
-						aria-label="Delete rule inject_reminder browser-guidance">⊗</button
+						aria-label="Delete rule inject_reminder browser-guidance"
 					>
+						⊗
+					</button>
 				</div>
 				<div class="ir-wb-card__value">
 					<code>browser-guidance</code>
 				</div>
 				<div class="ir-wb-card__reminder">
 					<span class="ir-wb-card__reminder-label" aria-hidden="true">→</span>
-					<code
-						>Use the browser_action tool to interact with web browsers. Always call screenshot()
-						after each interaction.</code
-					>
+					<code>
+						Use the browser_action tool to interact with web browsers. Always call screenshot()
+						after each interaction.
+					</code>
 				</div>
 			</div>
 
@@ -689,13 +696,17 @@
 						type="button"
 						class="ir-icon-btn"
 						aria-label="Edit this rule"
-						title="Edit this rule">✎</button
+						title="Edit this rule"
 					>
+						✎
+					</button>
 					<button
 						type="button"
 						class="ir-icon-btn ir-icon-btn--danger"
-						aria-label="Delete rule lazy_section # Claude in Chrome browser automation">⊗</button
+						aria-label="Delete rule lazy_section # Claude in Chrome browser automation"
 					>
+						⊗
+					</button>
 				</div>
 				<div class="wb-rule-card__value">
 					<code># Claude in Chrome browser automation</code>

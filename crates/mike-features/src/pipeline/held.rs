@@ -66,8 +66,7 @@ pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> 
         return None;
     }
     let in_flight = ctx.request_id.as_u64();
-    let step = match held_blocks::observe(ctx.session_id, in_flight, body.original(), body.body())
-    {
+    let step = match held_blocks::observe(ctx.session_id, in_flight, body.original(), body.body()) {
         Observed::Recorded(observation) => {
             record_repeats(body, &observation);
             Step::Keep(observation)
@@ -200,8 +199,7 @@ fn spawn_restore(
             Ok(None) => {}
             Err(error) => tracing::warn!(session_id = %id, %error, "held blocks: restore failed"),
         }
-        if let Observed::Recorded(observation) =
-            held_blocks::adopt(&id, captured, &original, &sent)
+        if let Observed::Recorded(observation) = held_blocks::adopt(&id, captured, &original, &sent)
         {
             keep(&persist, session, captured, &observation).await;
         }

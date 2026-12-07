@@ -37,25 +37,29 @@ does not apply, so the bar never moves; the line under it says what the next pro
 		<Button
 			variant="default"
 			disabled={locked || review === 'approved' || retired}
-			onclick={() => onDecide('approve')}>Approve</Button
+			onclick={() => onDecide('approve')}
 		>
+			Approve
+		</Button>
 		<Button
 			variant="outline"
 			disabled={locked || review === 'rejected' || retired}
-			onclick={() => onDecide('reject')}>Reject</Button
+			onclick={() => onDecide('reject')}
 		>
-		<Button variant="ghost" disabled={locked || review === null} onclick={() => onDecide('clear')}
-			>Undo decision</Button
-		>
-		<Button variant="outline" disabled={locked || retired} onclick={() => onDecide('edit')}
-			>Edit SKILL.md</Button
-		>
-		<Button variant="outline" disabled={locked || retired} onclick={() => onDecide('retire')}
-			>Retire</Button
-		>
-		<Button variant="outline" disabled={locked || !retired} onclick={() => onDecide('restore')}
-			>Restore</Button
-		>
+			Reject
+		</Button>
+		<Button variant="ghost" disabled={locked || review === null} onclick={() => onDecide('clear')}>
+			Undo decision
+		</Button>
+		<Button variant="outline" disabled={locked || retired} onclick={() => onDecide('edit')}>
+			Edit SKILL.md
+		</Button>
+		<Button variant="outline" disabled={locked || retired} onclick={() => onDecide('retire')}>
+			Retire
+		</Button>
+		<Button variant="outline" disabled={locked || !retired} onclick={() => onDecide('restore')}>
+			Restore
+		</Button>
 	</div>
 	<p class="sdb-outcome" aria-live="polite" data-error={error !== null}>{error ?? outcome}</p>
 </div>

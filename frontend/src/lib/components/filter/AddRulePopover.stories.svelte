@@ -46,9 +46,9 @@
 <Story name="DefaultClosed">
 	{#snippet template()}
 		<div class="p-12 bg-[var(--surface-bg)] inline-flex items-center gap-2">
-			<span class="font-mono text-[11px] text-[var(--text-2)]"
-				>Rule: text_substring "system-reminder"</span
-			>
+			<span class="font-mono text-[11px] text-[var(--text-2)]">
+				Rule: text_substring "system-reminder"
+			</span>
 			<AddRulePopover
 				initialRule={RULE_TEXT_SUB}
 				triggerLabel="Edit rule: text_substring system-reminder"

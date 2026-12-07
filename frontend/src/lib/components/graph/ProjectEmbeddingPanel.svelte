@@ -89,9 +89,9 @@
 	>
 		{#snippet headerActions()}
 			{#if data && data.centroid.present}
-				<span class="pep-meta"
-					>{data.nodes.length} of {data.centroid.session_count} sessions plotted</span
-				>
+				<span class="pep-meta">
+					{data.nodes.length} of {data.centroid.session_count} sessions plotted
+				</span>
 			{/if}
 			<a
 				href={graphHref}

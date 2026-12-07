@@ -52,7 +52,11 @@ fn assert_ran_by(events: &[ChangeEvent], root: &str, session: i64, tool_use_id: 
     for kind in [ChangeKind::Commit, ChangeKind::Push] {
         let rows = named(events, kind);
         assert_eq!(rows.len(), 1, "{root} {kind:?}: {events:?}");
-        assert_eq!(rows[0].session_id, Some(session), "{root} {kind:?}: {rows:?}");
+        assert_eq!(
+            rows[0].session_id,
+            Some(session),
+            "{root} {kind:?}: {rows:?}"
+        );
         assert_eq!(
             rows[0].detail["named_by_tool_use_id"], tool_use_id,
             "{root} {kind:?}: {rows:?}"

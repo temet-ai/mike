@@ -66,9 +66,9 @@
 				<Dialog.Content class="sm:max-w-sm">
 					<Dialog.Header>
 						<Dialog.Title>Icon-only trigger</Dialog.Title>
-						<Dialog.Description
-							>Opened via an icon-only trigger with aria-label="Search".</Dialog.Description
-						>
+						<Dialog.Description>
+							Opened via an icon-only trigger with aria-label="Search".
+						</Dialog.Description>
 					</Dialog.Header>
 					<Dialog.Footer>
 						<Dialog.Close>
@@ -591,9 +591,9 @@
 				<Dialog.Content class="sm:max-w-sm">
 					<Dialog.Header>
 						<Dialog.Title>onclick handler fired</Dialog.Title>
-						<Dialog.Description
-							>The onclick spy was called once on trigger click.</Dialog.Description
-						>
+						<Dialog.Description>
+							The onclick spy was called once on trigger click.
+						</Dialog.Description>
 					</Dialog.Header>
 				</Dialog.Content>
 			</Dialog.Root>
@@ -638,9 +638,9 @@
 				<Dialog.Content class="sm:max-w-sm">
 					<Dialog.Header>
 						<Dialog.Title>bind:ref exercise</Dialog.Title>
-						<Dialog.Description
-							>Verifies the bind:ref prop resolves to the trigger HTMLButtonElement.</Dialog.Description
-						>
+						<Dialog.Description>
+							Verifies the bind:ref prop resolves to the trigger HTMLButtonElement.
+						</Dialog.Description>
 					</Dialog.Header>
 				</Dialog.Content>
 			</Dialog.Root>
@@ -842,9 +842,9 @@
 				<Dialog.Content class="sm:max-w-sm">
 					<Dialog.Header>
 						<Dialog.Title>Bind:open toggle</Dialog.Title>
-						<Dialog.Description
-							>Dialog opened via trigger click; bits-ui writes open state back through bind:open.</Dialog.Description
-						>
+						<Dialog.Description>
+							Dialog opened via trigger click; bits-ui writes open state back through bind:open.
+						</Dialog.Description>
 					</Dialog.Header>
 					<Dialog.Footer>
 						<Dialog.Close>

@@ -38,8 +38,10 @@
 	{:else if error}
 		<div class="error" role="alert">
 			<span>Could not load Codex usage: {error}</span>{#if onRetry}<button
-					onclick={() => onRetry?.()}>Retry</button
-				>{/if}
+					onclick={() => onRetry?.()}
+				>
+					Retry
+				</button>{/if}
 		</div>
 	{:else if status === null}
 		<p class="message" aria-busy="true">Loading Codex account…</p>
@@ -50,25 +52,26 @@
 	{:else}
 		<div class="account">
 			<div>
-				<span class="eyebrow">Account</span><strong>{status.email ?? 'ChatGPT account'}</strong
-				><small>{status.plan_type ?? status.account_type ?? 'ChatGPT'}</small>
+				<span class="eyebrow">Account</span><strong>
+					{status.email ?? 'ChatGPT account'}
+				</strong><small>{status.plan_type ?? status.account_type ?? 'ChatGPT'}</small>
 			</div>
 			<div>
-				<span class="eyebrow">5-hour window</span><strong
-					>{windowLabel(status.rate_limits?.rateLimits?.primary)}</strong
-				><small>{resetLabel(status.rate_limits?.rateLimits?.primary)}</small>
+				<span class="eyebrow">5-hour window</span><strong>
+					{windowLabel(status.rate_limits?.rateLimits?.primary)}
+				</strong><small>{resetLabel(status.rate_limits?.rateLimits?.primary)}</small>
 			</div>
 			<div>
-				<span class="eyebrow">Weekly window</span><strong
-					>{windowLabel(status.rate_limits?.rateLimits?.secondary)}</strong
-				><small>{resetLabel(status.rate_limits?.rateLimits?.secondary)}</small>
+				<span class="eyebrow">Weekly window</span><strong>
+					{windowLabel(status.rate_limits?.rateLimits?.secondary)}
+				</strong><small>{resetLabel(status.rate_limits?.rateLimits?.secondary)}</small>
 			</div>
 			<div>
-				<span class="eyebrow">Lifetime tokens</span><strong
-					>{status.usage?.summary?.lifetimeTokens == null
+				<span class="eyebrow">Lifetime tokens</span><strong>
+					{status.usage?.summary?.lifetimeTokens == null
 						? '—'
-						: compact.format(status.usage.summary.lifetimeTokens)}</strong
-				><small>Codex activity</small>
+						: compact.format(status.usage.summary.lifetimeTokens)}
+				</strong><small>Codex activity</small>
 			</div>
 		</div>
 		{#if status.error}<p class="warning">

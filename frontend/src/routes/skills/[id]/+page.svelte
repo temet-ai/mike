@@ -165,12 +165,12 @@ reviewer's evidence, loads since it was written, and the user's decision.
 					/>
 					{#if editing}
 						<div class="sd-edit-actions">
-							<Button variant="default" disabled={busy !== null} onclick={() => void saveEdit()}
-								>Save SKILL.md</Button
-							>
-							<Button variant="ghost" disabled={busy !== null} onclick={() => (editing = false)}
-								>Cancel</Button
-							>
+							<Button variant="default" disabled={busy !== null} onclick={() => void saveEdit()}>
+								Save SKILL.md
+							</Button>
+							<Button variant="ghost" disabled={busy !== null} onclick={() => (editing = false)}>
+								Cancel
+							</Button>
 						</div>
 					{/if}
 				</SectionCard>

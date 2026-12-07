@@ -137,7 +137,9 @@ async fn repeated_messages_reads_one_bridge_entry_per_message() -> anyhow::Resul
     let scan = plan
         .iter()
         .position(|line| line.contains(FIRST_REQUEST_INDEX))
-        .ok_or_else(|| anyhow::anyhow!("bridge not read by its first entry:\n{}", plan.join("\n")))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!("bridge not read by its first entry:\n{}", plan.join("\n"))
+        })?;
     assert!(
         scan > 0 && plan[scan - 1].trim_start().starts_with("->  Limit"),
         "bridge read is not limited to one entry per message:\n{}",

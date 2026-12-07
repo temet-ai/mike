@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-		import { tick } from 'svelte';
+	import { tick } from 'svelte';
 	import '@xyflow/svelte/dist/style.css';
 	import {
 		SvelteFlow,
@@ -446,8 +446,7 @@
 								step={5}
 								onValueChange={(v) => (store.similarityThreshold = v / 100)}
 							/>
-							<span class="eg-toolbar__value">{Math.round(store.similarityThreshold * 100)}%</span
-							>
+							<span class="eg-toolbar__value">{Math.round(store.similarityThreshold * 100)}%</span>
 						</label>
 						<button
 							type="button"
@@ -567,9 +566,9 @@
 				</span>
 			{/each}
 			{#if minSimilarity !== null && maxSimilarity !== null}
-				<span class="eg-legend__range"
-					>Similarity {Math.round(minSimilarity * 100)}%–{Math.round(maxSimilarity * 100)}%</span
-				>
+				<span class="eg-legend__range">
+					Similarity {Math.round(minSimilarity * 100)}%–{Math.round(maxSimilarity * 100)}%
+				</span>
 			{/if}
 		</div>
 	{/if}

@@ -238,9 +238,9 @@
 					<Tooltip>
 						<TooltipTrigger>
 							{#snippet child({ props })}
-								<span class="iv-row__precheck iv-tip-trigger" {...props}
-									>{precheck.verdict.score.toFixed(2)}</span
-								>
+								<span class="iv-row__precheck iv-tip-trigger" {...props}>
+									{precheck.verdict.score.toFixed(2)}
+								</span>
 							{/snippet}
 						</TooltipTrigger>
 						<TooltipContent>Pre-check score</TooltipContent>
@@ -250,9 +250,9 @@
 					<Tooltip>
 						<TooltipTrigger>
 							{#snippet child({ props })}
-								<span class="iv-row__outcome iv-tip-trigger" data-tone={outcome.tone} {...props}
-									>{outcome.text}</span
-								>
+								<span class="iv-row__outcome iv-tip-trigger" data-tone={outcome.tone} {...props}>
+									{outcome.text}
+								</span>
 							{/snippet}
 						</TooltipTrigger>
 						<TooltipContent>{OUTCOME_TIP}</TooltipContent>
@@ -335,16 +335,20 @@
 						`${sessionBasePath.slice(1)}/requests/${row.sent_request_id}` as `sessions/${string}/requests/${string}`
 					)}
 					class="iv-row__link"
-					onclick={(e) => e.stopPropagation()}>#{row.sent_request_id}</a
+					onclick={(e) => e.stopPropagation()}
 				>
+					#{row.sent_request_id}
+				</a>
 				{#if row.trigger_request_id !== null}
 					(triggered by <a
 						href={resolve(
 							`${sessionBasePath.slice(1)}/requests/${row.trigger_request_id}` as `sessions/${string}/requests/${string}`
 						)}
 						class="iv-row__link"
-						onclick={(e) => e.stopPropagation()}>#{row.trigger_request_id}</a
-					>)
+						onclick={(e) => e.stopPropagation()}
+					>
+						#{row.trigger_request_id}
+					</a>)
 				{/if}
 			</p>
 		{/if}

@@ -57,9 +57,9 @@ Decisions: rose (#b8849e / --rose) is the colour family for steered turns; no ne
 
 				<div>
 					<span class="font-mono text-sm text-[var(--text-1)]">Refocus</span>
-					<span class="ml-2 font-mono text-caption text-[var(--text-2)]"
-						>google/gemini-3.5-flash-lite</span
-					>
+					<span class="ml-2 font-mono text-caption text-[var(--text-2)]">
+						google/gemini-3.5-flash-lite
+					</span>
 				</div>
 
 				<div class="flex flex-wrap items-center gap-2">
@@ -82,9 +82,9 @@ Decisions: rose (#b8849e / --rose) is the colour family for steered turns; no ne
 						<span class="size-1.5 rounded-full bg-[var(--green)]" aria-hidden="true"></span>
 						fired
 					</span>
-					<span class="font-mono text-caption text-[var(--text-2)]"
-						>confidence <span class="text-[var(--text-1)]">0.82</span></span
-					>
+					<span class="font-mono text-caption text-[var(--text-2)]">
+						confidence <span class="text-[var(--text-1)]">0.82</span>
+					</span>
 				</div>
 
 				<div class="border-t border-[var(--border-subtle)]"></div>
@@ -130,14 +130,16 @@ Decisions: rose (#b8849e / --rose) is the colour family for steered turns; no ne
 						Trigger: <a
 							href={resolve('sessions/f47ac10b-58cc-4372-a567-0e02b2c3d479/requests/41')}
 							class="text-[var(--text-3)] underline decoration-[var(--border-default)] underline-offset-2 hover:text-[var(--text-1)]"
-							>#41 →</a
 						>
+							#41 →
+						</a>
 					</span>
-					<span class="font-mono text-caption text-[var(--text-2)]">Sent: 2026-06-13 08:13:42Z</span
-					>
-					<span class="font-mono text-caption text-[var(--text-2)]"
-						>Processed: 2026-06-13 08:13:48Z <span class="text-[var(--text-3)]">(6.1 s)</span></span
-					>
+					<span class="font-mono text-caption text-[var(--text-2)]">
+						Sent: 2026-06-13 08:13:42Z
+					</span>
+					<span class="font-mono text-caption text-[var(--text-2)]">
+						Processed: 2026-06-13 08:13:48Z <span class="text-[var(--text-3)]">(6.1 s)</span>
+					</span>
 				</div>
 			</div>
 		</div>

@@ -133,7 +133,10 @@
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		<span class="tup-meta">{totalCount.toLocaleString()} {totalCount === 1 ? 'call' : 'calls'}</span>
+		<span class="tup-meta">
+			{totalCount.toLocaleString()}
+			{totalCount === 1 ? 'call' : 'calls'}
+		</span>
 	{/snippet}
 	{#if loading && loadedSessionId !== sessionId}
 		<div class="tool-uses-status" role="status" aria-live="polite">Loading…</div>
@@ -156,10 +159,8 @@
 					<ToolCallCard
 						tool={row}
 						{maxBytes}
-						title="{row.tool_id} · call {row.ord + 1} in request #{row.request_id} · {formatRelative(
-							row.created_at,
-							now
-						)}"
+						title="{row.tool_id} · call {row.ord +
+							1} in request #{row.request_id} · {formatRelative(row.created_at, now)}"
 					/>
 				</li>
 			{/each}
@@ -167,7 +168,8 @@
 		{#if remaining > 0}
 			<div class="tool-uses-footer">
 				<span class="tool-uses-footer__count" role="status">
-					Showing {rows.length.toLocaleString()} of {totalCount.toLocaleString()}; {remaining.toLocaleString()} more not loaded.
+					Showing {rows.length.toLocaleString()} of {totalCount.toLocaleString()}; {remaining.toLocaleString()}
+					more not loaded.
 				</span>
 				<span class="tool-uses-footer__load-more-backing">
 					<button

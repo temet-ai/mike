@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import {
 		buildChildrenMap,
 		layeredLayout,
@@ -222,9 +222,9 @@
 					>
 						<span>+{chip.count} more</span>
 						{#if chip.errorCount > 0}
-							<span class="fleet-branch-chip__errors"
-								>· {chip.errorCount} error{chip.errorCount === 1 ? '' : 's'}</span
-							>
+							<span class="fleet-branch-chip__errors">
+								· {chip.errorCount} error{chip.errorCount === 1 ? '' : 's'}
+							</span>
 						{/if}
 					</button>
 				{/snippet}
@@ -282,21 +282,27 @@
 							class="fleet-edge__label"
 							x={route.labelX - 22}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.backwardCount}</text
+							text-anchor="middle"
 						>
+							{group.backwardCount}
+						</text>
 						<text
 							class="fleet-edge__label"
 							x={route.labelX + 22}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.forwardCount}</text
+							text-anchor="middle"
 						>
+							{group.forwardCount}
+						</text>
 					{:else}
 						<text
 							class="fleet-edge__label"
 							x={route.labelX}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.forwardCount}</text
+							text-anchor="middle"
 						>
+							{group.forwardCount}
+						</text>
 					{/if}
 				{/if}
 			{/each}

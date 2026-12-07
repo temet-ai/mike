@@ -182,12 +182,13 @@
 								{row.label}
 							{/if}
 						</span>
-						<span class="font-mono tabular-nums text-[var(--text-1)]">{formatCount(row.count)}</span
-						>
+						<span class="font-mono tabular-nums text-[var(--text-1)]">
+							{formatCount(row.count)}
+						</span>
 						{#if row.showPct}
-							<span class="w-8 text-right font-mono tabular-nums text-[var(--text-3)]"
-								>{row.pct === null ? '—' : `${row.pct}%`}</span
-							>
+							<span class="w-8 text-right font-mono tabular-nums text-[var(--text-3)]">
+								{row.pct === null ? '—' : `${row.pct}%`}
+							</span>
 						{:else}
 							<span class="w-8" aria-hidden="true"></span>
 						{/if}

@@ -91,12 +91,13 @@
 				<Popover.Content class="w-[22rem]">
 					<form class="space-y-3">
 						<fieldset class="space-y-3 border-0 p-0">
-							<legend class="text-[var(--text-strong)] text-sm font-semibold"
-								>Edit filter rule</legend
-							>
+							<legend class="text-[var(--text-strong)] text-sm font-semibold">
+								Edit filter rule
+							</legend>
 							<div class="space-y-1">
-								<label for="popover-rule-kind" class="text-[var(--text-2)] text-xs">Rule kind</label
-								>
+								<label for="popover-rule-kind" class="text-[var(--text-2)] text-xs">
+									Rule kind
+								</label>
 								<select
 									id="popover-rule-kind"
 									class="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[var(--text-1)] text-sm outline-none focus:ring-1 focus:ring-[var(--status-info-fg)]"
@@ -106,9 +107,9 @@
 								</select>
 							</div>
 							<div class="space-y-1">
-								<label for="popover-rule-value" class="text-[var(--text-2)] text-xs"
-									>Match value</label
-								>
+								<label for="popover-rule-value" class="text-[var(--text-2)] text-xs">
+									Match value
+								</label>
 								<input
 									id="popover-rule-value"
 									type="text"
@@ -146,20 +147,23 @@
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								>Copy request ID</button
 							>
+								Copy request ID
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								>Export as JSON</button
 							>
+								Export as JSON
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--status-danger-fg)] text-sm hover:bg-[var(--surface-2)]"
-								>Delete session</button
 							>
+								Delete session
+							</button>
 						</li>
 					</ul>
 				</Popover.Content>

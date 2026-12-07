@@ -41,15 +41,15 @@ it in the URL).
 	>
 		<div class="wfy-bar">
 			<Tabs.List aria-label="What is waiting for you">
-				<Tabs.Trigger value="lessons"
-					>Lessons<span class="wfy-count">{counts.lessons}</span></Tabs.Trigger
-				>
-				<Tabs.Trigger value="nudges"
-					>Nudges<span class="wfy-count">{counts.nudges}</span></Tabs.Trigger
-				>
-				<Tabs.Trigger value="directives"
-					>Directives<span class="wfy-count">{counts.directives}</span></Tabs.Trigger
-				>
+				<Tabs.Trigger value="lessons">
+					Lessons<span class="wfy-count">{counts.lessons}</span>
+				</Tabs.Trigger>
+				<Tabs.Trigger value="nudges">
+					Nudges<span class="wfy-count">{counts.nudges}</span>
+				</Tabs.Trigger>
+				<Tabs.Trigger value="directives">
+					Directives<span class="wfy-count">{counts.directives}</span>
+				</Tabs.Trigger>
 			</Tabs.List>
 		</div>
 		<Tabs.Content value="lessons">{@render lessons()}</Tabs.Content>

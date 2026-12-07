@@ -132,9 +132,9 @@
 						box-shadow: inset 0 1px 0 rgba(255,255,255,.055)
 					</p>
 				</div>
-				<code class="text-caption text-[var(--text-3)]"
-					>class="card-surface" — CSS class, not Tailwind utility</code
-				>
+				<code class="text-caption text-[var(--text-3)]">
+					class="card-surface" — CSS class, not Tailwind utility
+				</code>
 			</div>
 
 			<div class="flex flex-col gap-2">

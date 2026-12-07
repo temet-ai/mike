@@ -27,8 +27,9 @@
 				href={resolve('/help/docs/[slug]', { slug: document.href.split('/').at(-1) ?? '' })}
 				variant="outline"
 				aria-current={document.href === data.document.href ? 'page' : undefined}
-				>{document.label}</Button
 			>
+				{document.label}
+			</Button>
 		{/each}
 	</nav>
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- Bundled Markdown disables raw HTML; DOMPurify sanitizes the renderer output. -->

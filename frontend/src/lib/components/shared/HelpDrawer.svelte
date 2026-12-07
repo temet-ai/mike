@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolveAppPath } from '$lib/resolveHref';
 	import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import {
 		BookOpen,
 		Bot,
@@ -266,9 +266,9 @@ import type { ResolvedPathname } from '$app/types';
 							{#if !health && healthError === null}
 								<span class="muted">checking</span>
 							{:else if health}
-								<span class:ok={health.status === 'ok'}
-									>reachable · {health.status === 'ok' ? 'healthy' : 'degraded'}</span
-								>
+								<span class:ok={health.status === 'ok'}>
+									reachable · {health.status === 'ok' ? 'healthy' : 'degraded'}
+								</span>
 							{:else}
 								<span class="err">
 									{healthFailure}{healthError ? ` (${healthError})` : ''}

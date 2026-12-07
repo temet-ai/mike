@@ -1,7 +1,7 @@
 use super::{AUDIT_SETTLE, AuditGate, QueueGate};
-use std::time::{Duration, Instant};
 use crate::change_feed::{ChangeFeed, spawn_change_feed};
 use crate::store::models::proxy_event::RowChangedTable;
+use std::time::{Duration, Instant};
 
 fn fed_feed() -> ChangeFeed {
     let feed = ChangeFeed::default();
@@ -120,10 +120,16 @@ async fn a_fleet_change_watches_the_audits_for_the_settle_window() {
     assert!(gate.due(&feed, now));
     gate.read(feed.generation(), false);
     let later = now + Duration::from_secs(30);
-    assert!(gate.due(&feed, later), "the audit launch may land after the fleet row");
+    assert!(
+        gate.due(&feed, later),
+        "the audit launch may land after the fleet row"
+    );
     assert!(gate.watching(later));
     let after = now + AUDIT_SETTLE + Duration::from_secs(1);
-    assert!(!gate.due(&feed, after), "the watch ends once the settle window passes");
+    assert!(
+        !gate.due(&feed, after),
+        "the watch ends once the settle window passes"
+    );
 }
 
 #[tokio::test]

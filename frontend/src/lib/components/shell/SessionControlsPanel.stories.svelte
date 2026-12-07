@@ -27,17 +27,19 @@
 	];
 
 	/** Three steerers enrolled with the same mode and authority, none having fired. */
-	const SHARED_ENROLMENTS: SessionEnrolmentRow[] = ['Verifier', 'Monitor over sleep', 'Turn guard'].map(
-		(name, i) => ({
-			...ENROLMENTS[0]!,
-			enrolment_id: 600 + i,
-			steerer_id: 10 + i,
-			steerer_name: name.toLowerCase().replaceAll(' ', '-'),
-			steerer_display_name: name,
-			mode: 'drive',
-			authority: 'command'
-		})
-	);
+	const SHARED_ENROLMENTS: SessionEnrolmentRow[] = [
+		'Verifier',
+		'Monitor over sleep',
+		'Turn guard'
+	].map((name, i) => ({
+		...ENROLMENTS[0]!,
+		enrolment_id: 600 + i,
+		steerer_id: 10 + i,
+		steerer_name: name.toLowerCase().replaceAll(' ', '-'),
+		steerer_display_name: name,
+		mode: 'drive',
+		authority: 'command'
+	}));
 
 	const ENROLLABLE = [
 		{ id: 21, display_name: 'Refocus', enabled: true },
@@ -123,11 +125,7 @@
 	{#snippet template()}
 		<CollapseStoreProvider>
 			<div style="max-width: 760px; background: var(--surface-bg); padding: 16px;">
-				<SessionControlsPanel
-					sessionId={STORY_SESSION}
-					now={STATIC_NOW}
-					verifierEnabled={false}
-				/>
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
 			</div>
 		</CollapseStoreProvider>
 	{/snippet}
@@ -165,11 +163,7 @@
 	{#snippet template()}
 		<CollapseStoreProvider>
 			<div style="max-width: 1100px; background: var(--surface-bg); padding: 16px;">
-				<SessionControlsPanel
-					sessionId={STORY_SESSION}
-					now={STATIC_NOW}
-					verifierEnabled={false}
-				/>
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
 			</div>
 		</CollapseStoreProvider>
 	{/snippet}

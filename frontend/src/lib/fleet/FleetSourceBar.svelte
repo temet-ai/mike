@@ -145,9 +145,9 @@
 			</span>
 		</label>
 		{#if showNoMatchHint}
-			<span class="fleet-topbar__no-match" data-slot="fleet-search-no-match"
-				>no match in this view</span
-			>
+			<span class="fleet-topbar__no-match" data-slot="fleet-search-no-match">
+				no match in this view
+			</span>
 		{:else if showMatchCountHint}
 			<span class="fleet-topbar__match-count" data-slot="fleet-search-match-count">
 				{searchMatchCount} match{searchMatchCount === 1 ? '' : 'es'}
@@ -222,15 +222,15 @@
 							tokens.border
 						)}
 					>
-						<span class="fleet-cluster-chip__icon" style:color={tokens.fg}
-							><Icon size={12} aria-hidden="true" /></span
-						>
+						<span class="fleet-cluster-chip__icon" style:color={tokens.fg}>
+							<Icon size={12} aria-hidden="true" />
+						</span>
 						<span class="fleet-cluster-chip__label">{tokens.label}</span>
 						<span class="fleet-cluster-chip__count">{cluster.count}</span>
 						{#if cluster.errorCount > 0}
-							<span class="fleet-cluster-chip__errors"
-								>{cluster.errorCount} error{cluster.errorCount === 1 ? '' : 's'}</span
-							>
+							<span class="fleet-cluster-chip__errors">
+								{cluster.errorCount} error{cluster.errorCount === 1 ? '' : 's'}
+							</span>
 						{/if}
 					</button>
 				</span>

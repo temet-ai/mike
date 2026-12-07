@@ -136,9 +136,9 @@
 				</div>
 				<div class="next-actions">
 					<Button href={resolve('/help/guides')} variant="outline">All guides</Button>
-					<Button href={resolve('/sessions')}
-						>Explore sessions <ArrowRight class="size-4" aria-hidden="true" /></Button
-					>
+					<Button href={resolve('/sessions')}>
+						Explore sessions <ArrowRight class="size-4" aria-hidden="true" />
+					</Button>
 				</div>
 			</nav>
 		</article>

@@ -61,7 +61,7 @@
 </script>
 
 <script lang="ts">
-		import { onMount } from 'svelte';
+	import { onMount } from 'svelte';
 
 	const collapseStore = createCollapseStore();
 
@@ -394,8 +394,8 @@
 						sectionKey="foundations-motion"
 					>
 						<p class="fk-demo-copy">
-							The body's row grows from nothing to exactly this content's height, so what sits
-							below moves once and smoothly. The marker in the header turns over the same span.
+							The body's row grows from nothing to exactly this content's height, so what sits below
+							moves once and smoothly. The marker in the header turns over the same span.
 						</p>
 					</SectionCardHarness>
 				</div>
@@ -406,9 +406,9 @@
 						<span class="fk-wait-bar" data-motion="wait" aria-hidden="true"></span>
 						<span class="fk-wait-spin" data-motion="wait wait-spin" aria-hidden="true"></span>
 						<span class="fk-wait-dots" aria-hidden="true">
-							<span data-motion="wait wait-march">·</span><span data-motion="wait wait-march"
-								>·</span
-							><span data-motion="wait wait-march">·</span>
+							<span data-motion="wait wait-march">·</span><span data-motion="wait wait-march">
+								·
+							</span><span data-motion="wait wait-march">·</span>
 						</span>
 					</div>
 					<p class="fk-demo-copy">

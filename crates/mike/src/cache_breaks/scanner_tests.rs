@@ -16,7 +16,12 @@ async fn scanner_tick_without_lease_reads_nothing() -> anyhow::Result<()> {
     let follower = base.clone().with_llm_machine(Uuid::new_v4());
     assert!(holder.holds_worker_role(LEASE_ROLE, TICK).await);
 
-    let outcome = tick(&follower, &CancellationToken::new(), &mut Scanned::default()).await;
+    let outcome = tick(
+        &follower,
+        &CancellationToken::new(),
+        &mut Scanned::default(),
+    )
+    .await;
     assert!(outcome.is_none(), "a process without the lease scanned");
     assert_eq!(store::cursor(base.pool()).await?, None);
 

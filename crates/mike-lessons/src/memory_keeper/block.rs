@@ -22,7 +22,10 @@ pub fn render(threads: &ProjectThreads, resolution: &Resolution) -> Option<Block
         Resolution::None => return None,
     };
     let hash = short_hash(&body);
-    let text = block(Producer::MemoryKeeper, &format!("{KEEPER_MARKER_OPEN}{hash}]\n{body}"));
+    let text = block(
+        Producer::MemoryKeeper,
+        &format!("{KEEPER_MARKER_OPEN}{hash}]\n{body}"),
+    );
     Some(Block { text, hash })
 }
 

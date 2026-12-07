@@ -544,12 +544,16 @@
 		).toBeNull();
 		await expect(canvasElement.querySelector('a[href*="/settings/workers"]')).not.toBeNull();
 
-		await expect(canvasElement.querySelector('#steerer .cfg-sec-head [data-slot="applies-tag"]')).toBeNull();
+		await expect(
+			canvasElement.querySelector('#steerer .cfg-sec-head [data-slot="applies-tag"]')
+		).toBeNull();
 		const steererSwitch = canvasElement.querySelector('button[aria-label="Enable steerer"]');
 		await expect(steererSwitch?.getAttribute('aria-checked')).toBe('true');
 
 		await expect(canvasElement.textContent).toContain('Refocus');
-		await expect(canvasElement.querySelector('.st-subsec-head [data-slot="applies-tag"]')?.textContent).toBe('On restart');
+		await expect(
+			canvasElement.querySelector('.st-subsec-head [data-slot="applies-tag"]')?.textContent
+		).toBe('On restart');
 		await expect(canvasElement.textContent).toContain('Confidence threshold');
 		await expect(canvasElement.textContent).toContain('Debounce turns');
 		await expect(canvasElement.textContent).not.toContain('Refocus: ');

@@ -71,8 +71,9 @@
 	<div class="flex items-start gap-2">
 		{#if editing}
 			<div class="flex min-w-0 flex-1 flex-col gap-1.5" data-slot="project-detail-name-edit">
-				<label class="sr-only" for="project-detail-name-input">Friendly name for this project</label
-				>
+				<label class="sr-only" for="project-detail-name-input">
+					Friendly name for this project
+				</label>
 				<div class="flex items-center gap-2">
 					<input
 						id="project-detail-name-input"

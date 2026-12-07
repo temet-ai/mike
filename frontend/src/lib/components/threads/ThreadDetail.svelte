@@ -145,9 +145,9 @@ criteria, dependencies, linked sessions and history. The state is what the last 
 			<ul class="td-sessions">
 				{#each detail.sessions as link (link.session_uuid)}
 					<li>
-						<a href={resolve('/sessions/[sessionId]', { sessionId: link.session_uuid })}
-							>{link.session_uuid}</a
-						>
+						<a href={resolve('/sessions/[sessionId]', { sessionId: link.session_uuid })}>
+							{link.session_uuid}
+						</a>
 						<span class="td-meta">
 							{formatDay(link.first_seen_at) ?? link.first_seen_at}
 							to {formatDay(link.last_seen_at) ?? link.last_seen_at}

@@ -263,8 +263,7 @@ async fn claim_due_wakes_after_finding_none_stays_quiet_until_interventions_chan
 }
 
 #[tokio::test]
-async fn claim_due_wakes_with_a_later_pending_wake_rechecks_once_it_is_due()
--> anyhow::Result<()> {
+async fn claim_due_wakes_with_a_later_pending_wake_rechecks_once_it_is_due() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };

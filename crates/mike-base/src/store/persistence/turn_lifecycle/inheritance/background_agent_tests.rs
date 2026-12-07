@@ -180,12 +180,16 @@ async fn spawned_by(handle: &PersistHandle, spawn_request: u64, child: &str) -> 
 }
 
 #[tokio::test]
-async fn agent_in_a_spawned_session_takes_its_own_sessions_dispatching_turn() -> anyhow::Result<()> {
+async fn agent_in_a_spawned_session_takes_its_own_sessions_dispatching_turn() -> anyhow::Result<()>
+{
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
-    let (parent, child) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+    let (parent, child) = (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+    );
     capture(&handle, primary(&parent, 639_001)).await?;
     spawned_by(&handle, 639_001, &child).await?;
 

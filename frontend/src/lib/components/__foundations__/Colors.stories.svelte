@@ -131,9 +131,9 @@
 		<div style="{swatchStyle};width:56px;height:36px;border-radius:2px;flex:none"></div>
 		<div style="min-width:0">
 			<code style="color:var(--text-1);font-size:12px">{token}</code>
-			<span style="color:var(--text-3);font-size:11px;margin-left:8px"
-				>{hex[token] || 'unresolved'}</span
-			>
+			<span style="color:var(--text-3);font-size:11px;margin-left:8px">
+				{hex[token] || 'unresolved'}
+			</span>
 			<p style="color:var(--text-2);font-size:11px;margin:2px 0 0">{usage}</p>
 		</div>
 	</div>
@@ -168,9 +168,9 @@
 				<p style="color:var({t.token});font-size:14px;margin:0 0 3px">
 					The quick brown fox jumps over the lazy dog — {t.token}
 				</p>
-				<code style="color:var(--text-3);font-size:11px"
-					>{t.token} · {hex[t.token] || 'unresolved'}</code
-				>
+				<code style="color:var(--text-3);font-size:11px">
+					{t.token} · {hex[t.token] || 'unresolved'}
+				</code>
 				<span style="color:var(--text-3);font-size:11px;margin-left:8px">{t.usage}</span>
 			</div>
 		{/each}
@@ -265,8 +265,9 @@
 							></div>
 						{/each}
 					</div>
-					<code style="color:var(--ident-{fam.token}-fg);font-size:12px">--ident-{fam.token}-*</code
-					>
+					<code style="color:var(--ident-{fam.token}-fg);font-size:12px">
+						--ident-{fam.token}-*
+					</code>
 					<p style="color:var(--text-2);font-size:11px;margin:6px 0 0;line-height:1.5">
 						{fam.usage}
 					</p>

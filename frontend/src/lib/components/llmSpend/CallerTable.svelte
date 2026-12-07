@@ -179,26 +179,26 @@
 										<span class="ct-caller-plain">{member?.label}</span>
 									{/if}
 								</td>
-								<td class="ct-td ct-td--num"
-									>{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}</td
-								>
+								<td class="ct-td ct-td--num">
+									{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}
+								</td>
 								<td class="ct-td ct-td--num">{formatShare(group.cost_usd)}</td>
-								<td class="ct-td ct-td--num"
-									>{callsLabel(group.call_count, group.subscription_call_count)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{perCallLabel(
+								<td class="ct-td ct-td--num">
+									{callsLabel(group.call_count, group.subscription_call_count)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{perCallLabel(
 										group.avg_cost_per_call,
 										group.call_count,
 										group.subscription_call_count
-									)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{Math.round(group.avg_prompt_tokens).toLocaleString()}</td
-								>
-								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}
-									>{group.failed_count.toLocaleString()}</td
-								>
+									)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{Math.round(group.avg_prompt_tokens).toLocaleString()}
+								</td>
+								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}>
+									{group.failed_count.toLocaleString()}
+								</td>
 							</tr>
 						{:else}
 							{@const expanded = isExpanded(group)}
@@ -217,26 +217,26 @@
 										<span class="ct-group-label">{group.groupLabel}</span>
 									{/if}
 								</td>
-								<td class="ct-td ct-td--num"
-									>{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}</td
-								>
+								<td class="ct-td ct-td--num">
+									{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}
+								</td>
 								<td class="ct-td ct-td--num">{formatShare(group.cost_usd)}</td>
-								<td class="ct-td ct-td--num"
-									>{callsLabel(group.call_count, group.subscription_call_count)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{perCallLabel(
+								<td class="ct-td ct-td--num">
+									{callsLabel(group.call_count, group.subscription_call_count)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{perCallLabel(
 										group.avg_cost_per_call,
 										group.call_count,
 										group.subscription_call_count
-									)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{Math.round(group.avg_prompt_tokens).toLocaleString()}</td
-								>
-								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}
-									>{group.failed_count.toLocaleString()}</td
-								>
+									)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{Math.round(group.avg_prompt_tokens).toLocaleString()}
+								</td>
+								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}>
+									{group.failed_count.toLocaleString()}
+								</td>
 							</tr>
 							{#if expanded}
 								{#each group.members as member (member.key)}
@@ -249,30 +249,30 @@
 												<span class="ct-caller-plain">{memberDisplayLabel(member)}</span>
 											{/if}
 										</td>
-										<td class="ct-td ct-td--num"
-											>{costLabel(
+										<td class="ct-td ct-td--num">
+											{costLabel(
 												member.cost_usd,
 												member.call_count,
 												member.subscription_call_count
-											)}</td
-										>
+											)}
+										</td>
 										<td class="ct-td ct-td--num">{formatShare(member.cost_usd)}</td>
-										<td class="ct-td ct-td--num"
-											>{callsLabel(member.call_count, member.subscription_call_count)}</td
-										>
-										<td class="ct-td ct-td--num"
-											>{perCallLabel(
+										<td class="ct-td ct-td--num">
+											{callsLabel(member.call_count, member.subscription_call_count)}
+										</td>
+										<td class="ct-td ct-td--num">
+											{perCallLabel(
 												member.avg_cost_per_call,
 												member.call_count,
 												member.subscription_call_count
-											)}</td
-										>
-										<td class="ct-td ct-td--num"
-											>{Math.round(member.avg_prompt_tokens).toLocaleString()}</td
-										>
-										<td class="ct-td ct-td--num" class:ct-td--danger={member.failed_count > 0}
-											>{member.failed_count.toLocaleString()}</td
-										>
+											)}
+										</td>
+										<td class="ct-td ct-td--num">
+											{Math.round(member.avg_prompt_tokens).toLocaleString()}
+										</td>
+										<td class="ct-td ct-td--num" class:ct-td--danger={member.failed_count > 0}>
+											{member.failed_count.toLocaleString()}
+										</td>
 									</tr>
 								{/each}
 							{/if}

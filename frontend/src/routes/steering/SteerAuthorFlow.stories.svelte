@@ -970,8 +970,10 @@ Every claim of completion must be accompanied by the test output that proves it.
 							type="button"
 							class="gf-suggest-dismiss"
 							title="Dismiss suggestion (Edit manually)"
-							aria-label="Dismiss suggestion">✕</button
+							aria-label="Dismiss suggestion"
 						>
+							✕
+						</button>
 					</div>
 
 					<div class="gf-suggest-body">
@@ -1127,11 +1129,11 @@ Every claim of completion must be accompanied by the test output that proves it.
 			<div>
 				<p class="compare-col-head compare-col-head--wrong">✗ Current (generic completion — BUG)</p>
 				<div class="compare-box compare-box--wrong">
-					The session is currently working on implementing the steering fleet backend in <code
-						>crates/mike-features/src/steerer/</code
-					>. The assistant has been focused on writing Rust code for the fleet evaluation loop. You
-					are right that a RIGHT JOIN would be better for this query. The session should continue
-					working on Phase 13.
+					The session is currently working on implementing the steering fleet backend in <code>
+						crates/mike-features/src/steerer/
+					</code>. The assistant has been focused on writing Rust code for the fleet evaluation
+					loop. You are right that a RIGHT JOIN would be better for this query. The session should
+					continue working on Phase 13.
 				</div>
 				<p class="compare-caption">
 					<strong>Why this is wrong</strong>

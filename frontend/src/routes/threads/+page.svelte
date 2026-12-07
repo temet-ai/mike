@@ -193,8 +193,10 @@ machine with a location for the project shows the same ones.
 									<Button
 										variant="outline"
 										aria-pressed={editing}
-										onclick={() => (editing = !editing)}>Edit</Button
+										onclick={() => (editing = !editing)}
 									>
+										Edit
+									</Button>
 								{/snippet}
 							</ThreadDetailCard>
 						{:else}

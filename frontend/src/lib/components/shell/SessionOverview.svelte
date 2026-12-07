@@ -457,12 +457,7 @@
 
 <div class="edge mech-group s-mech" data-slot="session-mechanisms">
 	{#if summary && hasRequests}
-		<SessionControlsPanel
-			grouped
-			{sessionId}
-			{now}
-			{verifierEnabled}
-		/>
+		<SessionControlsPanel grouped {sessionId} {now} {verifierEnabled} />
 
 		<TimeSpentPanel grouped scope="session" {sessionId} sessionFrom={summary.first_seen} />
 

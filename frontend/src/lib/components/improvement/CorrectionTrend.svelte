@@ -183,9 +183,9 @@ listed as links under the chart.
 							<text class="ct-axis" x="-8" y={y(t)} dy="0.32em" text-anchor="end">{t}%</text>
 						{/each}
 						{#each xTicks as i (i)}
-							<text class="ct-axis" x={x(i)} y={plotH + 18} text-anchor="middle"
-								>{lastDayLabel(weekly[i]!.weekEnd)}</text
-							>
+							<text class="ct-axis" x={x(i)} y={plotH + 18} text-anchor="middle">
+								{lastDayLabel(weekly[i]!.weekEnd)}
+							</text>
 						{/each}
 						{#each changes as { p, i } (p.weekEnd)}
 							{@const cx = i === 0 ? x(0) : (x(i - 1) + x(i)) / 2}
@@ -215,9 +215,9 @@ listed as links under the chart.
 							{/if}
 						{/each}
 						{#if latest}
-							<text class="ct-end" x={x(lastIndex) + 8} y={y(shareValue(latest) ?? 0)} dy="0.32em"
-								>{sharePct(latest)}</text
-							>
+							<text class="ct-end" x={x(lastIndex) + 8} y={y(shareValue(latest) ?? 0)} dy="0.32em">
+								{sharePct(latest)}
+							</text>
 						{/if}
 						{#each placedMarkers as { m, i } (m.date + m.href)}
 							<rect
@@ -258,9 +258,9 @@ listed as links under the chart.
 						<div class="ct-tip-when">{weekLabel(activePoint.weekEnd)}</div>
 						{#if activePoint.n > 0}
 							<div class="ct-tip-value">
-								<span class="ct-key" aria-hidden="true"></span><strong
-									>{sharePct(activePoint)}</strong
-								>
+								<span class="ct-key" aria-hidden="true"></span><strong>
+									{sharePct(activePoint)}
+								</strong>
 								labelled Corrected
 							</div>
 							<div>{activePoint.k} of {activePoint.n} turns</div>
@@ -282,19 +282,20 @@ listed as links under the chart.
 				{/if}
 			</div>
 			<p class="ct-legend">
-				Dots are weeks, dated by their last day. {#if changes.length > 0}A thin vertical line
-					marks a change of judge.{/if} {#if placedMarkers.length > 0}A grey diamond on the
-					bottom line marks a lesson or directive decision.{/if}
+				Dots are weeks, dated by their last day. {#if changes.length > 0}A thin vertical line marks
+					a change of judge.{/if}
+				{#if placedMarkers.length > 0}A grey diamond on the bottom line marks a lesson or directive
+					decision.{/if}
 			</p>
 			<details class="ct-table-wrap">
 				<summary>Show the numbers</summary>
 				<table class="ct-table">
 					<thead>
-						<tr
-							><th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col"
-								>Turns labelled</th
-							><th scope="col">Judge</th></tr
-						>
+						<tr>
+							<th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col">
+								Turns labelled
+							</th><th scope="col">Judge</th>
+						</tr>
 					</thead>
 					<tbody>
 						{#each weekly as p (p.weekEnd)}
@@ -303,9 +304,8 @@ listed as links under the chart.
 								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k})` : '—'}</td>
 								<td class="ct-num">{p.n}</td>
 								<td>
-									{p.judges.map((j) => j.name).join(', ') || '—'} {#if judgeChanged(p)}<span
-											class="ct-changed-note">· changed</span
-										>{/if}
+									{p.judges.map((j) => j.name).join(', ') || '—'}
+									{#if judgeChanged(p)}<span class="ct-changed-note">· changed</span>{/if}
 								</td>
 							</tr>
 						{/each}

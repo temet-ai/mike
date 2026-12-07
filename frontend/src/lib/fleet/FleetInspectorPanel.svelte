@@ -152,9 +152,9 @@
 					<div class="fleet-inspector__name">{node.label}</div>
 					<div class="fleet-inspector__role">{tokens.label}</div>
 				</div>
-				<span class="status-pill {pillClass}" data-slot="fleet-inspector-state"
-					>{node.stateLabel}</span
-				>
+				<span class="status-pill {pillClass}" data-slot="fleet-inspector-state">
+					{node.stateLabel}
+				</span>
 				<button
 					type="button"
 					class="fleet-inspector__close"
@@ -168,9 +168,9 @@
 			{#if node.stateDetail !== null || node.errorKind !== null}
 				<div class="fleet-inspector__state-detail" data-slot="fleet-inspector-state-detail">
 					{#if node.errorKind !== null && node.errorKind !== 'agent'}
-						<span class="fleet-inspector__error-kind"
-							>{node.errorKind === 'infra' ? 'infra event' : 'ended early'}</span
-						>
+						<span class="fleet-inspector__error-kind">
+							{node.errorKind === 'infra' ? 'infra event' : 'ended early'}
+						</span>
 					{/if}
 					{node.stateDetail}
 				</div>
@@ -182,16 +182,19 @@
 					<CopyIconButton getText={() => node.id} label="Copy session id" />
 				</span>
 				{#if node.model}<span><span class="fleet-inspector__k">model</span> {node.model}</span>{/if}
-				{#if node.agentType}<span data-slot="fleet-inspector-dispatched"
-						><span class="fleet-inspector__k">last dispatched</span> {node.agentType}</span
-					>{/if}
-				{#if node.workspace}<span
-						><span class="fleet-inspector__k">workspace</span> {node.workspace}</span
-					>{/if}
+				{#if node.agentType}<span data-slot="fleet-inspector-dispatched">
+						<span class="fleet-inspector__k">last dispatched</span>
+						{node.agentType}
+					</span>{/if}
+				{#if node.workspace}<span>
+						<span class="fleet-inspector__k">workspace</span>
+						{node.workspace}
+					</span>{/if}
 				{#if node.cwd}<span><span class="fleet-inspector__k">cwd</span> {node.cwd}</span>{/if}
-				{#if node.worktree}<span
-						><span class="fleet-inspector__k">worktree</span> {node.worktree}</span
-					>{/if}
+				{#if node.worktree}<span>
+						<span class="fleet-inspector__k">worktree</span>
+						{node.worktree}
+					</span>{/if}
 			</div>
 		</div>
 
@@ -285,9 +288,9 @@
 							>
 								<span class="fleet-inspector__dot" style:background={roleTokens(c.other.role).fg}
 								></span>
-								<span class="fleet-inspector__verb"
-									>{c.direction === 'out' ? c.kind : `from · ${c.kind}`}</span
-								>
+								<span class="fleet-inspector__verb">
+									{c.direction === 'out' ? c.kind : `from · ${c.kind}`}
+								</span>
 								<span aria-hidden="true">{c.direction === 'out' ? '→' : '←'}</span>
 								<span class="fleet-inspector__to font-mono">{c.other.label}</span>
 							</button>

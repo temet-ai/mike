@@ -82,7 +82,11 @@
 	}
 
 	function toggleFolder(path: string): void {
-		collapsedFolders = new Set(collapsedFolders.has(path) ? [...collapsedFolders].filter((v) => v !== path) : [...collapsedFolders, path]);
+		collapsedFolders = new Set(
+			collapsedFolders.has(path)
+				? [...collapsedFolders].filter((v) => v !== path)
+				: [...collapsedFolders, path]
+		);
 	}
 
 	const normalizedQuery = $derived(query.trim().toLowerCase());
@@ -286,9 +290,9 @@
 
 {#snippet projectVitals(p: FleetProjectWithCounts, showPinnedBadge: boolean)}
 	{#if showRowCounts}
-		<span class="pt-row-counts font-mono" data-slot="project-row-counts"
-			>{rollupLabel(p.session_count, p.request_count)}</span
-		>
+		<span class="pt-row-counts font-mono" data-slot="project-row-counts">
+			{rollupLabel(p.session_count, p.request_count)}
+		</span>
 	{/if}
 	{#if showPinnedBadge && p.pinned}
 		<span class="badge-nx badge-active" data-slot="project-row-pinned">Pinned</span>
@@ -321,13 +325,16 @@
 	showBadge: boolean,
 	slotted: boolean
 )}
-	<span class="pt-project-name font-mono" data-slot={slotted ? 'project-row-path' : undefined}
-		>{@render breakable(name)}</span
-	>
+	<span class="pt-project-name font-mono" data-slot={slotted ? 'project-row-path' : undefined}>
+		{@render breakable(name)}
+	</span>
 	{#if showPath}
-		<span class="pt-project-path font-mono" data-slot={slotted ? 'project-row-fullpath' : undefined}
-			>{@render breakable(p.project_path)}</span
+		<span
+			class="pt-project-path font-mono"
+			data-slot={slotted ? 'project-row-fullpath' : undefined}
 		>
+			{@render breakable(p.project_path)}
+		</span>
 	{/if}
 	{@render projectVitals(p, showBadge)}
 {/snippet}
@@ -339,8 +346,10 @@
 			href={resolve(projectHref(path))}
 			aria-label={`Open project ${name}`}
 			title="Open the project"
-			data-slot="project-open-link"><ArrowUpRight size={12} aria-hidden="true" /></a
+			data-slot="project-open-link"
 		>
+			<ArrowUpRight size={12} aria-hidden="true" />
+		</a>
 	{/if}
 {/snippet}
 
@@ -495,9 +504,9 @@
 								{:else}
 									<FolderOpen size={14} aria-hidden="true" />
 								{/if}
-								<span class="pt-folder-label font-mono"
-									>{@render breakable(folderLabel(r.node))}</span
-								>
+								<span class="pt-folder-label font-mono">
+									{@render breakable(folderLabel(r.node))}
+								</span>
 								<span class="pt-folder-meta">
 									<span class="pt-folder-rollup font-mono">
 										{rollupLabel(r.node.sessionCount, r.node.requestCount)}

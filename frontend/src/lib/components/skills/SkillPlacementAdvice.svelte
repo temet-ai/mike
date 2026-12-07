@@ -113,13 +113,17 @@ life of the block and a button that cannot work is disabled, so nothing moves.
 				<Button
 					variant="outline"
 					disabled={locked || draftReview === 'approved'}
-					onclick={() => onDecide?.('approve')}>Ship it anyway</Button
+					onclick={() => onDecide?.('approve')}
 				>
+					Ship it anyway
+				</Button>
 				<Button
 					variant="default"
 					disabled={locked || draftReview === 'rejected'}
-					onclick={() => onDecide?.('reject')}>Do not ship it</Button
+					onclick={() => onDecide?.('reject')}
 				>
+					Do not ship it
+				</Button>
 			</div>
 			<p class="spa-status" aria-live="polite">{status}</p>
 		{/if}

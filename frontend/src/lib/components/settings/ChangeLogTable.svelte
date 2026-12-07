@@ -29,8 +29,8 @@
 				<span class="chip chip-kind">{row.subject_kind}</span>
 				<span class="key">
 					{row.subject_key}{#if steererName(row)}<span class="steerer-name">
-							· {steererName(row)}</span
-						>{/if}
+							· {steererName(row)}
+						</span>{/if}
 				</span>
 				<span class="op">{row.op}</span>
 				<span class="chip chip-via" title={VIA_WORDS[row.via]}>{row.via}</span>

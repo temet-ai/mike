@@ -104,9 +104,9 @@ than fabricated. See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §2.
 			<InstrumentReadout label="Delivered as usual" value={effect.primary.treated.n} />
 		</div>
 
-		<span class="gqp-track" aria-hidden="true"
-			><span class="gqp-fill" style:width={`${holdbackPercent}%`}></span></span
-		>
+		<span class="gqp-track" aria-hidden="true">
+			<span class="gqp-fill" style:width={`${holdbackPercent}%`}></span>
+		</span>
 
 		<p class="gqp-effect" class:gqp-effect--success={rendered.tone === 'success'}>
 			{rendered.text}

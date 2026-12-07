@@ -45,15 +45,15 @@
 		data-node-state={node.state}
 	>
 		<span class="flb-row__pill-slot">
-			<span class="status-pill {pillClass}" data-slot="fleet-board-row-state"
-				>{node.stateLabel}</span
-			>
+			<span class="status-pill {pillClass}" data-slot="fleet-board-row-state">
+				{node.stateLabel}
+			</span>
 		</span>
 
 		<span class="flb-row__main">
-			<span class="flb-row__title" class:flb-row__title--id={!node.hasIdentityLabel}
-				>{node.label}</span
-			>
+			<span class="flb-row__title" class:flb-row__title--id={!node.hasIdentityLabel}>
+				{node.label}
+			</span>
 			{#if errorLine !== null}
 				<span
 					class="flb-row__reason"
@@ -66,9 +66,9 @@
 		</span>
 
 		<span class="flb-row__role" data-slot="fleet-board-row-role">
-			<span class="flb-row__role-icon" style:color={tokens.fg}
-				><Icon size={12} aria-hidden="true" /></span
-			>
+			<span class="flb-row__role-icon" style:color={tokens.fg}>
+				<Icon size={12} aria-hidden="true" />
+			</span>
 			<span class:flb-row__role-text--unknown={node.role === null && node.agentType === null}>
 				{tokens.label}
 			</span>

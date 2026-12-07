@@ -176,7 +176,9 @@ const MAIN_AGENT_MARKERS: &[&str] = &[
 ];
 
 fn is_main_agent_text(text: &str) -> bool {
-    MAIN_AGENT_MARKERS.iter().any(|marker| text.contains(marker))
+    MAIN_AGENT_MARKERS
+        .iter()
+        .any(|marker| text.contains(marker))
 }
 
 fn subagent_lane_origin(

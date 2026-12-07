@@ -341,8 +341,12 @@
 													{isOff(row) ? 'off' : 'not run'}
 												</span>
 											{:else}
-												<span class="dcp-cell dcp-num" role="cell">{count(score.counts.calls)}</span>
-												<span class="dcp-cell dcp-num" role="cell">{count(score.counts.applied_on)}</span>
+												<span class="dcp-cell dcp-num" role="cell">
+													{count(score.counts.calls)}
+												</span>
+												<span class="dcp-cell dcp-num" role="cell">
+													{count(score.counts.applied_on)}
+												</span>
 												<span class="dcp-cell dcp-num" role="cell">{failOpenPercent(row)}</span>
 												<span class="dcp-cell dcp-num" role="cell">{fixed(score.auroc)}</span>
 												<span class="dcp-cell dcp-num" role="cell">
@@ -406,8 +410,8 @@
 															<dd>{score.labels_per_day.toFixed(1)}</dd>
 															<dt>Labels short of the minimum</dt>
 															<dd>
-																{count(score.labels_short)}{#if score.labels_short > 0}: collect them now
-																	with <code>
+																{count(score.labels_short)}{#if score.labels_short > 0}: collect
+																	them now with <code>
 																		mike decisions replay --point {score.counts.point}
 																	</code>{/if}
 															</dd>

@@ -21,7 +21,9 @@ impl PersistHandle {
         if let Some(early) = fallback_id_skip_outcome(id_mode, req) {
             return Ok(early);
         }
-        let written = self.write_request_initial(req, is_new_session, id_mode).await;
+        let written = self
+            .write_request_initial(req, is_new_session, id_mode)
+            .await;
         self.note_capture_write_outcome(&written);
         written
     }

@@ -19,8 +19,10 @@
 			<div class="vsi-pending-line" aria-live="polite">
 				<span class="vsi-dot" data-motion="wait wait-march">·</span><span
 					class="vsi-dot"
-					data-motion="wait wait-march">·</span
-				><span class="vsi-dot" data-motion="wait wait-march">·</span>
+					data-motion="wait wait-march"
+				>
+					·
+				</span><span class="vsi-dot" data-motion="wait wait-march">·</span>
 				<span class="vsi-pending-text">this answer is being validated</span>
 				{#if since}
 					<span class="vsi-pending-since" title={since}>· {formatRelative(since, now)}</span>

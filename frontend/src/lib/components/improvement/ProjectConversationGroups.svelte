@@ -31,12 +31,12 @@ item. Shared by the Lessons and Nudges lists so both read the same way.
 		<h3 class="machine pcg-project-name" title={project.projectPath ?? undefined}>
 			{project.projectLabel}
 		</h3>
-		<span class="band-hd__meta"
-			>{project.conversations.length}
+		<span class="band-hd__meta">
+			{project.conversations.length}
 			{project.conversations.length === 1 ? 'conversation' : 'conversations'} · {count(
 				project.count
-			)}</span
-		>
+			)}
+		</span>
 	</div>
 	{#each project.conversations as conversation (conversation.href)}
 		<div class="band-hd band-hd--static pcg-conv" data-slot="conversation-group">

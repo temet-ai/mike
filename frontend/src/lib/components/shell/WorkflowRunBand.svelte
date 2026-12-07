@@ -47,7 +47,11 @@
 			collapseStore.toggle(agentOpenKey(agentId));
 			return;
 		}
-		expandedAgentsLocal = new Set(expandedAgentsLocal.has(agentId) ? [...expandedAgentsLocal].filter((v) => v !== agentId) : [...expandedAgentsLocal, agentId]);
+		expandedAgentsLocal = new Set(
+			expandedAgentsLocal.has(agentId)
+				? [...expandedAgentsLocal].filter((v) => v !== agentId)
+				: [...expandedAgentsLocal, agentId]
+		);
 	}
 
 	let allRuns = $state<WorkflowRunDto[]>([]);
@@ -153,9 +157,9 @@
 			{:else if errorMessage}
 				<span class="wf-header__title wf-header__title--error">Workflow (error)</span>
 			{:else if run === null}
-				<span class="wf-header__title wf-header__title--missing"
-					>Workflow run (req #{parentRequestId})</span
-				>
+				<span class="wf-header__title wf-header__title--missing">
+					Workflow run (req #{parentRequestId})
+				</span>
 			{:else}
 				<span class="wf-header__title">{runLabel(run)}</span>
 				{#if run.phases.length > 0}
@@ -243,16 +247,14 @@
 										{/if}
 										<span class="wf-agent-id" title={agent.agent_id}>{agent.agent_id}</span>
 										{#if agent.gaps_count > 0}
-											<span class="wf-gaps" aria-label="{agent.gaps_count} gaps"
-												>{agent.gaps_count} gap{agent.gaps_count === 1 ? '' : 's'}</span
-											>
+											<span class="wf-gaps" aria-label="{agent.gaps_count} gaps">
+												{agent.gaps_count} gap{agent.gaps_count === 1 ? '' : 's'}
+											</span>
 										{/if}
 										{#if agent.request_ids.length > 0}
-											<span class="wf-req-count"
-												>{agent.request_ids.length} req{agent.request_ids.length === 1
-													? ''
-													: 's'}</span
-											>
+											<span class="wf-req-count">
+												{agent.request_ids.length} req{agent.request_ids.length === 1 ? '' : 's'}
+											</span>
 										{/if}
 									</div>
 									{#if agent.summary}
@@ -272,8 +274,10 @@
 																	`sessions/${encodeURIComponent(sessionId)}/requests/${rid}` as `sessions/${string}/requests/${string}`
 																)}
 																class="wf-req-link"
-																aria-label="Open request #{rid}">#{rid}</a
+																aria-label="Open request #{rid}"
 															>
+																#{rid}
+															</a>
 														{/each}
 													</span>
 												</div>

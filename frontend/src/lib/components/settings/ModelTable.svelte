@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { Check, Search } from '@lucide/svelte';
+	import { Check, Search } from '@lucide/svelte';
 	import { untrack } from 'svelte';
 	import type { ModelEntry } from '$lib/types';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -112,7 +112,11 @@
 	function toggleDescription(modelId: string, e: MouseEvent | KeyboardEvent) {
 		e.stopPropagation();
 		e.preventDefault();
-		expandedIds = new Set(expandedIds.has(modelId) ? [...expandedIds].filter((v) => v !== modelId) : [...expandedIds, modelId]);
+		expandedIds = new Set(
+			expandedIds.has(modelId)
+				? [...expandedIds].filter((v) => v !== modelId)
+				: [...expandedIds, modelId]
+		);
 	}
 
 	function capabilityTags(model: ModelEntry): string[] {
@@ -193,9 +197,9 @@
 			{#if pinned || kind !== 'other'}
 				<div class="mt-badge-row">
 					{#if pinned}
-						<span class="mt-badge mt-badge--inuse"
-							><Check size={10} aria-hidden="true" />In use</span
-						>
+						<span class="mt-badge mt-badge--inuse">
+							<Check size={10} aria-hidden="true" />In use
+						</span>
 					{/if}
 					{#if kind === 'recommended'}
 						<span class="mt-badge mt-badge--recommended">Recommended</span>
@@ -398,9 +402,9 @@
 							>
 								<td class="mt-td mt-td--model" colspan="5">
 									<span class="mt-model-id">{currentValue}</span>
-									<span class="mt-badge mt-badge--fallback"
-										>(current — not found in model list)</span
-									>
+									<span class="mt-badge mt-badge--fallback">
+										(current — not found in model list)
+									</span>
 								</td>
 							</tr>
 						{/if}

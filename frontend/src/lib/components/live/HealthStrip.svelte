@@ -24,14 +24,14 @@
 	</div>
 	<div class="lp-health-cell" role="listitem">
 		<span class="lp-health-label">In-flight</span>
-		<span class="lp-health-val" class:lp-health-val--hi={health.in_flight > 0}
-			>{health.in_flight}</span
-		>
+		<span class="lp-health-val" class:lp-health-val--hi={health.in_flight > 0}>
+			{health.in_flight}
+		</span>
 	</div>
 	<div class="lp-health-cell" role="listitem">
 		<span class="lp-health-label">Receivers</span>
-		<span class="lp-health-val"
-			>{health.broadcast_receivers}
+		<span class="lp-health-val">
+			{health.broadcast_receivers}
 			{#if health.broadcast_backlog > 0}
 				<span class="lp-health-warn">({health.broadcast_backlog} backlog)</span>
 			{/if}
@@ -42,9 +42,9 @@
 		{#if health.db_pool_size === null || health.db_pool_idle === null}
 			<span class="lp-health-val">n/a</span>
 		{:else}
-			<span class="lp-health-val" class:lp-health-val--warn={poolSaturated}
-				>{health.db_pool_idle} / {health.db_pool_size} idle</span
-			>
+			<span class="lp-health-val" class:lp-health-val--warn={poolSaturated}>
+				{health.db_pool_idle} / {health.db_pool_size} idle
+			</span>
 		{/if}
 	</div>
 </div>

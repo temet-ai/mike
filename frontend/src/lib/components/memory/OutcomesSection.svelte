@@ -18,7 +18,10 @@
 	<header class="ocs-head">
 		<h2 id="ocs-heading" class="ocs-title">Outcomes</h2>
 		{#if outcomes.length > 0}
-			<span class="ocs-count">{outcomes.length} {outcomes.length === 1 ? 'outcome' : 'outcomes'}</span>
+			<span class="ocs-count">
+				{outcomes.length}
+				{outcomes.length === 1 ? 'outcome' : 'outcomes'}
+			</span>
 		{/if}
 	</header>
 	<p class="ocs-caveat">

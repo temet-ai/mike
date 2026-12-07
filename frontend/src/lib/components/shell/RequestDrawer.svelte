@@ -173,11 +173,11 @@
 			{#if bandId !== null}
 				<p class="drawer-sub">
 					{#if detail?.request_number != null}
-						<span class="font-mono tabular-nums" title="Global id: #{bandId}"
-							>#{detail.request_number}<span class="text-[var(--text-3)]"
-								>&nbsp;·&nbsp;{bandId}</span
-							></span
-						>
+						<span class="font-mono tabular-nums" title="Global id: #{bandId}">
+							#{detail.request_number}<span class="text-[var(--text-3)]">
+								&nbsp;·&nbsp;{bandId}
+							</span>
+						</span>
 					{:else}
 						<span class="font-mono">#{bandId}</span>
 					{/if}

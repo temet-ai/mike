@@ -333,9 +333,9 @@
 
 						<div class="sap-td sap-td--name">
 							<div class="sap-name-group">
-								<span class="sap-name">{row.display_name}</span><span class="sap-slug"
-									>{row.name}</span
-								>
+								<span class="sap-name">{row.display_name}</span><span class="sap-slug">
+									{row.name}
+								</span>
 							</div>
 							<p class="sap-desc">{row.description}</p>
 						</div>

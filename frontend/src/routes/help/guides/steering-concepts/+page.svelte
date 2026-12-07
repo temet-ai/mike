@@ -78,24 +78,24 @@
 			<tbody>
 				<tr>
 					<td><code>supply_context</code></td>
-					<td
-						>Background information appears in the context. Claude may use it or ignore it. Example:
-						"Note: this session's working task is X."</td
-					>
+					<td>
+						Background information appears in the context. Claude may use it or ignore it. Example:
+						"Note: this session's working task is X."
+					</td>
 				</tr>
 				<tr>
 					<td><code>redirect</code></td>
-					<td
-						>A suggestion to change direction. Phrased as a request; Claude is free to push back.
-						Example: "You appear to be refactoring the wrong file — please return to main.rs."</td
-					>
+					<td>
+						A suggestion to change direction. Phrased as a request; Claude is free to push back.
+						Example: "You appear to be refactoring the wrong file — please return to main.rs."
+					</td>
 				</tr>
 				<tr>
 					<td><code>command</code></td>
-					<td
-						>Meant to read as a binding directive. Example: "Stop. The current approach will break
-						the migration. Revert and follow the spec at docs/MIGRATION_PLAN.md."</td
-					>
+					<td>
+						Meant to read as a binding directive. Example: "Stop. The current approach will break
+						the migration. Revert and follow the spec at docs/MIGRATION_PLAN.md."
+					</td>
 				</tr>
 			</tbody>
 		</table>
@@ -135,10 +135,10 @@
 			<tbody>
 				<tr>
 					<td><code>augment</code></td>
-					<td
-						>The steering message is added alongside the session's existing context. The session's
-						Claude still generates the next turn naturally.</td
-					>
+					<td>
+						The steering message is added alongside the session's existing context. The session's
+						Claude still generates the next turn naturally.
+					</td>
 				</tr>
 				<tr>
 					<td><code>drive</code></td>

@@ -182,9 +182,9 @@ See design-spec.md §6.
 	<div class="old">
 		<div class="old-head">
 			{#if !data.error}
-				<a class="les-back" href={resolve('/sessions/improvement')}
-					><ArrowLeft size={12} aria-hidden="true" />What the judge did</a
-				>
+				<a class="les-back" href={resolve('/sessions/improvement')}>
+					<ArrowLeft size={12} aria-hidden="true" />What the judge did
+				</a>
 			{/if}
 			<PageIntro
 				level="h1"
@@ -209,11 +209,11 @@ See design-spec.md §6.
 					<section aria-labelledby="les-from-hd">
 						<div class="band-hd band-hd--static">
 							<h2 class="machine les-hd" id="les-from-hd">Where it came from</h2>
-							<span class="band-hd__meta les-meta"
-								>{KIND_WORD[lesson.kind]} · proposed by {SOURCE_TEXT[lesson.source]}{proposedDay
+							<span class="band-hd__meta les-meta">
+								{KIND_WORD[lesson.kind]} · proposed by {SOURCE_TEXT[lesson.source]}{proposedDay
 									? ` · ${proposedDay}`
-									: ''}</span
-							>
+									: ''}
+							</span>
 						</div>
 						<div class="band-body les-quotes">
 							<EvalQuote who="you" heading="You asked">
@@ -223,9 +223,9 @@ See design-spec.md §6.
 								<p class="les-quote">{lesson.assistantEndingText}</p>
 							</EvalQuote>
 							<EvalQuote who="you" key heading="Your correction">
-								{#snippet meta()}<a class="les-link" href={lesson.sessionHref}
-										>{lesson.sessionTitle}</a
-									>{/snippet}
+								{#snippet meta()}<a class="les-link" href={lesson.sessionHref}>
+										{lesson.sessionTitle}
+									</a>{/snippet}
 								<p class="les-quote">{lesson.correctingQuote}</p>
 							</EvalQuote>
 						</div>
@@ -293,8 +293,10 @@ See design-spec.md §6.
 											<a
 												href={resolve('/sessions/improvement/lessons/[id]', {
 													id: String(lesson.retirement.byLessonId)
-												})}>Read the newer lesson</a
+												})}
 											>
+												Read the newer lesson
+											</a>
 										{/if}
 									</p>
 								{/if}
@@ -333,8 +335,10 @@ See design-spec.md §6.
 										type="button"
 										class="les-reset"
 										class:les-reset--off={!textChanged}
-										onclick={resetText}>Reset to the judge's wording</button
+										onclick={resetText}
 									>
+										Reset to the judge's wording
+									</button>
 								{:else}
 									<p class="les-rule-static">{shownRule}</p>
 								{/if}
@@ -359,15 +363,19 @@ See design-spec.md §6.
 											variant="default"
 											disabled={saving !== null}
 											aria-busy={saving === 'approve'}
-											onclick={() => void approve()}>Approve</Button
+											onclick={() => void approve()}
 										>
+											Approve
+										</Button>
 										<Button
 											variant="outline"
 											disabled={saving !== null}
 											aria-expanded={rejecting}
 											aria-controls="les-reasons"
-											onclick={toggleReject}>Reject</Button
+											onclick={toggleReject}
 										>
+											Reject
+										</Button>
 									</div>
 									{#if rejecting}
 										<fieldset class="les-reasons" id="les-reasons">
@@ -380,8 +388,10 @@ See design-spec.md §6.
 														disabled={saving !== null}
 														aria-busy={saving === r.reason}
 														aria-expanded={r.reason === 'other' ? showOtherNote : undefined}
-														onclick={() => void reject(r.reason)}>{r.text}</Button
+														onclick={() => void reject(r.reason)}
 													>
+														{r.text}
+													</Button>
 												{/each}
 											</div>
 											{#if showOtherNote}
@@ -398,8 +408,10 @@ See design-spec.md §6.
 														variant="default"
 														disabled={saving !== null}
 														aria-busy={saving === 'other'}
-														onclick={() => void reject('other')}>Reject</Button
+														onclick={() => void reject('other')}
 													>
+														Reject
+													</Button>
 												</div>
 											{/if}
 										</fieldset>

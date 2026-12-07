@@ -12,7 +12,7 @@ packages:
 # breaking major in through the back door.
 overrides:
   undici: '>=7.28.0 <8'
-  ws: '>=8.18.0 <9'
+  ws: '>=8.23.0 <9'
   devalue: '>=5.9.3 <6'
   source-map-js: '>=1.2.2 <2'
   # markdown-it 15 needs linkify-it 6 (it imports the named `LinkifyIt` export,
@@ -27,8 +27,10 @@ overrides:
   # @valibot/to-json-schema needs >=1.4.0 — an unmet peer that pnpm reports on
   # every install. Lifting valibot to 1.4+ satisfies both.
   valibot: '>=1.4.0 <2'
-  # GHSA-g3hv-75wg-m249 is fixed in minimatch 11.0.1; eslint pins 10.x.
-  minimatch: '>=11.0.1 <12'
+  # minimatch 11.0.7 carries the later ReDoS fixes; eslint pins 10.x.
+  minimatch: '>=11.0.7 <12'
+  # eslint holds cross-spawn below the 7.1.1 fix.
+  cross-spawn: '>=7.1.1 <8'
 
 # bits-ui (latest 2.20) takes runed 0.35, which lists @sveltejs/kit ^2.21 as a
 # peer; only runed 0.38 declares kit 3 and bits-ui does not take it. The SPA

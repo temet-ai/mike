@@ -129,9 +129,9 @@
 							<span class="wpp-row__name">{projectDisplayName(project)}</span>
 							<span class="wpp-row__path">{project.project_path}</span>
 							{#if project.session_count !== undefined}
-								<span class="wpp-row__count"
-									>{project.session_count} session{project.session_count === 1 ? '' : 's'}</span
-								>
+								<span class="wpp-row__count">
+									{project.session_count} session{project.session_count === 1 ? '' : 's'}
+								</span>
 							{/if}
 						</button>
 					{/each}

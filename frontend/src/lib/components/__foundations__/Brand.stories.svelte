@@ -93,15 +93,21 @@
 				<table class="w-full text-xs">
 					<thead>
 						<tr class="border-b border-[var(--border-subtle)]">
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>Banned</th
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>Why</th
+								Banned
+							</th>
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>Use instead</th
+								Why
+							</th>
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
+								Use instead
+							</th>
 						</tr>
 					</thead>
 					<tbody>

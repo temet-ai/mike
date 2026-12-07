@@ -94,11 +94,11 @@ fixed: deciding a turn repaints its row, never moves or removes it.
 				onclick={() => onSelect(item.operator_turn_id)}
 			>
 				<span class="etl-title">{title(item)}</span>
-				<span class="etl-done" data-on={Boolean(item.reviewed_at)}
-					><Check size={12} aria-hidden="true" />{#if item.reviewed_at}<span
-							>{word ?? 'decided'}</span
-						>{/if}</span
-				>
+				<span class="etl-done" data-on={Boolean(item.reviewed_at)}>
+					<Check size={12} aria-hidden="true" />{#if item.reviewed_at}<span>
+							{word ?? 'decided'}
+						</span>{/if}
+				</span>
 				<span class="etl-pair">{position(item.operator_turn_id)} · {pair(item, mode)}</span>
 				{#if other}<span class="etl-other">{ROW_LABEL[other]}: {pair(item, other)}</span>{/if}
 			</button>

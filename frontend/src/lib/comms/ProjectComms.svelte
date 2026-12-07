@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { getContext, onMount, untrack } from 'svelte';
+	import { getContext, onMount, untrack } from 'svelte';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
@@ -129,8 +129,7 @@
 					{#if hasActiveFilter}
 						<p class="pcm-note">
 							No threads match the current filters.
-							<button type="button" class="pcm-clear" onclick={clearFilters}>Clear filters</button
-							>
+							<button type="button" class="pcm-clear" onclick={clearFilters}>Clear filters</button>
 						</p>
 					{:else}
 						<p class="pcm-note">No threads in this project yet.</p>

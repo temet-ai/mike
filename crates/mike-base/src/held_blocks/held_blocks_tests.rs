@@ -123,7 +123,10 @@ fn observe_create_keeps_blocks_the_preserved_history_still_carries() -> anyhow::
         .collect();
     assert_eq!(
         kinds,
-        [(Carrier::Context, None), (Carrier::Client, Some(InFlight(7)))]
+        [
+            (Carrier::Context, None),
+            (Carrier::Client, Some(InFlight(7)))
+        ]
     );
     Ok(())
 }

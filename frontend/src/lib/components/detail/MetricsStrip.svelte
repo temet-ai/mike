@@ -115,9 +115,9 @@
 			<Tooltip text={TOKEN_BAR_HELP.cachePct.text} slug={TOKEN_BAR_HELP.cachePct.slug}>
 				<span class="text-micro uppercase tracking-kpi text-[var(--text-3)]">Cache%</span>
 			</Tooltip>
-			<span class="font-mono text-xs text-[var(--kpi-color)]" style:--kpi-color={cachePctColor}
-				>{cachePctText}</span
-			>
+			<span class="font-mono text-xs text-[var(--kpi-color)]" style:--kpi-color={cachePctColor}>
+				{cachePctText}
+			</span>
 		</span>
 	</div>
 	<div

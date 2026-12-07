@@ -138,9 +138,9 @@
 								<Button variant="outline" size="sm" {...props}>First</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content
-							>First tooltip — re-enter Second within 300ms for instant open</Tooltip.Content
-						>
+						<Tooltip.Content>
+							First tooltip — re-enter Second within 300ms for instant open
+						</Tooltip.Content>
 					</Tooltip.Root>
 
 					<Tooltip.Root>
@@ -149,9 +149,9 @@
 								<Button variant="outline" size="sm" {...props}>Second</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content
-							>Opens instantly if entered within 300ms of closing First</Tooltip.Content
-						>
+						<Tooltip.Content>
+							Opens instantly if entered within 300ms of closing First
+						</Tooltip.Content>
 					</Tooltip.Root>
 				</TooltipProvider>
 			</div>
@@ -174,9 +174,9 @@
 								<Button variant="outline" size="sm" {...props}>Second</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content
-							>Second — always incurs full delay (skipDelayDuration=0)</Tooltip.Content
-						>
+						<Tooltip.Content>
+							Second — always incurs full delay (skipDelayDuration=0)
+						</Tooltip.Content>
 					</Tooltip.Root>
 				</TooltipProvider>
 			</div>
@@ -224,9 +224,9 @@
 							<Button variant="outline" size="sm" {...props}>Tab to me</Button>
 						{/snippet}
 					</Tooltip.Trigger>
-					<Tooltip.Content
-						>Only opens on keyboard focus (ignoreNonKeyboardFocus=true)</Tooltip.Content
-					>
+					<Tooltip.Content>
+						Only opens on keyboard focus (ignoreNonKeyboardFocus=true)
+					</Tooltip.Content>
 				</Tooltip.Root>
 			</TooltipProvider>
 		</div>
@@ -449,9 +449,9 @@
 								<Button variant="outline" size="sm" {...props}>Tab to me</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content
-							>Only opens on keyboard focus (ignoreNonKeyboardFocus=true)</Tooltip.Content
-						>
+						<Tooltip.Content>
+							Only opens on keyboard focus (ignoreNonKeyboardFocus=true)
+						</Tooltip.Content>
 					</Tooltip.Root>
 				</TooltipProvider>
 			</div>
@@ -469,9 +469,9 @@
 								<Button variant="outline" size="sm" {...props}>Click me</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content
-							>Stays open on re-click (disableCloseOnTriggerClick=true)</Tooltip.Content
-						>
+						<Tooltip.Content>
+							Stays open on re-click (disableCloseOnTriggerClick=true)
+						</Tooltip.Content>
 					</Tooltip.Root>
 				</TooltipProvider>
 			</div>

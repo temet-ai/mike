@@ -29,7 +29,8 @@
 
 <div
 	class="flow-markers"
-	style="width: {width + LABEL_GUTTER_PX}px; height: calc({rowsInUse} * var(--flow-marker-pitch) + 34px);"
+	style="width: {width +
+		LABEL_GUTTER_PX}px; height: calc({rowsInUse} * var(--flow-marker-pitch) + 34px);"
 >
 	{#each markers as marker (marker.id)}
 		{@const clock = formatClockHMS(marker.atMs)}
@@ -40,7 +41,9 @@
 			class="flow-markers__marker"
 			class:flow-markers__marker--active={active}
 			class:flow-markers__marker--flip={flips}
-			style="left: {LABEL_GUTTER_PX + marker.x + (flips ? 1 : 0)}px; top: calc({marker.row} * var(--flow-marker-pitch));"
+			style="left: {LABEL_GUTTER_PX +
+				marker.x +
+				(flips ? 1 : 0)}px; top: calc({marker.row} * var(--flow-marker-pitch));"
 			aria-label={`Seek to ${marker.label} at ${clock}`}
 			onclick={() => onSeek(marker.atMs)}
 			onpointerenter={() => (hovered = marker.id)}

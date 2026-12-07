@@ -75,9 +75,9 @@
 		<dl class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-2 text-caption">
 			<dt class="text-[var(--text-3)]">Tasks ready for dependents</dt>
 			<dd data-slot="fleet-ready-count" class="text-right">
-				<Badge variant="chip-analyzed"
-					>{reportsAcceptance ? readyCount : '?'} / {status.tasks.length}</Badge
-				>
+				<Badge variant="chip-analyzed">
+					{reportsAcceptance ? readyCount : '?'} / {status.tasks.length}
+				</Badge>
 			</dd>
 			<dt class="text-[var(--text-3)]">Acceptance</dt>
 			<dd data-slot="fleet-acceptance-state" class="text-right">
@@ -142,13 +142,13 @@
 						{task.id} · {task.name}
 					</p>
 					<div class="flex flex-wrap items-center gap-2 text-caption text-[var(--text-3)]">
-						<Badge variant="chip-analyzed"
-							>{task.ready === undefined
+						<Badge variant="chip-analyzed">
+							{task.ready === undefined
 								? 'Readiness unknown'
 								: task.ready
 									? 'Ready for dependents'
-									: 'Not ready for dependents'}</Badge
-						>
+									: 'Not ready for dependents'}
+						</Badge>
 						<Badge
 							variant={reportsAcceptance &&
 							task.criteria.length > 0 &&
@@ -197,14 +197,12 @@
 						data-obligation-id={obligation.obligation_id}
 					>
 						<div class="flex flex-wrap items-center gap-2">
-							<Badge variant={outcomeVariant(obligation)}
-								>{obligation.issue
-									? 'Needs attention'
-									: obligation.outcome.replaceAll('_', ' ')}</Badge
-							>
-							<span class="text-caption text-[var(--text-3)]"
-								>{obligation.required ? 'Required' : 'Advisory'} · {obligation.obligation_id}</span
-							>
+							<Badge variant={outcomeVariant(obligation)}>
+								{obligation.issue ? 'Needs attention' : obligation.outcome.replaceAll('_', ' ')}
+							</Badge>
+							<span class="text-caption text-[var(--text-3)]">
+								{obligation.required ? 'Required' : 'Advisory'} · {obligation.obligation_id}
+							</span>
 						</div>
 						<p class="text-sm whitespace-pre-wrap break-words text-[var(--text-1)]">
 							{obligation.title}

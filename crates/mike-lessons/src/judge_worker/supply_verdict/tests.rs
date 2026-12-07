@@ -131,8 +131,8 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
 }
 
 #[tokio::test]
-async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_session_start() -> anyhow::Result<()>
-{
+async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_session_start()
+-> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     let pool = f.handle.pool();
     let near = format!("[1{}]", ",0".repeat(767));
@@ -384,7 +384,12 @@ fn standing_window_reads_only_turns_closed_since_the_last_covered_pass() -> anyh
 
 fn every_tick() -> Vec<super::Tick> {
     use super::{Pass, Tick};
-    let all = [Tick::Off, Tick::NotLeader, Tick::NoClient, Tick::Ran(Pass::default())];
+    let all = [
+        Tick::Off,
+        Tick::NotLeader,
+        Tick::NoClient,
+        Tick::Ran(Pass::default()),
+    ];
     for tick in all {
         match tick {
             Tick::Off | Tick::NotLeader | Tick::NoClient | Tick::Ran(_) => {}

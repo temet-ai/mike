@@ -138,7 +138,9 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		expandedLocal = new Set(expandedLocal.has(key) ? [...expandedLocal].filter((v) => v !== key) : [...expandedLocal, key]);
+		expandedLocal = new Set(
+			expandedLocal.has(key) ? [...expandedLocal].filter((v) => v !== key) : [...expandedLocal, key]
+		);
 	}
 
 	function hasOpened(key: string): boolean {
@@ -184,10 +186,10 @@
 				<span>subagent</span>
 				<HelpHint slug="subagent" />
 			</span>
-			<span
-				>dispatch captured from <code class="font-mono text-[var(--text-2)]">Agent</code> tool calls.
-				The full brief lives in the parent request body — open it via the "View brief →" link.</span
-			>
+			<span>
+				dispatch captured from <code class="font-mono text-[var(--text-2)]">Agent</code> tool calls. The
+				full brief lives in the parent request body — open it via the "View brief →" link.
+			</span>
 		</span>
 	</PageIntro>
 
@@ -275,13 +277,13 @@
 							<span class="ad-row__line">
 								<DisclosureMarker open={isOpen} size={12} />
 								<span class="ad-type-backing">
-									<span class="ad-type" data-augmented-ui="tl-clip br-clip border"
-										>{row.subagent_type ?? '—'}</span
-									>
+									<span class="ad-type" data-augmented-ui="tl-clip br-clip border">
+										{row.subagent_type ?? '—'}
+									</span>
 								</span>
-								<span class="ad-ts" title={row.created_at}
-									>{formatRelative(row.created_at, now)}</span
-								>
+								<span class="ad-ts" title={row.created_at}>
+									{formatRelative(row.created_at, now)}
+								</span>
 								<span class="ad-meta">{row.brief_char_len} chars</span>
 								<span class="ad-meta">#{row.ord + 1}</span>
 							</span>

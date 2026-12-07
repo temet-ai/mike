@@ -116,7 +116,13 @@ pub fn observe(session: &str, in_flight: u64, original: &[u8], sent: &[u8]) -> O
 }
 
 pub fn adopt(session: &str, captured: u64, original: &[u8], sent: &[u8]) -> Observed {
-    observe_with(session, RequestRef::Captured(captured), original, sent, true)
+    observe_with(
+        session,
+        RequestRef::Captured(captured),
+        original,
+        sent,
+        true,
+    )
 }
 
 pub fn bind(session: &str, in_flight: u64, captured: u64) {

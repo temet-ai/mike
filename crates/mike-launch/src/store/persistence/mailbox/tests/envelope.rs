@@ -29,7 +29,9 @@ fn a_mail_is_its_sender_and_its_body() {
     let at = queued();
     assert_eq!(
         envelope(Some(FROM), "okay", &at).render(),
-        format!("<system-reminder source=\"proxy-mail\">\nMail from session {FROM}: okay\n</system-reminder>")
+        format!(
+            "<system-reminder source=\"proxy-mail\">\nMail from session {FROM}: okay\n</system-reminder>"
+        )
     );
     assert_eq!(
         envelope(Some(FROM), "okay", &at).letter_as(Some("judge-backlog (session x)")),

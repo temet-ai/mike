@@ -214,8 +214,9 @@
 													<span
 														class="ts"
 														title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}
-														>{formatRelative(session.last_seen, now)}</span
 													>
+														{formatRelative(session.last_seen, now)}
+													</span>
 												</span>
 											</div>
 											<div class="meta">

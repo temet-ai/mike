@@ -44,10 +44,9 @@ impl RunResult {
         match self {
             Self::Succeeded => Some(0),
             Self::Alarmed(code) | Self::Exited(code) => Some(*code),
-            Self::Signalled
-            | Self::TimedOut(_)
-            | Self::Unrunnable(_)
-            | Self::SchemaMismatch(_) => None,
+            Self::Signalled | Self::TimedOut(_) | Self::Unrunnable(_) | Self::SchemaMismatch(_) => {
+                None
+            }
         }
     }
 

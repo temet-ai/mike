@@ -35,14 +35,16 @@
 				<div class="mut-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="mut-error-msg">Could not load model usage: {error}</p>
 					{#if onRetry}
-						<span class="mut-retry-backing"
-							><button
+						<span class="mut-retry-backing">
+							<button
 								type="button"
 								class="mut-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetry?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetry?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if rows === null}
@@ -73,24 +75,24 @@
 											{row.model}
 										{/if}
 									</td>
-									<td class="mut-td mut-td--num" title={exact(row.requests)}
-										>{formatCompactCount(row.requests)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.input_tokens)}
-										>{formatCompactCount(row.input_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.output_tokens)}
-										>{formatCompactCount(row.output_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.cache_creation_tokens)}
-										>{formatCompactCount(row.cache_creation_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.cache_read_tokens)}
-										>{formatCompactCount(row.cache_read_tokens)}</td
-									>
-									<td class="mut-td mut-td--last" title={formatSastStamp(row.last_seen)}
-										>{formatRelative(row.last_seen)}</td
-									>
+									<td class="mut-td mut-td--num" title={exact(row.requests)}>
+										{formatCompactCount(row.requests)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.input_tokens)}>
+										{formatCompactCount(row.input_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.output_tokens)}>
+										{formatCompactCount(row.output_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.cache_creation_tokens)}>
+										{formatCompactCount(row.cache_creation_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.cache_read_tokens)}>
+										{formatCompactCount(row.cache_read_tokens)}
+									</td>
+									<td class="mut-td mut-td--last" title={formatSastStamp(row.last_seen)}>
+										{formatRelative(row.last_seen)}
+									</td>
 								</tr>
 							{/each}
 						</tbody>

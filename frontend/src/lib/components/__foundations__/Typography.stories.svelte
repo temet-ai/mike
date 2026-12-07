@@ -29,15 +29,15 @@
 					metrics, latency.
 				</p>
 				<div class="flex flex-col gap-1">
-					<code class="text-caption text-[var(--interactive-active-fg)]"
-						>font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace</code
-					>
-					<code class="text-caption text-[var(--text-3)]"
-						>CSS: default body — no class needed · Tailwind: font-mono</code
-					>
-					<code class="text-caption text-[var(--text-faint)]"
-						>source: src/routes/+layout.svelte · @fontsource-variable/jetbrains-mono</code
-					>
+					<code class="text-caption text-[var(--interactive-active-fg)]">
+						font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace
+					</code>
+					<code class="text-caption text-[var(--text-3)]">
+						CSS: default body — no class needed · Tailwind: font-mono
+					</code>
+					<code class="text-caption text-[var(--text-faint)]">
+						source: src/routes/+layout.svelte · @fontsource-variable/jetbrains-mono
+					</code>
 				</div>
 			</div>
 
@@ -71,15 +71,15 @@
 					Never for body text or data values.
 				</p>
 				<div class="flex flex-col gap-1">
-					<code class="text-caption text-[var(--interactive-active-fg)]"
-						>font-family: var(--font-display) → 'Syne Variable', 'Syne', sans-serif</code
-					>
-					<code class="text-caption text-[var(--text-3)]"
-						>CSS: var(--font-display) · Tailwind: font-display</code
-					>
-					<code class="text-caption text-[var(--text-faint)]"
-						>source: src/routes/+layout.svelte · @fontsource-variable/syne</code
-					>
+					<code class="text-caption text-[var(--interactive-active-fg)]">
+						font-family: var(--font-display) → 'Syne Variable', 'Syne', sans-serif
+					</code>
+					<code class="text-caption text-[var(--text-3)]">
+						CSS: var(--font-display) · Tailwind: font-display
+					</code>
+					<code class="text-caption text-[var(--text-faint)]">
+						source: src/routes/+layout.svelte · @fontsource-variable/syne
+					</code>
 				</div>
 			</div>
 
@@ -105,15 +105,15 @@
 					monospace body font feels too technical. Excellent optical balance at 12–14px.
 				</p>
 				<div class="flex flex-col gap-1">
-					<code class="text-caption text-[var(--interactive-active-fg)]"
-						>font-family: var(--font-sans) → 'Inter Variable', 'Inter', system-ui, sans-serif</code
-					>
-					<code class="text-caption text-[var(--text-3)]"
-						>CSS: var(--font-sans) · Tailwind: font-sans</code
-					>
-					<code class="text-caption text-[var(--text-faint)]"
-						>source: src/routes/+layout.svelte · @fontsource-variable/inter</code
-					>
+					<code class="text-caption text-[var(--interactive-active-fg)]">
+						font-family: var(--font-sans) → 'Inter Variable', 'Inter', system-ui, sans-serif
+					</code>
+					<code class="text-caption text-[var(--text-3)]">
+						CSS: var(--font-sans) · Tailwind: font-sans
+					</code>
+					<code class="text-caption text-[var(--text-faint)]">
+						source: src/routes/+layout.svelte · @fontsource-variable/inter
+					</code>
 				</div>
 			</div>
 
@@ -138,16 +138,16 @@
 					too strong. More neutral than JetBrains but still unmistakably monospaced.
 				</p>
 				<div class="flex flex-col gap-1">
-					<code class="text-caption text-[var(--interactive-active-fg)]"
-						>font-family: var(--font-mono-alt) → 'Geist Mono Variable', 'Geist Mono', ui-monospace,
-						monospace</code
-					>
-					<code class="text-caption text-[var(--text-3)]"
-						>CSS: var(--font-mono-alt) · Tailwind: font-mono-alt</code
-					>
-					<code class="text-caption text-[var(--text-faint)]"
-						>source: src/routes/+layout.svelte · @fontsource-variable/geist-mono</code
-					>
+					<code class="text-caption text-[var(--interactive-active-fg)]">
+						font-family: var(--font-mono-alt) → 'Geist Mono Variable', 'Geist Mono', ui-monospace,
+						monospace
+					</code>
+					<code class="text-caption text-[var(--text-3)]">
+						CSS: var(--font-mono-alt) · Tailwind: font-mono-alt
+					</code>
+					<code class="text-caption text-[var(--text-faint)]">
+						source: src/routes/+layout.svelte · @fontsource-variable/geist-mono
+					</code>
 				</div>
 			</div>
 
@@ -159,8 +159,9 @@
 					<span
 						class="badge-nx"
 						style="background: var(--surface-2); color: var(--text-faint); border: 1px solid var(--border-subtle);"
-						>FALLBACK</span
 					>
+						FALLBACK
+					</span>
 				</div>
 				<p class="text-base text-[var(--text-1)]" style="font-family: var(--font-mono-condensed);">
 					{LOREM}
@@ -177,16 +178,16 @@
 					column-dense views.
 				</p>
 				<div class="flex flex-col gap-1">
-					<code class="text-caption text-[var(--interactive-active-fg)]"
-						>font-family: var(--font-mono-condensed) → 'Iosevka Term', 'JetBrains Mono Variable',
-						ui-monospace</code
-					>
-					<code class="text-caption text-[var(--text-3)]"
-						>CSS: var(--font-mono-condensed) · no Tailwind utility (rarely used)</code
-					>
-					<code class="text-caption text-[var(--text-faint)]"
-						>source: app.css --font-mono-condensed · system install only</code
-					>
+					<code class="text-caption text-[var(--interactive-active-fg)]">
+						font-family: var(--font-mono-condensed) → 'Iosevka Term', 'JetBrains Mono Variable',
+						ui-monospace
+					</code>
+					<code class="text-caption text-[var(--text-3)]">
+						CSS: var(--font-mono-condensed) · no Tailwind utility (rarely used)
+					</code>
+					<code class="text-caption text-[var(--text-faint)]">
+						source: app.css --font-mono-condensed · system install only
+					</code>
 				</div>
 			</div>
 		</div>
@@ -206,20 +207,24 @@
 					<div class="flex items-center gap-8 border-b border-[var(--border-subtle)] pb-2">
 						<span
 							style="font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-strong);"
-							>Session</span
 						>
+							Session
+						</span>
 						<span
 							style="font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-strong);"
-							>Requests</span
 						>
+							Requests
+						</span>
 						<span
 							style="font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-strong);"
-							>Duration</span
 						>
+							Duration
+						</span>
 						<span
 							style="font-family: var(--font-display); font-size: 11px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-strong);"
-							>Tokens</span
 						>
+							Tokens
+						</span>
 					</div>
 					<div class="flex items-center gap-8 py-1">
 						<span class="text-xs text-[var(--text-1)]">abc12345</span>
@@ -239,22 +244,25 @@
 						<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">Requests</span>
 						<span
 							style="font-family: var(--font-display); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--text-strong);"
-							>4,218</span
 						>
+							4,218
+						</span>
 					</div>
 					<div class="flex flex-col gap-1">
 						<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">Avg Latency</span>
 						<span
 							style="font-family: var(--font-display); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--interactive-active-fg);"
-							>847ms</span
 						>
+							847ms
+						</span>
 					</div>
 					<div class="flex flex-col gap-1">
 						<span class="text-label uppercase tracking-kpi text-[var(--text-3)]">Sessions</span>
 						<span
 							style="font-family: var(--font-display); font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--data-teal-fg);"
-							>12</span
 						>
+							12
+						</span>
 					</div>
 				</div>
 			</div>
@@ -316,21 +324,21 @@
 
 				<div class="flex items-baseline gap-4">
 					<span class="text-micro text-[var(--text-1)]">{LOREM}</span>
-					<code class="text-caption text-[var(--text-3)]"
-						>text-micro · 9px · hash chips, rail annotations</code
-					>
+					<code class="text-caption text-[var(--text-3)]">
+						text-micro · 9px · hash chips, rail annotations
+					</code>
 				</div>
 				<div class="flex items-baseline gap-4">
 					<span class="text-caption text-[var(--text-1)]">{LOREM}</span>
-					<code class="text-caption text-[var(--text-3)]"
-						>text-caption · 10px · sidebar meta, fold controls</code
-					>
+					<code class="text-caption text-[var(--text-3)]">
+						text-caption · 10px · sidebar meta, fold controls
+					</code>
 				</div>
 				<div class="flex items-baseline gap-4">
 					<span class="text-label text-[var(--text-1)]">{LOREM}</span>
-					<code class="text-caption text-[var(--text-3)]"
-						>text-label · 11px · badges, table headers</code
-					>
+					<code class="text-caption text-[var(--text-3)]">
+						text-label · 11px · badges, table headers
+					</code>
 				</div>
 			</div>
 
@@ -368,9 +376,9 @@
 					>
 						4,218
 					</span>
-					<code class="text-caption text-[var(--text-3)]"
-						>Syne Variable 30px 700 -0.02em · KPI numeric values</code
-					>
+					<code class="text-caption text-[var(--text-3)]">
+						Syne Variable 30px 700 -0.02em · KPI numeric values
+					</code>
 				</div>
 			</div>
 		</div>
@@ -605,9 +613,9 @@
 						<span class="text-[var(--text-faint)]">Iosevka Term</span>
 						<code class="text-[var(--text-3)]">var(--font-mono-condensed)</code>
 						<code class="text-[var(--text-3)]">—</code>
-						<span class="text-[var(--text-3)]"
-							>Extremely column-dense views (system-only, degrades to JetBrains)</span
-						>
+						<span class="text-[var(--text-3)]">
+							Extremely column-dense views (system-only, degrades to JetBrains)
+						</span>
 					</div>
 				</div>
 			</div>
@@ -617,23 +625,31 @@
 				<div class="flex flex-col gap-2">
 					<p class="text-xs text-[var(--text-1)]">
 						1. Is it a number, timestamp, path, or anything you'd read as "data"? → <span
-							class="text-[var(--interactive-active-fg)]">JetBrains Mono</span
-						> (default, no class needed)
+							class="text-[var(--interactive-active-fg)]"
+						>
+							JetBrains Mono
+						</span> (default, no class needed)
 					</p>
 					<p class="text-xs text-[var(--text-1)]">
 						2. Is it a heading, KPI label, or large numeric display value? → <span
-							class="text-[var(--interactive-active-fg)]">font-display</span
-						> (Syne)
+							class="text-[var(--interactive-active-fg)]"
+						>
+							font-display
+						</span> (Syne)
 					</p>
 					<p class="text-xs text-[var(--text-1)]">
 						3. Is it prose someone needs to read comfortably? → <span
-							class="text-[var(--interactive-active-fg)]">font-sans</span
-						> (Inter)
+							class="text-[var(--interactive-active-fg)]"
+						>
+							font-sans
+						</span> (Inter)
 					</p>
 					<p class="text-xs text-[var(--text-1)]">
 						4. Is it a code panel that needs to feel neutral? → <span
-							class="text-[var(--interactive-active-fg)]">font-mono-alt</span
-						> (Geist Mono)
+							class="text-[var(--interactive-active-fg)]"
+						>
+							font-mono-alt
+						</span> (Geist Mono)
 					</p>
 				</div>
 			</div>

@@ -88,8 +88,10 @@
 		Once a prompt is loaded, the workbench is three panes side by side: the source system prompt on
 		the left (full text, split into blocks), the ordered rule stack in the middle, and a live
 		preview of the filtered result on the right — each rule's <a
-			href={resolve('/help/glossary#filter-rule-kind')}>kind</a
-		>,
+			href={resolve('/help/glossary#filter-rule-kind')}
+		>
+			kind
+		</a>,
 		<a href={resolve('/help/glossary#filter-rule-action')}>action</a>, value, and how recently it
 		has fired against real traffic show on its card in the middle pane.
 	</p>

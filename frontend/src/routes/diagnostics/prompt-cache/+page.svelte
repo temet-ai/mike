@@ -182,9 +182,9 @@
 				titleTooltip="Mike-caused breaks first, then Claude Code, unknown, and expiries by what woke the session."
 			>
 				{#snippet headerActions()}
-					<span class="pc-meta"
-						>{plural(sum.breaks, 'break')} · {formatTokens(sum.tokens)} tokens rewritten</span
-					>
+					<span class="pc-meta">
+						{plural(sum.breaks, 'break')} · {formatTokens(sum.tokens)} tokens rewritten
+					</span>
 				{/snippet}
 				<CacheBreakGroups {groups} showSessions />
 			</SectionCard>

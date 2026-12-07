@@ -3,7 +3,7 @@
 	import { GUIDES } from '$lib/help/guides';
 	import { EXTERNAL_DOCS } from '$lib/help/externalDocs';
 	import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 
 	function guideHref(slug: string): ResolvedPathname {
 		switch (slug) {
@@ -60,14 +60,14 @@ import type { ResolvedPathname } from '$app/types';
 							<span class="card-desc">{guide.description}</span>
 							<span class="card-meta">
 								<span class="meta-pill-backing">
-									<span class="meta-pill" data-augmented-ui="tl-clip br-clip border"
-										>{guide.audience}</span
-									>
+									<span class="meta-pill" data-augmented-ui="tl-clip br-clip border">
+										{guide.audience}
+									</span>
 								</span>
 								<span class="meta-pill-backing">
-									<span class="meta-pill" data-augmented-ui="tl-clip br-clip border"
-										>{guide.duration}</span
-									>
+									<span class="meta-pill" data-augmented-ui="tl-clip br-clip border">
+										{guide.duration}
+									</span>
 								</span>
 							</span>
 						</a>
