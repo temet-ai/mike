@@ -252,6 +252,7 @@ impl SideCallChain {
         if is_local_busy(error) || is_limiter_refusal(error) {
             return;
         }
+        crate::machine_state::nudge_after_failure(link.provider, error);
         if link.provider == Provider::Claude && is_usage_limit(error) {
             link.trip_for_max_cooldown();
             return;

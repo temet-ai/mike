@@ -250,28 +250,6 @@ pub(crate) struct VerifySteererKeyResponse {
     pub(crate) valid: bool,
 }
 
-pub(crate) async fn probe_openrouter_key(
-    client: &reqwest::Client,
-    base_url: &str,
-    key: &str,
-) -> Result<(), String> {
-    let url = format!("{base_url}/key");
-    match client
-        .get(&url)
-        .bearer_auth(key)
-        .timeout(std::time::Duration::from_secs(8))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => Ok(()),
-        Ok(resp) => Err(format!(
-            "OpenRouter rejected the key (HTTP {})",
-            resp.status().as_u16()
-        )),
-        Err(e) => Err(format!("request to OpenRouter failed: {e}")),
-    }
-}
-
 pub(crate) fn mask_openrouter_key(key: &str) -> String {
     let chars: Vec<char> = key.chars().collect();
     let n = chars.len();
@@ -297,9 +275,18 @@ async fn resolve_openrouter_env_var_name(state: &AppState) -> String {
     db_name.unwrap_or_else(|| "MIKE_STEERER_OPENROUTER_API_KEY".to_owned())
 }
 
-async fn verify_and_apply_openrouter_key(state: &AppState, key: &str) -> bool {
+pub(crate) async fn probe_openrouter_key(
+    state: &AppState,
+    key: &str,
+) -> crate::llm::openrouter::key_probe::KeyProbe {
     let base_url = state.config().steerer.openrouter_base_url.clone();
-    match probe_openrouter_key(&state.client, &base_url, key).await {
+    crate::llm::openrouter::key_probe::probe_openrouter_key(&state.client, &base_url, key).await
+}
+
+async fn verify_and_apply_openrouter_key(state: &AppState, key: &str) -> bool {
+    let found = probe_openrouter_key(state, key).await;
+    crate::machine_probe::record_found(state, vec![found.capability_row()]);
+    match found.into_result() {
         Ok(()) => {
             state.steerer_openrouter_key.store(std::sync::Arc::new(Some(
                 secrecy::SecretString::new(key.to_owned().into()),
@@ -332,7 +319,13 @@ pub(crate) async fn verify_steerer_openrouter_key(
 
     let valid = match key_value.as_ref() {
         Some(key) => verify_and_apply_openrouter_key(&state, key.expose_secret()).await,
-        None => false,
+        None => {
+            crate::machine_probe::record_found(
+                &state,
+                vec![crate::llm::openrouter::key_probe::KeyProbe::Missing.capability_row()],
+            );
+            false
+        }
     };
 
     tracing::debug!(

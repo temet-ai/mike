@@ -6,6 +6,10 @@ use uuid::Uuid;
 
 use crate::llm::model_ref::{ModelRef, Provider};
 
+pub mod nudge;
+
+pub use nudge::{Nudges, nudge, nudge_after_failure};
+
 #[cfg(test)]
 mod tests;
 
