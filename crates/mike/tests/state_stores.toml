@@ -1,0 +1,1517 @@
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_ALIGNING_WITH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_AS_EXPECTED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_CLEAN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_COMPREHENSIVE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_CONSISTENT_WITH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_FOLLOWING_CONVENTION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_FOR_NOW"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_IT_APPEARS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_LIGHTWEIGHT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_MINIMAL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_NATURAL_FOLLOWUP"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_OUT_OF_SCOPE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_PRAGMATIC"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_PRE_EXISTING"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_PRODUCTION_READY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_REVISIT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_ROBUST"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_SEEMS_TO_BE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/patterns.rs"
+name = "PAT_STRAIGHTFORWARD"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/analysis/rerank/runtime.rs"
+name = "Runtime.breaker"
+kind = "handle"
+table = "state.llm_links"
+reason = "reranker breaker, key rerank"
+
+[[store]]
+file = "crates/mike-base/src/analysis/rerank/service/score_cache.rs"
+name = "ScoreCache.entries"
+kind = "derived"
+reason = "reranker scores, recomputed from the query and document pair"
+
+[[store]]
+file = "crates/mike-base/src/change_feed/mod.rs"
+name = "FeedState.sessions"
+kind = "local"
+reason = "per-session change generations; an in-process counter a restart resets with every caller's stamp"
+
+[[store]]
+file = "crates/mike-base/src/change_log/build.rs"
+name = "CURRENT"
+kind = "local"
+reason = "this build's stamp, set once"
+
+[[store]]
+file = "crates/mike-base/src/client_stages.rs"
+name = "DECLARED"
+kind = "cache_of"
+table = "sessions.client_stages"
+reason = "client stages each session declared; evicts entries older than the 7-day reload window"
+owner = "#631"
+
+[[store]]
+file = "crates/mike-base/src/held_blocks/mod.rs"
+name = "EPOCHS"
+kind = "cache_of"
+table = "requests.injected_blocks"
+reason = "held-block epochs per session; restored on the next request or at boot"
+
+[[store]]
+file = "crates/mike-base/src/held_blocks/request_ref.rs"
+name = "BOUND"
+kind = "in_flight"
+reason = "in-flight request id to captured request id"
+
+[[store]]
+file = "crates/mike-base/src/held_blocks/scan.rs"
+name = "FORMS"
+kind = "local"
+reason = "marker forms, a constant"
+
+[[store]]
+file = "crates/mike-base/src/held_blocks/sent.rs"
+name = "SENT"
+kind = "in_flight"
+reason = "blocks sent and not yet seen in the session's next forwarded request"
+
+[[store]]
+file = "crates/mike-base/src/in_flight.rs"
+name = "InFlightRegistry.inner"
+kind = "local"
+reason = "requests in flight in this process; a restart ends them"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/holdings.rs"
+name = "SessionHoldings"
+kind = "cache_of"
+table = "memory.lesson_holdings"
+reason = "held lessons per session, loaded at boot and by the session prime; the declared and client sets are #631's"
+owner = "#631"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/scores.rs"
+name = "SCORES"
+kind = "handle"
+table = "state.session_memos"
+reason = "lesson_score memo: the score select chose for each lesson in the session"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/snapshot.rs"
+name = "CLIENT_SERVED"
+kind = "handle"
+table = "state.session_memos"
+reason = "agent_lessons_client memo: agent types whose lessons the client served"
+
+[[store]]
+file = "crates/mike-base/src/lesson_cache/snapshot.rs"
+name = "PROXY_GIVEN"
+kind = "handle"
+table = "state.session_memos"
+reason = "agent_lessons_proxy memo: agent types whose lessons the proxy added"
+
+[[store]]
+file = "crates/mike-base/src/llm/agy/login.rs"
+name = "CACHE"
+kind = "local"
+reason = "agy login check with a TTL"
+
+[[store]]
+file = "crates/mike-base/src/llm/backoff.rs"
+name = "GLOBAL"
+kind = "handle"
+table = "state.llm_links"
+reason = "provider timeout streaks, key provider:<name>"
+
+[[store]]
+file = "crates/mike-base/src/llm/claude/limit.rs"
+name = "GATE"
+kind = "handle"
+table = "state.llm_links"
+reason = "claude CLI limit gate, key claude_cli"
+
+[[store]]
+file = "crates/mike-base/src/llm/codex/login.rs"
+name = "CACHE"
+kind = "local"
+reason = "codex login check with a TTL"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/ambient.rs"
+name = "SOURCE"
+kind = "local"
+reason = "decision source, set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/breaker.rs"
+name = "SHARED"
+kind = "handle"
+table = "state.llm_links"
+reason = "decisions breaker, key decisions"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/env.rs"
+name = "BASE_CLIENT"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_queue.rs"
+name = "FILLING"
+kind = "local"
+reason = "ids being filled now, so one fill runs at a time"
+
+[[store]]
+file = "crates/mike-base/src/llm/decisions/proposal_queue.rs"
+name = "GUESSES"
+kind = "cache_of"
+table = "decisions.records"
+reason = "proposal guesses with their record id"
+
+[[store]]
+file = "crates/mike-base/src/llm/health.rs"
+name = "HEALTH"
+kind = "handle"
+table = "state.llm_links"
+reason = "steering link health, key steering"
+
+[[store]]
+file = "crates/mike-base/src/llm/limiter/mod.rs"
+name = "DECISIONS"
+kind = "handle"
+table = "state.llm_limiter_windows"
+reason = "decisions CallLimiter; its windows load from and save to the table"
+
+[[store]]
+file = "crates/mike-base/src/llm/limiter/mod.rs"
+name = "GLOBAL"
+kind = "handle"
+table = "state.llm_limiter_windows"
+reason = "global CallLimiter; its windows load from and save to the table"
+
+[[store]]
+file = "crates/mike-base/src/llm/limiter/persist.rs"
+name = "LIVE"
+kind = "local"
+reason = "weak references to the live limiters, so a load can reach them"
+
+[[store]]
+file = "crates/mike-base/src/llm/limiter/persist.rs"
+name = "WINDOWS"
+kind = "handle"
+table = "state.llm_limiter_windows"
+reason = "rate and ceiling windows per limiter and role"
+
+[[store]]
+file = "crates/mike-base/src/llm/link_state.rs"
+name = "KEYS"
+kind = "derived"
+reason = "the link keys LINKS holds, recomputed from LINKS"
+
+[[store]]
+file = "crates/mike-base/src/llm/link_state.rs"
+name = "LINKS"
+kind = "handle"
+table = "state.llm_links"
+reason = "the saved state of every LLM link, loaded at boot"
+
+[[store]]
+file = "crates/mike-base/src/llm/outage.rs"
+name = "PENDING"
+kind = "local"
+reason = "notice queue that drain_pending empties into the sink"
+
+[[store]]
+file = "crates/mike-base/src/llm/outage.rs"
+name = "SINK"
+kind = "local"
+reason = "where outage notices go, set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/llm/outage.rs"
+name = "TRACKER"
+kind = "handle"
+table = "state.llm_links"
+reason = "outage per role with its announced flag, key role:<role>"
+
+[[store]]
+file = "crates/mike-base/src/llm/provider/mod.rs"
+name = "SOURCE"
+kind = "local"
+reason = "settings overlay source, set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/llm/side_call.rs"
+name = "Link.breaker"
+kind = "handle"
+table = "state.llm_links"
+reason = "side-call link breaker, key side_call:<model>"
+
+[[store]]
+file = "crates/mike-base/src/llm/side_call.rs"
+name = "SideCallChain.fallback_calls"
+kind = "handle"
+table = "state.llm_links"
+reason = "side-call fallback window, key side_call_fallback"
+
+[[store]]
+file = "crates/mike-base/src/mailbox_served.rs"
+name = "MAILBOX_SERVED"
+kind = "local"
+reason = "sessions whose mailbox the client served"
+owner = "#631"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "ChannelListeners"
+kind = "local"
+reason = "mcp_channel registry: connected channel listeners"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "LEFT_TO_THE_CHANNEL"
+kind = "local"
+reason = "mcp_channel registry: mail left to a connected channel"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "LISTENERS"
+kind = "local"
+reason = "mcp_channel registry: connected channel listeners"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "MailLeftToTheChannel"
+kind = "local"
+reason = "mcp_channel registry: mail left to a connected channel"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "PEER_ADDRESSES"
+kind = "local"
+reason = "mcp_channel registry: connected peer addresses"
+
+[[store]]
+file = "crates/mike-base/src/mcp_channel.rs"
+name = "PeerAddresses"
+kind = "local"
+reason = "mcp_channel registry: connected peer addresses"
+
+[[store]]
+file = "crates/mike-base/src/memory_workers/mod.rs"
+name = "STATUS"
+kind = "display_only"
+reason = "memory worker status for the health page"
+
+[[store]]
+file = "crates/mike-base/src/metrics/install.rs"
+name = "HANDLE"
+kind = "local"
+reason = "metrics handle set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/metrics/install.rs"
+name = "INSTALL_LOCK"
+kind = "local"
+reason = "lock"
+
+[[store]]
+file = "crates/mike-base/src/resolvers/manifest.rs"
+name = "SIGNATURE_RE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/settings/registry.rs"
+name = "BASE_META"
+kind = "local"
+reason = "setting metadata, a constant"
+
+[[store]]
+file = "crates/mike-base/src/settings/registry.rs"
+name = "FEATURES"
+kind = "local"
+reason = "feature settings registered at startup"
+
+[[store]]
+file = "crates/mike-base/src/settings/registry.rs"
+name = "META"
+kind = "local"
+reason = "setting metadata registered at startup"
+
+[[store]]
+file = "crates/mike-base/src/settings/registry.rs"
+name = "WRITER"
+kind = "local"
+reason = "lock"
+
+[[store]]
+file = "crates/mike-base/src/state_store/queue.rs"
+name = "QUEUE"
+kind = "handle"
+table = "state.*"
+reason = "the write queue every state store writes through; the writer flushes it to the state tables"
+
+[[store]]
+file = "crates/mike-base/src/state_store/session/mod.rs"
+name = "MEMOS"
+kind = "handle"
+table = "state.session_memos"
+reason = "SessionMemos: per-session memos, primed from the table and written through the write queue"
+
+[[store]]
+file = "crates/mike-base/src/state_store/worker.rs"
+name = "WORKER_MEMOS"
+kind = "handle"
+table = "state.worker_memos"
+reason = "worker memos, loaded at boot and written through the write queue"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/capture_retry/ledger.rs"
+name = "LEDGER"
+kind = "local"
+reason = "captures waiting for a retry in this process"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/change_record/identity.rs"
+name = "Identities"
+kind = "cache_of"
+table = "sessions.sessions"
+reason = "session id to uuid and identity"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/feed_memo.rs"
+name = "Memo"
+kind = "cache_of"
+table = "launch.launches"
+reason = "per-session reads keyed by change-feed generations; each caller's scope names its tables (launch.launches, mailbox messages)"
+clear_ok = [{ fn = "forget_all", reason = "drops the memo after a write its change feed does not cover" }]
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/fresh_marks.rs"
+name = "FreshMarks.marks"
+kind = "local"
+reason = "change-feed generation each read was fresh at"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/id_cache.rs"
+name = "Bounded.entries"
+kind = "cache_of"
+table = "sessions.sessions"
+reason = "IdCache maps: session uuid to id and project path to id"
+clear_ok = [{ fn = "clear", reason = "called only by forget_sessions and forget_projects, which drop the maps after a write to sessions or projects" }]
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/migrations.rs"
+name = "INSTALLED"
+kind = "local"
+reason = "migration ledger read at startup"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/new_session_hook.rs"
+name = "SessionsSetUp"
+kind = "local"
+reason = "sessions this process has run the new-session hook for"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/prompt_classification.rs"
+name = "MissedClassifications.sessions"
+kind = "local"
+reason = "sessions to classify again after a missed write"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/settings_memo.rs"
+name = "SettingValues.resolved"
+kind = "cache_of"
+table = "config.settings"
+reason = "resolved settings per machine"
+clear_ok = [{ fn = "forget_settings", reason = "drops the memo after this process writes config.settings or config.machine_settings, and on each config reload" }]
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/settings_memo.rs"
+name = "SettingValues.values"
+kind = "cache_of"
+table = "config.settings"
+reason = "setting values"
+clear_ok = [{ fn = "forget_settings", reason = "drops the memo after this process writes config.settings or config.machine_settings, and on each config reload" }]
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases.rs"
+name = "LeaseMemo.claims"
+kind = "cache_of"
+table = "llm.worker_leases"
+reason = "claim gate per role"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases.rs"
+name = "LeaseMemo.decisions"
+kind = "cache_of"
+table = "llm.worker_leases"
+reason = "lease verdict per role, short-lived"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/workspace/mod.rs"
+name = "KnownLeases"
+kind = "local"
+reason = "last heartbeat time per session seen by this process"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/workspace/roster/live_count.rs"
+name = "LiveCounts"
+kind = "derived"
+reason = "live roster count per project, recomputed from the roster"
+
+[[store]]
+file = "crates/mike-base/src/store/updater/apply.rs"
+name = "ANALYSIS_COMPLETED"
+kind = "cache_of"
+table = "requests.requests"
+reason = "request ids whose analysis completed"
+
+[[store]]
+file = "crates/mike-base/src/web_base/db_pressure.rs"
+name = "IN_FLIGHT"
+kind = "local"
+reason = "database calls in flight per pool"
+
+[[store]]
+file = "crates/mike-base/src/web_base/db_pressure.rs"
+name = "POOLS"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/repeat.rs"
+name = "DIGITS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/repeat.rs"
+name = "SPACES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/repeat.rs"
+name = "UUID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "TASK_NOTIFICATION_REWRITE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/wire/genuine/templates.rs"
+name = "TEMPLATES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-base/src/workspace/boot_id.rs"
+name = "CURRENT_BOOT_ID"
+kind = "local"
+reason = "this boot's id, read once"
+
+[[store]]
+file = "crates/mike-code/src/import_graph.rs"
+name = "IMPORT_SPEC_RE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/rules.rs"
+name = "BUILT"
+kind = "local"
+reason = "rule set built once from constants"
+
+[[store]]
+file = "crates/mike-code/src/wiring/classify.rs"
+name = "TEST_ATTRIBUTE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-code/src/wiring/names.rs"
+name = "BRACES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/api/eval/prelabel.rs"
+name = "FILLING"
+kind = "local"
+reason = "ids being filled now, so one fill runs at a time"
+
+[[store]]
+file = "crates/mike-features/src/api/eval/prelabel.rs"
+name = "PRELABELS"
+kind = "cache_of"
+table = "decisions.records"
+reason = "eval prelabels with their record id"
+
+[[store]]
+file = "crates/mike-features/src/api/handlers/health/capture_outage.rs"
+name = "TRACKER"
+kind = "display_only"
+reason = "capture outage for the health page"
+
+[[store]]
+file = "crates/mike-features/src/api/handlers/health/probe.rs"
+name = "PROBE_CLIENT"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
+file = "crates/mike-features/src/cross_session/mod.rs"
+name = "SNAPSHOT"
+kind = "cache_of"
+table = "decisions.records"
+reason = "cross-session snapshot, rebuilt by its worker"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/checks.rs"
+name = "EXIT_LINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/checks.rs"
+name = "KINDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/ended_on.rs"
+name = "HANDBACK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/ended_on.rs"
+name = "NEXT_STEP"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/ended_on.rs"
+name = "WAIT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/build/session_class.rs"
+name = "PROBE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/directive_point/mod.rs"
+name = "MEMO"
+kind = "cache_of"
+table = "decisions.records"
+reason = "directive point answers"
+
+[[store]]
+file = "crates/mike-features/src/dossier/entries/directives.rs"
+name = "PATTERNS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/probe_point/mod.rs"
+name = "VERDICTS"
+kind = "cache_of"
+table = "decisions.records"
+reason = "probe point answers"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/read_back.rs"
+name = "READ_VERB"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/read_back.rs"
+name = "REDIRECT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/read_back.rs"
+name = "TEE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "DEPLOY"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "DEPLOY_POLL"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "DEPS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "FS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "HTTP"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "REDIRECT"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "RENDER_PATH"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "RUN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/dossier/steering_facts/tool_effect.rs"
+name = "VCS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/eval/labels/import/fleet_mirror/strata.rs"
+name = "PROBE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/filter/replay/mod.rs"
+name = "ReplayRegistry"
+kind = "handle"
+table = "state.session_memos"
+reason = "filter_replay memo: the filtered system prompt replayed to keep the prompt cache"
+
+[[store]]
+file = "crates/mike-features/src/injected_replay/mod.rs"
+name = "InjectedBlockRegistry"
+kind = "local"
+reason = "injected-block lanes per session, kept 1 h as #626 keeps them"
+
+[[store]]
+file = "crates/mike-features/src/injection/mod.rs"
+name = "InjectionGate"
+kind = "handle"
+table = "state.session_memos"
+reason = "wake memo: when each source last woke the session"
+
+[[store]]
+file = "crates/mike-features/src/judge_worker/bundle_memo.rs"
+name = "BundleMemo.entries"
+kind = "local"
+reason = "judge bundles loaded for one worker pass"
+
+[[store]]
+file = "crates/mike-features/src/judge_worker/live_shared.rs"
+name = "InFlightGuard.in_flight"
+kind = "local"
+reason = "judgements in flight in this process"
+
+[[store]]
+file = "crates/mike-features/src/judge_worker/live_shared.rs"
+name = "LiveJudgeShared.in_flight"
+kind = "local"
+reason = "judgements in flight in this process"
+
+[[store]]
+file = "crates/mike-features/src/judge_worker/session_end/rubric.rs"
+name = "PROMPT"
+kind = "local"
+reason = "prompt text, a constant"
+
+[[store]]
+file = "crates/mike-features/src/proxy/remote_control/streams.rs"
+name = "ReplyStreams"
+kind = "local"
+reason = "open reply streams in this process"
+
+[[store]]
+file = "crates/mike-features/src/repeated_notices/memory.rs"
+name = "SEEN_BY_SESSION"
+kind = "handle"
+table = "state.session_memos"
+reason = "notices_seen memo: which notices the session has seen"
+
+[[store]]
+file = "crates/mike-features/src/steerer/fleet/context.rs"
+name = "DebounceLedger"
+kind = "handle"
+table = "state.session_memos"
+reason = "steer_debounce memo: turns left before a steerer topic may fire again"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/label.rs"
+name = "STATE"
+kind = "local"
+reason = "the labeller's own backoff and breaker"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/label_prod.rs"
+name = "ANSWERS"
+kind = "cache_of"
+table = "decisions.records"
+reason = "guard prod answers, reached through prod_point"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/label_rules.rs"
+name = "PROD_LIST_V1"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/policy.rs"
+name = "CONFIG_CACHE"
+kind = "cache_of"
+table = "config.settings"
+reason = "guard config with a 60 s TTL"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/policy.rs"
+name = "FULL_POLICY_CACHE"
+kind = "cache_of"
+table = "config.settings"
+reason = "guard question policies with a 60 s TTL"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/policy.rs"
+name = "POLICY_CACHE"
+kind = "cache_of"
+table = "config.settings"
+reason = "guard question modes with a 60 s TTL"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/policy.rs"
+name = "SETTINGS_CACHE"
+kind = "cache_of"
+table = "config.settings"
+reason = "guard settings with a 60 s TTL"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/step_class.rs"
+name = "ASK"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/guard/step_class.rs"
+name = "COMPILED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/cache.rs"
+name = "NudgeCache"
+kind = "cache_of"
+table = "decisions.records"
+reason = "prod point answers by question hash with a TTL"
+
+[[store]]
+file = "crates/mike-features/src/steerer/prod_point/cache.rs"
+name = "SHARED"
+kind = "cache_of"
+table = "decisions.records"
+reason = "prod point answers; a miss reads recent_answers before the model"
+
+[[store]]
+file = "crates/mike-features/src/store/persistence/remote_control/mod.rs"
+name = "LeaseRenewals"
+kind = "local"
+reason = "channel lease renewals held by this process"
+
+[[store]]
+file = "crates/mike-features/src/store/persistence/turn_facts/classify_memo.rs"
+name = "ClassifiedSessionsMemo"
+kind = "cache_of"
+table = "sessions.sessions"
+reason = "session id to uuid, and the classifier version each session was classified at"
+
+[[store]]
+file = "crates/mike-fleet/src/api/launches/mcp_seen.rs"
+name = "LISTED"
+kind = "local"
+reason = "fleet registry: when each session's MCP tools were listed"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/code_scan/project_rules.rs"
+name = "STATUS"
+kind = "display_only"
+reason = "project rules scan status for display"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/git_calls.rs"
+name = "PATTERN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/mod.rs"
+name = "FEEDS"
+kind = "local"
+reason = "fleet registry: change-record watch feeds"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/shell_folders.rs"
+name = "PATTERN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/skip.rs"
+name = "IgnoreCache.ignored"
+kind = "local"
+reason = "git-ignored paths"
+clear_ok = [{ fn = "clear", reason = "recomputed from git" }, { fn = "drop_ignored", reason = "recomputed from git when the cache passes IGNORE_CACHE or an ignore file changes" }]
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/watch/supervisor.rs"
+name = "Supervisor.roots"
+kind = "local"
+reason = "checkout roots per folder"
+clear_ok = [{ fn = "resolve", reason = "recomputed from git" }]
+
+[[store]]
+file = "crates/mike-fleet/src/change_record/writers/paths.rs"
+name = "CACHE"
+kind = "derived"
+reason = "tracked paths, recomputed from git"
+
+[[store]]
+file = "crates/mike-fleet/src/conditions/worker.rs"
+name = "ARMED"
+kind = "local"
+reason = "wake signal"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check.rs"
+name = "GATES"
+kind = "local"
+reason = "fleet registry: per-check locks"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check.rs"
+name = "IN_FLIGHT"
+kind = "local"
+reason = "fleet registry: checks in flight"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check.rs"
+name = "WAITING"
+kind = "local"
+reason = "fleet registry: sessions waiting on a check"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check_completion.rs"
+name = "PENDING"
+kind = "local"
+reason = "fleet registry: check completions pending"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check_events.rs"
+name = "LIVE"
+kind = "local"
+reason = "fleet registry: live check events"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check_proof.rs"
+name = "CHECKED"
+kind = "cache_of"
+table = "launch.launches"
+reason = "commits proven by a fleet check"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/check_queue.rs"
+name = "SLOTS"
+kind = "local"
+reason = "fleet registry: per-checkout check slots"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/commit.rs"
+name = "LOCKS"
+kind = "local"
+reason = "fleet registry: per-checkout commit locks"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/commit.rs"
+name = "WORDS"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/effort.rs"
+name = "LAST_LABELLED"
+kind = "local"
+reason = "fleet registry: last effort label per seat"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/stop.rs"
+name = "PUSHED"
+kind = "local"
+reason = "fleet stop: last push seen per session"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/stop_facts.rs"
+name = "REFUSALS"
+kind = "local"
+reason = "fleet stop: last refusal per session"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/decisions/triage_rules.rs"
+name = "RE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/diagnostics.rs"
+name = "SHAPES_COMPILED"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate.rs"
+name = "IN_FLIGHT"
+kind = "local"
+reason = "fleet registry: gates in flight"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate.rs"
+name = "WAITING"
+kind = "local"
+reason = "fleet registry: sessions waiting on a gate"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate_admission.rs"
+name = "GATES"
+kind = "local"
+reason = "fleet registry: per-checkout gate locks"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate_blame.rs"
+name = "DEFINITION"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate_failures.rs"
+name = "ANSI"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/gate_failures.rs"
+name = "PREFIX"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/leaves/judge_pass.rs"
+name = "ATTEMPTS"
+kind = "local"
+reason = "fleet registry: judge attempts per fleet"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/managed_queue.rs"
+name = "ENTRIES"
+kind = "local"
+reason = "fleet registry: managed queue entries"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/managed_queue.rs"
+name = "MEASURED"
+kind = "local"
+reason = "fleet registry: measured check durations"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/managed_queue.rs"
+name = "OBLIGATIONS"
+kind = "local"
+reason = "fleet registry: queue obligations"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/nextest_filter.rs"
+name = "MATCHES"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/owned_execution.rs"
+name = "REGISTRY"
+kind = "local"
+reason = "fleet registry: owned executions"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/owned_execution.rs"
+name = "Registry.runs"
+kind = "local"
+reason = "fleet registry: owned executions"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/process_tripwire.rs"
+name = "EXECUTIONS"
+kind = "local"
+reason = "fleet registry: executions under the tripwire"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/push.rs"
+name = "REMEMBERED"
+kind = "local"
+reason = "fleet registry: push verdicts with a TTL"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/retrospective.rs"
+name = "HOST"
+kind = "local"
+reason = "host name, read once"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/shared_tree.rs"
+name = "LASTS"
+kind = "local"
+reason = "fleet registry: last shared-tree state per checkout"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/staff_claims.rs"
+name = "CLAIMS"
+kind = "local"
+reason = "fleet registry: staff claims"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/staff_claims.rs"
+name = "WAITING"
+kind = "local"
+reason = "fleet registry: staff waiting on a claim"
+
+[[store]]
+file = "crates/mike-fleet/src/launch/fleet/watch.rs"
+name = "WATCHERS"
+kind = "local"
+reason = "fleet registry: watchers to cancel"
+
+[[store]]
+file = "crates/mike-fleet/src/store/persistence/change_record/newest_memo.rs"
+name = "NewestCommits"
+kind = "cache_of"
+table = "workspace.change_events"
+reason = "newest commit id per checkout"
+
+[[store]]
+file = "crates/mike-fleet/src/store/persistence/change_record/newest_memo.rs"
+name = "NewestEvents"
+kind = "cache_of"
+table = "workspace.change_events"
+reason = "newest change event id per checkout"
+
+[[store]]
+file = "crates/mike-fleet/src/store/persistence/change_record/open_memo.rs"
+name = "Inner.entries"
+kind = "cache_of"
+table = "workspace.change_events"
+reason = "open changes per checkout"
+
+[[store]]
+file = "crates/mike-fleet/src/store/persistence/change_record/places.rs"
+name = "PlaceMemo"
+kind = "cache_of"
+table = "workspace.change_events"
+reason = "place id per session and checkout"
+
+[[store]]
+file = "crates/mike-knowledge/src/api/project_knowledge/query_vector_cache.rs"
+name = "QUERY_VECTORS"
+kind = "derived"
+reason = "query embeddings, recomputed from the query text"
+
+[[store]]
+file = "crates/mike-knowledge/src/rerank_nightly/once.rs"
+name = "FINISHED_WINDOW"
+kind = "local"
+reason = "the last nightly rerank window finished"
+owner = "#629"
+
+[[store]]
+file = "crates/mike-knowledge/src/store/persistence/project_knowledge/memos.rs"
+name = "Remembered.entries"
+kind = "cache_of"
+table = "memory.knowledge_items"
+reason = "project knowledge reads"
+clear_ok = [{ fn = "clear", reason = "called only by forget_knowledge_coverage, after the knowledge it memoises changes" }]
+
+[[store]]
+file = "crates/mike-launch/src/api/workspace/briefing/deliveries.rs"
+name = "RosterDeliveries"
+kind = "handle"
+table = "state.session_memos"
+reason = "roster_delivered memo: the roster last delivered to the session"
+
+[[store]]
+file = "crates/mike-launch/src/launch/codex/fleet.rs"
+name = "SEATS"
+kind = "local"
+reason = "fleet registry: codex seats and their control channels"
+
+[[store]]
+file = "crates/mike-launch/src/launch/herdr/run_layout.rs"
+name = "PLACING"
+kind = "local"
+reason = "lock"
+
+[[store]]
+file = "crates/mike-launch/src/launch/local_root.rs"
+name = "WITNESSES"
+kind = "local"
+reason = "fleet registry: local roots witnessed"
+
+[[store]]
+file = "crates/mike-launch/src/launch/open_changes.rs"
+name = "OPEN"
+kind = "local"
+reason = "hook or seam set once at startup"
+
+[[store]]
+file = "crates/mike-launch/src/launch/seat.rs"
+name = "HOOK"
+kind = "local"
+reason = "hook or seam set once at startup"
+
+[[store]]
+file = "crates/mike-launch/src/launch/seat_fact.rs"
+name = "FACTS"
+kind = "cache_of"
+table = "launch.launches"
+reason = "fleet seat facts per session"
+owner = "#626"
+
+[[store]]
+file = "crates/mike-launch/src/launch/session_tail.rs"
+name = "TAIL"
+kind = "local"
+reason = "hook or seam set once at startup"
+
+[[store]]
+file = "crates/mike-launch/src/launch/stack_starter.rs"
+name = "STARTER"
+kind = "local"
+reason = "hook or seam set once at startup"
+
+[[store]]
+file = "crates/mike-launch/src/roster_worker/mod.rs"
+name = "Worker.backoff"
+kind = "local"
+reason = "roster failure backoff per session"
+owner = "#634"
+
+[[store]]
+file = "crates/mike-launch/src/store/persistence/session_notes/note_writes.rs"
+name = "RULES"
+kind = "local"
+reason = "hook or seam set once at startup"
+
+[[store]]
+file = "crates/mike-launch/src/work_threads/import/sections.rs"
+name = "CRITERIA"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-launch/src/work_threads/import/sections.rs"
+name = "ENTRY_START"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-launch/src/work_threads/import/sections.rs"
+name = "LABEL_LINE"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-launch/src/work_threads/import/sections.rs"
+name = "SHA"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-launch/src/work_threads/import/sections.rs"
+name = "UUID"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/judge_worker/supply_verdict/deferred.rs"
+name = "DEFERRED"
+kind = "handle"
+table = "state.session_memos"
+reason = "verdict_deferred memo: supply verdicts deferred until a time; standing_covered is a worker_memos key in the same file"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_promotion/render.rs"
+name = "FILE_NAME"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_promotion/render.rs"
+name = "SPAN"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/purpose_pick.rs"
+name = "VERDICTS"
+kind = "cache_of"
+table = "decisions.records"
+reason = "purpose pick answers with a TTL"
+
+[[store]]
+file = "crates/mike-lessons/src/lesson_proposer/replay.rs"
+name = "PROD_ANSWERS"
+kind = "cache_of"
+table = "decisions.records"
+reason = "lesson proposer prod answers, reached through prod_point"
+
+[[store]]
+file = "crates/mike-lessons/src/memory_keeper/health.rs"
+name = "HEALTH"
+kind = "display_only"
+reason = "memory keeper health for the health page"
+
+[[store]]
+file = "crates/mike-lessons/src/recall_injector/topic_memory.rs"
+name = "MEMORY"
+kind = "local"
+reason = "the TopicMemory instance"
+owner = "#627"
+
+[[store]]
+file = "crates/mike-lessons/src/recall_injector/topic_memory.rs"
+name = "TopicMemory"
+kind = "local"
+reason = "recall topic memory per project"
+owner = "#627"
+
+[[store]]
+file = "crates/mike-lessons/src/reminders/supply_floor/mod.rs"
+name = "HELD"
+kind = "local"
+reason = "supply-floor holds per session and lesson"
+owner = "#634"
+clear_ok = [{ fn = "remember_holds", reason = "#634 deletes this store" }]
+
+[[store]]
+file = "crates/mike-mcp/src/tools/arg_check.rs"
+name = "CATALOGUE"
+kind = "local"
+reason = "tool catalogue built once"
+
+[[store]]
+file = "crates/mike/src/api/handlers/project_merge_suggest.rs"
+name = "MEMORY"
+kind = "cache_of"
+table = "decisions.records"
+reason = "merge-suggest answers per project pair"
+
+[[store]]
+file = "crates/mike/src/api/improvement/repeats/mod.rs"
+name = "CACHE"
+kind = "cache_of"
+table = "requests.requests"
+reason = "repeated asks with a 15 min TTL"
+
+[[store]]
+file = "crates/mike/src/api/route_counter.rs"
+name = "SEEN"
+kind = "local"
+reason = "callers seen per route, so a log line is written once"
+
+[[store]]
+file = "crates/mike/src/cache_breaks/thread_protocol.rs"
+name = "CACHED"
+kind = "cache_of"
+table = "requests.requests"
+reason = "thread protocol readings with a TTL"
+
+[[store]]
+file = "crates/mike/src/scheduled_jobs/run_now.rs"
+name = "WAKE"
+kind = "local"
+reason = "wake signal per scheduled job"
+
+[[store]]
+file = "crates/mike/src/scheduled_jobs/runner.rs"
+name = "DATABASE_URL"
+kind = "local"
+reason = "database URL, set once at startup"
+
+[[store]]
+file = "crates/mike/src/scheduled_jobs/status.rs"
+name = "STATUS"
+kind = "display_only"
+reason = "scheduled job status for the health page"
+
+[[store]]
+file = "crates/mike/src/serve/tracing_init.rs"
+name = "FILTER_HANDLE"
+kind = "local"
+reason = "client or handle set once at startup"
+
+[[store]]
+file = "crates/mike/src/user_config/bootstrap.rs"
+name = "PROVENANCE"
+kind = "local"
+reason = "config provenance, set once at startup"
+
+[[store]]
+file = "crates/mike/src/wright/conversation/worker.rs"
+name = "WAKE"
+kind = "local"
+reason = "wake signal"
+
+[[store]]
+file = "crates/mike/src/wright/definition.rs"
+name = "PARAM_READ"
+kind = "local"
+reason = "compiled regex constant"
+
+[[store]]
+file = "crates/mike/src/wright/watch/logs_jev.rs"
+name = "MEMO"
+kind = "cache_of"
+table = "decisions.records"
+reason = "logs check answers"
+
+[[store]]
+file = "crates/proxy-forward/src/cert_resolver.rs"
+name = "LeafResolver.cache"
+kind = "derived"
+reason = "leaf certificates, minted again from the host name and the CA"
+
+[[store]]
+file = "crates/proxy-forward/src/connect.rs"
+name = "WARNED"
+kind = "local"
+reason = "hosts already warned about, so a warning is logged once"

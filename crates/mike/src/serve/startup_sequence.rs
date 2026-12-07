@@ -17,6 +17,10 @@ pub(super) async fn run_startup_sequence(state: &AppState) {
 
     crate::startup::run_client_stages_reload(state).await;
 
+    let boot = super::state_boot::load(state).await;
+    let boot_id = super::state_boot::record_boot(state, &boot).await;
+    super::state_boot::spawn_writer(state, &boot, boot_id);
+
     crate::startup::run_mailbox_reload(state).await;
 
     crate::startup::run_composable_session_warmup(state).await;

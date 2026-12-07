@@ -10,22 +10,42 @@
 //! fires the same NOTIFY. This process's own writes drop the kept values at
 //! once, so a write is read back without waiting for the listener.
 
-use std::sync::Arc;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use dashmap::DashMap;
+use lru::LruCache;
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
 
 const CAPACITY: usize = 1024;
 
-#[derive(Default)]
 struct SettingValues {
     live: AtomicBool,
     generation: AtomicU64,
-    values: DashMap<String, Option<serde_json::Value>>,
+    values: Mutex<LruCache<String, Option<serde_json::Value>>>,
     resolved: DashMap<Option<Uuid>, Arc<Vec<(String, serde_json::Value)>>>,
+}
+
+impl Default for SettingValues {
+    fn default() -> Self {
+        Self {
+            live: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+            values: Mutex::new(LruCache::new(
+                NonZeroUsize::new(CAPACITY).unwrap_or(NonZeroUsize::MIN),
+            )),
+            resolved: DashMap::new(),
+        }
+    }
+}
+
+impl SettingValues {
+    fn values(&self) -> MutexGuard<'_, LruCache<String, Option<serde_json::Value>>> {
+        self.values.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 pub type ResolvedSettings = Vec<(String, serde_json::Value)>;
@@ -45,7 +65,7 @@ impl PersistHandle {
     pub fn forget_settings(&self) {
         let memo = self.memo::<SettingValues>();
         memo.generation.fetch_add(1, Ordering::AcqRel);
-        memo.values.clear();
+        memo.values().clear();
         memo.resolved.clear();
     }
 
@@ -72,16 +92,13 @@ impl PersistHandle {
     ) -> Result<Option<serde_json::Value>, PersistError> {
         let memo = self.memo::<SettingValues>();
         let live = memo.live.load(Ordering::Acquire);
-        if live && let Some(value) = memo.values.get(key) {
-            return Ok(value.clone());
+        if live && let Some(value) = memo.values().get(key).cloned() {
+            return Ok(value);
         }
         let generation = memo.generation.load(Ordering::Acquire);
         let value = self.read_setting_value(key).await?;
         if live && memo.generation.load(Ordering::Acquire) == generation {
-            if memo.values.len() >= CAPACITY {
-                memo.values.clear();
-            }
-            memo.values.insert(key.to_owned(), value.clone());
+            memo.values().put(key.to_owned(), value.clone());
         }
         Ok(value)
     }

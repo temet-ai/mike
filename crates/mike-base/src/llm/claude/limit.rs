@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::result_object;
+use crate::llm::link_state::{self, CLAUDE_CLI};
+use crate::state_store::LinkRow;
 
 pub const FIRST_WAIT: Duration = Duration::from_secs(15 * 60);
 pub const LONGEST_WAIT: Duration = Duration::from_secs(2 * 60 * 60);
@@ -18,15 +20,48 @@ struct Hold {
 #[derive(Debug, Default)]
 pub struct LimitGate {
     hold: Mutex<Option<Hold>>,
+    link: Option<&'static str>,
 }
 
-pub static GATE: LimitGate = LimitGate::new();
+pub static GATE: LimitGate = LimitGate::saved(CLAUDE_CLI);
 
 impl LimitGate {
     pub const fn new() -> Self {
         Self {
             hold: Mutex::new(None),
+            link: None,
         }
+    }
+
+    const fn saved(link: &'static str) -> Self {
+        Self {
+            hold: Mutex::new(None),
+            link: Some(link),
+        }
+    }
+
+    fn save(&self, hold: Option<Hold>) {
+        let Some(link) = self.link else {
+            return;
+        };
+        let row = hold.map_or_else(LinkRow::default, |h| LinkRow {
+            failing_since: link_state::failing_since(link, true),
+            hold_until: Some(link_state::wall(h.until)),
+            hold_wait_ms: Some(link_state::millis(h.wait)),
+            ..LinkRow::default()
+        });
+        link_state::save(link, row);
+    }
+
+    pub(crate) fn restore(&self, row: &LinkRow) {
+        let restored = row.hold_wait_ms.map(|ms| Hold {
+            until: row
+                .hold_until
+                .and_then(link_state::instant)
+                .unwrap_or_else(Instant::now),
+            wait: link_state::duration(Some(ms)),
+        });
+        *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = restored;
     }
 
     pub fn admit(&self, now: Instant) -> Result<(), Duration> {
@@ -36,6 +71,9 @@ impl LimitGate {
             Some(h) if now < h.until => Err(h.until - now),
             Some(h) => {
                 h.until = now + h.wait;
+                let probe = Some(*h);
+                drop(hold);
+                self.save(probe);
                 Ok(())
             }
         }
@@ -57,11 +95,15 @@ impl LimitGate {
             until: now + wait,
             wait,
         });
+        let held = *hold;
+        drop(hold);
+        self.save(held);
         wait
     }
 
     pub fn answered(&self) {
         *self.hold.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.save(None);
     }
 }
 

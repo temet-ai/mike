@@ -109,7 +109,7 @@ async fn steerer_source_push_reaches_the_registered_stream() -> anyhow::Result<(
     let (session, intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
 
     deliver_or_enqueue(&deps, session, steerer_reminder(intervention_uuid)).await;
 
@@ -152,7 +152,7 @@ async fn second_steerer_push_within_wake_interval_falls_back_to_queue() -> anyho
     let (session, first_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let gate = Arc::new(InjectionGate::default());
+    let gate = Arc::new(InjectionGate);
     let deps = deps(handle.clone(), streams, gate.clone());
 
     deliver_or_enqueue(&deps, session, steerer_reminder(first_uuid)).await;
@@ -231,7 +231,7 @@ async fn mailbox_push_is_not_subject_to_the_steerer_wake_interval() -> anyhow::R
     let (session, intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let gate = Arc::new(InjectionGate::default());
+    let gate = Arc::new(InjectionGate);
     let deps = deps(handle.clone(), streams, gate.clone());
 
     let first = steerer_reminder(intervention_uuid);
@@ -288,7 +288,7 @@ async fn mailbox_push_is_skipped_when_the_client_claims_the_mailbox() -> anyhow:
     let (session, _intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
     crate::mailbox_served::mark_mailbox_served(&session.to_string());
 
     let message_uuid = Uuid::new_v4();
@@ -329,7 +329,7 @@ async fn mailbox_push_is_skipped_when_the_channel_listener_is_live() -> anyhow::
     let (session, _intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
     crate::mcp_channel::listeners().mark_live(session);
 
     let message_uuid = Uuid::new_v4();

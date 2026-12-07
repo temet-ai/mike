@@ -10,6 +10,7 @@ use super::usage::{LlmRole, LlmUsageSink, ROLE_COUNT, RoleSpend};
 use crate::settings::SettingsOverlay;
 
 pub mod limits;
+pub mod persist;
 pub mod reservation;
 pub mod window;
 
@@ -21,6 +22,7 @@ pub mod spend_tests;
 mod tests;
 
 pub use limits::{LimitSource, LimiterLimits};
+pub use persist::restore;
 pub use reservation::Reservation;
 use window::RoleWindow;
 
@@ -398,7 +400,12 @@ impl CallLimiter {
 pub fn global_limiter() -> Arc<CallLimiter> {
     static GLOBAL: OnceLock<Arc<CallLimiter>> = OnceLock::new();
     GLOBAL
-        .get_or_init(|| Arc::new(CallLimiter::with_limits(LimiterLimits::compiled_defaults())))
+        .get_or_init(|| {
+            persist::saved(
+                CallLimiter::with_limits(LimiterLimits::compiled_defaults()),
+                "global",
+            )
+        })
         .clone()
 }
 
@@ -406,9 +413,10 @@ pub fn decisions_limiter(overlay: &SettingsOverlay) -> Arc<CallLimiter> {
     static DECISIONS: OnceLock<Arc<CallLimiter>> = OnceLock::new();
     let limiter = DECISIONS
         .get_or_init(|| {
-            Arc::new(CallLimiter::with_limits(LimiterLimits::for_decisions(
-                overlay,
-            )))
+            persist::saved(
+                CallLimiter::with_limits(LimiterLimits::for_decisions(overlay)),
+                "decisions",
+            )
         })
         .clone();
     limiter

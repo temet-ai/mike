@@ -47,6 +47,7 @@ pub(crate) async fn post_session_context(
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    crate::state_store::prime_session(&id, crate::state_store::REQUEST_PRIME_BUDGET).await;
     declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
     for text in &request.earlier {
         crate::held_blocks::note_sent(&id, text);

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -36,6 +36,7 @@ struct FeedState {
     sessions_forgotten_at: Generation,
     tables: HashMap<RowChangedTable, Generation>,
     sessions: HashMap<(RowChangedTable, String), Generation>,
+    session_order: BTreeMap<Generation, (RowChangedTable, String)>,
     subscribers: Vec<Weak<Subscriber>>,
 }
 
@@ -88,11 +89,17 @@ impl FeedState {
 
     fn remember_session(&mut self, table: RowChangedTable, session: &str, at: Generation) {
         let key = (table, session.to_owned());
-        if self.sessions.len() >= MAX_TRACKED_SESSIONS && !self.sessions.contains_key(&key) {
-            self.sessions.clear();
-            self.sessions_forgotten_at = at;
+        if self.sessions.len() >= MAX_TRACKED_SESSIONS
+            && !self.sessions.contains_key(&key)
+            && let Some((oldest, evicted)) = self.session_order.pop_first()
+        {
+            self.sessions.remove(&evicted);
+            self.sessions_forgotten_at = self.sessions_forgotten_at.max(oldest);
         }
-        self.sessions.insert(key, at);
+        if let Some(before) = self.sessions.insert(key.clone(), at) {
+            self.session_order.remove(&before);
+        }
+        self.session_order.insert(at, key);
     }
 
     fn live_subscribers(&mut self) -> Vec<Arc<Subscriber>> {

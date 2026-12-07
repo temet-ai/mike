@@ -28,6 +28,11 @@ pub mod workspace_register;
 pub mod workspace_repo;
 pub mod wright_engineer;
 
+#[cfg(test)]
+mod state_memos;
+#[cfg(test)]
+mod state_prime;
+
 pub use finalize::finalize_and_respond;
 pub use request_pipeline::run_request_pipeline;
 

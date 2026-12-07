@@ -1,6 +1,9 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::llm::link_state::{self, DECISIONS};
+use crate::state_store::LinkRow;
+
 pub const OPEN_AFTER: u32 = 5;
 pub const FIRST_COOLDOWN: Duration = Duration::from_secs(30);
 pub const MAX_COOLDOWN: Duration = Duration::from_secs(15 * 60);
@@ -15,6 +18,7 @@ pub enum Gate {
 #[derive(Debug)]
 pub struct Breaker {
     state: Mutex<State>,
+    link: Option<&'static str>,
 }
 
 #[derive(Debug, Default)]
@@ -33,6 +37,10 @@ impl Default for Breaker {
 
 impl Breaker {
     pub const fn new() -> Self {
+        Self::linked(None)
+    }
+
+    const fn linked(link: Option<&'static str>) -> Self {
         Self {
             state: Mutex::new(State {
                 failures: 0,
@@ -40,7 +48,35 @@ impl Breaker {
                 open_until: None,
                 probing: false,
             }),
+            link,
         }
+    }
+
+    fn save(&self, state: &State) {
+        let Some(link) = self.link else {
+            return;
+        };
+        let row = if state.failures == 0 && state.open_until.is_none() {
+            LinkRow::default()
+        } else {
+            LinkRow {
+                failures: link_state::count(state.failures),
+                failing_since: link_state::failing_since(link, true),
+                open_until: state.open_until.map(link_state::wall),
+                cooldown_ms: Some(link_state::millis(state.cooldown)),
+                ..LinkRow::default()
+            }
+        };
+        link_state::save(link, row);
+    }
+
+    pub(crate) fn restore(&self, row: &LinkRow) {
+        *self.lock() = State {
+            failures: link_state::uncount(row.failures),
+            cooldown: link_state::duration(row.cooldown_ms),
+            open_until: row.open_until.and_then(link_state::instant),
+            probing: false,
+        };
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -72,6 +108,7 @@ impl Breaker {
             tracing::info!("decisions: Jev answered again, the breaker is closed");
         }
         *s = State::default();
+        self.save(&s);
     }
 
     pub fn failed(&self, now: Instant) {
@@ -79,6 +116,7 @@ impl Breaker {
         s.failures = s.failures.saturating_add(1);
         s.probing = false;
         if s.failures < OPEN_AFTER {
+            self.save(&s);
             return;
         }
         s.cooldown = if s.cooldown.is_zero() {
@@ -93,10 +131,11 @@ impl Breaker {
             "decisions: Jev failed {} times in a row; every point takes its off path until the breaker probes again",
             s.failures
         );
+        self.save(&s);
     }
 }
 
-pub static SHARED: Breaker = Breaker::new();
+pub static SHARED: Breaker = Breaker::linked(Some(DECISIONS));
 
 #[cfg(test)]
 mod tests {

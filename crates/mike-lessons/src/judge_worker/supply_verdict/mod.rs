@@ -1,13 +1,15 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+mod deferred;
 pub mod jev;
 pub mod prompt;
 #[cfg(test)]
 mod prompt_settings_tests;
 #[cfg(test)]
+#[path = "state_memos_tests.rs"]
+mod state_memos;
+#[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -248,25 +250,6 @@ enum Judged {
     RateLimited,
 }
 
-static DEFERRED: LazyLock<Mutex<HashMap<i64, DateTime<Utc>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn deferred_ids(now: DateTime<Utc>) -> HashSet<i64> {
-    let mut deferred = DEFERRED.lock().unwrap_or_else(PoisonError::into_inner);
-    deferred.retain(|_, until| *until > now);
-    deferred.keys().copied().collect()
-}
-
-fn defer(item_id: i64, now: DateTime<Utc>) {
-    DEFERRED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(item_id, now + chrono::Duration::hours(DEFER_HOURS));
-}
-
-/// The `closed_before` bound of the last standing pass that succeeded in this process.
-static STANDING_COVERED: Mutex<Option<DateTime<Utc>>> = Mutex::new(None);
-
 /// The closed-at window a standing pass reads: only turns closed since the last pass that
 /// succeeded (less a short overlap), never more than `STANDING_LOOKBACK_DAYS`. Without a
 /// covered bound, or with one that is not behind `now`, it reads the whole lookback.
@@ -286,21 +269,45 @@ pub(super) fn standing_window(
 }
 
 async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
-    let covered = *STANDING_COVERED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let covered = deferred::standing_covered().await;
     let (from, before) = standing_window(now, covered);
     match persist
         .lessons()
         .record_standing_lessons(from, before)
         .await
     {
-        Ok(_) => {
-            *STANDING_COVERED
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(before);
-        }
+        Ok(_) => deferred::cover_standing(before),
         Err(error) => tracing::warn!(%error, "supply_verdict: standing lessons not matched"),
+    }
+}
+
+async fn ready_items(
+    persist: &PersistHandle,
+    now: DateTime<Utc>,
+) -> Result<Vec<PendingVerdict>, crate::store::persistence::PersistError> {
+    let mut reloaded = deferred::Reloaded::default();
+    let mut limit = BATCH;
+    loop {
+        let items = persist
+            .lessons()
+            .supplied_items_pending_verdict(
+                limit,
+                now - chrono::Duration::days(LOOKBACK_DAYS),
+                now - chrono::Duration::minutes(SETTLE_MINUTES),
+            )
+            .await?;
+        let listed = items.len();
+        let ready = deferred::ready(items, &mut reloaded, now).await;
+        let full = ready.items.len() >= usize::try_from(BATCH).unwrap_or(usize::MAX);
+        if limit > BATCH
+            || ready.skipped == 0
+            || full
+            || listed < usize::try_from(limit).unwrap_or(0)
+        {
+            return Ok(ready.items);
+        }
+        limit =
+            BATCH.saturating_add(i64::try_from(ready.skipped.saturating_mul(2)).unwrap_or(BATCH));
     }
 }
 
@@ -311,16 +318,7 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
-    let held = deferred_ids(now);
-    let items = match persist
-        .lessons()
-        .supplied_items_pending_verdict(
-            BATCH.saturating_add(i64::try_from(held.len().saturating_mul(2)).unwrap_or(BATCH)),
-            now - chrono::Duration::days(LOOKBACK_DAYS),
-            now - chrono::Duration::minutes(SETTLE_MINUTES),
-        )
-        .await
-    {
+    let ready = match ready_items(persist, now).await {
         Ok(items) => items,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list items to judge");
@@ -328,11 +326,6 @@ pub async fn judge_batch(
             return pass;
         }
     };
-    let batch = usize::try_from(BATCH).unwrap_or(usize::MAX);
-    let ready = items
-        .into_iter()
-        .filter(|item| !held.contains(&item.item_id))
-        .take(batch);
     for item in ready {
         match judge_one(persist, judge, &item).await {
             Ok(Judged::Stored) => pass.judged += 1,
@@ -342,7 +335,7 @@ pub async fn judge_batch(
                 if !judge.decides_without_model() {
                     break;
                 }
-                defer(item.item_id, now);
+                deferred::defer(&item, now);
             }
             Err(()) => {
                 pass.database_failed = true;

@@ -2,7 +2,6 @@ use chrono::{DateTime, Utc};
 
 use super::super::PersistError;
 use crate::held_blocks::BlockKey;
-use crate::lesson_cache::HeldRow;
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn record_lesson_holdings(
@@ -57,36 +56,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .execute(&self.pool)
             .await?;
             Ok(result.rows_affected())
-        })
-        .await
-    }
-
-    pub async fn recent_lesson_holdings(
-        self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<HeldRow>, PersistError> {
-        crate::metrics::time_db("recent_lesson_holdings", async move {
-            let rows = sqlx::query!(
-                r#"SELECT session_uuid::text AS "session!", lesson_id, revision,
-                          block_source, block_sha256
-                     FROM memory.lesson_holdings
-                    WHERE held_at >= $1"#,
-                since,
-            )
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows
-                .into_iter()
-                .map(|row| HeldRow {
-                    session: row.session,
-                    lesson_id: row.lesson_id,
-                    revision: row.revision,
-                    carrier: row
-                        .block_source
-                        .zip(row.block_sha256)
-                        .map(|(source, sha256)| BlockKey { source, sha256 }),
-                })
-                .collect())
         })
         .await
     }

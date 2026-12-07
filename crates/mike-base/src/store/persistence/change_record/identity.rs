@@ -1,4 +1,7 @@
-use dashmap::DashMap;
+use std::num::NonZeroUsize;
+use std::sync::{Mutex, PoisonError};
+
+use lru::LruCache;
 use uuid::Uuid;
 
 use crate::store::models::RowChangedTable;
@@ -7,15 +10,9 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 const ID_CAPACITY: usize = 50_000;
 
-/// Session identities kept in memory. A session's id and uuid never change once
-/// written, so that pairing is kept for good. Its name, cwd and project can
-/// change, and every change sends the session's `sessions` row_changed notice
-/// (the sessions trigger for cwd and project, the session_goals trigger for the
-/// name), which drops the kept identity. Without a running change feed every
-/// lookup reads the database, as before.
 struct Identities {
     by_uuid: Memo<SessionIdentity>,
-    uuid_of: DashMap<i64, Uuid>,
+    uuid_of: Mutex<LruCache<i64, Uuid>>,
 }
 
 impl Default for Identities {
@@ -25,17 +22,24 @@ impl Default for Identities {
                 tables: &[],
                 per_session: &[RowChangedTable::Sessions],
             }),
-            uuid_of: DashMap::new(),
+            uuid_of: Mutex::new(LruCache::new(
+                NonZeroUsize::new(ID_CAPACITY).unwrap_or(NonZeroUsize::MIN),
+            )),
         }
     }
 }
 
 impl Identities {
     fn note_id(&self, identity: &SessionIdentity) {
-        if self.uuid_of.len() >= ID_CAPACITY {
-            self.uuid_of.clear();
-        }
-        self.uuid_of.insert(identity.id, identity.uuid);
+        self.lock().put(identity.id, identity.uuid);
+    }
+
+    fn uuid_of(&self, id: i64) -> Option<Uuid> {
+        self.lock().get(&id).copied()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, LruCache<i64, Uuid>> {
+        self.uuid_of.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -56,7 +60,7 @@ impl PersistHandle {
         let mut missing = Vec::new();
         for id in ids {
             let kept = memo.as_ref().and_then(|memo| {
-                let uuid = *identities.uuid_of.get(id)?;
+                let uuid = identities.uuid_of(*id)?;
                 memo.get(uuid)
             });
             match kept {

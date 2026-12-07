@@ -168,7 +168,7 @@ impl Wired {
         Arc<crate::injection::InjectionGate>,
     ) {
         let remote_control_streams = crate::proxy::remote_control::ReplyStreams::default();
-        let injection_gate = Arc::new(crate::injection::InjectionGate::default());
+        let injection_gate = Arc::new(crate::injection::InjectionGate);
         let mail_push = Arc::new(super::mail_push::ProxyMailPush::new(
             crate::proxy::remote_control::inject::PushDeps {
                 persist: self.persist.clone(),

@@ -372,3 +372,32 @@ fn a_create_request_is_what_the_session_holds_before_its_stages_run() -> anyhow:
     );
     Ok(())
 }
+
+#[test]
+fn restored_epoch_reports_no_missed_replay() -> anyhow::Result<()> {
+    let id = session();
+    let key = scan::blocks_in(IDENTITY).remove(0);
+    restore(&id, 700, vec![(key, 650)]);
+    let recreated = create(&[
+        user("hi"),
+        json!({"role": "assistant", "content": [{"type": "text", "text": "ok"}]}),
+        user("next"),
+    ]);
+    let observation = recorded(adopt(&id, 700, &recreated, &recreated))?;
+    assert_eq!(observation.missed().count(), 0);
+    assert_eq!(root(&id), Some(RequestRef::Captured(700)));
+    Ok(())
+}
+
+#[test]
+fn restore_many_restores_every_session_it_is_given() {
+    let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let key = scan::blocks_in(IDENTITY).remove(0);
+    let rows = |root: u64| crate::store::persistence::held_blocks::HeldRows {
+        root,
+        held: vec![(key.clone(), root)],
+    };
+    assert_eq!(restore_many(vec![(a, rows(40)), (b, rows(41))]), 2);
+    assert_eq!(holds(&a.to_string(), &key), Some(true));
+    assert_eq!(root(&b.to_string()), Some(RequestRef::Captured(41)));
+}

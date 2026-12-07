@@ -6,24 +6,23 @@ mod delivery_point_tests;
 #[cfg(test)]
 pub mod gate_tests;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use dashmap::DashMap;
+use chrono::{DateTime, Utc};
 
+use crate::state_store::{MemoKind, MemoView, Read};
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, RequestId, SELF_IDENTITY_ID_LINE, SystemReminder};
 
 pub use admission::{ALREADY_HELD, ALREADY_IN_REQUEST, Admission};
 pub use policy::{InjectionPolicy, RepeatRule, policy_for};
 
-const SWEEP_THRESHOLD: usize = 1000;
-
 const STALE_AFTER: Duration = Duration::from_secs(5 * 60);
 
+static WOKE: MemoView<DateTime<Utc>> = MemoView::new(MemoKind::Wake);
+
 #[derive(Default)]
-pub struct InjectionGate {
-    woke: DashMap<String, Instant>,
-}
+pub struct InjectionGate;
 
 impl InjectionGate {
     pub fn admit(&self, session_id: &str, reminder: &SystemReminder) -> Admission {
@@ -60,24 +59,26 @@ impl InjectionGate {
         if policy.min_wake_interval.is_none() {
             return;
         }
-        sweep_stale(&self.woke);
-        self.woke
-            .insert(wake_key(session_id, &policy), Instant::now());
+        remember_wake(session_id, &policy, Utc::now());
     }
 
     fn woke_within(&self, session_id: &str, policy: &InjectionPolicy, window: Duration) -> bool {
-        self.woke
-            .get(&wake_key(session_id, policy))
-            .is_some_and(|last| last.elapsed() < window)
+        match WOKE.get(session_id, policy.source_kind) {
+            Read::Unknown => true,
+            Read::Known(last) => last.is_some_and(|at| {
+                Utc::now()
+                    .signed_duration_since(*at)
+                    .to_std()
+                    .is_ok_and(|age| age < window)
+            }),
+        }
     }
 
     #[cfg(test)]
     fn backdate_wake(&self, session_id: &str, reminder: &SystemReminder, age: Duration) {
         let policy = policy_for(&reminder.source);
-        self.woke.insert(
-            wake_key(session_id, &policy),
-            Instant::now() - age - Duration::from_secs(1),
-        );
+        let at = Utc::now() - age - Duration::from_secs(1);
+        remember_wake(session_id, &policy, at);
     }
 }
 
@@ -161,13 +162,6 @@ fn held(session_id: &str, reminder: &SystemReminder) -> bool {
     crate::held_blocks::holds_text(session_id, &reminder.payload) == Some(true)
 }
 
-fn wake_key(session_id: &str, policy: &InjectionPolicy) -> String {
-    format!("{session_id}\u{1f}{}", policy.source_kind)
-}
-
-fn sweep_stale(map: &DashMap<String, Instant>) {
-    if map.len() <= SWEEP_THRESHOLD {
-        return;
-    }
-    map.retain(|_, last| last.elapsed() < STALE_AFTER);
+fn remember_wake(session_id: &str, policy: &InjectionPolicy, at: DateTime<Utc>) {
+    WOKE.put(session_id, policy.source_kind, at, Some(at + STALE_AFTER));
 }

@@ -189,22 +189,24 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
         1,
         "the same revision in a new block is recorded: the old block may be gone"
     );
-    let held: Vec<_> = lessons
-        .recent_lesson_holdings(since)
+    let session_uuid: uuid::Uuid = session.parse()?;
+    let held: Vec<_> = tf
+        .handle
+        .load_session_state(session_uuid)
         .await?
+        .held
         .into_iter()
-        .filter(|row| row.session == session)
         .map(|row| (row.lesson_id, row.revision, row.carrier))
         .collect();
     assert_eq!(held, vec![(lesson, 2, Some(carrier))]);
 
     assert_eq!(lessons.forget_lesson_holdings(&session).await?, 1);
     assert!(
-        lessons
-            .recent_lesson_holdings(since)
+        tf.handle
+            .load_session_state(session_uuid)
             .await?
-            .iter()
-            .all(|row| row.session != session)
+            .held
+            .is_empty()
     );
     Ok(())
 }

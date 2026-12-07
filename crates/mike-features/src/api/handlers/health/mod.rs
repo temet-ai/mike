@@ -70,6 +70,7 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     let db_cost_report = crate::db_cost::current();
     let status = crate::db_cost::health::apply_alarm(status, db_cost_report.as_deref());
     let db_cost = crate::db_cost::health::health_section(db_cost_report.as_deref());
+    let state_health = crate::state_store::health::health();
 
     Json(HealthResponse {
         instance: InstanceHealth {
@@ -82,6 +83,8 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         persistence,
         capture_gap,
         unrecorded_captures: crate::store::persistence::capture_retry::health(),
+        unrecorded_state_writes: state_health.unrecorded_state_writes,
+        state_read_timeouts: state_health.state_read_timeouts,
         llm,
         judge,
         db_cost,

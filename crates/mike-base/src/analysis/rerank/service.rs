@@ -186,7 +186,7 @@ impl RerankService {
 
     fn reset_runtime_for(&self, key: &str) {
         if matches!(key, "rerank.enabled" | "rerank.url" | "rerank.model") {
-            *self.runtime() = Runtime::new();
+            *self.runtime() = Runtime::fresh();
         }
     }
 

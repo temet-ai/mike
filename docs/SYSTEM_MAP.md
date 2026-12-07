@@ -212,6 +212,7 @@ Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and t
 | Background service | `service/` | `mike service install\|status\|restart\|uninstall` | user guide [command-line](user-guide/command-line.md) |
 | MCP registration in Claude Code | `setup/mcp/` | `mike mcp probe\|register\|unregister`, `mike claude-code mcp` | user guide [mcp](user-guide/mcp.md) |
 | Config: file, env, CLI layers; live settings overlay with history | `config/`, `settings/`, `user_config/` | `mike print-config [--shell\|--paths]`, `mike config path\|import-env`, `mike import-dotenv`; REST `/api/settings*`, `/api/config/change-log`; UI `/settings/*`, `/settings/history` | [`CONFIGURATION.md`](CONFIGURATION.md), user guide [settings](user-guide/settings.md) |
+| State that survives restarts: one handle (`StateStore`, `SessionMemos`) over the `state` schema, one `StateWriter` per process, the boot load and one `state.boots` row per boot (temet-ai/mike#632) | `crates/mike-base/src/state_store/`, `store/persistence/state/`, `crates/mike/src/serve/state_boot.rs` | `/api/health` `unrecorded_state_writes` (writes given up) and `state_read_timeouts` (primes that did not answer); `state.boots.unsaved_at_stop`; check `scripts/cx nextest run -p mike --test state_store_inventory` (every static and listed field store has one kind in `crates/mike/tests/state_stores.toml`, and no handle, cache or in-flight store clears itself whole) | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-state-survives-restarts), [`SCHEMA.md`](SCHEMA.md#domain-state) |
 | Migrations: applied only by `mike serve`; other commands refuse on a mismatch | `store/persistence/migrations/` | `mike migrate-check`, `mike forget-retracted-migrations` | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Backfills and repairs for older captures; space reclaim | `config/subcommands/` | `mike backfill-*`, `reclassify-system-prompts`, `repair-session-prompts`, `restamp-sidecar-origins`, `demote-duplicate-first-turns`, `compact-request-bodies`, `reclaim-space`, `sweep-orphaned-messages` | user guide [command-line](user-guide/command-line.md#repair-and-analysis-commands) |
 | Research and tuning: eval runs and gates, semantic backtests, guard reports, steer questions, directives, verifier replay (spends money with `--execute`) | `config/subcommands/{eval,semantic,guard_report,steer_questions,directives,verifier_replay}.rs`, `eval/` | `mike eval …`, `mike semantic …`, `mike guard …`, `mike steer-questions …`, `mike directives …`, `mike verifier-replay`, `mike export-analysis-corpus` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md), [`SECURITY.md`](SECURITY.md) |
@@ -348,7 +349,7 @@ detail. [`tui/STYLE_GUIDE.md`](tui/STYLE_GUIDE.md) and
   `sessions`, `system_prompts`, `prompt_kinds`, `tools`, `memory`, `steering`,
   `session_judges`, `eval`, `llm`, `mailbox`, `messages`, `workspace`, `work`,
   `launch`, `agents`, `remote_control`, `projects`, `rules`, `overrides`,
-  `config`, `jobs`, `sync`, `runtime`. [`SCHEMA.md`](SCHEMA.md) has a section per
+  `config`, `jobs`, `sync`, `runtime`, `state`. [`SCHEMA.md`](SCHEMA.md) has a section per
   table; the migrations folder is authoritative.
 - **Local fallback** (`local_database_url`) with resync; **trial** mode keeps
   everything in memory.

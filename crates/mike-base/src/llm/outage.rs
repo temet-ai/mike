@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
+use super::link_state;
 use super::usage::{LlmRole, ROLE_COUNT};
+use crate::state_store::LinkRow;
 
 #[cfg(test)]
 #[path = "outage_tests.rs"]
@@ -104,6 +106,31 @@ impl OutageTracker {
     }
 }
 
+impl OutageTracker {
+    fn row(&self, role: LlmRole) -> LinkRow {
+        let roles = self.roles.lock().unwrap_or_else(|e| e.into_inner());
+        roles
+            .get(role.index())
+            .map_or_else(LinkRow::default, |run| LinkRow {
+                failures: link_state::count(run.failures),
+                failing_since: run.failing_since,
+                announced: run.announced,
+                ..LinkRow::default()
+            })
+    }
+
+    fn restore(&self, role: LlmRole, row: &LinkRow) {
+        let mut roles = self.roles.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(run) = roles.get_mut(role.index()) {
+            *run = RoleRun {
+                failing_since: row.failing_since,
+                failures: link_state::uncount(row.failures),
+                announced: row.announced,
+            };
+        }
+    }
+}
+
 static TRACKER: OnceLock<OutageTracker> = OnceLock::new();
 static SINK: OnceLock<Arc<dyn NoticeSink>> = OnceLock::new();
 static PENDING: Mutex<VecDeque<OperatorNotice>> = Mutex::new(VecDeque::new());
@@ -159,14 +186,28 @@ fn emit(notice: OperatorNotice) {
 }
 
 pub fn note_failure(role: LlmRole, error: &str) {
-    if let Some(notice) = tracker().record_failure(role, error, Utc::now()) {
+    let notice = tracker().record_failure(role, error, Utc::now());
+    save(role);
+    if let Some(notice) = notice {
         emit(notice);
     }
 }
 
 pub fn note_success(role: LlmRole) {
-    if let Some(notice) = tracker().record_success(role, Utc::now()) {
+    let notice = tracker().record_success(role, Utc::now());
+    save(role);
+    if let Some(notice) = notice {
         emit(notice);
+    }
+}
+
+fn save(role: LlmRole) {
+    link_state::save(&link_state::role_key(role.label()), tracker().row(role));
+}
+
+pub(crate) fn restore(role: &str, row: &LinkRow) {
+    if let Some(role) = LlmRole::ALL.into_iter().find(|r| r.label() == role) {
+        tracker().restore(role, row);
     }
 }
 

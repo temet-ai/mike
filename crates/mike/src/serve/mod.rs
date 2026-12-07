@@ -4,6 +4,7 @@ mod listeners;
 mod observability_tasks;
 mod shutdown;
 mod startup_sequence;
+pub(crate) mod state_boot;
 pub(crate) mod tracing_init;
 mod workers;
 

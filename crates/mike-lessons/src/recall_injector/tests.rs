@@ -6,7 +6,7 @@ fn noop_push_deps() -> PushDeps {
     PushDeps {
         persist: None,
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(tokio::sync::RwLock::new(crate::store::RequestStore::new(
             crate::store::retention::RetentionPolicy::default(),
         ))),

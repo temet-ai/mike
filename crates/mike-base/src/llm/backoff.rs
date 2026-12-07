@@ -1,7 +1,9 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use super::link_state;
 use super::model_ref::Provider;
+use crate::state_store::LinkRow;
 
 #[cfg(test)]
 #[path = "backoff_tests.rs"]
@@ -14,6 +16,7 @@ const TRANSPORTS: usize = 5;
 #[derive(Default)]
 pub struct TimeoutBackoff {
     streaks: Mutex<[u32; TRANSPORTS]>,
+    saved: bool,
 }
 
 fn slot(provider: Provider) -> usize {
@@ -49,12 +52,39 @@ impl TimeoutBackoff {
         } else {
             0
         };
-        *streak
+        let now = *streak;
+        drop(streaks);
+        if self.saved {
+            save(provider, now);
+        }
+        now
+    }
+
+    fn restore(&self, provider: Provider, streak: u32) {
+        let mut streaks = self.streaks.lock().unwrap_or_else(|e| e.into_inner());
+        streaks[slot(provider)] = streak;
+    }
+}
+
+fn save(provider: Provider, streak: u32) {
+    let key = link_state::provider_key(provider.as_str());
+    let row = LinkRow {
+        timeout_streak: link_state::count(streak),
+        failing_since: link_state::failing_since(&key, streak > 0),
+        ..LinkRow::default()
+    };
+    link_state::save(&key, row);
+}
+
+pub(crate) fn restore(provider: &str, row: &LinkRow) {
+    if let Some(provider) = Provider::ALL.into_iter().find(|p| p.as_str() == provider) {
+        GLOBAL.restore(provider, link_state::uncount(row.timeout_streak));
     }
 }
 
 static GLOBAL: TimeoutBackoff = TimeoutBackoff {
     streaks: Mutex::new([0; TRANSPORTS]),
+    saved: true,
 };
 
 pub fn pause(provider: Provider) -> Duration {

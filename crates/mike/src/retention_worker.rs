@@ -23,6 +23,7 @@ async fn run_retention_sweep_tick(
     let sessions_removed = sweep_sessions(persist, default_ttl, now).await;
     let messages_removed = sweep_orphans(persist, orphan_batch_size).await;
     sweep_runtime(persist, now, orphan_batch_size).await;
+    sweep_state_memos(persist).await;
 
     tracing::info!(
         sessions_removed,
@@ -49,6 +50,27 @@ async fn sweep_sessions(
             0
         }
     }
+}
+
+const STATE_MEMO_SWEEP_LIMIT: i64 = 5_000;
+
+async fn sweep_state_memos(persist: &PersistHandle) {
+    match persist.sweep_state_memos(STATE_MEMO_SWEEP_LIMIT).await {
+        Ok(0) => {}
+        Ok(removed) => log_state_memos_swept(removed),
+        Err(error) => log_state_memo_sweep_failed(&error),
+    }
+}
+
+fn log_state_memos_swept(removed: u64) {
+    tracing::info!(
+        removed,
+        "retention_sweep: expired and orphaned state memos deleted"
+    );
+}
+
+fn log_state_memo_sweep_failed(error: &PersistError) {
+    tracing::warn!(%error, "retention_sweep: state memo sweep failed");
 }
 
 async fn sweep_orphans(persist: &PersistHandle, orphan_batch_size: i64) -> u64 {

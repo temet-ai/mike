@@ -1,32 +1,81 @@
-use std::collections::HashMap;
-use std::sync::LazyLock;
-
-use dashmap::DashMap;
+use std::collections::HashSet;
 
 use super::snapshot::InjectableLesson;
+use crate::state_store::{MemoKind, MemoView, Read};
 
-const SESSION_CAPACITY: usize = 4096;
 const SCORES_PER_SESSION: usize = 256;
 
-static SCORES: LazyLock<DashMap<String, HashMap<i64, f32>>> = LazyLock::new(DashMap::new);
+static SCORES: MemoView<f32> = MemoView::new(MemoKind::LessonScore);
 
 pub fn remember_scores(session: &str, chosen: &[(&InjectableLesson, f32)]) {
     if chosen.is_empty() {
         return;
     }
-    if SCORES.len() >= SESSION_CAPACITY && !SCORES.contains_key(session) {
-        SCORES.clear();
+    for (lesson, score) in chosen {
+        SCORES.put(session, &lesson.id.to_string(), *score, None);
     }
-    let mut scores = SCORES.entry(session.to_owned()).or_default();
-    if scores.len() >= SCORES_PER_SESSION {
-        scores.clear();
+    keep_highest(session, chosen);
+}
+
+fn keep_highest(session: &str, chosen: &[(&InjectableLesson, f32)]) {
+    let Read::Known(Some(mut kept)) = SCORES.entries(session) else {
+        return;
+    };
+    if kept.len() <= SCORES_PER_SESSION {
+        return;
     }
-    scores.extend(chosen.iter().map(|(lesson, score)| (lesson.id, *score)));
+    let fresh: HashSet<String> = chosen
+        .iter()
+        .map(|(lesson, _)| lesson.id.to_string())
+        .collect();
+    kept.retain(|(lesson, _)| !fresh.contains(lesson));
+    kept.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let over = (kept.len() + fresh.len()).saturating_sub(SCORES_PER_SESSION);
+    for (lesson, _) in kept.into_iter().take(over) {
+        SCORES.delete(session, &lesson);
+    }
 }
 
 pub fn chosen_score(session: &str, lesson_id: i64) -> Option<f64> {
-    SCORES
-        .get(session)?
-        .get(&lesson_id)
-        .map(|score| f64::from(*score))
+    match SCORES.get(session, &lesson_id.to_string()) {
+        Read::Known(score) => score.map(|score| f64::from(*score)),
+        Read::Unknown => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lesson_cache::snapshot::LessonRoute;
+
+    fn lesson(id: i64) -> InjectableLesson {
+        InjectableLesson {
+            id,
+            kind: "convention".to_owned(),
+            text: format!("lesson {id}"),
+            topic: None,
+            agent_id: None,
+            revision: 1,
+            route: LessonRoute::Injection,
+        }
+    }
+
+    #[test]
+    fn scores_over_the_session_cap_drop_the_lowest_and_keep_the_new() {
+        let session = "scores-cap-session";
+        let lessons: Vec<InjectableLesson> = (0..300).map(lesson).collect();
+        for (i, lesson) in lessons.iter().enumerate() {
+            let score = if i == 0 { 0.99 } else { i as f32 / 1_000.0 };
+            remember_scores(session, &[(lesson, score)]);
+        }
+        let kept = SCORES
+            .entries(session)
+            .known()
+            .flatten()
+            .unwrap_or_default();
+        assert_eq!(kept.len(), SCORES_PER_SESSION);
+        assert_eq!(chosen_score(session, 0), Some(f64::from(0.99f32)));
+        assert_eq!(chosen_score(session, 1), None);
+        assert!(chosen_score(session, 299).is_some());
+    }
 }

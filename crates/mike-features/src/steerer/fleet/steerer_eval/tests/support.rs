@@ -107,7 +107,7 @@ pub fn make_fleet_ctx(
         config: SteererConfig::default(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate::default()),
+        injection_gate: Arc::new(crate::injection::InjectionGate),
         settings: Arc::new(arc_swap::ArcSwap::from_pointee(
             crate::settings::SettingsOverlay::default(),
         )),
