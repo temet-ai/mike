@@ -51,7 +51,7 @@ SELECT w.turn_id AS "turn_id!",
                   JOIN requests.errors e ON e.request_id = ar.id
                  WHERE ar.session_id = w.session_id
                    AND ar.completed_at = w.closed_at
-                   AND e.message = 'stream aborted') THEN 'abort'
+                   AND e.message IN ('stream aborted', 'client cancelled')) THEN 'abort'
            ELSE 'idle_reap'
        END AS "close_cause!"
   FROM wanted w
