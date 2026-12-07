@@ -55,8 +55,12 @@ def build_environment():
     # build-cache identity suppression, or other shell/project configuration.
     # CARGO_ZIGBUILD_ZIG_PATH names zig for a --glibc build; QEMU_LD_PREFIX is
     # the user-space ARM64 sysroot that runs a cross-built binary's smoke tests.
+    # BUILD_GATE_HELD says a caller already holds the machine's build-gate slot
+    # (scripts/build-local-release wraps the whole release in it); without it the
+    # deploy build inside waits for that slot forever. It changes no build output.
     env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR", "CARGO_HOME", "RUSTUP_HOME",
-                                            "CARGO_ZIGBUILD_ZIG_PATH", "QEMU_LD_PREFIX")
+                                            "CARGO_ZIGBUILD_ZIG_PATH", "QEMU_LD_PREFIX",
+                                            "BUILD_GATE_HELD")
            if key in os.environ}
     env.update(SQLX_OFFLINE="true", CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="1",
                CARGO_INCREMENTAL="0", RUSTUP_AUTO_INSTALL="0",
