@@ -184,4 +184,11 @@ mkdir -p "$dest.partial"
 cp "$candidate"/*.tar.gz "$candidate"/*.tar.gz.sha256 "$dest.partial/"
 cp "$candidate/manifest.json" "$dest.partial/manifest-$target.json"
 mv "$dest.partial" "$dest"
+# Only the newest build is kept: older ones are never installed again (a downgrade is
+# refused). A folder with a build still in progress is left alone.
+for old in "$out"/*/; do
+  name="$(basename "$old")"
+  [ "$name" != "$sha" ] && [[ "$name" =~ ^[0-9a-f]{40}$ ]] || continue
+  compgen -G "$old*.partial" >/dev/null || rm -rf "$old"
+done
 echo "Release build: $dest"
