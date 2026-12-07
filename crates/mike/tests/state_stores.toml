@@ -509,6 +509,7 @@ name = "VerdictMemo"
 kind = "cache_of"
 table = "projects.machine_capabilities"
 reason = "gate verdict per role keyed by the capabilities version, short-lived"
+clear_ok = [{ fn = "forget_verdicts", reason = "called only by the gate's tests, to judge again after they change a machine's state" }]
 
 [[store]]
 file = "crates/mike-features/src/machine_probe/nudger.rs"
