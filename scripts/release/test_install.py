@@ -250,12 +250,13 @@ class InstallTests(unittest.TestCase):
         self.assertNotEqual(self.cli().returncode, 0)
         self.assertEqual(list(self.prefix.iterdir()), [])
 
-    def test_upgrade_switches_both_binaries_and_preserves_old_generation(self):
+    def test_upgrade_switches_both_binaries_and_removes_old_generation(self):
         install(self.candidate, self.prefix)
         previous = self.current().resolve()
         newer = self.make_candidate("0.2.0")
         install(newer, self.prefix)
-        self.assertTrue(previous.is_dir())
+        self.assertFalse(previous.exists())
+        self.assertEqual([p.name for p in previous.parent.iterdir()], [self.current().resolve().name])
         self.assertNotEqual(previous, self.current().resolve())
         for name in BINARIES:
             self.assertIn(f"{name} 0.2.0", subprocess.check_output([self.prefix / "bin" / name, "--version"], text=True))

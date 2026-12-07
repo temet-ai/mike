@@ -344,7 +344,7 @@ assert result["version_output"] == "mike 0.1.0"
         self.assertFalse((predecessor / "mike-maintenance").exists())
         install(self.fixture.make_candidate("0.2.0"), self.prefix)
         self.assertNotEqual(self.fixture.current().resolve(), predecessor)
-        self.assertTrue(predecessor.exists())
+        self.assertFalse(predecessor.exists(), "an upgrade keeps only the installed generation")
         result = self.run_helper(self.fixture.current() / "mike-maintenance", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
 

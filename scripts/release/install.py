@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 
 from common import ReleaseError, sha256
@@ -70,6 +71,16 @@ def stage_generation(snapshot, manifest, state, identity):
         clean_pending(stage)
 
 
+def prune_generations(state, keep):
+    # Only the installed generation is kept: nothing rolls back to an older one (a downgrade is
+    # refused above), and each one left behind is about 160 MB.
+    generations = state / "generations"
+    for path in generations.iterdir():
+        if path.name != keep and re.fullmatch(r"[0-9a-f]{64}", path.name) and not path.is_symlink():
+            shutil.rmtree(path)
+    sync_directory(generations)
+
+
 def install_verified(snapshot, manifest, prefix, rebuild_same_version=False):
     prefix = safe_prefix(prefix)
     # Reject invalid versions before even making the private installation root.
@@ -85,6 +96,8 @@ def install_verified(snapshot, manifest, prefix, rebuild_same_version=False):
         current, _ = current_generation(state)
         if current != identity:
             raise ReleaseError("installation commit did not select the candidate")
+        if old_identity != identity:
+            prune_generations(state, identity)
     return {"version": manifest["version"], "source_commit": manifest["source_commit"],
             "manifest_sha256": identity, "prefix": str(prefix),
             "status": "unchanged" if old_identity == identity else "installed",
