@@ -558,12 +558,9 @@ restart forgot all of them. Nothing recorded when or why mike restarted.
   memos and held lessons of sessions active in 24 h (marked primed), every unexpired `client_take`,
   the worker memos and the held blocks of sessions seen in 24 h, under a 5 s deadline; then records
   the boot in `state.boots`.
-- **Machine join and heartbeat** (`crates/mike-base/src/machine_state/`, called from
-  `crates/mike/src/serve/machine_join.rs`; #628) — before the startup sequence, `serve` joins this
-  machine: its `projects.machines` row, its known providers in `projects.machine_capabilities`, and
-  the removal of its lease rows for roles no build runs. A failed join stops `serve`. After the boot
-  row is written, a heartbeat task sets `state.boots.heartbeat_at` every 60 s; `state.machine_beat`
-  and `state.machine_now` read it. `PersistHandle::host_machine()` is the one host-machine handle.
+- **Machine join and heartbeat** — before the startup sequence `serve` joins this machine, and after
+  the boot row is written it beats every 60 s; see "Decision: Machine State Decides Where Work
+  Runs" below.
 - **The prime** — `run_mutation_stages`, tether's `/context` and `/api/lessons/for-prompt` prime a
   session not primed yet with one statement capped at 50 ms; the stages then read memos synchronously.
   What each stage does on `Unknown` is in [`REQUEST_FLOW.md`](REQUEST_FLOW.md).
@@ -723,6 +720,107 @@ All of Steps 1–5 are implemented: `record_lesson` / `list_lessons` / `delete_l
 **Every verdict is recorded.** The live turn sweep writes a `memory.turn_verdicts` row (`mode = 'live'`) in the same statement that stamps `operator_turns`, with the exact user message it sent and the call's usage; if another writer labelled the turn first the verdict is still kept, with `projected = false`. The stamp and the verdict carry the effective rubric version: `r3-2026-08-29` with the built-in prompt, `r3-2026-08-29+<first 12 hex of sha256>` when `judge_worker.system_prompt` holds a different text, so a prompt edit is visible in the label history. The two-axis judge (`analysis/judge/{rubric,two_axis,input_v2,run_v2}.rs`, `judge_worker/v2_judge.rs`) reads the operator's next genuine message from `memory.turn_facts`, cuts the assistant text at `text_cut_at` (builder `judge-input-v2.1`; `judge-input-v2.0` keeps the untrimmed shape) and returns a reaction and a delivery; its callers write `shadow` or `eval` rows and never touch `outcome_id`. `GET /api/operator-turns/{id}/verdicts` and `GET /api/turn-verdicts` return the rows whole.
 
 **Where it is managed (2026-08)**: both judges — this one and the per-turn judge in the same file — are configured on `/settings/workers`, not on `/settings/steering` where their switches first appeared. They call the same OpenRouter model the steerer does, which is why they were grouped there, but neither writes into a live session: they read finished work and record a verdict. The page exposes each judge's model, its system prompt, and its batch/age/threshold settings. Model, prompt, batch size, settled-age and digest size are re-read at the top of every sweep or poll (`resolve_turn_judge_runtime` / `resolve_session_judge_runtime`, `SettingApplies::NextCycle`), so an edit takes effect within one interval; the loop timers and the HTTP timeout are built once at spawn and stay restart-only. An empty prompt setting means the compiled prompt, so clearing the editor restores the built-in rubric rather than sending an empty system prompt.
+
+### Decision: Machine State Decides Where Work Runs
+
+temet-ai/mike#628. Each machine records in the database whether it is up, which build it runs and
+what it can run. A worker role then goes only to a machine that can run it, a machine that stops
+gets its roles taken over, a side call skips models this machine cannot reach, and a shared model
+setting that no machine could run is refused when it is saved. `mike machine list` shows every
+machine's state; a deploy waits on `mike machine wait` until the machine reports the new build.
+
+**Problem**: a machine held a lease whether or not it could run the role (a missing CLI, a rejected
+key, a provider its build did not know), and a machine that stopped kept its leases until they timed
+out. Nothing said which machines were up or what they could run, a machine's name was rewritten by
+whichever build upserted it last, and a deploy could not tell whether the new build had started.
+
+**Design** (`crates/mike-base/src/machine_state/`; tables in [`SCHEMA.md`](SCHEMA.md#projectsmachines)):
+
+- **The join** (`machine_state::join`, called from `crates/mike/src/serve/machine_join.rs`). Before
+  the startup sequence, with persistence on, `serve` reads the machine uuid from `machine.json` and in
+  one transaction writes the `projects.machines` row (named after the hostname on insert only, or
+  `<host>-<4 hex>` when another machine has that name; an operator's name is kept by the
+  `machines_guard` trigger), marks every provider this build knows in `projects.machine_capabilities`
+  and deletes the others, and deletes this machine's `llm.worker_leases` rows for roles not in
+  `worker_roles::names()`. It then sets `PersistHandle::host_machine()`, the one host-machine handle
+  every reader uses. A failed join stops `serve`. Location registration and repository adoption no
+  longer write the machine row; they refuse a machine that has not joined.
+- **The heartbeat** (`heartbeat.rs`). After the boot row is written, `serve` awaits one beat and then
+  spawns a task that sets `state.boots.heartbeat_at` every 60 s (`HEARTBEAT_SECS`). A machine is up
+  while its newest boot's heartbeat is under 180 s old (`state.machine_beat`, `state.machine_now`). A
+  machine whose own last successful beat is more than 120 s old (`FENCE_AFTER_SECS`) fences itself:
+  it holds no worker role until a beat succeeds, so a machine cut off from the database does not
+  keep running roles that others now count as free.
+- **The probe pass** (`crates/mike-features/src/machine_probe/`, spawned from `serve/workers.rs`
+  with a database). A full pass runs at boot and every 10 minutes (`PROBE_PERIOD_SECS`): `cli:claude`
+  from the cached `claude auth status`, `cli:codex` and `cli:agy` from their login checks,
+  `key:openrouter` from `GET {base}/key` (`llm/openrouter/key_probe.rs` in mike-base; a 403 saying
+  "Key limit exceeded" reads `key limit exceeded (403)`), `endpoint:local_llm` and `key:local_llm`
+  from `GET {llm.local.url}/v1/models` with the key from `llm.local.api_key_env` (5 s; a 401 or 403
+  marks the endpoint up and the key not ok, no answer leaves the key unwritten), and
+  `endpoint:embedder` and `endpoint:reranker` from their health checks. It writes them with
+  `record_capabilities`, which also drops the lease gate's memo. A side call or LLM call that fails
+  nudges the matching capability (`machine_state::nudge_after_failure`, called from
+  `SideCallChain::note_failure` and the OpenRouter client's final failure; a refusal nudges nothing)
+  on a process-wide `Nudges` set. The pass loop's `Nudger` runs at most one extra pass of that
+  capability per 2 minutes (`NUDGE_FLOOR_SECS`), the gap doubling to 4, 8 and 10 minutes while it
+  keeps reading false and returning to 2 when it reads ok. The provider checks behind
+  `/api/llm/providers`, `/api/capabilities` and the steerer key verify also write what they find
+  (`record_found`, spawned, the same answer skipped for 60 s). `/api/health` reads the sidecar's
+  `proxy-forward/<version>+<sha> health` User-Agent and spawns `record_sidecar` at most once a
+  minute, never waiting on the database. Detail text never holds a key.
+- **The role registry** (`crates/mike-base/src/worker_roles.rs`). `KNOWN_ROLES` lists every leased
+  role with what it needs: `Models` (the setting keys whose model must run here, with the tier used
+  when a key is empty), `Chain` (`side_call_roster`, from `side_calls.models`), `Embedder`,
+  `Reranker`, `ClaudeCli` (the Wright engineer, conversation and watch, and memory review) or `None`.
+  A role missing from the list is not known to the join, which deletes its lease rows.
+- **The lease gate** (`store/persistence/worker_leases/gate.rs`, `holds_worker_role`). Before a
+  claim, `may_hold` gives `Yes`, `Unknown` or `No(reason)` for the role on this machine, kept 30 s
+  and dropped when capabilities are recorded. A model's verdict (`Capabilities::can_run`) is
+  `Unknown` while the machine has no `provider:` row, `No` when the build does not know the
+  provider, and otherwise the verdicts of the provider's capabilities together (`provider:openrouter`
+  needs `key:openrouter`, `claude` `cli:claude`, `codex` `cli:codex`, `agy` `cli:agy`, `local`
+  `endpoint:local_llm` and `key:local_llm`; a capability with no row is `Unknown`). A model role
+  also reads `No` when the role's or the provider's breaker has been failing for 10 minutes or more.
+  On `No` the machine hands the role back by deleting its own lease row and does not claim; on `Yes`
+  or `Unknown` it claims as before. The claim also takes a row whose holder is down: the machines
+  `state.machine_beat` marks stale, read at most every 30 s (`DOWN_LIST_FOR`).
+- **The side-call chain role** (`chain_verdict_among`). This machine may hold `side_call_roster`
+  only while it can run some link of `side_calls.models` whose breaker has not been failing for 10
+  minutes. It reads `No` when another up machine with known capabilities can run an earlier link of
+  the chain and the capabilities that decide that link have read ok for 20 minutes (two probe
+  periods), so the role moves only to a machine whose better first link has been steady. The list of
+  machines comes from `state.machine_now`, kept 60 s.
+- **The chain filter** (`SideCallChain::from_models`, `crates/mike-base/src/llm/side_call.rs`). When
+  this machine builds its side-call chain it leaves out every link its capabilities read `No` for,
+  logs each at debug and keeps them with the reason in `left_out()`. A link that reads `Unknown`
+  stays in.
+- **The settings write check** (`crates/mike-features/src/settings/capability_check.rs`, called by
+  `SettingsService::set_checked`). A shared write (not a per-machine one) of a model setting, the
+  decisions model, `side_calls.models`, the provider key or a tier slot is checked against the up
+  machines in `state.machine_now`. It is refused, with HTTP 409 and `setting '<key>' was not saved:
+  …`, when an up machine's build does not know a provider the value names ("deploy a build that does
+  first"), or when no up machine can run the value (for the chain, no link on any machine). Otherwise
+  it is stored, and `SetOutcome.not_run_on` names each up machine that reads `No` or `Unknown` for it,
+  with the reason.
+- **Other readers of machine state.** The conditions list (`list_conditions` and `with_machines` in
+  `crates/mike-fleet/src/store/persistence/conditions/ops.rs`) carries each condition's
+  `machine_name` and, for an armed condition, `machine_down` when its machine's heartbeat is stale.
+  Wright's live-run reconcile (`elsewhere` in `crates/mike/src/wright/investigate/reconcile.rs`)
+  closes a run on another machine when that machine's mike restarted after the run started or has
+  stopped writing its heartbeat, without waiting for the run's deadline.
+- **The CLI and the deploy wait** (`crates/mike/src/config/subcommands/machine.rs`). `mike machine
+  list` and `show` read `state.machine_now`; `mike machine name` renames a machine as the operator;
+  `mike machine wait --build <sha> [--self | --machine <name|uuid>] [--timeout 180]` exits 0 when that
+  machine's newest boot carries the sha and a heartbeat under 180 s old, and 1 on timeout.
+  `deploy-proxy.sh`, `start-proxy.sh`, `deploy-arm-local` and `deploy-ha` call it through
+  `scripts/lib/machine-wait.sh`, which skips the wait with a notice when the binary has no `machine`
+  subcommand or no sha is known.
+
+Builds older than #628 write no heartbeat and no capabilities. `state.machine_now` counts such a
+machine up from a recent lease renewal or LLM call, every capability verdict for it is `Unknown`,
+and it is never in the down list. Those fallbacks go in a follow-up issue once every machine runs
+#628.
 
 ### Decision: Side Calls Do Session Bookkeeping on a Cheap Model
 
@@ -899,7 +997,7 @@ Rust doesn't have classes, services, or dependency injection. The pattern is **d
 | `memory_cap/` | Global RSS cap manager. `Sheddable` trait + `ShedRegistry`. Background RSS tick loop. `capture_admission_throttled` atomic bool to shed new captures under memory pressure. |
 | `in_flight.rs` | In-flight request registry. DashMap-backed with RAII `InFlightGuard`. Hard capacity bound (default 500) returns HTTP 503 + `Retry-After: 1` when saturated. |
 | `seat_memory_worker.rs` | Keeps `memory.seat_memory_items` equal to what `memory.seat_memory(project)` returns for every project with seat launches, so knowledge search reads the seat tier through a GIN index. Gated by the `seat_memory_index` toggle (default off) and the `seat_memory_index` worker lease. Each 30 s tick reads the `seat_memory_sources` row of `memory.change_generations` (bumped once per statement inserting launches or fleet events; mail inserts no longer bump it, since a mail row reaches seat memory through the operator turn that consumes it, which the 30-minute backstop or the next bump picks up) and refreshes only when it moved, plus a 30-minute backstop; the sessions to recompute come from `memory.seat_sessions_touched`, and unchanged rows are not rewritten. Local only. |
-| `machine_probe/` | The probe pass that keeps this machine's rows in `projects.machine_capabilities` current (temet-ai/mike#628, `crates/mike-features`). `spawn` (from `serve/workers.rs`, only with a database) runs a full pass at boot and every 10 minutes (`PROBE_PERIOD_SECS`): `cli:claude` from the cached `claude auth status`, `cli:codex` and `cli:agy` from their login checks, `key:openrouter` from `GET {base}/key` (`llm/openrouter/key_probe.rs` in mike-base; a 403 saying "Key limit exceeded" reads `key limit exceeded (403)`), `endpoint:local_llm` and `key:local_llm` from `GET {llm.local.url}/v1/models` with the key from `llm.local.api_key_env` (5 s; a 401 or 403 marks the endpoint up and the key not ok, no answer leaves the key unwritten), `endpoint:embedder` and `endpoint:reranker` from their health checks, and writes them with `record_capabilities`. A side call or LLM call that fails nudges the matching capability (`machine_state::nudge_after_failure`, called from `SideCallChain::note_failure` and the OpenRouter client's final failure) on a process-wide `Nudges` set; the pass loop's `Nudger` runs at most one extra pass of that capability per 2 minutes, the gap doubling to 4, 8 and 10 minutes while it keeps failing and returning to 2 when it reads ok. The provider checks behind `/api/llm/providers`, `/api/capabilities` and the steerer key verify also write what they find (`record_found`, spawned, the same answer skipped for 60 s). `/api/health` reads the sidecar's `proxy-forward/<version>+<sha> health` User-Agent and spawns `record_sidecar` at most once a minute, never waiting on the database. Detail text never holds a key. |
+| `machine_probe/` | The probe pass that keeps this machine's rows in `projects.machine_capabilities` current (temet-ai/mike#628, `crates/mike-features`): at boot, every 10 minutes and on failure nudges. Described under "Decision: Machine State Decides Where Work Runs". |
 | `cache_breaks/` | Prompt-cache break scanner (`spawn_cache_break_scanner`, no toggle: it only reads captures and writes its own schema). Each 60 s tick reads main-thread responses (turn origin `primary`/`primary_first`, no agent id) past its cursor in `prompt_cache.scan_state`, settled for a minute, that wrote over 5k cache tokens (`candidates.sql`), and pairs each with the session's previous main request. `detect.rs` calls it a **break** when the previous request's cache TTL (1 h or 5 m, from its `usage.cache_creation`) had not run out and the read fell short of the previous cached prefix by at least 5k tokens and a fifth, and an **expiry** when the TTL had run out and the request went cold; a model change is never either. For a break, `load.rs` walks the thread link (`thread.previous_message_id` to `responses.upstream_message_id`) back to the last full send, and `attribute.rs` finds the first place the sent bytes differ from what that full send and the continuation deltas sent (tools, system, the message prefix, then each delta), ignoring `cache_control` and the billing header block. If the client's original bytes differ there too the cause is `client`; otherwise it is `mike`, and the stage is the one the transformation manifests of the sending request and this one applied (the filter when its reason code changed between them). Rows go to `prompt_cache.breaks`; a mike-caused break also logs a warning. The first pass starts seven days back; `POST /api/cache-breaks/rescan` moves the cursor back. Surfaced by the `prompt_cache` capability row (degraded when mike caused a break in 24 h, shown on the home page), `/diagnostics/prompt-cache`, the session page (`/api/sessions/{id}/cache-breaks`), and the Wright check `prompt_cache_breaks` (a stage with three breaks in 24 h). |
 | `retention_worker.rs` | DB-side TTL sweep on a timer, gated by the `retention_sweep` toggle (default on). Deletes expired sessions and orphaned messages; no filesystem orphan sweep (bodies are BYTEA in Postgres). Replaces the removed `sweep.rs`. |
 | `db_listener/` | Postgres LISTEN/NOTIFY on `proxy.row_changed` and `mike.config_changed`. Re-broadcasts each `proxy.row_changed` notification as `ProxyEvent::RowChanged` for the tables in `RowChangedTable` (§6). A `mike.config_changed` notification (statement triggers on `config.feature_toggles`, `config.settings` and `config.machine_settings`, migration `20261115060000_config_changed_notify.sql`; `steering.steerers` and `rules.rules`, migration `20261115080000_registry_config_changed.sql`) wakes `config_reload.rs`. After a 250 ms coalescing window it reloads both overlays, the steerer registry and the filter rules from the database, refolds the live `ProxyConfig` behind `state.config()` (`config/live.rs`), and pushes the in-flight cap, store budget, analyzer registry, composition switch and log level into the running process. It also reloads on every (re)connect, so a write made on another machine reaches this one within about a second, with no restart. Exponential backoff on errors (100 ms → 30 s). |
