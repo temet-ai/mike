@@ -42,12 +42,6 @@ impl fmt::Display for Selection {
 
 impl std::error::Error for Selection {}
 
-impl Selection {
-    pub fn is_db(&self) -> bool {
-        matches!(self, Self::Db(_))
-    }
-}
-
 type Step = Vec<i64>;
 
 impl Selection {

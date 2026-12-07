@@ -287,14 +287,6 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
             .await?,
         target
     );
-    assert_eq!(
-        knowledge_db
-            .lesson_session_projects()
-            .await?
-            .get(&session.to_string())
-            .map(String::as_str),
-        Some("/test/lesson-target")
-    );
     assert_lesson_file_round_trip(&handle, loc, target).await?;
 
     handle.pool().close().await;

@@ -59,7 +59,14 @@ async fn roster_rows_for_session(
         .await
     {
         Ok(id) => id,
-        Err(selection) if !selection.is_db() => return Ok(Vec::new()),
+        Err(selection)
+            if !matches!(
+                selection,
+                crate::store::persistence::project_state::Selection::Db(_)
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
         Err(selection) => return Err(selection.into()),
     };
     let roster = persist
@@ -109,7 +116,11 @@ async fn capture_path_registers_a_fresh_session_on_the_roster() -> anyhow::Resul
         .select_project_id(&project_path, env.persist.host_machine())
         .await;
     assert!(
-        matches!(&minted_from_marker, Err(selection) if !selection.is_db()),
+        matches!(
+            &minted_from_marker,
+            Err(selection)
+                if !matches!(selection, crate::store::persistence::project_state::Selection::Db(_))
+        ),
         "capture-path registration must never mint a project from the captured project_path"
     );
 

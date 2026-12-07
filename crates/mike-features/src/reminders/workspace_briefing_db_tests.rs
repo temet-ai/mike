@@ -67,7 +67,14 @@ async fn roster_rows_for_session(
         .await
     {
         Ok(id) => id,
-        Err(selection) if !selection.is_db() => return Ok(Vec::new()),
+        Err(selection)
+            if !matches!(
+                selection,
+                crate::store::persistence::project_state::Selection::Db(_)
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
         Err(selection) => return Err(selection.into()),
     };
     let roster = persist

@@ -49,7 +49,7 @@ fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
         projects,
-        roots: vec![(ROOT.to_owned(), 3)],
+        loaded: true,
     }
 }
 

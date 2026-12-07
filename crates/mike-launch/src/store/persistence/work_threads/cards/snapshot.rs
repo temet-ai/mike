@@ -21,12 +21,6 @@ pub struct OpenCardRow {
     pub checkout_dirs: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
-pub struct LocationRoot {
-    pub root_path: String,
-    pub project_id: i64,
-}
-
 struct ThreadCards;
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
@@ -88,21 +82,6 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                      JOIN work.thread_cards c ON c.thread_id = o.id
                      LEFT JOIN linked l ON l.thread_id = o.id
                     ORDER BY o.project_id, o.slug"#
-            )
-            .fetch_all(self.pool())
-            .await
-        })
-        .await?;
-        Ok(rows)
-    }
-
-    pub async fn location_roots(self) -> Result<Vec<LocationRoot>, WorkThreadError> {
-        let rows = crate::metrics::time_db("location_roots", async move {
-            sqlx::query_as!(
-                LocationRoot,
-                r#"SELECT DISTINCT root_path AS "root_path!", project_id AS "project_id!"
-                     FROM projects.locations
-                    WHERE root_path <> ''"#
             )
             .fetch_all(self.pool())
             .await

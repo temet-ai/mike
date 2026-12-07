@@ -9,8 +9,6 @@ use super::super::resolve::ThreadFacts;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
 use super::*;
 
-const ROOT: &str = "/work/app";
-
 fn now() -> DateTime<Utc> {
     DateTime::<Utc>::UNIX_EPOCH + Duration::seconds(1_794_225_600)
 }
@@ -41,7 +39,7 @@ fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
         projects,
-        roots: vec![(ROOT.to_owned(), 7)],
+        loaded: true,
     }
 }
 
