@@ -170,8 +170,9 @@ See artifacts/2026-09-29/judge-pages-redesign/SPEC.md §2.
 								class:gps-pick--live={waitingCount > 0}
 								href={resolve('/sessions/improvement?waiting=nudges')}
 								aria-label={`Waiting for your answer: ${waitingCount}. Open What the judge did, Nudges tab`}
-								>{waitingCount}</a
 							>
+								{waitingCount}
+							</a>
 						</dd>
 					</div>
 				</dl>

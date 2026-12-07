@@ -1,6 +1,6 @@
 <script lang="ts">
-		import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import { tick } from 'svelte';
 	import type { Component } from 'svelte';
 	import {
@@ -409,9 +409,9 @@ import type { ResolvedPathname } from '$app/types';
 						sender={m.from_session_uuid === null ? 'mike' : 'session'}
 					/>
 				{:else}
-					<span class="msg-gutter__time" title={m.queued_at}
-						>{formatRelative(m.queued_at, now)}</span
-					>
+					<span class="msg-gutter__time" title={m.queued_at}>
+						{formatRelative(m.queued_at, now)}
+					</span>
 				{/if}
 			</div>
 
@@ -426,9 +426,9 @@ import type { ResolvedPathname } from '$app/types';
 								aria-label={`Open comms for ${fromLabel}`}
 							>
 								{fromLabel}
-								{#if fromShort}<span class="transcript-msg__uuid" aria-hidden="true"
-										>{fromShort}</span
-									>{/if}
+								{#if fromShort}<span class="transcript-msg__uuid" aria-hidden="true">
+										{fromShort}
+									</span>{/if}
 							</a>
 						{:else}
 							<span class="transcript-msg__sender">{fromLabel}</span>
@@ -440,14 +440,14 @@ import type { ResolvedPathname } from '$app/types';
 								title={m.to_session_uuid}
 								aria-label={`Open comms for ${toLabel}`}
 							>
-								to {toLabel}{#if toShort}<span class="transcript-msg__uuid" aria-hidden="true"
-										>{toShort}</span
-									>{/if}
+								to {toLabel}{#if toShort}<span class="transcript-msg__uuid" aria-hidden="true">
+										{toShort}
+									</span>{/if}
 							</a>
 						{/if}
-						<span class="transcript-msg__time" title={m.queued_at}
-							>{formatRelative(m.queued_at, now)}</span
-						>
+						<span class="transcript-msg__time" title={m.queued_at}>
+							{formatRelative(m.queued_at, now)}
+						</span>
 					{/if}
 					<span
 						class="badge-nx {toneBadgeClass(presentation.tone)} transcript-msg__status"
@@ -526,9 +526,9 @@ import type { ResolvedPathname } from '$app/types';
 		{@const split = splitFleetSubject(thread)}
 		<div class="transcript__head">
 			<div class="transcript__head-row">
-				<svelte:element this={subjectLevel} class="transcript__subject"
-					>{split ? split.lead : thread.subject}</svelte:element
-				>
+				<svelte:element this={subjectLevel} class="transcript__subject">
+					{split ? split.lead : thread.subject}
+				</svelte:element>
 				{#if thread.resolved_at === null}
 					<Button
 						variant="outline"
@@ -539,9 +539,9 @@ import type { ResolvedPathname } from '$app/types';
 						{resolvePhase === 'resolving' ? 'Resolving…' : 'Resolve thread'}
 					</Button>
 				{:else}
-					<span class="badge-nx badge-active"
-						>resolved {formatRelative(thread.resolved_at, now)}</span
-					>
+					<span class="badge-nx badge-active">
+						resolved {formatRelative(thread.resolved_at, now)}
+					</span>
 				{/if}
 			</div>
 			{#if split}
@@ -601,9 +601,9 @@ import type { ResolvedPathname } from '$app/types';
 				{#if replyTarget}
 					<div class="reply-target-chip">
 						<CornerUpLeft size={11} aria-hidden="true" />
-						<span
-							>Replying to <strong>{replyTarget.senderLabel}</strong> — {replyTarget.preview}</span
-						>
+						<span>
+							Replying to <strong>{replyTarget.senderLabel}</strong> — {replyTarget.preview}
+						</span>
 						<button
 							type="button"
 							class="reply-target-chip__cancel"
@@ -635,9 +635,9 @@ import type { ResolvedPathname } from '$app/types';
 						title="Attach context"
 					>
 						<Paperclip size={14} aria-hidden="true" />
-						{#if draftContextItems.length > 0}<span class="transcript-compose__attach-count"
-								>{draftContextItems.length}</span
-							>{/if}
+						{#if draftContextItems.length > 0}<span class="transcript-compose__attach-count">
+								{draftContextItems.length}
+							</span>{/if}
 					</button>
 
 					<textarea

@@ -149,13 +149,13 @@
 			<div class="slp-summary">
 				<span class="slp-backend">{row.backend}</span>
 				<span class="slp-meta">placement {placementOf(row)}</span>
-				<span class="slp-meta" title={absoluteTitle(row.created_at)}
-					>launched {formatRelative(row.created_at, now)}</span
-				>
+				<span class="slp-meta" title={absoluteTitle(row.created_at)}>
+					launched {formatRelative(row.created_at, now)}
+				</span>
 				{#if row.closed_at}
-					<span class="slp-meta" title={absoluteTitle(row.closed_at)}
-						>closed {formatRelative(row.closed_at, now)}</span
-					>
+					<span class="slp-meta" title={absoluteTitle(row.closed_at)}>
+						closed {formatRelative(row.closed_at, now)}
+					</span>
 				{/if}
 			</div>
 
@@ -185,9 +185,9 @@
 							>
 								{killing ? 'Killing...' : 'Confirm'}
 							</Button>
-							<Button variant="outline" size="sm" onclick={cancelKillConfirm} disabled={killing}
-								>Cancel</Button
-							>
+							<Button variant="outline" size="sm" onclick={cancelKillConfirm} disabled={killing}>
+								Cancel
+							</Button>
 						</span>
 					{:else}
 						<Button variant="outline" size="sm" onclick={beginKillConfirm}>Kill</Button>

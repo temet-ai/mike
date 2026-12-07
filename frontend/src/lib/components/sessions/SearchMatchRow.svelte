@@ -22,8 +22,10 @@
 		<span class="sbm-badge" title={match.provenanceTitle}>{match.provenance}</span>
 		<span class="sbm-text">
 			<span class="sbm-ctx">{match.before}</span><mark class="sbm-mark">{match.matched}</mark><span
-				class="sbm-ctx">{match.after}</span
+				class="sbm-ctx"
 			>
+				{match.after}
+			</span>
 		</span>
 	</div>
 

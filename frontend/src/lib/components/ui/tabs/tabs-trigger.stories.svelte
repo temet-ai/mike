@@ -473,10 +473,12 @@
 					<Tabs.Trigger value="sessions">Sessions</Tabs.Trigger>
 					<Tabs.Trigger value="requests">Requests</Tabs.Trigger>
 				</Tabs.List>
-				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">Sessions pane</Tabs.Content
-				>
-				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">Requests pane</Tabs.Content
-				>
+				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">
+					Sessions pane
+				</Tabs.Content>
+				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">
+					Requests pane
+				</Tabs.Content>
 			</Tabs.Root>
 		</div>
 	{/snippet}
@@ -554,12 +556,15 @@
 					<Tabs.Trigger value="requests">Requests</Tabs.Trigger>
 					<Tabs.Trigger value="analysis">Analysis</Tabs.Trigger>
 				</Tabs.List>
-				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">Sessions pane</Tabs.Content
-				>
-				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">Requests pane</Tabs.Content
-				>
-				<Tabs.Content value="analysis" class="pt-4 text-[var(--text-1)]">Analysis pane</Tabs.Content
-				>
+				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">
+					Sessions pane
+				</Tabs.Content>
+				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">
+					Requests pane
+				</Tabs.Content>
+				<Tabs.Content value="analysis" class="pt-4 text-[var(--text-1)]">
+					Analysis pane
+				</Tabs.Content>
 			</Tabs.Root>
 		</div>
 	{/snippet}
@@ -659,15 +664,15 @@
 							<Tabs.Trigger value="inactive">Inactive</Tabs.Trigger>
 							<Tabs.Trigger value="locked" disabled>Disabled</Tabs.Trigger>
 						</Tabs.List>
-						<Tabs.Content value="active" class="pt-3 text-[var(--text-1)] text-sm"
-							>Active</Tabs.Content
-						>
-						<Tabs.Content value="inactive" class="pt-3 text-[var(--text-1)] text-sm"
-							>Inactive</Tabs.Content
-						>
-						<Tabs.Content value="locked" class="pt-3 text-[var(--text-1)] text-sm"
-							>Locked</Tabs.Content
-						>
+						<Tabs.Content value="active" class="pt-3 text-[var(--text-1)] text-sm">
+							Active
+						</Tabs.Content>
+						<Tabs.Content value="inactive" class="pt-3 text-[var(--text-1)] text-sm">
+							Inactive
+						</Tabs.Content>
+						<Tabs.Content value="locked" class="pt-3 text-[var(--text-1)] text-sm">
+							Locked
+						</Tabs.Content>
 					</Tabs.Root>
 				</div>
 			{/each}

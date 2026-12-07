@@ -84,9 +84,9 @@
 						{STEERING_MODE_LABELS[intervention.mode as SteeringMode] ?? intervention.mode}
 					</span>
 				{/if}
-				<span class="sm-time" title={intervention.sent_at ?? ''}
-					>{formatRelative(intervention.sent_at, now)}</span
-				>
+				<span class="sm-time" title={intervention.sent_at ?? ''}>
+					{formatRelative(intervention.sent_at, now)}
+				</span>
 			</span>
 		</div>
 	</button>

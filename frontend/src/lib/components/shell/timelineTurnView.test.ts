@@ -1256,9 +1256,19 @@ describe('foldDeliveryCards', () => {
 		});
 		const grouped = groupWireDeliveries(
 			[
-				mbx('a', 'The main thread has been idle since 2026-12-04 14:00:00 UTC', wireA, '2026-12-04T14:01:00Z'),
+				mbx(
+					'a',
+					'The main thread has been idle since 2026-12-04 14:00:00 UTC',
+					wireA,
+					'2026-12-04T14:01:00Z'
+				),
 				wireRow(wireA),
-				mbx('b', 'The main thread has been idle since 2026-12-04 15:00:00 UTC', wireB, '2026-12-04T15:01:00Z'),
+				mbx(
+					'b',
+					'The main thread has been idle since 2026-12-04 15:00:00 UTC',
+					wireB,
+					'2026-12-04T15:01:00Z'
+				),
 				wireRow(wireB)
 			],
 			() => true
@@ -1267,13 +1277,21 @@ describe('foldDeliveryCards', () => {
 		const row = grouped[0];
 		const folds = row?.kind === 'delivery' ? foldDeliveryCards(row) : [];
 		expect(folds).toHaveLength(1);
-		expect(folds[0]?.copies.map((c) => c.at)).toEqual(['2026-12-04T14:01:00Z', '2026-12-04T15:01:00Z']);
+		expect(folds[0]?.copies.map((c) => c.at)).toEqual([
+			'2026-12-04T14:01:00Z',
+			'2026-12-04T15:01:00Z'
+		]);
 	});
 
 	it('names the job a notice is about', () => {
-		const message = mailboxMsg({ message_uuid: 'j', body: 'Background job b3tr9opx0 (Start it) is running' });
+		const message = mailboxMsg({
+			message_uuid: 'j',
+			body: 'Background job b3tr9opx0 (Start it) is running'
+		});
 		expect(noticeJobId(message)).toBe('b3tr9opx0');
-		expect(noticeJobId(mailboxMsg({ message_uuid: 'k', body: 'The main thread is idle' }))).toBeNull();
+		expect(
+			noticeJobId(mailboxMsg({ message_uuid: 'k', body: 'The main thread is idle' }))
+		).toBeNull();
 	});
 });
 

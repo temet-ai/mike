@@ -209,9 +209,9 @@
 				1000}s.
 			{#if memory.lastFetchedAt !== null}
 				Last snapshot
-				<time datetime={toIso(memory.lastFetchedAt)} title={absTime(memory.lastFetchedAt)}
-					>{relTime(memory.lastFetchedAt)}</time
-				>.
+				<time datetime={toIso(memory.lastFetchedAt)} title={absTime(memory.lastFetchedAt)}>
+					{relTime(memory.lastFetchedAt)}
+				</time>.
 			{/if}
 			{#if memory.loading}
 				<span class="memory-page__loading">Fetching…</span>
@@ -258,8 +258,8 @@
 					<dt>Resident entries</dt>
 					<dd>
 						{snapshot?.entry_count ?? '—'}{#if snapshot}<span class="mem-hint">
-								/ {snapshot.max_entries} cap</span
-							>{/if}
+								/ {snapshot.max_entries} cap
+							</span>{/if}
 					</dd>
 				</div>
 				<div>
@@ -459,9 +459,9 @@
 								<td class="num">{formatBytes(entry.filtered_request_body_bytes)}</td>
 								<td class="num memory-table__total">{formatBytes(entry.total_bytes)}</td>
 								<td>
-									<time datetime={entry.created_at} title={absTime(entry.created_at)}
-										>{relTime(entry.created_at)}</time
-									>
+									<time datetime={entry.created_at} title={absTime(entry.created_at)}>
+										{relTime(entry.created_at)}
+									</time>
 								</td>
 							</tr>
 						{/each}

@@ -27,9 +27,9 @@
 					<Zap size={12} aria-hidden="true" class="text-[var(--text-3)]" />
 					<Tag variant="group">Tools</Tag>
 					<span class="text-[var(--text-2)]">Available tool schemas</span>
-					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums"
-						>3 blocks · ~142 tokens</span
-					>
+					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums">
+						3 blocks · ~142 tokens
+					</span>
 				</span>
 			</ReminderRow>
 		</div>
@@ -44,9 +44,9 @@
 					<BookOpen size={12} aria-hidden="true" class="text-[var(--text-3)]" />
 					<Tag variant="group">Skills</Tag>
 					<span class="text-[var(--text-2)]">Available skills</span>
-					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums"
-						>1 block · ~891 tokens</span
-					>
+					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums">
+						1 block · ~891 tokens
+					</span>
 				</span>
 			</ReminderRow>
 		</div>

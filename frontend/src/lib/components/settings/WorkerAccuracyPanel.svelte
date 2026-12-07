@@ -1,5 +1,5 @@
 <script lang="ts">
-		import type { EvalRateDto, EvalRollupDto } from '$lib/api/evalMetrics';
+	import type { EvalRateDto, EvalRollupDto } from '$lib/api/evalMetrics';
 	import { formatShare } from '$lib/api/evalMetrics';
 
 	let {
@@ -131,11 +131,11 @@
 				<div class="mix-row">
 					<span class="mix-class">{rate.class}</span>
 					<span class="bar" style:width="{Math.round((rate.value ?? 0) * 100)}%"></span>
-					<span
-						>{formatShare(rate.value)} ({rate.k}/{rate.n}) against {formatShare(
+					<span>
+						{formatShare(rate.value)} ({rate.k}/{rate.n}) against {formatShare(
 							baselineOf(rate.class)?.value ?? null
-						)}</span
-					>
+						)}
+					</span>
 				</div>
 			{/each}
 			{#if band}

@@ -487,9 +487,9 @@
 					/>
 				{/if}
 				{#if projectsError}
-					<span class="mem-filter__error" role="alert"
-						>Couldn't load the project list: {projectsError}</span
-					>
+					<span class="mem-filter__error" role="alert">
+						Couldn't load the project list: {projectsError}
+					</span>
 				{/if}
 			</div>
 			<label class="mem-filter">
@@ -553,9 +553,9 @@
 			>
 				{#if sortedProjects.length > 0}
 					<div class="mem-empty-projects">
-						<span class="mem-empty-projects__label"
-							>Known projects with captured data — pick one to filter by it:</span
-						>
+						<span class="mem-empty-projects__label">
+							Known projects with captured data — pick one to filter by it:
+						</span>
 						<ul class="mem-empty-projects__list" role="list">
 							{#each sortedProjects as p (p.project_path)}
 								<li>
@@ -571,9 +571,9 @@
 						</ul>
 					</div>
 				{:else if projectsError}
-					<span class="mem-empty-projects__label"
-						>Couldn't load the project list to suggest one: {projectsError}</span
-					>
+					<span class="mem-empty-projects__label">
+						Couldn't load the project list to suggest one: {projectsError}
+					</span>
 				{/if}
 			</FilteredEmptyState>
 		{:else}

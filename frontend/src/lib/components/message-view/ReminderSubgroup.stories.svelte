@@ -72,29 +72,29 @@
 					<span class="text-[0.8125rem] text-[var(--text-1)]">~/.claude/CLAUDE.md</span>
 				</SubRow>
 				<SubRow expandable={true} open={false} ariaLabel="agent-memory-hygiene.md">
-					<span class="text-[0.8125rem] text-[var(--text-1)]"
-						>~/.claude/rules/agent-memory-hygiene.md</span
-					>
+					<span class="text-[0.8125rem] text-[var(--text-1)]">
+						~/.claude/rules/agent-memory-hygiene.md
+					</span>
 				</SubRow>
 				<SubRow expandable={true} open={false} ariaLabel="scope-and-agents.md">
-					<span class="text-[0.8125rem] text-[var(--text-1)]"
-						>~/.claude/rules/scope-and-agents.md</span
-					>
+					<span class="text-[0.8125rem] text-[var(--text-1)]">
+						~/.claude/rules/scope-and-agents.md
+					</span>
 				</SubRow>
 				<SubRow expandable={true} open={false} ariaLabel="CLAUDE.md project">
-					<span class="text-[0.8125rem] text-[var(--text-1)]"
-						>~/projects/ai/temet-proxy/CLAUDE.md</span
-					>
+					<span class="text-[0.8125rem] text-[var(--text-1)]">
+						~/projects/ai/temet-proxy/CLAUDE.md
+					</span>
 				</SubRow>
 				<SubRow expandable={true} open={false} ariaLabel="testing.md">
-					<span class="text-[0.8125rem] text-[var(--text-1)]"
-						>~/projects/ai/temet-proxy/.claude/rules/testing.md</span
-					>
+					<span class="text-[0.8125rem] text-[var(--text-1)]">
+						~/projects/ai/temet-proxy/.claude/rules/testing.md
+					</span>
 				</SubRow>
 				<SubRow expandable={true} open={false} ariaLabel="MEMORY.md">
-					<span class="text-[0.8125rem] text-[var(--text-3)]"
-						>~/projects/ai/temet-proxy/.claude/memory/MEMORY.md</span
-					>
+					<span class="text-[0.8125rem] text-[var(--text-3)]">
+						~/projects/ai/temet-proxy/.claude/memory/MEMORY.md
+					</span>
 				</SubRow>
 			</ReminderSubgroup>
 		</div>

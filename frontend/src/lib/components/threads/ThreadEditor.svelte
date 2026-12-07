@@ -168,9 +168,9 @@ only the fields that changed. Mount it with a key per thread so its fields start
 			/>
 			<Field label="What this change did" bind:value={cp.contribution} />
 			<div class="te-buttons">
-				<Button disabled={busy || cp.tldr.trim().length === 0} onclick={checkpoint}
-					>Write checkpoint</Button
-				>
+				<Button disabled={busy || cp.tldr.trim().length === 0} onclick={checkpoint}>
+					Write checkpoint
+				</Button>
 				<Button variant="ghost" onclick={onClose}>Close</Button>
 			</div>
 		</Tabs.Content>
@@ -180,9 +180,9 @@ only the fields that changed. Mount it with a key per thread so its fields start
 			<Field label="Summary" bind:value={entry.summary} />
 			<Field label="Body" multiline rows={6} bind:value={entry.body} />
 			<div class="te-buttons">
-				<Button disabled={busy || entry.body.trim().length === 0} onclick={addEntry}
-					>Add entry</Button
-				>
+				<Button disabled={busy || entry.body.trim().length === 0} onclick={addEntry}>
+					Add entry
+				</Button>
 				<Button variant="ghost" onclick={onClose}>Close</Button>
 			</div>
 		</Tabs.Content>

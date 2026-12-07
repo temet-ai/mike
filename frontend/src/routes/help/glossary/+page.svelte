@@ -69,7 +69,8 @@
 						"Six systems can rewrite the outbound request body, in fixed order: the operator filter, `lazy_sections` re-injection, the recall injector, the lesson/finding reminders pipeline, the steerer-reminder queue drain, and prompt-composition splicing — and the filter and most of the others reach both the `system` block and every message's content, not `system` alone. Inbound, the weasel intercept can discard Anthropic's response entirely and substitute a synthetic correction. What IS invariant regardless: capture always stores the original, pre-mutation inbound bytes, so inspection fidelity holds no matter what the pipeline does to the forwarded copy."
 					],
 					seenAt: ['internal invariant — visible in capture vs. forwarded body diff'],
-					source: 'docs/ARCHITECTURE.md §4, docs/REQUEST_FLOW.md, crates/mike-features/src/proxy/handler.rs'
+					source:
+						'docs/ARCHITECTURE.md §4, docs/REQUEST_FLOW.md, crates/mike-features/src/proxy/handler.rs'
 				},
 				{
 					slug: 'sse-accumulator',
@@ -530,7 +531,8 @@
 						}
 					],
 					seenAt: ['/analysis (category cards)', 'config under `[analysis.categories.*]`'],
-					source: 'crates/mike-base/src/analysis/categories.rs, crates/mike-base/src/analysis/patterns.rs'
+					source:
+						'crates/mike-base/src/analysis/categories.rs, crates/mike-base/src/analysis/patterns.rs'
 				},
 				{
 					slug: 'grader',
@@ -609,7 +611,8 @@
 						'filter workbench (toolbar "filters" button, /filter/workbench)',
 						'request detail — "Filter this" link on a system-prompt block'
 					],
-					source: 'crates/mike-features/src/filter/, crates/mike-features/src/store/persistence/filter_rules.rs'
+					source:
+						'crates/mike-features/src/filter/, crates/mike-features/src/store/persistence/filter_rules.rs'
 				},
 				{
 					slug: 'filter-rule-kind',
@@ -1457,28 +1460,28 @@
 					<a class="toc-group-link" href="#group-steering-vocabulary">Steering vocabulary</a>
 					<ul class="toc-list">
 						{#if visibleAuthorities.length > 0}<li>
-								<a class="toc-link" href="#vocab-authorities"
-									><ChevronRight
+								<a class="toc-link" href="#vocab-authorities">
+									<ChevronRight
 										class="size-3 shrink-0 text-[var(--text-3)]"
 										aria-hidden="true"
-									/><span class="toc-link-text">Authorities</span></a
-								>
+									/><span class="toc-link-text">Authorities</span>
+								</a>
 							</li>{/if}
 						{#if visibleModes.length > 0}<li>
-								<a class="toc-link" href="#vocab-modes"
-									><ChevronRight
+								<a class="toc-link" href="#vocab-modes">
+									<ChevronRight
 										class="size-3 shrink-0 text-[var(--text-3)]"
 										aria-hidden="true"
-									/><span class="toc-link-text">Modes</span></a
-								>
+									/><span class="toc-link-text">Modes</span>
+								</a>
 							</li>{/if}
 						{#if visibleVerdicts.length > 0}<li>
-								<a class="toc-link" href="#vocab-verdicts"
-									><ChevronRight
+								<a class="toc-link" href="#vocab-verdicts">
+									<ChevronRight
 										class="size-3 shrink-0 text-[var(--text-3)]"
 										aria-hidden="true"
-									/><span class="toc-link-text">Verdicts</span></a
-								>
+									/><span class="toc-link-text">Verdicts</span>
+								</a>
 							</li>{/if}
 					</ul>
 				</div>
@@ -1564,8 +1567,10 @@
 														<span class="seen-chip-backing">
 															<span
 																class="seen-chip font-mono"
-																data-augmented-ui="tl-clip br-clip border">{where}</span
+																data-augmented-ui="tl-clip br-clip border"
 															>
+																{where}
+															</span>
 														</span>
 													</li>
 												{/each}

@@ -41,8 +41,10 @@
 		type="button"
 		role="radio"
 		class="ecc-chip edge machine"
-		aria-checked={choice.value === value}><span>{choice.label}</span></button
+		aria-checked={choice.value === value}
 	>
+		<span>{choice.label}</span>
+	</button>
 {/snippet}
 
 <style>

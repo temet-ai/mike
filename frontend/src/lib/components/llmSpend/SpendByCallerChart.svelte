@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { Tooltip, TooltipTrigger, TooltipContent } from '$lib/components/ui/tooltip';
+	import { Tooltip, TooltipTrigger, TooltipContent } from '$lib/components/ui/tooltip';
 	import LegendFilter from '$lib/components/shared/LegendFilter.svelte';
 	import type { LegendEntry } from '$lib/components/shared/LegendFilter.svelte';
 	import { formatUsd } from '$lib/format';
@@ -212,8 +212,9 @@
 										{/each}
 									</svg>
 								</div>
-								<span class="sc-col-label">{i % labelStep === 0 ? shortDayLabel(bar.day) : ''}</span
-								>
+								<span class="sc-col-label">
+									{i % labelStep === 0 ? shortDayLabel(bar.day) : ''}
+								</span>
 							</div>
 						{/snippet}
 					</TooltipTrigger>
@@ -225,11 +226,11 @@
 								<div class="sc-tip-group">
 									<div class="sc-tip-group-head">
 										<span class="sc-tip-group-label">{section.groupLabel}</span>
-										<span class="sc-tip-group-subtotal"
-											>{formatUsd(section.cost)} ({section.calls} call{section.calls === 1
+										<span class="sc-tip-group-subtotal">
+											{formatUsd(section.cost)} ({section.calls} call{section.calls === 1
 												? ''
-												: 's'})</span
-										>
+												: 's'})
+										</span>
 									</div>
 									<ul class="sc-tip-list">
 										{#each section.segments as seg (seg.key)}
@@ -240,14 +241,12 @@
 													style="background: var({colorByKey.get(seg.key) ?? PALETTE[0]})"
 													aria-hidden="true"
 												></span>
-												<span class="sc-tip-label"
-													>{member ? memberDisplayLabel(member) : seg.key}</span
-												>
-												<span class="sc-tip-cost"
-													>{formatUsd(seg.cost)} ({seg.calls} call{seg.calls === 1
-														? ''
-														: 's'})</span
-												>
+												<span class="sc-tip-label">
+													{member ? memberDisplayLabel(member) : seg.key}
+												</span>
+												<span class="sc-tip-cost">
+													{formatUsd(seg.cost)} ({seg.calls} call{seg.calls === 1 ? '' : 's'})
+												</span>
 											</li>
 										{/each}
 									</ul>

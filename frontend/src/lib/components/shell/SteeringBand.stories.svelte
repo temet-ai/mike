@@ -74,9 +74,9 @@
 
 					<span class="status-pill status-pill-complete shrink-0">complete</span>
 
-					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]"
-						>Refocus</span
-					>
+					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]">
+						Refocus
+					</span>
 
 					<span class="shrink-0 font-mono text-caption text-[var(--text-2)]">08:13:42</span>
 				</div>
@@ -144,9 +144,9 @@
 					</span>
 					<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]">#55</span>
 					<span class="status-pill status-pill-complete shrink-0">complete</span>
-					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]"
-						>Refocus</span
-					>
+					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]">
+						Refocus
+					</span>
 					<span class="shrink-0 font-mono text-caption text-[var(--text-2)]">09:42:17</span>
 				</div>
 				<p class="font-mono text-sm text-[var(--text-2)] leading-snug">
@@ -188,9 +188,9 @@
 					</span>
 					<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]">#60</span>
 					<span class="status-pill status-pill-complete shrink-0">complete</span>
-					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]"
-						>Refocus · drive</span
-					>
+					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]">
+						Refocus · drive
+					</span>
 					<span class="shrink-0 font-mono text-caption text-[var(--text-2)]">10:01:05</span>
 				</div>
 				<p class="mt-1.5 font-mono text-sm text-[var(--text-2)]">{PAYLOAD_SHORT}</p>
@@ -219,9 +219,9 @@
 					</span>
 					<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]">#61</span>
 					<span class="status-pill status-pill-complete shrink-0">complete</span>
-					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--text-2)]"
-						>Memory Keeper · augment</span
-					>
+					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--text-2)]">
+						Memory Keeper · augment
+					</span>
 					<span class="shrink-0 font-mono text-caption text-[var(--text-2)]">10:01:08</span>
 				</div>
 				<p class="mt-1.5 font-mono text-sm text-[var(--text-2)]">
@@ -273,8 +273,8 @@
 				<div
 					class="mt-2 rounded border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-2 py-1.5"
 				>
-					<span class="font-mono text-caption font-semibold text-[var(--status-danger-fg)]"
-						>Revert reason:
+					<span class="font-mono text-caption font-semibold text-[var(--status-danger-fg)]">
+						Revert reason:
 					</span>
 					<span class="font-mono text-caption text-[var(--text-1)]">
 						False positive — the session was following a sub-task that IS in scope.
@@ -318,9 +318,9 @@
 						pending
 					</span>
 					<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]">#77</span>
-					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]"
-						>Refocus</span
-					>
+					<span class="ml-auto shrink-0 font-mono text-caption text-[var(--status-steering-fg)]">
+						Refocus
+					</span>
 					<span class="shrink-0 font-mono text-caption text-[var(--text-2)]">11:30:00</span>
 				</div>
 				<p class="mt-1.5 font-mono text-sm text-[var(--text-2)]">
@@ -359,9 +359,9 @@
 						>
 							STEERED
 						</span>
-						<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]"
-							>#{v.id}</span
-						>
+						<span class="shrink-0 font-mono text-label font-medium text-[var(--text-3)]">
+							#{v.id}
+						</span>
 						<span class="status-pill status-pill-complete shrink-0">complete</span>
 						<span
 							class="ml-auto shrink-0 font-mono text-caption"

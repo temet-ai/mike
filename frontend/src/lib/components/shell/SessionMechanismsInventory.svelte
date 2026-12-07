@@ -133,7 +133,9 @@
 	let enrollingId = $state<number | null>(null);
 
 	function toggleSection(id: string): void {
-		openSections = new Set(openSections.has(id) ? [...openSections].filter((v) => v !== id) : [...openSections, id]);
+		openSections = new Set(
+			openSections.has(id) ? [...openSections].filter((v) => v !== id) : [...openSections, id]
+		);
 	}
 
 	function handleEnrol(row: SteererRow): void {
@@ -235,9 +237,9 @@
 					</span>
 					{#if !sessionActive}
 						<span class="smi-inactive-chip-backing">
-							<span class="smi-inactive-chip" data-augmented-ui="tl-clip br-clip border"
-								>read-only</span
-							>
+							<span class="smi-inactive-chip" data-augmented-ui="tl-clip br-clip border">
+								read-only
+							</span>
 						</span>
 					{/if}
 				</button>
@@ -344,9 +346,9 @@
 											</span>
 										</span>
 									{:else}
-										<span class="smi-zero-activity" aria-label="No verifier activity this session"
-											>—</span
-										>
+										<span class="smi-zero-activity" aria-label="No verifier activity this session">
+											—
+										</span>
 									{/if}
 								{:else if isAuto || row.activity.fired > 0 || row.activity.held > 0}
 									<span
@@ -421,9 +423,9 @@
 											</span>
 										{/if}
 										{#if row.enrolment?.enrolled_at}
-											<span class="smi-enrol-time"
-												>since {formatTime(row.enrolment.enrolled_at)}</span
-											>
+											<span class="smi-enrol-time">
+												since {formatTime(row.enrolment.enrolled_at)}
+											</span>
 										{/if}
 									</div>
 									<button
@@ -517,16 +519,20 @@
 											<span
 												class="smi-on-chip"
 												data-augmented-ui="tl-clip br-clip border"
-												aria-label="Enabled">ON</span
+												aria-label="Enabled"
 											>
+												ON
+											</span>
 										</span>
 									{:else}
 										<span class="smi-off-chip-backing">
 											<span
 												class="smi-off-chip"
 												data-augmented-ui="tl-clip br-clip border"
-												aria-label="Disabled">OFF</span
+												aria-label="Disabled"
 											>
+												OFF
+											</span>
 										</span>
 									{/if}
 								</div>
@@ -595,9 +601,9 @@
 									<span class="smi-rule-kind">{rule.kind}</span>
 									{#if rule.tag}
 										<span class="smi-rule-tag-backing">
-											<span class="smi-rule-tag" data-augmented-ui="tl-clip br-clip border"
-												>{rule.tag}</span
-											>
+											<span class="smi-rule-tag" data-augmented-ui="tl-clip br-clip border">
+												{rule.tag}
+											</span>
 										</span>
 									{/if}
 								</div>
@@ -664,33 +670,34 @@
 							></div>
 							<div class="smi-td smi-td--name">
 								<div class="smi-name-row">
-									<span class="smi-name" class:smi-name--inactive={!analyzer.enabled}
-										>{analyzer.display_name}</span
-									>
+									<span class="smi-name" class:smi-name--inactive={!analyzer.enabled}>
+										{analyzer.display_name}
+									</span>
 									{#if analyzer.is_intercept}
 										<span class="smi-intercept-chip-backing">
 											<span
 												class="smi-intercept-chip"
 												data-augmented-ui="tl-clip br-clip border"
 												title="In-flight intercept — fires during the turn, not after"
-												>intercept</span
 											>
+												intercept
+											</span>
 										</span>
 									{/if}
 									{#if !analyzer.enabled}
 										<span class="smi-off-chip-backing">
-											<span class="smi-off-chip" data-augmented-ui="tl-clip br-clip border"
-												>OFF</span
-											>
+											<span class="smi-off-chip" data-augmented-ui="tl-clip br-clip border">
+												OFF
+											</span>
 										</span>
 									{/if}
 								</div>
 							</div>
 							<div class="smi-td smi-td--analyzer-stats">
 								{#if !analyzer.enabled}
-									<span class="smi-zero-activity" aria-label="Disabled — no analysis run"
-										>disabled</span
-									>
+									<span class="smi-zero-activity" aria-label="Disabled — no analysis run">
+										disabled
+									</span>
 								{:else if analyzer.hit_count > 0}
 									<span class="smi-stat smi-stat--warning">
 										<strong>{analyzer.hit_count}</strong>

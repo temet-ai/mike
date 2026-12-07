@@ -144,9 +144,9 @@
 &#123;"ttl_secs": 86400&#125;</code
 						></pre>
 					<p>
-						This overrides the global default for all sessions under that project path. Set <code
-							>ttl_secs: null</code
-						> to clear the override and revert to the global default.
+						This overrides the global default for all sessions under that project path. Set <code>
+							ttl_secs: null
+						</code> to clear the override and revert to the global default.
 					</p>
 				</section>
 				<section>

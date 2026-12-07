@@ -60,9 +60,9 @@
 </script>
 
 {#snippet number(value: number)}
-	<Cell align="end" mono tone={value === 0 ? 'quiet' : undefined}
-		>{value.toLocaleString('en-US')}</Cell
-	>
+	<Cell align="end" mono tone={value === 0 ? 'quiet' : undefined}>
+		{value.toLocaleString('en-US')}
+	</Cell>
 {/snippet}
 
 <DataTable label="Rules that fired" columns={COLUMNS}>

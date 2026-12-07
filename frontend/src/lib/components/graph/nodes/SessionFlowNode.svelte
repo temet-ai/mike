@@ -115,9 +115,9 @@
 		<span class="sfn-dot" style:background={`var(${graphOutcomeColorVar(node.outcome)})`}></span>
 		<span class="sfn-title" title={node.title}>{node.title}</span>
 		{#if !node.isCentre}
-			<span class="sfn-badge" class:sfn-badge--strong={badgeIsStrong}
-				>{Math.round(node.similarity * 100)}%</span
-			>
+			<span class="sfn-badge" class:sfn-badge--strong={badgeIsStrong}>
+				{Math.round(node.similarity * 100)}%
+			</span>
 		{/if}
 		{#if node.expanded}
 			<span class="sfn-expanded-mark" title="Neighbours expanded" aria-hidden="true"></span>

@@ -71,9 +71,9 @@
 		Below the header, the session's operator turns render as a continuous scrolling list, newest at
 		the bottom. Each turn is a band with its own header row — click the row to expand or collapse
 		it, the same disclosure pattern used throughout this app. A turn's header shows a turn number,
-		an outcome badge, a preview of the prompt, elapsed time, input/output token counts, and a <strong
-			>view request</strong
-		> link.
+		an outcome badge, a preview of the prompt, elapsed time, input/output token counts, and a <strong>
+			view request
+		</strong> link.
 	</p>
 	<p>
 		Expanding a turn reveals its body: <strong>Reasoning</strong> (extended thinking, when the model
@@ -198,9 +198,9 @@
 		</li>
 		<li>
 			<strong>The full request and response body</strong> is always one click away under the request
-			drawer. The chrome never amputates inspection content (<code
-				>docs/.claude/rules/agent-behavior-and-data.md</code
-			>).
+			drawer. The chrome never amputates inspection content (<code>
+				docs/.claude/rules/agent-behavior-and-data.md
+			</code>).
 		</li>
 	</ul>
 </GuideLayout>

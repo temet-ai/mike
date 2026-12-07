@@ -86,8 +86,10 @@ the one link into the session, which lands on the session page scrolled to this 
 
 {#snippet marked(text: string, key: string)}{@const seg =
 		cited?.key === key ? markSegments(text, cited.span) : null}{#if seg}{seg.before}<mark
-			class="ete-mark">{seg.match}</mark
-		>{seg.after}{:else}{text}{/if}{/snippet}
+			class="ete-mark"
+		>
+			{seg.match}
+		</mark>{seg.after}{:else}{text}{/if}{/snippet}
 
 {#snippet markedTag(key: string)}
 	{#if cited?.key === key}marked: the part the labelling quoted{/if}
@@ -129,10 +131,10 @@ the one link into the session, which lands on the session page scrolled to this 
 						{:else}
 							{#if duration}<span>ran {duration}</span>{/if}
 							{#if known.tool_call_count !== null}
-								<span
-									>{known.tool_call_count} tool calls{#if known.tool_error_count}, {known.tool_error_count}
-										returned an error{/if}</span
-								>
+								<span>
+									{known.tool_call_count} tool calls{#if known.tool_error_count}, {known.tool_error_count}
+										returned an error{/if}
+								</span>
 							{/if}
 							{#if known.files_touched.length > 0}
 								<button
@@ -141,18 +143,16 @@ the one link into the session, which lands on the session page scrolled to this 
 									aria-expanded={filesOpen}
 									onclick={() => (filesOpen = !filesOpen)}
 								>
-									<DisclosureMarker open={filesOpen} size={10} /><span
-										>{known.files_touched.length} files read or edited</span
-									>
+									<DisclosureMarker open={filesOpen} size={10} /><span>
+										{known.files_touched.length} files read or edited
+									</span>
 								</button>
 							{/if}
 							{#if stopped}<span>{stopped}</span>{/if}
 							{#if running !== null}
-								<span class="ete-hot" data-testid="running-words"
-									>{running
-										? 'still running when you replied'
-										: 'finished before you replied'}</span
-								>
+								<span class="ete-hot" data-testid="running-words">
+									{running ? 'still running when you replied' : 'finished before you replied'}
+								</span>
 							{/if}
 						{/if}
 					</div>
@@ -212,9 +212,9 @@ the one link into the session, which lands on the session page scrolled to this 
 		{/if}
 
 		{#if turnHref}
-			<a class="ete-link" href={turnHref} data-testid="turn-link"
-				>See every step of this turn in the session<ArrowUpRight size={12} aria-hidden="true" /></a
-			>
+			<a class="ete-link" href={turnHref} data-testid="turn-link">
+				See every step of this turn in the session<ArrowUpRight size={12} aria-hidden="true" />
+			</a>
 		{/if}
 	</div>
 </section>

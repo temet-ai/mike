@@ -33,26 +33,22 @@
 			<div class="lh-head">
 				<Badge variant={row.is_current ? 'chip-active' : 'chip-muted'}>{tierWord(row.tier)}</Badge>
 				<span class="lh-axis">{axisWord(row.axis)}</span>
-				<span class="lh-label"
-					>{row.action === 'withdraw'
-						? `withdrawn ${wordFor(row.label)}`
-						: wordFor(row.label)}</span
-				>
+				<span class="lh-label">
+					{row.action === 'withdraw' ? `withdrawn ${wordFor(row.label)}` : wordFor(row.label)}
+				</span>
 				{#if splitWord(row.split)}<Badge variant="chip-muted">{splitWord(row.split)}</Badge>{/if}
-				<span class="lh-meta"
-					>{methodSentence(row.method)} · {new Date(row.created_at).toLocaleString()}</span
-				>
+				<span class="lh-meta">
+					{methodSentence(row.method)} · {new Date(row.created_at).toLocaleString()}
+				</span>
 			</div>
 			{#if row.evidence}<p class="lh-text">{row.evidence}</p>{/if}
 			{#if row.note}<p class="lh-text">{row.note}</p>{/if}
 			{#if row.tier === 'relayed' && relayedQuote(row)}
 				<p class="lh-text">
 					Relayed by session <code>{relayedBy(row)}</code> quoting: “{relayedQuote(row)}”
-					<span class="lh-meta"
-						>{row.provenance['relayed_by_verified'] === true
-							? 'quote verified'
-							: 'not verified'}</span
-					>
+					<span class="lh-meta">
+						{row.provenance['relayed_by_verified'] === true ? 'quote verified' : 'not verified'}
+					</span>
 				</p>
 			{/if}
 			{#if row.tier === 'seed' && row.method === 'double_blind_adjudicated'}
@@ -63,14 +59,14 @@
 			{#if canWithdraw(row) || (row.tier === 'relayed' && row.is_current)}
 				<div class="lh-actions">
 					{#if canWithdraw(row)}
-						<Button variant="outline" size="sm" disabled={busy} onclick={() => onWithdraw(row.id)}
-							>Withdraw</Button
-						>
+						<Button variant="outline" size="sm" disabled={busy} onclick={() => onWithdraw(row.id)}>
+							Withdraw
+						</Button>
 					{/if}
 					{#if row.tier === 'relayed' && row.is_current}
-						<Button size="sm" disabled={busy} onclick={() => onConfirm(row.id)}
-							>Confirm label</Button
-						>
+						<Button size="sm" disabled={busy} onclick={() => onConfirm(row.id)}>
+							Confirm label
+						</Button>
 					{/if}
 				</div>
 			{/if}

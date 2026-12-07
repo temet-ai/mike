@@ -33,9 +33,9 @@
 		{/if}
 	</span>
 	{#if dirty}
-		<span class="filter-scope-status__dirty" data-slot="filter-scope-status-dirty"
-			>{dirtyMessage}</span
-		>
+		<span class="filter-scope-status__dirty" data-slot="filter-scope-status-dirty">
+			{dirtyMessage}
+		</span>
 	{/if}
 </div>
 

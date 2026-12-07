@@ -303,14 +303,16 @@
 			<div class="ani-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 				<p class="ani-error-msg">Could not load Anthropic status: {statusError}</p>
 				{#if onRetryStatus}
-					<span class="ani-retry-backing"
-						><button
+					<span class="ani-retry-backing">
+						<button
 							type="button"
 							class="ani-retry"
 							data-augmented-ui="tr-clip bl-clip border"
-							onclick={() => onRetryStatus?.()}>Retry</button
-						></span
-					>
+							onclick={() => onRetryStatus?.()}
+						>
+							Retry
+						</button>
+					</span>
 				{/if}
 			</div>
 		{:else if status === null}
@@ -381,18 +383,20 @@
 
 				{#if status.configured}
 					<div class="ani-configured">
-						<span class="ani-configured-item"
-							>Key <code class="ani-key">{status.masked_key ?? 'configured'}</code></span
-						>
-						<span class="ani-retry-backing"
-							><button
+						<span class="ani-configured-item">
+							Key <code class="ani-key">{status.masked_key ?? 'configured'}</code>
+						</span>
+						<span class="ani-retry-backing">
+							<button
 								type="button"
 								class="ani-clear"
 								data-augmented-ui="tr-clip bl-clip border"
 								disabled={clearing}
-								onclick={() => void clearKey()}>{clearing ? 'Clearing...' : 'Clear'}</button
-							></span
-						>
+								onclick={() => void clearKey()}
+							>
+								{clearing ? 'Clearing...' : 'Clear'}
+							</button>
+						</span>
 					</div>
 					{#if clearError !== null}
 						<p class="ani-clear-error" role="alert">Could not clear key: {clearError}</p>
@@ -405,14 +409,16 @@
 					{:else if cliStatusError !== null && cliStatus === null}
 						<div class="ani-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 							<p class="ani-error-msg">Could not load sign-in status: {cliStatusError}</p>
-							<span class="ani-retry-backing"
-								><button
+							<span class="ani-retry-backing">
+								<button
 									type="button"
 									class="ani-retry"
 									data-augmented-ui="tr-clip bl-clip border"
-									onclick={() => void loadCliStatus()}>Retry</button
-								></span
-							>
+									onclick={() => void loadCliStatus()}
+								>
+									Retry
+								</button>
+							</span>
 						</div>
 					{:else if cliStatus !== null}
 						{#if !cliStatus.installed}
@@ -426,11 +432,12 @@
 								{#if cliStatus.logged_in}
 									<p class="ani-cli-status-line">
 										Signed in as <strong>{cliStatus.email ?? 'unknown account'}</strong>
-										{#if cliStatus.org_name}<span class="ani-cli-dim">· {cliStatus.org_name}</span
-											>{/if}
-										{#if cliStatus.subscription_type}<span class="ani-badge"
-												>{cliStatus.subscription_type}</span
-											>{/if}
+										{#if cliStatus.org_name}<span class="ani-cli-dim">
+												· {cliStatus.org_name}
+											</span>{/if}
+										{#if cliStatus.subscription_type}<span class="ani-badge">
+												{cliStatus.subscription_type}
+											</span>{/if}
 									</p>
 								{:else}
 									<p class="ani-cli-status-line ani-cli-status-line--out">
@@ -445,57 +452,64 @@
 						{/if}
 
 						<div class="ani-cli-actions">
-							<span class="ani-retry-backing"
-								><button
+							<span class="ani-retry-backing">
+								<button
 									type="button"
 									class="ani-retry"
 									data-augmented-ui="tr-clip bl-clip border"
 									disabled={cliStatusLoading}
 									onclick={() => void loadCliStatus()}
-									>{cliStatusLoading ? 'Checking...' : 'Check again'}</button
-								></span
-							>
+								>
+									{cliStatusLoading ? 'Checking...' : 'Check again'}
+								</button>
+							</span>
 							{#if cliStatus.installed && !cliStatus.logged_in && cliLogin === null}
-								<span class="ani-retry-backing"
-									><button
+								<span class="ani-retry-backing">
+									<button
 										type="button"
 										class="ani-test-btn"
 										data-augmented-ui="tr-clip bl-clip border"
 										disabled={cliLoginStarting}
 										onclick={() => void startCliLogin()}
-										>{cliLoginStarting ? 'Starting...' : 'Sign in'}</button
-									></span
-								>
+									>
+										{cliLoginStarting ? 'Starting...' : 'Sign in'}
+									</button>
+								</span>
 							{/if}
 							{#if cliStatus.installed && cliStatus.logged_in}
 								{#if cliSignOutConfirming}
-									<span class="ani-cli-confirm"
-										>Sign out of this machine's claude CLI?
+									<span class="ani-cli-confirm">
+										Sign out of this machine's claude CLI?
 										<button
 											type="button"
 											class="ani-clear"
 											data-augmented-ui="tr-clip bl-clip border"
 											disabled={cliSigningOut}
 											onclick={() => void confirmCliSignOut()}
-											>{cliSigningOut ? 'Signing out...' : 'Confirm sign out'}</button
 										>
+											{cliSigningOut ? 'Signing out...' : 'Confirm sign out'}
+										</button>
 										<button
 											type="button"
 											class="ani-retry"
 											data-augmented-ui="tr-clip bl-clip border"
 											disabled={cliSigningOut}
-											onclick={() => (cliSignOutConfirming = false)}>Never mind</button
+											onclick={() => (cliSignOutConfirming = false)}
 										>
+											Never mind
+										</button>
 									</span>
 								{:else}
-									<span class="ani-retry-backing"
-										><button
+									<span class="ani-retry-backing">
+										<button
 											type="button"
 											class="ani-clear"
 											data-augmented-ui="tr-clip bl-clip border"
-											onclick={() => (cliSignOutConfirming = true)}>Sign out</button
-										></span
-									>
+											onclick={() => (cliSignOutConfirming = true)}
+										>
+											Sign out
+										</button>
+									</span>
 								{/if}
 							{/if}
 						</div>
@@ -518,8 +532,10 @@
 									data-augmented-ui="tr-clip bl-clip border"
 									href={cliLogin.url}
 									target="_blank"
-									rel="external noopener noreferrer">Open sign-in page</a
+									rel="external noopener noreferrer"
 								>
+									Open sign-in page
+								</a>
 								<form class="ani-cli-codeform" onsubmit={submitCliCode}>
 									<input
 										class="ani-keyform-input"
@@ -539,14 +555,16 @@
 										{cliSubmittingCode ? 'Submitting...' : 'Submit code'}
 									</button>
 								</form>
-								<span class="ani-retry-backing"
-									><button
+								<span class="ani-retry-backing">
+									<button
 										type="button"
 										class="ani-retry"
 										data-augmented-ui="tr-clip bl-clip border"
-										onclick={() => void cancelCliLogin()}>Cancel sign-in</button
-									></span
-								>
+										onclick={() => void cancelCliLogin()}
+									>
+										Cancel sign-in
+									</button>
+								</span>
 							{:else if cliLogin.state === 'succeeded'}
 								<p class="ani-mode-result ani-mode-result--ok">Signed in.</p>
 							{:else if cliLogin.state === 'cancelled'}
@@ -564,30 +582,33 @@
 									check again.
 								</p>
 							{/if}
-							<span class="ani-retry-backing"
-								><button
+							<span class="ani-retry-backing">
+								<button
 									type="button"
 									class="ani-retry"
 									data-augmented-ui="tr-clip bl-clip border"
-									onclick={dismissCliLogin}>Dismiss</button
-								></span
-							>
+									onclick={dismissCliLogin}
+								>
+									Dismiss
+								</button>
+							</span>
 						</div>
 					{/if}
 				</div>
 			{/if}
 
 			<div class="ani-test">
-				<span class="ani-retry-backing"
-					><button
+				<span class="ani-retry-backing">
+					<button
 						type="button"
 						class="ani-test-btn"
 						data-augmented-ui="tr-clip bl-clip border"
 						disabled={testing}
 						onclick={() => void testConnection()}
-						>{testing ? 'Testing...' : 'Test connection'}</button
-					></span
-				>
+					>
+						{testing ? 'Testing...' : 'Test connection'}
+					</button>
+				</span>
 				<p
 					class="ani-test-result"
 					class:ani-test-result--ok={testResult?.ok === true}
@@ -746,8 +767,7 @@
 		border-bottom: 1px solid var(--border-subtle);
 		background: var(--surface-card);
 		cursor: pointer;
-		transition:
-			background 100ms ease-out;
+		transition: background 100ms ease-out;
 	}
 	.ani-mode-opt:last-child {
 		border-bottom: none;

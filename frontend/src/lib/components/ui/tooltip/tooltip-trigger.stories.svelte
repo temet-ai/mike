@@ -229,9 +229,9 @@
 						<Button variant="outline" size="sm" {...props}>Hover me</Button>
 					{/snippet}
 				</Tooltip.Trigger>
-				<Tooltip.Content data-testid="trigger-rendered-tooltip-content"
-					>DOM assertion target</Tooltip.Content
-				>
+				<Tooltip.Content data-testid="trigger-rendered-tooltip-content">
+					DOM assertion target
+				</Tooltip.Content>
 			</Tooltip.Root>
 		</div>
 	{/snippet}

@@ -42,35 +42,39 @@
 			class="inline-flex shrink-0 items-center gap-1 rounded-[2px] text-xs text-[var(--text-3)] hover:text-[var(--text-1)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-bg)]"
 		>
 			<ArrowLeft size={12} aria-hidden="true" />
-			{backLabel}</a
-		>
+			{backLabel}
+		</a>
 		<span class="text-[var(--text-faint)]" aria-hidden="true">&#x2502;</span>
 	{/if}
 	{#if detail.request_number != null}
 		<span
 			class="shrink-0 font-mono text-sm font-semibold tabular-nums text-[var(--text-strong)]"
 			title="Global id: #{detail.id}"
-			>#{detail.request_number}<span class="text-xs font-normal text-[var(--text-3)]"
-				>&nbsp;·&nbsp;{detail.id}</span
-			></span
 		>
+			#{detail.request_number}<span class="text-xs font-normal text-[var(--text-3)]">
+				&nbsp;·&nbsp;{detail.id}
+			</span>
+		</span>
 	{:else}
-		<span class="shrink-0 font-mono text-sm font-semibold text-[var(--text-strong)]"
-			>#{detail.id}</span
-		>
+		<span class="shrink-0 font-mono text-sm font-semibold text-[var(--text-strong)]">
+			#{detail.id}
+		</span>
 	{/if}
 	<span
 		class="shrink-0 rounded-[2px] bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-label text-[var(--text-2)]"
-		>{detail.method}</span
 	>
-	<span class="min-w-0 break-all font-mono text-xs text-[var(--text-2)]" title={detail.path}
-		>{detail.path}</span
-	>
+		{detail.method}
+	</span>
+	<span class="min-w-0 break-all font-mono text-xs text-[var(--text-2)]" title={detail.path}>
+		{detail.path}
+	</span>
 	{#if personaLabel}
 		<span
 			class="min-w-0 rounded-[2px] bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-label break-words text-[var(--text-2)]"
-			title={personaLabel}>{personaLabel}</span
+			title={personaLabel}
 		>
+			{personaLabel}
+		</span>
 	{/if}
 	<StatusPill status={detail.status} />
 	<div

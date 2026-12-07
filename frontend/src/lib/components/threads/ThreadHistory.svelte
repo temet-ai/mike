@@ -64,9 +64,9 @@ Entry bodies are shown whole.
 							<p class="th-facts">
 								{#if entry.session_uuid}
 									Session
-									<a href={resolve('/sessions/[sessionId]', { sessionId: entry.session_uuid })}
-										>{entry.session_uuid}</a
-									>
+									<a href={resolve('/sessions/[sessionId]', { sessionId: entry.session_uuid })}>
+										{entry.session_uuid}
+									</a>
 								{/if}
 								{#if entry.commit_sha}
 									Commit <code>{entry.commit_sha}</code>

@@ -1,8 +1,8 @@
 <script lang="ts">
-		import { GitCompareArrows, Info, RefreshCw } from '@lucide/svelte';
+	import { GitCompareArrows, Info, RefreshCw } from '@lucide/svelte';
 	import { getContext } from 'svelte';
 	import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import CopyIconButton from '$lib/components/shared/CopyIconButton.svelte';
@@ -60,13 +60,15 @@ import type { ResolvedPathname } from '$app/types';
 
 	const groups = $derived.by<OriginGroup[]>(() => {
 		if (!report) return [];
-		const built = [...Map.groupBy(report.only_on_wire, (row) => row.origin)].map(([origin, rows]) => ({
-			origin,
-			label: originLabel(origin),
-			count: report.only_on_wire_by_origin[origin] ?? rows.length,
-			quiet: isHousekeepingOrigin(origin),
-			rows
-		}));
+		const built = [...Map.groupBy(report.only_on_wire, (row) => row.origin)].map(
+			([origin, rows]) => ({
+				origin,
+				label: originLabel(origin),
+				count: report.only_on_wire_by_origin[origin] ?? rows.length,
+				quiet: isHousekeepingOrigin(origin),
+				rows
+			})
+		);
 		const rank = (g: OriginGroup): number => (g.quiet ? 2 : g.origin === 'primary' ? 0 : 1);
 		return built.sort(
 			(a, b) => rank(a) - rank(b) || b.count - a.count || a.label.localeCompare(b.label)
@@ -156,9 +158,9 @@ import type { ResolvedPathname } from '$app/types';
 >
 	{#snippet headerActions()}
 		{#if report}
-			<span class="rc-meta" data-slot="session-reconcile-summary"
-				>{report.mod_steps} steps · {report.wire_requests} requests · {report.matched} matched</span
-			>
+			<span class="rc-meta" data-slot="session-reconcile-summary">
+				{report.mod_steps} steps · {report.wire_requests} requests · {report.matched} matched
+			</span>
 		{/if}
 	{/snippet}
 	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
@@ -170,11 +172,7 @@ import type { ResolvedPathname } from '$app/types';
 			</div>
 		{/if}
 		{#if error}
-			<LoadErrorBanner
-				title="Couldn't load the step comparison"
-				detail={error}
-				onRetry={reload}
-			/>
+			<LoadErrorBanner title="Couldn't load the step comparison" detail={error} onRetry={reload} />
 		{:else if data && !data.available}
 			<p class="rc-note" data-slot="session-reconcile-unavailable">
 				{data.reason ?? 'The step comparison is not available.'}
@@ -187,9 +185,9 @@ import type { ResolvedPathname } from '$app/types';
 			{#if report.continues}
 				<p class="rc-continues">
 					Continues session
-					<a class="rc-link rc-link--active" href={sessionHref(report.continues)}
-						>{report.continues}</a
-					>
+					<a class="rc-link rc-link--active" href={sessionHref(report.continues)}>
+						{report.continues}
+					</a>
 					<CopyIconButton getText={() => report.continues} label="Copy session id" />
 				</p>
 			{/if}
@@ -260,9 +258,9 @@ import type { ResolvedPathname } from '$app/types';
 							{#each groups as group (group.origin)}
 								<tbody class:rc-quiet={group.quiet} data-origin={group.origin}>
 									<tr>
-										<th scope="rowgroup" colspan="6" class="panel-subhd rc-group-head"
-											>{group.label} · {group.count}</th
-										>
+										<th scope="rowgroup" colspan="6" class="panel-subhd rc-group-head">
+											{group.label} · {group.count}
+										</th>
 									</tr>
 									{#each group.rows as row (row.request_id)}
 										<tr class="rc-row">
@@ -270,8 +268,10 @@ import type { ResolvedPathname } from '$app/types';
 												<a
 													class="rc-link"
 													class:rc-link--active={!group.quiet}
-													href={requestHref(row.request_id)}>#{row.request_id}</a
+													href={requestHref(row.request_id)}
 												>
+													#{row.request_id}
+												</a>
 											</td>
 											<td class="rc-id">{row.model ?? '—'}</td>
 											{@render usageCells(row.usage)}

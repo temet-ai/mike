@@ -46,17 +46,17 @@
 			<tbody>
 				<tr>
 					<td><code>MIKE_SWEEP_AT_STARTUP</code> (<code>--sweep-at-startup</code>)</td>
-					<td
-						>Opts in to deleting expired sessions. Defaults to <code>false</code> — off means nothing
-						is ever deleted.</td
-					>
+					<td>
+						Opts in to deleting expired sessions. Defaults to <code>false</code> — off means nothing is
+						ever deleted.
+					</td>
 				</tr>
 				<tr>
 					<td><code>MIKE_DEFAULT_TTL</code> (<code>--default-ttl</code>)</td>
-					<td
-						>How old an unpinned, unoverridden session has to be before the sweep deletes it.
-						Defaults to <code>"365d"</code>.</td
-					>
+					<td>
+						How old an unpinned, unoverridden session has to be before the sweep deletes it.
+						Defaults to <code>"365d"</code>.
+					</td>
 				</tr>
 			</tbody>
 		</table>
@@ -86,9 +86,9 @@
 		yet. Set it directly:
 	</p>
 	<p>
-		Use the actual inspect address from <a href={resolve('/help/guides/getting-started')}
-			>Getting started</a
-		>
+		Use the actual inspect address from <a href={resolve('/help/guides/getting-started')}>
+			Getting started
+		</a>
 		and your URL-encoded project path. Send <code>&#123;"ttl_secs": 604800&#125;</code>
 		as the JSON body to keep seven days. Confirm the target project before changing retention.
 	</p>

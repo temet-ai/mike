@@ -18,9 +18,9 @@
 	}
 </script>
 
-<button type="button" data-testid="harness-drop-toolcall" onclick={dropToolcall}
-	>Drop toolcall from legend</button
->
+<button type="button" data-testid="harness-drop-toolcall" onclick={dropToolcall}>
+	Drop toolcall from legend
+</button>
 <p data-testid="harness-selection">{JSON.stringify(selection)}</p>
 <div data-design="funk" style="background: var(--surface-bg); overflow-x: auto;">
 	<SessionFlowBoard

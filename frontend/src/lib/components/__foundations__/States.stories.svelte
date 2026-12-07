@@ -71,15 +71,21 @@
 				<table class="w-full">
 					<thead>
 						<tr class="border-b border-[var(--border-subtle)]">
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>State</th
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>Content</th
+								State
+							</th>
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
-								>Class</th
+								Content
+							</th>
+							<th
+								class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] px-4 py-2"
 							>
+								Class
+							</th>
 						</tr>
 					</thead>
 					<tbody>

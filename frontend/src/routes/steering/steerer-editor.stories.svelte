@@ -259,17 +259,17 @@
 		</style>
 		<div class="se-page">
 			<header class="se-header">
-				<a href={resolve('/steering?tab=fleet')} class="se-back" aria-label="Back to steerer fleet"
-					>←</a
-				>
+				<a href={resolve('/steering?tab=fleet')} class="se-back" aria-label="Back to steerer fleet">
+					←
+				</a>
 				<div class="se-header__titles">
 					<h2 class="se-title">Refocus</h2>
 					<span class="se-slug">refocus</span>
 				</div>
 				<div class="se-header__actions">
-					<a href={resolve('agents/3')} class="se-btn" target="_blank" rel="noopener"
-						>↗ Edit prompt</a
-					>
+					<a href={resolve('agents/3')} class="se-btn" target="_blank" rel="noopener">
+						↗ Edit prompt
+					</a>
 					<button type="button" class="se-btn se-btn--danger">🗑 Delete</button>
 				</div>
 			</header>
@@ -286,9 +286,9 @@
 						<select id="s-scope" class="se-select">
 							<option value="" selected>Global (all projects)</option>
 							<option value="/Users/dev/projects/my-project">/Users/dev/projects/my-project</option>
-							<option value="/Users/dev/projects/other-project"
-								>/Users/dev/projects/other-project</option
-							>
+							<option value="/Users/dev/projects/other-project">
+								/Users/dev/projects/other-project
+							</option>
 						</select>
 					</div>
 					<div class="se-field">
@@ -300,9 +300,9 @@
 					<div class="se-field se-field--row">
 						<label class="se-label" for="s-en">Enabled</label>
 						<button id="s-en" type="button" class="se-toggle se-toggle--on" aria-pressed="true">
-							<span class="se-toggle__track" aria-hidden="true"
-								><span class="se-toggle__thumb"></span></span
-							>
+							<span class="se-toggle__track" aria-hidden="true">
+								<span class="se-toggle__thumb"></span>
+							</span>
 							<span class="se-toggle__label">Enabled</span>
 						</button>
 					</div>
@@ -567,17 +567,17 @@
 		</style>
 		<div class="se-page">
 			<header class="se-header">
-				<a href={resolve('/steering?tab=fleet')} class="se-back" aria-label="Back to steerer fleet"
-					>←</a
-				>
+				<a href={resolve('/steering?tab=fleet')} class="se-back" aria-label="Back to steerer fleet">
+					←
+				</a>
 				<div class="se-header__titles">
 					<h2 class="se-title">Override Agent</h2>
 					<span class="se-slug">override-agent</span>
 				</div>
 				<div class="se-header__actions">
-					<a href={resolve('agents/7')} class="se-btn" target="_blank" rel="noopener"
-						>↗ Edit prompt</a
-					>
+					<a href={resolve('agents/7')} class="se-btn" target="_blank" rel="noopener">
+						↗ Edit prompt
+					</a>
 					<button type="button" class="se-btn se-btn--danger">🗑 Delete</button>
 				</div>
 			</header>
@@ -590,18 +590,18 @@
 					<ul class="se-warning-box__list">
 						<li>
 							<span class="icon">⚡</span>
-							<span
-								><strong>Command authority</strong> — the steerer can issue binding directives to the
-								target session. The session's Claude Code process will act on these messages as if they
-								came from the operator. Reserve for trusted, well-tested steerers only.</span
-							>
+							<span>
+								<strong>Command authority</strong> — the steerer can issue binding directives to the target
+								session. The session's Claude Code process will act on these messages as if they came
+								from the operator. Reserve for trusted, well-tested steerers only.
+							</span>
 						</li>
 						<li>
 							<span class="icon">⚡</span>
-							<span
-								><strong>Drive mode</strong> — the steerer actively redirects the session's next turn,
-								overriding the user's intended direction. This is the most invasive steering mode.</span
-							>
+							<span>
+								<strong>Drive mode</strong> — the steerer actively redirects the session's next turn,
+								overriding the user's intended direction. This is the most invasive steering mode.
+							</span>
 						</li>
 					</ul>
 					<p class="se-warning-box__footer">
@@ -618,9 +618,9 @@
 							<option value="redirect">Redirect</option>
 							<option value="command" selected>⚠ Command (high-impact)</option>
 						</select>
-						<span style="font-size:11px;color:var(--amber,#c49060);margin-top:2px;"
-							>The steerer can send binding directives to the session.</span
-						>
+						<span style="font-size:11px;color:var(--amber,#c49060);margin-top:2px;">
+							The steerer can send binding directives to the session.
+						</span>
 					</div>
 					<div class="se-field">
 						<label class="se-label" for="d-mode">Mode</label>
@@ -628,9 +628,9 @@
 							<option value="augment">Augment</option>
 							<option value="drive" selected>Drive (high-impact)</option>
 						</select>
-						<span style="font-size:11px;color:var(--rose,#b8849e);margin-top:2px;"
-							>Steerer actively redirects the session's next turn.</span
-						>
+						<span style="font-size:11px;color:var(--rose,#b8849e);margin-top:2px;">
+							Steerer actively redirects the session's next turn.
+						</span>
 					</div>
 				</fieldset>
 

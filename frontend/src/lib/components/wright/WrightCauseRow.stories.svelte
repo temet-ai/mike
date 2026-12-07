@@ -179,7 +179,9 @@
 		await expect(line).toHaveAttribute('title', LONG_STATEMENT);
 		await expect(line.scrollHeight).toBeLessThanOrEqual(line.clientHeight + 1);
 		// The whole text is one click away.
-		await userEvent.click(canvas.getByRole('button', { name: /Slow database queries/, expanded: false }));
+		await userEvent.click(
+			canvas.getByRole('button', { name: /Slow database queries/, expanded: false })
+		);
 		const full = canvasElement.querySelector('.cause__full') as HTMLElement;
 		await expect(full.textContent).toBe(LONG_STATEMENT);
 		await expect(canvas.queryByText(/observations/)).toBeNull();

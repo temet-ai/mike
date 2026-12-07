@@ -56,8 +56,10 @@
 				<button
 					type="button"
 					class="rounded-[2px] border border-[var(--status-danger-border)] px-2 py-0.5 text-label uppercase tracking-wider text-[var(--status-danger-fg)] hover:border-[var(--status-danger-fg)] hover:bg-[var(--status-danger-bg)]"
-					onclick={onRetry}>Retry</button
+					onclick={onRetry}
 				>
+					Retry
+				</button>
 			{/if}
 		</div>
 	{:else if loading}
@@ -126,9 +128,9 @@
 										class="flex flex-col gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2"
 									>
 										<div class="flex flex-wrap items-center justify-between gap-2">
-											<span class="font-mono text-xs text-[var(--text-1)]"
-												>{target.content_kind}</span
-											>
+											<span class="font-mono text-xs text-[var(--text-1)]">
+												{target.content_kind}
+											</span>
 											<span class="badge-nx {targetBadge.cls}">{targetBadge.label}</span>
 										</div>
 										<div
@@ -147,17 +149,15 @@
 										<div
 											class="flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-[var(--text-2)]"
 										>
-											<span
-												>{formatBytes(target.original_bytes)} → {formatBytes(
-													target.sent_bytes
-												)}</span
-											>
+											<span>
+												{formatBytes(target.original_bytes)} → {formatBytes(target.sent_bytes)}
+											</span>
 											{#if target.original_tokens !== null}
-												<span
-													>{formatCount(target.original_tokens)} → {target.sent_tokens !== null
+												<span>
+													{formatCount(target.original_tokens)} → {target.sent_tokens !== null
 														? formatCount(target.sent_tokens)
-														: '—'} tok</span
-												>
+														: '—'} tok
+												</span>
 											{/if}
 										</div>
 										{#if hasRange(stage) && (target.input_range.start !== target.input_range.end || target.output_range.start !== target.output_range.end)}
@@ -167,9 +167,9 @@
 											</div>
 										{/if}
 										<p class="text-label text-[var(--text-2)]">
-											<span class="uppercase tracking-wider text-[var(--text-3)]"
-												>{target.reason_code}</span
-											>
+											<span class="uppercase tracking-wider text-[var(--text-3)]">
+												{target.reason_code}
+											</span>
 											{#if target.detail}
 												<span> — {target.detail}</span>
 											{/if}

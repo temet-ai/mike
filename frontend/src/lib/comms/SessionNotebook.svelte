@@ -239,11 +239,7 @@
 						{/if}
 
 						<div class="snb-actions">
-							<Button
-								size="sm"
-								type="submit"
-								disabled={!canSubmit}
-							>
+							<Button size="sm" type="submit" disabled={!canSubmit}>
 								{submitting ? 'Saving' : 'Save note'}
 							</Button>
 							<Button

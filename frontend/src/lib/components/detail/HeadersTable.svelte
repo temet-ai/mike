@@ -152,9 +152,9 @@
 									{name}
 								{/if}
 							</td>
-							<td class="break-all px-3 py-2 font-mono text-[var(--text-strong)]"
-								>{displayHeaderValue(name, value)}</td
-							>
+							<td class="break-all px-3 py-2 font-mono text-[var(--text-strong)]">
+								{displayHeaderValue(name, value)}
+							</td>
 						</tr>
 					{/each}
 				{/if}

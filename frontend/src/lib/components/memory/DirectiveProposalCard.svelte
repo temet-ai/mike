@@ -119,8 +119,10 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 			type="button"
 			class="dpc-evidence-toggle"
 			aria-expanded={detail !== null}
-			onclick={() => void toggleEvidence()}>Every piece of evidence</button
+			onclick={() => void toggleEvidence()}
 		>
+			Every piece of evidence
+		</button>
 		{#if detail}
 			<ol class="dpc-evidence">
 				{#each detail.evidence as ev (ev.kind + ev.ref_id)}
@@ -133,9 +135,9 @@ sits inside `LessonCandidateList`, so this reads as one family with those cards 
 
 		{#if approving}
 			<div class="dpc-approve">
-				<label class="dpc-approve-label" for={`dpc-approve-${proposal.id}`}
-					>Approve this as a lesson (edit the text if you want):</label
-				>
+				<label class="dpc-approve-label" for={`dpc-approve-${proposal.id}`}>
+					Approve this as a lesson (edit the text if you want):
+				</label>
 				<textarea
 					id={`dpc-approve-${proposal.id}`}
 					class="dpc-approve-text"

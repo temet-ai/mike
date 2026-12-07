@@ -12,9 +12,7 @@
 	let { data }: Props = $props();
 
 	const profile = $derived(data.profile);
-	const models = $derived(
-		[...profile.models].sort((a, b) => b.request_count - a.request_count)
-	);
+	const models = $derived([...profile.models].sort((a, b) => b.request_count - a.request_count));
 
 	const BASIS_LABEL: Record<SettingBasis, string> = {
 		session_frozen: 'frozen when the session started',

@@ -46,8 +46,10 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 								class="ims-pick"
 								class:ims-pick--live={item.count > 0}
 								aria-label={`${item.label}: ${item.count}. Show them`}
-								onclick={() => onPick(item.tab)}>{item.count}</button
+								onclick={() => onPick(item.tab)}
 							>
+								{item.count}
+							</button>
 						</dd>
 					</div>
 				{/each}
@@ -78,8 +80,10 @@ and bottom, cyan-dim wash, as the Sessions orientation strip.
 					<dd class="ims-sub">
 						{#if latest}{`of ${latest.n} judged turns · `}{/if}<a
 							class="ims-link"
-							href="#imp-better">See the trend</a
+							href="#imp-better"
 						>
+							See the trend
+						</a>
 					</dd>
 				</div>
 			</dl>

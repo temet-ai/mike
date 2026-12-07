@@ -196,8 +196,9 @@
 					<Button
 						type="submit"
 						disabled={!disableReason.trim() || settingRowLoading['embedding.enabled']}
-						>Disable embedding</Button
 					>
+						Disable embedding
+					</Button>
 					<Button
 						type="button"
 						variant="outline"
@@ -205,8 +206,10 @@
 						onclick={() => {
 							disabling = false;
 							disableReason = '';
-						}}>Cancel</Button
+						}}
 					>
+						Cancel
+					</Button>
 				</div>
 			</form>
 		{/if}

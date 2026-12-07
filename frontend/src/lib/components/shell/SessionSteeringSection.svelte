@@ -89,7 +89,9 @@
 	let steerersLoading = $state(false);
 	let steerersError = $state<string | null>(null);
 	let selectedSteererValue = $state('');
-	const selectedSteererId = $derived(selectedSteererValue === '' ? null : Number(selectedSteererValue));
+	const selectedSteererId = $derived(
+		selectedSteererValue === '' ? null : Number(selectedSteererValue)
+	);
 	let enrolAuthority = $state<string>('supply_context');
 	let enrolMode = $state<string>('augment');
 	let enrolling = $state(false);
@@ -357,7 +359,7 @@
 			{#if common.text}
 				<span class="sss-common">{common.text}</span>
 			{/if}
-{#if !enrolPanelOpen}
+			{#if !enrolPanelOpen}
 				<button
 					type="button"
 					class="sss-enrol-btn"

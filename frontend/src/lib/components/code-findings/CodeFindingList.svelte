@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-import type { ResolvedPathname } from '$app/types';
+	import type { ResolvedPathname } from '$app/types';
 	import type { CodeFinding } from '$lib/api/codeFindings';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import { formatRelative } from '$lib/time';
@@ -63,9 +63,9 @@ import type { ResolvedPathname } from '$app/types';
 								not told
 							{/if}
 							{#if finding.delivered_via !== null && finding.delivered_request_id !== null}
-								<a class="cfl-link" href={requestHref(finding, finding.delivered_request_id)}
-									>request #{finding.delivered_request_id}</a
-								>
+								<a class="cfl-link" href={requestHref(finding, finding.delivered_request_id)}>
+									request #{finding.delivered_request_id}
+								</a>
 							{/if}
 						</span>
 					</div>

@@ -41,14 +41,14 @@
 						<span class="dt-th">
 							{#if column.tooltip}
 								{@const cut = column.label.lastIndexOf(' ') + 1}
-								{column.label.slice(0, cut)}<span class="dt-tail"
-									>{column.label.slice(cut)}<TooltipUI.Root>
+								{column.label.slice(0, cut)}<span class="dt-tail">
+									{column.label.slice(cut)}<TooltipUI.Root>
 										<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
 											<Info size={11} aria-hidden="true" />
 										</TooltipUI.Trigger>
 										<TooltipUI.Content side="top">{column.tooltip}</TooltipUI.Content>
-									</TooltipUI.Root></span
-								>
+									</TooltipUI.Root>
+								</span>
 							{:else}
 								{column.label}
 							{/if}

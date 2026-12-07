@@ -201,39 +201,39 @@
 >
 	{#snippet lede()}
 		Background workers that run across all sessions.
-		<span data-testid="judges-pointer"
-			>How <a class="st-env-link" href={resolve('/sessions/labelling')}>turns</a> and
-			<a class="st-env-link" href={resolve('/sessions/labelling?for=sessions')}>sessions</a> are
-			labelled is set on the Labelling page under Sessions.</span
-		>
+		<span data-testid="judges-pointer">
+			How <a class="st-env-link" href={resolve('/sessions/labelling')}>turns</a> and
+			<a class="st-env-link" href={resolve('/sessions/labelling?for=sessions')}>sessions</a> are labelled
+			is set on the Labelling page under Sessions.
+		</span>
 		What they cost is on the
-		<a class="st-env-link" href={resolve('/settings/integrations#openrouter')}
-			>Integrations page</a
-		>.
+		<a class="st-env-link" href={resolve('/settings/integrations#openrouter')}>
+			Integrations page
+		</a>.
 	{/snippet}
 
 	<div class="st-env" data-augmented-ui="tl-clip br-clip border">
 		<div class="st-env-status" aria-live="polite">
 			<span class="st-env-dot" class:st-env-dot--ok={openrouterConfigured} aria-hidden="true"
 			></span>
-			<span class="st-env-label"
-				>OpenRouter API key, used by the lesson relation detector:
+			<span class="st-env-label">
+				OpenRouter API key, used by the lesson relation detector:
 				{#if openrouterUsageError !== null}
 					<span class="st-env-missing">could not check ({openrouterUsageError})</span>
 				{:else if openrouterUsage === null}
 					<span class="st-env-missing">checking</span>
 				{:else if openrouterConfigured}
-					<span class="st-env-ok"
-						>configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-							>manage in Integrations</a
-						></span
-					>
+					<span class="st-env-ok">
+						configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+							manage in Integrations
+						</a>
+					</span>
 				{:else}
-					<span class="st-env-missing"
-						>not configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-							>set it up in Integrations</a
-						></span
-					>
+					<span class="st-env-missing">
+						not configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+							set it up in Integrations
+						</a>
+					</span>
 				{/if}
 			</span>
 		</div>

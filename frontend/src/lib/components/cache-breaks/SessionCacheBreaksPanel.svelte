@@ -86,9 +86,9 @@
 		titleTooltip="Requests that rewrote prompt cache they should have read, or resumed after it expired, and what changed the prompt."
 	>
 		{#snippet headerActions()}
-			<span class="scb-meta" data-slot="session-cache-breaks-summary"
-				>{plural(sum.breaks, 'break')} · {formatTokens(sum.tokens)} tokens rewritten</span
-			>
+			<span class="scb-meta" data-slot="session-cache-breaks-summary">
+				{plural(sum.breaks, 'break')} · {formatTokens(sum.tokens)} tokens rewritten
+			</span>
 		{/snippet}
 		<div class="scb-body" data-slot="session-cache-breaks-panel">
 			<CacheBreakGroups {groups} />

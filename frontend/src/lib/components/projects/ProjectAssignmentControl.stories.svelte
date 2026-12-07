@@ -218,9 +218,9 @@
 							>
 								<CheckCircle2 class="mt-0.5 shrink-0" size={14} aria-hidden="true" />
 								<span class="min-w-0 break-all">
-									Session assigned to <code class="text-[var(--text-strong)]"
-										>{assignedProject}</code
-									>.
+									Session assigned to <code class="text-[var(--text-strong)]">
+										{assignedProject}
+									</code>.
 								</span>
 							</div>
 						{/if}

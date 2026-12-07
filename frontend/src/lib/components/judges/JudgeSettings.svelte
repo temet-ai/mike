@@ -74,9 +74,9 @@ not used; with no configuration in use they are ordinary rows at the top of the 
 				{SETTING_TEXT[modelKey]?.description}
 			</p>{/if}
 		<div class="jst-pick">
-			<span class="jst-current"
-				>{modelValue || (inheritLabel ? `Inherited: ${inheritLabel}` : 'Not set')}</span
-			>
+			<span class="jst-current">
+				{modelValue || (inheritLabel ? `Inherited: ${inheritLabel}` : 'Not set')}
+			</span>
 			<ModelPickerPopover
 				currentValue={modelValue}
 				allowInherit={inheritLabel !== null}
@@ -109,9 +109,9 @@ not used; with no configuration in use they are ordinary rows at the top of the 
 		</div>
 		{#if liveId > 0}
 			<button type="button" class="jst-toggle" aria-expanded={open} onclick={() => (open = !open)}>
-				<DisclosureMarker {open} size={10} /><span
-					>Not used while configuration {liveId} is in use: model, instructions</span
-				>
+				<DisclosureMarker {open} size={10} /><span>
+					Not used while configuration {liveId} is in use: model, instructions
+				</span>
 			</button>
 			{#if open}
 				<div class="jst-unused" data-testid="not-used">{@render modelAndPrompt()}</div>

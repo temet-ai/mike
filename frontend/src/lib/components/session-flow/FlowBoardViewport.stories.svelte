@@ -92,7 +92,9 @@
 		const tallInner = canvasElement.querySelector<HTMLDivElement>(
 			'[data-frame="tall"] .fbv-inner'
 		)!;
-		const tallFrame = canvasElement.querySelector<HTMLDivElement>('[data-frame="tall"] .fbv-frame')!;
+		const tallFrame = canvasElement.querySelector<HTMLDivElement>(
+			'[data-frame="tall"] .fbv-frame'
+		)!;
 		await waitFor(() => expect(scaleOf(tallInner)).toBeCloseTo(0.55, 2));
 		await expect(tallFrame.getBoundingClientRect().height).toBeCloseTo(4000 * 0.55, 0);
 	}}

@@ -146,9 +146,9 @@
 				<div style="display:flex;flex-direction:column;gap:2px;">
 					<span class="st-name">Hard Commander</span>
 					<span class="st-slug">hard-commander</span>
-					<span class="st-desc"
-						>Experimental — issues binding commands to redirect session behaviour.</span
-					>
+					<span class="st-desc">
+						Experimental — issues binding commands to redirect session behaviour.
+					</span>
 				</div>
 				<div style="display:flex;gap:4px;flex-wrap:wrap;">
 					<span class="st-chip st-chip--command">⚠ command</span>

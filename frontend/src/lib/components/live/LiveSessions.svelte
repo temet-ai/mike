@@ -88,9 +88,9 @@
 								{:else}
 									<span class="ls-name ls-name--mono">{shortId}</span>
 								{/if}
-								<span class="ls-ts" title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}
-									>{formatRelative(session.last_seen, now)}</span
-								>
+								<span class="ls-ts" title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}>
+									{formatRelative(session.last_seen, now)}
+								</span>
 							</div>
 							<div class="ls-meta">
 								{#if hasTitle}
@@ -106,8 +106,9 @@
 								</span>
 								{#if avg !== null && avg !== undefined}
 									<span class="ls-sep">·</span>
-									<span title="Session-wide average request latency">avg {formatDuration(avg)}</span
-									>
+									<span title="Session-wide average request latency">
+										avg {formatDuration(avg)}
+									</span>
 								{/if}
 								<span class="ls-sep">·</span>
 								<span title={statusTooltip(status.kind)} class="ls-status ls-status--{status.kind}">

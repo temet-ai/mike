@@ -247,9 +247,9 @@
 						<option value="">Select a peer</option>
 						{#each peers as peer (peer.sessionId)}
 							{@const tokens = roleTokens(peer.identity.role)}
-							<option value={peer.sessionId}
-								>{peer.identity.label ?? tokens.label} · {shortSessionId(peer.sessionId)}</option
-							>
+							<option value={peer.sessionId}>
+								{peer.identity.label ?? tokens.label} · {shortSessionId(peer.sessionId)}
+							</option>
 						{/each}
 						<option value={CUSTOM_RECIPIENT}>Other (enter manually)</option>
 					</select>

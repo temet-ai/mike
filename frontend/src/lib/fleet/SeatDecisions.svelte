@@ -68,9 +68,9 @@
 	<div class="sd-head">
 		<Tooltip text={tip}>
 			{#snippet child({ props })}
-				<span class="machine sd-label" {...props}
-					>{label}{count === undefined ? '' : ` ${count}`}</span
-				>
+				<span class="machine sd-label" {...props}>
+					{label}{count === undefined ? '' : ` ${count}`}
+				</span>
 			{/snippet}
 		</Tooltip>
 		{#if mode !== null}<span class="sd-mode">{mode}</span>{/if}
@@ -84,9 +84,9 @@
 		{#each entries as entry (entry.id)}
 			<div class="sd-entry" role="listitem">
 				<span class="sd-time">{clock(entry.at)}</span>
-				<span class="sd-result" data-pushed={entry.result === 'pushed back' ? '' : undefined}
-					>{entry.result}</span
-				>
+				<span class="sd-result" data-pushed={entry.result === 'pushed back' ? '' : undefined}>
+					{entry.result}
+				</span>
 				<span class="sd-score">{scoreText(entry)}</span>
 			</div>
 		{:else}
@@ -146,8 +146,9 @@
 				{#each triage as entry (entry.id)}
 					<div class="sd-entry sd-entry--triage" role="listitem">
 						<span class="sd-time">{clock(entry.at)}</span>
-						<span class="sd-result">{entry.exitCode === null ? '—' : `exit ${entry.exitCode}`}</span
-						>
+						<span class="sd-result">
+							{entry.exitCode === null ? '—' : `exit ${entry.exitCode}`}
+						</span>
 						<span class="sd-text">{entry.line}</span>
 					</div>
 				{:else}

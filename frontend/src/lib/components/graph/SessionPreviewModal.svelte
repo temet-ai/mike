@@ -170,9 +170,9 @@
 			<div class="spm-body">
 				<h3 class="spm-title">{node.title}</h3>
 				<div class="spm-meta">
-					<span style:color={`var(${graphOutcomeColorVar(node.outcome)})`}
-						>{graphOutcomeLabel(node.outcome)}</span
-					>
+					<span style:color={`var(${graphOutcomeColorVar(node.outcome)})`}>
+						{graphOutcomeLabel(node.outcome)}
+					</span>
 					<span>{Math.round(node.similarity * 100)}% match</span>
 				</div>
 
@@ -187,30 +187,33 @@
 						size="sm"
 						onclick={() => {
 							retryCount += 1;
-						}}>Retry session stats</Button
+						}}
 					>
+						Retry session stats
+					</Button>
 				{:else if detail}
 					<div class="spm-stats">
 						<div class="spm-stat">
-							<span class="spm-stat__v"
-								>{formatCount(detail.total_requests ?? detail.summary.request_count)}</span
-							>
+							<span class="spm-stat__v">
+								{formatCount(detail.total_requests ?? detail.summary.request_count)}
+							</span>
 							<span class="spm-stat__l">Requests</span>
 						</div>
 						<div class="spm-stat">
 							<span
 								class="spm-stat__v"
 								title={totalTokens !== null ? totalTokens.toLocaleString('en-US') : undefined}
-								>{formatCompactCount(totalTokens)}</span
 							>
+								{formatCompactCount(totalTokens)}
+							</span>
 							<span class="spm-stat__l">Tokens</span>
 						</div>
 						<div class="spm-stat">
-							<span class="spm-stat__v"
-								>{detail.quality?.quality_score != null
+							<span class="spm-stat__v">
+								{detail.quality?.quality_score != null
 									? `${Math.round(detail.quality.quality_score * 100)}%`
-									: '—'}</span
-							>
+									: '—'}
+							</span>
 							<span class="spm-stat__l">Quality</span>
 						</div>
 					</div>

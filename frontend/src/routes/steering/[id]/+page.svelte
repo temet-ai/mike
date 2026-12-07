@@ -885,9 +885,9 @@
 							>
 								Help me write this →
 							</button>
-							<span class="gf-assist-err-msg"
-								>{assistError ?? 'Could not reach the model. Fill in the fields below.'}</span
-							>
+							<span class="gf-assist-err-msg">
+								{assistError ?? 'Could not reach the model. Fill in the fields below.'}
+							</span>
 						</div>
 					{:else if assistState === 'suggestion' && assistSuggestion}
 						<div class="gf-suggestion" data-augmented-ui="tl-clip br-clip border">
@@ -914,30 +914,30 @@
 									{/if}
 								</div>
 								<div class="gf-rationale-field">
-									<span class="gf-rationale-label"
-										>Authority: {AUTHORITY_LABELS[assistSuggestion.authority]}<HelpHint
+									<span class="gf-rationale-label">
+										Authority: {AUTHORITY_LABELS[assistSuggestion.authority]}<HelpHint
 											slug="steering-authority"
-										/></span
-									>
+										/>
+									</span>
 									{#if assistRationale.authority}
 										<p class="gf-rationale-why">↳ {assistRationale.authority}</p>
 									{/if}
 								</div>
 								<div class="gf-rationale-field">
-									<span class="gf-rationale-label"
-										>Mode: {STEERING_MODE_LABELS[assistSuggestion.mode]}<HelpHint
+									<span class="gf-rationale-label">
+										Mode: {STEERING_MODE_LABELS[assistSuggestion.mode]}<HelpHint
 											slug="steering-mode"
-										/></span
-									>
+										/>
+									</span>
 									{#if assistRationale.mode}
 										<p class="gf-rationale-why">↳ {assistRationale.mode}</p>
 									{/if}
 								</div>
 								{#if assistSuggestion.config.confidence_threshold != null}
 									<div class="gf-rationale-field">
-										<span class="gf-rationale-label"
-											>Confidence threshold: {assistSuggestion.config.confidence_threshold}</span
-										>
+										<span class="gf-rationale-label">
+											Confidence threshold: {assistSuggestion.config.confidence_threshold}
+										</span>
 										{#if assistRationale.confidence_threshold}
 											<p class="gf-rationale-why">↳ {assistRationale.confidence_threshold}</p>
 										{/if}
@@ -945,9 +945,9 @@
 								{/if}
 								{#if assistSuggestion.config.debounce_turns != null}
 									<div class="gf-rationale-field">
-										<span class="gf-rationale-label"
-											>Debounce: {assistSuggestion.config.debounce_turns} turns</span
-										>
+										<span class="gf-rationale-label">
+											Debounce: {assistSuggestion.config.debounce_turns} turns
+										</span>
 										{#if assistRationale.debounce_turns}
 											<p class="gf-rationale-why">↳ {assistRationale.debounce_turns}</p>
 										{/if}
@@ -983,9 +983,9 @@
 						data-augmented-ui="tl-clip br-clip border"
 					>
 						<span class="gf-radio-legend-backing">
-							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border"
-								>How forceful should corrections be?</span
-							>
+							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border">
+								How forceful should corrections be?
+							</span>
 						</span>
 						{#each ['supply_context', 'redirect', 'command'] as const as a (a)}
 							<label class="gf-radio-row" class:gf-radio-row--selected={authority === a}>
@@ -1001,29 +1001,29 @@
 								<div class="gf-radio-content">
 									<span class="gf-radio-label">{AUTHORITY_LABELS[a]}</span>
 									{#if a === 'supply_context'}
-										<span class="gf-radio-desc"
-											>Adds background info. Claude may use it or ignore it.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: gentle nudges, supplying forgotten context.</span
-										>
+										<span class="gf-radio-desc">
+											Adds background info. Claude may use it or ignore it.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: gentle nudges, supplying forgotten context.
+										</span>
 									{:else if a === 'redirect'}
-										<span class="gf-radio-desc"
-											>Suggests a change of direction. Claude can push back.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: catching mild drift, reorienting without interrupting.</span
-										>
+										<span class="gf-radio-desc">
+											Suggests a change of direction. Claude can push back.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: catching mild drift, reorienting without interrupting.
+										</span>
 									{:else if a === 'command'}
-										<span class="gf-radio-desc"
-											>Binding directive. Treated as operator instruction.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: well-tested steerers, critical tasks, hard stops.</span
-										>
-										<span class="gf-radio-warn"
-											>Use sparingly — commands override the session's own judgment.</span
-										>
+										<span class="gf-radio-desc">
+											Binding directive. Treated as operator instruction.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: well-tested steerers, critical tasks, hard stops.
+										</span>
+										<span class="gf-radio-warn">
+											Use sparingly — commands override the session's own judgment.
+										</span>
 									{/if}
 								</div>
 							</label>
@@ -1040,9 +1040,9 @@
 						data-augmented-ui="tl-clip br-clip border"
 					>
 						<span class="gf-radio-legend-backing">
-							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border"
-								>How should the correction arrive?</span
-							>
+							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border">
+								How should the correction arrive?
+							</span>
 						</span>
 						{#each ['augment', 'drive'] as const as m (m)}
 							<label class="gf-radio-row" class:gf-radio-row--selected={mode === m}>
@@ -1058,20 +1058,20 @@
 								<div class="gf-radio-content">
 									<span class="gf-radio-label">{STEERING_MODE_LABELS[m]}</span>
 									{#if m === 'augment'}
-										<span class="gf-radio-desc"
-											>Adds the correction alongside the session's existing context.</span
-										>
-										<span class="gf-radio-hint"
-											>Claude generates the next turn normally, with your correction in context.
-											Recommended for most steerers.</span
-										>
+										<span class="gf-radio-desc">
+											Adds the correction alongside the session's existing context.
+										</span>
+										<span class="gf-radio-hint">
+											Claude generates the next turn normally, with your correction in context.
+											Recommended for most steerers.
+										</span>
 									{:else if m === 'drive'}
-										<span class="gf-radio-desc"
-											>The steerer's message replaces the session's next turn entirely.</span
-										>
-										<span class="gf-radio-hint"
-											>Use only when augment has repeatedly failed to recapture the session.</span
-										>
+										<span class="gf-radio-desc">
+											The steerer's message replaces the session's next turn entirely.
+										</span>
+										<span class="gf-radio-hint">
+											Use only when augment has repeatedly failed to recapture the session.
+										</span>
 									{/if}
 								</div>
 							</label>
@@ -1123,10 +1123,10 @@
 							<span>Mode</span><span>{STEERING_MODE_LABELS[mode]}</span>
 						</div>
 						<div class="gf-summary-row">
-							<span>Model</span><span class="gf-mono"
-								>{model ||
-									`(inherit default${configuredDefaultModel ? `: ${configuredDefaultModel}` : ''})`}</span
-							>
+							<span>Model</span><span class="gf-mono">
+								{model ||
+									`(inherit default${configuredDefaultModel ? `: ${configuredDefaultModel}` : ''})`}
+							</span>
 						</div>
 						<div class="gf-summary-row">
 							<span>Confidence</span><span>{confidenceThreshold}</span>
@@ -1351,9 +1351,9 @@
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border"
-							>Basic information</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Basic information
+						</span>
 					</span>
 
 					<div class="se-field">
@@ -1457,8 +1457,9 @@
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">Steering prompt</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Steering prompt
+						</span>
 					</span>
 					<div class="se-field">
 						<label class="se-label" for="se-prompt"> Prompt anchor </label>
@@ -1592,9 +1593,9 @@ task is finished"></textarea>
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border"
-							>Evaluation config</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Evaluation config
+						</span>
 					</span>
 
 					<div class="se-field">

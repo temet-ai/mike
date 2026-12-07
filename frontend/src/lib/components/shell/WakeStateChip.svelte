@@ -16,7 +16,9 @@
 		<Badge variant="chip-muted" data-wake-axis="channel">{fields.delivery_channel}</Badge>
 		<Badge
 			variant={fields.wake_state === 'pushed' ? 'chip-active' : 'chip-muted'}
-			data-wake-axis="state">{label}</Badge
+			data-wake-axis="state"
 		>
+			{label}
+		</Badge>
 	</span>
 {/if}

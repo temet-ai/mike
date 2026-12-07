@@ -1,5 +1,5 @@
 <script lang="ts">
-		import { getContext } from 'svelte';
+	import { getContext } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { ArrowRight } from '@lucide/svelte';
 	import { formatCount, formatRelative } from '$lib/time';
@@ -101,7 +101,11 @@
 	}
 
 	function toggleGroup(key: string): void {
-		expandedGroups = new Set(expandedGroups.has(key) ? [...expandedGroups].filter((v) => v !== key) : [...expandedGroups, key]);
+		expandedGroups = new Set(
+			expandedGroups.has(key)
+				? [...expandedGroups].filter((v) => v !== key)
+				: [...expandedGroups, key]
+		);
 	}
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -124,7 +128,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		localCollapsedKeys = new Set(localCollapsedKeys.has(key) ? [...localCollapsedKeys].filter((v) => v !== key) : [...localCollapsedKeys, key]);
+		localCollapsedKeys = new Set(
+			localCollapsedKeys.has(key)
+				? [...localCollapsedKeys].filter((v) => v !== key)
+				: [...localCollapsedKeys, key]
+		);
 	}
 </script>
 
@@ -159,11 +167,11 @@
 					<p class="wbl-rules__note">checking prompt…</p>
 				{:else if classGroup.currentSampleStatus === 'error'}
 					<div class="wbl-rules__note wbl-rules__note--error">
-						<span
-							>couldn't load prompt content{classGroup.currentSampleError !== null
+						<span>
+							couldn't load prompt content{classGroup.currentSampleError !== null
 								? `: ${classGroup.currentSampleError}`
-								: ''}</span
-						>
+								: ''}
+						</span>
 						<button
 							type="button"
 							class="wbl-retry-btn"
@@ -183,9 +191,9 @@
 						{matches.length} edit{matches.length === 1 ? '' : 's'}
 						{matches.length === 1 ? 'changes' : 'change'} this
 					</span>
-					<span class="wbl-match-titles"
-						>{matches.map((m) => deriveRuleTitle(m.rule)).join(' · ')}</span
-					>
+					<span class="wbl-match-titles">
+						{matches.map((m) => deriveRuleTitle(m.rule)).join(' · ')}
+					</span>
 				{:else if totalEnabledRules === 0 && orderedRules.length > 0}
 					<span class="wbl-rules__note">
 						{orderedRules.length} rule{orderedRules.length === 1 ? '' : 's'}

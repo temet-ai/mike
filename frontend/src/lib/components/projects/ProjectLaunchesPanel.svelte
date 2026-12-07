@@ -74,7 +74,9 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		expandedLocal = new Set(expandedLocal.has(id) ? [...expandedLocal].filter((v) => v !== id) : [...expandedLocal, id]);
+		expandedLocal = new Set(
+			expandedLocal.has(id) ? [...expandedLocal].filter((v) => v !== id) : [...expandedLocal, id]
+		);
 	}
 
 	let confirmKillId = $state<number | null>(null);
@@ -163,9 +165,10 @@
 	>
 		{#snippet headerActions()}
 			{#if !loading && !errorMessage}
-				<span class="plp-count"
-					>{visibleRows.length} {visibleRows.length === 1 ? 'launch' : 'launches'}</span
-				>
+				<span class="plp-count">
+					{visibleRows.length}
+					{visibleRows.length === 1 ? 'launch' : 'launches'}
+				</span>
 			{/if}
 		{/snippet}
 		<div class="plp-toolbar">
@@ -217,9 +220,9 @@
 									<result.icon size={13} aria-hidden="true" />
 									<span>{result.label}</span>
 								</span>
-								<span class="plp-ts" title={absoluteTitle(row.created_at)}
-									>{formatRelative(row.created_at, now)}</span
-								>
+								<span class="plp-ts" title={absoluteTitle(row.created_at)}>
+									{formatRelative(row.created_at, now)}
+								</span>
 							</button>
 							<div class="plp-row__meta">
 								{#if row.session_uuid}
@@ -252,9 +255,9 @@
 											</Button>
 										</span>
 									{:else}
-										<Button variant="outline" size="sm" onclick={() => beginKillConfirm(row.id)}
-											>Kill</Button
-										>
+										<Button variant="outline" size="sm" onclick={() => beginKillConfirm(row.id)}>
+											Kill
+										</Button>
 									{/if}
 								{/if}
 							</div>
@@ -284,55 +287,57 @@
 
 									<div class="plp-grid">
 										<div class="plp-cell">
-											<span class="plp-cell__k">Folder</span><span class="plp-cell__v"
-												>{row.folder}</span
-											>
+											<span class="plp-cell__k">Folder</span><span class="plp-cell__v">
+												{row.folder}
+											</span>
 										</div>
 										{#if row.repo_root}
 											<div class="plp-cell">
-												<span class="plp-cell__k">Repo root</span><span class="plp-cell__v"
-													>{row.repo_root}</span
-												>
+												<span class="plp-cell__k">Repo root</span><span class="plp-cell__v">
+													{row.repo_root}
+												</span>
 											</div>
 										{/if}
 										<div class="plp-cell">
-											<span class="plp-cell__k">Placement</span><span class="plp-cell__v"
-												>{placementOf(row)}</span
-											>
+											<span class="plp-cell__k">Placement</span><span class="plp-cell__v">
+												{placementOf(row)}
+											</span>
 										</div>
 										{#if row.model}
 											<div class="plp-cell">
-												<span class="plp-cell__k">Model</span><span class="plp-cell__v"
-													>{row.model}</span
-												>
+												<span class="plp-cell__k">Model</span><span class="plp-cell__v">
+													{row.model}
+												</span>
 											</div>
 										{/if}
 										{#if row.agent}
 											<div class="plp-cell">
-												<span class="plp-cell__k">Agent</span><span class="plp-cell__v"
-													>{row.agent}</span
-												>
+												<span class="plp-cell__k">Agent</span><span class="plp-cell__v">
+													{row.agent}
+												</span>
 											</div>
 										{/if}
 										<div class="plp-cell">
 											<span class="plp-cell__k">Created</span><span
 												class="plp-cell__v"
 												title={absoluteTitle(row.created_at)}
-												>{formatRelative(row.created_at, now)}</span
 											>
+												{formatRelative(row.created_at, now)}
+											</span>
 										</div>
 										<div class="plp-cell">
 											<span class="plp-cell__k">Closed</span><span
 												class="plp-cell__v"
 												title={absoluteTitle(row.closed_at)}
-												>{row.closed_at ? formatRelative(row.closed_at, now) : '—'}</span
 											>
+												{row.closed_at ? formatRelative(row.closed_at, now) : '—'}
+											</span>
 										</div>
 										{#if row.close_reason}
 											<div class="plp-cell">
-												<span class="plp-cell__k">Close reason</span><span class="plp-cell__v"
-													>{row.close_reason}</span
-												>
+												<span class="plp-cell__k">Close reason</span><span class="plp-cell__v">
+													{row.close_reason}
+												</span>
 											</div>
 										{/if}
 									</div>

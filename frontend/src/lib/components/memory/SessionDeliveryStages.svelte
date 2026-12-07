@@ -23,7 +23,12 @@
 		for (const stage of stages) {
 			let entry = groups.find((g) => g.stage === stage.stage);
 			if (!entry) {
-				entry = { stage: stage.stage, reasons: [], total: 0, firstRequestId: stage.first_request_id };
+				entry = {
+					stage: stage.stage,
+					reasons: [],
+					total: 0,
+					firstRequestId: stage.first_request_id
+				};
 				groups.push(entry);
 			}
 			entry.reasons.push({
@@ -100,7 +105,10 @@
 	{/if}
 
 	{#if notApplied.length > 0}
-		<section class="sds-section sds-section--unchanged" aria-label="Stages that left requests unchanged">
+		<section
+			class="sds-section sds-section--unchanged"
+			aria-label="Stages that left requests unchanged"
+		>
 			<h4 class="sds-heading">Left requests unchanged ({notApplied.length})</h4>
 			{@render rows(notApplied, 'unchanged')}
 		</section>

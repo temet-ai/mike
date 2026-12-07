@@ -171,14 +171,16 @@
 				<div class="ori-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="ori-error-msg">Could not load OpenRouter usage: {usageError}</p>
 					{#if onRetryUsage}
-						<span class="ori-retry-backing"
-							><button
+						<span class="ori-retry-backing">
+							<button
 								type="button"
 								class="ori-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetryUsage?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetryUsage?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if usage === null}
@@ -189,9 +191,9 @@
 						No OpenRouter key configured yet. Steering runs without a spend account until one is
 						set.
 					</p>
-					<a href={resolve('/settings/steering')} class="ori-empty-link"
-						>Set it up in Steering settings</a
-					>
+					<a href={resolve('/settings/steering')} class="ori-empty-link">
+						Set it up in Steering settings
+					</a>
 				</div>
 			{:else if usage.credits_unavailable}
 				<div class="ori-stats" data-testid="openrouter-usage-stats">
@@ -210,9 +212,9 @@
 					<div class="ori-headline">
 						<span class="ori-headline-label">Credits remaining</span>
 						<span class="ori-headline-value">{formatUsd(usage.credits_remaining)}</span>
-						<span class="ori-headline-sub"
-							>of {formatUsd(usage.credits_total)} total · {formatUsd(usage.credits_used)} used</span
-						>
+						<span class="ori-headline-sub">
+							of {formatUsd(usage.credits_total)} total · {formatUsd(usage.credits_used)} used
+						</span>
 					</div>
 					<div class="ori-tiles">
 						{#each supportingStats as tile (tile.label)}
@@ -224,9 +226,9 @@
 						{/each}
 					</div>
 					<div class="ori-meta">
-						{#if usage.label}<span class="ori-meta-item"
-								>Key <code class="ori-key">{usage.label}</code></span
-							>{/if}
+						{#if usage.label}<span class="ori-meta-item">
+								Key <code class="ori-key">{usage.label}</code>
+							</span>{/if}
 						{#if usage.is_free_tier}<span class="ori-badge ori-badge--free">Free tier</span>{/if}
 					</div>
 				</div>
@@ -245,14 +247,16 @@
 				<div class="ori-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="ori-error-msg">Could not load steerer models: {steerersError}</p>
 					{#if onRetrySteerers}
-						<span class="ori-retry-backing"
-							><button
+						<span class="ori-retry-backing">
+							<button
 								type="button"
 								class="ori-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetrySteerers?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetrySteerers?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if steerers === null}
@@ -272,8 +276,8 @@
 								{#each group.consumers as consumer, i (consumer.display_name + '-' + i)}
 									<span class="ori-model-chip" class:ori-model-chip--disabled={!consumer.enabled}>
 										{consumer.display_name}{#if !consumer.enabled}<span class="ori-model-chip-off">
-												(disabled)</span
-											>{/if}
+												(disabled)
+											</span>{/if}
 									</span>
 								{/each}
 							</div>

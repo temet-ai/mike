@@ -131,9 +131,9 @@ real use, and why mike removed it when it did.
 						<code>{install.path}</code>
 						<span class="sfr-holds" data-quiet={label.quiet}>{label.text}</span>
 						{#if install.retired_at}
-							<span class="sfr-removed"
-								>{removedText(install.retired_reason, install.retired_at)}</span
-							>
+							<span class="sfr-removed">
+								{removedText(install.retired_reason, install.retired_at)}
+							</span>
 						{/if}
 					</li>
 				{/each}

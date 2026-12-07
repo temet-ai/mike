@@ -118,9 +118,9 @@
 						<span class="text-[0.8125rem] text-[var(--text-1)]">~/.claude/CLAUDE.md</span>
 					</SubRow>
 					<SubRow expandable={true} open={false} ariaLabel="rules global">
-						<span class="text-[0.8125rem] text-[var(--text-1)]"
-							>~/.claude/rules/agent-memory-hygiene.md</span
-						>
+						<span class="text-[0.8125rem] text-[var(--text-1)]">
+							~/.claude/rules/agent-memory-hygiene.md
+						</span>
 					</SubRow>
 				</ReminderSubgroup>
 			</SystemRemindersCard>

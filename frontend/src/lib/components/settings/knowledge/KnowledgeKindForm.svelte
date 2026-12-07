@@ -288,9 +288,9 @@
 	</p>
 
 	<div class="kk-actions">
-		<Button variant="outline" disabled={previewing || adding} onclick={() => void runPreview()}
-			>Preview</Button
-		>
+		<Button variant="outline" disabled={previewing || adding} onclick={() => void runPreview()}>
+			Preview
+		</Button>
 		<Button disabled={!previewed || previewing || adding} onclick={() => void add()}>
 			{adding ? 'Adding' : 'Add source'}
 		</Button>

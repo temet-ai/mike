@@ -54,8 +54,9 @@
 									New rule
 								</legend>
 								<div class="space-y-1">
-									<label for="sheet-rule-kind" class="text-[var(--text-2)] text-xs">Rule kind</label
-									>
+									<label for="sheet-rule-kind" class="text-[var(--text-2)] text-xs">
+										Rule kind
+									</label>
 									<select
 										id="sheet-rule-kind"
 										class="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[var(--text-1)] text-sm outline-none focus:ring-1 focus:ring-[var(--status-info-fg)]"
@@ -65,9 +66,9 @@
 									</select>
 								</div>
 								<div class="space-y-1">
-									<label for="sheet-rule-value" class="text-[var(--text-2)] text-xs"
-										>Match value</label
-									>
+									<label for="sheet-rule-value" class="text-[var(--text-2)] text-xs">
+										Match value
+									</label>
 									<input
 										id="sheet-rule-value"
 										type="text"

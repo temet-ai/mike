@@ -86,9 +86,9 @@
 						</div>
 					</DataTableCell>
 					<DataTableCell mono tone="quiet">{kindSource(k)}</DataTableCell>
-					<DataTableCell align="end" mono class="kk-count"
-						>{formatCount(k.stats.items)}</DataTableCell
-					>
+					<DataTableCell align="end" mono class="kk-count">
+						{formatCount(k.stats.items)}
+					</DataTableCell>
 					<DataTableCell align="end" class="kk-count">
 						<div class="kk-two kk-two--end">
 							<StatusMark
@@ -141,9 +141,9 @@
 					</DataTableCell>
 					<DataTableCell wrap={false}>
 						<div class="kk-actions">
-							<Button variant="ghost" size="sm" onclick={() => onTune(k.kind)}
-								>Tune<span class="sr-only"> {k.label}</span></Button
-							>
+							<Button variant="ghost" size="sm" onclick={() => onTune(k.kind)}>
+								Tune<span class="sr-only"> {k.label}</span>
+							</Button>
 							<span class="kk-slot">
 								{#if !k.built_in}
 									<Button
