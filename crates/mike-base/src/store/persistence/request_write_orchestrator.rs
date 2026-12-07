@@ -18,10 +18,21 @@ impl PersistHandle {
         is_new_session: bool,
         id_mode: IdMode,
     ) -> Result<RequestInsertOutcome, PersistError> {
+        if let Some(early) = fallback_id_skip_outcome(id_mode, req) {
+            return Ok(early);
+        }
+        let written = self.write_request_initial(req, is_new_session, id_mode).await;
+        self.note_capture_write_outcome(&written);
+        written
+    }
+
+    async fn write_request_initial(
+        &self,
+        req: &InterceptedRequest,
+        is_new_session: bool,
+        id_mode: IdMode,
+    ) -> Result<RequestInsertOutcome, PersistError> {
         crate::metrics::time_db("insert_request_initial", async move {
-            if let Some(early) = fallback_id_skip_outcome(id_mode, req) {
-                return Ok(early);
-            }
             let req = super::text_sanitize::request_with_clean_text(req);
             let req = req.as_ref();
             let is_new_session = is_new_session && !self.session_set_up(&req.session_id);

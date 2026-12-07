@@ -134,6 +134,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use tokio::sync::RwLock;
 
+pub use capture_write_memo::CaptureWriteCounts;
 pub use error::PersistError;
 pub use operator_turns::JudgeCandidateRow;
 pub use rehydrate::SessionSummaryRow;

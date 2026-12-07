@@ -8,10 +8,30 @@
 //! Another machine writing to the shared database no longer hides a stall here.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
 
+use super::capture_retry::{self, WriteFailure};
 use super::{PersistError, PersistHandle};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptureWriteCounts {
+    pub saved: u64,
+    pub failed: u64,
+}
+
+impl CaptureWriteCounts {
+    pub fn show_captures_saved(self) -> bool {
+        self.saved > 0 && self.failed == 0
+    }
+}
+
+#[derive(Default)]
+struct CaptureWriteOutcomes {
+    saved: AtomicU64,
+    failed: AtomicU64,
+}
 
 #[derive(Default)]
 struct LatestCaptureWrite(Mutex<Option<DateTime<Utc>>>);
@@ -39,6 +59,26 @@ impl PersistHandle {
     /// Records that a request created at `at` was committed to `requests.requests`.
     pub fn note_capture_write(&self, at: DateTime<Utc>) {
         self.memo::<LatestCaptureWrite>().advance(at);
+    }
+
+    pub fn note_capture_write_outcome<T>(&self, written: &Result<T, PersistError>) {
+        let outcomes = self.memo::<CaptureWriteOutcomes>();
+        let counter = match written {
+            Ok(_) => &outcomes.saved,
+            Err(error) => match capture_retry::classify(error) {
+                WriteFailure::Refused(_) => return,
+                WriteFailure::Temporary(_) | WriteFailure::Other(_) => &outcomes.failed,
+            },
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn take_capture_write_counts(&self) -> CaptureWriteCounts {
+        let outcomes = self.memo::<CaptureWriteOutcomes>();
+        CaptureWriteCounts {
+            saved: outcomes.saved.swap(0, Ordering::Relaxed),
+            failed: outcomes.failed.swap(0, Ordering::Relaxed),
+        }
     }
 
     pub async fn latest_capture_write_at(&self) -> Result<Option<DateTime<Utc>>, PersistError> {
