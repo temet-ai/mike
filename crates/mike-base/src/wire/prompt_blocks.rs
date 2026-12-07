@@ -99,9 +99,9 @@ pub fn parse_system_blocks(body: &Value) -> Result<BlockTriple, UnknownShapeReas
         }
     };
 
-    if arr.len() != 3 {
+    let Some(role_body_index) = arr.len().checked_sub(1).filter(|_| arr.len() >= 3) else {
         return Err(UnknownShapeReason::NonThreeBlock { len: arr.len() });
-    }
+    };
 
     for (i, block) in arr.iter().enumerate() {
         let is_text_block = block
@@ -114,7 +114,7 @@ pub fn parse_system_blocks(body: &Value) -> Result<BlockTriple, UnknownShapeReas
         }
     }
 
-    let block2_text = match arr[2].get("text").and_then(|v| v.as_str()) {
+    let block2_text = match arr[role_body_index].get("text").and_then(|v| v.as_str()) {
         Some(s) => s.to_string(),
         None => return Err(UnknownShapeReason::Block2TextMissing),
     };
@@ -180,8 +180,8 @@ pub fn parse_identity_blocks(body: &Value) -> Result<IdentityBlocks, UnknownShap
 pub fn block2_is_globally_scoped(body: &Value) -> bool {
     body.get("system")
         .and_then(Value::as_array)
-        .and_then(|arr| arr.get(2))
-        .is_some_and(crate::cache_scope::is_globally_scoped)
+        .and_then(|arr| crate::cache_scope::last_global_index(arr.as_slice()))
+        .is_some_and(|index| index >= usize::from(ROLE_BODY_STRIP_INDEX))
 }
 
 #[cfg(test)]
