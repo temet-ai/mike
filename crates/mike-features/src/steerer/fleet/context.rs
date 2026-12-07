@@ -133,6 +133,15 @@ impl DebounceLedger {
     }
 }
 
+#[cfg(test)]
+pub fn forget_debounce(session_id: &str) {
+    if let Read::Known(Some(entries)) = DEBOUNCE.entries(session_id) {
+        for (subkey, _) in entries {
+            DEBOUNCE.delete(session_id, &subkey);
+        }
+    }
+}
+
 pub fn ledger_for<'m>(
     debounce: &'m mut HashMap<(String, i64), DebounceLedger>,
     session_id: &str,
