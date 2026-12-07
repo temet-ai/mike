@@ -195,6 +195,25 @@ impl PersistHandle {
         .await
     }
 
+    pub async fn machine_names(
+        &self,
+        machines: &[Uuid],
+    ) -> Result<Vec<(Uuid, String)>, PersistError> {
+        if machines.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("machine_names", async move {
+            let names: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT machine_uuid, name FROM projects.machines WHERE machine_uuid = ANY($1)",
+            )
+            .bind(machines)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(names)
+        })
+        .await
+    }
+
     pub async fn machine_location_root(
         &self,
         project_id: i64,

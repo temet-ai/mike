@@ -339,6 +339,7 @@ mod tests {
                 "schedule",
                 "scope",
                 "owner_machine_uuid",
+                "owner_machine_name",
                 "enabled",
                 "state",
                 "last_started_at",
