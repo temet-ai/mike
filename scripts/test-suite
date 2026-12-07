@@ -72,7 +72,7 @@ run_e2e() {
 run_script_tests() {
   phase "Fast/DB source classification" "$SCRIPT_DIR/check-test-tiers" &&
     phase "Runner and release regression tests" python3 -m unittest discover -s "$SCRIPT_DIR/tests" &&
-    phase "Knowledge collector tests" env PYTHONPATH="$SCRIPT_DIR" python3 -m unittest knowledge.test_collector &&
+    phase "Knowledge collector tests" env PYTHONPATH="$SCRIPT_DIR" python3 -m unittest knowledge.test_collector knowledge.test_machine &&
     phase "Release, recovery, publication and privacy contracts" "$SCRIPT_DIR/test-release-contracts" &&
     phase "Rust lint policy" "$SCRIPT_DIR/test-rust-lint-policy" &&
     phase "Call-site lookup" "$SCRIPT_DIR/test-callsites" &&
@@ -81,6 +81,7 @@ run_script_tests() {
     phase "Deploy fleet guard" "$SCRIPT_DIR/test-fleet-deploy-guard" &&
     phase "Deploy and heavy build decisions" "$SCRIPT_DIR/test-deploy-build" &&    phase "Deploy migration guard" "$SCRIPT_DIR/test-migration-guard" &&
     phase "ha deploy and swap" "$SCRIPT_DIR/test-ha-deploy" &&
+    phase "Deploy machine-state wait" "$SCRIPT_DIR/test-deploy-machine-wait" &&
     phase "Build sweep" "$SCRIPT_DIR/test-cargo-target-sweep" &&
     phase "Leftover sweep" "$SCRIPT_DIR/test-leftover-sweep" &&
     phase "User guide checker" "$SCRIPT_DIR/test-check-user-guide" &&
