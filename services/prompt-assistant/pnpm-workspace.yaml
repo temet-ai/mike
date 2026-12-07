@@ -10,3 +10,7 @@ minimumReleaseAgeExclude:
   - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.328'
   - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.328'
   - '@anthropic-ai/claude-agent-sdk@0.3.328'
+# Bound every override at its major. @modelcontextprotocol/sdk holds cross-spawn
+# below the 7.1.1 fix.
+overrides:
+  cross-spawn: '>=7.1.1 <8'
