@@ -499,8 +499,8 @@ file = "crates/mike-base/src/store/persistence/id_cache.rs"
 name = "Bounded.entries"
 kind = "cache_of"
 table = "sessions.sessions"
-reason = "IdCache maps: session uuid to id and project path to id"
-clear_ok = [{ fn = "clear", reason = "called only by forget_sessions and forget_projects, which drop the maps after a write to sessions or projects" }]
+reason = "IdCache map: session uuid to id"
+clear_ok = [{ fn = "clear", reason = "called only by forget_sessions, which drops the map after a write to sessions" }]
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/migrations.rs"
@@ -1407,18 +1407,19 @@ kind = "display_only"
 reason = "memory keeper health for the health page"
 
 [[store]]
-file = "crates/mike-lessons/src/recall_injector/topic_memory.rs"
-name = "MEMORY"
-kind = "local"
-reason = "the TopicMemory instance"
-owner = "#627"
+file = "crates/mike-lessons/src/recall_injector/recall_topics/mod.rs"
+name = "RecallTopics"
+kind = "cache_of"
+table = "memory.recall_topics"
+reason = "recall topic answers per project id, written through to memory.recall_topics and reloaded on its change generation"
 
 [[store]]
-file = "crates/mike-lessons/src/recall_injector/topic_memory.rs"
-name = "TopicMemory"
-kind = "local"
-reason = "recall topic memory per project"
-owner = "#627"
+file = "crates/mike-base/src/store/persistence/project_state/session_map.rs"
+name = "SessionProjectMap.0"
+kind = "cache_of"
+table = "sessions.sessions"
+reason = "session uuid to its live project id, loaded at boot and kept current from the sessions change feed"
+clear_ok = [{ fn = "replace_all", reason = "reloads every placed session's project from sessions.sessions at boot and on a change-feed resync" }]
 
 [[store]]
 file = "crates/mike-lessons/src/reminders/supply_floor/mod.rs"
