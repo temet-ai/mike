@@ -57,7 +57,7 @@ fn model(value: &str) -> serde_json::Value {
 }
 
 #[test]
-fn provider_unknown_to_an_up_build_is_refused_and_names_it() {
+fn provider_unknown_to_an_up_build_is_refused_and_names_it() -> anyhow::Result<()> {
     let old = caps(&[
         (Capability::Provider(Provider::OpenRouter), true),
         (Capability::OpenRouterKey, true),
@@ -66,68 +66,75 @@ fn provider_unknown_to_an_up_build_is_refused_and_names_it() {
         machine("omit", true, knows_all(&[(Capability::AgyCli, true)])),
         machine("infra", true, old),
     ];
-    let refusal = check(
+    let Err(refusal) = check(
         "judge_worker.model",
         &model("agy/gemini-low"),
         &ProviderPolicy::default(),
         &machines,
-    )
-    .expect_err("an up build that does not know agy refuses the write");
+    ) else {
+        anyhow::bail!("an up build that does not know agy refuses the write");
+    };
     assert_eq!(refusal.machines, ["infra (build abc123def)"]);
     assert!(refusal.reason.contains("agy"), "{}", refusal.reason);
+    Ok(())
 }
 
 #[test]
-fn provider_no_up_machine_can_run_is_refused() {
+fn provider_no_up_machine_can_run_is_refused() -> anyhow::Result<()> {
     let machines = [
         machine("omit", true, knows_all(&[(Capability::AgyCli, false)])),
         machine("mac", true, knows_all(&[(Capability::AgyCli, false)])),
         machine("deus", false, knows_all(&[(Capability::AgyCli, true)])),
     ];
-    let refusal = check(
+    let Err(refusal) = check(
         "steerer.model",
         &model("agy/gemini-low"),
         &ProviderPolicy::default(),
         &machines,
-    )
-    .expect_err("no up machine can run agy");
+    ) else {
+        anyhow::bail!("no up machine can run agy");
+    };
     assert!(refusal.reason.contains("no machine that is up"), "{}", refusal.reason);
+    Ok(())
 }
 
 #[test]
-fn partially_runnable_value_is_stored_with_not_run_on() {
+fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
     let machines = [
         machine("omit", true, knows_all(&[(Capability::AgyCli, true)])),
         machine("infra", true, knows_all(&[(Capability::AgyCli, false)])),
         machine("ha", true, Capabilities::default()),
     ];
-    let not_run_on = check(
+    let Ok(not_run_on) = check(
         "decisions.model",
         &model("agy/gemini-low"),
         &ProviderPolicy::default(),
         &machines[..2],
-    )
-    .expect("omit can run it");
+    ) else {
+        anyhow::bail!("omit can run it");
+    };
     let names: Vec<&str> = not_run_on.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["infra"]);
     assert!(not_run_on[0].reason.contains("cli:agy"), "{}", not_run_on[0].reason);
 
-    let not_run_on = check(
+    let Ok(not_run_on) = check(
         "decisions.model",
         &model("claude/haiku"),
         &ProviderPolicy::default(),
         &machines,
-    )
-    .expect("an unknown build is not refused for a baseline provider");
+    ) else {
+        anyhow::bail!("an unknown build is not refused for a baseline provider");
+    };
     let ha = not_run_on.iter().find(|row| row.name == "ha");
     assert!(
         ha.is_some_and(|row| row.reason.starts_with("unknown (build")),
         "{not_run_on:?}"
     );
+    Ok(())
 }
 
 #[test]
-fn unknown_build_refuses_only_providers_newer_than_baseline() {
+fn unknown_build_refuses_only_providers_newer_than_baseline() -> anyhow::Result<()> {
     let machines = [
         machine(
             "omit",
@@ -151,26 +158,29 @@ fn unknown_build_refuses_only_providers_newer_than_baseline() {
         check("judge_worker.model", &model("agy/gemini-low"), &ProviderPolicy::default(), &machines)
             .is_err()
     );
+    Ok(())
 }
 
 #[test]
-fn llm_provider_switch_checks_tier_models() {
+fn llm_provider_switch_checks_tier_models() -> anyhow::Result<()> {
     let machines = [machine("omit", true, knows_all(&[(Capability::CodexCli, false)]))];
-    let refusal = check(
+    let Err(refusal) = check(
         "llm.provider",
         &model("codex"),
         &ProviderPolicy::default(),
         &machines,
-    )
-    .expect_err("switching every tier to codex needs a machine that runs codex");
+    ) else {
+        anyhow::bail!("switching every tier to codex needs a machine that runs codex");
+    };
     assert!(refusal.reason.contains("codex/"), "{}", refusal.reason);
     assert!(
         check("llm.provider", &model("per_role"), &ProviderPolicy::default(), &machines).is_ok()
     );
+    Ok(())
 }
 
 #[test]
-fn side_call_chain_is_refused_only_when_no_link_runs_anywhere() {
+fn side_call_chain_is_refused_only_when_no_link_runs_anywhere() -> anyhow::Result<()> {
     let machines = [machine(
         "omit",
         true,
@@ -183,15 +193,17 @@ fn side_call_chain_is_refused_only_when_no_link_runs_anywhere() {
     );
     let chain = serde_json::json!(["local/gemma-4-12b"]);
     assert!(check("side_calls.models", &chain, &ProviderPolicy::default(), &machines).is_err());
+    Ok(())
 }
 
 #[test]
-fn unchecked_key_is_never_refused() {
+fn unchecked_key_is_never_refused() -> anyhow::Result<()> {
     let machines = [machine("omit", true, knows_all(&[]))];
     assert_eq!(
         check("embedding.url", &model("http://x"), &ProviderPolicy::default(), &machines),
         Ok(Vec::new())
     );
+    Ok(())
 }
 
 mod db {

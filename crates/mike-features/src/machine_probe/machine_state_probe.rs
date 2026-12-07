@@ -1,7 +1,6 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use axum::http::{HeaderMap, HeaderValue, header};
 use tokio_util::task::TaskTracker;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -150,15 +149,11 @@ async fn sidecar_user_agent_recorded_without_await() {
     assert!(!throttle.admit(Duration::from_secs(59)));
     assert!(throttle.admit(Duration::from_secs(61)));
 
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::USER_AGENT,
-        HeaderValue::from_static("proxy-forward/0.9.1+abc1234 health"),
-    );
+    let user_agent = Some("proxy-forward/0.9.1+abc1234 health");
     let tracker = TaskTracker::new();
     let (sent, received) = mpsc::channel();
     let throttle = SidecarThrottle::default();
-    let spawned = note_sidecar_with(&headers, &throttle, Duration::ZERO, |version| {
+    let spawned = note_sidecar_with(user_agent, &throttle, Duration::ZERO, |version| {
         tracker.spawn(std::future::pending::<()>());
         let _ = sent.send(version);
     });
@@ -166,7 +161,7 @@ async fn sidecar_user_agent_recorded_without_await() {
     assert_eq!(tracker.len(), 1);
     assert_eq!(received.try_recv().ok().as_deref(), Some("0.9.1+abc1234"));
 
-    let again = note_sidecar_with(&headers, &throttle, Duration::from_secs(30), |_| {
+    let again = note_sidecar_with(user_agent, &throttle, Duration::from_secs(30), |_| {
         tracker.spawn(std::future::pending::<()>());
     });
     assert!(!again);

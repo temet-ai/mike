@@ -2,8 +2,6 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::http::{HeaderMap, header};
-
 use crate::base_state::BaseState;
 
 pub const SIDECAR_RECORD_GAP: Duration = Duration::from_secs(60);
@@ -62,16 +60,12 @@ fn since_start() -> Duration {
 }
 
 pub fn note_sidecar_with(
-    headers: &HeaderMap,
+    user_agent: Option<&str>,
     throttle: &SidecarThrottle,
     since_start: Duration,
     record: impl FnOnce(String),
 ) -> bool {
-    let Some(version) = headers
-        .get(header::USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .and_then(sidecar_version)
-    else {
+    let Some(version) = user_agent.and_then(sidecar_version) else {
         return false;
     };
     if !throttle.admit(since_start) {
@@ -81,13 +75,13 @@ pub fn note_sidecar_with(
     true
 }
 
-pub fn note_sidecar(state: &BaseState, headers: &HeaderMap) {
+pub fn note_sidecar(state: &BaseState, user_agent: Option<&str>) {
     let Some(persist) = state.persist().cloned() else {
         return;
     };
     let tracker = state.tracker.clone();
     note_sidecar_with(
-        headers,
+        user_agent,
         SidecarThrottle::global(),
         since_start(),
         |version| {

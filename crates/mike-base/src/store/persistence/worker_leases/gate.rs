@@ -28,15 +28,29 @@ pub(super) fn fenced(persist: &PersistHandle) -> bool {
     let fenced = persist
         .last_beat_age()
         .is_some_and(|age| age > Duration::from_secs(FENCE_AFTER_SECS));
-    let log = persist.memo::<FenceLog>();
-    if fenced && !log.0.swap(true, Ordering::AcqRel) {
-        tracing::warn!(
-            "this machine's heartbeat has not been written for over {FENCE_AFTER_SECS} s; it holds no worker role until a beat succeeds"
-        );
-    } else if !fenced && log.0.swap(false, Ordering::AcqRel) {
-        tracing::info!("this machine's heartbeat is written again; it may hold worker roles");
+    let was_fenced = persist.memo::<FenceLog>().0.swap(fenced, Ordering::AcqRel);
+    if fenced != was_fenced {
+        log_fence(fenced);
     }
     fenced
+}
+
+fn log_fence(fenced: bool) {
+    if fenced {
+        warn_fenced();
+    } else {
+        info_unfenced();
+    }
+}
+
+fn warn_fenced() {
+    tracing::warn!(
+        "this machine's heartbeat has not been written for over {FENCE_AFTER_SECS} s; it holds no worker role until a beat succeeds"
+    );
+}
+
+fn info_unfenced() {
+    tracing::info!("this machine's heartbeat is written again; it may hold worker roles");
 }
 
 #[derive(Default)]
@@ -110,19 +124,30 @@ pub fn forget_verdicts(persist: &PersistHandle) {
 
 fn log_change(persist: &PersistHandle, role: &'static str, verdict: &Verdict) {
     let log = persist.memo::<VerdictLog>();
-    if log.0.get(role).as_deref() == Some(verdict) {
-        return;
+    let previous = log.0.insert(role, verdict.clone());
+    if previous.as_ref() != Some(verdict) {
+        log_verdict(role, verdict);
     }
-    log.0.insert(role, verdict.clone());
+}
+
+fn log_verdict(role: &'static str, verdict: &Verdict) {
     match verdict {
-        Verdict::No(reason) => tracing::info!(
-            role,
-            %reason,
-            "llm worker lease: this machine cannot run the role, so it does not hold it"
-        ),
-        Verdict::Yes => tracing::info!(role, "llm worker lease: this machine can run the role"),
+        Verdict::No(reason) => info_cannot_run(role, reason),
+        Verdict::Yes => info_can_run(role),
         Verdict::Unknown => {}
     }
+}
+
+fn info_cannot_run(role: &'static str, reason: &str) {
+    tracing::info!(
+        role,
+        %reason,
+        "llm worker lease: this machine cannot run the role, so it does not hold it"
+    );
+}
+
+fn info_can_run(role: &'static str) {
+    tracing::info!(role, "llm worker lease: this machine can run the role");
 }
 
 async fn decide(persist: &PersistHandle, spec: &'static RoleSpec) -> Verdict {

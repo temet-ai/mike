@@ -41,7 +41,10 @@ pub async fn health_route(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
 ) -> Json<HealthResponse> {
-    crate::machine_probe::note_sidecar(&state, &headers);
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    crate::machine_probe::note_sidecar(&state, user_agent);
     health(State(state)).await
 }
 

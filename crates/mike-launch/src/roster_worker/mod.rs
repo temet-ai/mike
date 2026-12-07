@@ -88,13 +88,18 @@ impl Worker {
         chain
     }
 
+    async fn candidates(&self) -> Option<Vec<RosterCandidate>> {
+        self.persist
+            .launch()
+            .roster_candidates(WINDOW)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "side_call_roster: candidate query failed"))
+            .ok()
+    }
+
     async fn pass(&mut self) {
-        let candidates = match self.persist.launch().roster_candidates(WINDOW).await {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::warn!(error = %e, "side_call_roster: candidate query failed");
-                return;
-            }
+        let Some(candidates) = self.candidates().await else {
+            return;
         };
         let now = Utc::now();
         self.backoff.retain(|_, until| *until > now);

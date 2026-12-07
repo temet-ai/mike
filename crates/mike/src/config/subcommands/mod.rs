@@ -174,13 +174,19 @@ async fn run_judgement_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<
         ConfigCommand::Directives(command) => directives::run(command, cli).await,
         ConfigCommand::Learning(command) => learning::run(command, cli).await,
         ConfigCommand::LearningAudit(args) => learning_audit::learning_audit(args, cli).await,
+        cmd => run_machine_command(cmd, cli).await,
+    }
+}
+
+async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()> {
+    match cmd {
         ConfigCommand::Machine(command) => machine::run(command, cli).await,
         ConfigCommand::OriginBackfill(args) => origin_backfill::origin_backfill(args, cli).await,
         ConfigCommand::ResolveSessionProjects(args) => {
             session_projects::resolve_session_projects(args, cli).await
         }
         cmd => unreachable!(
-            "run_judgement_command received a variant run() should have handled directly: {cmd:?}"
+            "run_machine_command received a variant run() should have handled directly: {cmd:?}"
         ),
     }
 }

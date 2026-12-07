@@ -58,7 +58,7 @@ impl Rig {
     }
 
     async fn cleanup(self) -> anyhow::Result<()> {
-        self.db.cleanup().await;
+        self.db.cleanup().await?;
         Ok(())
     }
 }

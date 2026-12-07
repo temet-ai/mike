@@ -81,23 +81,34 @@ async fn tick(
     memo: &mut ScanMemo,
     legacy_merged: &mut bool,
 ) {
-    let Some(machine) = persist.host_machine() else {
-        tracing::warn!(
-            "knowledge_scan: this server has not joined mike as a machine, skipping this cycle"
-        );
+    let Some(machine) = joined_machine(persist) else {
         return;
     };
     if !*legacy_merged {
-        let identity = crate::machine_identity::MachineIdentity {
-            machine_uuid: machine,
-        };
-        *legacy_merged = crate::machine_identity::merge_legacy_at_startup(persist, &identity).await;
+        *legacy_merged = merge_legacy(persist, machine).await;
     }
     match scan_machine(persist, machine, claude_home, memo).await {
         Ok(report) => log_report(&report),
         Err(error) => tracing::warn!(%error, "knowledge_scan: cycle failed"),
     }
     record_origins(persist, machine).await;
+}
+
+fn joined_machine(persist: &PersistHandle) -> Option<uuid::Uuid> {
+    let machine = persist.host_machine();
+    if machine.is_none() {
+        tracing::warn!(
+            "knowledge_scan: this server has not joined mike as a machine, skipping this cycle"
+        );
+    }
+    machine
+}
+
+async fn merge_legacy(persist: &PersistHandle, machine: uuid::Uuid) -> bool {
+    let identity = crate::machine_identity::MachineIdentity {
+        machine_uuid: machine,
+    };
+    crate::machine_identity::merge_legacy_at_startup(persist, &identity).await
 }
 
 async fn record_origins(persist: &PersistHandle, machine: uuid::Uuid) {

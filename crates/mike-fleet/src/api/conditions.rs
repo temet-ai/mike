@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{
-    ConditionError, ConditionFilter, ConditionRow, ListedCondition, NewCondition,
+    ConditionError, ConditionFilter, ListedCondition, NewCondition,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;

@@ -292,12 +292,7 @@ impl PersistHandle {
         }
         match self.release_llm_worker_lease(role, machine).await {
             Ok(released) => {
-                if released {
-                    tracing::info!(
-                        role,
-                        "llm worker lease: gave the lease back because this machine cannot run the role"
-                    );
-                }
+                log_handed_back(role, released);
                 self.llm_leases
                     .remember(role, Verdict::claimed(false, RECHECK_FLOOR), Instant::now());
             }
@@ -362,5 +357,14 @@ impl PersistHandle {
                 None
             }
         }
+    }
+}
+
+fn log_handed_back(role: &'static str, released: bool) {
+    if released {
+        tracing::info!(
+            role,
+            "llm worker lease: gave the lease back because this machine cannot run the role"
+        );
     }
 }

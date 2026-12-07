@@ -420,10 +420,12 @@ async fn chain_with_every_link_left_out_names_why() -> anyhow::Result<()> {
     let capabilities = knows_every_provider_and(&[(Capability::AgyCli, false)]);
     let chain = SideCallChain::from_models(&models, &capabilities, |_| None);
 
-    let error = chain
+    let Err(error) = chain
         .verdict::<TestVerdict>("sys", "user", test_schema())
         .await
-        .expect_err("an empty chain cannot answer");
+    else {
+        anyhow::bail!("an empty chain answered");
+    };
     assert!(error.to_string().contains("agy/gemini-low"), "{error}");
     Ok(())
 }

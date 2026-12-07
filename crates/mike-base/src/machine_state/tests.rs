@@ -90,11 +90,12 @@ fn capability_parse_round_trips_every_name() {
 }
 
 #[test]
-fn capabilities_deserialize_from_view_json() {
+fn capabilities_deserialize_from_view_json() -> anyhow::Result<()> {
     let json = serde_json::json!({
         "cli:agy": {"ok": false, "detail": "not logged in",
                     "checked_at": "2026-12-07T10:00:00Z", "since": "2026-12-07T09:00:00Z"}
     });
-    let parsed: Capabilities = serde_json::from_value(json).expect("view json parses");
+    let parsed: Capabilities = serde_json::from_value(json)?;
     assert!(parsed.has(Capability::AgyCli).is_no());
+    Ok(())
 }

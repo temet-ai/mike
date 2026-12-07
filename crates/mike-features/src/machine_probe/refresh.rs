@@ -121,6 +121,35 @@ pub fn spawn(state: &AppState) {
     });
 }
 
+enum Wake {
+    Stop,
+    Pass(Option<Vec<Capability>>),
+    Skip,
+}
+
+async fn wake(
+    ticker: &mut tokio::time::Interval,
+    nudges: &Nudges,
+    nudger: &mut Nudger,
+    shutdown: &CancellationToken,
+) -> Wake {
+    tokio::select! {
+        biased;
+        () = shutdown.cancelled() => Wake::Stop,
+        _ = ticker.tick() => Wake::Pass(None),
+        () = nudges.arrived() => {
+            let admitted = nudger.admit(nudges.take(), Instant::now());
+            if admitted.is_empty() { Wake::Skip } else { Wake::Pass(Some(admitted)) }
+        }
+    }
+}
+
+async fn record(persist: &PersistHandle, rows: &[CapabilityRow]) {
+    if let Err(error) = persist.record_capabilities(rows).await {
+        tracing::warn!(%error, "machine probe: capabilities could not be recorded");
+    }
+}
+
 async fn run(
     state: &AppState,
     persist: &PersistHandle,
@@ -131,25 +160,16 @@ async fn run(
     let mut ticker = interval(Duration::from_secs(PROBE_PERIOD_SECS));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        let only = tokio::select! {
-            biased;
-            () = shutdown.cancelled() => return,
-            _ = ticker.tick() => None,
-            () = nudges.arrived() => {
-                let admitted = nudger.admit(nudges.take(), Instant::now());
-                if admitted.is_empty() {
-                    continue;
-                }
-                Some(admitted)
-            }
+        let only = match wake(&mut ticker, nudges, &mut nudger, &shutdown).await {
+            Wake::Stop => return,
+            Wake::Skip => continue,
+            Wake::Pass(only) => only,
         };
         let rows = tokio::select! {
             () = shutdown.cancelled() => return,
             rows = run_pass(state, only.as_deref()) => rows,
         };
         nudger.observe(&rows);
-        if let Err(error) = persist.record_capabilities(&rows).await {
-            tracing::warn!(%error, "machine probe: capabilities could not be recorded");
-        }
+        record(persist, &rows).await;
     }
 }
