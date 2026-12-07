@@ -75,8 +75,7 @@ async fn current_key(persist: &PersistHandle) -> anyhow::Result<Option<String>> 
 }
 
 #[tokio::test]
-async fn current_embedder_with_a_fed_feed_reads_again_only_after_a_change() -> anyhow::Result<()>
-{
+async fn current_embedder_with_a_fed_feed_reads_again_only_after_a_change() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
@@ -134,8 +133,7 @@ async fn current_embedder_after_touch_shows_the_new_check_time() -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn current_embedder_without_a_fed_feed_reads_the_database_each_time() -> anyhow::Result<()>
-{
+async fn current_embedder_without_a_fed_feed_reads_the_database_each_time() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());

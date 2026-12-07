@@ -195,8 +195,8 @@ fn unique_template_prefix(case: &str) -> String {
 }
 
 #[tokio::test]
-async fn template_sweep_drops_an_old_unused_template_and_keeps_the_current_one(
-) -> anyhow::Result<()> {
+async fn template_sweep_drops_an_old_unused_template_and_keeps_the_current_one()
+-> anyhow::Result<()> {
     let Some(admin_url) = required_admin_url()? else {
         return Ok(());
     };

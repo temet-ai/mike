@@ -105,7 +105,10 @@ impl DriftRun<'_> {
             Vec::new()
         };
         let mut lines = Vec::new();
-        for stream in STREAMS.into_iter().filter(|s| !recorded.iter().any(|r| r.as_str() == *s)) {
+        for stream in STREAMS
+            .into_iter()
+            .filter(|s| !recorded.iter().any(|r| r.as_str() == *s))
+        {
             lines.push(self.stream_day(stream, day).await?);
         }
         Ok(lines)

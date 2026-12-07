@@ -198,7 +198,10 @@ async fn runs_around(
             .fleet()
             .shell_commands_running(home, shell.from, shell.to)
             .await?;
-        runs.extend(more.into_iter().filter(|run| !seen.contains(&run.tool_use_id)));
+        runs.extend(
+            more.into_iter()
+                .filter(|run| !seen.contains(&run.tool_use_id)),
+        );
     }
     Ok(runs)
 }

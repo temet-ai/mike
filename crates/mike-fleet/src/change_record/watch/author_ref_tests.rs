@@ -32,7 +32,9 @@ fn run(session_id: i64, command: &str, started_secs_ago: i64) -> ShellRun {
 fn deploy(session_id: i64) -> ShellRun {
     run(
         session_id,
-        &format!("cd {MAIN} && timeout 5400 scripts/deploy-infra > /tmp/d.log 2>&1; echo \"exit $?\""),
+        &format!(
+            "cd {MAIN} && timeout 5400 scripts/deploy-infra > /tmp/d.log 2>&1; echo \"exit $?\""
+        ),
         2800,
     )
 }

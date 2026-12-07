@@ -4,7 +4,8 @@ use crate::upstream;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-const BLOCK: &str = "<system-reminder source=\"e2e-held-block\">\nthe same block\n</system-reminder>";
+const BLOCK: &str =
+    "<system-reminder source=\"e2e-held-block\">\nthe same block\n</system-reminder>";
 
 fn user_turn(text: &str) -> Value {
     json!({"role": "user", "content": [{"type": "text", "text": text}]})
@@ -35,14 +36,22 @@ async fn send(proxy_url: &str, session_id: &str, body: &Value) -> anyhow::Result
         .json(body)
         .send()
         .await?;
-    anyhow::ensure!(resp.status().is_success(), "proxy answered {}", resp.status());
+    anyhow::ensure!(
+        resp.status().is_success(),
+        "proxy answered {}",
+        resp.status()
+    );
     let _ = resp.bytes().await?;
     Ok(())
 }
 
 type BlockRow = (i64, i64, String, Option<i64>, Option<i64>);
 
-async fn wait_for_rows(pool: &PgPool, session_id: &str, want: usize) -> anyhow::Result<Vec<BlockRow>> {
+async fn wait_for_rows(
+    pool: &PgPool,
+    session_id: &str,
+    want: usize,
+) -> anyhow::Result<Vec<BlockRow>> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         let rows: Vec<BlockRow> = sqlx::query_as(
