@@ -142,12 +142,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                        SELECT i.folder, min(i.first_written) AS first_written,
                               bool_or(i.retired_at IS NULL) AS live,
                               jsonb_agg(jsonb_build_object(
-                                  'machine_name', i.machine_name, 'path', i.skill_path,
+                                  'machine', jsonb_build_object('uuid', i.machine_uuid, 'name', m.name),
+                                  'path', i.skill_path,
                                   'draft_id', i.draft_id, 'first_written', i.first_written,
                                   'retired_at', i.retired_at, 'retired_reason', i.retired_reason,
                                   'reported_at', i.reported_at)
-                                  ORDER BY i.machine_name, i.skill_path) AS installs
+                                  ORDER BY m.name, i.skill_path) AS installs
                          FROM memory.skill_installs i JOIN proj ON proj.id = i.project_id
+                         LEFT JOIN projects.machines m ON m.machine_uuid = i.machine_uuid
                         GROUP BY i.folder),
                    live_use AS (
                        SELECT DISTINCT ON (o.folder) o.folder, jsonb_build_object(

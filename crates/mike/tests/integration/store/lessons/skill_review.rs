@@ -215,13 +215,18 @@ async fn installs_report_replaces_a_machines_rows_and_feeds_the_folder_view() ->
     let id = accepted_draft(&fx).await?;
     let project = project_uuid(&fx).await?;
     let machine = Uuid::new_v4();
+    let machine_label = format!("test-mac-{machine}");
+    sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
+        .bind(machine)
+        .bind(&machine_label)
+        .execute(fx.handle.pool())
+        .await?;
     let first = [
         install(project, "database-migrations", Some(id)),
         install(project, "old-topic", None),
     ];
     let report = InstallReport {
         machine_uuid: machine,
-        machine_name: "test-mac",
         installs: &first,
     };
     assert_eq!(fx.handle.lessons().record_skill_installs(report).await?, 2);
@@ -234,13 +239,19 @@ async fn installs_report_replaces_a_machines_rows_and_feeds_the_folder_view() ->
     let names: Vec<&str> = folders.iter().map(|f| f.folder.as_str()).collect();
     assert_eq!(names, vec!["database-migrations", "old-topic"]);
     assert!(folders[0].live);
-    assert_eq!(folders[0].installs[0]["machine_name"], "test-mac");
+    assert_eq!(
+        folders[0].installs[0]["machine"]["name"],
+        machine_label.as_str()
+    );
+    assert_eq!(
+        folders[0].installs[0]["machine"]["uuid"],
+        machine.to_string().as_str()
+    );
     assert!(folders[1].draft_id.is_none());
 
     let second = [install(project, "database-migrations", Some(id))];
     let report = InstallReport {
         machine_uuid: machine,
-        machine_name: "test-mac",
         installs: &second,
     };
     fx.handle.lessons().record_skill_installs(report).await?;

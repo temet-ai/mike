@@ -98,15 +98,10 @@ async fn environment(persist: &PersistHandle) -> Result<Environment> {
             "could not find the mike scripts folder beside the binary, in the working directory or in a checkout this machine registered; set MIKE_SCRIPTS_ROOT to the folder that holds scripts/",
         )?,
     };
-    let machine_name = persist
-        .machine_name(identity.machine_uuid)
-        .await?
-        .unwrap_or_else(|| identity.machine_uuid.to_string());
     Ok(Environment {
         home: home_dir()?,
         root,
         machine_uuid: identity.machine_uuid,
-        machine_name,
     })
 }
 

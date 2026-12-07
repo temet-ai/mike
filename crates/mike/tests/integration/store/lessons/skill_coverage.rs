@@ -32,7 +32,6 @@ async fn report_install(
         .lessons()
         .record_skill_installs(InstallReport {
             machine_uuid: Uuid::from_u128(7),
-            machine_name: "test-machine",
             installs: &installs,
         })
         .await?;
