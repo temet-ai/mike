@@ -102,8 +102,9 @@ pub static PROMPT_CACHE_SCAN: RoleSpec = role("prompt_cache_scan", Need::None);
 pub static WORK_REGISTRY: RoleSpec = role("work_registry", Need::None);
 pub static SEARCH_EVENTS_USED: RoleSpec = role("search_events_used", Need::None);
 pub static SEAT_MEMORY_INDEX: RoleSpec = role("seat_memory_index", Need::None);
+pub static SESSION_LIFECYCLE: RoleSpec = role("session_lifecycle", Need::None);
 
-pub static KNOWN_ROLES: [&RoleSpec; 24] = [
+pub static KNOWN_ROLES: [&RoleSpec; 25] = [
     &JUDGE_WORKER,
     &SESSION_JUDGE,
     &STEERER,
@@ -128,6 +129,7 @@ pub static KNOWN_ROLES: [&RoleSpec; 24] = [
     &WORK_REGISTRY,
     &SEARCH_EVENTS_USED,
     &SEAT_MEMORY_INDEX,
+    &SESSION_LIFECYCLE,
 ];
 
 pub fn names() -> Vec<&'static str> {

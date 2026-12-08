@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH beat AS (\n                     UPDATE sessions.sessions s\n                        SET last_heartbeat_at = now()\n                      WHERE s.session_uuid = $1\n                        AND EXISTS (SELECT 1 FROM workspace.session_registrations r\n                                     WHERE r.session_id = s.id AND r.released_at IS NULL)\n                  RETURNING s.id\n                 )\n                 UPDATE workspace.session_registrations r\n                    SET lease_expires_at = $2\n                   FROM beat\n                  WHERE r.session_id = beat.id\n                    AND r.released_at IS NULL\n              RETURNING r.session_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "workspace.session_registrations",
+            "name": "session_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "af167a789e94d2cf0c327d88eb1cccebbdc0737522b477c5557e54a0f3e78863"
+}

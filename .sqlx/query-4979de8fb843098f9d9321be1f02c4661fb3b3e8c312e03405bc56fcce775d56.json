@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id\n                   FROM sessions.sessions s\n                   JOIN sessions.session_lifecycle l ON l.session_id = s.id\n                  WHERE s.last_seen < $1\n                    AND l.ended_at IS NULL\n                    AND l.last_active_at < $1\n                  ORDER BY s.id\n                  LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4979de8fb843098f9d9321be1f02c4661fb3b3e8c312e03405bc56fcce775d56"
+}

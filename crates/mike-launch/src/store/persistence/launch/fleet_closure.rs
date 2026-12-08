@@ -1,3 +1,4 @@
+use crate::session_state::EndReason;
 use crate::store::persistence::PersistError;
 
 const CLOSE_UNOPENED_LAUNCH: &str = "
@@ -27,16 +28,38 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         reason: &str,
         process_exited: Option<bool>,
     ) -> Result<(), PersistError> {
+        self.record_fleet_launch_closure_ending(
+            launch_id,
+            run_id,
+            reason,
+            process_exited,
+            EndReason::LaunchClosed,
+        )
+        .await
+    }
+
+    pub async fn record_fleet_launch_closure_ending(
+        self,
+        launch_id: i64,
+        run_id: &str,
+        reason: &str,
+        process_exited: Option<bool>,
+        end: EndReason,
+    ) -> Result<(), PersistError> {
         crate::metrics::time_db("launch_record_fleet_launch_closure", async move {
+            let mut tx = self.pool.begin().await?;
+            super::launches_write::lock_launch_sessions(&mut tx, launch_id).await?;
             let hit = sqlx::query_file_scalar!(
                 "src/store/persistence/launch/record_fleet_launch_closure.sql",
                 launch_id,
                 run_id,
                 reason,
                 process_exited,
+                end.as_str(),
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?;
+            tx.commit().await?;
             if hit.is_some() {
                 return Ok(());
             }

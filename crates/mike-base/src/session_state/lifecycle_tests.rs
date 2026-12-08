@@ -6,7 +6,7 @@ fn at(minutes_ago: i64) -> Option<DateTime<Utc>> {
     Some(now() - Duration::minutes(minutes_ago))
 }
 
-fn now() -> DateTime<Utc> {
+pub(crate) fn now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 8, 12, 0, 0)
         .single()
         .unwrap_or_else(Utc::now)

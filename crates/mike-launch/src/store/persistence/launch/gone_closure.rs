@@ -1,15 +1,17 @@
 use chrono::{DateTime, Utc};
 
-use crate::store::persistence::PersistError;
+use crate::session_state::EndReason;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const CLOSE_GONE_LAUNCHES: &str = "
 WITH open_launches AS (
     SELECT l.id, l.created_at, l.opened,
-           r.session_id AS registered, r.released_at, r.reaped_at, act.observed_at
+           r.session_id AS registered, r.released_at, r.reaped_at,
+           act.last_active_at AS observed_at
       FROM launch.launches l
       LEFT JOIN sessions.sessions s ON s.session_uuid = l.session_uuid
       LEFT JOIN workspace.session_registrations r ON r.session_id = s.id
-      LEFT JOIN LATERAL runtime.session_activity(s.id) act ON TRUE
+      LEFT JOIN sessions.session_lifecycle act ON act.session_id = s.id
      WHERE l.closed_at IS NULL
 ),
 due AS (
@@ -35,18 +37,18 @@ closed AS (
       FROM due
      WHERE l.id = due.id
        AND l.closed_at IS NULL
-    RETURNING l.id
+    RETURNING l.id, l.session_uuid
 )
 SELECT (SELECT count(*) FROM closed) AS closed,
        (SELECT min(GREATEST(o.created_at, o.observed_at) + (now() - $1))
           FROM open_launches o
          WHERE o.id NOT IN (SELECT id FROM due)
-           AND (o.registered IS NULL OR o.released_at IS NOT NULL)) AS next_due
+           AND (o.registered IS NULL OR o.released_at IS NOT NULL)) AS next_due,
+       (SELECT coalesce(array_agg(s.id), '{}')
+          FROM closed
+          JOIN sessions.sessions s ON s.session_uuid = closed.session_uuid) AS sessions
 ";
 
-/// What one gone-closure sweep did, and when it next has a launch that time
-/// alone can close. `next_due` is None when every open launch is held by a live
-/// registration, which only a release (or a launch change) can close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoneSweep {
     pub closed: u64,
@@ -59,11 +61,18 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         quiet_since: DateTime<Utc>,
     ) -> Result<GoneSweep, PersistError> {
         crate::metrics::time_db("launch_close_gone_launches", async move {
-            let (closed, next_due): (i64, Option<DateTime<Utc>>) =
+            let mut tx = self.pool.begin().await?;
+            let (closed, next_due, sessions): (i64, Option<DateTime<Utc>>, Vec<i64>) =
                 sqlx::query_as(CLOSE_GONE_LAUNCHES) // grader-allow: UPDATE across launch, sessions and workspace schemas with no .sqlx entry
                     .bind(quiet_since)
-                    .fetch_one(&self.pool)
+                    .fetch_one(&mut *tx)
                     .await?;
+            let ends: Vec<(i64, EndReason)> = sessions
+                .into_iter()
+                .map(|id| (id, EndReason::LaunchClosed))
+                .collect();
+            PersistHandle::end_sessions(&mut tx, &ends).await?;
+            tx.commit().await?;
             Ok(GoneSweep {
                 closed: u64::try_from(closed).unwrap_or(0),
                 next_due,

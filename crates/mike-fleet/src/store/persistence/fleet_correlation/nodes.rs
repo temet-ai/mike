@@ -69,10 +69,9 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                       AND (
                           s.last_seen >= now() - make_interval(hours => $2)
                           OR EXISTS (
-                              SELECT 1 FROM workspace.session_registrations wr
-                               WHERE wr.session_id = s.id
-                                 AND wr.released_at IS NULL
-                                 AND wr.lease_expires_at >= now()
+                              SELECT 1 FROM sessions.session_lifecycle l
+                               WHERE l.session_id = s.id
+                                 AND l.lifecycle IN ('active', 'open')
                           )
                       )
                     ORDER BY s.last_seen DESC"#,
@@ -182,11 +181,10 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                    ro.worktree                    AS "worktree?",
                    CASE
                        WHEN ro.session_id IS NULL THEN NULL
-                       WHEN ro.released_at IS NOT NULL THEN 'ended'
+                       WHEN lc.lifecycle = 'ended' THEN 'ended'
                        WHEN rc.last_request_at IS NULL
                             AND ro.registered_at < now() - interval '10 minutes' THEN 'uncaptured'
-                       WHEN ro.lease_expires_at > now()
-                            OR rc.last_request_at > now() - interval '15 minutes' THEN 'live'
+                       WHEN lc.lifecycle IN ('active', 'open') THEN 'live'
                        ELSE 'stale'
                    END                            AS "liveness?",
                    g.goal                         AS "goal?",
@@ -200,6 +198,7 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                LEFT JOIN req_latest rl ON rl.session_id = ids.session_id
                LEFT JOIN req_counts rc ON rc.session_id = ids.session_id
                LEFT JOIN roster ro ON ro.session_id = ids.session_id
+               LEFT JOIN sessions.session_lifecycle lc ON lc.session_id = ids.session_id
                LEFT JOIN goals g ON g.session_id = ids.session_id
                LEFT JOIN subagent sa ON sa.session_id = ids.session_id
                LEFT JOIN outcome oc ON oc.session_id = ids.session_id

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::session_state::EndReason;
 use crate::store::persistence::launch::LinkOutcome;
 
 pub const HELLO_PATH: &str = "/api/launch-ledger";
@@ -31,6 +32,14 @@ pub struct RunQuery {
 pub struct ClosedBody {
     pub reason: String,
     pub process_exited: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<EndReason>,
+}
+
+impl ClosedBody {
+    pub fn end_reason(&self) -> EndReason {
+        self.ended.unwrap_or(EndReason::LaunchClosed)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,3 +74,7 @@ pub fn launch_settings(rows: Vec<(String, Value)>) -> Vec<(String, Value)> {
         .filter(|(key, _)| key.starts_with(LAUNCH_SETTING_PREFIX))
         .collect()
 }
+
+#[cfg(test)]
+#[path = "ledger_wire_tests.rs"]
+mod ledger_wire_tests;

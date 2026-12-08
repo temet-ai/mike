@@ -5,6 +5,7 @@ use super::{
     EndRegistrationOutcome, HEARTBEAT_LEASE_MINUTES, RegisterWorkspaceSession,
     RegisteredWorkspaceSession, RenewedHeartbeat,
 };
+use crate::session_state::EndReason;
 use crate::store::persistence::session_tree::SightedVia;
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::RegisteredVia;
@@ -217,7 +218,8 @@ impl PersistHandle {
             let session_id = admission.session_id;
             sqlx::query!(
                 "UPDATE sessions.sessions
-                    SET cwd = CASE WHEN $3 AND cwd IS NOT NULL THEN cwd ELSE $2 END
+                    SET cwd = CASE WHEN $3 AND cwd IS NOT NULL THEN cwd ELSE $2 END,
+                        last_heartbeat_at = now()
                   WHERE id = $1",
                 session_id,
                 input.cwd,
@@ -347,6 +349,7 @@ impl PersistHandle {
                 return Ok(EndRegistrationOutcome::Rejected);
             }
 
+            PersistHandle::end_session(&mut tx, session_id, EndReason::Released).await?;
             sqlx::query!(
                 "UPDATE workspace.session_registrations
                     SET released_at = now()
@@ -405,11 +408,18 @@ impl PersistHandle {
         crate::metrics::time_db("workspace_renew_lease", async move {
             let lease_expires_at = Utc::now() + chrono::Duration::minutes(HEARTBEAT_LEASE_MINUTES);
             let row = sqlx::query!(
-                "UPDATE workspace.session_registrations r
+                "WITH beat AS (
+                     UPDATE sessions.sessions s
+                        SET last_heartbeat_at = now()
+                      WHERE s.session_uuid = $1
+                        AND EXISTS (SELECT 1 FROM workspace.session_registrations r
+                                     WHERE r.session_id = s.id AND r.released_at IS NULL)
+                  RETURNING s.id
+                 )
+                 UPDATE workspace.session_registrations r
                     SET lease_expires_at = $2
-                   FROM sessions.sessions s
-                  WHERE s.id = r.session_id
-                    AND s.session_uuid = $1
+                   FROM beat
+                  WHERE r.session_id = beat.id
                     AND r.released_at IS NULL
               RETURNING r.session_id",
                 session_uuid,

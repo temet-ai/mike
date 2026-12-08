@@ -5,6 +5,7 @@ use tokio_util::task::TaskTracker;
 
 use super::{HeldCandidates, LAPSE_RECHECK};
 use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
+use crate::session_state::EndReason;
 use crate::store::models::{ProxyEvent, RowChangedTable};
 use crate::store::persistence::workspace::ReapCandidate;
 
@@ -93,10 +94,13 @@ fn dead_lapsed_or_gone_process_named_and_forgotten() {
         Instant::now(),
     );
     let dead = held.dead(|pid| pid != 10);
-    assert_eq!(dead, vec![1, 3]);
+    assert_eq!(
+        dead,
+        vec![(1, EndReason::LeaseLapsed), (3, EndReason::ReapedDeadPid)]
+    );
 
     held.forget(&dead);
-    assert_eq!(held.dead(|_| false), vec![2]);
+    assert_eq!(held.dead(|_| false), vec![(2, EndReason::ReapedDeadPid)]);
 }
 
 #[cfg(unix)]

@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{HEARTBEAT_LEASE_MINUTES, WorkspaceRosterRow};
+use super::WorkspaceRosterRow;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
 use crate::workspace::{Liveness, RosterScope};
@@ -16,10 +16,6 @@ mod roster_test_support;
 mod state;
 
 pub use live_count::LiveCount;
-
-fn activity_cutoff() -> DateTime<Utc> {
-    Utc::now() - chrono::Duration::minutes(HEARTBEAT_LEASE_MINUTES)
-}
 
 fn uncaptured_cutoff() -> DateTime<Utc> {
     Utc::now() - chrono::Duration::minutes(assemble::UNCAPTURED_GRACE_MINUTES)
@@ -84,28 +80,27 @@ impl PersistHandle {
         &self,
         session_uuid: uuid::Uuid,
     ) -> Result<Option<Liveness>, PersistError> {
-        let activity_cutoff = activity_cutoff();
         let uncaptured_cutoff = uncaptured_cutoff();
         crate::metrics::time_db("workspace_fetch_session_liveness", async move {
             let row = sqlx::query!(
                 r#"SELECT
                        CASE
-                           WHEN r.released_at IS NOT NULL OR act.lifecycle IN ('ended', 'failed') THEN 'ended'
-                           WHEN act.last_request_at IS NULL AND r.registered_at < $3 THEN 'uncaptured'
-                           WHEN r.lease_expires_at > now() OR act.last_request_at > $2 THEN 'live'
+                           WHEN l.lifecycle = 'ended' THEN 'ended'
+                           WHEN r.registered_at < $2
+                                AND NOT EXISTS (SELECT 1 FROM requests.requests rq
+                                                 WHERE rq.session_id = s.id)
+                                AND NOT EXISTS (SELECT 1 FROM runtime.session_facts f
+                                                 WHERE f.session_id = s.id) THEN 'uncaptured'
+                           WHEN l.lifecycle IN ('active', 'open') THEN 'live'
                            ELSE 'stale'
                        END AS "liveness!"
                    FROM workspace.session_registrations r
                    JOIN sessions.sessions s ON s.id = r.session_id
-                   LEFT JOIN LATERAL (
-                       SELECT observed_at AS last_request_at, lifecycle
-                         FROM runtime.session_activity(r.session_id)
-                   ) act ON true
+                   JOIN sessions.session_lifecycle l ON l.session_id = s.id
                   WHERE s.session_uuid = $1
                   ORDER BY r.registered_at DESC
                   LIMIT 1"#,
                 session_uuid,
-                activity_cutoff,
                 uncaptured_cutoff,
             )
             .fetch_optional(&self.pool)

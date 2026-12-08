@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::change_feed::{ChangeFeed, Generation};
+use crate::session_state::EndReason;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::workspace::ReapCandidate;
@@ -153,21 +154,31 @@ impl HeldCandidates {
         self.read_at = Some(now);
     }
 
-    pub fn dead(&self, alive: impl Fn(i32) -> bool) -> Vec<i64> {
-        let mut dead: Vec<i64> = self
+    pub fn dead(&self, alive: impl Fn(i32) -> bool) -> Vec<(i64, EndReason)> {
+        let mut dead: Vec<(i64, EndReason)> = self
             .candidates
             .iter()
-            .filter(|c| c.lapsed || c.pid.is_some_and(|pid| !alive(pid)))
-            .map(|c| c.session_id)
+            .filter_map(|c| {
+                if c.pid.is_some_and(|pid| !alive(pid)) {
+                    Some((c.session_id, EndReason::ReapedDeadPid))
+                } else if c.lapsed {
+                    Some((c.session_id, EndReason::LeaseLapsed))
+                } else {
+                    None
+                }
+            })
             .collect();
-        dead.sort_unstable();
-        dead.dedup();
+        dead.sort_unstable_by_key(|(id, _)| *id);
+        dead.dedup_by_key(|(id, _)| *id);
         dead
     }
 
-    pub fn forget(&mut self, reaped: &[i64]) {
-        self.candidates
-            .retain(|c| reaped.binary_search(&c.session_id).is_err());
+    pub fn forget(&mut self, reaped: &[(i64, EndReason)]) {
+        self.candidates.retain(|c| {
+            reaped
+                .binary_search_by_key(&c.session_id, |(id, _)| *id)
+                .is_err()
+        });
     }
 }
 
@@ -181,7 +192,7 @@ pub async fn sweep_once(persist: &PersistHandle, boot_id: &str) {
     let _ = reap_and_log(persist, &dead).await;
 }
 
-async fn dead_candidate_ids(persist: &PersistHandle, boot_id: &str) -> Vec<i64> {
+async fn dead_candidate_ids(persist: &PersistHandle, boot_id: &str) -> Vec<(i64, EndReason)> {
     let Some(candidates) = read_candidates(persist, boot_id).await else {
         return Vec::new();
     };
@@ -201,7 +212,7 @@ async fn read_candidates(persist: &PersistHandle, boot_id: &str) -> Option<Vec<R
     }
 }
 
-async fn reap_and_log(persist: &PersistHandle, dead: &[i64]) -> bool {
+async fn reap_and_log(persist: &PersistHandle, dead: &[(i64, EndReason)]) -> bool {
     match persist.reap_dead_registrations(dead).await {
         Ok(outcome) => {
             if outcome.reaped > 0 {

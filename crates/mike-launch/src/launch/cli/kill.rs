@@ -110,6 +110,7 @@ pub async fn execute(runner: &Runner<'_>, session: Uuid) -> Result<KillReport, L
     let closed = ClosedBody {
         reason: CLOSE_REASON.to_string(),
         process_exited: report.process_exited,
+        ended: Some(crate::session_state::EndReason::Killed),
     };
     runner.ledger.record_kill(launch_id, session, closed).await;
     Ok(report)

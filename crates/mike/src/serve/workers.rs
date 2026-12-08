@@ -73,6 +73,12 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
         &state.tracker,
     );
 
+    crate::session_state::sweep::spawn_session_lifecycle_sweep(
+        state.persist().cloned(),
+        state.shutdown(),
+        &state.tracker,
+    );
+
     crate::launch::fleet::display::spawn_fleet_display(state);
 
     crate::change_record::watch::spawn_change_record_watcher(state);
