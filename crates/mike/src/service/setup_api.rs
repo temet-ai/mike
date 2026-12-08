@@ -1,11 +1,10 @@
 use std::cell::RefCell;
-use std::time::Duration;
 
 use super::commands::ensure_allowed;
 use super::endpoints::Endpoints;
 use super::environment::{self, Inputs};
 use super::error::ServiceError;
-use super::exec::Context;
+use super::exec::{Context, RETRY_PAUSE};
 use super::files::Presence;
 use super::guard::{address_answers, refuse_dev_stack};
 use super::health::{self, Timing};
@@ -15,8 +14,6 @@ use super::status::{self, UnitFacts};
 use super::{install, restart};
 use crate::config::ProxyConfig;
 use crate::db_provision::{Runner, SystemRunner};
-
-const RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Observation {

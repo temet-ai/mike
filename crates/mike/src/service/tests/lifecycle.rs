@@ -101,13 +101,25 @@ async fn systemd_uninstall_disables_each_unit_and_reloads_the_manager() -> anyho
 }
 
 #[tokio::test]
-async fn restart_kicks_each_launchd_agent_proxy_first() -> anyhow::Result<()> {
+async fn restart_registers_each_launchd_agent_again_proxy_first() -> anyhow::Result<()> {
     let (world, fake) = installed(Platform::Launchd).await?;
+    let before = fake.seen().len();
     let out = |_: &str| {};
     restart(&context(&fake, &world, &out, nothing_listens)).await?;
-    let proxy = fake.position_of("kickstart -k gui/501/ai.temet.mike.proxy");
-    let sidecar = fake.position_of("kickstart -k gui/501/ai.temet.mike.forward");
-    assert!(proxy.is_some() && proxy < sidecar, "{:?}", fake.seen());
+    let restart_calls: Vec<String> = fake.seen().split_off(before);
+    let index = |fragment: &str| restart_calls.iter().position(|c| c.contains(fragment));
+    let proxy_out = index("bootout gui/501/ai.temet.mike.proxy");
+    let proxy_in = index("ai.temet.mike.proxy.plist");
+    let sidecar_out = index("bootout gui/501/ai.temet.mike.forward");
+    let sidecar_in = index("ai.temet.mike.forward.plist");
+    assert!(
+        proxy_out.is_some()
+            && proxy_out < proxy_in
+            && proxy_in < sidecar_out
+            && sidecar_out < sidecar_in,
+        "{restart_calls:?}"
+    );
+    assert_eq!(fake.count_containing("kickstart"), 0, "{restart_calls:?}");
     Ok(())
 }
 

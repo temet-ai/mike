@@ -6,8 +6,9 @@
 # the service file names and restart that service, not start a process of its own. These
 # functions read only the environment (HOME, XDG_CONFIG_HOME, XDG_STATE_HOME,
 # MANAGED_SERVICE_PLATFORM) and the service definition, so a test can point them at a
-# temporary HOME. Only managed_service_pid, managed_service_restart and managed_service_stop call
-# launchctl or systemctl, and only managed_service_program, managed_service_log and the plist
+# temporary HOME. Only managed_service_pid, managed_service_restart, managed_service_stop and
+# managed_service_pins_program call launchctl or systemctl, and only managed_service_program,
+# managed_service_log and the plist
 # branch call plutil. The cutover functions further down read the globals deploy-proxy.sh sets.
 #
 # Directory and file names mirror crates/mike/src/service/manager.rs (Manager::from_process),
@@ -264,24 +265,41 @@ managed_service_pid() {
     return 0
 }
 
-# Restart one service, or start it when scripts/stop-proxy.sh has unloaded it. launchd refuses a
-# bootstrap for a moment after a bootout, so that call is retried.
+# Restart one service, or start it when scripts/stop-proxy.sh has unloaded it. On launchd a
+# loaded job is registered again (bootout, then bootstrap), never kickstarted: a job can carry a
+# code requirement for the binary it was loaded with, and after a deploy replaces that binary
+# launchd refuses every spawn of it with exit 78, EX_CONFIG (mike#698). A job bootstrapped again
+# carries none. bootout returns before the old process has exited, and until it has, bootstrap
+# fails with "5: Input/output error"; the job's exit timeout is 5 s before SIGKILL, so bootstrap
+# is retried for 20 s.
 managed_service_restart() {
-    local kind="$1" id tries
+    local kind="$1" id out deadline
     id="$(managed_service_identifier "${kind}")" || return 1
     if [[ "$(managed_service_platform)" != "launchd" ]]; then
         systemctl --user restart "${id}"
         return
     fi
     if launchctl print "gui/$(id -u)/${id}" >/dev/null 2>&1; then
-        launchctl kickstart -k "gui/$(id -u)/${id}"
-        return
+        launchctl bootout "gui/$(id -u)/${id}" || true
     fi
-    for tries in 1 2 3 4 5; do
-        launchctl bootstrap "gui/$(id -u)" "$(managed_service_file "${kind}")" && return 0
-        (( tries < 5 )) && sleep 1
+    deadline=$(( SECONDS + ${MANAGED_SERVICE_BOOTSTRAP_SECONDS:-20} ))
+    until out="$(launchctl bootstrap "gui/$(id -u)" "$(managed_service_file "${kind}")" 2>&1)"; do
+        if (( SECONDS >= deadline )); then
+            printf '%s\n' "${out}" >&2
+            return 1
+        fi
+        sleep 0.5
     done
-    return 1
+}
+
+# 0 when launchd holds a code requirement for a service's program ($1 = proxy or forward): its
+# properties say "has LWCR". launchd checks it at every spawn, including a KeepAlive respawn
+# after a crash, so once the binary is replaced the job cannot start again until it is
+# registered again (see managed_service_restart).
+managed_service_pins_program() {
+    [[ "$(managed_service_platform)" == "launchd" ]] || return 1
+    launchctl print "gui/$(id -u)/$(managed_service_identifier "$1")" 2>/dev/null \
+        | awk '$1 == "properties" && index($0, "has LWCR") { found = 1 } END { exit !found }'
 }
 
 # Stop one service so that its supervisor does not bring it back. It stays stopped until
@@ -342,7 +360,8 @@ _wait_for_sidecar() {
 
 # Keep the sidecar running and on current code without restarting it for nothing: a restart
 # breaks every stream open through it, so it happens only when the sidecar's own code changed
-# since the commit recorded at its last restart, or when it is down. Run this once the proxy is
+# since the commit recorded at its last restart, when it is down, or when launchd pins its job to
+# a binary the deploy replaces (managed_service_pins_program). Run this once the proxy is
 # healthy, so the sidecar has somewhere to send traffic. Without a record the commit of the
 # previous binary (PREV_BIN) stands in. 0 = up to date, 1 = it did not come back.
 sync_service_sidecar() {
@@ -352,7 +371,10 @@ sync_service_sidecar() {
     [[ -f "${record}" ]] && base="$(cat "${record}")"
     [[ -n "${base}" || ! -x "${PREV_BIN}" ]] \
         || base="$("${PREV_BIN}" --version 2>/dev/null | sed -nE 's/.*\(([0-9a-f]{7,}).*/\1/p')"
-    if [[ -n "${old}" ]]; then
+    if [[ -n "${old}" ]] && managed_service_pins_program forward; then
+        echo "==> launchd holds a code requirement for the sidecar's binary and would refuse to start it again"
+        echo "    once that binary is replaced — registering it again (open streams through it will retry)"
+    elif [[ -n "${old}" ]]; then
         if ! git -C "${PROJECT_ROOT}" cat-file -e "${base:-none}^{commit}" 2>/dev/null; then
             echo "==> Cannot tell which build the sidecar runs. 'mike service restart' puts it on this one." >&2
             return 0

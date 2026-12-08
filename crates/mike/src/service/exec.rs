@@ -7,7 +7,8 @@ use super::spec::ServiceKind;
 use super::state::Activity;
 use crate::db_provision::{Call, Captured, Runner};
 
-const BOOTSTRAP_ATTEMPTS: u32 = 4;
+pub(crate) const RETRY_PAUSE: Duration = Duration::from_millis(500);
+pub(crate) const BOOTSTRAP_ATTEMPTS: u32 = 40;
 
 pub(crate) struct Context<'a, R: Runner> {
     pub(crate) runner: &'a R,
@@ -54,18 +55,26 @@ pub(crate) async fn run_with_retry<R: Runner>(
     ctx: &Context<'_, R>,
     call: &Call,
 ) -> Result<(), ServiceError> {
+    run_retrying(ctx.runner, call, ctx.pause).await
+}
+
+pub(crate) async fn run_retrying<R: Runner>(
+    runner: &R,
+    call: &Call,
+    pause: Duration,
+) -> Result<(), ServiceError> {
     let attempts = if is_bootstrap(call) {
         BOOTSTRAP_ATTEMPTS
     } else {
         1
     };
-    let mut last = run_checked(ctx.runner, call).await;
+    let mut last = run_checked(runner, call).await;
     for _ in 1..attempts {
         if last.is_ok() {
             break;
         }
-        tokio::time::sleep(ctx.pause).await;
-        last = run_checked(ctx.runner, call).await;
+        tokio::time::sleep(pause).await;
+        last = run_checked(runner, call).await;
     }
     last.map(|_| ())
 }

@@ -256,7 +256,10 @@ async fn a_failing_bootstrap_is_retried_and_then_reported_with_the_command() -> 
         "{command}"
     );
     assert_eq!(detail, "boom");
-    assert_eq!(fake.count_containing("bootstrap"), 4);
+    assert_eq!(
+        fake.count_containing("bootstrap"),
+        crate::service::exec::BOOTSTRAP_ATTEMPTS as usize
+    );
     Ok(())
 }
 

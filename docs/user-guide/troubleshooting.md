@@ -33,6 +33,7 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 | `mike claude-code shell` refuses a name | The name is already a command on your path, a shell word, or not made of letters, digits, `_` and `-`. Pass another with `--name`. |
 | The background services stop when you log out (Linux) | Run `sudo loginctl enable-linger $USER` once. mike never runs `sudo`. |
 | `mike service install` refuses | A development stack, or another program, is already answering on one of mike's ports. Stop it first. |
+| On macOS, after you upgrade mike, `mike service status` shows a service `loaded but not running (spawn scheduled)` and `launchctl print gui/$(id -u)/ai.temet.mike.forward` says `last exit code = 78: EX_CONFIG` | macOS recorded a code requirement for the mike program that was installed when you logged in, and it refuses to start the upgraded one. Run `mike service restart`. It registers both services again, which clears the requirement. |
 | A request hangs | Anthropic is often rate-limiting. Open the request in the web UI and check its status; mike passes `429` and `529` answers and their retry headers through unchanged. |
 | `mike: command not found` | Check `brew --prefix` is on your path, or for mise run `mise use -g github:temet-ai/mike@<version>` again and open a new shell. |
 | mike will not run on Linux, citing the C library | mike needs glibc 2.35 or newer, on x86_64 or ARM64. |
