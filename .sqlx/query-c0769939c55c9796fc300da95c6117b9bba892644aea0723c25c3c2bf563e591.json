@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM sessions.sessions s\n                   JOIN projects.locations cur ON cur.location_uuid = s.location_uuid\n                   JOIN projects.projects pc ON pc.id = cur.project_id\n                   JOIN projects.locations target ON target.location_uuid = $2\n                   JOIN projects.projects pt ON pt.id = target.project_id\n                  WHERE s.session_uuid = $1\n                    AND COALESCE(pc.merged_into_id, pc.id) <> COALESCE(pt.merged_into_id, pt.id)\n               ) AS \"bound!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bound!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c0769939c55c9796fc300da95c6117b9bba892644aea0723c25c3c2bf563e591"
+}
