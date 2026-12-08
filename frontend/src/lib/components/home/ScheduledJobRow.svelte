@@ -537,6 +537,7 @@
 			grid-column: 1;
 			grid-row: 1;
 			justify-self: stretch;
+			align-self: start;
 			align-items: stretch;
 		}
 		.sj-status {

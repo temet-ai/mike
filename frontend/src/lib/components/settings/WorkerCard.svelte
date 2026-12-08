@@ -98,7 +98,8 @@
 		if (!disabled) onToggle?.(!enabled);
 	}
 
-	const appliesNote = $derived(applies ? toggleAppliesNote(applies) : null);
+	const waitsForRestart = $derived(mark?.word === 'off until restart');
+	const appliesNote = $derived(applies && !waitsForRestart ? toggleAppliesNote(applies) : null);
 	const rowsNote = $derived(rowsApply ? (SETTING_APPLIES[rowsApply] ?? null) : null);
 </script>
 
@@ -112,23 +113,25 @@
 		{sectionKey}
 		defaultCollapsed={false}
 	>
+		{#snippet titleAside()}
+			{#if mark}
+				<Tooltip text={mark.tip}>
+					{#snippet child({ props })}
+						<span {...props} class="wc-status">
+							<StatusMark
+								icon={mark.icon}
+								label={mark.word}
+								tone={mark.tone}
+								data-slot="worker-card-status"
+								data-status={mark.status}
+							/>
+						</span>
+					{/snippet}
+				</Tooltip>
+			{/if}
+		{/snippet}
 		{#snippet headerActions()}
 			<div class="wc-actions">
-				{#if mark}
-					<Tooltip text={mark.tip}>
-						{#snippet child({ props })}
-							<span {...props} class="wc-status">
-								<StatusMark
-									icon={mark.icon}
-									label={mark.word}
-									tone={mark.tone}
-									data-slot="worker-card-status"
-									data-status={mark.status}
-								/>
-							</span>
-						{/snippet}
-					</Tooltip>
-				{/if}
 				{#if error !== null}
 					<p class="wc__error" role="alert">{error}</p>
 				{/if}
@@ -214,16 +217,10 @@
 		gap: 10px;
 		min-inline-size: 0;
 	}
-	/*
-	 * Reserves the longest worker label (24 characters, see workerStatus.ts) in the mark's font, with the
-	 * slack on the left, so tags and switches line up across cards. A longer label grows into the
-	 * header's free space and wraps only when that runs out.
-	 */
 	.wc-status {
 		display: inline-flex;
-		justify-content: flex-end;
-		flex: 0 1 auto;
-		min-inline-size: calc(24ch + 12px + var(--space-1));
+		flex: 0 0 auto;
+		margin-inline-start: var(--space-2);
 		font-family: var(--font-mono, monospace);
 		font-size: var(--text-sm);
 	}
