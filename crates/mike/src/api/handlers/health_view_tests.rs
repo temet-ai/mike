@@ -21,6 +21,11 @@ async fn health_runs_no_state_view_query() -> anyhow::Result<()> {
         ..MikeState::default()
     });
     let Json(health) = health(State(state)).await;
+    assert!(
+        matches!(health.status, "ok" | "degraded"),
+        "the route answers with a status: {}",
+        health.status
+    );
     assert_eq!(
         health.state.read_at,
         Some(read_at),
