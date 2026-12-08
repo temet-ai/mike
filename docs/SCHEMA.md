@@ -478,7 +478,7 @@ them back. Every part reads them through one handle (`crates/mike-base/src/state
 them through one `StateWriter` per process, which saves dirty keys every 250 ms. `mike_adhoc` reads
 the schema through `pg_read_all_data`. #633's views and #634's action record come in later migrations.
 
-temet-ai/mike#629 (`20261210100000` to `20261210100015`, one table or view per migration) adds a running
+temet-ai/mike#629 (`20261211100000` to `20261211100015`, one table or view per migration) adds a running
 mike's live facts to `state.boots`, the worker records (`state.workers`, `state.worker_hours`,
 `state.worker_boot_runs`), dependency conditions (`state.dependencies`), the session toggle freezes
 (`state.session_toggle_freezes`) and the views `state.settings_in_force`, `state.worker_roles`,
@@ -505,7 +505,7 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | `stopped_at` | `TIMESTAMPTZ` | Set by the writer's shutdown flush |
 | `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
 | `heartbeat_at` | `TIMESTAMPTZ` | The machine's one heartbeat (`20261209100002_state_boots_heartbeat.sql`, #628): the running process sets it to `now()` once before its workers start and then every 60 s (`machine_state/heartbeat.rs`). NULL on a boot of a build older than #628, and on a smoke run |
-| `known_roles` | `TEXT[]` | The worker roles this build knows (`worker_roles::names()`). NULL on a boot of a build older than #629 (`20261210100000_state_boots_live.sql`, like every column below) |
+| `known_roles` | `TEXT[]` | The worker roles this build knows (`worker_roles::names()`). NULL on a boot of a build older than #629 (`20261211100000_state_boots_live.sql`, like every column below) |
 | `expected_workers` | `TEXT[]` | Every worker this build spawns on this machine: `serve::worker_specs::WORKERS` and one `scheduled_job:<job>` per scheduled job |
 | `settings_version` | `BIGINT` | The `settings_in_force` generation this process has loaded |
 | `settings_loaded_at` | `TIMESTAMPTZ` | When it loaded it |
@@ -610,7 +610,7 @@ one row: `('supply_verdict', 'standing_covered')`.
 
 ### `state.workers`
 
-One record per worker loop per machine (`20261210100001_state_workers.sql`, #629), written by
+One record per worker loop per machine (`20261211100001_state_workers.sql`, #629), written by
 `worker_state::WorkerRecord`. Primary key `(machine_uuid, worker)`; `machine_uuid` references
 `projects.machines` with `ON DELETE CASCADE`. `boot_id` has no foreign key, so a record outlives the
 pruning of the boot that wrote it.
@@ -641,14 +641,14 @@ statement (`PersistHandle::finish_worker`). Read by `state.worker_roles`, `GET /
 
 ### `state.worker_hours`
 
-Per machine, worker and hour (`20261210100002_state_worker_hours.sql`): `runs`, `empty_runs`, `skips`,
+Per machine, worker and hour (`20261211100002_state_worker_hours.sql`): `runs`, `empty_runs`, `skips`,
 `failures` (`INTEGER NOT NULL DEFAULT 0`). Primary key `(machine_uuid, worker, hour)`. Counts are
 kept in memory and added once a minute when they changed (`worker_state::hours::run_flusher`), which
 also deletes this machine's rows older than 30 days once an hour.
 
 ### `state.worker_boot_runs`
 
-Each worker's first finished run in each boot (`20261210100003_state_worker_boot_runs.sql`), so a run
+Each worker's first finished run in each boot (`20261211100003_state_worker_boot_runs.sql`), so a run
 that a restart repeated can be seen. Primary key `(machine_uuid, worker, boot_id)`; no foreign key on
 `boot_id`. Inserted by the awaited finish statement (`ON CONFLICT DO NOTHING`), so only workers with
 an awaited finish have rows.
@@ -664,7 +664,7 @@ Rows older than 30 days are deleted by the machine that wrote them, with `state.
 
 ### `state.dependencies`
 
-One condition per machine, dependency and scope (`20261210100004_state_dependencies.sql`). Primary key
+One condition per machine, dependency and scope (`20261211100004_state_dependencies.sql`). Primary key
 `(machine_uuid, dependency, scope)`; `machine_uuid` references `projects.machines` with `ON DELETE
 CASCADE`.
 
@@ -680,7 +680,7 @@ CASCADE`.
 
 ### `state.session_toggle_freezes`
 
-The feature toggles a session got at its first request (`20261210100005_state_session_toggle_freezes.sql`),
+The feature toggles a session got at its first request (`20261211100005_state_session_toggle_freezes.sql`),
 recorded once: `insert_toggle_freeze` uses `ON CONFLICT (session_uuid) DO NOTHING`, so the first
 insert wins.
 
@@ -698,7 +698,7 @@ this machine's last 30 days. The retention sweep deletes rows older than 30 days
 
 ### `state.settings_in_force` (view)
 
-`20261210100011_state_settings_in_force_view.sql`. Every setting and toggle as each machine has it
+`20261211100011_state_settings_in_force_view.sql`. Every setting and toggle as each machine has it
 configured: one row per machine (from `projects.machines` and `config.machine_settings`) and key.
 
 | Column | Purpose |
@@ -714,7 +714,7 @@ restart is added by the reader from `SETTINGS_META`. Read by `mike print-config`
 
 ### `state.worker_roles` (view)
 
-`20261210100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
+`20261211100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
 that some up machine knows and nobody leases. Columns: `role`, `holder_machine`, `heartbeat_at`,
 `heartbeat_age_secs`, `lease_fresh` (the heartbeat is within the holder record's
 `lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`.
@@ -724,14 +724,14 @@ in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-run
 
 ### `state.openrouter_credit` (view)
 
-`20261210100013_state_openrouter_credit_view.sql`. Per key scope, the newest `openrouter_credit` row
+`20261211100013_state_openrouter_credit_view.sql`. Per key scope, the newest `openrouter_credit` row
 from any machine (by `checked_at`): `scope`, `observed_by`, `observed`, `since`, `checked_at` and
 `condition`, which is `out_of_credit` only while that newest row says so and is under 15 minutes
 old, and `unknown` after.
 
 ### `state.machine_links` (view)
 
-`20261210100014_state_machine_links_view.sql`. One condition per machine and LLM link, listed when
+`20261211100014_state_machine_links_view.sql`. One condition per machine and LLM link, listed when
 the machine has a `state.llm_links` row for it or a capability the link needs. First match wins:
 `logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
 `out_of_credit` (an OpenRouter link whose scope is out of credit), `usage_limited`, `breaker_open`,
@@ -741,7 +741,7 @@ the machine has a `state.llm_links` row for it or a capability the link needs. F
 
 ### `state.mike_now` (view)
 
-`20261210100015_state_mike_now_view.sql`. One row per machine with a boot, for its newest boot. Read
+`20261211100015_state_mike_now_view.sql`. One row per machine with a boot, for its newest boot. Read
 through `PersistHandle::read_mike_now` (`store/persistence/state/mike_now.sql`) by the
 `mike_state` cache, `mike doctor`, `mike print-config` and `mike migrate-check`.
 
@@ -3013,7 +3013,7 @@ process follows them through `project_state::refresh::follow_generation`, which 
 `change_generations` notice: `project_locations` reloads the `LocationIndex` and resumes owed
 re-placements, `recall_topics` reloads the live rows of `memory.recall_topics`, and `filter_rules`
 rebuilds the filter rule set.
-`settings_in_force` is added by `20261210100006_settings_in_force_generation.sql` (#629): the generation
+`settings_in_force` is added by `20261211100006_settings_in_force_generation.sql` (#629): the generation
 of the shared settings tables. A running mike records the generation it has loaded in
 `state.boots.settings_version` and is behind while that is below this row (`state.mike_now.settings_behind`).
 
@@ -3027,7 +3027,7 @@ of the shared settings tables. A running mike records the generation it has load
 - `project_locations`: `trg_locations_generation_ins`/`_del`/`_upd` on `projects.locations` (insert, delete, a change of `root_path`, `project_id` or `machine_uuid`, or `gone_at` turning NULL or non-NULL) and `trg_projects_locations_generation_upd` on `projects.projects` (a change of `merged_into_id`)
 - `recall_topics`: `trg_recall_topics_generation_ins`/`_upd`/`_del` on `memory.recall_topics` (once per statement that changed rows)
 - `filter_rules`: `trg_rules_generation_ins`/`_del` (once per statement that changed rows) and `trg_rules_generation_upd` (per row that changed) on `rules.rules`
-- `settings_in_force`: `trg_settings_in_force_generation`/`_upd` on `config.settings` (insert, delete, a change of `key` or `value`), `trg_machine_settings_in_force_generation`/`_upd` on `config.machine_settings` (insert, delete, a change of `machine_uuid`, `key` or `value`), `trg_feature_toggles_in_force_generation`/`_upd` on `config.feature_toggles` (insert, delete, a change of `key`, `enabled` or `operator_set`); migrations `20261210100007` to `20261210100009`. An equal-value upsert moves `updated_at` and bumps nothing
+- `settings_in_force`: `trg_settings_in_force_generation`/`_upd` on `config.settings` (insert, delete, a change of `key` or `value`), `trg_machine_settings_in_force_generation`/`_upd` on `config.machine_settings` (insert, delete, a change of `machine_uuid`, `key` or `value`), `trg_feature_toggles_in_force_generation`/`_upd` on `config.feature_toggles` (insert, delete, a change of `key`, `enabled` or `operator_set`); migrations `20261211100007` to `20261211100009`. An equal-value upsert moves `updated_at` and bumps nothing
 - `thread_card_sources`: `trg_thread_card_candidates_card_sources` on `work.thread_card_candidates` (insert or delete, once per statement), `trg_threads_card_sources`/`_upd` on `work.threads` (any change), `trg_thread_state_card_sources`/`_upd` on `work.thread_state` (the state fields, `files` and `updated_at`; not the embedding columns), `trg_thread_log_card_sources`/`_upd` on `work.thread_log` (any change), `trg_thread_sessions_card_sources`/`_upd` on `work.thread_sessions` (insert, delete, a change of `contribution`; not `last_seen_at`)
 
 The same migration adds `idx_lessons_expires_at` on `memory.lessons (expires_at) WHERE expires_at IS NOT NULL`
@@ -7401,7 +7401,7 @@ Changes to the seeded set since then:
 `wright.check_runs.check_name` and `wright.problems.check_name` reference `wright.checks(name)` with
 `ON DELETE CASCADE`: removing a check removes its runs, problems and episodes.
 
-`wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261210100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
+`wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261211100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
 
 ### `wright.followups`
 

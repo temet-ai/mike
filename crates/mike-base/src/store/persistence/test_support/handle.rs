@@ -13,6 +13,25 @@ static BOOTSTRAP: OnceCell<Option<Arc<TestDbContext>>> = OnceCell::const_new();
 
 static RUN_DB_READY: OnceCell<String> = OnceCell::const_new();
 
+static RUN_DB_HOST: OnceCell<()> = OnceCell::const_new();
+
+async fn seed_host_identity(database_url: &str) -> anyhow::Result<()> {
+    use sqlx::Connection as _;
+    let host = crate::machine_identity::load_default().await?.machine_uuid;
+    let mut conn = sqlx::PgConnection::connect(database_url).await?;
+    sqlx::query!(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name)
+         VALUES ($1, $2, $2)
+         ON CONFLICT (machine_uuid) DO NOTHING",
+        host,
+        format!("test-host-{host}"),
+    )
+    .execute(&mut conn)
+    .await?;
+    conn.close().await?;
+    Ok(())
+}
+
 #[derive(Debug)]
 struct TestDbContext {
     admin_url: String,
@@ -48,6 +67,9 @@ impl TestDb {
             .await?
             .clone();
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
+        RUN_DB_HOST
+            .get_or_try_init(|| seed_host_identity(&database_url))
+            .await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
@@ -65,6 +87,7 @@ impl TestDb {
         let db_name = format!("claude_proxy_test_{}", Uuid::new_v4().simple());
         create_database_from_template(&self.ctx.admin_url, &db_name).await?;
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
+        seed_host_identity(&database_url).await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
