@@ -2,7 +2,7 @@
 title: Troubleshooting
 status: active
 created: 2026-06-17
-updated: 2026-11-20
+updated: 2026-12-08
 summary: Fixes for common local runtime failures — DB reachability, port conflicts, inspect-API Host/Origin 403s, MCP connection errors, and stale frontend state.
 ---
 
@@ -165,6 +165,23 @@ connection or schema-mismatch error rather than an obvious version mismatch.
 
 The proxy forwards rate-limit and `retry-after` headers verbatim — a hang usually means upstream
 is rate-limiting. Check the request detail view; 429/529s show status and headers.
+
+### Proxy memory keeps growing
+
+Most of a large RSS can be freed memory that glibc keeps rather than data mike holds. Ask glibc
+for its totals; they print to `.deploy/mike.log`:
+
+```bash
+sudo gdb -p "$(systemctl --user show -p MainPID --value mike-stack-proxy)" -batch -nx \
+  -ex 'call (void)malloc_stats()' -ex detach
+```
+
+`system bytes` is what glibc took from the system, `in use bytes` what mike holds. With glibc's
+default arena count (8 per core) the proxy held 926 MB for 159 MB in use after 8 hours, so the
+`mike-stack-proxy` unit sets `MALLOC_ARENA_MAX=2` (194 MB for 98 MB). A proxy started any other
+way does not get that setting. Check it with
+`tr '\0' '\n' < /proc/<pid>/environ | grep MALLOC`. With `cap_manager.rss_ceiling_bytes` set,
+memory that glibc keeps counts toward the ceiling and can make mike shed captures.
 
 ### Database latency looks better than the calls felt
 

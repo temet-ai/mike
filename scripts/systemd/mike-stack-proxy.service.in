@@ -11,6 +11,11 @@ Type=simple
 WorkingDirectory=@PROJECT_ROOT@
 Environment=PATH=@PATH@
 Environment=MIKE_SPA_ENABLED=0
+# glibc gives each thread its own arena and keeps freed memory in it. With the
+# default (8 per core) the proxy held 926 MB for 159 MB in use after 8 hours;
+# two arenas held 194 MB for 98 MB. mike's request rate is too low for the
+# extra lock contention to show.
+Environment=MALLOC_ARENA_MAX=2
 ExecStart=/usr/bin/env bash -c 'set -a; [ -f .env ] && . ./.env; set +a; exec .deploy/mike.deployed'
 UnsetEnvironment=CLAUDE_CODE_SESSION_ID CLAUDE_EFFORT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_BRIDGE_SESSION_ID CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN MAX_THINKING_TOKENS
 Restart=always
