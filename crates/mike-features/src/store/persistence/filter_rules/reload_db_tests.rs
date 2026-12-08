@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
@@ -33,12 +32,7 @@ async fn filter_rule_written_by_other_process_reaches_running_service() -> anyho
     let feed = ChangeFeed::new();
     let tracker = TaskTracker::new();
     let shutdown = CancellationToken::new();
-    let before = config.load_full();
     service.spawn_rule_follower(&tracker, feed.clone(), shutdown.clone());
-    assert!(
-        wait_until(|| !Arc::ptr_eq(&config.load_full(), &before)).await,
-        "the follower loads the rules once when it starts"
-    );
 
     let other = PersistHandle::connect(&fx.db.database_url).await?;
     let rule = new_drop_rule(FilterKind::XmlTag, "other-process");

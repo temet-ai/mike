@@ -9,7 +9,9 @@ use tokio_util::task::TaskTracker;
 use super::{Accepted, CAPACITY, RecallTopics, TopicRow};
 use crate::change_feed::ChangeFeed;
 use crate::state::AppState;
-use crate::store::persistence::project_state::refresh::{RECALL_TOPICS, follow_generation};
+use crate::store::persistence::project_state::refresh::{
+    RECALL_TOPICS, follow_generation, generation_subscription,
+};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const BATCH: usize = 64;
@@ -148,6 +150,7 @@ pub async fn start_with(
     if !topics.attach_writer(writer) {
         return;
     }
+    let dirty = generation_subscription(&feed);
     reload(persist).await;
     tracker.spawn(run_writer(
         persist.clone(),
@@ -157,7 +160,7 @@ pub async fn start_with(
     ));
     let refreshing = persist.clone();
     tracker.spawn(async move {
-        follow_generation(feed, RECALL_TOPICS, shutdown, || {
+        follow_generation(feed, dirty, RECALL_TOPICS, shutdown, || {
             let persist = refreshing.clone();
             async move { reload(&persist).await }
         })

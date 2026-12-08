@@ -5,7 +5,9 @@ use tokio_util::task::TaskTracker;
 
 use super::FilterService;
 use crate::change_feed::ChangeFeed;
-use crate::store::persistence::project_state::refresh::{FILTER_RULES, follow_generation};
+use crate::store::persistence::project_state::refresh::{
+    FILTER_RULES, follow_generation, generation_subscription,
+};
 
 impl FilterService {
     pub fn spawn_rule_follower(
@@ -15,8 +17,9 @@ impl FilterService {
         shutdown: CancellationToken,
     ) {
         let service = Arc::clone(self);
+        let dirty = generation_subscription(&feed);
         tracker.spawn(async move {
-            follow_generation(feed, FILTER_RULES, shutdown, || {
+            follow_generation(feed, dirty, FILTER_RULES, shutdown, || {
                 let service = Arc::clone(&service);
                 async move {
                     if let Err(error) = service.reload_from_db().await {

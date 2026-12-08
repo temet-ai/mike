@@ -15,8 +15,23 @@ pub const FILTER_RULES: &str = "filter_rules";
 
 const WAKE_AT_LEAST_EVERY: Duration = Duration::from_secs(600);
 
+fn quiet_subscription(feed: &ChangeFeed, tables: &[RowChangedTable]) -> DirtySessions {
+    let dirty = feed.subscribe_sessions(tables);
+    dirty.drain();
+    dirty
+}
+
+pub fn generation_subscription(feed: &ChangeFeed) -> DirtySessions {
+    quiet_subscription(feed, &[RowChangedTable::ChangeGenerations])
+}
+
+pub fn session_subscription(feed: &ChangeFeed) -> DirtySessions {
+    quiet_subscription(feed, &[RowChangedTable::Sessions])
+}
+
 pub async fn follow_generation<F, Fut>(
     feed: ChangeFeed,
+    dirty: DirtySessions,
     name: &'static str,
     shutdown: CancellationToken,
     mut reload: F,
@@ -25,7 +40,6 @@ pub async fn follow_generation<F, Fut>(
     Fut: Future<Output = ()>,
 {
     let watched = [RowChangedTable::ChangeGenerations];
-    let dirty = feed.subscribe_sessions(&watched);
     loop {
         let since = feed.generation();
         let drained = dirty.drain();
@@ -103,12 +117,12 @@ pub fn spawn_session_project_sync(
     tracker: &tokio_util::task::TaskTracker,
     persist: PersistHandle,
     feed: ChangeFeed,
+    dirty: DirtySessions,
     shutdown: CancellationToken,
     map: SessionProjectMap,
 ) {
     tracker.spawn(async move {
         let watched = [RowChangedTable::Sessions];
-        let dirty = feed.subscribe_sessions(&watched);
         loop {
             let since = feed.generation();
             sync_dirty_sessions(&persist, &map, &dirty).await;
@@ -125,10 +139,11 @@ pub fn spawn_location_refresher(
     tracker: &tokio_util::task::TaskTracker,
     persist: PersistHandle,
     feed: ChangeFeed,
+    dirty: DirtySessions,
     shutdown: CancellationToken,
 ) {
     tracker.spawn(async move {
-        follow_generation(feed, PROJECT_LOCATIONS, shutdown, || {
+        follow_generation(feed, dirty, PROJECT_LOCATIONS, shutdown, || {
             let persist = persist.clone();
             async move { refresh_locations(&persist).await }
         })

@@ -232,16 +232,13 @@ async fn start_project_state(state: &AppState) {
     let Some(persist) = state.persist.as_ref() else {
         return;
     };
+    use crate::store::persistence::project_state::refresh;
     record_this_machine(persist).await;
-    if let Err(error) = persist.reload_location_index().await {
-        tracing::warn!(%error, "project state: could not load the location index at boot");
-    }
-    crate::store::persistence::project_state::refresh::load_session_projects(
-        persist,
-        &state.session_projects,
-    )
-    .await;
-    spawn_project_state_followers(state, persist);
+    let locations = refresh::generation_subscription(&state.change_feed);
+    let sessions = refresh::session_subscription(&state.change_feed);
+    refresh::refresh_locations(persist).await;
+    refresh::load_session_projects(persist, &state.session_projects).await;
+    spawn_project_state_followers(state, persist, locations, sessions);
 }
 
 async fn record_this_machine(persist: &PersistHandle) {
@@ -254,18 +251,25 @@ async fn record_this_machine(persist: &PersistHandle) {
     }
 }
 
-fn spawn_project_state_followers(state: &AppState, persist: &PersistHandle) {
+fn spawn_project_state_followers(
+    state: &AppState,
+    persist: &PersistHandle,
+    locations: crate::change_feed::DirtySessions,
+    sessions: crate::change_feed::DirtySessions,
+) {
     use crate::store::persistence::project_state::refresh;
     refresh::spawn_location_refresher(
         &state.tracker,
         persist.clone(),
         state.change_feed.clone(),
+        locations,
         state.shutdown(),
     );
     refresh::spawn_session_project_sync(
         &state.tracker,
         persist.clone(),
         state.change_feed.clone(),
+        sessions,
         state.shutdown(),
         state.session_projects.clone(),
     );
