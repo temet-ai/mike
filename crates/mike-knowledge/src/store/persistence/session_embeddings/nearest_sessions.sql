@@ -1,5 +1,5 @@
 WITH anchor AS (
-    SELECT se.embedding, se.session_id
+    SELECT se.embedding, se.session_id, se.embedding_model
       FROM memory.session_embeddings se
      WHERE se.session_id = $1
 ),
@@ -7,6 +7,7 @@ dists AS MATERIALIZED (
     SELECT b.session_id, b.source, a.embedding <=> b.embedding AS distance
       FROM anchor a
       JOIN memory.session_embeddings b ON b.session_id <> a.session_id
+                                      AND b.embedding_model = a.embedding_model
 ),
 ranked AS (
     SELECT d.session_id, d.source, (1.0 - d.distance)::float8 AS similarity, d.distance

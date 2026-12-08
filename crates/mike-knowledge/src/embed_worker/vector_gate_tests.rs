@@ -68,17 +68,22 @@ async fn session(pool: &PgPool) -> anyhow::Result<(i64, String)> {
     Ok((id, uuid))
 }
 
-async fn embedded_chunk(pool: &PgPool, session: i64) -> anyhow::Result<()> {
+async fn embedded_chunk(
+    pool: &PgPool,
+    session: i64,
+    embedding: &EmbeddingService,
+) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO memory.operator_turn_chunks
                 (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding, embedding_model,
                  embedded_at)
          SELECT t.id, 0, (SELECT id FROM memory.chunk_roles WHERE code = 'prompt'), 'chunk',
-                array_fill(0.1::real, ARRAY[768])::vector, 'test-model', NOW()
+                array_fill(0.1::real, ARRAY[768])::vector, $2, NOW()
            FROM memory.operator_turns t
           WHERE t.session_id = $1",
     )
     .bind(session)
+    .bind(embedding.model_name())
     .execute(pool)
     .await?;
     Ok(())
@@ -97,7 +102,7 @@ async fn found_nothing_waits_until_a_session_embedding_source_changes() -> anyho
     refresh_session_vectors_when_owed(&persist, &embedding).await?;
     assert!(persist.is_fresh(NO_SESSION_VECTOR_OWED, SESSION_VECTOR_SOURCES, Utc::now()));
     let (session, _) = session(&pool).await?;
-    embedded_chunk(&pool, session).await?;
+    embedded_chunk(&pool, session, &embedding).await?;
     fed.feed
         .record(crate::store::models::RowChangedTable::Requests, None);
     let waited = refresh_session_vectors_when_owed(&persist, &embedding).await?;
@@ -126,7 +131,8 @@ async fn project_centroids_wait_until_a_session_embedding_changes() -> anyhow::R
     let persist = db.persist().await?;
     let fed = fed(&persist);
     let now = Utc::now();
-    assert_eq!(stale_project_centroids(&persist, false, now).await, 0);
+    let embedding = embedding();
+    assert_eq!(stale_project_centroids(&persist, &embedding, false, now).await, 0);
     assert!(persist.is_fresh(PROJECT_CENTROIDS_CURRENT, SESSION_VECTORS, now));
     fed.feed
         .record(RowChangedTable::SessionEmbeddingSources, None);
@@ -134,7 +140,7 @@ async fn project_centroids_wait_until_a_session_embedding_changes() -> anyhow::R
     fed.feed.record(RowChangedTable::SessionEmbeddings, None);
     assert!(!persist.is_fresh(PROJECT_CENTROIDS_CURRENT, SESSION_VECTORS, now));
     let later = now + VECTOR_BACKSTOP;
-    stale_project_centroids(&persist, false, now).await;
+    stale_project_centroids(&persist, &embedding, false, now).await;
     assert!(!persist.is_fresh(PROJECT_CENTROIDS_CURRENT, SESSION_VECTORS, later));
     db.cleanup().await
 }
@@ -150,7 +156,7 @@ async fn sweeps_every_pass_without_a_change_feed() -> anyhow::Result<()> {
     let pool = PgPool::connect(&db.database_url).await?;
     refresh_session_vectors_when_owed(&persist, &embedding).await?;
     let (session, _) = session(&pool).await?;
-    embedded_chunk(&pool, session).await?;
+    embedded_chunk(&pool, session, &embedding).await?;
     let swept = refresh_session_vectors_when_owed(&persist, &embedding).await?;
     assert_eq!(swept.centroid_written, 1);
     pool.close().await;
@@ -185,7 +191,7 @@ async fn chunk_marks_and_overviews_notify_and_a_status_change_stays_silent() -> 
     let (session, uuid) = session(&pool).await?;
     let mut listener = PgListener::connect(&db.database_url).await?;
     listener.listen("proxy.row_changed").await?;
-    embedded_chunk(&pool, session).await?;
+    embedded_chunk(&pool, session, &embedding()).await?;
     let changed: RowChanged = serde_json::from_str(&next_notice(&mut listener).await?)?;
     assert_eq!(changed.table, RowChangedTable::SessionEmbeddingSources);
     assert_eq!(changed.id, session.to_string());

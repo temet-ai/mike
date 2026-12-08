@@ -3209,16 +3209,21 @@ neither for nor against a lesson. `/api/supplied-items/figures` counts the last 
 
 Added in migration `20260901000001_session_embeddings.sql`. One vector per session with embedded turns.
 Until the session judge writes a narrative overview, the vector is the L2-normalised mean of the session's
-`memory.operator_turn_chunks` embeddings (`source = 'centroid'`); once an overview exists, the vector is the
-overview's own embedding (`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`.
+`memory.operator_turn_chunks` embeddings made by the configured `embedding.model` (`source = 'centroid'`; chunks
+from any other model are left out); once an overview exists, the vector is the overview's own embedding
+(`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`, and the
+similarity reads (nearest sessions, pairwise, the project graph) compare only vectors with the same
+`embedding_model`.
 Keyed on `session_id uuid`, referencing `sessions.sessions(session_uuid)` — not the bigint surrogate `id`
 every other `memory.*` table FKs against — because every caller (the embed worker sweep, the two
 embedding-graph REST routes, the session judge) already holds the session's UUID.
 
 Staleness rule (enforced in Rust by `PersistHandle::list_sessions_needing_embedding`, not by a DB
-constraint): a session is **missing** when it has at least one embedded turn chunk and no row here, and
-**stale** when its row's `source_updated_at` is older than `GREATEST` of the session's
-`memory.session_chunk_marks.chunks_embedded_at` and `sessions.sessions.overview_generated_at`.
+constraint): a session with a chunk mark is **missing** when it has an overview or a chunk from the current
+model and no row here, **stale** when its row's `source_updated_at` is older than `GREATEST` of the session's
+`memory.session_chunk_marks.chunks_embedded_at` and `sessions.sessions.overview_generated_at`, and **from
+another model** when its row's `embedding_model` is not the current one. The sweep rebuilds a row from another
+model from the overview or the current model's chunks, and deletes it when the session has neither.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3254,9 +3259,11 @@ time, so the sweep records exactly what the staleness rule compares against.
 ### `memory.project_embeddings`
 
 Added in migration `20260901000001_session_embeddings.sql`. One row per project: the L2-normalised mean of
-`memory.session_embeddings` across the project's sessions, with `session_count`. Recomputed by
+the project's `memory.session_embeddings` from the current `embedding.model`, with `session_count`. Recomputed by
 `PersistHandle::refresh_project_centroids` (one set-based `INSERT ... SELECT ... ON CONFLICT DO UPDATE`) for any
-project whose newest session vector is newer than this row, or that has none yet.
+project whose newest current-model session vector is newer than this row, whose row is from another model, or
+that has none yet; the same statement deletes a row from another model whose project has no current-model
+session vector. `sibling_projects` compares only rows with the same `embedding_model`.
 
 | Column | Type | Purpose |
 |---|---|---|

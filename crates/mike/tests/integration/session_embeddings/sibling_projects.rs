@@ -41,7 +41,7 @@ async fn sibling_projects_orders_by_similarity_excludes_self_and_caps() -> anyho
             })
             .await?;
     }
-    let written = persist.knowledge().refresh_project_centroids().await?;
+    let written = persist.knowledge().refresh_project_centroids("test-model").await?;
     assert_eq!(
         written, 3,
         "all three projects qualify for a first centroid"

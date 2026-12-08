@@ -1,5 +1,5 @@
 WITH node_set AS (
-    SELECT se.session_id, se.embedding
+    SELECT se.session_id, se.embedding, se.embedding_model
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
      WHERE s.project_id = $1
@@ -16,6 +16,7 @@ ranked AS (
            ) AS rn
       FROM node_set a
       JOIN node_set b ON b.session_id <> a.session_id
+                     AND b.embedding_model = a.embedding_model
      WHERE (1.0 - (a.embedding <=> b.embedding)) >= $3
 )
 SELECT LEAST(from_id, to_id)    AS "from_session_id!",

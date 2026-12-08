@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.session_id AS \"a!\",\n       b.session_id AS \"b!\",\n       (1.0 - (a.embedding <=> b.embedding))::float8 AS \"similarity!\"\n  FROM memory.session_embeddings a\n  JOIN memory.session_embeddings b ON a.session_id < b.session_id\n WHERE a.session_id = ANY($1) AND b.session_id = ANY($1)\n",
+  "query": "SELECT a.session_id AS \"a!\",\n       b.session_id AS \"b!\",\n       (1.0 - (a.embedding <=> b.embedding))::float8 AS \"similarity!\"\n  FROM memory.session_embeddings a\n  JOIN memory.session_embeddings b ON a.session_id < b.session_id\n                                  AND b.embedding_model = a.embedding_model\n WHERE a.session_id = ANY($1) AND b.session_id = ANY($1)\n",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "1452f03c299b65659ac7a0ee5e8dafcab53f3b4605f8fb20f15e591f3f357f01"
+  "hash": "d2414f7c1693ef85d0bdb8ea99d6062540138de14036be67def6c10aa67c5d90"
 }

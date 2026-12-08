@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH dropped AS (\n    DELETE FROM memory.project_embeddings pe\n     WHERE pe.embedding_model <> $1\n       AND NOT EXISTS (\n           SELECT 1\n             FROM memory.session_embeddings se\n             JOIN sessions.sessions s ON s.session_uuid = se.session_id\n            WHERE s.project_id = pe.project_id\n              AND se.embedding_model = $1\n       )\n)\nINSERT INTO memory.project_embeddings\n    (project_id, embedding, embedding_model, session_count, embedded_at)\nSELECT s.project_id,\n       l2_normalize(avg(se.embedding)),\n       $1::text,\n       count(*)::int,\n       now()\n  FROM memory.session_embeddings se\n  JOIN sessions.sessions s ON s.session_uuid = se.session_id\n  LEFT JOIN memory.project_embeddings pe ON pe.project_id = s.project_id\n WHERE se.embedding_model = $1\n GROUP BY s.project_id\nHAVING max(se.embedded_at) > COALESCE(max(pe.embedded_at), '-infinity'::timestamptz)\n    OR bool_or(pe.embedding_model <> $1)\nON CONFLICT (project_id) DO UPDATE\n   SET embedding        = EXCLUDED.embedding,\n       embedding_model  = EXCLUDED.embedding_model,\n       session_count    = EXCLUDED.session_count,\n       embedded_at      = EXCLUDED.embedded_at\nRETURNING project_id AS \"project_id!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.project_embeddings",
+            "name": "project_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "03c3f5c7f225061e3e47dfa02f2da8d704937d99168955b3d57b55c83d7a7f9b"
+}

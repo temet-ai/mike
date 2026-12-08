@@ -2,7 +2,9 @@ use crate::db_helpers;
 
 use super::fixtures::{patch_embedding_setting, selective_failure_responder};
 use super::harness::start_proxy_with_state;
-use super::seed::{fetch_embedding_row, seed_chunk, seed_closed_turn, seed_project, seed_session};
+use super::seed::{
+    SEED_MODEL, fetch_embedding_row, seed_chunk, seed_closed_turn, seed_project, seed_session,
+};
 
 use chrono::Utc;
 use wiremock::matchers::{method, path};
@@ -56,6 +58,7 @@ async fn sweep_continues_past_a_failing_candidate_to_embed_the_rest() -> anyhow:
     let (inspect_url2, shutdown2, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url).await?;
     patch_embedding_setting(&inspect_url2, "embedding.enabled", serde_json::json!(true)).await?;
+    patch_embedding_setting(&inspect_url2, "embedding.model", serde_json::json!(SEED_MODEL)).await?;
     patch_embedding_setting(
         &inspect_url2,
         "embedding.url",

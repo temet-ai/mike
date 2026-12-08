@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM memory.session_embeddings\n                  WHERE session_id = $1 AND embedding_model <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a34dd53673d7b5aaa03c8b181190dd9fbb3262a21c28bd9843a9f233c3745ef6"
+}

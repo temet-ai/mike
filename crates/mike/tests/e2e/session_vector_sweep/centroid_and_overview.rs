@@ -2,7 +2,9 @@ use crate::db_helpers;
 
 use super::fixtures::{echo_count_responder, patch_embedding_setting};
 use super::harness::start_proxy_with_state;
-use super::seed::{fetch_embedding_row, seed_chunk, seed_closed_turn, seed_project, seed_session};
+use super::seed::{
+    SEED_MODEL, fetch_embedding_row, seed_chunk, seed_closed_turn, seed_project, seed_session,
+};
 
 use chrono::Utc;
 use wiremock::matchers::{method, path};
@@ -33,6 +35,7 @@ async fn sweep_gives_chunk_only_session_a_centroid_row() -> anyhow::Result<()> {
     let (inspect_url2, shutdown2, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url).await?;
     patch_embedding_setting(&inspect_url2, "embedding.enabled", serde_json::json!(true)).await?;
+    patch_embedding_setting(&inspect_url2, "embedding.model", serde_json::json!(SEED_MODEL)).await?;
     patch_embedding_setting(
         &inspect_url2,
         "embedding.url",
@@ -97,6 +100,7 @@ async fn sweep_gives_overview_session_an_overview_sourced_row() -> anyhow::Resul
     let (inspect_url2, shutdown2, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url).await?;
     patch_embedding_setting(&inspect_url2, "embedding.enabled", serde_json::json!(true)).await?;
+    patch_embedding_setting(&inspect_url2, "embedding.model", serde_json::json!(SEED_MODEL)).await?;
     patch_embedding_setting(
         &inspect_url2,
         "embedding.url",

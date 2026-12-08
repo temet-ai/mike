@@ -51,10 +51,11 @@ pub struct ProjectGraphEdge {
 }
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
-    pub async fn refresh_project_centroids(self) -> Result<usize, PersistError> {
+    pub async fn refresh_project_centroids(self, model: &str) -> Result<usize, PersistError> {
         crate::metrics::time_db("refresh_project_centroids", async move {
             let written = sqlx::query_file_scalar!(
-                "src/store/persistence/session_embeddings/refresh_project_centroids.sql"
+                "src/store/persistence/session_embeddings/refresh_project_centroids.sql",
+                model,
             )
             .fetch_all(&self.pool)
             .await?;

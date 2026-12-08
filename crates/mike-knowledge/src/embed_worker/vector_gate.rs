@@ -35,6 +35,7 @@ async fn owed_session_vectors(
 
 async fn stale_project_centroids(
     persist: &PersistHandle,
+    embedding: &EmbeddingService,
     wrote: bool,
     now: DateTime<Utc>,
 ) -> usize {
@@ -42,7 +43,7 @@ async fn stale_project_centroids(
         return 0;
     }
     let ticket = persist.fresh_ticket();
-    let Some(projects) = vectors::refresh_project_centroids(persist).await else {
+    let Some(projects) = vectors::refresh_project_centroids(persist, embedding).await else {
         return 0;
     };
     persist.mark_fresh(PROJECT_CENTROIDS_CURRENT, ticket, backstop(now));
@@ -58,7 +59,8 @@ pub(super) async fn refresh_session_vectors_when_owed(
     }
     let now = Utc::now();
     let mut outcome = owed_session_vectors(persist, embedding, now).await?;
-    outcome.projects_refreshed = stale_project_centroids(persist, outcome.written() > 0, now).await;
+    outcome.projects_refreshed =
+        stale_project_centroids(persist, embedding, outcome.written() > 0, now).await;
     Ok(outcome)
 }
 

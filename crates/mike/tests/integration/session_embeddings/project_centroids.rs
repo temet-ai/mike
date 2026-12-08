@@ -57,7 +57,7 @@ async fn refresh_project_centroids_writes_and_skips_up_to_date() -> anyhow::Resu
         })
         .await?;
 
-    let written_first = knowledge_db.refresh_project_centroids().await?;
+    let written_first = knowledge_db.refresh_project_centroids("test-model").await?;
     assert_eq!(
         written_first, 2,
         "both projects have session vectors and no prior centroid row"
@@ -70,7 +70,7 @@ async fn refresh_project_centroids_writes_and_skips_up_to_date() -> anyhow::Resu
     assert!(status_b.present);
     assert_eq!(status_b.session_count, Some(1));
 
-    let written_second = knowledge_db.refresh_project_centroids().await?;
+    let written_second = knowledge_db.refresh_project_centroids("test-model").await?;
     assert_eq!(written_second, 0, "up-to-date projects must be skipped");
 
     let (_p4, u4) = seed_session(&pool, project_a, None, now).await?;
@@ -99,7 +99,7 @@ async fn refresh_project_centroids_writes_and_skips_up_to_date() -> anyhow::Resu
     .await?;
     assert!(new_row_embedded_at > project_a_embedded_at);
 
-    let written_third = knowledge_db.refresh_project_centroids().await?;
+    let written_third = knowledge_db.refresh_project_centroids("test-model").await?;
     assert_eq!(
         written_third, 1,
         "only project_a has a newer session vector"
