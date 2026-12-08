@@ -144,6 +144,9 @@ mkdir "$work/tools"
 git -C "$REPO" archive "$sha" scripts | tar -x -C "$work/tools"
 installer="$work/tools/scripts/install-release"
 
+mkdir "$work/peek"
+tar -xzf "$work/candidate/mike-v"*"-$target.tar.gz" -C "$work/peek" mike
+
 # A build cache once restored a mike without its newest migration, and the deploy shipped it.
 # Before anything is installed, the archived mike must embed the commit's migration files.
 # A commit from before the guard existed is not checked.
@@ -151,14 +154,23 @@ installer="$work/tools/scripts/install-release"
 if [ -f "$work/tools/scripts/lib/migration-guard.sh" ]; then
   # shellcheck source=lib/migration-guard.sh
   source "$work/tools/scripts/lib/migration-guard.sh"
-  mkdir "$work/peek"
-  tar -xzf "$work/candidate/mike-v"*"-$target.tar.gz" -C "$work/peek" mike
   migration_versions_at_commit "$REPO" "$sha" | migration_guard "$work/peek/mike" || {
     echo "deploy-release-build: the archived mike of $short does not embed its migrations; nothing was installed" >&2
     exit 1
   }
   echo "==> The archived mike embeds the migrations of $short"
 fi
+
+# The restart applies the build's migrations to the database every machine shares, and a
+# machine that reboots starts whatever is installed: on 2026-12-08 deus rebooted onto a build
+# this check had refused after install, and it applied that build's out-of-order migrations.
+# So the candidate is assessed before anything is installed; a blocked result (out of order,
+# mismatched, missing) installs nothing.
+echo "==> Pre-migration assessment (read-only) against the target DB"
+"$work/peek/mike" migrate-check || {
+  echo "deploy-release-build: migration assessment failed; nothing was installed. The running mike and the database are unchanged; fix the migrations, then deploy again." >&2
+  exit 1
+}
 
 install_args=(--candidate "$work/candidate")
 # Successive commits of main share a version; a deploy installs the next one
@@ -171,15 +183,6 @@ fi
 mike_bin="$HOME/.local/bin/mike"
 "$mike_bin" --version | grep -q "($short[0-9a-f]*," || {
   echo "deploy-release-build: installed mike reports $("$mike_bin" --version), not $short" >&2
-  exit 1
-}
-
-# The restart applies the build's migrations to the database every machine shares.
-# migrate-check reads the ledger without writing; a blocked result (out of order,
-# mismatched, missing) stops here, with the running mike and the database untouched.
-echo "==> Pre-migration assessment (read-only) against the target DB"
-"$mike_bin" migrate-check || {
-  echo "deploy-release-build: migration assessment failed; not restarting. The running mike and the database are unchanged; fix the migrations, then deploy again." >&2
   exit 1
 }
 

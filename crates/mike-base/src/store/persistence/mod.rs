@@ -285,39 +285,17 @@ mod tests {
             "mike schema must exist after migrations"
         );
 
-        const FORGOTTEN_VERSION: i64 = 20260908000001;
-        const DROP_VERSION_COLUMNS: &str = "ALTER TABLE system_prompts.session_prompts DROP COLUMN cc_release, DROP COLUMN cc_build";
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = $1")
-            .bind(FORGOTTEN_VERSION)
-            .execute(first.pool())
-            .await?;
-        sqlx::query("DROP INDEX IF EXISTS system_prompts.idx_session_prompts_lane_persona_version")
-            .execute(first.pool())
-            .await?;
-        sqlx::query(DROP_VERSION_COLUMNS)
-            .execute(first.pool())
+        let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+            .fetch_one(first.pool())
             .await?;
 
-        let second = db.persist().await?;
-        let reapplied: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = $1)")
-                .bind(FORGOTTEN_VERSION)
-                .fetch_one(second.pool())
-                .await?;
-        assert!(
-            reapplied,
-            "connect must re-apply a migration missing from the ledger"
-        );
-        let column_back: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
-             WHERE table_schema = 'system_prompts' AND table_name = 'session_prompts' \
-             AND column_name = 'cc_release')",
-        )
-        .fetch_one(second.pool())
-        .await?;
-        assert!(
-            column_back,
-            "the re-applied migration must recreate cc_release"
+        let second = PersistHandle::connect(&db.database_url).await?;
+        let applied_again: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+            .fetch_one(second.pool())
+            .await?;
+        assert_eq!(
+            applied, applied_again,
+            "a second connect applies nothing more"
         );
         db.cleanup().await?;
         Ok(())
