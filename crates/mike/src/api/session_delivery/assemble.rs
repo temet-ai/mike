@@ -38,6 +38,7 @@ pub(super) fn assemble(
         recall_tool_calls,
         injection_stages: rows.stages.iter().map(stage_dto).collect(),
         evidence_gaps: evidence_gaps(rows, inputs.frozen.is_some()),
+        toggles: inputs.freeze.clone(),
     }
 }
 

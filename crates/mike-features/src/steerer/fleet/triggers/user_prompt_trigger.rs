@@ -73,8 +73,8 @@ fn correction_decider(
     crate::llm::decisions::point::Decider::for_point(
         &keyed,
         ph,
-        ctx.toggles.load().decisions,
-        &ctx.settings.load(),
+        ctx.toggles.toggles().decisions,
+        &ctx.settings.settings(),
         crate::steerer::correction_classifier::POINT,
     )
 }

@@ -4,6 +4,7 @@ use chrono::{DateTime, Datelike, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
+use super::usage_credit;
 use crate::store::persistence::PersistHandle;
 
 const CACHE_TTL: Duration = Duration::from_secs(300);
@@ -181,6 +182,7 @@ impl OpenRouterUsageCache {
         }
 
         let response = fetch_from_openrouter(client, base_url, api_key, persist).await?;
+        usage_credit::observe_balance(api_key, &response);
         *guard = Some(CacheEntry {
             response: response.clone(),
             fetched_at: Instant::now(),

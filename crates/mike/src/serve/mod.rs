@@ -6,7 +6,9 @@ mod observability_tasks;
 mod shutdown;
 mod startup_sequence;
 pub(crate) mod state_boot;
+mod state_live;
 pub(crate) mod tracing_init;
+pub(crate) mod worker_specs;
 mod workers;
 
 use anyhow::Context;
@@ -56,6 +58,7 @@ async fn serve_joined(
     let background = state.on_pool_class(PoolClass::Background);
     let boot_id = startup_sequence::run_startup_sequence(&background).await;
     machine_join::start_heartbeat(&background, boot_id).await;
+    state_live::start(&background).await;
     workers::spawn_background_workers_unless_smoke_run(&background);
     let observability = observability_tasks::spawn_observability_tasks(&background);
     let task_tracker = state.tracker();

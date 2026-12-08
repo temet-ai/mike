@@ -1,10 +1,9 @@
 use std::sync::{Arc, LazyLock};
 
-use arc_swap::{ArcSwap, ArcSwapOption};
+use arc_swap::ArcSwapOption;
 
 use super::model_ref::{ModelRef, ModelRefError, Provider};
 use super::usage::LlmRole;
-use crate::settings::SettingsOverlay;
 
 pub mod local;
 pub mod models;
@@ -192,16 +191,16 @@ impl ProviderPolicy {
     }
 }
 
-static SOURCE: LazyLock<ArcSwapOption<ArcSwap<SettingsOverlay>>> =
+static SOURCE: LazyLock<ArcSwapOption<crate::mike_state::InForce>> =
     LazyLock::new(ArcSwapOption::empty);
 
-pub fn install(overlay: Arc<ArcSwap<SettingsOverlay>>) {
-    SOURCE.store(Some(overlay));
+pub fn install(in_force: crate::mike_state::InForce) {
+    SOURCE.store(Some(Arc::new(in_force)));
 }
 
 pub fn current() -> Arc<ProviderPolicy> {
     match SOURCE.load_full() {
-        Some(overlay) => overlay.load().llm_provider.clone(),
+        Some(in_force) => in_force.settings().llm_provider.clone(),
         None => Arc::new(ProviderPolicy::default()),
     }
 }

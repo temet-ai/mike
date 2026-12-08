@@ -223,7 +223,7 @@ async fn verdict_out_of_credit_link_tries_the_next() -> anyhow::Result<()> {
     let healthy = answering(true).await;
     let chain = SideCallChain::new(vec![
         link(&unpaid, "google/first")?,
-        link(&healthy, "google/second")?,
+        link(&healthy, "google/second")?.with_api_key("sk-funded".to_owned())?,
     ]);
 
     let outcome = chain
@@ -431,5 +431,33 @@ async fn chain_with_every_link_left_out_names_why() -> anyhow::Result<()> {
         anyhow::bail!("an empty chain answered");
     };
     assert!(error.to_string().contains("agy/gemini-low"), "{error}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn side_chain_hands_off_on_out_of_credit() -> anyhow::Result<()> {
+    crate::mike_state::credit::forget_for_tests();
+    let unpaid = answering(false).await;
+    let healthy = answering(true).await;
+    let first = link(&unpaid, "google/first")?;
+    crate::mike_state::credit::observe(
+        &first.credit_scope(),
+        crate::mike_state::credit::Credit::OutOfCredit,
+    );
+    let second = link(&healthy, "google/second")?.with_api_key("sk-other".to_owned())?;
+    let chain = SideCallChain::new(vec![first, second]);
+
+    for _ in 0..4 {
+        let outcome = chain
+            .verdict::<TestVerdict>("sys", "user", test_schema())
+            .await?;
+        assert_eq!(outcome.model, "google/second");
+    }
+
+    assert!(chain.links.first().is_some_and(|first| !first.skipped()));
+    assert_eq!(
+        unpaid.received_requests().await.unwrap_or_default().len(),
+        0
+    );
     Ok(())
 }

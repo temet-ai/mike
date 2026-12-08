@@ -23,8 +23,8 @@ fn decider_for(window: &EvalWindow<'_>, point: &'static str) -> Option<Decider> 
     Decider::for_point(
         window.base_llm,
         persist,
-        window.ctx.toggles.load().decisions,
-        &window.ctx.settings.load(),
+        window.ctx.toggles.toggles().decisions,
+        &window.ctx.settings.settings(),
         point,
     )
 }
@@ -68,7 +68,7 @@ async fn scope<'a>(turn: &'a GuardTurn<'a>) -> Option<TurnScope<'a>> {
 }
 
 async fn admitted(window: &EvalWindow<'_>, steerer: &Steerer, turn: &GuardTurn<'_>) -> bool {
-    let limits = NoteLimits::from_settings(&window.ctx.settings.load());
+    let limits = NoteLimits::from_settings(&window.ctx.settings.settings());
     let notes = SessionNotes::load(turn.persist, turn.session_db_id, limits, turn.now).await;
     note_policy::refusal(Some(&notes), steerer.id, Need::Medium).is_none()
 }

@@ -1,10 +1,8 @@
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use std::collections::HashSet;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use chrono::Utc;
 use tokio::sync::broadcast;
 use tokio::time::{Instant, sleep_until};
@@ -13,17 +11,27 @@ use tokio_util::sync::CancellationToken;
 use super::build::{BUILDER_VERSION, BuildConfig, BuildReport, build_sessions};
 use super::settle_check::SettleCheck;
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
 use crate::features_settings::meta_dossier::{
     BACKSTOP_INTERVAL_SECS_KEY, BACKSTOP_LOOKBACK_HOURS_KEY, BATCH_SESSIONS_KEY,
     DEFAULT_BACKSTOP_INTERVAL_SECS, DEFAULT_BACKSTOP_LOOKBACK_HOURS, DEFAULT_BATCH_SESSIONS,
     DEFAULT_FLUSH_INTERVAL_MS, DEFAULT_SESSION_SETTLE_MINUTES, FLUSH_INTERVAL_MS_KEY,
     MAX_BACKSTOP_INTERVAL_SECS, SESSION_SETTLE_MINUTES_KEY,
 };
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::turn_facts::CandidateWindow;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "dossier_builder",
+    Cadence::Event {
+        backstop: Some(Duration::from_secs(600)),
+    },
+);
+
+const WAITING_EVERY: Duration = Duration::from_secs(60);
 
 const BREAKER_THRESHOLD: u32 = 5;
 const BREAKER_COOLDOWN_BASE: Duration = Duration::from_secs(30);
@@ -32,7 +40,7 @@ const BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(600);
 pub struct DossierWorkerDeps {
     pub base: Option<crate::base_state::BaseState>,
     pub persist: PersistHandle,
-    pub toggles: Arc<ArcSwap<FeatureToggles>>,
+    pub toggles: InForce,
     pub shutdown: CancellationToken,
 }
 
@@ -45,7 +53,7 @@ pub fn spawn_dossier_builder(state: &AppState) {
     let deps = DossierWorkerDeps {
         base: Some(state.base.clone()),
         persist,
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         shutdown: state.shutdown(),
     };
     state.tracker.spawn(async move {
@@ -62,12 +70,14 @@ struct BuilderLoop {
     flush_at: Option<Instant>,
     backstop_at: Instant,
     settle_check: SettleCheck,
+    record: WorkerRecord,
 }
 
 impl BuilderLoop {
     async fn start(deps: DossierWorkerDeps) -> Self {
         let runtime = DossierRuntime::read(&deps.persist, DossierRuntime::default()).await;
         let backstop_at = Instant::now() + runtime.backstop_interval;
+        let record = crate::worker_state::record(Some(&deps.persist), WORKER).await;
         Self {
             deps,
             runtime,
@@ -80,11 +90,12 @@ impl BuilderLoop {
             flush_at: None,
             backstop_at,
             settle_check: SettleCheck::default(),
+            record,
         }
     }
 
     fn enabled(&self) -> bool {
-        self.deps.toggles.load().dossier_builder
+        self.deps.toggles.toggles().dossier_builder
     }
 
     fn on_event(&mut self, event: ProxyEvent) {
@@ -121,23 +132,34 @@ impl BuilderLoop {
 
     async fn flush(&mut self) {
         let turns: Vec<i64> = self.pending_turns.drain().collect();
-        if turns.is_empty() || !self.enabled() {
+        if turns.is_empty() {
             return;
         }
+        if !self.enabled() {
+            self.record.skipped(Skip::ToggleOff);
+            return;
+        }
+        self.record.started();
         match self.deps.persist.dossier().sessions_for_turns(&turns).await {
             Ok(sessions) => {
                 self.build_in_batches(&sessions).await;
                 self.settle_check.note_build(Instant::now(), self.settle());
+                self.ran(sessions.is_empty()).await;
             }
-            Err(e) => tracing::warn!(error = %e, "dossier builder: session lookup failed"),
+            Err(e) => {
+                tracing::warn!(error = %e, "dossier builder: session lookup failed");
+                self.failed(&e).await;
+            }
         }
     }
 
     async fn backstop(&mut self) {
         self.runtime = DossierRuntime::read(&self.deps.persist, self.runtime).await;
         if !self.enabled() {
+            self.record.skipped(Skip::ToggleOff);
             return;
         }
+        self.record.started();
         let now = Utc::now();
         let window = CandidateWindow {
             lookback_from: now - self.runtime.lookback,
@@ -151,9 +173,30 @@ impl BuilderLoop {
             .find_turn_facts_candidates(BUILDER_VERSION, window)
             .await
         {
-            Ok(sessions) => self.build_in_batches(&sessions).await,
-            Err(e) => tracing::warn!(error = %e, "dossier builder: backstop query failed"),
+            Ok(sessions) => {
+                self.build_in_batches(&sessions).await;
+                self.ran(sessions.is_empty()).await;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "dossier builder: backstop query failed");
+                self.failed(&e).await;
+            }
         }
+    }
+
+    async fn ran(&self, empty: bool) {
+        self.record
+            .ran(Ran::scheduled(empty, DueReason::Scheduled))
+            .await;
+    }
+
+    async fn failed(&self, error: &PersistError) {
+        self.record
+            .failed(
+                &error.to_string(),
+                Ran::scheduled(false, DueReason::Scheduled),
+            )
+            .await;
     }
 
     async fn build_in_batches(&mut self, sessions: &[i64]) {
@@ -165,6 +208,7 @@ impl BuilderLoop {
 
     async fn build(&mut self, sessions: &[i64]) {
         if self.breaker.should_skip(Instant::now().into_std()) {
+            self.record.skipped(Skip::BreakerOpen);
             tracing::debug!("dossier builder: circuit open, leaving sessions to the backstop");
             return;
         }
@@ -262,6 +306,10 @@ async fn worker_tick(
         received = rx.recv() => handle_received(worker, received),
         () = sleep_until(deadline) => {
             worker.run_due().await;
+            ControlFlow::Continue(())
+        }
+        () = tokio::time::sleep(WAITING_EVERY) => {
+            worker.record.waiting();
             ControlFlow::Continue(())
         }
     }

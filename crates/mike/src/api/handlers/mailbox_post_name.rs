@@ -149,7 +149,7 @@ pub(crate) async fn tail_for_sender(
     handle: &crate::store::persistence::PersistHandle,
     from: Option<uuid::Uuid>,
 ) -> Option<Vec<String>> {
-    if !state.feature_toggle_overlay.load().change_record_tail {
+    if !state.in_force.toggles().change_record_tail {
         return None;
     }
     let from = from?;

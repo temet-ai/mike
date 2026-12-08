@@ -217,7 +217,7 @@ pub(crate) async fn start_run(
     ctx: &EngineerContext,
     req: RunRequest,
 ) -> Result<RunHandle, StartRefused> {
-    if !ctx.toggles.load().wright {
+    if !ctx.toggles.toggles().wright {
         return Err(StartRefused::Disabled);
     }
     if let Some(reason) = admission::machine_busy(&ctx.paths.locks()) {

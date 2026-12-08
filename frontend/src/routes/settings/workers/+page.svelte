@@ -23,8 +23,18 @@
 	import { getOpenRouterUsage } from '$lib/api/usage';
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import type { WorkersPageData } from './+page';
+	import type { HealthWorkerRecord } from '$lib/types';
 
 	const { data }: { data: WorkersPageData } = $props();
+
+	/** Each card's worker record name; the harvester keeps no record, so its card shows no mark. */
+	const WORKER_RECORD: Record<string, string> = {
+		lesson_worker: 'lesson_worker',
+		retention_sweep: 'retention_sweep',
+		db_resync: 'resync_worker'
+	};
+	const workerFor = (card: string): HealthWorkerRecord | null =>
+		data.workers?.find((record) => record.worker === WORKER_RECORD[card]) ?? null;
 
 	let features = $state<FeatureDto[]>([]);
 	let loadError = $state<string | null>(null);
@@ -252,6 +262,7 @@
 		onToggle={(v) => void handleFeatureToggle('lesson_worker', v)}
 		error={rowError['lesson_worker'] ?? null}
 		accent="info"
+		worker={workerFor('lesson_worker')}
 	>
 		{@render cfg([
 			'lesson_worker.dedup_threshold',
@@ -291,6 +302,7 @@
 		onToggle={(v) => void handleFeatureToggle('retention_sweep', v)}
 		error={rowError['retention_sweep'] ?? null}
 		accent="info"
+		worker={workerFor('retention_sweep')}
 	/>
 
 	<WorkerCard
@@ -302,6 +314,7 @@
 		onToggle={(v) => void handleFeatureToggle('db_resync', v)}
 		error={rowError['db_resync'] ?? null}
 		accent="info"
+		worker={workerFor('db_resync')}
 	>
 		{#if syncStatusError !== null}
 			<p class="st-sync-msg st-sync-msg--error" role="alert">

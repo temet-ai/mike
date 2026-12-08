@@ -90,11 +90,3 @@ fn backlog_alarm_requires_an_expected_judge_and_a_positive_count() {
     assert!(!backlog_alarm(true, None));
     assert!(!backlog_alarm(false, Some(56)));
 }
-
-#[test]
-fn judge_alarm_degrades_an_ok_status_and_leaves_degraded_alone() {
-    assert_eq!(apply_judge_alarm("ok", true), "degraded");
-    assert_eq!(apply_judge_alarm("ok", false), "ok");
-    assert_eq!(apply_judge_alarm("degraded", false), "degraded");
-    assert_eq!(apply_judge_alarm("degraded", true), "degraded");
-}

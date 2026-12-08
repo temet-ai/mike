@@ -84,7 +84,7 @@ async fn status_body(
         None => (json!({ "in_force": [], "latest_monitoring": [] }), 0),
     };
     Ok(json!({
-        "toggle": state.feature_toggle_overlay.load().semantic_context,
+        "toggle": state.in_force.toggles().semantic_context,
         "egress": {
             "state": egress_state(&snapshot, handle.config.allow_remote_embedding),
             "host": url_host(&snapshot.url),
@@ -215,7 +215,7 @@ pub async fn get_semantic_neighbours(
         Ok(query) => query,
         Err(resp) => return *resp,
     };
-    if !state.feature_toggle_overlay.load().semantic_context {
+    if !state.in_force.toggles().semantic_context {
         return Json(json!({ "status": "disabled" })).into_response();
     }
     let config = state.semantic().config();

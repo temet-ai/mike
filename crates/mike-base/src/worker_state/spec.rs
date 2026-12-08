@@ -1,0 +1,231 @@
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+
+use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_roles::RoleSpec;
+
+pub const MIN_RECORD_INTERVAL_SECS: i32 = 60;
+pub const AWAITED_FINISH_FROM: Duration = Duration::from_secs(3600);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cadence {
+    Every(Duration),
+    Window { tick: Duration },
+    WindowOnce { tick: Duration },
+    Event { backstop: Option<Duration> },
+}
+
+impl Cadence {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Cadence::Every(_) => "every",
+            Cadence::Window { .. } => "window",
+            Cadence::WindowOnce { .. } => "window_once",
+            Cadence::Event { .. } => "event",
+        }
+    }
+
+    pub fn cadence_secs(self) -> Option<i32> {
+        match self {
+            Cadence::Every(every) => Some(secs(every)),
+            Cadence::Window { .. } | Cadence::WindowOnce { .. } => Some(86_400),
+            Cadence::Event { backstop } => backstop.map(secs),
+        }
+    }
+
+    pub fn tick(self) -> Option<Duration> {
+        match self {
+            Cadence::Every(every) => Some(every),
+            Cadence::Window { tick } | Cadence::WindowOnce { tick } => Some(tick),
+            Cadence::Event { backstop } => backstop,
+        }
+    }
+
+    pub fn record_interval_secs(self) -> i32 {
+        self.tick()
+            .map_or(MIN_RECORD_INTERVAL_SECS, secs)
+            .max(MIN_RECORD_INTERVAL_SECS)
+    }
+
+    pub fn awaited_finish(self) -> bool {
+        match self {
+            Cadence::Every(every) => every >= AWAITED_FINISH_FROM,
+            Cadence::Window { .. } | Cadence::WindowOnce { .. } => true,
+            Cadence::Event { .. } => false,
+        }
+    }
+}
+
+fn secs(duration: Duration) -> i32 {
+    i32::try_from(duration.as_secs()).unwrap_or(i32::MAX)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DueReason {
+    Scheduled,
+    WindowPass,
+    WindowOnce,
+    CatchUp,
+    Manual,
+    FirstEver,
+}
+
+impl DueReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DueReason::Scheduled => "scheduled",
+            DueReason::WindowPass => "window_pass",
+            DueReason::WindowOnce => "window_once",
+            DueReason::CatchUp => "catch_up",
+            DueReason::Manual => "manual",
+            DueReason::FirstEver => "first_ever",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trigger {
+    Schedule,
+    Manual,
+}
+
+impl Trigger {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Trigger::Schedule => "schedule",
+            Trigger::Manual => "manual",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Skip {
+    ToggleOff,
+    DisabledSetting,
+    LeaseHeldElsewhere,
+    CannotServe,
+    QuietWindow,
+    Idle,
+    BreakerOpen,
+    NotFixHost,
+    NoPersistence,
+    UsageLimited,
+    NoClient,
+    NoHostMachine,
+    NoClaudeHome,
+    LocalFallback,
+    NoTarget,
+    NoBootId,
+    NoService,
+    RulesFailed,
+    NoCheckout,
+    ScriptDirMissing,
+}
+
+impl Skip {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Skip::ToggleOff => "toggle_off",
+            Skip::DisabledSetting => "disabled_setting",
+            Skip::LeaseHeldElsewhere => "lease_held_elsewhere",
+            Skip::CannotServe => "cannot_serve",
+            Skip::QuietWindow => "quiet_window",
+            Skip::Idle => "idle",
+            Skip::BreakerOpen => "breaker_open",
+            Skip::NotFixHost => "not_fix_host",
+            Skip::NoPersistence => "no_persistence",
+            Skip::UsageLimited => "usage_limited",
+            Skip::NoClient => "no_client",
+            Skip::NoHostMachine => "no_host_machine",
+            Skip::NoClaudeHome => "no_claude_home",
+            Skip::LocalFallback => "local_fallback",
+            Skip::NoTarget => "no_target",
+            Skip::NoBootId => "no_boot_id",
+            Skip::NoService => "no_service",
+            Skip::RulesFailed => "rules_failed",
+            Skip::NoCheckout => "no_checkout",
+            Skip::ScriptDirMissing => "script_dir_missing",
+        }
+    }
+
+    pub fn is_off(self) -> bool {
+        matches!(self, Skip::ToggleOff | Skip::DisabledSetting)
+    }
+}
+
+pub type SeedFn =
+    for<'a> fn(&'a PersistHandle) -> BoxFuture<'a, Result<Option<DateTime<Utc>>, PersistError>>;
+
+#[derive(Clone, Copy)]
+pub struct WorkerSpec {
+    pub name: &'static str,
+    pub role: Option<&'static RoleSpec>,
+    pub cadence: Cadence,
+    pub seed: Option<SeedFn>,
+}
+
+impl std::fmt::Debug for WorkerSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerSpec")
+            .field("name", &self.name)
+            .field("role", &self.role.map(|role| role.name))
+            .field("cadence", &self.cadence)
+            .field("seeded", &self.seed.is_some())
+            .finish()
+    }
+}
+
+impl WorkerSpec {
+    pub const fn new(name: &'static str, cadence: Cadence) -> Self {
+        Self {
+            name,
+            role: None,
+            cadence,
+            seed: None,
+        }
+    }
+
+    pub const fn role(mut self, role: &'static RoleSpec) -> Self {
+        self.role = Some(role);
+        self
+    }
+
+    pub const fn seed(mut self, seed: SeedFn) -> Self {
+        self.seed = Some(seed);
+        self
+    }
+
+    pub fn lease_timeout_secs(&self) -> Option<i32> {
+        let tick = self.cadence.tick().unwrap_or(Duration::ZERO);
+        self.role.map(|_| {
+            secs(crate::store::persistence::worker_leases::lease_timeout(
+                tick,
+            ))
+        })
+    }
+}
+
+pub fn due_every(
+    every: Duration,
+    last_finished: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Option<DueReason> {
+    let Some(last) = last_finished else {
+        return Some(DueReason::FirstEver);
+    };
+    let every = chrono::Duration::from_std(every).unwrap_or(chrono::Duration::MAX);
+    (now - last >= every).then_some(DueReason::Scheduled)
+}
+
+pub fn due_window_once(
+    window_start: DateTime<Utc>,
+    last_window_start: Option<DateTime<Utc>>,
+) -> Option<DueReason> {
+    (last_window_start != Some(window_start)).then_some(DueReason::WindowOnce)
+}

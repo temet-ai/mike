@@ -13,6 +13,7 @@ use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{ConditionRow, Fired, Spec};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const PASS_GAP: Duration = Duration::from_secs(10);
 const IDLE_WAIT: Duration = Duration::from_secs(60);
@@ -23,6 +24,13 @@ const WATCHED: [RowChangedTable; 4] = [
     RowChangedTable::MailboxMessages,
     RowChangedTable::LaunchFleets,
 ];
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "conditions",
+    Cadence::Event {
+        backstop: Some(NONE_ARMED_WAIT),
+    },
+);
 
 static ARMED: LazyLock<Notify> = LazyLock::new(Notify::new);
 
@@ -49,11 +57,18 @@ pub fn spawn_conditions_worker(state: &BaseState) {
 
 async fn run(state: BaseState, persist: PersistHandle, shutdown: CancellationToken) {
     let feed = state.change_feed.clone();
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     loop {
         let since = feed.generation();
-        let wait = if state.feature_toggle_overlay.load().conditions {
-            pass(&state, &persist).await
+        let wait = if state.in_force.toggles().conditions {
+            record.started();
+            let (wait, settled) = pass(&state, &persist).await;
+            record
+                .ran(Ran::scheduled(settled == 0, DueReason::Scheduled))
+                .await;
+            wait
         } else {
+            record.skipped(Skip::ToggleOff);
             Wait::Watch
         };
         let carry_on = match wait {
@@ -101,13 +116,13 @@ pub fn until(at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Duration {
     })
 }
 
-async fn pass(state: &BaseState, persist: &PersistHandle) -> Wait {
+async fn pass(state: &BaseState, persist: &PersistHandle) -> (Wait, usize) {
     let Some(machine) = persist.host_machine() else {
-        return Wait::Watch;
+        return (Wait::Watch, 0);
     };
     match persist.fleet().next_armed_condition_at(machine).await {
-        Ok(None) => return Wait::Until(None),
-        Ok(Some(at)) if at > Utc::now() => return Wait::Until(Some(at)),
+        Ok(None) => return (Wait::Until(None), 0),
+        Ok(Some(at)) if at > Utc::now() => return (Wait::Until(Some(at)), 0),
         Ok(Some(_)) => {}
         Err(error) => warn_failed("reading armed conditions", &error.to_string(), None),
     }
@@ -116,10 +131,11 @@ async fn pass(state: &BaseState, persist: &PersistHandle) -> Wait {
         warn_failed("reading due conditions", &error.to_string(), None);
         Vec::new()
     });
+    let settled = rows.len();
     for row in rows {
         settle(state, persist, &row).await;
     }
-    Wait::Watch
+    (Wait::Watch, settled)
 }
 
 async fn settle(state: &BaseState, persist: &PersistHandle, row: &ConditionRow) {

@@ -138,7 +138,26 @@ fn failing_finding(role: &MonitoredRole, outcome: &LlmRoleOutcome) -> Finding {
             outcome.model,
             failure_reason(outcome),
         ),
-        fix: failure_fix(outcome),
+        fix: with_link_condition(role.db_role, failure_fix(outcome)),
+    }
+}
+
+fn link_condition(role: &str) -> Option<String> {
+    let wanted = crate::llm::link_state::role_key(role);
+    let state = crate::mike_state::cache().current();
+    let links = state.this_machine()?.links.as_array()?.clone();
+    links
+        .iter()
+        .find(|link| link["link"] == wanted.as_str())
+        .and_then(|link| link["condition"].as_str())
+        .filter(|condition| !matches!(*condition, "answering" | "unknown"))
+        .map(|condition| condition.replace('_', " "))
+}
+
+fn with_link_condition(role: &str, fix: String) -> String {
+    match link_condition(role) {
+        Some(condition) => format!("The {role} link is {condition} on this machine. {fix}"),
+        None => fix,
     }
 }
 

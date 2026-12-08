@@ -8,6 +8,9 @@
 	import SectionCard, { type SectionCardAccent } from '$lib/components/detail/SectionCard.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Info } from '@lucide/svelte';
+	import { StatusMark } from '$lib/components/ui/status-mark';
+	import type { HealthWorkerRecord } from '$lib/types';
+	import { workerMark } from '$lib/workerStatus';
 
 	export interface WorkerModel {
 		id: string;
@@ -43,6 +46,8 @@
 		applies?: string | null;
 		/** When a change to the settings inside the card applies, stated once in the header. */
 		rowsApply?: string | null;
+		/** This machine's record of the card's worker. Null, or a switch that is off, shows no mark. */
+		worker?: HealthWorkerRecord | null;
 	}
 
 	let {
@@ -60,8 +65,30 @@
 		accent = 'info',
 		error = null,
 		applies,
-		rowsApply = null
+		rowsApply = null,
+		worker = null
 	}: Props = $props();
+
+	/**
+	 * The switch already says off. Under a switch that is on, a record that is off, or that declined
+	 * because its setting was off, waits for a restart.
+	 */
+	const mark = $derived.by(() => {
+		if (!enabled || worker === null) return null;
+		const found = workerMark(worker.status, worker.reason);
+		const offBySetting =
+			found?.status === 'off' ||
+			(found?.status === 'declined' &&
+				(worker.reason === 'disabled_setting' || worker.reason === 'toggle_off'));
+		if (found === null || !offBySetting) return found;
+		// One look for both, so the same words never carry two icons or tones.
+		const off = workerMark('off', worker.reason) ?? found;
+		return {
+			...off,
+			word: 'off until restart',
+			tip: `${off.tip} It starts again on the next restart.`
+		};
+	});
 
 	const hasBody = $derived(models.length > 0 || config.length > 0 || extraContent !== undefined);
 	const expandable = $derived(enabled && hasBody);
@@ -87,6 +114,21 @@
 	>
 		{#snippet headerActions()}
 			<div class="wc-actions">
+				{#if mark}
+					<Tooltip text={mark.tip}>
+						{#snippet child({ props })}
+							<span {...props} class="wc-status">
+								<StatusMark
+									icon={mark.icon}
+									label={mark.word}
+									tone={mark.tone}
+									data-slot="worker-card-status"
+									data-status={mark.status}
+								/>
+							</span>
+						{/snippet}
+					</Tooltip>
+				{/if}
 				{#if error !== null}
 					<p class="wc__error" role="alert">{error}</p>
 				{/if}
@@ -170,6 +212,20 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+		min-inline-size: 0;
+	}
+	/*
+	 * Reserves the longest worker label (24 characters, see workerStatus.ts) in the mark's font, with the
+	 * slack on the left, so tags and switches line up across cards. A longer label grows into the
+	 * header's free space and wraps only when that runs out.
+	 */
+	.wc-status {
+		display: inline-flex;
+		justify-content: flex-end;
+		flex: 0 1 auto;
+		min-inline-size: calc(24ch + 12px + var(--space-1));
+		font-family: var(--font-mono, monospace);
+		font-size: var(--text-sm);
 	}
 	.wc__error {
 		margin: 0;

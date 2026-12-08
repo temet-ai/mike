@@ -2,7 +2,6 @@ use crate::store::persistence::eval_repo::EvalPersist as _;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use arc_swap::ArcSwap;
 use tokio_util::task::TaskTracker;
 
 use super::args_runs::EvalRunArgs;
@@ -65,7 +64,10 @@ pub(super) fn install_governor(overlay: &SettingsOverlay, sink: &Arc<dyn LlmUsag
     o.llm_budget_other_share_pct = 0;
     o.llm_budget_side_call_share_pct = 0;
     o.llm_budget_eval_share_pct = 100;
-    crate::llm::limiter::install_runtime(Arc::new(ArcSwap::from_pointee(o)), Some(sink.clone()));
+    crate::llm::limiter::install_runtime(
+        crate::mike_state::InForce::new(crate::feature_toggles::FeatureToggles::default(), o),
+        Some(sink.clone()),
+    );
 }
 
 fn judge_model(

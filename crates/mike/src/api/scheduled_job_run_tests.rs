@@ -6,7 +6,7 @@ use axum::response::Response;
 
 use super::post_run_scheduled_job;
 use crate::config::ProxyConfig;
-use crate::scheduled_jobs::{JobStatus, replace_for_tests, snapshot};
+use crate::scheduled_jobs::{Control, control_of, install_in_force, replace_for_tests};
 use crate::state::AppState;
 
 fn from_app() -> HeaderMap {
@@ -19,17 +19,30 @@ fn from_app() -> HeaderMap {
     headers
 }
 
-fn ready() -> JobStatus {
-    JobStatus {
+fn ready() -> Control {
+    Control {
         started: true,
-        enabled: true,
         root: Some(PathBuf::from("/srv/mike")),
-        ..JobStatus::default()
+        ..Control::default()
     }
 }
 
 async fn post(headers: HeaderMap, name: &str) -> anyhow::Result<(StatusCode, serde_json::Value)> {
+    post_with(headers, name, None).await
+}
+
+async fn post_with(
+    headers: HeaderMap,
+    name: &str,
+    turned_off: Option<&str>,
+) -> anyhow::Result<(StatusCode, serde_json::Value)> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    install_in_force(&state.in_force);
+    if let Some(key) = turned_off {
+        state
+            .in_force
+            .set_shared_for_tests(key, serde_json::json!(false));
+    }
     let response: Response =
         post_run_scheduled_job(State(state), Path(name.to_owned()), headers).await;
     let status = response.status();
@@ -45,7 +58,7 @@ async fn run_now_without_the_app_origin_is_forbidden_and_queues_nothing() -> any
     let (status, body) = post(headers, "learning_promote").await?;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     assert_eq!(body["reason"], "not_from_app");
-    assert_eq!(snapshot("learning_promote").run_requested_at, None);
+    assert_eq!(control_of("learning_promote").run_requested_at, None);
     Ok(())
 }
 
@@ -64,10 +77,13 @@ async fn run_now_while_the_job_runs_is_a_conflict_saying_so() -> anyhow::Result<
 
 #[tokio::test]
 async fn run_now_for_a_turned_off_job_is_a_conflict_saying_it_is_off() -> anyhow::Result<()> {
-    let mut off = ready();
-    off.enabled = false;
-    replace_for_tests("usage_audit", &off);
-    let (status, body) = post(from_app(), "usage_audit").await?;
+    replace_for_tests("usage_audit", &ready());
+    let key = crate::scheduled_jobs::JOBS
+        .iter()
+        .find(|job| job.name == "usage_audit")
+        .map(|job| job.enabled_key)
+        .unwrap_or_default();
+    let (status, body) = post_with(from_app(), "usage_audit", Some(key)).await?;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["reason"], "turned_off");
     Ok(())
@@ -96,6 +112,6 @@ async fn run_now_from_the_app_is_accepted_and_queued_for_the_worker() -> anyhow:
     assert_eq!(body["job"], "lessons_commit");
     assert_eq!(body["already_requested"], false);
     assert!(body["run_requested_at"].is_string(), "{body}");
-    assert!(snapshot("lessons_commit").run_requested_at.is_some());
+    assert!(control_of("lessons_commit").run_requested_at.is_some());
     Ok(())
 }

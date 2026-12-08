@@ -17,7 +17,7 @@ impl RequestStage for ReminderOnTokenStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        let reminder_on_token_enabled = ctx.state.feature_toggle_overlay.load().reminder_on_token;
+        let reminder_on_token_enabled = ctx.state.in_force.toggles().reminder_on_token;
         let outcome = crate::reminder_on_token::apply(body.body(), reminder_on_token_enabled).await;
         let (new_bytes, reason_code, detail) = match outcome {
             Outcome::Unchanged => {

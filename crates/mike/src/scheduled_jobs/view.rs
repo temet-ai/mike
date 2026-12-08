@@ -2,9 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::control::{JobStatus, RunRecord, Trigger};
 use super::jobs::Job;
 use super::runner::RunResult;
-use super::status::{JobStatus, RunRecord, Trigger};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,6 +50,9 @@ pub(crate) struct JobView {
     pub(crate) consecutive_failures: u32,
     pub(crate) detail: String,
     pub(crate) fix: String,
+    pub(crate) role_status: Option<String>,
+    pub(crate) worker_status: Option<String>,
+    pub(crate) worker_status_reason: Option<String>,
 }
 
 struct Assessment {
@@ -322,6 +325,9 @@ pub(crate) fn build_view(
         consecutive_failures: status.consecutive_failures,
         detail: assessment.detail,
         fix: assessment.fix,
+        role_status: None,
+        worker_status: None,
+        worker_status_reason: None,
     }
 }
 

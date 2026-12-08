@@ -53,7 +53,7 @@ pub async fn get_code_findings(
         Some(id) => Some(persist.fleet().session_code_counts(id).await?),
         None => None,
     };
-    let toggles = state.feature_toggle_overlay.load();
+    let toggles = state.in_force.toggles();
     let rule_set = mike_code::RuleSet::builtin().ok();
     let scanning = toggles.change_record && toggles.code_scan;
     Ok(Json(json!({

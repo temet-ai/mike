@@ -69,7 +69,7 @@ fn shared_client(base: &BaseState) -> Option<&'static OpenRouterClient> {
 
 impl BaseState {
     pub fn decision_env(&self) -> Option<DecisionEnv> {
-        if !self.feature_toggle_overlay.load().decisions {
+        if !self.in_force.toggles().decisions {
             return None;
         }
         let persist = self.persist.clone()?;
@@ -80,7 +80,7 @@ impl BaseState {
             client,
             persist,
             true,
-            self.settings_overlay.load_full(),
+            self.in_force.settings(),
         ))
     }
 }

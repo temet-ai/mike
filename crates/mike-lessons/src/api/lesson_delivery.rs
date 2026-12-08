@@ -181,10 +181,10 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
 }
 
 fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons {
-    let toggles = state.feature_toggle_overlay.load();
+    let toggles = state.in_force.toggles();
     let settings = state
-        .settings_overlay
-        .load()
+        .in_force
+        .settings()
         .features
         .get::<crate::features_settings::RemindersOverlay>();
     if !toggles.mod_lesson_delivery || !settings.inject_lessons {

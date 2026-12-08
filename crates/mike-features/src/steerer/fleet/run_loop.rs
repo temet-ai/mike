@@ -12,6 +12,9 @@ use super::triggers;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::models::{ProxyEvent, RequestId};
+use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord};
+
+const WAITING_EVERY: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 #[path = "run_loop_tests.rs"]
@@ -134,7 +137,7 @@ async fn recv_next_event(rx: &mut mpsc::Receiver<ProxyEvent>, ctx: &FleetCtx) ->
     let Some(event) = rx.recv().await else {
         return NextEvent::Stop;
     };
-    if !ctx.toggles.load().steerer {
+    if !ctx.toggles.toggles().steerer {
         return NextEvent::Skip;
     }
     NextEvent::Event(Box::new(event))
@@ -146,6 +149,7 @@ async fn fleet_tick(
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
     request_buf: &mut PendingRequests,
     breaker: &mut CircuitBreaker,
+    record: &WorkerRecord,
 ) -> ControlFlow<()> {
     tokio::select! {
         biased;
@@ -154,15 +158,37 @@ async fn fleet_tick(
             ControlFlow::Break(())
         }
         next = recv_next_event(rx, ctx) => {
-            match next {
-                NextEvent::Event(event) => {
-                    handle_event(*event, ctx, debounce, request_buf, breaker).await;
-                    ControlFlow::Continue(())
-                }
-                NextEvent::Skip => ControlFlow::Continue(()),
-                NextEvent::Stop => ControlFlow::Break(()),
-            }
+            on_next_event(next, ctx, debounce, request_buf, breaker, record).await
         }
+        () = tokio::time::sleep(WAITING_EVERY) => {
+            record.waiting();
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+async fn on_next_event(
+    next: NextEvent,
+    ctx: &FleetCtx,
+    debounce: &mut HashMap<(String, i64), DebounceLedger>,
+    request_buf: &mut PendingRequests,
+    breaker: &mut CircuitBreaker,
+    record: &WorkerRecord,
+) -> ControlFlow<()> {
+    match next {
+        NextEvent::Event(event) => {
+            record.started();
+            handle_event(*event, ctx, debounce, request_buf, breaker).await;
+            record
+                .ran(Ran::scheduled(false, DueReason::Scheduled))
+                .await;
+            ControlFlow::Continue(())
+        }
+        NextEvent::Skip => {
+            record.skipped(Skip::ToggleOff);
+            ControlFlow::Continue(())
+        }
+        NextEvent::Stop => ControlFlow::Break(()),
     }
 }
 
@@ -211,6 +237,8 @@ pub async fn run_fleet(args: FleetArgs) {
         Duration::from_secs(CIRCUIT_BREAKER_COOLDOWN_MAX_SECS),
     );
 
+    let record = crate::worker_state::record(ctx.persist.as_ref(), crate::steerer::WORKER).await;
+
     info!("steerer fleet: started");
 
     loop {
@@ -221,6 +249,7 @@ pub async fn run_fleet(args: FleetArgs) {
             &mut debounce,
             &mut request_buf,
             &mut breaker,
+            &record,
         )
         .await
         .is_break()

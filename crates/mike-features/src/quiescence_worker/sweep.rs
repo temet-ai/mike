@@ -20,13 +20,14 @@ pub struct SweepContext<'a> {
     pub steerer_registry: &'a Arc<ArcSwap<SteererRegistry>>,
     pub key_slot: &'a crate::llm::key::OpenRouterKeySlot,
     pub config: &'a SteererConfig,
-    pub settings: &'a crate::settings::SharedSettingsOverlay,
+    pub settings: &'a crate::mike_state::InForce,
     pub usage_sink: Option<&'a Arc<dyn crate::llm::LlmUsageSink>>,
     pub remote_control_streams: &'a crate::proxy::remote_control::ReplyStreams,
     pub injection_gate: &'a std::sync::Arc<crate::injection::InjectionGate>,
     pub embedding: &'a EmbeddingService,
     pub lessons: &'a dyn crate::state::lesson_hooks::LessonHooks,
-    pub toggles: &'a Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: &'a crate::mike_state::InForce,
+    pub records: &'a super::Records,
 }
 
 impl SweepContext<'_> {
@@ -37,8 +38,8 @@ impl SweepContext<'_> {
         crate::llm::decisions::env::DecisionEnv::new(
             client.clone(),
             self.persist.clone(),
-            self.toggles.load().decisions,
-            self.settings.load_full(),
+            self.toggles.toggles().decisions,
+            self.settings.settings(),
         )
     }
 
@@ -98,7 +99,7 @@ fn log_sweep_query_failed(e: &PersistError) {
 
 pub(super) fn build_base_llm_client(ctx: &SweepContext<'_>) -> Option<OpenRouterClient> {
     let config = ctx.config;
-    let model = ctx.settings.load().live_steerer_model(&config.model);
+    let model = ctx.settings.settings().live_steerer_model(&config.model);
     match OpenRouterClient::new(
         String::new(),
         model,

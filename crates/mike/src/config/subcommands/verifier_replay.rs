@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use arc_swap::ArcSwap;
 use secrecy::ExposeSecret;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -14,7 +13,8 @@ use super::VerifierReplayArgs;
 use crate::config::{CliOverrides, ProxyConfig, load};
 use crate::llm::LlmRole;
 use crate::llm::usage::LlmUsageSink;
-use crate::settings::{SharedSettingsOverlay, apply_db_rows_to_overlay, steerer_live_source};
+use crate::mike_state::InForce;
+use crate::settings::{apply_db_rows_to_overlay, steerer_live_source};
 use crate::steerer::fleet::{
     FileSink, ItemReport, RecordedCall, ReplayItem, ReplayMode, ReplaySteerer, VerifierInputBudget,
     load_replay_steerer, parity_recorded, replay_client, replay_items,
@@ -227,7 +227,7 @@ async fn build_client(
     if let Some(effort) = &args.reasoning_effort {
         overlay.steerer_reasoning_effort = effort.clone();
     }
-    let shared: SharedSettingsOverlay = Arc::new(ArcSwap::from_pointee(overlay));
+    let shared = InForce::new(crate::feature_toggles::FeatureToggles::default(), overlay);
     let dyn_sink: Arc<dyn LlmUsageSink> = sink.clone();
     Ok(replay_client(
         key,

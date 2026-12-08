@@ -256,12 +256,7 @@ pub async fn honouring(state: &BaseState, session: Uuid) -> bool {
     let Some(persist) = state.persist() else {
         return false;
     };
-    honouring_with(
-        persist,
-        state.feature_toggle_overlay.load().decisions,
-        session,
-    )
-    .await
+    honouring_with(persist, state.in_force.toggles().decisions, session).await
 }
 
 pub async fn honouring_with(persist: &PersistHandle, layer_on: bool, session: Uuid) -> bool {

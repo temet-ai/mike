@@ -5,8 +5,8 @@ use dashmap::DashMap;
 use serde::Serialize;
 use tokio::sync::Notify;
 
+use super::control::{self, JobStatus, RunFacts};
 use super::jobs::{JOBS, Job};
-use super::status::{self, JobStatus};
 
 #[cfg(test)]
 #[path = "run_now_tests.rs"]
@@ -118,11 +118,11 @@ pub(super) fn request_job_run(
     job: &'static Job,
     now: DateTime<Utc>,
 ) -> Result<RunAccepted, RunRefusal> {
-    let current = status::snapshot(job.name);
+    let current = control::status_now(job, RunFacts::default());
     if let Some(refusal) = refusal(job, &current) {
         return Err(refusal);
     }
-    status::update(job.name, |s| {
+    control::update(job.name, |s| {
         s.run_requested_at = s.run_requested_at.or(Some(now));
     });
     wake(job.name).notify_one();
@@ -134,10 +134,10 @@ pub(super) fn request_job_run(
 }
 
 pub(super) fn take_request(name: &'static str, now: DateTime<Utc>) -> bool {
-    if status::snapshot(name).run_requested_at.is_none() {
+    if control::control(name).run_requested_at.is_none() {
         return false;
     }
-    status::update(name, |s| {
+    control::update(name, |s| {
         s.run_requested_at = None;
         s.running_since = Some(now);
     });
@@ -145,10 +145,10 @@ pub(super) fn take_request(name: &'static str, now: DateTime<Utc>) -> bool {
 }
 
 pub(super) fn drop_request(job: &Job, why: &str) {
-    if status::snapshot(job.name).run_requested_at.is_none() {
+    if control::control(job.name).run_requested_at.is_none() {
         return;
     }
-    status::update(job.name, |s| s.run_requested_at = None);
+    control::update(job.name, |s| s.run_requested_at = None);
     tracing::info!(
         job = job.name,
         why,

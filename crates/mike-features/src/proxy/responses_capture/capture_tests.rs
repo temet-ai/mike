@@ -21,9 +21,7 @@ async fn zstd_wire_is_unchanged_and_complete_decoded_context_reuses_chunks() -> 
     let mut h = harness(&format!("{}/v1", server.uri()), "http://127.0.0.1:1")
         .await?
         .ok_or_else(|| anyhow::anyhow!("capture test requires the test database"))?;
-    h.state
-        .toggles
-        .store(std::sync::Arc::new(Default::default()));
+    h.state.toggles.set_toggles(Default::default());
     let thread = Uuid::new_v4();
     let mut documents = Vec::new();
     let mut responses = Vec::new();

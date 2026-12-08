@@ -11,11 +11,15 @@ use crate::llm::{LlmRole, OpenRouterClient};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist;
 use crate::store::persistence::roster_side_call::{RosterCandidate, RosterWindow, SideCallRoster};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 pub mod prompt;
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SIDE_CALL_ROSTER;
 const PASS_EVERY: Duration = Duration::from_secs(60);
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("side_call_roster", Cadence::Every(PASS_EVERY)).role(LEASE_ROLE);
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const FAILURE_BACKOFF_MINUTES: i64 = 30;
 const FALLBACK_CALLS_PER_HOUR: u32 = 12;
@@ -52,24 +56,42 @@ struct Worker {
 
 impl Worker {
     async fn run(mut self, shutdown: CancellationToken) {
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         loop {
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
                 () = tokio::time::sleep(PASS_EVERY) => {}
             }
-            if !self.state.feature_toggle_overlay.load().side_calls {
+            if !self.state.in_force.toggles().side_calls {
+                record.skipped(Skip::ToggleOff);
                 continue;
             }
             if !self.persist.holds_worker_role(LEASE_ROLE, PASS_EVERY).await {
+                record.skipped(Skip::LeaseHeldElsewhere);
                 continue;
             }
-            self.pass().await;
+            record.started();
+            match self.pass().await {
+                Some(found) => {
+                    record
+                        .ran(Ran::scheduled(found == 0, DueReason::Scheduled))
+                        .await;
+                }
+                None => {
+                    record
+                        .failed(
+                            "candidate query failed",
+                            Ran::scheduled(false, DueReason::Scheduled),
+                        )
+                        .await;
+                }
+            }
         }
     }
 
     async fn chain(&mut self) -> Arc<SideCallChain> {
-        let models = self.state.settings_overlay.load().side_call_models.clone();
+        let models = self.state.in_force.settings().side_call_models.clone();
         let version = self.persist.capabilities_version();
         if let Some((built_for, built_at, chain)) = &self.chain
             && *built_for == models
@@ -97,10 +119,9 @@ impl Worker {
             .ok()
     }
 
-    async fn pass(&mut self) {
-        let Some(candidates) = self.candidates().await else {
-            return;
-        };
+    async fn pass(&mut self) -> Option<usize> {
+        let candidates = self.candidates().await?;
+        let found = candidates.len();
         let now = Utc::now();
         self.backoff.retain(|_, until| *until > now);
         let chain = self.chain().await;
@@ -118,6 +139,7 @@ impl Worker {
                 }
             }
         }
+        Some(found)
     }
 
     async fn refresh(

@@ -92,6 +92,7 @@ fn run(
         current_toggles: toggles,
         current_settings: &settings,
         frozen,
+        freeze: crate::state::toggle_freeze::report(None, None),
     };
     assemble(rows, &inputs, at(13))
 }

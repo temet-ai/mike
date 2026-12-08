@@ -93,7 +93,7 @@ pub struct ResponsesState {
     pub capture_root: Option<Arc<PathBuf>>,
     pub tasks: TaskTracker,
     recovery: Arc<recovery::Schedule>,
-    pub toggles: Arc<arc_swap::ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: crate::mike_state::InForce,
     pub host: Option<Arc<AppState>>,
 }
 
@@ -113,7 +113,7 @@ impl ResponsesState {
             capture_root: Some(Arc::new(std::env::temp_dir().join("mike-codex-capture"))),
             tasks: TaskTracker::new(),
             recovery: Arc::new(recovery::Schedule::default()),
-            toggles: Arc::new(arc_swap::ArcSwap::from_pointee(Default::default())),
+            toggles: crate::mike_state::InForce::default(),
             host: None,
         }
     }
@@ -125,7 +125,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
         Upstreams::from_env(),
         state.persist().cloned(),
     );
-    responses.toggles = state.feature_toggle_overlay.clone();
+    responses.toggles = state.in_force.clone();
     responses.host = Some(Arc::new(state.clone()));
     responses.capture_root =
         match crate::config::paths::InstallationPaths::resolve(Some(&state.config.config_path)) {

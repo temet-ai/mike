@@ -8,7 +8,6 @@ use tokio_util::task::TaskTracker;
 
 use crate::analysis::AnalyzerRegistry;
 use crate::filter::FilterConfig;
-use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
 
@@ -62,19 +61,21 @@ impl AppState {
         let steerer_openrouter_key = llm_wiring::seed_openrouter_key_slot(&config);
         let embedding_service = pipeline::wire_embedding_service(&mut store, &config.embedding);
         let rerank_service = crate::analysis::RerankService::new(&config.rerank);
-        let settings_overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
-        crate::llm::provider::install(settings_overlay.clone());
+        let in_force = crate::mike_state::InForce::from_config(&config);
+        crate::llm::provider::install(in_force.clone());
+        if let Some(handle) = persist.as_ref() {
+            handle.attach_in_force(&in_force);
+        }
         warn_retired_correction(&config);
         let judge_llm = llm_wiring::build_judge_llm(&config.steerer, llm_usage_sink.as_ref());
         let filter_config = Arc::new(ArcSwap::from_pointee(FilterConfig::default()));
         let filter_service =
             services::seed_filter_service(persist.as_ref(), &filter_config).await?;
         let (steerer_registry, steerer_service, settings_service) =
-            services::seed_config(persist.as_ref(), &settings_overlay, &config).await;
+            services::seed_config(persist.as_ref(), &in_force, &config).await;
         services::attach_live_config(settings_service.as_ref(), &live_config);
-        let feature_toggle_overlay = pipeline::build_feature_toggle_overlay(&config);
         let feature_toggle_service =
-            services::seed_feature_toggle_service(persist.as_ref(), &feature_toggle_overlay).await;
+            services::seed_feature_toggle_service(persist.as_ref(), &in_force).await;
         let composer = pipeline::seed_composer(&config, persist.as_ref()).await;
         let in_flight = pipeline::build_in_flight_registry(config.max_in_flight);
         let store_arc = Arc::new(RwLock::new(store));
@@ -92,8 +93,7 @@ impl AppState {
             metrics_handle,
             persist,
             in_flight,
-            feature_toggle_overlay,
-            settings_overlay,
+            in_force,
             llm_usage_sink,
             steerer_openrouter_key,
         }
@@ -154,8 +154,7 @@ struct Wired {
     metrics_handle: metrics_exporter_prometheus::PrometheusHandle,
     persist: Option<PersistHandle>,
     in_flight: Arc<crate::in_flight::InFlightRegistry>,
-    feature_toggle_overlay: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
-    settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
+    in_force: crate::mike_state::InForce,
     llm_usage_sink: Option<Arc<dyn crate::llm::LlmUsageSink>>,
     steerer_openrouter_key: crate::llm::key::OpenRouterKeySlot,
 }
@@ -195,8 +194,7 @@ impl Wired {
             persist: self.persist,
             in_flight: self.in_flight,
             change_feed: crate::change_feed::ChangeFeed::new(),
-            feature_toggle_overlay: self.feature_toggle_overlay,
-            settings_overlay: self.settings_overlay,
+            in_force: self.in_force,
             llm_usage_sink: self.llm_usage_sink,
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,

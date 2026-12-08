@@ -136,6 +136,22 @@
 				</span>
 			{/snippet}
 		</Tooltip>
+		{#if view.worker}
+			{@const worker = view.worker}
+			<Tooltip text={worker.tip}>
+				{#snippet child({ props })}
+					<span {...props} class="sj-status-tip">
+						<StatusMark
+							icon={worker.icon}
+							label={worker.word}
+							tone={worker.tone}
+							data-slot="scheduled-job-worker"
+							data-status={worker.status}
+						/>
+					</span>
+				{/snippet}
+			</Tooltip>
+		{/if}
 	</span>
 	<div class="sj-lane-cell">
 		<ScheduledJobLane
@@ -288,7 +304,7 @@
 	.sj-row {
 		position: relative;
 		display: grid;
-		grid-template-columns: 8.5rem minmax(0, 1fr) auto auto;
+		grid-template-columns: minmax(8.5rem, min-content) minmax(0, 1fr) auto auto;
 		align-items: center;
 		column-gap: var(--space-3);
 		row-gap: var(--space-1);
@@ -374,10 +390,25 @@
 	.sj-tip {
 		display: inline-flex;
 	}
+	/*
+	 * The job's own status over its worker's, when that needs a look. Every row reserves the longest
+	 * worker label (24 characters, see workerStatus.ts) in the marks' font, so a mark appearing or
+	 * changing on a poll moves nothing.
+	 */
 	.sj-status {
 		grid-column: 1;
 		grid-row: 2;
 		align-self: start;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-1);
+		min-inline-size: calc(24ch + 12px + var(--space-1));
+		/* Two marks' height always, so the job mark keeps the upper line whether a worker mark shows. */
+		min-block-size: calc(2lh + var(--space-1));
+		font-family: var(--font-mono, monospace);
+		font-size: var(--text-sm);
+		line-height: var(--leading-tight);
 	}
 	.sj-status-tip {
 		display: inline-flex;

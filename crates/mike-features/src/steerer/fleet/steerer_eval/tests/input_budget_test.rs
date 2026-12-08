@@ -57,11 +57,11 @@ async fn seed_request(
     Ok(id)
 }
 
-fn overlay_with_budget(code: &str) -> Arc<SettingsOverlay> {
-    Arc::new(SettingsOverlay {
+fn overlay_with_budget(code: &str) -> SettingsOverlay {
+    SettingsOverlay {
         steerer_verifier_input_budget: code.to_string(),
         ..SettingsOverlay::default()
-    })
+    }
 }
 
 fn shown_bash_rows(list: &str) -> usize {
@@ -193,7 +193,7 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     assert!(capped.contains("earlier calls not shown"));
     assert!(capped.contains("older calls are counted in the first line"));
 
-    ctx.settings.store(overlay_with_budget("uncapped"));
+    ctx.settings.set_settings(overlay_with_budget("uncapped"));
     evaluate_turn(
         &ctx,
         &steerer,
@@ -208,7 +208,8 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     assert!(full.contains("350. Bash — cmd 350"));
     assert!(full.contains("1. Bash — cmd 1 → no result"));
 
-    ctx.settings.store(overlay_with_budget("verifier-input-v1"));
+    ctx.settings
+        .set_settings(overlay_with_budget("verifier-input-v1"));
     evaluate_turn(
         &ctx,
         &steerer,
@@ -280,9 +281,10 @@ fn arming_done_claim_reads_whole_text() {
 
 #[test]
 fn non_verifier_steerer_gets_uncapped() {
-    let settings = Arc::new(arc_swap::ArcSwap::new(overlay_with_budget(
-        "verifier-input-v1",
-    )));
+    let settings = crate::mike_state::InForce::new(
+        crate::feature_toggles::FeatureToggles::default(),
+        overlay_with_budget("verifier-input-v1"),
+    );
     assert_eq!(
         VerifierInputBudget::for_steerer_kind(&settings, "refocus"),
         VerifierInputBudget::Uncapped

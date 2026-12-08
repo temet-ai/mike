@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 51] = [
+const REQUIRED: [(&str, &str); 50] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -65,10 +65,6 @@ const REQUIRED: [(&str, &str); 51] = [
     (LAUNCH, "roster_worker/mod.rs Worker.backoff"),
     (FLEET, "change_record/watch/skip.rs IgnoreCache.ignored"),
     (FLEET, "change_record/watch/supervisor.rs Supervisor.roots"),
-    (
-        "crates/mike-knowledge/src/",
-        "rerank_nightly/once.rs FINISHED_WINDOW",
-    ),
     (
         "crates/mike/src/",
         "api/handlers/project_merge_suggest.rs MEMORY",

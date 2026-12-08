@@ -12,7 +12,7 @@ pub fn judge_health(state: &AppState) -> JudgeHealth {
 }
 
 pub fn judge_expected(state: &AppState) -> bool {
-    state.feature_toggle_overlay.load().judge_worker
+    state.in_force.toggles().judge_worker
 }
 
 pub fn judge_health_from(
@@ -39,10 +39,6 @@ pub fn judge_health_from(
 
 pub fn backlog_alarm(expected: bool, stale_turns: Option<i64>) -> bool {
     expected && stale_turns.is_some_and(|count| count > 0)
-}
-
-pub fn apply_judge_alarm(status: &'static str, alarm: bool) -> &'static str {
-    if alarm { "degraded" } else { status }
 }
 
 #[cfg(test)]

@@ -66,6 +66,7 @@ async fn insert_run(
         .bind(findings)
         .bind(error)
         .bind(run.machine)
+        .bind(crate::mike_state::current_boot())
         .fetch_one(&mut **tx)
         .await
 }

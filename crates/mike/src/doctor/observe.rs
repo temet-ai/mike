@@ -38,8 +38,10 @@ pub(super) async fn observe(config: &ProxyConfig) -> Observed {
     let (mcp, connection) = observe_claude_code();
     let models = observe_models(&claude, &inspect);
     let features = super::observe_features::observe(config, &models).await;
+    let state = super::state::observe(config).await;
     Observed {
         features,
+        state,
         background,
         build: BuildFacts {
             line: crate::cli::version_line(),

@@ -21,6 +21,7 @@ async fn state() -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.poll_answers.freeze_clock(FROZEN_AT);
     state.spawn_change_feed();
+    crate::mike_state::listener::set(crate::mike_state::listener::ListenerState::Connected);
     Ok(state)
 }
 

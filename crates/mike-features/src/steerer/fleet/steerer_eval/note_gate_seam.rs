@@ -32,8 +32,8 @@ pub async fn verifier_admits(window: &EvalWindow<'_>, steerer: &Steerer, nudge: 
     let Some(decider) = Decider::for_point(
         window.base_llm,
         persist,
-        window.ctx.toggles.load().decisions,
-        &window.ctx.settings.load(),
+        window.ctx.toggles.toggles().decisions,
+        &window.ctx.settings.settings(),
         note_gate::POINT,
     ) else {
         return true;

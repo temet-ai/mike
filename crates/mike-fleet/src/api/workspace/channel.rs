@@ -81,10 +81,7 @@ pub async fn claim_channel_messages(
         peer_address: None,
         channel: true,
     });
-    let plan = ClaimPlan::for_request(
-        &request,
-        state.feature_toggle_overlay.load().native_peer_mail,
-    );
+    let plan = ClaimPlan::for_request(&request, state.in_force.toggles().native_peer_mail);
     let polled_at = chrono::Utc::now().to_rfc3339();
     if !plan.claims() {
         return Ok(Json(ChannelClaimResponseDto {

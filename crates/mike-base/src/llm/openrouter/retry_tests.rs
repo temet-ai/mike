@@ -140,6 +140,7 @@ async fn verdict_failure_and_recovery_update_shared_health() -> anyhow::Result<(
         failure.at
     );
 
+    crate::mike_state::credit::forget_for_tests();
     Mock::given(method("POST"))
         .and(path("/chat/completions"))
         .respond_with(ResponseTemplate::new(200).set_body_json(valid_response(true)))

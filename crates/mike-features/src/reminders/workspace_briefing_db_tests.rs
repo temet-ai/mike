@@ -246,11 +246,9 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    let mut toggles = (**env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*env.state.in_force.toggles()).clone();
     toggles.workspace_briefing = true;
-    env.state
-        .feature_toggle_overlay
-        .store(std::sync::Arc::new(toggles));
+    env.state.in_force.set_toggles(toggles);
 
     let project_path = format!("/tmp/workspace-briefing-context-test-{}", Uuid::new_v4());
     let session_uuid = Uuid::new_v4();
@@ -360,11 +358,9 @@ async fn stage_sends_the_full_roster_when_the_client_roster_never_arrived() -> a
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    let mut toggles = (**env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*env.state.in_force.toggles()).clone();
     toggles.workspace_briefing = true;
-    env.state
-        .feature_toggle_overlay
-        .store(std::sync::Arc::new(toggles));
+    env.state.in_force.set_toggles(toggles);
     let project_path = env.located_root("workspace-briefing-missed-test").await?;
     let session_uuid = register_peer(&env.persist, &project_path, "own goal").await?;
     let session_id = session_uuid.to_string();

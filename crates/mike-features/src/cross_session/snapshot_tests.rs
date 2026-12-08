@@ -3,7 +3,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::CrossSessionSnapshot;
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -40,7 +40,7 @@ async fn load_after_reads_the_rollup_again_only_after_an_eval_rollups_change() -
     let feed = ChangeFeed::new();
     let (_events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(&persist),
         rx,

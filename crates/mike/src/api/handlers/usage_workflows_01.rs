@@ -352,10 +352,21 @@ pub(crate) async fn get_session_workflow_runs(
     Ok(Json(dtos))
 }
 
-pub(crate) async fn get_sync_status(
-    State(state): State<AppState>,
-) -> Json<crate::resync::ResyncStatus> {
-    Json(crate::resync::ResyncStatus::clone(
-        &state.resync_status().load(),
-    ))
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct SyncStatusDto {
+    #[serde(flatten)]
+    pub(crate) resync: crate::resync::ResyncStatus,
+    pub(crate) db_tier: &'static str,
+}
+
+pub(crate) async fn get_sync_status(State(state): State<AppState>) -> Json<SyncStatusDto> {
+    let db_tier = match state.persist().map(|persist| persist.active_target()) {
+        Some(crate::store::persistence::ActiveDbTarget::LocalFallback) => "local_fallback",
+        Some(crate::store::persistence::ActiveDbTarget::Remote) => "shared",
+        None => "none",
+    };
+    Json(SyncStatusDto {
+        resync: crate::resync::ResyncStatus::clone(&state.resync_status().load()),
+        db_tier,
+    })
 }

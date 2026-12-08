@@ -1,9 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use dashmap::DashMap;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast;
@@ -11,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
 use crate::change_record::watch::FileDelta;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewTreeChange;
 use follow::{FleetTree, follow_feed};
@@ -36,7 +35,7 @@ pub fn ensure(state: &BaseState, run_id: &str, repo: &str) {
     let (state, run, repo) = (state.clone(), run_id.to_string(), repo.to_string());
     state.tracker.clone().spawn(async move {
         if let Some(persist) = state.persist().cloned() {
-            let toggles = state.feature_toggle_overlay.clone();
+            let toggles = state.in_force.clone();
             watch(&persist, &toggles, &run, &repo, token).await;
         }
         watchers().remove(&run);
@@ -86,10 +85,10 @@ async fn watch(
     }
 }
 
-type Toggles = Arc<ArcSwap<FeatureToggles>>;
+type Toggles = InForce;
 
 fn feed_for(toggles: &Toggles, repo: &str) -> Option<broadcast::Receiver<Vec<FileDelta>>> {
-    if !toggles.load().change_record {
+    if !toggles.toggles().change_record {
         return None;
     }
     crate::change_record::watch::subscribe(repo)

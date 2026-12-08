@@ -153,7 +153,7 @@ async fn watch_checkouts_missing_main_with_two_candidates_is_left_gone() -> anyh
 fn fed(handle: &crate::store::persistence::PersistHandle) {
     let feed = crate::change_feed::ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    crate::change_feed::spawn_change_feed(
+    crate::change_feed::spawn_change_feed_for_tests(
         &feed,
         Some(handle),
         rx,

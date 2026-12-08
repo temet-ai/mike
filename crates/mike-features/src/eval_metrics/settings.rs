@@ -153,7 +153,7 @@ pub fn expected_roles_from(inputs: RoleInputs) -> Vec<&'static str> {
 }
 
 pub fn expected_roles(state: &AppState) -> Vec<&'static str> {
-    let toggles = state.feature_toggle_overlay.load();
+    let toggles = state.in_force.toggles();
     expected_roles_from(RoleInputs {
         judge_toggle: toggles.judge_worker,
         judge_config_enabled: state.config().steerer.judge.enabled,

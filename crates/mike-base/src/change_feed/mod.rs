@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -26,7 +26,6 @@ struct Inner {
     state: Mutex<FeedState>,
     tick: watch::Sender<Generation>,
     epoch: u64,
-    fed: AtomicBool,
 }
 
 #[derive(Default)]
@@ -136,7 +135,6 @@ impl ChangeFeed {
                 state: Mutex::new(FeedState::default()),
                 tick,
                 epoch: uuid::Uuid::new_v4().as_u64_pair().0,
-                fed: AtomicBool::new(false),
             }),
         }
     }
@@ -182,7 +180,7 @@ impl ChangeFeed {
     }
 
     pub fn is_fed(&self) -> bool {
-        self.inner.fed.load(Ordering::Acquire)
+        crate::mike_state::feed::is_alive() && crate::mike_state::listener::is_connected()
     }
 
     pub fn generation(&self) -> Generation {
@@ -278,6 +276,16 @@ pub async fn pump(
     mut events: broadcast::Receiver<ProxyEvent>,
     shutdown: CancellationToken,
 ) {
+    crate::mike_state::feed::alive(true);
+    pump_events(&feed, &mut events, &shutdown).await;
+    crate::mike_state::feed::alive(false);
+}
+
+async fn pump_events(
+    feed: &ChangeFeed,
+    events: &mut broadcast::Receiver<ProxyEvent>,
+    shutdown: &CancellationToken,
+) {
     loop {
         tokio::select! {
             biased;
@@ -299,9 +307,26 @@ pub fn spawn_change_feed(
     tracker: &tokio_util::task::TaskTracker,
 ) {
     let feed = feed.clone();
-    feed.inner.fed.store(true, Ordering::Release);
+    crate::mike_state::feed::alive(true);
     if let Some(persist) = persist {
         persist.attach_change_feed(feed.clone());
     }
     tracker.spawn(pump(feed, events, shutdown));
+}
+
+#[cfg(any(test, feature = "test-seams"))]
+pub fn spawn_change_feed_for_tests(
+    feed: &ChangeFeed,
+    persist: Option<&crate::store::persistence::PersistHandle>,
+    mut events: tokio::sync::broadcast::Receiver<ProxyEvent>,
+    shutdown: CancellationToken,
+    tracker: &tokio_util::task::TaskTracker,
+) {
+    crate::mike_state::listener::set(crate::mike_state::listener::ListenerState::Connected);
+    crate::mike_state::feed::alive(true);
+    let feed = feed.clone();
+    if let Some(persist) = persist {
+        persist.attach_change_feed(feed.clone());
+    }
+    tracker.spawn(async move { pump_events(&feed, &mut events, &shutdown).await });
 }

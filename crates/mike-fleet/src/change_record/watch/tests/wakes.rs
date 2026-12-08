@@ -12,7 +12,7 @@ use crate::store::models::RowChangedTable;
 fn fed() -> ChangeFeed {
     let feed = ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    crate::change_feed::spawn_change_feed(
+    crate::change_feed::spawn_change_feed_for_tests(
         &feed,
         None,
         rx,

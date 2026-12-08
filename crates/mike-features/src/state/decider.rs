@@ -6,11 +6,11 @@ impl AppState {
         let persist = self.persist.as_ref()?;
         let base = self.judge_llm.as_ref()?;
         let keyed = crate::llm::key::keyed_client(base, &self.steerer_openrouter_key)?;
-        let overlay = self.settings_overlay.load();
+        let overlay = self.in_force.settings();
         Decider::for_point(
             &keyed,
             persist,
-            self.feature_toggle_overlay.load().decisions,
+            self.in_force.toggles().decisions,
             &overlay,
             point,
         )

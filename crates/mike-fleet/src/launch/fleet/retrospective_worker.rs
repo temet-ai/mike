@@ -14,11 +14,19 @@ use crate::store::models::proxy_event::RowChangedTable;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::launch::{LaunchListFilter, LaunchRow};
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const POLL_SECONDS: i64 = 20;
 const POLL: Duration = Duration::from_secs(20);
 const LEASE_SECONDS: i64 = 180;
 const MAX_ATTEMPTS: u32 = 3;
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "fleet_retrospective",
+    Cadence::Event {
+        backstop: Some(super::idle::BACKSTOP),
+    },
+);
 
 pub fn spawn(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
@@ -26,12 +34,20 @@ pub fn spawn(state: &BaseState) {
     };
     let state = state.clone();
     state.tracker.clone().spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut breaker = CircuitBreaker::new(3, Duration::from_secs(60), Duration::from_secs(900));
         let mut queue = QueueGate::default();
         let mut audits = AuditGate::default();
         loop {
             let since = state.change_feed.generation();
             let busy = tick(&state, &persist, &mut breaker, &mut queue, &mut audits).await;
+            if breaker.should_skip(Instant::now()) {
+                record.skipped(Skip::BreakerOpen);
+            } else {
+                record
+                    .ran(Ran::scheduled(!busy, DueReason::Scheduled))
+                    .await;
+            }
             if !super::idle::pause(&state, busy, POLL, since).await {
                 break;
             }

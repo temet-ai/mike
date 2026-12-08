@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-11-25
+updated: 2026-12-08
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -116,6 +116,7 @@ which reads and writes the database. A stored setting overrides the boot value.
 mike --version               # version and git commit; needs no database and no config
 mike doctor [--json]         # read-only install check: config, database, ports, sidecar, claude, MCP
 mike print-config            # boot config as TOML, then the LIVE OVERLAY stored in Postgres
+mike print-config --machine deus  # the same, with SETTINGS IN FORCE listing that machine's keys
 mike print-config --shell    # a curated subset as KEY=VALUE shell exports
 mike migrate-check           # read-only pre-migration check against the target DB
 ```
@@ -128,7 +129,7 @@ UI ports and whether the running proxy is this build, the web UI embedded in the
 forward sidecar and its certificate, `claude` and its version, `mike-mcp` and its registration in
 `~/.claude.json` (the registered command must be a file that exists), the route Claude Code takes
 to mike and the shell function, the available background-model providers (by variable name, never the key), the
-embedding server and the terminal backend. It exits 0 when nothing failed and 1 otherwise;
+embedding server and the terminal backend. With persistence on, it also reads this machine's row of `state.mike_now` and warns when the config listener is not connected, the loaded settings are behind, a restart-only setting is pending, the migration ledger is ahead of the build, a worker role is `stopped`, `holder_down`, `held_by_nobody` or `retired`, or an expected worker has no record from this boot (the fixes are in the user guide's [troubleshooting page](user-guide/troubleshooting.md#mike-doctor-reports-a-state-finding)). It exits 0 when nothing failed and 1 otherwise;
 `--json` instead prints the stable installation readiness report with eight allowlisted checks.
 `--support-bundle` prints that redacted JSON report to standard output for local review.
 `mike spawn doctor` is separate: it validates one terminal backend live.
@@ -144,6 +145,13 @@ block, shows what a running session got (for example `embedding.enabled` and `co
 can be `false` at boot and `true` live). Secret-looking keys are printed as `<redacted>`. When the
 database cannot be reached the section reads `unavailable (<reason>)` and the output is boot config only.
 
+Then a `SETTINGS IN FORCE` section lists each machine's loaded settings version against the
+current generation, marked `BEHIND` when it lags, with any restart-only keys waiting for a restart
+(`restart pending: …`). Below that it lists the keys configured for one machine (this machine by
+default, or the one `--machine <name|uuid>` names) from `state.settings_in_force`, each with its
+source (`shared` or `machine`), when it last changed and whether it applies `live` or `on restart`.
+Keys left at their compiled default are not listed. Secret-looking keys print as `<redacted>`.
+
 `print-config --shell` emits a deliberately curated subset for `eval`/sourcing (network, store
 capacity, observability, persistence, retention, frontend, body budgets, mailbox). It omits
 `MIKE_DATABASE_URL`, `MIKE_LOCAL_DATABASE_URL` and every `MIKE_EMBEDDING*` variable by
@@ -152,7 +160,38 @@ design. `start-proxy.sh` uses it so the launcher, `vite dev` and the MCP bridge 
 `migrate-check` connects to `database_url` and compares the binary's embedded `sqlx` migration
 checksums against the `_sqlx_migrations` table already applied there. It exits non-zero on a
 checksum mismatch or when the binary is older than what the database already has. It applies
-nothing.
+nothing. After that check it prints `Machine builds against the ledger:`, one line per machine from
+`state.mike_now`: whether it is up, its build, the newest migration its binary embeds and the
+ledger's newest, marked `the ledger is AHEAD of this build` where the database has migrations that
+machine's binary does not know, and `build older than the state view` for a build that does not
+record it.
+
+### Settings in force and their version
+
+A running mike holds the settings and toggles it has loaded as one snapshot with a version: the
+`settings_in_force` generation of `memory.change_generations`, which moves when a row of
+`config.settings`, `config.machine_settings` or `config.feature_toggles` is added, removed or
+changes value (an upsert of the same value does not move it). Each machine records the version it
+loaded on its boot row. A machine is behind while its version is below the current generation;
+`/api/health`'s `state.settings` shows `version`, `generation_now` and `behind`, and `mike doctor`
+warns. A change to another machine's override also moves the generation, so a machine can read
+behind with no change to its own values until it reloads.
+
+A running mike reloads on each config notification from Postgres. While its config listener is
+not connected (`connecting` or `backing_off` in `/api/health`'s `state.listener`), it reloads every
+30 s as a backstop, and once more when the listener reconnects. An older reload that finishes after
+a newer one is dropped.
+
+Settings whose `applies` is `on restart` are applied once, when the process starts. When the
+configured value of one changes, the running process keeps the old value and lists the key as
+restart pending (`state.boots.restart_pending`, `/api/health`'s `state.settings.restart_pending`,
+`mike print-config` and `mike doctor`) until mike restarts.
+
+A feature toggle or session-scoped setting is frozen for a session at its first request on that
+machine. A flip reaches only sessions that start afterwards on that machine. Restarting mike no
+longer applies it to a running session: the freeze is recorded in `state.session_toggle_freezes`
+and loaded back at boot for 30 days after that session's first request.
+`GET /api/sessions/{id}/delivery` shows the session's frozen version beside the version in force.
 
 ## How `MIKE_*` names map to fields
 

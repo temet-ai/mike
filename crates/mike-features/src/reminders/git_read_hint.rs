@@ -29,7 +29,7 @@ const GIT_READ_HINT_CODES: StageManifestCodes = StageManifestCodes {
 };
 
 pub async fn hand_over(state: &AppState, session_id: &str) -> Option<ContextBlock> {
-    let toggles = state.feature_toggle_overlay.load();
+    let toggles = state.in_force.toggles();
     if !toggles.change_record || !toggles.client_serves_git_read_hint {
         return None;
     }
@@ -123,7 +123,7 @@ impl RequestStage for GitReadHintStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        ctx.state.feature_toggle_overlay.load().change_record && is_session_own_lane(ctx)
+        ctx.state.in_force.toggles().change_record && is_session_own_lane(ctx)
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {

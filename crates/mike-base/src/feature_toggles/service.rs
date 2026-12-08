@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use tokio::sync::Mutex;
 
-use super::{FeatureToggles, set_toggle_enabled};
 use crate::change_log::{ChangeSource, current_build};
 use crate::config::FeatureToggleWriteGuard;
+use crate::mike_state::{InForce, ReloadCause};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, thiserror::Error)]
@@ -18,7 +17,7 @@ pub enum FeatureToggleServiceError {
 }
 
 pub struct FeatureToggleService {
-    overlay: Arc<ArcSwap<FeatureToggles>>,
+    in_force: InForce,
 
     write_lock: Arc<Mutex<FeatureToggleWriteGuard>>,
 
@@ -27,30 +26,24 @@ pub struct FeatureToggleService {
 
 impl FeatureToggleService {
     pub async fn reconcile_on_startup(
-        overlay: Arc<ArcSwap<FeatureToggles>>,
+        in_force: InForce,
         write_lock: Arc<Mutex<FeatureToggleWriteGuard>>,
         persist: PersistHandle,
     ) -> anyhow::Result<Arc<Self>> {
         let service = Arc::new(Self {
-            overlay,
+            in_force,
             write_lock,
             persist,
         });
-
-        {
-            let _guard = service.write_lock.lock().await;
-            let db_rows = service.persist.fetch_feature_toggles().await?;
-            service.apply_db_rows(db_rows);
-        }
-
+        service.reload_from_db().await?;
         Ok(service)
     }
 
     pub async fn reload_from_db(&self) -> Result<(), PersistError> {
-        let _guard = self.write_lock.lock().await;
-        let db_rows = self.persist.fetch_feature_toggles().await?;
-        self.apply_db_rows(db_rows);
-        Ok(())
+        self.in_force
+            .reload(&self.persist, ReloadCause::Reload)
+            .await
+            .map(|_| ())
     }
 
     pub async fn set(
@@ -88,24 +81,14 @@ impl FeatureToggleService {
             .upsert_feature_toggle_with_source(key, enabled, &source_json)
             .await?;
 
-        let current = self.overlay.load_full();
-        if let Some(updated) = set_toggle_enabled(&current, key, enabled) {
-            self.overlay.store(Arc::new(updated));
+        if let Err(error) = self
+            .in_force
+            .reload(&self.persist, ReloadCause::Toggle)
+            .await
+        {
+            tracing::warn!(%error, key, "feature toggle saved; the settings in force reload on the next change notice");
         }
 
         Ok((meta.key, enabled, ids))
-    }
-
-    fn apply_db_rows(&self, rows: Vec<(String, bool, bool)>) {
-        let mut toggles = FeatureToggles::default();
-        for (key, enabled, operator_set) in rows {
-            if !operator_set {
-                continue;
-            }
-            if let Some(updated) = set_toggle_enabled(&toggles, &key, enabled) {
-                toggles = updated;
-            }
-        }
-        self.overlay.store(Arc::new(toggles));
     }
 }

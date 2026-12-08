@@ -109,7 +109,6 @@ pub mod session_prompt_repair;
 pub mod session_request_reads;
 pub mod session_titles;
 pub mod settings;
-mod settings_memo;
 pub mod startup_health;
 pub mod state;
 pub mod system_prompt_backfill;

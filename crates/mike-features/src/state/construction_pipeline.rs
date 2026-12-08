@@ -13,7 +13,7 @@ use crate::store::retention::RetentionPolicy;
 
 use crate::config::ProxyConfig;
 
-pub use crate::feature_toggles::build_feature_toggle_overlay;
+pub use crate::feature_toggles::boot_feature_toggles;
 
 pub fn build_retention_policy(config: &ProxyConfig) -> RetentionPolicy {
     let max_age = RetentionPolicy::parse_duration(config.max_age());

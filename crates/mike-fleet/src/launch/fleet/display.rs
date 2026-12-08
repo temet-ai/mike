@@ -15,6 +15,13 @@ use crate::store::persistence::fleet::{FleetRow, FleetSeatRow};
 const INTERVAL: Duration = Duration::from_secs(20);
 const REPLACE_AT: i64 = 600_000;
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "fleet_display",
+    crate::worker_state::Cadence::Event {
+        backstop: Some(super::idle::BACKSTOP),
+    },
+);
+
 pub fn spawn_fleet_display(state: &BaseState) {
     super::retrospective_worker::spawn(state);
     let Some(persist) = state.persist().cloned() else {
@@ -22,10 +29,17 @@ pub fn spawn_fleet_display(state: &BaseState) {
     };
     let state = state.clone();
     state.tracker.clone().spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut seen = Seen::default();
         loop {
             let since = state.change_feed.generation();
             let busy = tick(&state, &persist, &mut seen).await;
+            record
+                .ran(crate::worker_state::Ran::scheduled(
+                    !busy,
+                    crate::worker_state::DueReason::Scheduled,
+                ))
+                .await;
             if !super::idle::pause(&state, busy, INTERVAL, since).await {
                 break;
             }

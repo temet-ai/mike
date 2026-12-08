@@ -71,13 +71,40 @@ pub(crate) async fn llm_worker_lease_capability(state: &AppState) -> CapabilityR
     };
     let machine = persist.host_machine();
     match persist.list_llm_worker_leases().await {
-        Ok(leases) => llm_worker_lease_row(machine, &leases),
+        Ok(leases) => with_role_status(
+            llm_worker_lease_row(machine, &leases),
+            &crate::mike_state::cache().current().roles,
+        ),
         Err(e) => row(
             CapabilityState::Degraded,
             format!("Could not read the LLM worker leases: {e}"),
             "Check that Postgres is reachable at the configured MIKE_DATABASE_URL".to_owned(),
         ),
     }
+}
+
+pub(crate) fn with_role_status(
+    mut row: CapabilityRow,
+    roles: &[crate::store::persistence::state::mike_now::WorkerRoleRow],
+) -> CapabilityRow {
+    let flagged: Vec<String> = roles
+        .iter()
+        .filter(|role| {
+            crate::mike_state::alerts::FLAGGED_ROLE_STATUSES.contains(&role.status.as_str())
+        })
+        .map(|role| format!("{} is {}", role.role, role.status.replace('_', " ")))
+        .collect();
+    if flagged.is_empty() {
+        return row;
+    }
+    if row.state == CapabilityState::Active {
+        row.state = CapabilityState::Degraded;
+    }
+    row.detail = format!("{} Role status: {}.", row.detail, flagged.join("; "));
+    if row.fix.is_empty() {
+        row.fix = "See /settings/workers for each role's holder and its last record".to_owned();
+    }
+    row
 }
 
 #[cfg(test)]

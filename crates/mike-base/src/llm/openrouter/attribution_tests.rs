@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -132,10 +131,13 @@ async fn live_overlay_limits_reach_a_client_that_never_had_runtime_settings() ->
 {
     let server = mounted_server(0).await;
     let limiter = CallLimiter::new(1000, Duration::from_secs(60), 1000, Duration::from_secs(60));
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay {
-        llm_ceiling_max_calls: 0,
-        ..SettingsOverlay::default()
-    }));
+    let overlay = crate::mike_state::InForce::new(
+        crate::feature_toggles::FeatureToggles::default(),
+        SettingsOverlay {
+            llm_ceiling_max_calls: 0,
+            ..SettingsOverlay::default()
+        },
+    );
     limiter.install_runtime(overlay, None);
     let client = client_with_limiter(&server, limiter)?.with_role(LlmRole::SessionJudge);
 

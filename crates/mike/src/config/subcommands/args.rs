@@ -13,6 +13,11 @@ pub struct PrintConfigArgs {
         help = "Print resolved installation paths as JSON without contacting services"
     )]
     pub paths: bool,
+    #[arg(
+        long,
+        help = "Name or uuid of the machine whose settings in force to list (default: this machine)"
+    )]
+    pub machine: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]

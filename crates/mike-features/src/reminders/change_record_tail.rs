@@ -65,7 +65,7 @@ impl RequestStage for ChangeRecordTailStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        ctx.state.feature_toggle_overlay.load().change_record_tail
+        ctx.state.in_force.toggles().change_record_tail
             && is_session_own_lane(ctx)
             && !ctx.is_tool_loop
     }

@@ -14,6 +14,7 @@ pub(crate) struct SessionDeliveryDto {
     pub(crate) recall_tool_calls: Vec<RecallToolCallDto>,
     pub(crate) injection_stages: Vec<InjectionStageDto>,
     pub(crate) evidence_gaps: Vec<EvidenceGapDto>,
+    pub(crate) toggles: crate::state::toggle_freeze::FreezeReport,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,6 +69,7 @@ pub(crate) struct ToggleDto {
     pub(crate) basis: SettingBasis,
     pub(crate) enabled_now: bool,
     pub(crate) changed_since_session_start: bool,
+    pub(crate) differs: bool,
 }
 
 #[derive(Debug, Serialize)]

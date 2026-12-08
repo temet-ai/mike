@@ -9,6 +9,20 @@ export type ScheduledJobTrigger = 'schedule' | 'manual';
 
 export type ScheduledJobGroup = 'learning_and_memory' | 'measurement' | 'builds_and_tests';
 
+/** How the worker that holds a leased job's role stands, across the machines. */
+export type RoleStatus =
+	| 'running'
+	| 'quiet_on_schedule'
+	| 'off'
+	| 'stopped'
+	| 'holder_down'
+	| 'build_predates_state'
+	| 'retired'
+	| 'held_by_nobody';
+
+/** How an unleased job's worker stands on this machine, from its own record. */
+export type WorkerStatus = 'running' | 'idle' | 'declined' | 'off' | 'not_started';
+
 export interface ScheduledJobWindow {
 	period: 'hour' | 'day' | 'week';
 	/** "Mon".."Sun" for a weekly job, else null. */
@@ -49,6 +63,12 @@ export interface ScheduledJob {
 	window: ScheduledJobWindow | null;
 	/** The setting the on/off switch writes; null from a proxy that does not say. */
 	enabled_key: string | null;
+	/** A leased job's role status; null for an unleased job or from a proxy that does not say. */
+	role_status: RoleStatus | null;
+	/** An unleased job's worker status on this machine; null for a leased job. */
+	worker_status: WorkerStatus | null;
+	/** Why the worker declined or is off, e.g. no_checkout or disabled_setting. */
+	worker_status_reason: string | null;
 }
 
 export interface ScheduledJobsResponse {
@@ -74,7 +94,10 @@ export async function getScheduledJobs(): Promise<ScheduledJobsResponse> {
 			last_trigger: job.last_trigger ?? null,
 			group: job.group ?? null,
 			window: job.window ?? null,
-			enabled_key: job.enabled_key ?? null
+			enabled_key: job.enabled_key ?? null,
+			role_status: job.role_status ?? null,
+			worker_status: job.worker_status ?? null,
+			worker_status_reason: job.worker_status_reason ?? null
 		}))
 	};
 }

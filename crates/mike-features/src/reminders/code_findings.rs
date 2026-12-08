@@ -90,7 +90,7 @@ impl RequestStage for CodeFindingsStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        let toggles = ctx.state.feature_toggle_overlay.load();
+        let toggles = ctx.state.in_force.toggles();
         toggles.code_findings && toggles.code_scan && is_session_own_lane(ctx)
     }
 

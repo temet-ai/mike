@@ -89,17 +89,24 @@ where
     report
 }
 
+pub(crate) fn changed(report: &TickReport) -> bool {
+    let filed = report.filed.as_ref().is_some_and(|f| !f.filed.is_empty());
+    let moved = report.followed.as_ref().is_some_and(|f| {
+        f.followed
+            .iter()
+            .any(|(_, step)| !matches!(step, super::follow::Followed::Working))
+    });
+    let handed = matches!(report.handoff, Some(Handoff::HandedOff { .. }));
+    !report.root_causes.is_empty() || filed || handed || moved
+}
+
 pub(crate) fn log_tick(report: &TickReport) {
     let filed = report.filed.as_ref().map_or(&[][..], |f| &f.filed[..]);
     let followed = report
         .followed
         .as_ref()
         .map_or(&[][..], |f| &f.followed[..]);
-    let moved = followed
-        .iter()
-        .any(|(_, step)| !matches!(step, super::follow::Followed::Working));
-    let handed = matches!(report.handoff, Some(Handoff::HandedOff { .. }));
-    if !report.root_causes.is_empty() || !filed.is_empty() || handed || moved {
+    if changed(report) {
         log_changes(report, filed, followed);
     }
     if let Some(Handoff::NoQuietMachine(reasons)) = &report.handoff {

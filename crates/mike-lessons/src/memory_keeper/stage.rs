@@ -24,9 +24,7 @@ impl RequestStage for MemoryKeeperStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        ctx.state.feature_toggle_overlay.load().memory_keeper
-            && is_session_own_lane(ctx)
-            && !ctx.is_tool_loop
+        ctx.state.in_force.toggles().memory_keeper && is_session_own_lane(ctx) && !ctx.is_tool_loop
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {

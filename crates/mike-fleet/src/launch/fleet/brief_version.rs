@@ -296,15 +296,29 @@ async fn tick(persist: &PersistHandle) -> bool {
     !fleets.is_empty()
 }
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "brief_refresh",
+    crate::worker_state::Cadence::Event {
+        backstop: Some(super::idle::BACKSTOP),
+    },
+);
+
 pub fn spawn_brief_refresh(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
         return;
     };
     let state = state.clone();
     state.tracker.clone().spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         loop {
             let since = state.change_feed.generation();
             let busy = tick(&persist).await;
+            record
+                .ran(crate::worker_state::Ran::scheduled(
+                    !busy,
+                    crate::worker_state::DueReason::Scheduled,
+                ))
+                .await;
             if !super::idle::pause(&state, busy, INTERVAL, since).await {
                 break;
             }

@@ -87,6 +87,12 @@ impl Stack {
             .bind(seconds)
             .execute(&pool)
             .await?;
+            if let Some(persist) = state.persist() {
+                state
+                    .in_force
+                    .reload(persist, mike::mike_state::ReloadCause::Reload)
+                    .await?;
+            }
         }
         mike::dossier::worker::spawn_dossier_builder(&state);
         Ok(Some(Self {

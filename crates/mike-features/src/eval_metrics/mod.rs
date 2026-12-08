@@ -1,5 +1,6 @@
 use crate::store::persistence::eval_repo::EvalPersist as _;
 pub mod drift_alarms;
+pub mod records;
 pub mod schedule;
 pub mod settings;
 
@@ -18,6 +19,7 @@ use crate::store::persistence::eval_metrics::{
     AlarmKind, AlarmThresholds, EpisodeChange, RollupRequest,
 };
 
+pub use records::{ROLLUP, Records, WORKER};
 pub use schedule::day_start;
 pub use schedule::{EVAL_ROLLUP_SQL_VERSION, rollup_due};
 pub use settings::{EvalSettings, RoleInputs, expected_roles_from, resolve_eval_settings};
@@ -152,6 +154,15 @@ async fn action_effect_pass(persist: &PersistHandle, s: &EvalSettings) -> Option
 }
 
 pub async fn run_tick(persist: &PersistHandle, roles: &[String], was_disabled: bool) -> bool {
+    run_recorded_tick(persist, roles, was_disabled, None).await
+}
+
+pub async fn run_recorded_tick(
+    persist: &PersistHandle,
+    roles: &[String],
+    was_disabled: bool,
+    records: Option<&Records>,
+) -> bool {
     let Some(rows) = ok_or_warn(
         persist.eval().eval_setting_rows().await,
         "eval_metrics.settings",
@@ -161,13 +172,42 @@ pub async fn run_tick(persist: &PersistHandle, roles: &[String], was_disabled: b
     let s = resolve_eval_settings(&rows);
     if !s.rollup_enabled {
         log_disabled(was_disabled);
+        if let Some(records) = records {
+            records
+                .main
+                .skipped(crate::worker_state::Skip::DisabledSetting);
+        }
         return true;
+    }
+    if let Some(records) = records {
+        records.main.started();
     }
     let t = thresholds(&s);
     operational_pass(persist, &t, roles).await;
-    daily_pass(persist, &s, &t).await;
+    gated_daily_pass(persist, &s, &t, records).await;
     action_effect_pass(persist, &s).await;
+    if let Some(records) = records {
+        records.pass_ran().await;
+    }
     false
+}
+
+async fn gated_daily_pass(
+    persist: &PersistHandle,
+    s: &EvalSettings,
+    t: &AlarmThresholds,
+    records: Option<&Records>,
+) {
+    let Some(records) = records else {
+        daily_pass(persist, s, t).await;
+        return;
+    };
+    let Some(window) = records.rollup_due(Utc::now(), s.rollup_hour_utc) else {
+        return;
+    };
+    if daily_pass(persist, s, t).await.is_some() {
+        records.rollup_ran(window).await;
+    }
 }
 
 fn log_disabled(was_disabled: bool) {
@@ -185,6 +225,7 @@ pub fn spawn_eval_metrics_worker(state: &AppState) {
     let tracker = state.tracker.clone();
     let worker_state = state.clone();
     tracker.spawn(async move {
+        let records = Records::open(Some(&persist)).await;
         let mut ticker = interval(schedule::PASS_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut disabled = false;
@@ -197,7 +238,7 @@ pub fn spawn_eval_metrics_worker(state: &AppState) {
                         .into_iter()
                         .map(str::to_owned)
                         .collect();
-                    disabled = run_tick(&persist, &roles, disabled).await;
+                    disabled = run_recorded_tick(&persist, &roles, disabled, Some(&records)).await;
                 }
             }
         }

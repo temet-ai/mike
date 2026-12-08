@@ -4,7 +4,7 @@ use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::change_feed::spawn_change_feed;
+use crate::change_feed::spawn_change_feed_for_tests;
 use crate::store::models::ProxyEvent;
 
 const KEY: &str = "embedder-a";
@@ -25,7 +25,7 @@ fn fed() -> Fed {
     let feed = ChangeFeed::new();
     let (events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();
-    spawn_change_feed(&feed, None, rx, shutdown.clone(), &TaskTracker::new());
+    spawn_change_feed_for_tests(&feed, None, rx, shutdown.clone(), &TaskTracker::new());
     Fed {
         feed,
         shutdown,

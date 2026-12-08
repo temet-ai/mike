@@ -270,8 +270,8 @@ fn criteria_decider(
     crate::llm::decisions::point::Decider::for_point(
         &keyed,
         ph,
-        ctx.toggles.load().decisions,
-        &ctx.settings.load(),
+        ctx.toggles.toggles().decisions,
+        &ctx.settings.settings(),
         crate::steerer::criteria_point::POINT,
     )
 }
@@ -344,7 +344,7 @@ pub async fn reauthor_intake_criteria(ctx: &FleetCtx, ph: &PersistHandle, sessio
         .unwrap_or_default();
 
     let budget = intake_criteria::IntakeInputBudget::from_setting(
-        &ctx.settings.load().steerer_intake_criteria_input_budget,
+        &ctx.settings.settings().steerer_intake_criteria_input_budget,
     );
     let decider = criteria_decider(ctx, ph);
     let jev = decider.as_ref().map(|decider| intake_criteria::IntakeJev {

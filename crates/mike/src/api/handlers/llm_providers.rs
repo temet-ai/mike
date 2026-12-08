@@ -78,7 +78,7 @@ pub(crate) fn cli_model_options(
 }
 
 fn tier_names(state: &AppState, provider: Provider) -> Vec<String> {
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     overlay
         .llm_provider
         .tier_models(provider)
@@ -135,7 +135,7 @@ async fn available_detail(state: &AppState, provider: Provider) -> String {
         },
         Provider::Local => format!(
             "A local OpenAI-compatible server is configured at {}",
-            state.settings_overlay.load().llm_local_url
+            state.in_force.settings().llm_local_url
         ),
         Provider::Agy => match agy::login_status(agy::DEFAULT_BIN).await {
             AgyLogin::SignedIn(quota) if !quota.is_empty() => {
@@ -213,7 +213,7 @@ async fn provider_entry(
     let key_env_var = match provider {
         Provider::OpenRouter => Some(key_env_var(state).await),
         Provider::Claude | Provider::Codex | Provider::Agy => None,
-        Provider::Local => Some(state.settings_overlay.load().llm_local_api_key_env.clone()),
+        Provider::Local => Some(state.in_force.settings().llm_local_api_key_env.clone()),
     };
     let (models, models_error) = models_for(state, provider, configured).await;
     ProviderEntry {
@@ -237,12 +237,7 @@ pub(crate) async fn get_llm_providers(State(state): State<AppState>) -> Json<Pro
         providers.push(provider_entry(&state, provider, &configured).await);
     }
     Json(ProvidersResponse {
-        llm_provider: state
-            .settings_overlay
-            .load()
-            .llm_provider
-            .provider()
-            .as_str(),
+        llm_provider: state.in_force.settings().llm_provider.provider().as_str(),
         providers,
     })
 }

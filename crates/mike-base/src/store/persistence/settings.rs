@@ -40,12 +40,44 @@ pub struct RepoLocation {
 }
 
 impl PersistHandle {
+    pub(crate) async fn reload_own_write(&self) {
+        let Some(in_force) = self.in_force() else {
+            return;
+        };
+        if let Err(error) = in_force
+            .reload(self, crate::mike_state::ReloadCause::Reload)
+            .await
+        {
+            tracing::warn!(error = %error, "settings in force not reloaded after this process's write");
+        }
+    }
+
     pub async fn fetch_settings(&self) -> Result<Vec<(String, serde_json::Value)>, PersistError> {
+        if let Some(in_force) = self.loaded_in_force() {
+            return Ok(in_force.row_list());
+        }
         let machine = self.host_machine();
         self.fetch_settings_for_machine(machine).await
     }
 
-    pub(super) async fn read_resolved_settings(
+    pub async fn setting_value(
+        &self,
+        key: &str,
+    ) -> Result<Option<serde_json::Value>, PersistError> {
+        if let Some(in_force) = self.loaded_in_force() {
+            return Ok(in_force.shared.get(key).cloned());
+        }
+        crate::metrics::time_db("setting_value", async move {
+            let value =
+                sqlx::query_scalar!("SELECT value FROM config.settings WHERE key = $1", key)
+                    .fetch_optional(&self.pool)
+                    .await?;
+            Ok(value)
+        })
+        .await
+    }
+
+    pub async fn fetch_settings_for_machine(
         &self,
         machine: Option<Uuid>,
     ) -> Result<Vec<(String, serde_json::Value)>, PersistError> {
@@ -102,8 +134,8 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.reload_own_write().await;
 
-            self.forget_settings();
             Ok(())
         })
         .await
@@ -131,7 +163,7 @@ impl PersistHandle {
             .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.forget_settings();
+            self.reload_own_write().await;
             Ok(ids)
         })
         .await
@@ -155,7 +187,7 @@ impl PersistHandle {
                 .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.forget_settings();
+            self.reload_own_write().await;
             Ok(ids)
         })
         .await
@@ -177,7 +209,7 @@ impl PersistHandle {
                 .await?
                 .rows_affected();
             tx.commit().await?;
-            self.forget_settings();
+            self.reload_own_write().await;
             Ok(deleted > 0)
         })
         .await

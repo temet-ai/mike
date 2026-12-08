@@ -2,7 +2,7 @@
 title: Architecture
 status: active
 created: 2026-01-01
-updated: 2026-11-27
+updated: 2026-12-08
 summary: Design rationale, key decisions, and domain layout for mike.
 ---
 
@@ -432,7 +432,7 @@ defaults  <  per-user config file  <  MIKE_* env  <  CLI flags
 
 Precedence is named and documented by the library, not by manual `if-let` chains.
 
-**The config file is a figment layer; `.env` is not read.** `config::load` resolves the installation's paths (`config::paths::InstallationPaths`: `$XDG_CONFIG_HOME/mike/config.toml`, else `~/.config/mike/config.toml`, or the file `--config <path>` selects), reads that TOML as the layer above the defaults, rejects keys that are not boot settings, then merges the `MIKE_*` environment and the CLI flags. The binary does not search for or load a `.env`; an existing one is imported explicitly with `mike import-dotenv`, and the repository's development scripts export their checkout's environment themselves. The file is written atomically with mode 0600, and its format and key mapping are in [`CONFIGURATION.md`](CONFIGURATION.md). `mike print-config` renders the boot config as TOML *output* followed by a labelled `LIVE OVERLAY` section read from `config.settings` and `config.feature_toggles`, and `--shell` renders the boot config only, as shell exports for launcher scripts; neither is a file loader.
+**The config file is a figment layer; `.env` is not read.** `config::load` resolves the installation's paths (`config::paths::InstallationPaths`: `$XDG_CONFIG_HOME/mike/config.toml`, else `~/.config/mike/config.toml`, or the file `--config <path>` selects), reads that TOML as the layer above the defaults, rejects keys that are not boot settings, then merges the `MIKE_*` environment and the CLI flags. The binary does not search for or load a `.env`; an existing one is imported explicitly with `mike import-dotenv`, and the repository's development scripts export their checkout's environment themselves. The file is written atomically with mode 0600, and its format and key mapping are in [`CONFIGURATION.md`](CONFIGURATION.md). `mike print-config` renders the boot config as TOML *output* followed by a labelled `LIVE OVERLAY` section read from `config.settings` and `config.feature_toggles` and a `SETTINGS IN FORCE` section (each machine's loaded settings version; `--machine` picks whose keys to list), and `--shell` renders the boot config only, as shell exports for launcher scripts; neither is a file loader.
 
 So there are exactly three things to know about configuring mike:
 
@@ -454,8 +454,8 @@ So there are exactly three things to know about configuring mike:
 
 Reactivity is encoded in each entry's `scope` and `applies` fields:
 
-- **`scope: "session"` / `applies: "new_sessions"`** — resolved once at a new session's first request and frozen for that session's lifetime. A flip via `/settings` affects only sessions that start afterward; in-flight sessions keep their snapshot. The `SettingsOverlay` lives on `AppState` in an `ArcSwap`; `resolve_session_toggles` snapshots both `FeatureToggles` and `SettingsOverlay` at the same time, once per session.
-- **`scope: "global"` / `applies: "on_restart"`** — folded onto `ProxyConfig` at `AppState::new` (via `apply_settings_overrides`). A flip persisted in the DB takes effect on the next process restart.
+- **`scope: "session"` / `applies: "new_sessions"`** — resolved once at a new session's first request and frozen for that session's lifetime. A flip via `/settings` affects only sessions that start afterward on that machine; in-flight sessions keep their snapshot, and since temet-ai/mike#629 a restart of mike keeps it too, for 30 days after the session's first request. Toggles and settings live on `AppState` as one versioned `InForce` snapshot; `resolve_session_toggles` freezes both from it once per session and records the freeze in `state.session_toggle_freezes` ([Mike state](#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on)).
+- **`scope: "global"` / `applies: "on_restart"`** — folded onto `ProxyConfig` at `AppState::new` (via `apply_settings_overrides`). A flip persisted in the DB takes effect on the next process restart; until then the key is listed in `restart_pending` (the boot row, `/api/health`'s `state.settings`, `mike print-config`, `mike doctor`).
 - **`applies: "immediate"` or `"live_disable"`** — consumers consult the live toggle/setting. A live-disable worker can be stopped immediately, but re-enabling may need a restart if its task was never spawned. Read the particular entry and worker gate rather than assuming all settings have the same lifecycle.
 
 The two surfaces are intentionally disjoint: `/api/settings/features/{key}` for the master enables; `/api/settings/{key}` for fine-grained parameters. Setting `steerer` to `false` via the features endpoint suppresses the steerer fleet; tuning `steerer.confidence_threshold` goes through the catalogue endpoint.
@@ -828,6 +828,165 @@ machine up from a recent lease renewal or LLM call, every capability verdict for
 and it is never in the down list. Those fallbacks go in a follow-up issue once every machine runs
 #628.
 
+### Decision: Mike State Records What Each Running Mike Has Loaded, Runs and Depends On
+
+temet-ai/mike#629. Each running mike records the settings version it has loaded and the
+restart-only settings waiting for a restart, whether its config listener and change feed are up,
+each worker's last run or the reason it skipped or did not start, and the condition of the
+database and of OpenRouter credit. One view, `state.mike_now`, puts these together per machine, and
+`state.worker_roles` gives each leased role one status. `/api/health`, `/api/capabilities`, `mike
+doctor`, `mike print-config --machine` and `mike migrate-check` read them. A session keeps the
+toggles of its first request when mike restarts.
+
+**Problem**: toggles and settings were two overlays loaded separately, with a 10 s settings poll
+(`settings_memo.rs`), and nothing said which version a machine had loaded or whether a changed
+restart-only setting was still waiting. A restart froze every running session again at the values
+of the moment. Worker status lived in per-process maps (the `memory_workers` status map,
+`scheduled_jobs/status.rs`, `memory_keeper/health.rs`) that a restart emptied, so a role that had
+stopped looked the same as one that was quiet on schedule. `/api/health` and `/api/capabilities`
+each decided "degraded" their own way.
+
+**Design** (`crates/mike-base/src/mike_state/`, `crates/mike-base/src/worker_state/`; tables and
+views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
+
+- **Settings in force and their version** (`mike_state/in_force.rs`). One `InForce` handle, an
+  `ArcSwap<SettingsInForce>` shared by `AppState` and `PersistHandle`, holds the toggles, the
+  settings overlay, this machine's configured rows (shared `config.settings` values overridden by
+  this machine's `config.machine_settings` rows), the values of the restart-only keys as first
+  loaded by this process (`applied_at_boot`), the version and `loaded_at`. `InForce::reload` reads
+  the generation and the three tables in one `REPEATABLE READ, READ ONLY` transaction
+  (`load_in_force_rows`) and publishes only when the new version is above the one held, or the
+  machine changed; an older reload that finishes last is dropped. `subscribe()` fires on each
+  publish, and `settings::running_services::run` waits on it instead of a timer.
+  `PersistHandle::fetch_settings` and `setting_value` answer from the loaded rows once a load for
+  this machine is in force.
+  - **The version** is the `settings_in_force` row of `memory.change_generations`. Row-level
+    triggers on `config.settings`, `config.machine_settings` and `config.feature_toggles` bump it
+    on an insert, a delete, or an update that changes a value (for toggles, `enabled` or
+    `operator_set`); an equal-value upsert bumps nothing. A write that changes nothing on this
+    machine (another machine's override) still moves it. A machine is behind while its loaded
+    version is below the current generation.
+  - **Who reloads**: `db_listener::config_reload::reload_once` on each config NOTIFY, the settings
+    and toggle services after their own write, the first load at startup (`ReloadCause::Startup`),
+    and `serve::state_live::start` once the machine has joined. While the listener is not
+    `connected`, `next_reload` reloads every 30 s (`BACKSTOP_WHILE_DISCONNECTED`), and the listener
+    asks for a reload when it reconnects.
+  - **Restart-only keys**: `SettingsInForce::restart_pending()` lists each `SettingApplies::OnRestart`
+    key whose configured value differs from `applied_at_boot`. It is written to the boot row and
+    shown by `/api/health`, `mike print-config` and `mike doctor`.
+- **The session toggle freeze** (`crates/mike-base/src/feature_toggles/freeze.rs`,
+  `crates/mike-features/src/state/toggle_freeze.rs`). A session's toggles are resolved once, at its
+  first request on this machine, and recorded once. `AppState::resolve_session_toggles` stays
+  synchronous and reads no database: a hit in `session_toggle_cache` returns as before, and a miss
+  freezes from `InForce` with its version and spawns `record_first_freeze`, an `INSERT … ON CONFLICT
+  (session_uuid) DO NOTHING` the request does not wait for. When a row already exists (another
+  machine, or an earlier boot past the horizon), the stored row stands for the delivery record and
+  the process logs `toggle_freeze_kept_stored` with both versions. At boot, inside the 5 s state
+  boot load, `toggle_freeze::boot_load` loads this machine's freezes of the last 30 days into the
+  cache, so a restarted mike keeps each session's first-request toggles; a failed or timed-out load
+  logs `toggle_freeze_unloaded` and those sessions freeze again. The retention sweep deletes freezes
+  older than 30 days (`retention_worker::sweep_toggle_freezes`, in batches of the orphan batch
+  size). `GET /api/sessions/{id}/delivery` reads the process cache, then the table, and reports
+  `frozen_version`, `frozen_machine`, `in_force_version` and a basis of `process`, `stored` or
+  `unknown` (a session frozen before this change).
+- **Worker records** (`worker_state/`). Every loop spawned by `serve/workers.rs`, and each
+  scheduled job as `scheduled_job:<job>`, has a `WorkerSpec` (name, optional role from
+  `KNOWN_ROLES`, `Cadence`: `Every`, `Window`, `WindowOnce` or `Event`) and one `WorkerRecord` that
+  writes `state.workers`. The record's calls are `started`, `ran`, `skipped(Skip)`,
+  `quiet_until`, `waiting`, `failed` and `due`; `Skip` and `DueReason` are closed lists. A routine
+  write goes through the state writer when the outcome or skip reason changes, otherwise at most
+  once a minute (`WRITE_AT_MOST_EVERY`).
+  - **Awaited finish.** For an `Every` cadence of an hour or more and for window workers
+    (`Cadence::awaited_finish`), a finish is its own statement with a 2 s deadline
+    (`finish_worker`), so a run that decides the next one is in the database before the worker
+    sleeps. The same statement inserts the boot's `state.worker_boot_runs` row on its first finish.
+    A finish that fails is kept in memory and sent again before the next run.
+  - **Seeding.** When a record finds no row, the spec's seed supplies `last_finished_at` from older
+    evidence, once, and the boot-run row is marked `seeded`: rerank_nightly from its newest pass
+    trace (mike-knowledge), supply_verdict from its newest verdict (mike-lessons), the eval rollup
+    from its latest day (mike-features), and each scheduled job from its newest `trigger =
+    'schedule'` run in `jobs.runs` (a manual run is not used).
+  - **Declined spawns.** A worker that returns before its loop (no client, no checkout, local
+    fallback and the other `Skip` reasons) calls `worker_state::declined` once; it waits up to 120 s
+    for the boot id and writes `last_outcome = 'declined'` with the reason. Without persistence it
+    writes nothing.
+  - **Hours.** Run, empty-run, skip and failure counts per hour are kept in memory and flushed once
+    a minute when they changed (`hours::run_flusher`). Once an hour the flusher deletes this
+    machine's `worker_hours` and `worker_boot_runs` rows older than 30 days.
+  - **The expected set.** `serve::worker_specs::WORKERS` plus one name per scheduled job is written
+    to the boot row's `expected_workers`. `mike doctor` reports an expected worker with no record
+    from this boot (neither declined nor written within twice its record interval) as missing, and a
+    record from this boot that nobody expects as unexpected.
+  - **Role status** (`state.worker_roles`). The view reads `llm.worker_leases`, the holder's record,
+    `state.machine_now` and each up machine's newest boot's `known_roles`. A record is alive when it
+    was written in the holder's newest boot within twice its record interval. The first matching
+    status wins:
+
+    | Status | When |
+    |---|---|
+    | `retired` | No up, state-aware machine knows the role |
+    | `holder_down` | The lease holder is not up |
+    | `build_predates_state` | The holder's newest boot has no `known_roles` (a build older than #629) |
+    | `stopped` | The holder's record for the role is not alive |
+    | `off` | The alive record last skipped with `toggle_off` or `disabled_setting` |
+    | `quiet_on_schedule` | The alive record's `quiet_until` is in the future |
+    | `running` | The record is alive, otherwise |
+    | `held_by_nobody` | A known role with no lease row (it reads `off` when every alive record for it on an up machine is switched off) |
+
+    `stopped`, `holder_down`, `held_by_nobody` and `retired` are flagged
+    (`alerts::FLAGGED_ROLE_STATUSES`) by `/api/health` and `mike doctor`.
+- **Dependency facts** (`state.dependencies`, one row per machine, dependency and scope):
+  - `database` (`answering` or `down`, the tier in `detail`, `affects_sessions = true`), written
+    when the capture-outage tracker announces an outage or a recovery
+    (`health/stored.rs::note_capture_outage`, `health/database_row.rs`); the recovery row carries
+    the down period.
+  - `database_load` (`ok` or `high`, `affects_sessions = false`), written by the db_cost monitor
+    when its condition changes (`db_cost/load_row.rs`).
+  - `openrouter_credit` (`answering` or `out_of_credit`, `affects_sessions = true`), one row per
+    machine and key scope. The scope is the first 16 hex characters of the key's sha256
+    (`credit::credit_scope`); the key is never stored. `credit::observe` writes when the condition
+    changes and on every 402. Writers: verdict calls whose transport is OpenRouter, Jev decision
+    calls, and the balance refresh. The newest observation for a scope, from any machine, decides;
+    `out_of_credit` holds for 15 minutes (`OUT_OF_CREDIT_HOLDS`) and then reads unknown, and a later
+    `answering` clears it. `credit::admits` refuses a paid OpenRouter call on a scope that is out of
+    credit with `LlmError::OutOfCredit`, which the side-call chain treats as a hand-off to the next
+    link.
+- **Boot live facts** (`mike_state/boot_live.rs`, columns on `state.boots`): `known_roles`,
+  `expected_workers`, `settings_version`, `settings_loaded_at`, `restart_pending`, `listener`
+  (`connecting`, `connected`, `backing_off`) with `listener_since` and `last_notice_at` (written at
+  most once a minute), and `feed` (`alive`, `stopped`) with `feed_since`. `db_listener` reports the
+  listener through `mike_state::listener::set`, and the change-feed pump reports `feed::alive`.
+  `ChangeFeed::is_fed()` is now "pump alive and listener connected", so the workers that wait on the
+  feed poll while the listener backs off. The listener and feed keep each transition in memory;
+  `boot_live::run` waits for `set_current_boot` and then writes whatever changed, so a transition
+  seen before the boot row existed is not lost.
+- **The cache** (`mike_state/cache.rs`). `MikeState` is `state.mike_now` for every machine plus
+  `state.worker_roles`, read in one call with a 2 s deadline. `cache::run_refresher` refreshes it
+  when the settings version moves, when this process writes a boot, dependency or credit fact
+  (`cache::poke`), and every 30 s. A failed read keeps the last value with its `read_at`.
+  `Cache::subscribe()` fires only when the facts differ, not on an equal refresh.
+- **One rule for health and capabilities** (`mike_state/alerts.rs`). `alerts::evaluate(state,
+  local, now)` takes the cache and this process's own probes (`mike_state::local`: persistence,
+  capture, embedding and the other health facts, each with `observed_at`) and returns `status`,
+  `alerts`, `notices` and every fact. Status is `degraded` exactly when a fact with
+  `affects_sessions = true` is degraded or inert. Facts that do not affect sessions (database load,
+  the judge backlog, a non-steering link, the listener, the ledger, a pending restart, flagged
+  roles) go to `notices`. Before the first probe the database reads unknown, a notice. `/api/health`
+  computes its status with it and adds a `state` object (`read_at`, `settings`, `listener`, `feed`,
+  `ledger`, `links`, `dependencies`, `roles`, `workers`, `alerts`, `notices`);
+  `instance.boot_generation` stays where it was. `/api/capabilities` puts the session-affecting
+  facts first and marks every row with `affects_sessions`.
+- **The CLI.** `mike print-config [--machine <name|uuid>]` prints each machine's loaded version
+  against the current generation (marked `BEHIND`) with its pending restart keys, then the chosen
+  machine's keys from `state.settings_in_force` with source, last change and whether each applies
+  live or on restart. `mike migrate-check` stays read-only and prints each machine's build and
+  `binary_migration_max` against the ledger. `mike doctor` adds the findings in the user guide's
+  [troubleshooting page](user-guide/troubleshooting.md#mike-doctor-reports-a-state-finding).
+- `wright.check_runs.boot_id` records the mike boot that ran each check (`current_boot()`).
+
+A boot row with `known_roles` NULL comes from a build older than #629; its roles read
+`build_predates_state` and its `ledger_ahead` and `settings_behind` are NULL.
+
 ### Decision: Side Calls Do Session Bookkeeping on a Cheap Model
 
 **Problem**: sessions kept their roster row (name, goal, next steps) by hand, on expensive turns that re-read the whole conversation, and a steering note had to remind them. On 2026-11-16/17, 29 of 47 interactive sessions had no goal.
@@ -1033,7 +1192,7 @@ One `AppState` struct holds everything. Handlers extract it via axum's `State<Ap
 | Lifecycle | `config` (`Arc<ProxyConfig>`, immutable after startup), `shutdown` (`CancellationToken`), `tracker` (`TaskTracker`) |
 | Persistence | `persist: Option<PersistHandle>` (None when `persist_enabled=false`), `retention`, `resync_status` |
 | Counters / telemetry | `request_count`, `last_request_at_unix`, `started_at`, `metrics_handle` |
-| Hot-swappable (`ArcSwap`) | `analyzer_registry`, `filter_config`, `steerer_registry`, `feature_toggle_overlay`, `settings_overlay`, plus `composer` and `lesson_cache` which wrap their own swaps |
+| Hot-swappable (`ArcSwap`) | `analyzer_registry`, `filter_config`, `steerer_registry`, `in_force` (toggles and settings as one versioned `InForce` snapshot), plus `composer` and `lesson_cache` which wrap their own swaps |
 | Services (`Option<Arc<S>>`, None without persistence) | `filter_service`, `steerer_service`, `feature_toggle_service`, `settings_service` |
 | Per-session caches | `session_toggle_cache`, `channel_link_attempted`, `injection_gate` |
 | LLM | `embedding_service`, `judge_llm`, `llm_usage_sink`, `steerer_openrouter_key`, `model_catalogue`, `openrouter_usage_cache` |
@@ -1170,7 +1329,7 @@ A background `store/updater.rs` task subscribes to `StoreEvent`s (derived from p
 
 A worker with nothing to do sleeps until a table it reads changes; it does not ask the database on a timer. On 2026-11-22 idle sweeps were the largest share of mike's background database time (the fleet loops alone ran about 15 statements a minute, the mail outbox about 5,500 sweeps an hour, with no fleet live and no Codex session bound), and Wright's `idle_polls` check reports any statement that runs often and returns almost nothing.
 
-**Mechanism.** `ChangeFeed` (`crates/mike-base/src/change_feed/mod.rs`) counts the `proxy.row_changed` notifications `db_listener/` receives, per `RowChangedTable` and, for session-scoped tables, per session. A worker reads `generation()` before its pass and then awaits `wait_for_change(tables, since, backstop)`, which returns when one of its tables moved past `since`, when the listener resynced (a reconnect counts as a change of every table), or when the backstop passes. Reading the generation before the pass means a change made during the pass wakes the worker at once. `is_fed()` is false when no listener runs, and every worker then keeps its fixed interval. Two memos on `PersistHandle` keep a reader's query away: `fresh_ticket` / `mark_fresh` / `is_fresh` (`store/persistence/fresh_marks.rs`) record that a read found nothing new at a generation, and `feed_memo.rs` keeps memos: per recipient for the mailbox, the turn-guard steerer row (`guard_steerer`, until `steerers` moves), and per session for the dossier builder's prompt-classification check (`turn_facts/classify_memo.rs`: a session found fully classified under this binary's `CLASSIFIER_VERSION` is not asked again until its `requests` generation moves, so a rebuild of an idle session by the backstop or a judge costs no statement). A change on another machine reaches this one through the same NOTIFY, so a worker's wake does not depend on where the write happened.
+**Mechanism.** `ChangeFeed` (`crates/mike-base/src/change_feed/mod.rs`) counts the `proxy.row_changed` notifications `db_listener/` receives, per `RowChangedTable` and, for session-scoped tables, per session. A worker reads `generation()` before its pass and then awaits `wait_for_change(tables, since, backstop)`, which returns when one of its tables moved past `since`, when the listener resynced (a reconnect counts as a change of every table), or when the backstop passes. Reading the generation before the pass means a change made during the pass wakes the worker at once. `is_fed()` is true only while the change-feed pump is alive and the config listener is connected (`mike_state::feed`, `mike_state::listener`); otherwise, including at startup before the listener connects and while it backs off, every worker keeps its fixed interval. Two memos on `PersistHandle` keep a reader's query away: `fresh_ticket` / `mark_fresh` / `is_fresh` (`store/persistence/fresh_marks.rs`) record that a read found nothing new at a generation, and `feed_memo.rs` keeps memos: per recipient for the mailbox, the turn-guard steerer row (`guard_steerer`, until `steerers` moves), and per session for the dossier builder's prompt-classification check (`turn_facts/classify_memo.rs`: a session found fully classified under this binary's `CLASSIFIER_VERSION` is not asked again until its `requests` generation moves, so a rebuild of an idle session by the backstop or a judge costs no statement). A change on another machine reaches this one through the same NOTIFY, so a worker's wake does not depend on where the write happened.
 
 | Worker | Waits for | Keeps its interval while | Backstop |
 |---|---|---|---|
@@ -2036,7 +2195,7 @@ Full reference: [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md). This section is th
 
 The turn judge already labels every turn's `reaction` (`memory.turn_verdicts`). Before 2026-09-29 a `corrected` verdict was display-only. The **lesson proposer** (`crates/mike-lessons/src/lesson_proposer/`) closes that loop: run from the quiescence worker's tick, it selects resolved `corrected` verdicts above a confidence floor it hasn't examined yet (`crates/mike-lessons/src/store/persistence/lessons/proposals.rs`, anti-joined against `memory.lesson_proposal_evidence`), asks a model whether the correction generalises into a rule, compares it with the project's nearest active lessons by embedding distance and lets one model call decide store, skip, update, merge or contradicts for each (recorded as a `write_time` `memory.lesson_relations` row and applied by nightly consolidation; see `docs/IMPROVEMENT_LOOP.md`), and writes a `raw`-stage `memory.lessons` row plus an evidence row. A candidate promotes itself to stage `daily` once enough corrections back it (`judge_lessons.auto_promote_min_evidence`, `crates/mike-base/src/settings/meta_improvement.rs`); otherwise it waits on the operator's approve/reject (`crates/mike/src/api/improvement/lessons.rs`). Feature-gated by `judge_lessons` (default off, `crates/mike-base/src/feature_toggles/mod.rs` — the default-off-mutation-and-egress rule applies, since the proposer sends turn text to a model).
 
-**Supplied memory and its review.** Every lesson and work-thread card put into a request is recorded in `memory.supplied_items`. The **supply-verdict pass** (`crates/mike-lessons/src/judge_worker/supply_verdict/`, lease role `supply_verdict`, gated by `judge_lessons`) labels each settled item `used`, `corrected_anyway` or `ignored` in `memory.supplied_item_verdicts`, 25 items per pass. It stops a pass at the first call the shared limiter refuses (`rate_limited: true`); the rest stay pending for the next pass. It runs on every 10-minute tick of the lease holder at any hour and whatever the traffic, since its calls are OpenRouter side calls on the steerer key and do not compete with the operator's sessions, and at once from `POST /api/supplied-items/verdict-pass`, which skips the lease. Its instructions are the `supply_verdict.system_prompt` setting. The overnight search grading (`rerank_nightly`) also catches up outside its window: a tick that finds no finished pass in the last 24 hours runs when the machine is idle. Each keeps its last run in an in-process status map (`crates/mike-base/src/memory_workers/`), seeded at start from the newest row it wrote (`max(judged_at)`, `max(graded_at)`), and logs every tick: at info when it ran, at debug with the reason when it skipped. The lesson proposer (quiescence worker) records its passes in the same map and runs at once from `POST /api/lessons/proposer-pass` (409 when `judge_lessons` is off). `GET /api/learning-loop` (`crates/mike/src/api/learning_loop.rs`) lists the loop's twelve stages in order (`capture`, `turn_judge`, `session_judge`, `lesson_proposer`, `lesson_relations`, `consolidation`, `learning_promote`, `lessons_commit`, `supply`, `supply_verdict`, `search`, `memory_review`), each with its switch, last run, `running_since`, last outcome or skip reason, the rows it wrote in the last 24 hours (one index-bounded query), its run-now route, `healthy` (false when it is on and wrote nothing while the stage feeding it did, or its job is failing) and the loop's `broken_at`. Every model prompt of these workers is a `Text` setting read at the start of each pass, blank falling back to the built-in text (`crates/mike-base/src/settings/memory_prompts.rs`): `rerank_nightly.grading_prompt`, `lesson_proposer.{proposer,relate,placement,shape,topic,skill_author,skill_review,skill_trigger}_prompt` and `lesson_relations.{proposer,adjudicator}_prompt`. The **daily memory review** scheduled job (`memory_review`, `scripts/memory-review`, `memory_review.enabled`, run now through `POST /api/scheduled-jobs/memory_review/run`) starts `claude -p` with file edits refused. It reads what memory returned (`memory.search_events`, supplied items and their verdicts) beside what each session did next, checks every link of this chain produced output, and records the patterns as findings on the memory-keeper work thread and as GitHub issues. Its instructions are the `memory_review.brief` setting.
+**Supplied memory and its review.** Every lesson and work-thread card put into a request is recorded in `memory.supplied_items`. The **supply-verdict pass** (`crates/mike-lessons/src/judge_worker/supply_verdict/`, lease role `supply_verdict`, gated by `judge_lessons`) labels each settled item `used`, `corrected_anyway` or `ignored` in `memory.supplied_item_verdicts`, 25 items per pass. It stops a pass at the first call the shared limiter refuses (`rate_limited: true`); the rest stay pending for the next pass. It runs on every 10-minute tick of the lease holder at any hour and whatever the traffic, since its calls are OpenRouter side calls on the steerer key and do not compete with the operator's sessions, and at once from `POST /api/supplied-items/verdict-pass`, which skips the lease. Its instructions are the `supply_verdict.system_prompt` setting. The overnight search grading (`rerank_nightly`) also catches up outside its window: a tick that finds no finished pass in the last 24 hours runs when the machine is idle. Each keeps its last run in its worker record (`state.workers`, [Mike state](#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on)), seeded on the first boot that keeps records from the newest row it wrote (the newest verdict, the newest pass trace), and logs every tick: at info when it ran, at debug with the reason when it skipped. The lesson proposer (quiescence worker) records its passes in its own record and runs at once from `POST /api/lessons/proposer-pass` (409 when `judge_lessons` is off). `GET /api/learning-loop` (`crates/mike/src/api/learning_loop.rs`) lists the loop's twelve stages in order (`capture`, `turn_judge`, `session_judge`, `lesson_proposer`, `lesson_relations`, `consolidation`, `learning_promote`, `lessons_commit`, `supply`, `supply_verdict`, `search`, `memory_review`), each with its switch, last run, `running_since`, last outcome or skip reason, the rows it wrote in the last 24 hours (one index-bounded query), its run-now route, `healthy` (false when it is on and wrote nothing while the stage feeding it did, or its job is failing) and the loop's `broken_at`. Every model prompt of these workers is a `Text` setting read at the start of each pass, blank falling back to the built-in text (`crates/mike-base/src/settings/memory_prompts.rs`): `rerank_nightly.grading_prompt`, `lesson_proposer.{proposer,relate,placement,shape,topic,skill_author,skill_review,skill_trigger}_prompt` and `lesson_relations.{proposer,adjudicator}_prompt`. The **daily memory review** scheduled job (`memory_review`, `scripts/memory-review`, `memory_review.enabled`, run now through `POST /api/scheduled-jobs/memory_review/run`) starts `claude -p` with file edits refused. It reads what memory returned (`memory.search_events`, supplied items and their verdicts) beside what each session did next, checks every link of this chain produced output, and records the patterns as findings on the memory-keeper work thread and as GitHub issues. Its instructions are the `memory_review.brief` setting.
 
 **Where scheduled jobs find their scripts.** `crates/mike/src/scheduled_jobs/root.rs` resolves each job's root: a source checkout holding `scripts/<job script>` (the working directory or the executable's ancestors) wins; otherwise a shipped job runs from the release install's `share/mike`, whose `scripts/` the archive carries (`scripts/release/script_assets.py` is the list). Jobs marked `checkout_only` (`lessons_commit`, `memory_review`, `kit_reviews`, `usage_audit`, `six_hourly_fixture`) are never taken from the package; without a checkout they report `needs_checkout` and are not scheduled. Jobs get the proxy's database URL as `MIKE_DATABASE_URL` when the service environment does not set it. A job that is a mike subcommand (`Job::mike_command`: learning promotion, the learning audit, lesson relations, the decisions loop) runs its script when one is found, and otherwise the running service's own binary with that subcommand, so it runs on a machine with neither a checkout nor `share/mike/scripts`. No scheduled job runs Python: `learning_promote` and `learning_audit` run `sh` wrappers (`scripts/learning-promote`, `scripts/learning-audit`) that `exec` `mike learning promote` (`mike-lessons` `lesson_promotion/`) and `mike learning-audit` (`learning_audit/`); `scripts/learning_audit/` no longer exists and the archive does not ship it. `mike learning promote` routes each accepted lesson (`memory.lesson_routes`: `standing`, `injection` or `covered`), writes the standing set to `<checkout>/.claude/rules/mike-lessons.md` with every lesson tagged `[lesson:<id> rev:<n>]`, and removes a left-over `artifacts/learning-memory` folder (migration `20261115140200_remove_learning_memory_copy` deleted the `accepted-learning-memory` sources and the locations earlier versions registered); `learning-audit --sync` registers no folder. `mike doctor` reports runnable jobs, a provider for the background workers, Codex hooks and the prompt assistant.
 

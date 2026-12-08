@@ -1,0 +1,116 @@
+{
+  "build": {
+    "built_at": "fixed",
+    "dirty": false,
+    "sha": "fixed",
+    "sha_short": "fixed"
+  },
+  "capture_gap": {
+    "alarm": false,
+    "lookback_secs": 1800,
+    "reading_age_secs": null,
+    "sessions": [],
+    "sidecar_recent_secs": 120,
+    "silence_threshold_secs": 300
+  },
+  "db_cost": null,
+  "embedding": {
+    "closed_unembedded_turns": null,
+    "knowledge": null,
+    "knowledge_age_secs": null,
+    "open_unembedded_turns": null,
+    "reachable": false,
+    "reachable_state": "not_configured",
+    "turns_age_secs": null,
+    "url": "fixed"
+  },
+  "instance": {
+    "boot_generation": "00000000-0000-0000-0000-000000000000",
+    "instance_id": "fixed"
+  },
+  "judge": {
+    "backlog_age_secs": null,
+    "backlog_alarm": false,
+    "judge_expected": false,
+    "oldest_unjudged_closed_at": null,
+    "stale_after_secs": 21600,
+    "stale_unjudged_at_least": false,
+    "stale_unjudged_closed_turns": null
+  },
+  "llm": {
+    "consecutive_failures": 0,
+    "key_configured": true,
+    "last_failure_at": null,
+    "last_failure_status": null
+  },
+  "persistence": {
+    "capture_probe_state": "not_configured",
+    "capture_stalled": false,
+    "capture_write_age_secs": null,
+    "enabled": false,
+    "latest_capture_write_at": null,
+    "reachable": false,
+    "reachable_state": "not_configured"
+  },
+  "process": {
+    "started_at": "fixed",
+    "uptime_seconds": 0
+  },
+  "rerank": {
+    "breaker_open": false,
+    "detail": "Reranker is disabled via rerank.enabled; search results keep their plain order",
+    "egress": "loopback",
+    "enabled": false,
+    "fix": "Enable rerank.enabled at /settings/embedding",
+    "last_error": null,
+    "last_error_at": null,
+    "last_ok_at": null,
+    "model": "bge-reranker-v2-m3",
+    "phase": "off",
+    "state": "off",
+    "url": "fixed"
+  },
+  "state": {
+    "alerts": [],
+    "dependencies": [],
+    "feed": {
+      "since": null,
+      "state": null
+    },
+    "ledger": {
+      "ahead": null,
+      "binary_max": null,
+      "ledger_max": null
+    },
+    "links": [],
+    "listener": {
+      "last_notice_at": null,
+      "since": null,
+      "state": null
+    },
+    "notices": [],
+    "read_at": null,
+    "roles": {
+      "counts": {},
+      "flagged": []
+    },
+    "settings": {
+      "behind": null,
+      "generation_now": null,
+      "loaded_at": null,
+      "restart_pending": [],
+      "version": 7
+    },
+    "workers": []
+  },
+  "state_read_timeouts": 0,
+  "status": "ok",
+  "unrecorded_captures": {
+    "recorded_late_count": 0,
+    "unrecorded": [],
+    "unrecorded_count": 0,
+    "waiting": [],
+    "waiting_count": 0
+  },
+  "unrecorded_state_writes": 0
+}

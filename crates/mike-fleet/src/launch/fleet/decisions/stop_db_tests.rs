@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use arc_swap::ArcSwap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -10,6 +7,7 @@ use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
+use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 
 fn answers(claims: f64, waiting: f64, unanswered: f64) -> Value {
@@ -39,23 +37,21 @@ fn layer(
     server: &MockServer,
     fx: &DecisionsFixture,
     on: bool,
-) -> anyhow::Result<(FleetDecisions, Arc<ArcSwap<FeatureToggles>>)> {
+) -> anyhow::Result<(FleetDecisions, InForce)> {
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),
         "typesafe/jev-1.14".to_owned(),
         Some(server.uri()),
         None,
     )?;
-    let toggles = Arc::new(ArcSwap::from_pointee(FeatureToggles {
-        decisions: on,
-        ..FeatureToggles::default()
-    }));
-    let decisions = FleetDecisions::new(
-        client,
-        fx.handle.clone(),
-        toggles.clone(),
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())),
+    let toggles = InForce::new(
+        FeatureToggles {
+            decisions: on,
+            ..FeatureToggles::default()
+        },
+        SettingsOverlay::default(),
     );
+    let decisions = FleetDecisions::new(client, fx.handle.clone(), toggles.clone());
     Ok((decisions, toggles))
 }
 
@@ -126,18 +122,18 @@ async fn answer_flipping_the_toggle_changes_the_next_stop_with_no_restart() -> a
         decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
         Decision::PushBack
     );
-    toggles.store(Arc::new(FeatureToggles {
+    toggles.set_toggles(FeatureToggles {
         decisions: false,
         ..FeatureToggles::default()
-    }));
+    });
     assert_eq!(
         decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
         Decision::Off
     );
-    toggles.store(Arc::new(FeatureToggles {
+    toggles.set_toggles(FeatureToggles {
         decisions: true,
         ..FeatureToggles::default()
-    }));
+    });
     assert_eq!(
         decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
         Decision::PushBack

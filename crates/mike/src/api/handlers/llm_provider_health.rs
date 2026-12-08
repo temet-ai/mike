@@ -121,13 +121,7 @@ async fn agy_problem(state: &AppState) -> Option<ProviderProblem> {
 }
 
 fn local_problem(state: &AppState) -> Option<ProviderProblem> {
-    if !state
-        .settings_overlay
-        .load()
-        .llm_local_url
-        .trim()
-        .is_empty()
-    {
+    if !state.in_force.settings().llm_local_url.trim().is_empty() {
         return None;
     }
     crate::machine_probe::record_found(state, vec![crate::machine_probe::local_url_missing_row()]);
@@ -148,7 +142,7 @@ pub(crate) async fn provider_problem(
 }
 
 pub(crate) async fn provider_status(state: &AppState, toggles: &FeatureToggles) -> ProviderStatus {
-    let provider = state.settings_overlay.load().llm_provider.provider();
+    let provider = state.in_force.settings().llm_provider.provider();
     let models = enabled_job_models(state, toggles).await;
     let mut problems = Vec::new();
     for used in Provider::ALL {

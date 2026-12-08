@@ -10,7 +10,7 @@ pub struct SteererClient {
 
 pub fn steerer_client(state: &AppState, timeout: Duration) -> Result<SteererClient, String> {
     let config = &state.config().steerer;
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let model = overlay.live_steerer_model(&config.model);
     let base = OpenRouterClient::new(
         String::new(),
@@ -20,9 +20,7 @@ pub fn steerer_client(state: &AppState, timeout: Duration) -> Result<SteererClie
     )
     .map_err(|e| format!("failed to build LLM client: {e}"))?
     .with_attribution(LlmRole::Steerer, state.llm_usage_sink.as_ref())
-    .with_live_settings(crate::settings::steerer_live_source(
-        &state.settings_overlay,
-    ));
+    .with_live_settings(crate::settings::steerer_live_source(&state.in_force));
     match crate::llm::key::effective_client(&base, &state.steerer_openrouter_key) {
         Some(llm) => Ok(SteererClient {
             model_used: llm.routed_model(),

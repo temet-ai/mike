@@ -33,7 +33,7 @@ pub mod validate;
 
 pub use feature_overlays::{FeatureOverlays, OverlaySection};
 pub use llm_runtime::{
-    SharedSettingsOverlay, resolve_judge_worker_llm_settings, resolve_session_judge_llm_settings,
+    resolve_judge_worker_llm_settings, resolve_session_judge_llm_settings,
     resolve_shared_llm_settings, resolve_steerer_llm_settings, session_judge_live_source,
     steerer_live_source,
 };
