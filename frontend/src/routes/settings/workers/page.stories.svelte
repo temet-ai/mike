@@ -353,10 +353,13 @@
 			['off until restart', 'quiet'],
 			['idle', 'quiet']
 		]);
-		// The mark leads each header; the slack of its reserved width falls on its left.
+		// The mark sits on the title's line, after the title, apart from the switch and its hint.
 		const status = canvasElement.querySelector('[data-slot="worker-card-status"]') as HTMLElement;
-		const actions = status.closest('.wc-actions') as HTMLElement;
-		await expect(actions.firstElementChild?.contains(status)).toBe(true);
+		await expect(status.closest('.wc-actions')).toBeNull();
+		const title = status.closest('section')?.querySelector('.panel-hd') as HTMLElement;
+		await expect(status.getBoundingClientRect().left).toBeGreaterThan(
+			title.getBoundingClientRect().right
+		);
 
 		await expect(canvasElement.textContent).toContain('Relation detector');
 		await expect(canvasElement.textContent).toContain('Lesson relations: enabled');
