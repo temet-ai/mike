@@ -61,13 +61,6 @@ const SELECT_WORKER: &str = r"SELECT machine_uuid, worker, role, boot_id, cadenc
    FROM state.workers
   WHERE machine_uuid = $1 AND worker = $2";
 
-const SELECT_MACHINE_WORKERS: &str = r"SELECT machine_uuid, worker, role, boot_id, cadence_kind,
-        cadence_secs, record_interval_secs, lease_timeout_secs, last_started_at, last_finished_at,
-        last_outcome, last_skip, last_due, last_window_start, last_trigger, quiet_until,
-        last_error, updated_at
-   FROM state.workers
-  WHERE machine_uuid = $1 ORDER BY worker";
-
 const SELECT_ALL_WORKERS: &str = r"SELECT machine_uuid, worker, role, boot_id, cadence_kind,
         cadence_secs, record_interval_secs, lease_timeout_secs, last_started_at, last_finished_at,
         last_outcome, last_skip, last_due, last_window_start, last_trigger, quiet_until,
@@ -185,17 +178,6 @@ impl PersistHandle {
                 .fetch_optional(&self.pool)
                 .await?;
             Ok(row.map(|r| r.row))
-        })
-        .await
-    }
-
-    pub async fn load_worker_rows(&self, machine: Uuid) -> Result<Vec<WorkerRow>, PersistError> {
-        crate::metrics::time_db("load_worker_rows", async move {
-            let rows: Vec<MachineWorkerRow> = sqlx::query_as(SELECT_MACHINE_WORKERS)
-                .bind(machine)
-                .fetch_all(&self.pool)
-                .await?;
-            Ok(rows.into_iter().map(|r| r.row).collect())
         })
         .await
     }

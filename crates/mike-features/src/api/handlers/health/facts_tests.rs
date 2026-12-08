@@ -1,4 +1,5 @@
 use super::*;
+use crate::mike_state::Local;
 
 fn healthy() -> Probes {
     Probes {
@@ -22,55 +23,42 @@ fn local_of(probes: &Probes) -> Local {
     Local { facts }
 }
 
+fn compute_health_status(local: &Local) -> &'static str {
+    let state = crate::mike_state::cache().current();
+    crate::mike_state::evaluate(&state, local, Utc::now()).status
+}
+
 #[test]
 fn compute_health_status_counts_only_session_facts() {
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&healthy())),
-        "ok"
-    );
+    assert_eq!(compute_health_status(&local_of(&healthy())), "ok");
     let noticed = Probes {
         judge_backlog: true,
         database_load: true,
         ..healthy()
     };
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&noticed)),
-        "ok"
-    );
+    assert_eq!(compute_health_status(&local_of(&noticed)), "ok");
     let failing_llm_quietly = Probes {
         llm_failures: 4,
         llm_failures_degrade: false,
         ..healthy()
     };
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&failing_llm_quietly)),
-        "ok"
-    );
+    assert_eq!(compute_health_status(&local_of(&failing_llm_quietly)), "ok");
     let down = Probes {
         persistence: Some(ProbeState::Failed),
         ..healthy()
     };
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&down)),
-        "degraded"
-    );
+    assert_eq!(compute_health_status(&local_of(&down)), "degraded");
     let no_embedder = Probes {
         embedding: Some(ProbeState::TimedOut),
         ..healthy()
     };
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&no_embedder)),
-        "degraded"
-    );
+    assert_eq!(compute_health_status(&local_of(&no_embedder)), "degraded");
     let embedding_off = Probes {
         embedding_available: false,
         embedding: None,
         ..healthy()
     };
-    assert_eq!(
-        super::super::compute_health_status(&local_of(&embedding_off)),
-        "ok"
-    );
+    assert_eq!(compute_health_status(&local_of(&embedding_off)), "ok");
 }
 
 #[test]

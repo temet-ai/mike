@@ -15,13 +15,6 @@ pub struct DependencyRow {
     pub checked_at: DateTime<Utc>,
 }
 
-#[derive(sqlx::FromRow)]
-struct MachineDependencyRow {
-    machine_uuid: Uuid,
-    #[sqlx(flatten)]
-    row: DependencyRow,
-}
-
 const UPSERT_DEPENDENCY: &str = r"INSERT INTO state.dependencies AS d
         (machine_uuid, dependency, scope, condition, since, detail, affects_sessions, checked_at)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -51,26 +44,6 @@ impl PersistHandle {
                 .execute(&self.pool)
                 .await?;
             Ok(())
-        })
-        .await
-    }
-
-    pub async fn load_dependencies(
-        &self,
-        dependency: &str,
-    ) -> Result<Vec<(Uuid, DependencyRow)>, PersistError> {
-        crate::metrics::time_db("load_dependencies", async move {
-            let rows: Vec<MachineDependencyRow> = sqlx::query_as(
-                "SELECT machine_uuid, dependency, scope, condition, since, detail,
-                        affects_sessions, checked_at
-                   FROM state.dependencies
-                  WHERE dependency = $1
-                  ORDER BY machine_uuid, scope",
-            )
-            .bind(dependency)
-            .fetch_all(&self.pool)
-            .await?;
-            Ok(rows.into_iter().map(|r| (r.machine_uuid, r.row)).collect())
         })
         .await
     }

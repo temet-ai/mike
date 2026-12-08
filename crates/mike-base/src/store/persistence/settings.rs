@@ -172,7 +172,8 @@ impl PersistHandle {
             .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.reload_own_setting_write(setting_cause(key, &ids)).await;
+            self.reload_own_setting_write(setting_cause(key, &ids))
+                .await;
             Ok(ids)
         })
         .await
@@ -196,7 +197,8 @@ impl PersistHandle {
                 .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.reload_own_setting_write(setting_cause(key, &ids)).await;
+            self.reload_own_setting_write(setting_cause(key, &ids))
+                .await;
             Ok(ids)
         })
         .await

@@ -75,7 +75,8 @@ impl PersistHandle {
         .await
     }
 
-    pub async fn settings_generation(&self) -> Result<i64, PersistError> {
+    #[cfg(test)]
+    pub(crate) async fn settings_generation(&self) -> Result<i64, PersistError> {
         crate::metrics::time_db("settings_generation", async move {
             let generation: Option<i64> = sqlx::query_scalar(GENERATION)
                 .bind(SETTINGS_GENERATION)

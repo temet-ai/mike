@@ -153,10 +153,6 @@ impl Skip {
             Skip::ScriptDirMissing => "script_dir_missing",
         }
     }
-
-    pub fn is_off(self) -> bool {
-        matches!(self, Skip::ToggleOff | Skip::DisabledSetting)
-    }
 }
 
 pub type SeedFn =

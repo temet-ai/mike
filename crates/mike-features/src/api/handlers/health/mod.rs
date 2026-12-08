@@ -247,18 +247,6 @@ fn steering_health(state: &AppState) -> SteeringHealth {
     }
 }
 
-pub async fn probe_embedding_reachable(embedding_service: &EmbeddingService) -> bool {
-    probe::probe_embedding_url(embedding_service, probe::CAPABILITY_PROBE_DEADLINE).await
-        == ProbeState::Ok
-}
-
-pub async fn probe_persistence_reachable(
-    persist: &crate::store::persistence::PersistHandle,
-) -> bool {
-    probe::probe_persistence(Some(persist), probe::CAPABILITY_PROBE_DEADLINE).await
-        == ProbeState::Ok
-}
-
 pub fn compute_capture_stalled(
     persistence_enabled: bool,
     last_capturable_request_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -278,10 +266,6 @@ pub fn compute_capture_stalled(
         Some(age) => age > CAPTURE_STALL_WRITE_AGE_SECS,
         None => uptime_secs > CAPTURE_STALL_STARTUP_GRACE_SECS,
     }
-}
-
-pub fn compute_health_status(local: &crate::mike_state::Local) -> &'static str {
-    facts::status_of(local)
 }
 
 pub fn is_permanent_steering_failure(status: Option<u16>) -> bool {

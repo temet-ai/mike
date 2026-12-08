@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use super::ProbeState;
-use crate::mike_state::{Fact, Local, evaluate, local};
+use crate::mike_state::{Fact, local};
 use crate::web_base::capability::CapabilityState;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -187,11 +187,6 @@ pub fn note_settled(persistence_enabled: bool, embedding_available: bool) {
     {
         local::note(found);
     }
-}
-
-pub fn status_of(local: &Local) -> &'static str {
-    let state = crate::mike_state::cache().current();
-    evaluate(&state, local, Utc::now()).status
 }
 
 #[cfg(test)]
