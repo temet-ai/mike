@@ -1,5 +1,6 @@
 WITH node_set AS (
-    SELECT se.session_id, se.embedding, se.source, s.id AS session_db_id, s.title, s.last_seen,
+    SELECT se.session_id, se.embedding, se.embedding_model, se.source, s.id AS session_db_id,
+           s.title, s.last_seen,
            s.last_status AS cached_status
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
@@ -12,7 +13,7 @@ SELECT n.session_id AS "session_id!",
        lv.outcome AS "outcome?",
        n.last_seen AS "last_seen!",
        COALESCE(ns.live_status, n.cached_status) AS "last_status?",
-       CASE WHEN pe.embedding IS NOT NULL
+       CASE WHEN pe.embedding IS NOT NULL AND pe.embedding_model = n.embedding_model
             THEN (1.0 - (n.embedding <=> pe.embedding))::float8
        END AS "similarity_to_centroid?",
        n.source AS "source!",

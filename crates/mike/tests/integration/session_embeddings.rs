@@ -10,6 +10,8 @@ mod embedding_status;
 mod fixtures;
 #[path = "session_embeddings/lessons_from_sessions.rs"]
 mod lessons_from_sessions;
+#[path = "session_embeddings/model_change.rs"]
+mod model_change;
 #[path = "session_embeddings/nearest_sessions.rs"]
 mod nearest_sessions;
 #[path = "session_embeddings/pairwise_similarities.rs"]

@@ -1,5 +1,5 @@
 WITH anchor AS (
-    SELECT se.embedding, se.session_id, s.project_id
+    SELECT se.embedding, se.session_id, se.embedding_model, s.project_id
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
      WHERE se.session_id = $1
@@ -10,6 +10,7 @@ dists AS MATERIALIZED (
       JOIN sessions.sessions bs ON bs.project_id = a.project_id
       JOIN memory.session_embeddings b ON b.session_id = bs.session_uuid
                                       AND b.session_id <> a.session_id
+                                      AND b.embedding_model = a.embedding_model
 ),
 ranked AS (
     SELECT d.session_id, d.source, (1.0 - d.distance)::float8 AS similarity, d.distance

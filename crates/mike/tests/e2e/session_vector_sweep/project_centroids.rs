@@ -2,7 +2,7 @@ use crate::db_helpers;
 
 use super::fixtures::{echo_count_responder, patch_embedding_setting};
 use super::harness::start_proxy_with_state;
-use super::seed::{seed_chunk, seed_closed_turn, seed_project, seed_session};
+use super::seed::{SEED_MODEL, seed_chunk, seed_closed_turn, seed_project, seed_session};
 
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer};
@@ -31,6 +31,12 @@ async fn sweep_refreshes_project_centroids_end_to_end() -> anyhow::Result<()> {
     let (inspect_url2, shutdown2, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url).await?;
     patch_embedding_setting(&inspect_url2, "embedding.enabled", serde_json::json!(true)).await?;
+    patch_embedding_setting(
+        &inspect_url2,
+        "embedding.model",
+        serde_json::json!(SEED_MODEL),
+    )
+    .await?;
     patch_embedding_setting(
         &inspect_url2,
         "embedding.url",

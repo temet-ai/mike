@@ -79,6 +79,8 @@ pub(super) async fn seed_closed_turn(
     Ok(turn_id)
 }
 
+pub(super) const SEED_MODEL: &str = "test-model";
+
 pub(super) async fn seed_chunk(pool: &PgPool, turn_id: i64, chunk_idx: i32) -> anyhow::Result<()> {
     let v = vec![0.1_f32; 768];
     sqlx::query(
@@ -86,12 +88,13 @@ pub(super) async fn seed_chunk(pool: &PgPool, turn_id: i64, chunk_idx: i32) -> a
             (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding,
              embedding_model, embedded_at)
          VALUES ($1, $2, (SELECT id FROM memory.chunk_roles WHERE code = 'prompt'),
-                 'seed chunk text', $3::vector, 'test-model', $4)",
+                 'seed chunk text', $3::vector, $5, $4)",
     )
     .bind(turn_id)
     .bind(chunk_idx)
     .bind(vec_literal(&v))
     .bind(Utc::now())
+    .bind(SEED_MODEL)
     .execute(pool)
     .await?;
     Ok(())

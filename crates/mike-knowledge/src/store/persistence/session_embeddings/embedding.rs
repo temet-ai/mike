@@ -20,6 +20,19 @@ pub struct SessionEmbeddingStatus {
     pub chunk_count: i32,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChunkCentroid {
+    pub embedding: Vec<f32>,
+    pub chunk_count: i64,
+    pub built_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionChunks {
+    pub centroid: Option<ChunkCentroid>,
+    pub newest_at: Option<DateTime<Utc>>,
+}
+
 pub struct SessionEmbeddingWrite<'a> {
     pub session_id: Uuid,
     pub embedding: &'a [f32],
@@ -56,6 +69,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn list_sessions_needing_embedding(
         self,
         limit: i64,
+        model: &str,
     ) -> Result<Vec<SessionEmbeddingCandidate>, PersistError> {
         crate::metrics::time_db("list_sessions_needing_embedding", async move {
             let rows = sqlx::query_as!(
@@ -67,23 +81,27 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                      FROM memory.session_chunk_marks m
                      JOIN sessions.sessions s ON s.id = m.session_id
                      LEFT JOIN memory.session_embeddings se ON se.session_id = s.session_uuid
-                    WHERE (se.session_id IS NULL
-                           OR se.source_updated_at < GREATEST(
-                                m.chunks_embedded_at,
-                                COALESCE(s.overview_generated_at, '-infinity'::timestamptz)
-                              ))
-                      AND EXISTS (
-                          SELECT 1
-                            FROM memory.operator_turns ot
-                            JOIN memory.operator_turn_chunks otc ON otc.turn_id = ot.id
-                           WHERE ot.session_id = m.session_id
-                      )
+                    WHERE se.embedding_model <> $2
+                       OR ((se.session_id IS NULL
+                            OR se.source_updated_at < GREATEST(
+                                 m.chunks_embedded_at,
+                                 COALESCE(s.overview_generated_at, '-infinity'::timestamptz)
+                               ))
+                           AND (btrim(COALESCE(s.overview, '')) <> ''
+                                OR EXISTS (
+                                    SELECT 1
+                                      FROM memory.operator_turns ot
+                                      JOIN memory.operator_turn_chunks otc ON otc.turn_id = ot.id
+                                     WHERE ot.session_id = m.session_id
+                                       AND otc.embedding_model = $2
+                                )))
                     ORDER BY GREATEST(
                             m.chunks_embedded_at,
                             COALESCE(s.overview_generated_at, '-infinity'::timestamptz)
                           ) ASC
                     LIMIT $1"#,
                 limit,
+                model,
             )
             .fetch_all(&self.pool)
             .await?;
@@ -95,34 +113,63 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn session_chunk_centroid(
         self,
         session_id: Uuid,
-    ) -> Result<Option<(Vec<f32>, i64, DateTime<Utc>)>, PersistError> {
+        model: &str,
+    ) -> Result<SessionChunks, PersistError> {
         crate::metrics::time_db("session_chunk_centroid", async move {
             let row = sqlx::query_file!(
                 "src/store/persistence/session_embeddings/chunk_centroid.sql",
                 session_id,
+                model,
             )
             .fetch_one(&self.pool)
             .await?;
             let chunk_count = row.chunk_count;
-            let max_embedded_at = row.max_embedded_at;
-            let embedding_text = row.embedding_text;
+            let newest_at = row.newest_at;
             if chunk_count == 0 {
-                return Ok(None);
+                return Ok(SessionChunks {
+                    centroid: None,
+                    newest_at,
+                });
             }
-            let embedding_text = embedding_text.ok_or_else(|| {
+            let embedding_text = row.embedding_text.ok_or_else(|| {
                 PersistError::DataInvariant(format!(
                     "session {session_id} has {chunk_count} embedded chunks but the centroid \
                      aggregate returned no vector text"
                 ))
             })?;
-            let max_embedded_at = max_embedded_at.ok_or_else(|| {
+            let built_at = newest_at.ok_or_else(|| {
                 PersistError::DataInvariant(format!(
                     "session {session_id} has {chunk_count} embedded chunks but no max \
                      embedded_at"
                 ))
             })?;
-            let embedding = parse_vector_text(&embedding_text)?;
-            Ok(Some((embedding, chunk_count, max_embedded_at)))
+            Ok(SessionChunks {
+                centroid: Some(ChunkCentroid {
+                    embedding: parse_vector_text(&embedding_text)?,
+                    chunk_count,
+                    built_at,
+                }),
+                newest_at,
+            })
+        })
+        .await
+    }
+
+    pub async fn delete_session_embedding_of_other_model(
+        self,
+        session_id: Uuid,
+        model: &str,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("delete_session_embedding_of_other_model", async move {
+            let deleted = sqlx::query!(
+                "DELETE FROM memory.session_embeddings
+                  WHERE session_id = $1 AND embedding_model <> $2",
+                session_id,
+                model,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(deleted.rows_affected())
         })
         .await
     }
