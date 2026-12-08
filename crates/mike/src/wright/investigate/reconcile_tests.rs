@@ -222,14 +222,17 @@ async fn other_machine(
 }
 
 async fn started_run_on(persist: &PersistHandle, machine: Uuid) -> anyhow::Result<i64> {
-    let Inserted::Started { id, .. } = insert_on(persist, "other-host", Some(machine), 4242).await?
+    let Inserted::Started { id, .. } =
+        insert_on(persist, "other-host", Some(machine), 4242).await?
     else {
         anyhow::bail!("the start was refused");
     };
-    sqlx::query("UPDATE wright.investigations SET started_at = now() - interval '10 minutes' WHERE id = $1")
-        .bind(id)
-        .execute(persist.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE wright.investigations SET started_at = now() - interval '10 minutes' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(persist.pool())
+    .await?;
     Ok(id)
 }
 
@@ -241,10 +244,12 @@ async fn wright_reconcile_settles_run_of_restarted_or_down_machine() -> anyhow::
     let beating = other_machine(persist, 3600, 30).await?;
     let kept = started_run_on(persist, beating).await?;
     assert!(reconcile(persist, &me()).await?.is_empty());
-    sqlx::query("UPDATE wright.investigations SET state = 'finished', ended_at = now() WHERE id = $1")
-        .bind(kept)
-        .execute(persist.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE wright.investigations SET state = 'finished', ended_at = now() WHERE id = $1",
+    )
+    .bind(kept)
+    .execute(persist.pool())
+    .await?;
 
     let restarted = other_machine(persist, 60, 30).await?;
     let run = started_run_on(persist, restarted).await?;

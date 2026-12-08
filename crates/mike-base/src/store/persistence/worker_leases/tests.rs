@@ -97,7 +97,12 @@ fn wait_for_holder_free_own_or_expired_lease_is_claimed() {
         None
     );
     assert_eq!(
-        wait_for_holder(Some(&holder(Uuid::new_v4(), 180)), me, MIN_LEASE_TIMEOUT, &[]),
+        wait_for_holder(
+            Some(&holder(Uuid::new_v4(), 180)),
+            me,
+            MIN_LEASE_TIMEOUT,
+            &[]
+        ),
         None
     );
 }

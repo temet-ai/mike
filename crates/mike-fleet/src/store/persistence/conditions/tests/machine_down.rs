@@ -66,10 +66,10 @@ async fn conditions_list_marks_armed_condition_on_down_machine() -> anyhow::Resu
     assert_eq!(down_of(down), Some(true));
     assert_eq!(down_of(beating), Some(false));
     assert_eq!(down_of(old_build), Some(false));
-    assert!(
-        listed
-            .iter()
-            .all(|row| row.machine_name.as_deref().is_some_and(|name| name.starts_with("cond-")))
-    );
+    assert!(listed.iter().all(|row| {
+        row.machine_name
+            .as_deref()
+            .is_some_and(|name| name.starts_with("cond-"))
+    }));
     Ok(())
 }

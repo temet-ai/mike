@@ -5,13 +5,14 @@ use anyhow::Context;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
-pub(super) async fn join_then<J, JF, R, RF>(
-    persist: Option<&PersistHandle>,
+pub(super) async fn join_then<P, J, JF, R, RF>(
+    persist: Option<&P>,
     join: J,
     rest: R,
 ) -> anyhow::Result<()>
 where
-    J: FnOnce(PersistHandle) -> JF,
+    P: Clone,
+    J: FnOnce(P) -> JF,
     JF: Future<Output = anyhow::Result<()>>,
     R: FnOnce() -> RF,
     RF: Future<Output = anyhow::Result<()>>,

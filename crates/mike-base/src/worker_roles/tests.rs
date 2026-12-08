@@ -25,7 +25,11 @@ fn every_role_has_a_need() {
     for spec in KNOWN_ROLES {
         assert!(seen.insert(spec.name), "{} is declared twice", spec.name);
         if let Need::Models(models) = spec.needs {
-            assert!(!models.is_empty(), "{} needs an empty model list", spec.name);
+            assert!(
+                !models.is_empty(),
+                "{} needs an empty model list",
+                spec.name
+            );
         }
     }
 }

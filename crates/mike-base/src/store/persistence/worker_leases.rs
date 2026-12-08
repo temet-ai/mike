@@ -261,7 +261,11 @@ impl PersistHandle {
         self.holds_worker_role(spec, loop_interval).await
     }
 
-    pub async fn holds_worker_role(&self, spec: &'static RoleSpec, loop_interval: Duration) -> bool {
+    pub async fn holds_worker_role(
+        &self,
+        spec: &'static RoleSpec,
+        loop_interval: Duration,
+    ) -> bool {
         let name = spec.name;
         let Some(machine) = self.host_machine() else {
             return true;
@@ -293,8 +297,11 @@ impl PersistHandle {
         match self.release_llm_worker_lease(role, machine).await {
             Ok(released) => {
                 log_handed_back(role, released);
-                self.llm_leases
-                    .remember(role, Verdict::claimed(false, RECHECK_FLOOR), Instant::now());
+                self.llm_leases.remember(
+                    role,
+                    Verdict::claimed(false, RECHECK_FLOOR),
+                    Instant::now(),
+                );
             }
             Err(error) => tracing::warn!(
                 role,

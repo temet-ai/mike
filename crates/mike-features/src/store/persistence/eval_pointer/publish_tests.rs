@@ -112,14 +112,22 @@ async fn a_worker_whose_lease_lapsed_cannot_overwrite_a_newer_publication() -> a
     let timeout = Duration::from_secs(180);
     let slow = Uuid::new_v4();
     let fast = Uuid::new_v4();
-    assert!(persist.claim_llm_worker_lease(ROLE, slow, timeout, &[]).await?);
+    assert!(
+        persist
+            .claim_llm_worker_lease(ROLE, slow, timeout, &[])
+            .await?
+    );
     sqlx::query(
         "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = $1",
     )
     .bind(ROLE)
     .execute(persist.pool())
     .await?;
-    assert!(persist.claim_llm_worker_lease(ROLE, fast, timeout, &[]).await?);
+    assert!(
+        persist
+            .claim_llm_worker_lease(ROLE, fast, timeout, &[])
+            .await?
+    );
     let cancel = CancellationToken::new();
     let claim = |machine| LeaseClaim {
         role: ROLE,

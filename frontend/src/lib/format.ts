@@ -9,7 +9,10 @@ export function shortSessionId(id: string): string {
 }
 
 /** A machine as people know it: its name, or the first eight characters of its uuid when it has none. */
-export function machineLabel(name: string | null | undefined, uuid: string | null | undefined): string {
+export function machineLabel(
+	name: string | null | undefined,
+	uuid: string | null | undefined
+): string {
 	if (name) return name;
 	if (uuid) return shortSessionId(uuid);
 	return '—';

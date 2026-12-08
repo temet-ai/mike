@@ -65,9 +65,10 @@ impl FleetDb<'_> {
         let mut uuids: Vec<Uuid> = rows.iter().map(|row| row.machine_uuid).collect();
         uuids.sort_unstable();
         uuids.dedup();
-        let machines = sqlx::query_file!("src/store/persistence/conditions/sql/machines.sql", &uuids)
-            .fetch_all(&self.pool)
-            .await?;
+        let machines =
+            sqlx::query_file!("src/store/persistence/conditions/sql/machines.sql", &uuids)
+                .fetch_all(&self.pool)
+                .await?;
         let machines: std::collections::HashMap<Uuid, (Option<String>, bool)> = machines
             .into_iter()
             .map(|row| (row.machine_uuid, (row.name, row.down)))

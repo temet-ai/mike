@@ -236,9 +236,17 @@ async fn holds_worker_role_rival_of_a_live_holder_reads_without_running_the_clai
     let owner = base.clone().as_machine(Uuid::new_v4());
     let rival = base.clone().as_machine(Uuid::new_v4());
 
-    assert!(owner.holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT).await);
+    assert!(
+        owner
+            .holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT)
+            .await
+    );
     assert_eq!(row_lock_xid(base.pool(), "wright_watch").await?, 0);
-    assert!(!rival.holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT).await);
+    assert!(
+        !rival
+            .holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT)
+            .await
+    );
     assert_eq!(
         row_lock_xid(base.pool(), "wright_watch").await?,
         0,

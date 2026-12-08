@@ -91,21 +91,13 @@ impl PersistHandle {
         Some(Duration::from_millis(now.saturating_sub(at)))
     }
 
-    pub fn set_last_beat_age(&self, age: Duration) {
+    #[cfg(test)]
+    pub(crate) fn set_last_beat_age(&self, age: Duration) {
         let now = millis_since_epoch(Instant::now());
         let age = u64::try_from(age.as_millis()).unwrap_or(u64::MAX);
         self.memo::<LastBeat>()
             .0
             .store(now.saturating_sub(age).max(1), Ordering::Relaxed);
-    }
-
-    pub async fn latest_boot_id_for(&self, machine: Uuid) -> Result<Option<i64>, PersistError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT boot_id AS "boot_id!" FROM state.machine_beat WHERE machine_uuid = $1"#,
-            machine
-        )
-        .fetch_optional(&self.pool)
-        .await?)
     }
 
     pub async fn record_capabilities(&self, rows: &[CapabilityRow]) -> Result<(), PersistError> {
@@ -129,10 +121,6 @@ impl PersistHandle {
 
     pub fn capabilities_version(&self) -> u64 {
         *self.memo::<CapabilitiesVersion>().0.borrow()
-    }
-
-    pub fn capabilities_changes(&self) -> watch::Receiver<u64> {
-        self.memo::<CapabilitiesVersion>().0.subscribe()
     }
 
     pub async fn capabilities(&self) -> Capabilities {

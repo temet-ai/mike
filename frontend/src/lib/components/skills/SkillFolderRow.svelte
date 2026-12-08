@@ -128,9 +128,9 @@ real use, and why mike removed it when it did.
 				{#each skill.installs as install (install.machine.uuid + install.path)}
 					{@const label = installTextLabel(install, skill.draft_id, install.retired_at !== null)}
 					<li>
-						<span class="sfr-machine" title={install.machine.uuid}
-							>{machineLabel(install.machine.name, install.machine.uuid)}</span
-						>
+						<span class="sfr-machine" title={install.machine.uuid}>
+							{machineLabel(install.machine.name, install.machine.uuid)}
+						</span>
 						<code>{install.path}</code>
 						<span class="sfr-holds" data-quiet={label.quiet}>{label.text}</span>
 						{#if install.retired_at}

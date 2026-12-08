@@ -75,7 +75,11 @@ fn provider_unknown_to_an_up_build_is_refused_and_names_it() -> anyhow::Result<(
         anyhow::bail!("an up build that does not know agy refuses the write");
     };
     assert_eq!(refusal.machines, ["infra"]);
-    assert!(refusal.reason.starts_with("infra runs a build"), "{}", refusal.reason);
+    assert!(
+        refusal.reason.starts_with("infra runs a build"),
+        "{}",
+        refusal.reason
+    );
     assert!(refusal.reason.contains("agy"), "{}", refusal.reason);
     Ok(())
 }
@@ -95,7 +99,11 @@ fn provider_no_up_machine_can_run_is_refused() -> anyhow::Result<()> {
     ) else {
         anyhow::bail!("no up machine can run agy");
     };
-    assert!(refusal.reason.contains("no machine that is up"), "{}", refusal.reason);
+    assert!(
+        refusal.reason.contains("no machine that is up"),
+        "{}",
+        refusal.reason
+    );
     Ok(())
 }
 
@@ -116,7 +124,11 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
     };
     let names: Vec<&str> = not_run_on.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["infra"]);
-    assert!(not_run_on[0].reason.contains("the agy CLI"), "{}", not_run_on[0].reason);
+    assert!(
+        not_run_on[0].reason.contains("the agy CLI"),
+        "{}",
+        not_run_on[0].reason
+    );
 
     let Ok(not_run_on) = check(
         "decisions.model",
@@ -149,22 +161,42 @@ fn unknown_build_refuses_only_providers_newer_than_baseline() -> anyhow::Result<
         ),
         machine("infra", true, Capabilities::default()),
     ];
-    for baseline in ["deepseek/deepseek-v4", "local/gemma-4-12b", "claude/haiku", "codex/gpt-6-luna"] {
+    for baseline in [
+        "deepseek/deepseek-v4",
+        "local/gemma-4-12b",
+        "claude/haiku",
+        "codex/gpt-6-luna",
+    ] {
         assert!(
-            check("judge_worker.model", &model(baseline), &ProviderPolicy::default(), &machines).is_ok(),
+            check(
+                "judge_worker.model",
+                &model(baseline),
+                &ProviderPolicy::default(),
+                &machines
+            )
+            .is_ok(),
             "{baseline} is refused"
         );
     }
     assert!(
-        check("judge_worker.model", &model("agy/gemini-low"), &ProviderPolicy::default(), &machines)
-            .is_err()
+        check(
+            "judge_worker.model",
+            &model("agy/gemini-low"),
+            &ProviderPolicy::default(),
+            &machines
+        )
+        .is_err()
     );
     Ok(())
 }
 
 #[test]
 fn llm_provider_switch_checks_tier_models() -> anyhow::Result<()> {
-    let machines = [machine("omit", true, knows_all(&[(Capability::CodexCli, false)]))];
+    let machines = [machine(
+        "omit",
+        true,
+        knows_all(&[(Capability::CodexCli, false)]),
+    )];
     let Err(refusal) = check(
         "llm.provider",
         &model("codex"),
@@ -175,7 +207,13 @@ fn llm_provider_switch_checks_tier_models() -> anyhow::Result<()> {
     };
     assert!(refusal.reason.contains("codex/"), "{}", refusal.reason);
     assert!(
-        check("llm.provider", &model("per_role"), &ProviderPolicy::default(), &machines).is_ok()
+        check(
+            "llm.provider",
+            &model("per_role"),
+            &ProviderPolicy::default(),
+            &machines
+        )
+        .is_ok()
     );
     Ok(())
 }
@@ -185,15 +223,31 @@ fn side_call_chain_is_refused_only_when_no_link_runs_anywhere() -> anyhow::Resul
     let machines = [machine(
         "omit",
         true,
-        knows_all(&[(Capability::ClaudeCli, true), (Capability::LocalLlmEndpoint, false)]),
+        knows_all(&[
+            (Capability::ClaudeCli, true),
+            (Capability::LocalLlmEndpoint, false),
+        ]),
     )];
     let chain = serde_json::json!(["local/gemma-4-12b", "claude/haiku"]);
     assert_eq!(
-        check("side_calls.models", &chain, &ProviderPolicy::default(), &machines),
+        check(
+            "side_calls.models",
+            &chain,
+            &ProviderPolicy::default(),
+            &machines
+        ),
         Ok(Vec::new())
     );
     let chain = serde_json::json!(["local/gemma-4-12b"]);
-    assert!(check("side_calls.models", &chain, &ProviderPolicy::default(), &machines).is_err());
+    assert!(
+        check(
+            "side_calls.models",
+            &chain,
+            &ProviderPolicy::default(),
+            &machines
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -201,7 +255,12 @@ fn side_call_chain_is_refused_only_when_no_link_runs_anywhere() -> anyhow::Resul
 fn unchecked_key_is_never_refused() -> anyhow::Result<()> {
     let machines = [machine("omit", true, knows_all(&[]))];
     assert_eq!(
-        check("embedding.url", &model("http://x"), &ProviderPolicy::default(), &machines),
+        check(
+            "embedding.url",
+            &model("http://x"),
+            &ProviderPolicy::default(),
+            &machines
+        ),
         Ok(Vec::new())
     );
     Ok(())
@@ -231,7 +290,11 @@ mod db {
         join_as(&machine, uuid, "no-codex", &[]).await?;
         machine
             .record_capabilities(&[
-                CapabilityRow::new(Capability::CodexCli, false, Some("not logged in".to_owned())),
+                CapabilityRow::new(
+                    Capability::CodexCli,
+                    false,
+                    Some("not logged in".to_owned()),
+                ),
                 CapabilityRow::new(Capability::OpenRouterKey, true, None),
             ])
             .await?;
@@ -280,10 +343,11 @@ mod db {
             })
             .await?;
         assert!(changes.is_empty(), "{changes:?}");
-        let stored: Option<serde_json::Value> =
-            sqlx::query_scalar("SELECT value FROM config.settings WHERE key = 'judge_worker.model'")
-                .fetch_optional(persist.pool())
-                .await?;
+        let stored: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT value FROM config.settings WHERE key = 'judge_worker.model'",
+        )
+        .fetch_optional(persist.pool())
+        .await?;
         assert_eq!(stored, None);
         db.cleanup().await
     }
@@ -309,7 +373,9 @@ mod db {
             .set(meta_turn_judge::LIVE_BUNDLE_ID_KEY, json!(bundle))
             .await?;
         up_machine_without_codex(&persist).await?;
-        persist.upsert_setting("llm.provider", &json!("codex")).await?;
+        persist
+            .upsert_setting("llm.provider", &json!("codex"))
+            .await?;
         let service = service_for(&persist).await?;
 
         let swaps = service

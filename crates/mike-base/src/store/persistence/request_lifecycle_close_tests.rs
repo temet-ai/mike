@@ -43,8 +43,14 @@ async fn close_aborted_request_client_cancelled_records_cancellation_not_stream_
         .close_aborted_request(930003, AbortCause::UpstreamFailed)
         .await?;
 
-    assert_eq!(error_messages(&handle, 930001).await?, vec!["client cancelled"]);
-    assert_eq!(error_messages(&handle, 930002).await?, vec!["stream aborted"]);
+    assert_eq!(
+        error_messages(&handle, 930001).await?,
+        vec!["client cancelled"]
+    );
+    assert_eq!(
+        error_messages(&handle, 930002).await?,
+        vec!["stream aborted"]
+    );
     assert_eq!(
         error_messages(&handle, 930003).await?,
         vec!["upstream failed before a response"]

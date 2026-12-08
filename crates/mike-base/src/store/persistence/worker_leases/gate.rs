@@ -82,7 +82,8 @@ pub(super) async fn down_machines(persist: &PersistHandle) -> Arc<Vec<Uuid>> {
     list
 }
 
-pub fn down_list_reads(persist: &PersistHandle) -> u64 {
+#[cfg(test)]
+pub(crate) fn down_list_reads(persist: &PersistHandle) -> u64 {
     persist.memo::<DownList>().reads.load(Ordering::Acquire)
 }
 
@@ -320,11 +321,5 @@ async fn machines(persist: &PersistHandle) -> Arc<Vec<MachineNow>> {
 async fn chain_verdict(persist: &PersistHandle, caps: &Capabilities, key: &str) -> Verdict {
     let models = chain_models(persist, key).await;
     let machines = machines(persist).await;
-    chain_verdict_among(
-        caps,
-        persist.host_machine(),
-        &machines,
-        &models,
-        Utc::now(),
-    )
+    chain_verdict_among(caps, persist.host_machine(), &machines, &models, Utc::now())
 }

@@ -399,7 +399,11 @@ async fn chain_skips_links_machine_cannot_run() -> anyhow::Result<()> {
     ]);
 
     let chain = SideCallChain::from_models(&models, &capabilities, |model| {
-        let server = if model.starts_with("agy/") { &agy } else { &healthy };
+        let server = if model.starts_with("agy/") {
+            &agy
+        } else {
+            &healthy
+        };
         link(server, model).ok()
     });
 
