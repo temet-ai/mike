@@ -33,6 +33,7 @@ pub async fn admit_test_session(
         cwd: None,
         via: SightedVia::Capture,
         admits: false,
+        first: crate::session_state::FirstSight::default(),
     }
     .with_project(project_id)
     .with_message_count(message_count);

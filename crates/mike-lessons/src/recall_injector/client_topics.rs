@@ -1,13 +1,18 @@
 use std::collections::BTreeSet;
 
+use crate::wire::system_reminder::{CLOSE, OPEN_PREFIX, Producer};
+
 pub const SINGULAR_LINE: &str = "Project memory topic relevant here: ";
 pub const PLURAL_LINE: &str = "Project memory topics relevant here: ";
-const NOTE_OPENS: [&str; 2] = [
-    "<system-reminder source=\\\"proxy-memory-note\\\"",
-    "<system-reminder source=\"proxy-memory-note\"",
-];
-const CLOSE: &str = "</system-reminder>";
 const JOIN: &str = ", ";
+
+fn note_opens() -> [String; 2] {
+    let source = Producer::MemoryNote.source();
+    [
+        format!("{OPEN_PREFIX} source=\\\"{source}\\\""),
+        format!("{OPEN_PREFIX} source=\"{source}\""),
+    ]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TopicRoute {
@@ -83,9 +88,9 @@ fn list_text(rest: &str) -> &str {
 }
 
 fn inside_memory_note(before: &str) -> bool {
-    let opened = NOTE_OPENS
+    let opened = note_opens()
         .iter()
-        .filter_map(|open| before.rfind(open))
+        .filter_map(|open| before.rfind(open.as_str()))
         .max();
     let Some(opened) = opened else {
         return false;

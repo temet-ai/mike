@@ -7,6 +7,8 @@ use crate::held_blocks::{self, Observation, Observed, RequestRef};
 use crate::state::AppState;
 use crate::store::models::RequestId;
 use crate::store::persistence::{PersistError, PersistHandle};
+use mike_base::session_state::contexts::{ContextCause, ContextRow, ProxySighting};
+use mike_base::session_state::current;
 use mike_base::store::models::request_id::is_fallback;
 
 pub const STAGE: &str = "held_blocks";
@@ -23,16 +25,38 @@ pub async fn begin(ctx: &StageContext<'_>, incoming: &[u8]) {
 }
 
 async fn load(ctx: &StageContext<'_>) {
-    if held_blocks::knows(ctx.session_id) {
-        return;
-    }
     let Some(persist) = ctx.state.persist() else {
         return;
     };
-    let loaded = tokio::time::timeout(LOAD_BUDGET, persist.load_held_blocks(ctx.session_id)).await;
-    if let Some(problem) = load_problem(loaded) {
-        tracing::warn!(session_id = ctx.session_id, error = %problem, "held blocks: load failed");
+    let blocks = async {
+        if held_blocks::knows(ctx.session_id) {
+            return Ok(true);
+        }
+        persist.load_held_blocks(ctx.session_id).await
+    };
+    let context = load_current_context(persist, ctx.session_id);
+    let loaded = tokio::time::timeout(LOAD_BUDGET, async { tokio::join!(blocks, context) }).await;
+    let problems = match loaded {
+        Ok((blocks, context)) => [load_problem(Ok(blocks)), load_problem(Ok(context))],
+        Err(elapsed) => [load_problem(Err(elapsed)), None],
+    };
+    for problem in problems.into_iter().flatten() {
+        tracing::warn!(session_id = ctx.session_id, error = %problem, "held blocks and session context: load failed");
     }
+}
+
+async fn load_current_context(persist: &PersistHandle, session: &str) -> Result<bool, PersistError> {
+    if current::known(session) {
+        return Ok(true);
+    }
+    let Ok(uuid) = session.parse::<Uuid>() else {
+        return Ok(false);
+    };
+    let row = persist.current_context_of(uuid).await?;
+    if let Some(row) = row.clone() {
+        current::remember(session, row);
+    }
+    Ok(row.is_some())
 }
 
 fn load_problem(
@@ -85,22 +109,33 @@ pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> 
     })
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BindOutcome {
+    pub starts_context: bool,
+    pub continues: bool,
+}
+
 impl Pending {
-    pub fn bind(mut self, state: &AppState, captured: RequestId) {
+    pub fn bind(mut self, state: &AppState, captured: RequestId) -> BindOutcome {
         self.bound = true;
         let captured = captured.as_u64();
         if is_fallback(captured) {
-            return;
+            return BindOutcome::default();
         }
         held_blocks::bind(&self.session, self.in_flight, captured);
         let step = std::mem::replace(&mut self.step, Step::Nothing);
+        let outcome = outcome_of(&self.session, &step);
+        let sighting = started_sighting(&self.session, &step, outcome, captured);
         let (Some(persist), Ok(session)) = (state.persist().cloned(), self.session.parse::<Uuid>())
         else {
-            return;
+            return outcome;
         };
         match step {
             Step::Keep(observation) => {
                 let observation = observation.settled(self.in_flight, captured);
+                if let Some(sighting) = sighting {
+                    spawn_compaction(persist.clone(), session, sighting);
+                }
                 spawn_keep(persist, session, captured, observation);
             }
             Step::Restore { original, sent } => {
@@ -108,7 +143,64 @@ impl Pending {
             }
             Step::Nothing => {}
         }
+        outcome
     }
+}
+
+fn outcome_of(session: &str, step: &Step) -> BindOutcome {
+    match step {
+        Step::Keep(observation) => BindOutcome {
+            starts_context: observation
+                .summary
+                .is_some_and(|summary| current::summary_is_new(session, &summary)),
+            continues: observation.continues,
+        },
+        Step::Restore { .. } => BindOutcome {
+            starts_context: false,
+            continues: true,
+        },
+        Step::Nothing => BindOutcome::default(),
+    }
+}
+
+fn started_sighting(
+    session: &str,
+    step: &Step,
+    outcome: BindOutcome,
+    captured: u64,
+) -> Option<ProxySighting> {
+    let Step::Keep(observation) = step else {
+        return None;
+    };
+    let summary = observation.summary.filter(|_| outcome.starts_context)?;
+    let sighted_at = chrono::Utc::now();
+    current::remember(
+        session,
+        ContextRow {
+            id: 0,
+            began_at: sighted_at,
+            cause: ContextCause::Compacted,
+            summary_sha256: Some(summary.to_vec()),
+        },
+    );
+    Some(ProxySighting {
+        summary_sha256: summary,
+        root_request_id: i64::try_from(captured).ok()?,
+        sighted_at,
+    })
+}
+
+fn spawn_compaction(persist: PersistHandle, session: Uuid, sighting: ProxySighting) {
+    let key = session.to_string();
+    tokio::spawn(async move {
+        match persist.record_proxy_compaction_of(session, sighting).await {
+            Ok(Some(row)) => current::remember(&key, row),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(session_id = %session, %error, "session context: compaction write failed");
+            }
+        }
+    });
 }
 
 impl Drop for Pending {
@@ -209,3 +301,7 @@ fn spawn_restore(
 #[cfg(test)]
 #[path = "held_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "held_context_tests.rs"]
+mod context_tests;

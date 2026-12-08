@@ -7,7 +7,9 @@ use uuid::Uuid;
 use super::seat::TEMPLATE_SEAT_PREFIX;
 use crate::base_state::BaseState;
 use crate::bounded_map::BoundedMap;
+use crate::session_state::kind::{SeatRole as KindSeatRole, SessionKind};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::launch::launches_read::SessionSeatRow;
 
 const CACHED_SESSIONS_CAP: usize = 4096;
 const MISS_READ_BUDGET: Duration = Duration::from_millis(50);
@@ -57,7 +59,7 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
     if let Some(known) = FACTS.get(&key) {
         return known;
     }
-    let read = persist.launch().find_launch_by_session(session).await;
+    let read = persist.launch().session_seat_row(session).await;
     learned(key, session, read)
 }
 
@@ -66,11 +68,8 @@ async fn seat_fact_within_budget(persist: &PersistHandle, session: Uuid) -> Seat
     if let Some(known) = FACTS.get(&key) {
         return known;
     }
-    let read = tokio::time::timeout(
-        MISS_READ_BUDGET,
-        persist.launch().find_launch_by_session(session),
-    )
-    .await;
+    let read =
+        tokio::time::timeout(MISS_READ_BUDGET, persist.launch().session_seat_row(session)).await;
     let Ok(read) = read else {
         warn_slow_launch_row(session);
         return SeatFact::OUTSIDE_ANY_FLEET;
@@ -81,15 +80,14 @@ async fn seat_fact_within_budget(persist: &PersistHandle, session: Uuid) -> Seat
 fn learned(
     key: String,
     session: Uuid,
-    read: Result<
-        Option<crate::store::persistence::launch::types::LaunchRow>,
-        crate::store::persistence::PersistError,
-    >,
+    read: Result<Option<SessionSeatRow>, crate::store::persistence::PersistError>,
 ) -> SeatFact {
     match read {
         Ok(row) => {
-            let fact = fact_of(row.as_ref());
-            remember(key, fact);
+            let (fact, settled) = fact_of(row.as_ref());
+            if settled {
+                remember(key, fact);
+            }
             fact
         }
         Err(err) => {
@@ -99,14 +97,36 @@ fn learned(
     }
 }
 
-fn fact_of(launch: Option<&crate::store::persistence::launch::types::LaunchRow>) -> SeatFact {
-    launch.map_or(SeatFact::OUTSIDE_ANY_FLEET, |launch| {
-        SeatFact::from_launch(
-            launch.run_id.as_deref(),
-            launch.seat.as_deref(),
-            launch.template_id,
-        )
-    })
+fn role_of(row: &SessionSeatRow) -> SeatRole {
+    match row.seat_role.as_deref().and_then(KindSeatRole::parse) {
+        Some(KindSeatRole::Template) => SeatRole::Template,
+        Some(KindSeatRole::Fork) => SeatRole::Fork,
+        Some(KindSeatRole::Plain) => SeatRole::Plain,
+        None => role_from_launch(row.seat.as_deref(), row.template_id),
+    }
+}
+
+pub fn fact_of(row: Option<&SessionSeatRow>) -> (SeatFact, bool) {
+    let Some(row) = row else {
+        return (SeatFact::OUTSIDE_ANY_FLEET, false);
+    };
+    let in_run = row
+        .run_id
+        .as_deref()
+        .is_some_and(|run| !run.trim().is_empty());
+    match row.kind.as_deref().and_then(SessionKind::parse) {
+        Some(kind) => (
+            SeatFact {
+                fleet_seat: in_run || kind == SessionKind::FleetSeat,
+                role: role_of(row),
+            },
+            true,
+        ),
+        None => (
+            SeatFact::from_launch(row.run_id.as_deref(), row.seat.as_deref(), row.template_id),
+            false,
+        ),
+    }
 }
 
 #[cfg(any(test, feature = "test-seams"))]
@@ -114,8 +134,8 @@ pub async fn learn_seat_for_test(
     persist: &PersistHandle,
     session: Uuid,
 ) -> Result<SeatFact, crate::store::persistence::PersistError> {
-    let row = persist.launch().find_launch_by_session(session).await?;
-    let fact = fact_of(row.as_ref());
+    let row = persist.launch().session_seat_row(session).await?;
+    let (fact, _) = fact_of(row.as_ref());
     remember(session.to_string(), fact);
     Ok(fact)
 }

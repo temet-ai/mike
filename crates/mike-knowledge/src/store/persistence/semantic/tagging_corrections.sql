@@ -20,7 +20,7 @@ SELECT i.id AS item_id, pf.operator_turn_id AS corrected_turn_id, s.session_uuid
   JOIN memory.turn_facts pf ON pf.next_genuine_turn_id = i.operator_turn_id
   JOIN best_qual bq ON bq.turn_id = pf.operator_turn_id
  WHERE i.kind = 'turn_prompt' AND i.embedder_key = $1
-   AND f.prompt_kind = 'genuine' AND f.session_class = 'operator'
+   AND f.prompt_kind = 'genuine' AND coalesce(case when s.kind_rule is distinct from 'none' then sessions.session_class_of(s.kind) end, f.session_class) = 'operator'
    AND NOT EXISTS (
        SELECT 1 FROM eval.turn_splits sp
         WHERE sp.split = 'holdout' AND sp.operator_turn_id IN (i.operator_turn_id, pf.operator_turn_id))

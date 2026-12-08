@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n                SET kind = u.kind, kind_rule = u.rule\n               FROM (SELECT DISTINCT ON (id) id, kind, rule\n                       FROM unnest($1::bigint[], $2::text[], $3::text[]) AS w(id, kind, rule)\n                      ORDER BY id, sessions.kind_rule_rank(rule) DESC) u\n              WHERE s.id = u.id\n                AND sessions.kind_rule_supersedes(u.rule, s.kind_rule)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "acf27bef0bbeb80c3c2584f692dfb317e726d467a8fbaf8b9bbd5aad95eb1bc7"
+}

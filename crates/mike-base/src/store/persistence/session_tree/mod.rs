@@ -9,6 +9,10 @@ pub use place::{RequestPlace, SessionPlace, SessionRef, place_admitted};
 mod admit_db_tests;
 
 #[cfg(test)]
+#[path = "first_sight_db_tests.rs"]
+mod first_sight_db_tests;
+
+#[cfg(test)]
 #[path = "shape_db_tests.rs"]
 mod shape_db_tests;
 

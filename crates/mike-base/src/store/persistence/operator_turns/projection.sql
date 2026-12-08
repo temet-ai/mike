@@ -8,6 +8,7 @@ live AS (
       FROM memory.turn_verdicts v
       JOIN target t ON t.turn_id = v.operator_turn_id
       LEFT JOIN memory.turn_facts f ON f.operator_turn_id = v.operator_turn_id
+      LEFT JOIN sessions.sessions ks ON ks.id = f.session_id
       JOIN memory.operator_turns ot ON ot.id = v.operator_turn_id
       JOIN requests.requests r ON r.id = ot.start_request_id
      WHERE v.mode = 'live'
@@ -15,7 +16,7 @@ live AS (
        AND v.reaction IS NOT NULL
        AND r.claude_code_agent_id IS NULL
        AND (f.operator_turn_id IS NULL OR (
-           f.prompt_kind = 'genuine' AND f.session_class <> 'synthetic'
+           f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
            AND f.next_state IN ('resolved', 'none_session_settled')
            AND v.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id))
      ORDER BY v.operator_turn_id, v.id DESC
@@ -47,12 +48,13 @@ ends AS (
     SELECT t.turn_id
       FROM target t
       JOIN memory.turn_facts f ON f.operator_turn_id = t.turn_id AND f.next_state = 'none_session_settled'
+      JOIN sessions.sessions ks ON ks.id = f.session_id
       JOIN memory.operator_turns ot ON ot.id = t.turn_id
       JOIN requests.requests r ON r.id = ot.start_request_id
       LEFT JOIN end_gold eg ON eg.turn_id = t.turn_id
       LEFT JOIN end_live el ON el.turn_id = t.turn_id
      WHERE COALESCE(eg.label, el.label) = 'closed_in_frustration'
-       AND f.prompt_kind = 'genuine' AND f.session_class <> 'synthetic'
+       AND f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
        AND r.claude_code_agent_id IS NULL
 ),
 gold_axes AS (

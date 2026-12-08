@@ -19,6 +19,9 @@ pub mod reap;
 pub mod request;
 pub mod seat;
 pub mod seat_fact;
+#[cfg(test)]
+#[path = "seat_fact_db_tests.rs"]
+mod seat_fact_db_tests;
 pub mod session_tail;
 pub mod stack_starter;
 pub mod state;

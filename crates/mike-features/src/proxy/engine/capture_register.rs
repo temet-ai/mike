@@ -140,9 +140,7 @@ pub async fn capture_and_register(
     .await;
 
     let request_id = mint_capture_id(state, &mut intercepted, is_new_session, request_id).await;
-    if let Some(held) = held {
-        held.bind(state, request_id);
-    }
+    let _bind_outcome = held.map(|held| held.bind(state, request_id)).unwrap_or_default();
 
     spawn_supply_records(
         state,

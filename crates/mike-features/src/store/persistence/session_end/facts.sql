@@ -37,8 +37,10 @@ brief AS (
      GROUP BY g.session_id
 )
 SELECT e.session_id AS "session_id!", e.id AS "end_turn_id!", t.closed_at AS end_turn_closed_at,
-       f.next_state AS "next_state!", f.session_class AS "session_class!",
-       f.session_class_rule AS "session_class_rule!", f.aborted AS "aborted!",
+       f.next_state AS "next_state!",
+       coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) AS "session_class!",
+       coalesce(case when ks.kind_rule is distinct from 'none' and ks.kind is not null then ks.kind_rule end, f.session_class_rule) AS "session_class_rule!",
+       f.aborted AS "aborted!",
        f.interrupted AS "interrupted!", f.close_cause AS "close_cause!", f.stop_reason,
        f.ended_on AS "ended_on!", e.n AS "genuine_turns!",
        COALESCE(p.reactions, '{}') AS "prior_reactions!: Vec<Option<String>>",
@@ -49,6 +51,7 @@ SELECT e.session_id AS "session_id!", e.id AS "end_turn_id!", t.closed_at AS end
   FROM genuine e
   JOIN memory.operator_turns t ON t.id = e.id
   JOIN memory.turn_facts f ON f.operator_turn_id = e.id
+  JOIN sessions.sessions ks ON ks.id = f.session_id
   LEFT JOIN prior p ON p.session_id = e.session_id
   LEFT JOIN launch_row la ON la.session_id = e.session_id
   LEFT JOIN brief b ON b.session_id = e.session_id

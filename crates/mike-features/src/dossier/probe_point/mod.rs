@@ -32,6 +32,11 @@ pub fn verdict(session_id: i64) -> Option<bool> {
     VERDICTS.get(&session_id)
 }
 
+#[cfg(any(test, feature = "test-seams"))]
+pub fn remember_verdict_for_test(session_id: i64, is_probe: bool) {
+    VERDICTS.insert(session_id, is_probe);
+}
+
 fn remember(found: &[Verdict]) {
     for v in found {
         VERDICTS.insert(v.session_id, v.is_probe);

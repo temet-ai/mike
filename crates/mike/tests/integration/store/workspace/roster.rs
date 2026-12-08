@@ -8,6 +8,19 @@ use crate::store::workspace::support::{
     located_project, register_input, shared_handle, shared_pool_and_url, unique,
 };
 
+async fn age_heartbeats(pool: &sqlx::PgPool, sessions: &[uuid::Uuid]) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_heartbeat_at = now() - INTERVAL '40 minutes',
+                last_seen = now() - INTERVAL '40 minutes'
+          WHERE session_uuid = ANY($1)",
+    )
+    .bind(sessions)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 async fn seed_activity_request(
     pool: &sqlx::PgPool,
     session_uuid: uuid::Uuid,
@@ -15,8 +28,9 @@ async fn seed_activity_request(
     created_at: DateTime<Utc>,
     request_number: i64,
 ) -> anyhow::Result<()> {
-    sqlx::query!(
-        "INSERT INTO requests.requests (
+    sqlx::query(
+        "WITH seeded AS (
+             INSERT INTO requests.requests (
                 session_id, project_id, method_id, path, is_streaming,
                 message_count, is_tool_loop, status_id,
                 params, last_user_message, human_prompt, turn_type_id, turn_origin_id,
@@ -30,12 +44,15 @@ async fn seed_activity_request(
                     requests.turn_types rtt, requests.turn_origins rto
               WHERE ss.session_uuid = $1
                 AND rm.code = 'POST' AND rs.code = 'complete'
-                AND rtt.code = 'user_prompt' AND rto.code = 'primary'",
-        session_uuid,
-        project_id,
-        created_at,
-        request_number,
+                AND rtt.code = 'user_prompt' AND rto.code = 'primary'
+             RETURNING session_id)
+         UPDATE sessions.sessions s SET last_seen = greatest(s.last_seen, $3)
+          WHERE s.id IN (SELECT session_id FROM seeded)",
     )
+    .bind(session_uuid)
+    .bind(project_id)
+    .bind(created_at)
+    .bind(request_number)
     .execute(pool)
     .await?;
     Ok(())
@@ -59,7 +76,7 @@ async fn fetch_session_liveness_reflects_registration_state() -> anyhow::Result<
     );
 
     let session = uuid::Uuid::new_v4();
-    handle
+    let registered = handle
         .register_workspace_session(register_input(session, &project_path))
         .await?;
     assert_eq!(
@@ -68,11 +85,22 @@ async fn fetch_session_liveness_reflects_registration_state() -> anyhow::Result<
     );
 
     sqlx::query(
-        "UPDATE workspace.session_registrations SET lease_expires_at = now() - INTERVAL '20 minutes'
+        "UPDATE workspace.session_registrations
+            SET registered_at = now() - INTERVAL '40 minutes',
+                lease_expires_at = now() - INTERVAL '20 minutes'
              WHERE session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)",
     )
     .bind(session)
     .execute(&pool)
+    .await?;
+    age_heartbeats(&pool, &[session]).await?;
+    seed_activity_request(
+        &pool,
+        session,
+        registered.project_id,
+        Utc::now() - chrono::Duration::minutes(40),
+        1,
+    )
     .await?;
     assert_eq!(
         handle.proxy().fetch_session_liveness(session).await?,
@@ -269,16 +297,19 @@ async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_ac
     }
     let project_id = project_id.ok_or_else(|| anyhow::anyhow!("no session registered"))?;
 
-    sqlx::query!(
+    let sessions = [busy_but_stale, quiet_no_requests, quiet_old_activity];
+    sqlx::query(
         "UPDATE workspace.session_registrations
-                SET lease_expires_at = now() - INTERVAL '20 minutes'
+                SET registered_at = now() - INTERVAL '40 minutes',
+                    lease_expires_at = now() - INTERVAL '20 minutes'
               WHERE session_id IN (
                   SELECT id FROM sessions.sessions WHERE session_uuid = ANY($1)
               )",
-        &[busy_but_stale, quiet_no_requests, quiet_old_activity][..],
     )
+    .bind(&sessions[..])
     .execute(&pool)
     .await?;
+    age_heartbeats(&pool, &sessions).await?;
 
     let now = Utc::now();
     seed_activity_request(

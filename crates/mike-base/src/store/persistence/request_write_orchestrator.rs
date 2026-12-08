@@ -5,6 +5,7 @@ use super::request_write::{
 use super::request_write_tool_io::InsertedToolResult;
 use super::session_tree::SightedVia;
 use super::{PersistError, PersistHandle};
+use crate::session_state::request_facts::RequestFacts;
 use crate::store::models::InterceptedRequest;
 
 struct DependentRows {
@@ -65,14 +66,28 @@ impl PersistHandle {
                 .await?;
 
             if row_inserted {
+                let facts = RequestFacts::of(req);
                 sqlx::query!(
                     "UPDATE sessions.sessions
                      SET last_seen   = GREATEST(last_seen, $2),
-                         last_status = 'Pending'
+                         last_status = 'Pending',
+                         client = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')
+                                       THEN coalesce($4, client) ELSE client END,
+                         client_version = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')
+                                               THEN coalesce($5, client_version) ELSE client_version END,
+                         model = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')
+                                      THEN coalesce($6, model) ELSE model END,
+                         request_facts_at = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')
+                                                 THEN $2 ELSE request_facts_at END
                      WHERE id = $1
-                       AND (last_status IS DISTINCT FROM 'Pending' OR last_seen < $2)",
+                       AND (last_status IS DISTINCT FROM 'Pending' OR last_seen < $2
+                            OR ($3 AND $2 > coalesce(request_facts_at, '-infinity')))",
                     session_db_id,
                     req.created_at,
+                    facts.main_lane,
+                    facts.client.as_deref(),
+                    facts.client_version.as_deref(),
+                    facts.model.as_deref(),
                 )
                 .execute(&mut *tx)
                 .await?;

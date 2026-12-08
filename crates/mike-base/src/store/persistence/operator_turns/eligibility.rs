@@ -1,9 +1,10 @@
 pub const ELIGIBLE_BASE: &str = "FROM memory.operator_turns t
    JOIN memory.turn_facts f ON f.operator_turn_id = t.id
+   JOIN sessions.sessions ks ON ks.id = f.session_id
    JOIN requests.requests r ON r.id = t.start_request_id
   WHERE t.closed_at IS NOT NULL
     AND f.prompt_kind = 'genuine'
-    AND f.session_class <> 'synthetic'
+    AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
     AND r.claude_code_agent_id IS NULL
     AND f.next_state IN ('resolved', 'none_session_settled')";
 

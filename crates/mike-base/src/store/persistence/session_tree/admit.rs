@@ -1,9 +1,11 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::session_state::FirstSight;
 use crate::store::persistence::flow_capture_admission::{
     FLOW_HOOK_EVENT_NAME, FLOW_PRODUCER, FLOW_START_SOURCE_LIVE, capture_admits,
 };
+use crate::store::persistence::session_state::first_sight::{self, AdmittedFacts};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::RegisteredVia;
 
@@ -25,6 +27,7 @@ pub struct Sighting {
     pub cwd: Option<String>,
     pub via: SightedVia,
     pub admits: bool,
+    pub first: FirstSight,
 }
 
 impl Sighting {
@@ -37,6 +40,12 @@ impl Sighting {
     #[must_use]
     pub fn with_project(mut self, project_id: Option<i64>) -> Self {
         self.project_id = project_id;
+        self
+    }
+
+    #[must_use]
+    pub fn with_first_sight(mut self, first: FirstSight) -> Self {
+        self.first = first;
         self
     }
 
@@ -83,6 +92,7 @@ impl PersistHandle {
             cwd: None,
             via,
             admits: false,
+            first: FirstSight::default(),
         })
     }
 
@@ -102,9 +112,26 @@ struct Existing {
     root_path: Option<String>,
     project_resolution: String,
     cwd_missing: bool,
+    kind_rule: Option<String>,
+    seat_role: Option<String>,
+    client: Option<String>,
+    client_version: Option<String>,
+    permission_mode: Option<String>,
+    parent_session_id: Option<i64>,
 }
 
 impl Existing {
+    fn facts(&self) -> AdmittedFacts {
+        AdmittedFacts {
+            kind_rule: self.kind_rule.clone(),
+            seat_role: self.seat_role.clone(),
+            client: self.client.clone(),
+            client_version: self.client_version.clone(),
+            permission_mode: self.permission_mode.clone(),
+            parent_session_id: self.parent_session_id,
+        }
+    }
+
     fn admission(self, created: bool) -> Admission {
         Admission {
             session_id: self.id,
@@ -133,7 +160,10 @@ pub async fn admit(
                     "an admitted session row vanished in its own transaction".into(),
                 )
             })?;
-        return Ok(created.admission(true));
+        let facts = created.facts();
+        let admission = created.admission(true);
+        first_sight::apply(conn, &admission, &facts, sighting).await?;
+        return Ok(admission);
     }
     let raced = existing(conn, sighting.session_uuid)
         .await?
@@ -151,7 +181,9 @@ async fn existing(
         Existing,
         r#"SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid,
                   l.root_path AS "root_path?", s.project_resolution,
-                  s.cwd IS NULL AS "cwd_missing!"
+                  s.cwd IS NULL AS "cwd_missing!",
+                  s.kind_rule, s.seat_role, s.client, s.client_version, s.permission_mode,
+                  s.parent_session_id
              FROM sessions.sessions s
              LEFT JOIN projects.locations l ON l.location_uuid = s.location_uuid
             WHERE s.session_uuid = $1"#,
@@ -210,9 +242,12 @@ async fn complete(
             sighting.machine_uuid,
             sighting.cwd.as_deref(),
         )
-        .fetch_optional(conn)
+        .fetch_optional(&mut *conn)
         .await?;
         existing.machine_uuid = machine.flatten().or(existing.machine_uuid);
     }
-    Ok(existing.admission(false))
+    let facts = existing.facts();
+    let admission = existing.admission(false);
+    first_sight::apply(conn, &admission, &facts, sighting).await?;
+    Ok(admission)
 }

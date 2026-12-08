@@ -117,7 +117,9 @@ pub async fn resolve_capture_session_and_project(
     req: &InterceptedRequest,
     sighting: Sighting,
 ) -> Result<Admission, PersistError> {
-    let sighting = sighting.with_message_count(Some(req.message_count as i32));
+    let sighting = sighting
+        .with_message_count(Some(req.message_count as i32))
+        .with_first_sight(crate::session_state::FirstSight::of_request(req));
     admit(&mut *tx, &sighting).await
 }
 

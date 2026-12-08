@@ -8,8 +8,6 @@ pub mod resolve;
 pub mod session_class;
 pub mod session_step;
 
-pub use session_step::classify_session_as_of;
-
 #[cfg(test)]
 pub mod checks_tests;
 #[cfg(test)]
@@ -21,6 +19,7 @@ pub mod session_class_tests;
 
 use chrono::{DateTime, Duration, Utc};
 
+use crate::session_state::kind::{KindRule, SessionKind};
 use crate::store::persistence::turn_facts::{OpenedByRow, TurnFactsRow};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wire::genuine::CLASSIFIER_VERSION;
@@ -74,6 +73,7 @@ pub struct BuildPlan {
     pub would_insert: u64,
     pub would_update: u64,
     pub skipped_stale: u64,
+    pub kinds: Vec<(i64, SessionKind, KindRule)>,
 }
 
 pub async fn plan_sessions(
@@ -108,6 +108,9 @@ pub async fn plan_sessions(
     for session_id in session_ids {
         let built = session_step::build_session_rows(&loaded, &fresh, *session_id, now, cfg);
         plan.skipped_stale += built.skipped_stale;
+        if let Some(found) = built.found_kind {
+            plan.kinds.push((*session_id, found.kind, found.rule));
+        }
         for row in built.rows {
             match loaded.existing.get(&row.operator_turn_id) {
                 None => plan.would_insert += 1,
@@ -176,6 +179,7 @@ pub async fn build_sessions(
         .fill_operator_turn_opened_by(&plan.opened_by)
         .await?;
     report.skipped_stale = plan.skipped_stale;
+    PersistHandle::record_kinds(persist.pool(), &plan.kinds).await?;
     for chunk in plan.rows.chunks(UPSERT_CHUNK) {
         let outcome = persist.dossier().upsert_turn_facts(chunk).await?;
         report.inserted += outcome.inserted;
