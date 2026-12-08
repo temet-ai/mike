@@ -1,6 +1,8 @@
-use super::{Words, facts_of, legacy_verdict, two_axis_verdict};
+use super::{Words, facts_of, legacy_verdict, two_axis_verdict, with_jev_cost};
 use crate::analysis::judge::input_v2::JudgeTurnContext;
-use crate::analysis::judge::jev::Composed;
+use crate::analysis::judge::jev::{Composed, JevVerdict};
+use crate::llm::CallUsage;
+use crate::llm::decisions::point::Asked;
 use crate::analysis::judge::two_axis::{Delivery, Reaction};
 use crate::analysis::judge::{EvidenceQuality, JudgeLabel};
 
@@ -58,4 +60,53 @@ fn facts_of_reads_the_next_message_only_when_one_exists() {
     let without = context(None);
     assert_eq!(facts_of(&without).next_message, None);
     assert_eq!(facts_of(&without).session_id, Some(6));
+}
+
+fn jev_costing(cost_usd: Option<f64>) -> JevVerdict {
+    JevVerdict {
+        composed: composed(),
+        asked: Asked {
+            cost_usd,
+            ..Asked::default()
+        },
+    }
+}
+
+#[test]
+fn with_jev_cost_and_no_text_call_takes_the_jev_cost() {
+    let usage = with_jev_cost(CallUsage::default(), &jev_costing(Some(0.000_07)));
+    assert_eq!(usage.cost_usd, Some(0.000_07));
+    assert_eq!(usage.prompt_tokens, None);
+}
+
+#[test]
+fn with_jev_cost_and_a_priced_text_call_sums_both() {
+    let text = CallUsage {
+        cost_usd: Some(0.002),
+        prompt_tokens: Some(900),
+        ..CallUsage::default()
+    };
+    let usage = with_jev_cost(text, &jev_costing(Some(0.000_5)));
+    assert!(usage.cost_usd.is_some_and(|c| (c - 0.0025).abs() < 1e-12));
+    assert_eq!(usage.prompt_tokens, Some(900));
+}
+
+#[test]
+fn with_jev_cost_and_an_unpriced_cli_text_call_keeps_the_jev_cost_and_the_cli_tokens() {
+    let cli = CallUsage {
+        generation_id: Some("cli-session".to_owned()),
+        prompt_tokens: Some(4_000),
+        completion_tokens: Some(300),
+        ..CallUsage::default()
+    };
+    let usage = with_jev_cost(cli, &jev_costing(Some(0.000_07)));
+    assert_eq!(usage.cost_usd, Some(0.000_07));
+    assert_eq!(usage.generation_id.as_deref(), Some("cli-session"));
+    assert_eq!(usage.completion_tokens, Some(300));
+}
+
+#[test]
+fn with_jev_cost_and_no_reported_price_stays_unpriced() {
+    let usage = with_jev_cost(CallUsage::default(), &jev_costing(None));
+    assert_eq!(usage.cost_usd, None);
 }
