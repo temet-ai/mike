@@ -1636,6 +1636,12 @@ kind = "local"
 reason = "the handle and machine credit facts are written with"
 
 [[store]]
+file = "crates/mike-base/src/mike_state/credit.rs"
+name = "CLEARED"
+kind = "local"
+reason = "which other machine's 402 this process has already answered with a success row, so each is cleared once; after a restart a clear is written at most once more"
+
+[[store]]
 file = "crates/mike-base/src/mike_state/feed.rs"
 name = "FEED"
 kind = "cache_of"
