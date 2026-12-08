@@ -101,21 +101,76 @@ Columns added by the judgement-context migrations (definition as migrated):
 
 ### `projects.machines`
 
-Added by `20260920000008_project_knowledge.sql`. One row per machine that has registered a checkout
-of a project: the identity mike keeps in its state directory (`machine_identity::MachineIdentity`,
-`machine.json`). Upserted when a location is registered (`POST /api/knowledge/locations`,
-`store/persistence/project_knowledge/locations.rs`) or a repository is adopted
-(`project_knowledge/repo_adoption.rs`), and merged by the startup legacy-identity merge
-(`store/persistence/machine_merge.rs`). Read by the knowledge health report
-(`project_knowledge/health.sql`) and the project detail rehydrate (`rehydrate/project_detail.rs`).
+Added by `20260920000008_project_knowledge.sql`; the machine-state columns, the name index and the
+guard by `20261209100000_machines_state_columns.sql` (#628). One row per machine that runs `mike
+serve` against this database, keyed by the identity mike keeps in its state directory
+(`machine.json`). The row is the machine's state: its name, its sidecar, and through
+`projects.machine_capabilities` what it can run; `state.machine_now` adds whether it is up.
+
+Writers:
+
+- `machine_state::join` (`crates/mike-base/src/machine_state/join.rs`), at every `serve` start
+  before the startup sequence. It inserts the row named after the hostname, or `<host>-<4 hex of
+  the uuid>` when another machine already has that name (case ignored). On an existing row it only
+  fills `host_name` when it is NULL, so a later boot never renames the machine.
+- `PersistHandle::rename_machine` (`machine_state/store.rs`), the operator's rename: it sets
+  `mike.machine_rename = 'on'` for its transaction and writes `name` with `name_source = 'operator'`.
+- `PersistHandle::record_sidecar`, from `/api/health` at most once a minute: `sidecar_version` and
+  `sidecar_seen_at`.
+- The startup legacy-identity merge (`store/persistence/machine_merge.rs`) renames the legacy row to
+  `<name> (merged into <uuid>)`, carries an operator name and the hostname to the current row, and
+  copies the legacy row's capabilities where the current row has none.
+
+Registering a location (`POST /api/knowledge/locations`,
+`store/persistence/project_knowledge/locations.rs`) or adopting a repository
+(`project_placement.rs`) no longer writes this table: both refuse a machine that has not joined
+(`PersistError::MachineNotJoined`). Read by `state.machine_now`, the knowledge health report
+(`project_knowledge/health.sql`), the project detail rehydrate (`rehydrate/project_detail.rs`), and
+every reader that turns a machine uuid into a name.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `machine_uuid` | `UUID` | Primary key; the machine's durable identity |
-| `name` | `TEXT NOT NULL` | The machine's display name; CHECK not blank |
+| `name` | `TEXT NOT NULL` | The machine's display name; CHECK not blank; unique ignoring case |
+| `name_source` | `TEXT NOT NULL DEFAULT 'host'` | CHECK `host` (set from the hostname at join) or `operator` (set by a rename) |
+| `host_name` | `TEXT` | The hostname the machine joined with; the migration filled it from `name` |
+| `sidecar_version` | `TEXT` | The sidecar's `<release>+<sha>`, read from its `proxy-forward/<version> health` User-Agent |
+| `sidecar_seen_at` | `TIMESTAMPTZ` | When `/api/health` last saw that User-Agent |
+| `version` | `BIGINT NOT NULL DEFAULT 0` | Rises whenever a fact other than `sidecar_seen_at` changes, so a reader can tell the machine's state moved |
 
 **Constraints:**
 - CHECK `btrim(name) <> ''` (unnamed)
+- UNIQUE index `uq_projects_machines_lower_name` on `lower(name)`
+
+**Trigger:** `machines_guard` (BEFORE UPDATE, `projects.machines_guard()`). On a row whose
+`name_source` is `operator`, it puts back the old `name` and `name_source` unless the transaction
+set `mike.machine_rename` to `on`, so an older build's upsert cannot write the hostname over an
+operator's name. It raises `version` by one when `name`, `name_source`, `host_name` or
+`sidecar_version` changed and the update did not change `version` itself.
+
+### `projects.machine_capabilities`
+
+Added by `20261209100001_machine_capabilities.sql` (#628). What each machine can run: one row per
+machine and capability, written by that machine only. `machine_state::join` writes a
+`provider:<name>` row with `ok = true` for every provider the build knows and deletes the
+`provider:` rows of providers it does not; the probe pass (`crates/mike-features/src/machine_probe/`,
+[`ARCHITECTURE.md`](ARCHITECTURE.md#decision-machine-state-decides-where-work-runs)) writes the
+others through `PersistHandle::record_capabilities`. A machine with no `provider:` row runs a build
+older than #628, and every reader treats its capabilities as unknown. No row ever holds a key.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE |
+| `capability` | `TEXT NOT NULL` | CHECK, a closed set: `provider:openrouter`, `provider:claude`, `provider:codex`, `provider:local`, `provider:agy`, `cli:claude`, `cli:codex`, `cli:agy`, `key:openrouter`, `key:local_llm`, `endpoint:local_llm`, `endpoint:embedder`, `endpoint:reranker` |
+| `ok` | `BOOLEAN NOT NULL` | Whether the last probe found it working |
+| `detail` | `TEXT` | Why not, in words (`key rejected (401); read from <env var>`, `unreachable: …`); never the key |
+| `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every probe |
+| `since` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves only when `ok` flips; the side-call chain rule reads it |
+
+**Primary key:** `(machine_uuid, capability)`.
+
+**Triggers:** `machine_capabilities_inserted` (AFTER INSERT) and `machine_capabilities_flipped`
+(AFTER UPDATE when `ok` changed) raise the machine's `projects.machines.version` by one.
 
 ---
 
@@ -350,7 +405,7 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
-| `machine_uuid` | `UUID NOT NULL REFERENCES projects.machines` | The machine (`ensure_machine` runs first) |
+| `machine_uuid` | `UUID NOT NULL REFERENCES projects.machines` | The machine (`machine_state::join` wrote its row before the boot) |
 | `instance_id` | `TEXT` | `config.instance_id` |
 | `boot_generation` | `UUID NOT NULL UNIQUE` | `/api/health`'s `instance.boot_generation` |
 | `build_version`, `build_sha` | `TEXT` | The package version and `/api/health`'s `build.sha` |
@@ -361,8 +416,56 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | `boot_load_ms` | `INTEGER` | How long the boot load took (capped at 5 s) |
 | `stopped_at` | `TIMESTAMPTZ` | Set by the writer's shutdown flush |
 | `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
+| `heartbeat_at` | `TIMESTAMPTZ` | The machine's one heartbeat (`20261209100002_state_boots_heartbeat.sql`, #628): the running process sets it to `now()` once before its workers start and then every 60 s (`machine_state/heartbeat.rs`). NULL on a boot of a build older than #628, and on a smoke run |
 
 **Indexes:** `idx_state_boots_machine_started`: `(machine_uuid, started_at DESC)`.
+
+### `state.machine_beat` (view)
+
+Added by `20261209100003_state_machine_beat.sql` (#628). The heartbeat rule, written once: one row
+per machine that has a boot, for its newest boot (by `started_at`, then `id`). Reads `state.boots`
+only.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `boot_id`, `started_at`, `heartbeat_at`, `build_sha`, `build_version` | The newest boot |
+| `beating` | `heartbeat_at` is under 180 s old |
+| `stale` | `heartbeat_at` is set and 180 s old or more: the machine beat and stopped |
+
+A boot with no heartbeat (an older build) is neither beating nor stale. Readers:
+`PersistHandle::machines_down` (the `stale` machines, behind the lease gate's down list),
+`latest_boot_id_for`, `state.machine_now`, the conditions list (`conditions/sql/machines.sql`) and
+Wright's live-run reconcile (`wright/sql/engineer/live_runs.sql`).
+
+### `state.machine_now` (view)
+
+Added by `20261209100007_state_machine_now.sql` (#628). Every machine as it is now. Read through
+`PersistHandle::machines_now`, `machine_now` and `machine_by_name_or_uuid`
+(`machine_state/machines_now.sql`, ordered by `lower(name)`) by `mike machine list|show|wait`, the
+lease gate's side-call chain rule and the settings write check.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `name`, `name_source`, `host_name`, `version` | From `projects.machines` |
+| `boot_id`, `build_sha`, `build_version`, `started_at`, `heartbeat_at` | The newest boot, from `state.machine_beat` |
+| `heartbeat_age_secs` | Seconds since `heartbeat_at` |
+| `up`, `up_basis` | `up` is `up_basis <> 'down'`; the basis is described below |
+| `caps_known` | The machine has a `provider:` capability row (it runs #628 or later) |
+| `capabilities` | JSONB object, capability → `{ok, detail, checked_at, since}`; `{}` when none |
+| `roles` | The `llm.worker_leases` roles it holds, sorted |
+| `sidecar_version`, `sidecar_seen_at` | From `projects.machines` |
+| `sidecar_up` | `sidecar_seen_at` is under 120 s old |
+
+**The up rule.** A machine whose newest boot has a heartbeat is up while that heartbeat is under
+180 s old (`up_basis` `heartbeat`), and down otherwise. A machine whose newest boot has no heartbeat
+runs a build older than #628; it counts as up while it renewed an `llm.worker_leases` row in the
+last 180 s (`lease`) or wrote an `llm.calls` row in the last 15 minutes (`calls`), and is `down`
+otherwise. The `llm.calls` read is reached only for such a machine.
+
+**Kept for older builds until every machine runs #628.** The `lease` and `calls` bases above, the
+text column `memory.skill_installs.machine_name` and its fill trigger, and the text column
+`wright.followups.fixer_machine` and its sync trigger stay only so builds older than #628 keep
+working. A follow-up issue removes them once every machine runs this change.
 
 ### `state.llm_links`
 
@@ -3867,7 +3970,7 @@ which `skill`-placed lessons a shipped skill already covers (lessons at or below
 | `machine_uuid` | `UUID NOT NULL` | No FK to `projects.machines` |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
 | `folder` | `TEXT NOT NULL` | The skill folder name |
-| `machine_name` | `TEXT NOT NULL` | |
+| `machine_name` | `TEXT NULL` | Kept for builds older than #628. A #628 build writes none and reads the name from `projects.machines` by `machine_uuid`; the trigger `skill_installs_fill_machine_name` (BEFORE INSERT OR UPDATE, `20261209100004_skill_installs_machine_name_filled.sql`) fills a NULL or blank value from the machine's row, or the uuid as text when there is none. NOT NULL dropped by that migration |
 | `skill_path` | `TEXT NOT NULL` | The `SKILL.md` path on that machine |
 | `draft_id` | `BIGINT NULL` | FK → `memory.skill_drafts(id)` ON DELETE SET NULL; NULL for the generated skill |
 | `lesson_watermark` | `BIGINT NOT NULL` | The highest lesson id the shipped skill was built from |
@@ -3916,7 +4019,7 @@ every project that existed when it ran.
 promoter removes the folder from every checkout and does not write it until the row is deleted.
 
 `memory.skill_installs`: what the promoter last wrote on each machine, keyed
-`(machine_uuid, project_id, folder)`: `machine_name`, `skill_path`, `draft_id` (NULL for the
+`(machine_uuid, project_id, folder)`: `skill_path`, `draft_id` (NULL for the
 generated skill), `lesson_watermark`, `first_written`, and once removed `retired_at` and
 `retired_reason` (`unloaded`, `corrected_above_base`, `user` or `policy`). Each report replaces
 that machine's rows.
@@ -4566,6 +4669,31 @@ keeps the answer until that heartbeat would expire (at least 5 seconds), so it c
 own or lapsed lease. A refused claim still locks the row and flushes a commit; a read does neither. Before
 2026-11-23 every machine claimed every role every 60 seconds, and about three claims in four were
 refusals.
+
+**Down holder taken over (#628):** the claim also takes the row when its holder is in this machine's
+down list: the machines `state.machine_beat` marks `stale` (`PersistHandle::machines_down`), read at
+most once every 30 s (`worker_leases/gate.rs`, `DOWN_LIST_FOR`). A machine that does not hold the
+lease does not wait out a down holder's heartbeat either. A machine whose newest boot has no
+heartbeat is never in the list.
+
+**The gate (#628):** before it claims, `holds_worker_role` (`store/persistence/worker_leases.rs`)
+asks whether this machine may hold the role at all:
+
+- When this machine's last successful heartbeat is more than 120 s old (`FENCE_AFTER_SECS`), it holds
+  no role until a beat succeeds; the change is logged once each way.
+- `gate::may_hold` decides from the role's need in the registry `crates/mike-base/src/worker_roles.rs`
+  (`KNOWN_ROLES`) and this machine's `projects.machine_capabilities`: `Yes`, `Unknown` (an older
+  build's machine, a capability not probed yet, a model setting that resolves to nothing) or
+  `No(reason)`. A model role reads `No` when its model in force cannot run here, or when the role's
+  or the provider's breaker (`role:<role>`, `provider:<name>` in `state.llm_links`) has been failing
+  for 10 minutes or more. The verdict is kept 30 s per role and dropped when this machine records
+  capabilities.
+- On `No` the machine hands the role back: it deletes its own row (`release_llm_worker_lease`), logs
+  it once, and does not claim. `Yes` and `Unknown` go on to the claim.
+
+`machine_state::join` deletes this machine's rows for roles not in `worker_roles::names()` at every
+start, and `20261209100006_dead_worker_leases.sql` deleted the `compressor_loop` and `wright_repair`
+rows, roles no build runs.
 
 **Usage limit:** while this machine's Claude calls are held back after a usage-limit refusal
 (`llm::claude::limit::GATE`), it neither claims nor renews the lease of a model role
@@ -6956,8 +7084,14 @@ through `PersistHandle::web().wright_followups_for_problem`.
 | `issue_number` / `issue_url` | `INTEGER NULL` / `TEXT NULL` | Required once the state is `filed`, `handed_off` or `fixed` (CHECK) |
 | `attempts` | `INTEGER NOT NULL DEFAULT 0` | Fixer sessions that ended without finishing |
 | `fixer_session` / `fixer_machine` | `UUID NULL` / `TEXT NULL` | Required while `handed_off` (CHECK) |
+| `fixer_machine_uuid` | `UUID NULL` | FK → `projects.machines(machine_uuid)`. The fixer's machine; the follow-up SQL reads its name from `projects.machines` by this uuid (`sql/followups/to_file.sql`, `tracked.sql`, `next_handoff.sql`). Added and backfilled from `fixer_machine` (matched against the machine's name or hostname, case ignored) by `20261209100005_followups_fixer_machine_uuid.sql` (#628) |
 | `filed_at` / `handed_off_at` / `closed_at` / `closed_reason` | `TIMESTAMPTZ NULL` / `TEXT NULL` | `closed_at` is set exactly when the state is `fixed` or `dropped` (CHECK) |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Trigger:** `followups_fill_fixer_machine` (BEFORE INSERT OR UPDATE) keeps `fixer_machine` and
+`fixer_machine_uuid` in step while builds older than #628 still write only the text: a name with no
+uuid fills the uuid (an exact name match first, then the hostname), a uuid with no name, or a new
+uuid beside an unchanged name, fills the name, and an update that clears one clears the other.
 
 **Indexes:** `uq_wright_followups_one_live` is unique on `(kind, COALESCE(check_name, ''),
 COALESCE(owning_part, ''))` where the state is `open`, `filed`, `handed_off` or `stuck`: a second

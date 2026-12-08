@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cachePercent, formatCost, formatUsd, shortSessionId } from './format';
+import { cachePercent, formatCost, formatUsd, machineLabel, shortSessionId } from './format';
 import { estimateCost } from './modelPricing';
 import { pluralRequests } from './i18n';
 import type { TokenUsage } from './types';
@@ -20,6 +20,21 @@ describe('shortSessionId', () => {
 
 	it('truncates a generic non-UUID id to 8 chars', () => {
 		expect(shortSessionId('plain-long-id')).toBe('plain-lo');
+	});
+});
+
+describe('machineLabel', () => {
+	it('uses the name when the machine has one', () => {
+		expect(machineLabel('infra', 'a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe('infra');
+	});
+
+	it('falls back to the short uuid when the name is null or empty', () => {
+		expect(machineLabel(null, 'a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe('a1b2c3d4');
+		expect(machineLabel('', 'a1b2c3d4-e5f6-7890-abcd-ef1234567890')).toBe('a1b2c3d4');
+	});
+
+	it('shows a dash when neither is known', () => {
+		expect(machineLabel(null, null)).toBe('—');
 	});
 });
 

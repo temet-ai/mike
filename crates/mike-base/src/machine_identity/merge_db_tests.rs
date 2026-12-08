@@ -16,10 +16,7 @@ async fn handle() -> anyhow::Result<(TestDbHandle, PersistHandle)> {
 }
 
 fn identity(machine_uuid: Uuid) -> MachineIdentity {
-    MachineIdentity {
-        machine_uuid,
-        machine_name: "host".to_owned(),
-    }
+    MachineIdentity { machine_uuid }
 }
 
 fn write_identity(dir: &Path, machine_uuid: Uuid) -> anyhow::Result<()> {

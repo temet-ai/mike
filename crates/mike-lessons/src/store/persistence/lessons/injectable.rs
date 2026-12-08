@@ -60,10 +60,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn list_project_injectable_lessons(
         self,
     ) -> Result<Vec<InjectableLessonRow>, PersistError> {
-        let machine = crate::machine_identity::load_default()
-            .await
-            .ok()
-            .map(|identity| identity.machine_uuid);
+        let machine = self.host_machine();
         crate::metrics::time_db("list_project_injectable_lessons", async move {
             let rows = sqlx::query_as::<_, InjectableLessonRow>( // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
                 r#"SELECT l.id, p.project_path, lk.code AS kind, l.text, l.topic, l.agent_id,

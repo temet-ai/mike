@@ -2,6 +2,7 @@
 	import { Info, Play } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import type { ScheduledJob } from '$lib/api/scheduledJobs';
+	import { machineLabel } from '$lib/format';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { formatSastStamp } from '$lib/time';
@@ -243,7 +244,9 @@
 				{/if}
 				<div>
 					<dt>Runs on</dt>
-					<dd>{remote ? `machine ${job.owner_machine_uuid}` : 'this machine'}</dd>
+					<dd title={remote ? (job.owner_machine_uuid ?? undefined) : undefined}>
+						{remote ? machineLabel(job.owner_machine_name, job.owner_machine_uuid) : 'this machine'}
+					</dd>
 				</div>
 			</dl>
 			<p class="sj-output-title">

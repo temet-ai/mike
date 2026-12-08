@@ -301,7 +301,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         self,
         id: i64,
         session: Uuid,
-        machine: &str,
+        machine: Uuid,
     ) -> Result<bool, PersistError> {
         let marked: Option<i64> = sqlx::query_scalar(MARK_HANDED_OFF)
             .bind(id)

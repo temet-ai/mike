@@ -122,6 +122,7 @@ pub(super) fn remote_fixer() -> Fixer {
 pub(super) struct Env {
     pub(super) db: TestDbHandle,
     pub(super) persist: PersistHandle,
+    pub(super) infra: Uuid,
     run: i64,
 }
 
@@ -138,7 +139,18 @@ impl Env {
         .bind(CHECK)
         .fetch_one(persist.pool())
         .await?;
-        Ok(Self { db, persist, run })
+        let infra = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
+            .bind(infra)
+            .bind("infra")
+            .execute(persist.pool())
+            .await?;
+        Ok(Self {
+            db,
+            persist,
+            infra,
+            run,
+        })
     }
 
     pub(super) fn ctx<R, S>(&self, runner: R, sessions: S) -> FollowupContext<R, S> {
@@ -224,7 +236,7 @@ impl Env {
         anyhow::ensure!(
             self.persist
                 .web()
-                .mark_wright_followup_handed_off(id, Uuid::new_v4(), "infra")
+                .mark_wright_followup_handed_off(id, Uuid::new_v4(), self.infra)
                 .await?
         );
         Ok(id)

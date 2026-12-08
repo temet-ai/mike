@@ -30,6 +30,14 @@ impl PersistHandle {
     pub fn host_machine(&self) -> Option<Uuid> {
         self.memo::<HostMachineSlot>().0.get().copied()
     }
+
+    #[must_use]
+    pub fn as_machine(mut self, machine: Uuid) -> Self {
+        self.memos = Default::default();
+        self.llm_leases = super::worker_leases::LeaseMemo::default();
+        self.set_host_machine(machine);
+        self
+    }
 }
 
 pub(super) async fn stamp_session_machine_by_id(

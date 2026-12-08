@@ -496,6 +496,8 @@ source "${SCRIPT_DIR}/lib/deploy-build.sh"
 source "${SCRIPT_DIR}/lib/heavy-build.sh"
 # shellcheck source=lib/migration-guard.sh
 source "${SCRIPT_DIR}/lib/migration-guard.sh"
+# shellcheck source=lib/machine-wait.sh
+source "${SCRIPT_DIR}/lib/machine-wait.sh"
 
 # Under the installed service the live binary is the file the service runs, not the record.
 LIVE_BIN="${DEPLOYED_BIN}"
@@ -861,6 +863,13 @@ if wait_healthy "${INSPECT_ADDR}" "${NEW_PID}" "new proxy"; then
     refresh_mike_cli || true
     printf '%s\n' "${HEAD_SHA}" >"${DEPLOY_DIR}/mike.deployed.commit"
     printf '%s\n' "${BUILD_PROFILE}" >"${DEPLOY_DIR}/mike.deployed.profile"
+    # Healthy and on the right commit is not yet "this machine is up on it": wait for the new
+    # mike's boot row and heartbeat in machine state (#628). A timeout fails the deploy; the
+    # new proxy stays live, since its health check passed.
+    if ! mike_machine_wait_or_fail "${DEPLOYED_BIN}" "${HEAD_SHA}" --self 180; then
+        echo "==> The new proxy (pid ${NEW_PID}) is live, but this machine's state never showed it — deploy FAILED." >&2
+        exit 1
+    fi
     echo
     echo "==> Cutover complete. New proxy is live and healthy (pid ${NEW_PID})."
     echo "    proxy bind:   http://${MIKE_ADDR}/v1/"

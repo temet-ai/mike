@@ -56,17 +56,8 @@ impl Env {
             .persist()
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("persist_enabled config must yield a PersistHandle"))?;
-        let host = match state.host_machine_uuid.get() {
-            Some(resolved) => *resolved,
-            None => {
-                let generated = Uuid::new_v4();
-                state
-                    .host_machine_uuid
-                    .set(generated)
-                    .map_err(|_| anyhow::anyhow!("host machine identity resolved concurrently"))?;
-                generated
-            }
-        };
+        let host = Uuid::new_v4();
+        crate::machine_state::join::join_as(&persist, host, &format!("test-{host}"), &[]).await?;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let proxy_url = format!("http://{}", listener.local_addr()?);
         let router = crate::app::proxy_router(state.clone());
@@ -100,8 +91,11 @@ impl Env {
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.project_uuid.to_string(),
-                machine_uuid: machine,
-                machine_name: "machine".into(),
+                machine_uuid: crate::store::persistence::test_support::seed_machine(
+                    self.persist.pool(),
+                    machine,
+                )
+                .await?,
                 root_path: root.into(),
             })
             .await?;
@@ -307,7 +301,6 @@ async fn first_request_in_plain_home_folder_binds_the_machine_home() -> anyhow::
         return Ok(());
     };
     let env = Env::boot().await?;
-    env.persist.ensure_machine(env.host, "host").await?;
     let session = Uuid::new_v4();
     let cwd = home.join(format!("no-such-folder-{}", Uuid::new_v4().simple()));
 

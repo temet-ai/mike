@@ -30,6 +30,12 @@ class FakeClient:
 
 
 class CollectorTests(unittest.TestCase):
+    def setUp(self):
+        # Never ask a real mike for the machine's name.
+        patcher = patch('knowledge.machine.name_from_mike', return_value='test-host')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_session_registration_carries_location_and_goal(self):
         from knowledge.cli import main
         with tempfile.TemporaryDirectory() as directory:

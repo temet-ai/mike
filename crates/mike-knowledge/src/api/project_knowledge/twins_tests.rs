@@ -12,7 +12,12 @@ const REMOTE: &str = "github.com/temet-ai/traceroot";
 async fn locate(handle: &PersistHandle, project: i64, root: &str) -> anyhow::Result<()> {
     let location = handle
         .knowledge()
-        .add_checkout_location(Uuid::new_v4(), "host", root, project)
+        .add_checkout_location(
+            crate::store::persistence::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
+            root,
+            project,
+        )
         .await?
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
     handle

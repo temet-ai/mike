@@ -213,8 +213,9 @@ async fn repair_waiting_with_a_live_fixer_is_false_so_investigations_go_on() -> 
     let web = bench.ctx.persist.web();
     assert!(web.wright_repair_waiting().await?);
     sqlx::query(
-        "INSERT INTO wright.followups (kind, title, body, state, issue_number, fixer_session, fixer_machine, handed_off_at)
-         VALUES ('code_defect', 'live fixer', 'a fixer holds the day worktree', 'handed_off', 9001, $1, 'omit', now())",
+        "WITH m AS (INSERT INTO projects.machines (machine_uuid, name) VALUES (gen_random_uuid(), 'omit') RETURNING machine_uuid)
+         INSERT INTO wright.followups (kind, title, body, state, issue_number, fixer_session, fixer_machine_uuid, handed_off_at)
+         SELECT 'code_defect', 'live fixer', 'a fixer holds the day worktree', 'handed_off', 9001, $1, m.machine_uuid, now() FROM m",
     )
     .bind(uuid::Uuid::new_v4())
     .execute(bench.ctx.persist.pool())

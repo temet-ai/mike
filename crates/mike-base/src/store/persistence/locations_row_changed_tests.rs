@@ -31,7 +31,7 @@ impl Listening {
 
     async fn location_notices_until_marker(&mut self) -> anyhow::Result<Vec<Value>> {
         let marker = Uuid::new_v4();
-        self.f.handle.ensure_machine(marker, "marker").await?;
+        crate::store::persistence::test_support::seed_machine(self.f.handle.pool(), marker).await?;
         sqlx::query(
             "INSERT INTO projects.locations(project_id, machine_uuid, root_path)
              VALUES ($1, $2, '/test/marker')",

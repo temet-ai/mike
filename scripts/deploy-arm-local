@@ -11,7 +11,9 @@
 # target directory, so a commit rebuilds only what it changed) on every processor at the
 # lowest priority, installs it here with scripts/deploy-release-build --local, then copies
 # it to each host (default infra:projects/mike), moves that checkout's main forward to the
-# commit, and installs it there. Last it installs it on ha, Home Assistant's SSH add-on, with
+# commit, and installs it there. After each install, here too, it waits up to 180s for that
+# machine's mike to report the build in machine state (mike machine wait) and fails the
+# deploy when it does not. Last it installs it on ha, Home Assistant's SSH add-on, with
 # scripts/deploy-ha (--ha <ssh host>, or --ha "" to leave ha out); ha is optional, so an
 # unreachable or failed ha never stops the deploy.
 # A commit asked for while a build runs is built next, even when that build fails; the
@@ -23,6 +25,11 @@ set -euo pipefail
 die() { echo "deploy-arm-local: $*" >&2; exit 1; }
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/machine-wait.sh
+source "$script_dir/lib/machine-wait.sh"
+# The mike deploy-release-build --local installs here; it asks the shared database whether
+# each machine has come up on the build.
+mike_cli="$HOME/.local/bin/mike"
 target=aarch64-unknown-linux-gnu
 hosts="infra:projects/mike"
 ha=ha
@@ -30,7 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --hosts) hosts="${2:?--hosts needs host:checkout pairs}"; shift 2 ;;
     --ha) ha="${2?--ha needs an ssh host, or \"\" to leave ha out}"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) die "unknown argument $1; see --help" ;;
   esac
 done
@@ -51,6 +58,7 @@ deploy_one() {
   [ -f "$built/manifest-$target.json" ] || die "build-local-release printed no build directory"
   echo "==> Built $short in $((SECONDS - started))s; installing here"
   "$script_dir/deploy-release-build" --local "$built"
+  mike_machine_wait_or_fail "$mike_cli" "$sha" --self 180 || die "$(hostname) did not come up on $short"
   "$script_dir/install-dev-timers" || echo "==> the build sweep timer was not installed on $(hostname)"
   for pair in $hosts; do
     host="${pair%%:*}" repo="${pair#*:}"
@@ -62,6 +70,8 @@ deploy_one() {
     # commit and pull; when main cannot fast-forward (local commits, conflicting edits) it is
     # left as it is, since deploy-release-build runs origin/main's copy of itself either way.
     ssh "$host" "cd ~/$repo && git fetch -q origin && { git checkout -q main && git merge -q --ff-only $sha || echo '==> $host: checkout left as it is; its main does not fast-forward to $short'; } && scripts/deploy-release-build --local ~/mike-deploy/$short && { rm -rf ~/mike-deploy/$short; rmdir ~/mike-deploy 2>/dev/null; true; } && { [ ! -x scripts/install-dev-timers ] || scripts/install-dev-timers || echo '==> the build sweep timer was not installed on $host'; }"
+    # The ssh host is the machine's name in projects.machines (infra).
+    mike_machine_wait_or_fail "$mike_cli" "$sha" --machine "$host" 180 || die "$host did not come up on $short"
     echo "==> Deployed $short to $host"
   done
   echo "$sha" > "$state/deployed"

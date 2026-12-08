@@ -88,9 +88,7 @@ async fn a_machine_with_no_checkout_registers_its_sources_once_it_is_recorded() 
     assert_eq!(unrecorded.updated, 0);
     assert_eq!(unrecorded.failed, 1);
 
-    handle
-        .ensure_machine(machine, "pi-without-checkouts")
-        .await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let recorded = scan_machine(&handle, machine, home.path(), &mut memo).await?;
     assert_eq!((recorded.updated, recorded.failed), (1, 0));
     assert_eq!(

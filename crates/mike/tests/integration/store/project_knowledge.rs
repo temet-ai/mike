@@ -32,8 +32,8 @@ async fn location(handle: &PersistHandle, project: &str) -> anyhow::Result<Uuid>
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "desktop".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: "/work/app".into(),
         })
         .await?;
@@ -117,8 +117,8 @@ async fn project_knowledge_locations_and_revision_scope() -> anyhow::Result<()> 
         knowledge_db
             .register_project_location(&LocationInput {
                 project: project_b.clone(),
-                machine_uuid: machine,
-                machine_name: "desktop".into(),
+                machine_uuid: mike::store::test_support::seed_machine(knowledge_db.pool(), machine)
+                    .await?,
                 root_path: "/work/app".into(),
             })
             .await

@@ -5,7 +5,16 @@ use crate::store::persistence::PersistHandle;
 
 pub(super) async fn holds(persist: Option<&PersistHandle>, job: &Job, tick: Duration) -> bool {
     match persist {
-        Some(persist) if job.leased => persist.holds_worker_role(job.name, tick).await,
+        Some(persist) if job.leased => match crate::worker_roles::job(job.name) {
+            Some(spec) => persist.holds_worker_role(spec, tick).await,
+            None => {
+                tracing::warn!(
+                    job = job.name,
+                    "scheduled job: a leased job has no role in the registry; not running it"
+                );
+                false
+            }
+        },
         _ => true,
     }
 }
@@ -18,6 +27,17 @@ mod tests {
     #[tokio::test]
     async fn a_per_machine_job_always_holds_its_own_run() {
         assert!(holds(None, &PROMOTE, Duration::from_secs(60)).await);
+    }
+
+    #[test]
+    fn every_leased_job_has_a_role_spec() {
+        for job in super::super::jobs::JOBS.iter().filter(|job| job.leased) {
+            assert!(
+                crate::worker_roles::job(job.name).is_some(),
+                "{} has no RoleSpec",
+                job.name
+            );
+        }
     }
 
     #[tokio::test]

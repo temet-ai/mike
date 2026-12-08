@@ -31,7 +31,6 @@ pub fn maybe_register_workspace_session(
     let project_path = project_path.to_owned();
     let tracker = state.tracker.clone();
     crate::observability::spans::spawn_tracked(&tracker, async move {
-        state.resolve_host_machine_uuid().await;
         register_via_cell(&state, &session_id, &project_path).await;
     });
 }

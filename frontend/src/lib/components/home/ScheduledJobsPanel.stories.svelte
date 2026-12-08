@@ -418,6 +418,7 @@
 				cargo_sweep: {
 					scope: 'one_machine',
 					owner_machine_uuid: OTHER_MACHINE,
+					owner_machine_name: 'mac',
 					last_started_at: null,
 					last_finished_at: null,
 					next_run_at: null,
@@ -443,7 +444,7 @@
 		});
 		const unavailable = row(canvasElement, 'nightly_tests');
 		await expect(remote.getAttribute('data-status')).toBe('elsewhere');
-		await expect(within(remote).getByText('elsewhere')).toBeInTheDocument();
+		await expect(within(remote).getByText('mac')).toBeInTheDocument();
 		await expect(canvas.queryByText('runs on another machine')).toBeNull();
 		await expect(within(remote).queryByText('never ran')).toBeNull();
 		await expect(unavailable.getAttribute('data-status')).toBe('unavailable');

@@ -65,7 +65,7 @@ async fn place_home_roots(handle: &PersistHandle, execute: bool) -> Result<()> {
         );
         if execute {
             handle
-                .ensure_machine_home_location(root.machine_uuid, &root.home_root)
+                .ensure_home_location(root.machine_uuid, &root.home_root)
                 .await?;
         }
     }

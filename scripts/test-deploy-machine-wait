@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # the patterns below match script text, ${...} included
+# Checks the deploy's machine-state wait (#628) without a proxy or a database: the shared step
+# scripts/lib/machine-wait.sh (mike_machine_wait_or_fail) run against a stub mike whose
+# `machine wait` never shows the build, one that shows it, one from before machine state and
+# a missing one; and that deploy-proxy.sh, start-proxy.sh, deploy-arm-local and deploy-ha
+# call that step and fail the deploy when it fails.
+#
+# Usage: scripts/test-deploy-machine-wait     Exit: 0 = no FAIL. A case missing a prerequisite
+# prints NOT RUN and is never counted as a pass.
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pass=0 fail=0 notrun=0  # nothing here needs a prerequisite beyond bash and POSIX tools
+ok() { pass=$((pass+1)); echo "PASS: $1"; }
+bad() { fail=$((fail+1)); echo "FAIL: $1"; [[ -n "${2:-}" ]] && echo "  $2"; }
+eq() { if [[ "$3" == "$2" ]]; then ok "$1"; else bad "$1" "wanted [$2] got [$3]"; fi; }
+has() { case "$3" in *"$2"*) ok "$1" ;; *) bad "$1" "no [$2] in [$3]" ;; esac; }
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/deploy-machine-wait.XXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+# The real step, carried into a scratch tree the way the deploy scripts source it.
+mkdir -p "$scratch/scripts/lib"
+cp "$root/scripts/lib/machine-wait.sh" "$scratch/scripts/lib/"
+sha=3fa9034518d11c6d2e0842cc94282d03939b923f
+
+# stub <name> <help-exit> <wait-exit>: a mike whose `machine --help` and `machine wait` exit
+# as given; every call is logged to <name>.calls.
+stub() {
+    local bin="$scratch/$1/mike"
+    mkdir -p "$scratch/$1"
+    cat >"$bin" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$scratch/$1.calls"
+case "\$1 \$2" in
+  "machine --help") exit $2 ;;
+  "machine wait") echo "last saw: build 0000000 on omit, heartbeat 412s old"; exit $3 ;;
+esac
+exit 64
+EOF
+    chmod +x "$bin"
+    echo "$bin"
+}
+calls() { cat "$scratch/$1.calls" 2>/dev/null; }
+# The deploy step as the scripts run it: the step, and exit 1 when it fails.
+step() {
+    bash -c 'source "$1/scripts/lib/machine-wait.sh"; shift; mike_machine_wait_or_fail "$@" || exit 1' \
+        _ "$scratch" "$@" 2>&1
+}
+
+# ── the machine never shows the build: the deploy step fails ─────────────────
+bin="$(stub never 0 1)"
+out="$(step "$bin" "$sha" --self 180)"
+eq "never shown: the deploy step exits 1" 1 "$?"
+has "never shown: an ERROR line names the build" "ERROR: this machine did not report build ${sha:0:9}" "$out"
+has "never shown: mike's last-seen line is printed" "last saw: build 0000000" "$out"
+eq "never shown: mike was asked for this machine, the full sha and 180s" \
+    "machine --help|machine wait --self --build $sha --timeout 180" "$(calls never | paste -sd '|' -)"
+
+# ── the machine shows the build: the deploy step passes ──────────────────────
+bin="$(stub shown 0 0)"
+out="$(step "$bin" "$sha" --self 180)"
+eq "shown: the deploy step exits 0" 0 "$?"
+has "shown: says the build was reported" "reports build ${sha:0:9}" "$out"
+
+# ── a named remote machine and another timeout are passed through ────────────
+bin="$(stub remote 0 0)"
+step "$bin" "$sha" --machine infra 30 >/dev/null
+eq "remote: exits 0" 0 "$?"
+eq "remote: mike was asked for infra with a 30s timeout" \
+    "machine wait --machine infra --build $sha --timeout 30" "$(calls remote | sed -n 2p)"
+bin="$(stub remote-never 0 1)"
+out="$(step "$bin" "$sha" --machine pi5-deus 180)"
+eq "remote never shown: exits 1" 1 "$?"
+has "remote never shown: the ERROR line names the machine" "ERROR: pi5-deus did not report" "$out"
+
+# ── defaults: --self and 180s ────────────────────────────────────────────────
+bin="$(stub defaults 0 0)"
+step "$bin" "$sha" >/dev/null
+eq "defaults: --self and 180s" "machine wait --self --build $sha --timeout 180" "$(calls defaults | sed -n 2p)"
+
+# ── a build from before machine state: skipped with a notice ─────────────────
+bin="$(stub old 2 1)"
+out="$(step "$bin" "$sha" --self 180)"
+eq "old build: the deploy step exits 0" 0 "$?"
+has "old build: a notice says why it did not wait" "has no 'machine' command" "$out"
+eq "old build: machine wait was never run" "machine --help" "$(calls old)"
+
+# ── no binary, no sha ────────────────────────────────────────────────────────
+out="$(step "$scratch/absent/mike" "$sha" --self 180)"
+eq "missing binary: the deploy step exits 1" 1 "$?"
+has "missing binary: an ERROR line" "ERROR: cannot wait" "$out"
+bin="$(stub nosha 0 1)"
+out="$(step "$bin" "" --self 180)"
+eq "no sha: the deploy step exits 0" 0 "$?"
+eq "no sha: mike was never asked" "" "$(calls nosha)"
+
+# ── the deploy scripts call the step and fail the deploy on it ───────────────
+scripts="$root/scripts"
+order="$(awk '/verify_live_build_sha "\$\{INSPECT_ADDR\}"/ && !v { v = NR }
+    /mike_machine_wait_or_fail "\$\{DEPLOYED_BIN\}" "\$\{HEAD_SHA\}" --self 180/ && !w { w = NR }
+    /Cutover complete/ && !c { c = NR }
+    END { print (v && w && c && v < w && w < c) ? "ok" : "verify " v " wait " w " complete " c }' "$scripts/deploy-proxy.sh")"
+eq "deploy-proxy.sh waits after verifying the live build and before reporting the cutover" ok "$order"
+# holds <name> <command...>: PASS when the command succeeds.
+holds() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
+# after <n> <text> <file> <later>: <later> is within <n> lines after <text> in <file>.
+after() { grep -A"$1" -F "$2" "$3" | grep -q -F "$4"; }
+holds "deploy-proxy.sh exits 1 when the wait fails" \
+    after 2 'mike_machine_wait_or_fail "${DEPLOYED_BIN}"' "$scripts/deploy-proxy.sh" 'exit 1'
+order="$(awk '/"\$\{SCRIPT_DIR\}\/deploy-proxy.sh" "--\$\{BUILD_PROFILE\}"/ && !d { d = NR }
+    /mike_machine_wait_or_fail "\$\{DEPLOY_DIR\}\/mike.deployed"/ && !w { w = NR }
+    END { print (d && w && d < w) ? "ok" : "deploy " d " wait " w }' "$scripts/start-proxy.sh")"
+eq "start-proxy.sh waits after deploy-proxy.sh" ok "$order"
+holds "start-proxy.sh exits 1 when the wait fails" \
+    after 2 'mike_machine_wait_or_fail "${DEPLOY_DIR}/mike.deployed"' "$scripts/start-proxy.sh" 'exit 1'
+holds "deploy-arm-local waits for itself and dies on a timeout" \
+    grep -q -F 'mike_machine_wait_or_fail "$mike_cli" "$sha" --self 180 || die' "$scripts/deploy-arm-local"
+holds "deploy-arm-local waits for each host and dies on a timeout" \
+    grep -q -F 'mike_machine_wait_or_fail "$mike_cli" "$sha" --machine "$host" 180 || die' "$scripts/deploy-arm-local"
+holds "deploy-ha waits for ha and exits 1 on a timeout" \
+    after 1 'mike_machine_wait_or_fail "$HOME/.local/bin/mike" "$sha" --machine "$machine" 180' "$scripts/deploy-ha" 'exit 1'
+for f in deploy-proxy.sh start-proxy.sh deploy-arm-local deploy-ha; do
+    holds "$f sources lib/machine-wait.sh" grep -q -E 'source "\$\{?[A-Za-z_]+\}?/lib/machine-wait.sh"' "$scripts/$f"
+done
+
+echo "test-deploy-machine-wait: $pass passed, $fail failed, $notrun not run"
+[[ $fail -eq 0 ]]

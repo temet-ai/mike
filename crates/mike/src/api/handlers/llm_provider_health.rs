@@ -56,6 +56,10 @@ fn openrouter_problem(state: &AppState) -> Option<ProviderProblem> {
     if configured {
         return None;
     }
+    crate::machine_probe::record_found(
+        state,
+        vec![crate::llm::openrouter::key_probe::KeyProbe::Missing.capability_row()],
+    );
     problem("no OpenRouter API key is configured", KEY_FIX)
 }
 
@@ -65,6 +69,7 @@ async fn claude_problem(state: &AppState) -> Option<ProviderProblem> {
         .status_cache
         .get_or_refresh(&state.anthropic_cli.cli)
         .await;
+    crate::machine_probe::record_found(state, vec![crate::machine_probe::claude_row(&status)]);
     if !status.installed {
         return problem(
             "the claude CLI is not installed or not on the proxy's PATH",
@@ -83,8 +88,10 @@ async fn claude_problem(state: &AppState) -> Option<ProviderProblem> {
     )
 }
 
-async fn codex_problem() -> Option<ProviderProblem> {
-    match codex::login_status(codex::DEFAULT_BIN).await {
+async fn codex_problem(state: &AppState) -> Option<ProviderProblem> {
+    let login = codex::login_status(codex::DEFAULT_BIN).await;
+    crate::machine_probe::record_found(state, vec![crate::machine_probe::codex_row(&login)]);
+    match login {
         CodexLogin::SignedIn(_) => None,
         CodexLogin::NotInstalled => problem(
             "the codex CLI is not installed or not on the proxy's PATH",
@@ -97,8 +104,10 @@ async fn codex_problem() -> Option<ProviderProblem> {
     }
 }
 
-async fn agy_problem() -> Option<ProviderProblem> {
-    match agy::login_status(agy::DEFAULT_BIN).await {
+async fn agy_problem(state: &AppState) -> Option<ProviderProblem> {
+    let login = agy::login_status(agy::DEFAULT_BIN).await;
+    crate::machine_probe::record_found(state, vec![crate::machine_probe::agy_row(&login)]);
+    match login {
         AgyLogin::SignedIn(_) => None,
         AgyLogin::NotInstalled => problem(
             "the agy CLI is not installed or not on the proxy's PATH",
@@ -121,6 +130,7 @@ fn local_problem(state: &AppState) -> Option<ProviderProblem> {
     {
         return None;
     }
+    crate::machine_probe::record_found(state, vec![crate::machine_probe::local_url_missing_row()]);
     problem("llm.local.url is not set", LOCAL_MISSING_FIX)
 }
 
@@ -131,9 +141,9 @@ pub(crate) async fn provider_problem(
     match provider {
         Provider::OpenRouter => openrouter_problem(state),
         Provider::Claude => claude_problem(state).await,
-        Provider::Codex => codex_problem().await,
+        Provider::Codex => codex_problem(state).await,
         Provider::Local => local_problem(state),
-        Provider::Agy => agy_problem().await,
+        Provider::Agy => agy_problem(state).await,
     }
 }
 

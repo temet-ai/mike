@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects.machines(machine_uuid, name, host_name)\n         SELECT $1,\n                CASE WHEN EXISTS (SELECT 1 FROM projects.machines\n                                   WHERE lower(name) = lower($2) AND machine_uuid <> $1)\n                     THEN $3 ELSE $2 END,\n                $2\n         ON CONFLICT (machine_uuid) DO UPDATE\n            SET host_name = COALESCE(projects.machines.host_name, EXCLUDED.host_name)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "139af4df610fd399f671f87b43a23ccecf83cb597aa1b04462588877bb8389af"
+}

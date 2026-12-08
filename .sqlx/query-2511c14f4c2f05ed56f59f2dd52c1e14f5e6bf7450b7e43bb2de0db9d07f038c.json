@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM llm.worker_leases WHERE machine_uuid = $1 AND role <> ALL($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2511c14f4c2f05ed56f59f2dd52c1e14f5e6bf7450b7e43bb2de0db9d07f038c"
+}

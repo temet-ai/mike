@@ -41,7 +41,7 @@ pub struct RepoLocation {
 
 impl PersistHandle {
     pub async fn fetch_settings(&self) -> Result<Vec<(String, serde_json::Value)>, PersistError> {
-        let machine = self.llm_machine_uuid().await;
+        let machine = self.host_machine();
         self.fetch_settings_for_machine(machine).await
     }
 
@@ -191,6 +191,25 @@ impl PersistHandle {
                     .fetch_optional(&self.pool)
                     .await?;
             Ok(name)
+        })
+        .await
+    }
+
+    pub async fn machine_names(
+        &self,
+        machines: &[Uuid],
+    ) -> Result<Vec<(Uuid, String)>, PersistError> {
+        if machines.is_empty() {
+            return Ok(Vec::new());
+        }
+        crate::metrics::time_db("machine_names", async move {
+            let names: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT machine_uuid, name FROM projects.machines WHERE machine_uuid = ANY($1)",
+            )
+            .bind(machines)
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(names)
         })
         .await
     }

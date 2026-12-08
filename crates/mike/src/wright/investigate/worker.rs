@@ -11,7 +11,7 @@ use crate::state::AppState;
 use crate::store::persistence::wright::{InboxRow, Pick, RootCausePick};
 use crate::store::persistence::{PersistError, PersistHandle};
 
-const LEASE_ROLE: &str = "wright_engineer";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_ENGINEER;
 const TICK: Duration = Duration::from_secs(60);
 pub(crate) const MAX_ATTEMPTS_PER_EPISODE: i64 = 2;
 const OPEN_CAUSES: i64 = 50;

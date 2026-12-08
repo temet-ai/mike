@@ -46,7 +46,7 @@ pub async fn judge(
         .roster_recent_turns(gate.session_id, TURNS_READ, TURN_CHARS)
         .await
         .map_err(|e| e.to_string())?;
-    let Some(answer) = ask_the_chain(state, row, &digest(&spec.text, &turns)).await else {
+    let Some(answer) = ask_the_chain(state, persist, row, &digest(&spec.text, &turns)).await else {
         return Ok(false);
     };
     persist
@@ -60,9 +60,16 @@ pub async fn judge(
     Ok(answer.answer == WordsVerdict::Holds)
 }
 
-async fn ask_the_chain(state: &BaseState, row: &ConditionRow, user: &str) -> Option<WordsAnswer> {
+async fn ask_the_chain(
+    state: &BaseState,
+    persist: &PersistHandle,
+    row: &ConditionRow,
+    user: &str,
+) -> Option<WordsAnswer> {
     let models = state.settings_overlay.load().side_call_models.clone();
-    let chain = SideCallChain::from_models(&models, |model| build_client(state, model));
+    let capabilities = persist.capabilities().await;
+    let chain =
+        SideCallChain::from_models(&models, &capabilities, |model| build_client(state, model));
     match chain
         .verdict::<WordsAnswer>(SYSTEM_PROMPT, user, schema())
         .await

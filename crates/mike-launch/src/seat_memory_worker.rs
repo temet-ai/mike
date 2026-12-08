@@ -15,7 +15,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 #[cfg(test)]
 mod tests;
 
-const LEASE_ROLE: &str = "seat_memory_index";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SEAT_MEMORY_INDEX;
 const TICK: Duration = Duration::from_secs(30);
 const BACKSTOP: Duration = Duration::from_secs(30 * 60);
 const MIN_INTERVAL: Duration = Duration::from_secs(5 * 60);

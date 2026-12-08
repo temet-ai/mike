@@ -82,7 +82,6 @@ async fn register_with_state_dir_passes_the_resolved_location_to_registration() 
         .and(body_json(json!({
             "project": PROJECT,
             "machine_uuid": MACHINE,
-            "machine_name": "laptop",
             "root_path": root.to_string_lossy(),
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({

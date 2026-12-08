@@ -16,7 +16,7 @@ pub mod delivery_tests;
 #[cfg(test)]
 pub mod registry_tests;
 
-const LEASE_ROLE: &str = "work_registry";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WORK_REGISTRY;
 const HEARTBEAT: Duration = Duration::from_secs(60);
 const PASS_GAP: Duration = Duration::from_secs(30);
 const SWEEP_EVERY: Duration = Duration::from_secs(15 * 60);

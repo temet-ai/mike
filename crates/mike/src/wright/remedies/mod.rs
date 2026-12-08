@@ -37,7 +37,7 @@ mod wake_tests;
 pub(crate) use owners::{Halt, Owners};
 pub(crate) use runner::{PassReport, pass};
 
-const LEASE_ROLE: &str = "wright_remedies";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_REMEDIES;
 const TOGGLE_POLL: Duration = Duration::from_secs(15);
 const MAX_GAP: Duration = Duration::from_secs(5 * 60);
 pub(crate) const PAUSE_AFTER_REFUSALS: i32 = 3;

@@ -54,8 +54,11 @@ impl World {
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.project_uuid.to_string(),
-                machine_uuid: machine,
-                machine_name: "machine".into(),
+                machine_uuid: crate::store::persistence::test_support::seed_machine(
+                    self.handle.pool(),
+                    machine,
+                )
+                .await?,
                 root_path: root.into(),
             })
             .await?;
@@ -248,8 +251,11 @@ async fn session_binding_registering_a_root_owned_by_another_project_is_refused(
         .knowledge()
         .register_project_location(&LocationInput {
             project: intruder.project_uuid.to_string(),
-            machine_uuid: machine,
-            machine_name: "machine".into(),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                world.handle.pool(),
+                machine,
+            )
+            .await?,
             root_path: "/work/shared".into(),
         })
         .await;

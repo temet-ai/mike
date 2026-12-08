@@ -116,7 +116,13 @@ impl Default for ProxyHealth {
     }
 }
 
-const PROBE_USER_AGENT: &str = concat!("proxy-forward/", env!("CARGO_PKG_VERSION"), " health");
+const PROBE_USER_AGENT: &str = concat!(
+    "proxy-forward/",
+    env!("CARGO_PKG_VERSION"),
+    "+",
+    env!("MIKE_BUILD_SHA_SHORT"),
+    " health"
+);
 
 pub async fn run_prober(
     health: ProxyHealth,

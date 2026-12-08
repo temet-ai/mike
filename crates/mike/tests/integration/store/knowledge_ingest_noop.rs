@@ -65,8 +65,8 @@ async fn knowledge_scan_ignores_git_keys_but_records_real_changes() -> anyhow::R
         .knowledge()
         .register_project_location(&LocationInput {
             project,
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "desktop".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: "/work/app".into(),
         })
         .await?;

@@ -1,6 +1,7 @@
 mod drain;
 pub(crate) mod listener_policy;
 mod listeners;
+mod machine_join;
 mod observability_tasks;
 mod shutdown;
 mod startup_sequence;
@@ -38,8 +39,22 @@ pub async fn run(overrides: CliOverrides) -> anyhow::Result<()> {
         tracing_init::flush_otel(tracing_guards.otel_provider);
         return drained.into_result(TRACKER_DRAIN_TIMEOUT);
     }
+    let persist = state.persist().cloned();
+    machine_join::join_then(persist.as_ref(), machine_join::join_host, || {
+        serve_joined(state, control, owner, tracing_guards)
+    })
+    .await
+}
+
+async fn serve_joined(
+    state: AppState,
+    control: Option<crate::stack::ControlServer>,
+    owner: crate::stack::DaemonOwner,
+    tracing_guards: tracing_init::TracingGuards,
+) -> anyhow::Result<()> {
     let background = state.on_pool_class(PoolClass::Background);
-    startup_sequence::run_startup_sequence(&background).await;
+    let boot_id = startup_sequence::run_startup_sequence(&background).await;
+    machine_join::start_heartbeat(&background, boot_id).await;
     workers::spawn_background_workers_unless_smoke_run(&background);
     let observability = observability_tasks::spawn_observability_tasks(&background);
     let task_tracker = state.tracker();

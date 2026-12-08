@@ -256,7 +256,7 @@ pub(crate) fn upstream(proxy_addr: &str, inspect_addr: &str) -> Result<Upstream,
     })
 }
 
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|h| h.trim().to_owned())
         .ok()
@@ -264,13 +264,10 @@ fn host_name() -> String {
         .unwrap_or_else(|| "unknown-host".to_owned())
 }
 
-pub(crate) async fn machine() -> Machine {
+pub(crate) fn machine(persist: &PersistHandle) -> Machine {
     Machine {
         host: host_name(),
-        uuid: crate::machine_identity::load_default()
-            .await
-            .ok()
-            .map(|m| m.machine_uuid),
+        uuid: persist.host_machine(),
     }
 }
 
@@ -282,10 +279,10 @@ impl EngineerContext {
             .ok_or("mike has no database, so the engineer has nowhere to record its runs")?;
         let config = state.config();
         Ok(Self {
+            machine: machine(&persist),
             persist,
             toggles: state.feature_toggle_overlay.clone(),
             shutdown: state.shutdown(),
-            machine: machine().await,
             paths: resolve_paths()?,
             upstream: upstream(&config.proxy_listen_addr, &config.inspect_listen_addr)?,
             poll: POLL,

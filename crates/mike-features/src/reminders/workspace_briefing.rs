@@ -141,13 +141,7 @@ pub async fn render_workspace_briefing(
     let busy_ids = state.in_flight.busy_session_ids();
     let own_path = match registered.project_path.as_deref() {
         Some(stored) => Some(
-            path_on_machine(
-                handle,
-                registered.project_id,
-                stored,
-                state.resolve_host_machine_uuid().await,
-            )
-            .await,
+            path_on_machine(handle, registered.project_id, stored, handle.host_machine()).await,
         ),
         None => None,
     };

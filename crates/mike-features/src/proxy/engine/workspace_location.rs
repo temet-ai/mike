@@ -20,7 +20,7 @@ pub async fn bind_host_location(
     cwd: &str,
     registered: &mut RegisteredWorkspaceSession,
 ) {
-    let Some(machine) = state.host_machine_uuid.get().copied() else {
+    let Some(machine) = persist.host_machine() else {
         return;
     };
     let bound = match adopt_scratchpad_parent(persist, session, cwd).await {

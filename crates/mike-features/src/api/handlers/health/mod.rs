@@ -37,6 +37,17 @@ pub const CAPTURE_STALL_TRAFFIC_WINDOW_SECS: i64 = 120;
 pub const CAPTURE_STALL_WRITE_AGE_SECS: i64 = 120;
 pub const CAPTURE_STALL_STARTUP_GRACE_SECS: u64 = 30;
 
+pub async fn health_route(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Json<HealthResponse> {
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    crate::machine_probe::note_sidecar(&state, user_agent);
+    health(State(state)).await
+}
+
 pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     let stored = stored::current();
     let now = chrono::Utc::now();

@@ -154,7 +154,7 @@ async fn follow_ended_fixer_returns_followup_then_stuck_after_max_attempts() -> 
     anyhow::ensure!(
         env.persist
             .web()
-            .mark_wright_followup_handed_off(id, Uuid::new_v4(), "infra")
+            .mark_wright_followup_handed_off(id, Uuid::new_v4(), env.infra)
             .await?
     );
     let report = follow(&ctx, &limits).await?;

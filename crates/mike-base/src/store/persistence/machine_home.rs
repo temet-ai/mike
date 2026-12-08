@@ -17,7 +17,7 @@ pub struct HomeRoot {
 }
 
 impl PersistHandle {
-    pub async fn ensure_machine_home_location(
+    pub async fn ensure_home_location(
         &self,
         machine: Uuid,
         root: &str,

@@ -35,7 +35,6 @@ pub struct ReportedInstall {
 
 pub struct InstallReport<'a> {
     pub machine_uuid: Uuid,
-    pub machine_name: &'a str,
     pub installs: &'a [ReportedInstall],
 }
 
@@ -153,24 +152,23 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             let mut tx = self.pool.begin().await?;
             let written = sqlx::query!(
                 r#"INSERT INTO memory.skill_installs AS si
-                          (machine_uuid, project_id, folder, machine_name, skill_path, draft_id,
+                          (machine_uuid, project_id, folder, skill_path, draft_id,
                            lesson_watermark, first_written, retired_at, retired_reason, reported_at)
-                   SELECT $1, p.id, r.folder, $2, r.path, d.id, r.lesson_watermark,
+                   SELECT $1, p.id, r.folder, r.path, d.id, r.lesson_watermark,
                           r.first_written, r.retired_at, r.retired_reason, now()
-                     FROM jsonb_to_recordset($3::jsonb)
+                     FROM jsonb_to_recordset($2::jsonb)
                           AS r(project_uuid uuid, folder text, path text, draft_id bigint,
                                lesson_watermark bigint, first_written date, retired_at date,
                                retired_reason text)
                      JOIN projects.projects p ON p.project_uuid = r.project_uuid
                      LEFT JOIN memory.skill_drafts d ON d.id = r.draft_id
                    ON CONFLICT (machine_uuid, project_id, folder) DO UPDATE
-                      SET machine_name = EXCLUDED.machine_name, skill_path = EXCLUDED.skill_path,
+                      SET skill_path = EXCLUDED.skill_path,
                           draft_id = EXCLUDED.draft_id, lesson_watermark = EXCLUDED.lesson_watermark,
                           first_written = EXCLUDED.first_written, retired_at = EXCLUDED.retired_at,
                           retired_reason = EXCLUDED.retired_reason,
                           reported_at = EXCLUDED.reported_at"#,
                 report.machine_uuid,
-                report.machine_name,
                 rows
             )
             .execute(&mut *tx)

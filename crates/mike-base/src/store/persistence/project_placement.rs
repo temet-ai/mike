@@ -6,7 +6,6 @@ use crate::store::persistence::{PersistError, PersistHandle};
 pub struct RepoLocationAdoption<'a> {
     pub session: Uuid,
     pub machine: Uuid,
-    pub machine_name: &'a str,
     pub checkout_root: &'a str,
     pub project_id: i64,
 }
@@ -49,48 +48,21 @@ impl PersistHandle {
         }
         self.add_checkout_location(
             adoption.machine,
-            adoption.machine_name,
             adoption.checkout_root,
             adoption.project_id,
         )
         .await
     }
 
-    pub async fn ensure_machine(
-        &self,
-        machine: Uuid,
-        machine_name: &str,
-    ) -> Result<(), PersistError> {
-        sqlx::query!(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-             ON CONFLICT(machine_uuid) DO NOTHING",
-            machine,
-            machine_name
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     pub async fn add_checkout_location(
         &self,
         machine: Uuid,
-        machine_name: &str,
         checkout_root: &str,
         project_id: i64,
     ) -> Result<Option<Uuid>, PersistError> {
-        let mut tx = self.pool().begin().await?;
-        sqlx::query!(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-             ON CONFLICT(machine_uuid) DO NOTHING",
-            machine,
-            machine_name
-        )
-        .execute(&mut *tx)
-        .await?;
-        let location = upsert_location(&mut tx, project_id, machine, checkout_root).await?;
-        tx.commit().await?;
-        Ok(location)
+        let mut connection = self.pool().acquire().await?;
+        require_joined(&mut connection, machine).await?;
+        upsert_location(&mut connection, project_id, machine, checkout_root).await
     }
 
     pub async fn set_location_origin(
@@ -191,6 +163,23 @@ pub struct MachineLocation {
     pub location_uuid: Uuid,
     pub root_path: String,
     pub origin_url: Option<String>,
+}
+
+pub async fn require_joined(
+    connection: &mut sqlx::PgConnection,
+    machine: Uuid,
+) -> Result<(), PersistError> {
+    let joined = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM projects.machines WHERE machine_uuid = $1) AS "joined!""#,
+        machine,
+    )
+    .fetch_one(connection)
+    .await?;
+    if joined {
+        Ok(())
+    } else {
+        Err(PersistError::MachineNotJoined(machine))
+    }
 }
 
 pub async fn upsert_location(

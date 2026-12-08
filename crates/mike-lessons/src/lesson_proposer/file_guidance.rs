@@ -101,13 +101,13 @@ async fn read_directory(
 }
 
 pub async fn closest(deps: &ProposerDeps<'_>, project_id: i64, text: &str) -> Vec<GuidanceRow> {
-    let Ok(machine) = crate::machine_identity::load_default().await else {
+    let Some(machine) = deps.persist.host_machine() else {
         return Vec::new();
     };
     let roots = match deps
         .persist
         .knowledge()
-        .project_roots_on_machine(project_id, machine.machine_uuid)
+        .project_roots_on_machine(project_id, machine)
         .await
     {
         Ok(roots) => roots,

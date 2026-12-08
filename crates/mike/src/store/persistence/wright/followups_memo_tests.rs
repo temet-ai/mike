@@ -58,7 +58,7 @@ async fn handing_off_a_followup_notifies_the_change_feed() -> anyhow::Result<()>
     listener.listen("proxy.row_changed").await?;
     env.persist
         .web()
-        .mark_wright_followup_handed_off(id, Uuid::new_v4(), "omit")
+        .mark_wright_followup_handed_off(id, Uuid::new_v4(), env.machine)
         .await?;
     let payload: serde_json::Value = loop {
         let note = tokio::time::timeout(Duration::from_secs(5), listener.recv()).await??;

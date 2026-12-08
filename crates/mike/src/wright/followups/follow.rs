@@ -236,7 +236,7 @@ async fn batch_log<R, S>(
 where
     R: CommandRunner,
 {
-    let machine = row.fixer_machine.as_deref().unwrap_or_default();
+    let machine = row.fixer_machine_name.as_deref().unwrap_or_default();
     let target = ctx
         .here
         .targets(&limits.fixers)

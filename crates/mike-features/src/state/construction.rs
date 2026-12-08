@@ -196,7 +196,6 @@ impl Wired {
             change_feed: crate::change_feed::ChangeFeed::new(),
             feature_toggle_overlay: self.feature_toggle_overlay,
             settings_overlay: self.settings_overlay,
-            host_machine_uuid: Arc::new(tokio::sync::OnceCell::new()),
             llm_usage_sink: self.llm_usage_sink,
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
@@ -215,11 +214,6 @@ fn warn_retired_correction(config: &ProxyConfig) {
 }
 
 async fn finish(state: AppState) -> AppState {
-    if let Some(persist) = state.persist.as_ref()
-        && let Some(machine) = state.resolve_host_machine_uuid().await
-    {
-        persist.set_host_machine(machine);
-    }
     log_constructed(&state);
     state
 }

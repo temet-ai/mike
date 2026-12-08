@@ -27,19 +27,16 @@ fn refusal(status: StatusCode, message: String) -> Response {
     (status, Json(json!({"error": message}))).into_response()
 }
 
-async fn machine_of(request: &MoveRequest) -> Result<Uuid, Response> {
+fn machine_of(persist: &PersistHandle, request: &MoveRequest) -> Result<Uuid, Response> {
     if let Some(machine) = request.machine {
         return Ok(machine);
     }
-    crate::machine_identity::load_default()
-        .await
-        .map(|identity| identity.machine_uuid)
-        .map_err(|error| {
-            refusal(
-                StatusCode::SERVICE_UNAVAILABLE,
-                format!("this server's machine identity is unavailable ({error}); pass `machine`"),
-            )
-        })
+    persist.host_machine().ok_or_else(|| {
+        refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this server has not joined mike as a machine yet; pass `machine`".into(),
+        )
+    })
 }
 
 async fn location_named(
@@ -69,7 +66,7 @@ pub async fn move_location(
     Json(request): Json<MoveRequest>,
 ) -> Result<Json<LocationMove>, Response> {
     let persist = state.persist().ok_or_else(persist_unavailable_response)?;
-    let machine = machine_of(&request).await?;
+    let machine = machine_of(persist, &request)?;
     let location = location_named(persist, machine, &request.from).await?;
     let mut moves = vec![
         persist

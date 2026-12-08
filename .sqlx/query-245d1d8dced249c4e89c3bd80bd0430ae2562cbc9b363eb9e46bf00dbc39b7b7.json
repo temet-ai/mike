@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.boots SET heartbeat_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "245d1d8dced249c4e89c3bd80bd0430ae2562cbc9b363eb9e46bf00dbc39b7b7"
+}

@@ -69,7 +69,7 @@ pub(crate) async fn llm_worker_lease_capability(state: &AppState) -> CapabilityR
             String::new(),
         );
     };
-    let machine = persist.llm_machine_uuid().await;
+    let machine = persist.host_machine();
     match persist.list_llm_worker_leases().await {
         Ok(leases) => llm_worker_lease_row(machine, &leases),
         Err(e) => row(

@@ -86,6 +86,10 @@ impl SettingsService {
             return None;
         }
         let model = overlay.llm_provider.resolve(tier_for_model_key(key), model);
+        if let Err(error) = self.capability_check(key, &serde_json::json!(model)).await {
+            tracing::warn!(key, %model, %error, "settings: not moving the live bundle to a model no machine can run");
+            return None;
+        }
         let swap = self
             .swap_for_model(live_bundle_id, key, &model, source)
             .await?;

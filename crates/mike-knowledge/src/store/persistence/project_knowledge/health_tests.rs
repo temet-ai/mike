@@ -13,8 +13,11 @@ async fn location(handle: &PersistHandle, project: &str, root: &str) -> anyhow::
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: root.trim_start_matches('/').replace('/', "-"),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             root_path: root.into(),
         })
         .await?;

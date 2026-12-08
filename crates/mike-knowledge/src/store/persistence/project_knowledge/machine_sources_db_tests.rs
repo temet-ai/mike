@@ -59,8 +59,11 @@ impl Fixture {
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.path.clone(),
-                machine_uuid: machine,
-                machine_name: format!("host-{machine}"),
+                machine_uuid: crate::store::persistence::test_support::seed_machine(
+                    self.handle.pool(),
+                    machine,
+                )
+                .await?,
                 root_path: format!("/checkout/{machine}"),
             })
             .await?;
@@ -314,7 +317,7 @@ async fn machine_source_missing_root_is_recorded_as_a_failure() -> anyhow::Resul
     let recorded = fx
         .handle
         .knowledge()
-        .record_machine_knowledge_roots_missing(std::slice::from_ref(&input))
+        .record_knowledge_roots_missing_on_machine(std::slice::from_ref(&input))
         .await?;
     let failure: Option<String> = sqlx::query_scalar(
         "SELECT last_failure FROM memory.knowledge_sources WHERE source_uuid = $1",

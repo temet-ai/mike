@@ -1,0 +1,17 @@
+mod local;
+mod nudger;
+mod record;
+mod refresh;
+mod rows;
+mod sidecar;
+
+pub use local::probe_local;
+pub use nudger::Nudger;
+pub use record::record_found;
+pub use refresh::{run_pass, spawn};
+pub use rows::{agy_row, claude_row, codex_row, local_url_missing_row};
+pub use sidecar::{SidecarThrottle, note_sidecar, note_sidecar_with, sidecar_version};
+
+#[cfg(test)]
+#[path = "machine_state_probe.rs"]
+mod machine_state_probe;

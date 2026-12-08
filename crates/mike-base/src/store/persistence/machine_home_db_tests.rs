@@ -3,16 +3,16 @@ use uuid::Uuid;
 use crate::store::persistence::session_parent::db_tests::Fixture;
 
 #[tokio::test]
-async fn ensure_machine_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
+async fn ensure_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
 
     let first = fx
         .handle
-        .ensure_machine_home_location(fx.machine, "/home/u/")
+        .ensure_home_location(fx.machine, "/home/u/")
         .await?;
     let again = fx
         .handle
-        .ensure_machine_home_location(fx.machine, "/home/u")
+        .ensure_home_location(fx.machine, "/home/u")
         .await?;
 
     assert!(first.is_some());
@@ -24,17 +24,22 @@ async fn ensure_machine_home_location_names_the_project_after_the_machine() -> a
     .bind(first)
     .fetch_one(fx.handle.pool())
     .await?;
+    let machine_name: String =
+        sqlx::query_scalar("SELECT name FROM projects.machines WHERE machine_uuid = $1")
+            .bind(fx.machine)
+            .fetch_one(fx.handle.pool())
+            .await?;
     assert_eq!(path, format!("machine:{}", fx.machine));
-    assert_eq!(name, "host home");
+    assert_eq!(name, format!("{machine_name} home"));
     Ok(())
 }
 
 #[tokio::test]
-async fn ensure_machine_home_location_unknown_machine_is_none() -> anyhow::Result<()> {
+async fn ensure_home_location_unknown_machine_is_none() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let placed = fx
         .handle
-        .ensure_machine_home_location(Uuid::new_v4(), "/home/u")
+        .ensure_home_location(Uuid::new_v4(), "/home/u")
         .await?;
     assert!(placed.is_none());
     Ok(())
@@ -65,10 +70,7 @@ async fn backfill_home_subfolder_takes_the_machine_home_location() -> anyhow::Re
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
     let repo = fx.project(&format!("{home}/projects/repo")).await?;
     fx.location(repo, &format!("{home}/projects/repo")).await?;
-    let location = fx
-        .handle
-        .ensure_machine_home_location(fx.machine, &home)
-        .await?;
+    let location = fx.handle.ensure_home_location(fx.machine, &home).await?;
     let session = fx.unresolved(Some(&format!("{home}/.config/hypr"))).await?;
     let in_repo = fx
         .unresolved(Some(&format!("{home}/projects/repo/src")))
@@ -87,9 +89,7 @@ async fn backfill_home_subfolder_takes_the_machine_home_location() -> anyhow::Re
 async fn live_local_root_never_prefix_matches_the_machine_home() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
-    fx.handle
-        .ensure_machine_home_location(fx.machine, &home)
-        .await?;
+    fx.handle.ensure_home_location(fx.machine, &home).await?;
     let cwd = format!("{home}/Documents/cad");
     let session = fx.unresolved(Some(&cwd)).await?;
 
@@ -109,9 +109,7 @@ async fn backfill_folder_of_repos_under_home_is_left_out() -> anyhow::Result<()>
     let repo = fx.project(&format!("{home}/projects/trainer/core")).await?;
     fx.location(repo, &format!("{home}/projects/trainer/core"))
         .await?;
-    fx.handle
-        .ensure_machine_home_location(fx.machine, &home)
-        .await?;
+    fx.handle.ensure_home_location(fx.machine, &home).await?;
     let session = fx
         .unresolved(Some(&format!("{home}/projects/trainer")))
         .await?;

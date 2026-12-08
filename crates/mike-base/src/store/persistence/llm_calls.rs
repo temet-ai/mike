@@ -145,7 +145,7 @@ impl PersistHandle {
     }
 
     pub async fn insert_llm_call(&self, call: LlmCallInsert<'_>) -> Result<i64, PersistError> {
-        let machine_uuid = self.llm_machine_uuid().await;
+        let machine_uuid = self.host_machine();
         crate::metrics::time_db("insert_llm_call", async move {
             let id = sqlx::query_scalar!(
                 r#"INSERT INTO llm.calls

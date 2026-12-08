@@ -31,7 +31,7 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
         record.tail().to_vec(),
     );
     state.tracker.clone().spawn(async move {
-        let Some(machine) = state.resolve_host_machine_uuid().await else {
+        let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
         if let Err(err) = persist
@@ -120,7 +120,7 @@ pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBloc
         let Some(persist) = state.persist().cloned() else {
             return;
         };
-        let Some(machine) = state.resolve_host_machine_uuid().await else {
+        let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             tracing::warn!(
                 "injected replay: no machine identity, so stored records are not loaded"
             );

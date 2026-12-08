@@ -95,8 +95,11 @@ async fn worktree_project_folds_into_its_real_project_and_new_captures_follow() 
         .knowledge()
         .adopt_repo_location(&RepoLocationAdoption {
             session: fresh,
-            machine: Uuid::new_v4(),
-            machine_name: "host",
+            machine: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             checkout_root: "/src/wt/P1",
             project_id: main,
         })

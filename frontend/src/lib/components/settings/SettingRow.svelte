@@ -7,6 +7,7 @@
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import StringListControl from './StringListControl.svelte';
 	import PromptEditor from './PromptEditor.svelte';
+	import NotRunOnLine from './NotRunOnLine.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import { SETTING_COPY } from '$lib/settings/settingCopy';
@@ -210,6 +211,9 @@
 			{/if}
 			{#if jsonError !== null}
 				<p class="cfg-row-error" role="alert">{jsonError}</p>
+			{/if}
+			{#if error === null}
+				<NotRunOnLine rows={setting.not_run_on} />
 			{/if}
 		</div>
 

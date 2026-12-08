@@ -189,6 +189,7 @@ function build(spec: Spec, now: number): ScheduledJob {
 		schedule: spec.schedule,
 		scope: 'this_machine',
 		owner_machine_uuid: null,
+		owner_machine_name: null,
 		enabled: true,
 		state: 'ok',
 		last_started_at: new Date(start).toISOString(),
