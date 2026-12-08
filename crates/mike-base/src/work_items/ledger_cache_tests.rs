@@ -36,7 +36,6 @@ fn activity(session: i64, agent: Option<&str>, last: i64) -> ActivityRow {
         session_db_id: session,
         agent_id: agent.map(str::to_owned),
         last_request_at: at(last),
-        main_last_request_at: agent.is_none().then(|| at(last)),
         last_edit_at: None,
     }
 }

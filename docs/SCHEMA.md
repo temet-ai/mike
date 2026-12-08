@@ -2026,7 +2026,11 @@ worker closes a still-running job from the last line of its output file
 
 Added by `20260923200000_work_item_attention.sql`. A raise-once ledger of the conditions the
 work-registry worker finds in a session's work ledger (`work_items/attention.rs::assess`): kinds
-`result_lost`, `agent_silent`, `landed_polling`, `stalled_wait` and `main_idle_with_open_work`. One
+`agent_silent` and `landed_polling`, each with the agent id as its subject, so a session hears
+about one agent once. Rows of the retired kinds `result_lost`, `stalled_wait` and
+`main_idle_with_open_work` (raised until 2026-12-08) stay as history: Claude Code itself wakes
+the main thread when a background job ends and resumes the subagent that owns it, so those kinds
+contradicted what the session was told and woke sessions that were waiting correctly. One
 row per `(session, kind, subject)`, upserted by `work_item_attention_record.sql`; the worker
 (`work_registry_worker/delivery.rs`) mails the session once through the mailbox, retrying with
 exponential backoff up to six attempts (`20261007100100_work_item_attention_delivery_attempts.sql`),

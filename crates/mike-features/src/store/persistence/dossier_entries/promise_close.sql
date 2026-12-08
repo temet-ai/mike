@@ -13,21 +13,8 @@ WITH open_promises AS (
           JOIN agents.work_item_attention a
             ON a.session_id = p.session_id
            AND a.first_seen_at >= p.effective_at
-           AND a.kind IN ('stalled_wait', 'result_lost', 'agent_silent', 'landed_polling')
+           AND a.kind IN ('agent_silent', 'landed_polling')
           JOIN backing bk ON bk.entry_id = p.id AND bk.task_id = split_part(a.subject, '@', 1)
-         ORDER BY p.id, a.first_seen_at, a.id
-    ), idle_broken AS (
-        SELECT DISTINCT ON (p.id) p.id, 'broken'::text AS status, a.first_seen_at AS event_at,
-               'agents.work_item_attention:' || a.id AS closed_by
-          FROM open_promises p
-          JOIN agents.work_item_attention a
-            ON a.session_id = p.session_id
-           AND a.kind = 'main_idle_with_open_work'
-           AND a.first_seen_at > p.effective_at
-          JOIN backing bk ON bk.entry_id = p.id
-          JOIN agents.work_items w
-            ON w.id = bk.work_item_id
-           AND (w.finished_at IS NULL OR w.finished_at > a.first_seen_at)
          ORDER BY p.id, a.first_seen_at, a.id
     ), failed_broken AS (
         SELECT DISTINCT ON (p.id) p.id, 'broken'::text AS status, w.finished_at AS event_at,
@@ -87,7 +74,6 @@ WITH open_promises AS (
          ORDER BY p.id, r.created_at, r.id
     ), events AS (
         SELECT * FROM attention_broken
-        UNION ALL SELECT * FROM idle_broken
         UNION ALL SELECT * FROM failed_broken
         UNION ALL SELECT * FROM unbacked_broken
         UNION ALL SELECT * FROM kept

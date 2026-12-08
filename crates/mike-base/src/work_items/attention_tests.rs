@@ -1,6 +1,6 @@
 use chrono::{DateTime, TimeZone, Utc};
 
-use super::attention::{Clock, assess};
+use super::attention::{assess, next_change};
 use super::ledger::{GitOutputRow, WorkItemRow, build_ledger};
 
 fn at(hour: u32, minute: u32) -> DateTime<Utc> {
@@ -26,40 +26,50 @@ fn row(kind: &str, task_id: &str, state: &str, owner: Option<&str>) -> WorkItemR
     }
 }
 
-fn kinds(rows: &[WorkItemRow], git: &[GitOutputRow], clock: &Clock) -> Vec<&'static str> {
+fn kinds(rows: &[WorkItemRow], git: &[GitOutputRow], now: DateTime<Utc>) -> Vec<&'static str> {
     let ledger = build_ledger("s", rows, git);
-    let mut kinds: Vec<_> = assess(&ledger, clock).into_iter().map(|a| a.kind).collect();
+    let mut kinds: Vec<_> = assess(&ledger, now).into_iter().map(|a| a.kind).collect();
     kinds.sort_unstable();
     kinds
 }
 
 #[test]
-fn orphaned_agent_is_a_lost_result() {
-    let rows = vec![
-        row("agent", "parent", "completed", None),
-        row("agent", "child", "running", Some("parent")),
-    ];
-    let clock = Clock {
-        now: at(10, 6),
-        main_last_request_at: Some(at(10, 6)),
-    };
-    assert_eq!(kinds(&rows, &[], &clock), vec!["result_lost"]);
+fn background_job_still_running_while_its_owner_waits_raises_nothing() {
+    let rows = vec![row("bash", "bdeploy", "running", None)];
+    assert!(kinds(&rows, &[], at(12, 0)).is_empty());
 }
 
 #[test]
-fn background_job_whose_owner_went_quiet_is_a_stalled_wait() {
+fn job_or_agent_left_running_when_its_owner_ended_raises_nothing() {
+    let rows = vec![
+        row("agent", "parent", "completed", None),
+        row("agent", "child", "running", Some("parent")),
+        row("bash", "bbuild", "running", Some("parent")),
+    ];
+    assert!(kinds(&rows, &[], at(10, 6)).is_empty());
+}
+
+#[test]
+fn running_agent_without_a_request_for_fifteen_minutes_is_silent() {
     let rows = vec![
         row("agent", "worker", "running", None),
         row("bash", "bbuild", "running", Some("worker")),
     ];
-    let clock = Clock {
-        now: at(10, 30),
-        main_last_request_at: Some(at(10, 29)),
+    assert_eq!(kinds(&rows, &[], at(10, 30)), vec!["agent_silent"]);
+}
+
+#[test]
+fn silent_agent_keeps_one_subject_across_quiet_periods_so_it_is_mailed_once() {
+    let subject = |last_request: DateTime<Utc>, now: DateTime<Utc>| {
+        let mut worker = row("agent", "worker", "running", None);
+        worker.last_request_at = Some(last_request);
+        assess(&build_ledger("s", &[worker], &[]), now)
+            .into_iter()
+            .map(|a| a.subject)
+            .collect::<Vec<_>>()
     };
-    assert_eq!(
-        kinds(&rows, &[], &clock),
-        vec!["agent_silent", "stalled_wait"]
-    );
+    assert_eq!(subject(at(10, 5), at(10, 30)), vec!["worker"]);
+    assert_eq!(subject(at(11, 0), at(11, 30)), vec!["worker"]);
 }
 
 #[test]
@@ -68,84 +78,32 @@ fn recent_activity_raises_nothing() {
         row("agent", "worker", "running", None),
         row("bash", "bbuild", "running", Some("worker")),
     ];
-    let clock = Clock {
-        now: at(10, 10),
-        main_last_request_at: Some(at(10, 9)),
-    };
-    assert!(kinds(&rows, &[], &clock).is_empty());
+    assert!(kinds(&rows, &[], at(10, 10)).is_empty());
 }
 
 #[test]
-fn idle_main_thread_with_open_work_is_raised_once_per_idle_period() {
-    let rows = vec![row("bash", "bdeploy", "running", None)];
-    let clock = Clock {
-        now: at(11, 0),
-        main_last_request_at: Some(at(10, 20)),
-    };
-    let ledger = build_ledger("s", &rows, &[]);
-    let found = assess(&ledger, &clock);
-    let idle = found.iter().find(|a| a.kind == "main_idle_with_open_work");
-    assert!(idle.is_some_and(|a| a.subject.starts_with("main@")));
-    assert!(found.iter().any(|a| a.kind == "stalled_wait"));
-}
-
-#[test]
-fn main_idle_is_not_raised_while_an_open_agent_is_still_making_requests() {
-    let mut worker = row("agent", "worker", "running", None);
-    worker.last_request_at = Some(at(10, 55));
-    let clock = Clock {
-        now: at(11, 0),
-        main_last_request_at: Some(at(10, 20)),
-    };
-    assert!(!kinds(&[worker], &[], &clock).contains(&"main_idle_with_open_work"));
-}
-
-#[test]
-fn main_idle_is_raised_when_every_open_agent_is_silent() {
-    let mut worker = row("agent", "worker", "running", None);
-    worker.last_request_at = Some(at(10, 21));
-    let clock = Clock {
-        now: at(11, 0),
-        main_last_request_at: Some(at(10, 20)),
-    };
-    assert!(kinds(&[worker], &[], &clock).contains(&"main_idle_with_open_work"));
-}
-
-#[test]
-fn main_idle_subject_changes_with_the_open_count_so_a_stale_notice_is_withdrawn() {
-    let clock = Clock {
-        now: at(11, 0),
-        main_last_request_at: Some(at(10, 20)),
-    };
-    let subject = |rows: &[WorkItemRow]| {
-        assess(&build_ledger("s", rows, &[]), &clock)
-            .into_iter()
-            .find(|a| a.kind == "main_idle_with_open_work")
-            .map(|a| a.subject)
-    };
-    let one = vec![row("bash", "b1", "running", None)];
-    let two = vec![
-        row("bash", "b1", "running", None),
-        row("bash", "b2", "running", None),
-    ];
-    assert_ne!(subject(&one), subject(&two));
-}
-
-#[test]
-fn agent_that_pushed_and_only_polls_is_flagged() {
+fn agent_that_pushed_and_only_polls_is_flagged_once_per_agent() {
     let mut worker = row("agent", "worker", "running", None);
     worker.last_edit_at = Some(at(10, 1));
     worker.last_request_at = Some(at(10, 25));
-    let git = vec![GitOutputRow {
+    let push = |minute| GitOutputRow {
         agent_id: Some("worker".into()),
-        at: at(10, 2),
+        at: at(10, minute),
         text: "   1111111..2222222  main -> main".into(),
-    }];
-    let clock = Clock {
-        now: at(10, 26),
-        main_last_request_at: Some(at(10, 26)),
     };
-    assert_eq!(kinds(&[worker], &git, &clock), vec!["landed_polling"]);
+    let first = assess(&build_ledger("s", &[worker.clone()], &[push(2)]), at(10, 26));
+    let later = assess(
+        &build_ledger("s", &[worker], &[push(2), push(12)]),
+        at(10, 26),
+    );
+    assert_eq!(
+        first.iter().map(|a| (a.kind, a.subject.as_str())).collect::<Vec<_>>(),
+        vec![("landed_polling", "worker")]
+    );
+    assert_eq!(
+        later.iter().map(|a| a.subject.as_str()).collect::<Vec<_>>(),
+        vec!["worker"]
+    );
 }
 
 #[test]
@@ -154,9 +112,13 @@ fn finished_work_raises_nothing() {
         row("agent", "worker", "completed", None),
         row("bash", "bdone", "completed", Some("worker")),
     ];
-    let clock = Clock {
-        now: at(12, 0),
-        main_last_request_at: Some(at(10, 0)),
-    };
-    assert!(kinds(&rows, &[], &clock).is_empty());
+    assert!(kinds(&rows, &[], at(12, 0)).is_empty());
+}
+
+#[test]
+fn next_change_ignores_background_jobs_and_follows_running_agents() {
+    let jobs_only = build_ledger("s", &[row("bash", "bdeploy", "running", None)], &[]);
+    assert_eq!(next_change(&jobs_only, at(10, 6)), None);
+    let agent = build_ledger("s", &[row("agent", "worker", "running", None)], &[]);
+    assert_eq!(next_change(&agent, at(10, 6)), Some(at(10, 20)));
 }
