@@ -42,7 +42,7 @@ async fn stream_block_without_parent_request_is_an_error() -> anyhow::Result<()>
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let missing = handle.insert_stream_block_row(block(NO_SUCH_REQUEST)).await;
     anyhow::ensure!(
@@ -63,7 +63,7 @@ async fn tool_use_without_parent_request_is_an_error() -> anyhow::Result<()> {
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let now = chrono::Utc::now();
 
     let missing = handle

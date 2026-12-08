@@ -39,7 +39,7 @@ async fn a_smoke_run_mints_no_bundle() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let smoke = publisher(&persist, true);
     let ids = smoke
         .resolve_ids(&SettingsOverlay::default(), BundleCause::startup())
@@ -55,7 +55,7 @@ async fn a_role_with_a_live_pointer_mints_no_bundle_from_compiled_defaults() -> 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let live = publisher(&persist, false);
     let overlay = SettingsOverlay {
         turn_judge_live_bundle_id: 501,
@@ -77,7 +77,7 @@ async fn an_unchanged_configuration_reuses_its_bundles() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let live = publisher(&persist, false);
     let overlay = SettingsOverlay::default();
     let first = live.resolve_ids(&overlay, BundleCause::startup()).await;

@@ -35,7 +35,7 @@ async fn a_root_conflict_names_the_owner_and_the_root_already_stored() -> anyhow
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let machine = Uuid::new_v4();
     sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
         .bind(machine)

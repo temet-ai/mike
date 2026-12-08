@@ -279,7 +279,7 @@ async fn closed_mail_told_marker_survives_reconnect_and_excludes_only_its_run_an
         vec![inserted[1], inserted[0]]
     );
     f.handle.fleet().mark_told(&pair.run, &[marker]).await?;
-    let reconnected = PersistHandle::connect(&f.db.database_url).await?;
+    let reconnected = f.db.persist().await?;
     assert_eq!(ids(&reconnected, &pair.run, base).await?, vec![inserted[0]]);
     reconnected.pool().close().await;
     f.db.cleanup().await

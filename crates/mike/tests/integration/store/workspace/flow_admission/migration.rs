@@ -1,7 +1,6 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::test_support::TestDb;
 
 const BASELINE_MIGRATION: &str = include_str!(
@@ -51,7 +50,7 @@ async fn migrations_reapply_cleanly_and_the_constraint_accepts_only_known_combin
         return Ok(());
     };
     let db = db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     sqlx::raw_sql(BASELINE_MIGRATION)
         .execute(handle.pool())
         .await?;
@@ -61,7 +60,7 @@ async fn migrations_reapply_cleanly_and_the_constraint_accepts_only_known_combin
 
     let session = Uuid::new_v4();
     let id = mike::store::persistence::id_resolvers::resolve_session_id(
-        handle.pool(),
+        &mut *handle.pool().acquire().await?,
         &session.to_string(),
         None,
         None,
@@ -155,7 +154,7 @@ async fn migration_previous_session_shape_preserves_seed_and_no_enrollment() -> 
         return Ok(());
     };
     let db = db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut tx = handle.pool().begin().await?;
     sqlx::raw_sql(
         "DROP TRIGGER trg_sessions_row_changed ON sessions.sessions;
@@ -182,6 +181,9 @@ async fn migration_previous_session_shape_preserves_seed_and_no_enrollment() -> 
     .bind(project_id)
     .fetch_one(&mut *tx)
     .await?;
+    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut *tx)
+        .await?;
     sqlx::raw_sql(BASELINE_MIGRATION).execute(&mut *tx).await?;
     let retained: (String, Option<i32>, Option<DateTime<Utc>>) = sqlx::query_as(
         "SELECT title, flow_capture_version, flow_admitted_at FROM sessions.sessions WHERE id = $1",

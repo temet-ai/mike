@@ -27,7 +27,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(Fixture { db, handle }))
 }
 

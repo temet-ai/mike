@@ -37,7 +37,7 @@ async fn captured_continuation_reads_earlier_prompts_and_schedulers_from_the_dat
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project = seed_project(persist.pool(), "/test/replay-captured").await?;
     let session = uuid::Uuid::new_v4().to_string();
     let first = seed_captured_request(persist.pool(), &session, project, "primary", b"{}").await?;

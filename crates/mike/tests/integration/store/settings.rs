@@ -6,7 +6,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(handle))
 }
 
@@ -20,7 +20,7 @@ async fn fetch_settings_empty_table_returns_empty_vec() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let settings = handle.fetch_settings().await?;
     assert!(

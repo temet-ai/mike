@@ -139,12 +139,7 @@ pub async fn render_workspace_briefing(
     };
 
     let busy_ids = state.in_flight.busy_session_ids();
-    let own_path = match registered.project_path.as_deref() {
-        Some(stored) => Some(
-            path_on_machine(handle, registered.project_id, stored, handle.host_machine()).await,
-        ),
-        None => None,
-    };
+    let own_path = own_path(handle, &registered).await;
     let build_result = build_workspace_briefing(BriefingBuildRequest {
         handle,
         busy_ids: &busy_ids,
@@ -161,6 +156,25 @@ pub async fn render_workspace_briefing(
     };
 
     Ok((briefing, roster))
+}
+
+pub async fn own_path(
+    handle: &crate::store::persistence::PersistHandle,
+    registered: &crate::store::persistence::workspace::RegisteredWorkspaceSession,
+) -> Option<String> {
+    if let Some(root) = registered.root_path.as_deref() {
+        return Some(root.to_owned());
+    }
+    let stored = registered.project_path.as_deref()?;
+    Some(
+        path_on_machine(
+            handle,
+            registered.project_id,
+            stored,
+            Some(registered.machine_uuid),
+        )
+        .await,
+    )
 }
 
 pub const NO_LOCATION_ON_THIS_MACHINE: &str =
@@ -338,3 +352,7 @@ fn rewrite_with_briefing(
 #[cfg(test)]
 #[path = "workspace_briefing_db_tests.rs"]
 pub mod db_tests;
+
+#[cfg(test)]
+#[path = "workspace_briefing_place_db_tests.rs"]
+mod place_db_tests;

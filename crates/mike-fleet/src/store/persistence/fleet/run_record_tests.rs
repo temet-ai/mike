@@ -1,5 +1,4 @@
 use super::*;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support;
 
 #[tokio::test]
@@ -8,7 +7,7 @@ async fn exact_operation_repeats_include_non_cargo_commands_and_keep_arguments()
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let sql = include_str!("run_record_sql/cargo_repeats.sql");
     let (_, measured) = sql
         .split_once("runs AS (")

@@ -23,7 +23,7 @@ impl Fixture {
             return Ok(None);
         };
         let db = test_db.acquire().await?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let path = format!("/test/knowledge-search-{}", Uuid::new_v4().simple());
         let project = seed_project(handle.pool(), &path).await?;
         Ok(Some(Self {

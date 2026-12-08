@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use mike::store::persistence::workspace::flow_admission::resolve_registration_session;
 
-use super::input;
+use super::{input, sighting};
 use crate::store::workspace::support::{shared_handle, unique};
 
 #[tokio::test]
@@ -23,7 +23,7 @@ async fn isolated_registration_resolution_before_after_measurement() -> anyhow::
         let mut tx = handle.pool().begin().await?;
         let began = Instant::now();
         mike::store::persistence::id_resolvers::resolve_session_id(
-            &mut *tx,
+            &mut tx,
             &session.to_string(),
             None,
             None,
@@ -33,7 +33,8 @@ async fn isolated_registration_resolution_before_after_measurement() -> anyhow::
         tx.rollback().await?;
         let mut tx = handle.pool().begin().await?;
         let began = Instant::now();
-        resolve_registration_session(&mut tx, &input(session, &cwd)).await?;
+        let _admitted =
+            resolve_registration_session(&mut tx, &sighting(&handle, session, &cwd)?).await?;
         after.push(began.elapsed().as_secs_f64() * 1000.0);
         tx.rollback().await?;
     }

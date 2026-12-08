@@ -103,7 +103,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let mut captured = Vec::new();
         for line in std::io::BufReader::new(std::fs::File::open(path)?).lines() {
             captured.push(serde_json::from_str::<Captured>(&line?)?);

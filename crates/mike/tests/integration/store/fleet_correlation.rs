@@ -1,5 +1,4 @@
 use chrono::{DateTime, Duration, Utc};
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::fleet_repo::FleetPersist as _;
 use mike::store::persistence::test_support::seed_project;
 use sqlx::PgPool;
@@ -54,7 +53,7 @@ async fn fetch_fleet_nodes_includes_quiet_session_with_active_registration() -> 
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let project_id = seed_project(
         handle.pool(),
         &format!("fleet-correlation-active-{}", Uuid::new_v4()),
@@ -98,7 +97,7 @@ async fn fetch_fleet_nodes_window_excludes_ended_and_expired_registrations() -> 
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let project_id = seed_project(
         handle.pool(),
         &format!("fleet-correlation-bounded-{}", Uuid::new_v4()),

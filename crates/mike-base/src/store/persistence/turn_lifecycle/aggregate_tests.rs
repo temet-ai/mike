@@ -190,7 +190,7 @@ async fn materialize_open_turn_leaves_aggregates_for_close() -> anyhow::Result<(
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let s = seed_session(&handle.pool, "/tmp/turn-aggregates-open").await?;
     let (turn, _, second) = seed_two_request_turn(&handle.pool, &s).await?;
     attach(&handle.pool, turn, &[second]).await?;
@@ -210,7 +210,7 @@ async fn materialize_late_request_on_closed_turn_equals_whole_turn() -> anyhow::
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let s = seed_session(&handle.pool, "/tmp/turn-aggregates-late").await?;
     let (turn, _, second) = seed_two_request_turn(&handle.pool, &s).await?;
     close_turn(&handle.pool, turn).await?;
@@ -229,7 +229,7 @@ async fn end_workspace_registration_open_turn_gets_final_text() -> anyhow::Resul
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let path = "/tmp/turn-aggregates-session-end";
     let session_uuid = uuid::Uuid::new_v4();
     handle

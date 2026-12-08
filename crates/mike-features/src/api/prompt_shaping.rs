@@ -142,7 +142,7 @@ pub async fn get_prompt_shaping(
 }
 
 async fn session_project(state: &AppState, session: &str, selector: &str) -> Option<i64> {
-    if let Some(id) = state.session_projects.get(session) {
+    if let Some(id) = state.session_places.get(session) {
         return Some(id);
     }
     let selector = selector.trim();

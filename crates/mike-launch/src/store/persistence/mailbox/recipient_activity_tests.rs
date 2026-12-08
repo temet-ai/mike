@@ -89,8 +89,8 @@ async fn recipient_activity_unmoved_requests_generation_keeps_the_held_answer() 
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = fed(&here);
     let recipient = session(&here).await?;
     let first = Utc::now() - chrono::Duration::minutes(10);
@@ -120,7 +120,7 @@ async fn session_mailbox_delivered_mail_carries_no_recipient_activity() -> anyho
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let sender = session(&handle).await?;
     let waiting = session(&handle).await?;
     let delivered = session(&handle).await?;
@@ -167,7 +167,7 @@ async fn recipient_activity_unknown_session_returns_none() -> anyhow::Result<()>
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     assert_eq!(
         handle
             .launch()
@@ -185,7 +185,7 @@ async fn a_request_change_notice_names_its_session() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let recipient = session(&handle).await?;
     let mut listener = PgListener::connect(&db.database_url).await?;
     listener.listen("proxy.row_changed").await?;

@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::operator_turns::PendingChunk;
 use mike::store::test_support::{TestDb, seed_project, seed_session_turns, seed_two_sessions};
 
@@ -10,7 +9,7 @@ async fn claim_replace_chunks_mark_embedded_chain() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let project_id = seed_project(handle.pool(), &unique("w3-embed-chain")).await?;
     let session = uuid::Uuid::new_v4().to_string();

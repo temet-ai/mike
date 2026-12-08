@@ -53,7 +53,7 @@ async fn post_proxy_tool_answers_with_the_roster() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let id = Uuid::new_v4().to_string();
-    state.session_projects.set(id.clone(), PROJECT_ID);
+    state.session_places.set(id.clone(), PROJECT_ID);
     let Ok(Json(answer)) = post_proxy_tool(
         State(state.clone()),
         Path((id, roster::TOOL_NAME.to_owned())),

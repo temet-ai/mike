@@ -38,8 +38,8 @@ impl Fixture {
             return Ok(None);
         };
         let db = test_db.acquire_isolated().await?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
-        let peer = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
+        let peer = db.persist().await?;
         let components = super::spawn_test_seams::default_v2_bundle_components("test-model");
         let bundle_id = persist
             .eval()

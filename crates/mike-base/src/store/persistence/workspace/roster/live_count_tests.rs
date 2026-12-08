@@ -41,7 +41,7 @@ async fn live_count_over_mixed_members_equals_the_live_scope_roster() -> anyhow:
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = unique_project("live-count-mixed");
     let me = Uuid::new_v4();
     let quiet_channel = Uuid::new_v4();
@@ -89,8 +89,8 @@ async fn live_count_without_a_notice_is_held_and_after_one_is_read_again() -> an
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = fed(&here);
     let project = unique_project("live-count-held");
     let me = Uuid::new_v4();
@@ -128,7 +128,7 @@ async fn live_count_for_a_stale_peer_is_read_again_after_its_request_notice() ->
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
     let feed = fed(&here);
     let project = unique_project("live-count-revive");
     let me = Uuid::new_v4();

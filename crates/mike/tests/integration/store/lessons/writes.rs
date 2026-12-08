@@ -1,7 +1,6 @@
 use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use sqlx::postgres::PgPoolOptions;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::lessons::NewLessonWrite;
 use mike::store::persistence::test_support;
 
@@ -15,7 +14,7 @@ async fn create_lesson_resolves_agent_and_session_fks() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -96,7 +95,7 @@ async fn create_harvested_lesson_sets_source_and_topic() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -156,7 +155,7 @@ async fn delete_lesson_archives_and_never_destroys_the_row() -> anyhow::Result<(
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

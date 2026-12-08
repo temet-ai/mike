@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-11-23
+updated: 2026-12-08
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -285,6 +285,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 - `locations_origin_url`: `origin_url` (BTree, partial: not null)
 - `locations_parent`: `parent_location_uuid` (BTree, partial: not null)
 - `locations_machine_root_prefix`: `(machine_uuid, root_path text_pattern_ops)` (BTree) — prefix lookups of `projects.deepest_location`
+- `locations_location_project_key`: UNIQUE `(location_uuid, project_id)` and `locations_location_machine_key`: UNIQUE `(location_uuid, machine_uuid)` (`20261210100000_locations_place_keys.sql`, #630) — the targets of the session place keys on `sessions.sessions`
 
 **Project state triggers:**
 - `trg_locations_rearm_replacement` — BEFORE UPDATE OF `root_path`, `machine_uuid`, `project_id`, `gone_at`; `projects.rearm_location_replacement()` sets `replacement_done_at` to NULL when the root, machine or project changes or a gone location returns.
@@ -349,10 +350,43 @@ Columns added by the judgement-context migrations (definition as migrated):
 
 | Column | Definition |
 |---|---|
-| `location_uuid` | uuid REFERENCES projects.locations(location_uuid) |
+| `location_uuid` | uuid REFERENCES projects.locations(location_uuid). Since #630 also part of the place keys below: a located session's project and machine are its location's |
 | `cwd` | text. The session's working directory, from its workspace registration |
 | `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261208100004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
-| `machine_uuid` | uuid, no foreign key. Machine (`projects.machines`) whose mike first captured the session: stamped once when the session row is first written (`insert_request_initial`, only while NULL), backfilled from `location_uuid`'s machine by migration `20261118020000_session_machine.sql`, retagged by `merge_machine_identity`. Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}` and the workspace roster. A machine may stamp before it registers, so there is no foreign key; the name comes from a LEFT JOIN. Unindexed: the filter runs over a table of thousands of rows. |
+| `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261210100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
+
+**The session tree (#630, `20261210100000`–`20261210100011`).** A session hangs off a machine, and a
+located session off its location, whose project and machine it shares:
+
+| Constraint | Definition |
+|---|---|
+| `sessions_machine_fkey` | `machine_uuid` → `projects.machines(machine_uuid)`, `DEFERRABLE INITIALLY DEFERRED`: a binary older than #630 deletes a merged legacy machine before it retags that machine's sessions |
+| `sessions_location_project_fkey` | `(location_uuid, project_id)` → `projects.locations(location_uuid, project_id)`, deferred, no cascade. A writer that changes a location's project moves its sessions and their copies in the same transaction (`project_merge::move_project_rows`, `project_state::place::move_session`) |
+| `sessions_location_machine_fkey` | `(location_uuid, machine_uuid)` → `projects.locations(location_uuid, machine_uuid)`, `ON UPDATE CASCADE`, deferred: a location moved to another machine carries its sessions' machine |
+| `sessions_located_has_machine` | CHECK `location_uuid IS NULL OR machine_uuid IS NOT NULL` |
+
+Each was added `NOT VALID` and validated by its own migration, which first repairs what would break it:
+`…07` clears machines `projects.machines` does not hold; `…08` unlocates a session whose machine differs
+from its location's (it keeps its project, so placement can find it a location on its own machine); `…09`
+raises an exception naming the first ten ids when a located session's project differs from its location's,
+because only `move_session` can move its copies; `…10` gives located rows without a machine their
+location's.
+
+**Trigger:** `sessions_fill_machine_from_location` — BEFORE INSERT OR UPDATE OF `location_uuid`,
+`machine_uuid`; `sessions.fill_machine_from_location()` gives a located row written with no machine its
+location's machine, so an older binary's location write stays valid under the keys. #665 removes it once
+all five machines run #630.
+
+**Rows are created in one place.** `session_tree::admit::admit` (`store/persistence/session_tree/admit.rs`)
+is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` holds this).
+
+### `sessions.session_places` (view)
+
+Added by `20261210100011_session_places.sql` (#630). The one reader of a session's place: one row per
+session, `session_id`, `session_uuid`, `machine_uuid`, `machine_name`, `location_uuid`, `root_path`,
+`project_id`, `project_uuid`, `project_resolution`. Joins `projects.projects` and left-joins
+`projects.locations` and `projects.machines`. Read by `PersistHandle::session_place(SessionRef)` and
+`session_places(&[i64])` (`session_tree/place.rs`).
 
 ### `sessions.session_goals`
 

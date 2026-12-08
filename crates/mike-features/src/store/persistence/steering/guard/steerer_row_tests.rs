@@ -20,8 +20,8 @@ async fn machines() -> anyhow::Result<Option<Machines>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = ChangeFeed::new();
     here.attach_change_feed(feed.clone());
     Ok(Some(Machines {

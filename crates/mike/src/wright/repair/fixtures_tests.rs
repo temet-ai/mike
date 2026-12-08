@@ -12,7 +12,6 @@ use super::port::{LiveBuild, RepairEngineer, RepairJob, RepairRun};
 use super::runner::ProcessRunner;
 use super::scratch_tests::{CHECK_NAME, Scratch, ScratchGh, write};
 use super::worktree::RepoLayout;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 use crate::store::persistence::wright::{FixBatchRow, ProblemRow, RepairRow};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
@@ -121,7 +120,7 @@ impl Bench {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let scratch = Arc::new(Scratch::create()?);
         let repo = RepoLayout::discover(&ProcessRunner, &scratch.root).await?;
         let ctx = RepairContext {

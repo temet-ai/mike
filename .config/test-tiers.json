@@ -138,7 +138,8 @@
     "release_contracts",
     "reminder_on_token",
     "schema",
-    "state_store_inventory"
+    "state_store_inventory",
+    "tree_guard"
   ],
   "fast_mike_cli_modules": [
     "claude_wrapper",

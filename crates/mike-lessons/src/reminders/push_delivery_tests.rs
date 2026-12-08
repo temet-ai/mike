@@ -52,7 +52,7 @@ async fn apply_reminders_appends_instead_of_pushing_to_a_live_channel() -> anyho
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
@@ -112,7 +112,7 @@ async fn apply_agent_lessons_appends_instead_of_pushing_to_a_live_channel() -> a
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
@@ -165,7 +165,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());

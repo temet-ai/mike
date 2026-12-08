@@ -17,7 +17,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

@@ -1,4 +1,3 @@
-use super::*;
 use crate::store::persistence::test_support;
 
 async fn set_closed_hours_ago(pool: &sqlx::PgPool, turn_id: i64, hours: i32) -> anyhow::Result<()> {
@@ -28,7 +27,7 @@ async fn unjudged_backlog_counts_only_old_eligible_turns() -> anyhow::Result<()>
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -88,7 +87,7 @@ async fn unjudged_backlog_is_empty_when_every_turn_is_fresh() -> anyhow::Result<
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

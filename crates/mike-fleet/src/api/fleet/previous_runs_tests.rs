@@ -1,9 +1,9 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::test_support;
 use crate::store::persistence::test_support::seed_project;
 use crate::store::persistence::work_threads::{
     CheckpointInput, EntryInput, HistoryEntry, MetaUpdate,
 };
-use crate::store::persistence::{PersistHandle, test_support};
 use chrono::Utc;
 use uuid::Uuid;
 
@@ -54,7 +54,7 @@ async fn the_next_definition_sees_the_previous_runs_findings() -> anyhow::Result
         eprintln!("MIKE_TEST_ADMIN_URL unset; previous runs DB test NOT RUN");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let path = format!("/tmp/previous-runs-{}", Uuid::new_v4());
     let project = seed_project(persist.pool(), &path).await?;
     let def = FleetDefinition::default();

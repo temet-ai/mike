@@ -9,7 +9,6 @@ use super::support::{
     seed_project_and_session,
 };
 use crate::store::RequestStore;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
 
@@ -18,7 +17,7 @@ async fn verifier_gate_forces_fire_when_mailbox_pending() -> anyhow::Result<()> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

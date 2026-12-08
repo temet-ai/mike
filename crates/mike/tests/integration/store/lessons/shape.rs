@@ -25,7 +25,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

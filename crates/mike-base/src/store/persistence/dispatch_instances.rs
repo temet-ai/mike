@@ -1,4 +1,4 @@
-use super::id_resolvers::resolve_session_id;
+use super::session_tree::{SightedVia, admit};
 use super::{PersistError, PersistHandle};
 
 impl PersistHandle {
@@ -8,10 +8,7 @@ impl PersistHandle {
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("create_instances_for_dispatches", async {
             let session_db_id: i64 = self
-                .cached_session_or_ensure(
-                    session_id,
-                    resolve_session_id(&self.pool, session_id, None, None),
-                )
+                .cached_session_or_ensure(session_id, self.admit_dispatch_session(session_id))
                 .await?;
 
             sqlx::query_file!(
@@ -24,5 +21,11 @@ impl PersistHandle {
             Ok(())
         })
         .await
+    }
+
+    async fn admit_dispatch_session(&self, session_id: &str) -> Result<i64, PersistError> {
+        let sighting = self.sighting_of(session_id, SightedVia::Dispatch)?;
+        let mut conn = self.pool.acquire().await?;
+        Ok(admit(&mut conn, &sighting).await?.session_id)
     }
 }

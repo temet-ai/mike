@@ -178,6 +178,11 @@ impl Wired {
                 store: self.store.clone(),
             },
         ));
+        let session_places = self
+            .persist
+            .as_ref()
+            .map(|persist| persist.session_place_map())
+            .unwrap_or_default();
         let base = BaseState {
             store: self.store,
             client: self.client,
@@ -201,8 +206,7 @@ impl Wired {
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
             code_notes: Arc::new(mike_base::code_notes::CodeNotes::default()),
-            session_projects: crate::store::persistence::project_state::SessionProjectMap::default(
-            ),
+            session_places,
         };
         (base, remote_control_streams, injection_gate)
     }
@@ -231,7 +235,7 @@ async fn start_project_state(state: &AppState) {
     let locations = refresh::generation_subscription(&state.change_feed);
     let sessions = refresh::session_subscription(&state.change_feed);
     refresh::refresh_locations(persist).await;
-    refresh::load_session_projects(persist, &state.session_projects).await;
+    refresh::load_session_projects(persist, &state.session_places).await;
     spawn_project_state_followers(state, persist, locations, sessions);
 }
 
@@ -269,7 +273,7 @@ fn spawn_project_state_followers(
         state.change_feed.clone(),
         sessions,
         state.shutdown(),
-        state.session_projects.clone(),
+        state.session_places.clone(),
     );
     if let Some(filters) = state.filter_service() {
         filters.spawn_rule_follower(state.change_feed.clone(), state.shutdown());

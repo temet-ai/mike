@@ -124,7 +124,7 @@ async fn a_pass_that_reports_the_same_failure_again_is_not_a_new_observation() -
 #[tokio::test]
 async fn competing_workers_open_one_problem_per_check_scope_and_resource() -> anyhow::Result<()> {
     let db = Db::boot().await?;
-    let other = PersistHandle::connect(&db.db.database_url).await?;
+    let other = db.db.persist().await?;
     let outcome = CheckOutcome::Complete(vec![
         finding("stream aborted", 5),
         finding("stream aborted", 5),

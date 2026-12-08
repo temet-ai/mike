@@ -75,7 +75,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         lesson_snapshot: &lesson_snapshot,
         session_id,
         cwd: &signals.cwd,
-        project_id: signals.project_id,
+        project_id: signals.project_id(),
         turn_origin,
         request_id,
         is_tool_loop: signals.is_tool_loop,

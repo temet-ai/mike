@@ -21,7 +21,7 @@ async fn fleet() -> anyhow::Result<Option<(TestDbHandle, PersistHandle, FleetRow
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

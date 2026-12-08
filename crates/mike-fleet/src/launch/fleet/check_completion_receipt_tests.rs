@@ -38,7 +38,7 @@ async fn a_finished_receipt_with_a_newer_row_is_kept_against_its_own_row_and_blo
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let run = format!("superseded-{}", Uuid::new_v4());
     run_row(&persist, &run).await?;
     let older = persist
@@ -80,7 +80,7 @@ async fn a_cancelled_receipt_that_cannot_be_recorded_does_not_block_later_checks
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let run = format!("cancelled-{}", Uuid::new_v4());
     run_row(&persist, &run).await?;
     let repo = tempfile::tempdir()?;

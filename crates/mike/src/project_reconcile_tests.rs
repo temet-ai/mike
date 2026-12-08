@@ -87,7 +87,7 @@ async fn unplaced_project_sharing_a_located_origin_is_merged_and_its_items_move(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let live = located_project(&handle, "/Users/dawid/projects/traceroot").await?;
     let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
     let path = checkout(tmp.path(), "traceroot", Some(REMOTE))?;
@@ -135,7 +135,7 @@ async fn unplaced_project_with_a_unique_origin_gets_its_own_location() -> anyhow
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
     let path = checkout(
         tmp.path(),
@@ -172,7 +172,7 @@ async fn unplaced_project_in_a_scratch_folder_is_left_alone() -> anyhow::Result<
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     located_project(&handle, "/Users/dawid/projects/traceroot").await?;
     let tmp = tempfile::tempdir_in("/tmp")?;
     let path = checkout(tmp.path(), "traceroot", Some(REMOTE))?;
@@ -193,7 +193,7 @@ async fn unplaced_project_of_another_machines_path_is_left_alone() -> anyhow::Re
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     located_project(&handle, "/Users/dawid/projects/traceroot").await?;
     let phantom = seed_project(handle.pool(), "/Users/nobody/elsewhere/traceroot").await?;
     let here = machine(&handle).await?;
@@ -212,7 +212,7 @@ async fn unplaced_project_with_sessions_is_not_merged_by_origin_alone() -> anyho
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     located_project(&handle, "/Users/dawid/projects/traceroot").await?;
     let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?;
     let path = checkout(tmp.path(), "traceroot", Some(REMOTE))?;

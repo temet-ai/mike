@@ -67,7 +67,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = uuid::Uuid::new_v4().to_string();
 
         let first = request(98_101, &session, 0, serde_json::json!([msg("user", "one")]));
@@ -117,7 +117,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = uuid::Uuid::new_v4().to_string();
 
         let first = request(
@@ -147,7 +147,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = uuid::Uuid::new_v4().to_string();
 
         let main = request(
@@ -181,7 +181,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = uuid::Uuid::new_v4().to_string();
 
         let first = request(
@@ -229,7 +229,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = uuid::Uuid::new_v4().to_string();
         let other = uuid::Uuid::new_v4().to_string();
 

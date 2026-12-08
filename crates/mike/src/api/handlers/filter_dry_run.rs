@@ -66,8 +66,7 @@ async fn dry_run_project(
     if let Some(selector) = selector.map(str::trim).filter(|s| !s.is_empty()) {
         return dry_run_select(state, selector).await.map(Some);
     }
-    let (Some(persist), Some(id)) = (state.persist(), state.session_projects.get(session_id))
-    else {
+    let (Some(persist), Some(id)) = (state.persist(), state.session_places.get(session_id)) else {
         return Ok(None);
     };
     persist

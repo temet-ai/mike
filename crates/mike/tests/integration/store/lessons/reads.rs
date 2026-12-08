@@ -15,7 +15,7 @@ async fn find_similar_lessons_agent_scope_filters() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -152,7 +152,7 @@ async fn list_lessons_by_topic_matches_exact_and_excludes_archived() -> anyhow::
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -226,7 +226,7 @@ async fn list_recall_lessons_limits_each_topic_newest_first() -> anyhow::Result<
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

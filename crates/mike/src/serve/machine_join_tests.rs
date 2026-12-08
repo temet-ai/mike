@@ -46,3 +46,46 @@ async fn serve_without_persistence_starts_without_join() -> anyhow::Result<()> {
     assert!(booted.load(Ordering::SeqCst));
     Ok(())
 }
+
+struct FakeHost(Option<uuid::Uuid>);
+
+impl super::JoinedHost for FakeHost {
+    fn joined_machine(&self) -> Option<uuid::Uuid> {
+        self.0
+    }
+}
+
+#[test]
+fn require_joined_machine_refuses_empty_handle() {
+    let refused = super::require_joined_machine(&FakeHost(None));
+    let Err(error) = refused else {
+        panic!("a handle with no joined machine was accepted");
+    };
+    assert!(format!("{error:#}").contains("no joined machine"));
+    let machine = uuid::Uuid::new_v4();
+    assert_eq!(
+        super::require_joined_machine(&FakeHost(Some(machine))).ok(),
+        Some(machine)
+    );
+}
+
+#[tokio::test]
+async fn serve_stops_before_binding_without_machine() -> anyhow::Result<()> {
+    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = probe.local_addr()?;
+    drop(probe);
+    let bound = AtomicBool::new(false);
+    let outcome = super::bind_when_joined(Some(&FakeHost(None)), || async {
+        bound.store(true, Ordering::SeqCst);
+        Ok(tokio::net::TcpListener::bind(addr).await?)
+    })
+    .await;
+    assert!(outcome.is_err(), "serving went on without a joined machine");
+    assert!(!bound.load(Ordering::SeqCst), "the listener was bound");
+    let free = tokio::net::TcpListener::bind(addr).await;
+    assert!(
+        free.is_ok(),
+        "the proxy port was taken although serving stopped"
+    );
+    Ok(())
+}

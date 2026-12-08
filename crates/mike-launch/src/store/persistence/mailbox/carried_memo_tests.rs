@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use crate::change_feed::ChangeFeed;
 use crate::store::models::RowChangedTable;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 const DELIVER: &str =
@@ -24,8 +23,8 @@ async fn carried_mail_check_after_finding_nothing_delivered_answers_from_memory_
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = ChangeFeed::new();
     here.attach_change_feed(feed.clone());
     let session = Uuid::new_v4();

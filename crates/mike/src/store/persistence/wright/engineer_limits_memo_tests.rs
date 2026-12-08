@@ -36,7 +36,7 @@ fn wall_limit(wall_seconds: i32) -> LimitsPatch {
 #[tokio::test]
 async fn engineer_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> anyhow::Result<()> {
     let env = Env::boot().await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     let first = here.web().wright_engineer_limits().await?.wall_seconds;
     let next = other_wall(first);
@@ -67,7 +67,7 @@ async fn engineer_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> a
 #[tokio::test]
 async fn engineer_limits_patched_through_the_same_handle_are_read_fresh() -> anyhow::Result<()> {
     let env = Env::boot().await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let _feed = fed(&here);
     let first = here.web().wright_engineer_limits().await?.wall_seconds;
     let next = other_wall(first);

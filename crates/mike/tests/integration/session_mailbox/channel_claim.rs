@@ -1,6 +1,5 @@
 use crate::seed::{seed_project, seed_session};
 use crate::test_db::TestDb;
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::fleet_repo::FleetPersist as _;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use mike::store::persistence::mailbox::AckOutcome;
@@ -13,7 +12,7 @@ async fn claim_is_exactly_once_and_wins_over_in_band_delivery() -> anyhow::Resul
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     let project_id = seed_project(pool, &format!("/proj/channel-claim-{}", Uuid::new_v4())).await?;
@@ -86,7 +85,7 @@ async fn concurrent_claims_never_double_deliver_the_same_message() -> anyhow::Re
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     let project_id = seed_project(
@@ -124,7 +123,7 @@ async fn released_mail_is_claimable_again() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     let project_id =

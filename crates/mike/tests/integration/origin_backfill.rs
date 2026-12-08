@@ -34,7 +34,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "origin-backfill").await?;
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

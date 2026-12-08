@@ -2,7 +2,6 @@ use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::lessons::NewLessonWrite;
 use mike::store::persistence::test_support;
 
@@ -15,7 +14,7 @@ async fn session_lessons_counts_distinct_lesson_not_injections() -> anyhow::Resu
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -122,7 +121,7 @@ async fn session_lessons_excludes_injections_from_other_sessions() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -218,7 +217,7 @@ async fn session_lessons_empty_session_returns_empty_lists_and_unknown_session_r
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -258,7 +257,7 @@ async fn session_lessons_returns_the_sessions_delivery_arm_and_none_without_one(
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

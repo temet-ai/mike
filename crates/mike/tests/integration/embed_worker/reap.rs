@@ -1,6 +1,5 @@
 use crate::test_db::{self, TestDb};
 
-use mike::store::persistence::PersistHandle;
 use sqlx::PgPool;
 
 async fn seed_open_turn(
@@ -67,7 +66,7 @@ async fn reap_closes_turn_idle_past_threshold() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "embed-worker-reap-idle").await?;
@@ -97,7 +96,7 @@ async fn reap_does_not_close_turn_within_threshold() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "embed-worker-reap-fresh").await?;
@@ -130,7 +129,7 @@ async fn reap_is_idempotent_on_rerun() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "embed-worker-reap-idempotent").await?;
@@ -160,7 +159,7 @@ async fn reaped_turn_is_visible_to_embed_candidate_query() -> anyhow::Result<()>
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "embed-worker-reap-visible").await?;
@@ -194,7 +193,7 @@ async fn health_counts_open_and_closed_unembedded_separately() -> anyhow::Result
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "embed-worker-health-split").await?;
@@ -236,7 +235,7 @@ async fn earliest_open_turn_seen_at_is_the_quietest_open_session_and_skips_close
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     assert_eq!(handle.earliest_open_turn_seen_at().await?, None);

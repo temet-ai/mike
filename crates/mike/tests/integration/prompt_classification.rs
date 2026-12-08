@@ -31,7 +31,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "prompt-classification").await?;
     let session_id = insert_session(handle.pool(), project_id, Utc::now()).await?;
     let base =

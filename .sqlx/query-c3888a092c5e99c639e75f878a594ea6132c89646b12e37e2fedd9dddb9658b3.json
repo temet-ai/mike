@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n            SET location_uuid = w.location_uuid, machine_uuid = w.machine_uuid\n           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)\n           JOIN projects.locations w ON w.location_uuid = p.winner\n          WHERE s.location_uuid = p.loser AND s.project_id = w.project_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3888a092c5e99c639e75f878a594ea6132c89646b12e37e2fedd9dddb9658b3"
+}

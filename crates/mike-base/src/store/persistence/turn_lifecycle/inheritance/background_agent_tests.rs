@@ -55,7 +55,7 @@ async fn background_agent_outliving_its_turn_keeps_every_request_on_the_dispatch
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
 
     let mut dispatching = primary(&session, 637_001);
@@ -123,7 +123,7 @@ async fn agent_label_side_call_takes_the_turn_that_started_its_agent() -> anyhow
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
 
     let mut dispatching = primary(&session, 638_001);
@@ -185,7 +185,7 @@ async fn agent_in_a_spawned_session_takes_its_own_sessions_dispatching_turn() ->
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (parent, child) = (
         uuid::Uuid::new_v4().to_string(),
         uuid::Uuid::new_v4().to_string(),

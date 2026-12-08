@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects.machines (machine_uuid, name, host_name)\n         VALUES ($1, 'mike-test-host', 'mike-test-host')\n         ON CONFLICT (machine_uuid) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "42cd8ffcfb6c55651f2b837f91ac03885ccacab8137869ae7ce19de136dc4eba"
+}

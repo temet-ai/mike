@@ -7,7 +7,6 @@ use crate::change_feed::ChangeFeed;
 use crate::filter::FilterKind;
 use crate::filter::rule_test_support::new_drop_rule;
 use crate::store::models::RowChangedTable;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::project_state::refresh::FILTER_RULES;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
@@ -32,7 +31,7 @@ async fn filter_rule_written_by_other_process_reaches_running_service() -> anyho
     let shutdown = CancellationToken::new();
     let follower = service.spawn_rule_follower(feed.clone(), shutdown.clone());
 
-    let other = PersistHandle::connect(&fx.db.database_url).await?;
+    let other = fx.db.persist().await?;
     let rule = new_drop_rule(FilterKind::XmlTag, "other-process");
     other.proxy().insert_filter_rule(&rule).await?;
     let holds = || config.load().rules.iter().any(|r| r.uuid == rule.uuid);

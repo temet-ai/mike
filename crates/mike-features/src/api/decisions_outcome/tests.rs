@@ -53,7 +53,7 @@ async fn post_outcome_writes_one_review_and_refuses_the_rest() -> anyhow::Result
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
     let record = seed_record(&handle).await?;

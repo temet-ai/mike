@@ -28,7 +28,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = factory.acquire().await?;
-    Ok(Some(PersistHandle::connect(&db.database_url).await?))
+    Ok(Some(db.persist().await?))
 }
 
 async fn record_injection(

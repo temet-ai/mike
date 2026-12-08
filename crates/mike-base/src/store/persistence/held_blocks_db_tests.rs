@@ -1,7 +1,6 @@
 use uuid::Uuid;
 
 use crate::held_blocks::{BlockKey, Carrier, Delivered, RequestRef};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 fn delivered(source: &str, sha: &str, carrier: Carrier, repeat_of: Option<u64>) -> Delivered {
@@ -20,7 +19,7 @@ async fn latest_held_blocks_reads_only_the_newest_root() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     handle
         .record_injected_blocks(
@@ -56,7 +55,7 @@ async fn latest_held_blocks_for_an_unseen_session_is_none() -> anyhow::Result<()
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     assert!(handle.latest_held_blocks(Uuid::new_v4()).await?.is_none());
     db.cleanup().await
 }
@@ -66,7 +65,7 @@ async fn load_held_blocks_rebuilds_the_record_after_a_restart() -> anyhow::Resul
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     let id = session.to_string();
     let block = "<system-reminder source=\"proxy-workspace-briefing\">\nroster\n</system-reminder>";
@@ -103,7 +102,7 @@ async fn recent_held_blocks_reads_each_sessions_newest_root_without_missed_rows(
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let since = chrono::Utc::now() - chrono::Duration::hours(24);
     let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
     handle

@@ -10,6 +10,7 @@ pub mod launch_brief;
 pub mod ledger;
 pub mod reap;
 pub mod registration;
+mod registration_place;
 pub mod roster;
 pub mod runtime_launch;
 pub mod side_call_roster;
@@ -37,6 +38,9 @@ pub struct RegisteredWorkspaceSession {
     pub project_resolution: String,
     pub registered_via: &'static str,
     pub lease_expires_at: DateTime<Utc>,
+    pub machine_uuid: uuid::Uuid,
+    pub location_uuid: Option<uuid::Uuid>,
+    pub root_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]

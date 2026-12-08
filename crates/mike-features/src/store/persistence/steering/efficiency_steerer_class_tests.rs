@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::steerer::rollout_params::{RolloutParams, SteererClass};
-use crate::store::persistence::{PersistHandle, test_support};
+use crate::store::persistence::test_support;
 
 const EFFICIENCY_STEERER_CLASS_MIGRATION: &str = include_str!(
     "../../../../../mike-base/src/store/persistence/migrations/20260928070000_efficiency_steerer_class.sql"
@@ -49,7 +49,7 @@ async fn efficiency_steerer_class_migration_classifies_a_fresh_database() -> any
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     assert_classified(handle.pool()).await?;
 
@@ -62,7 +62,7 @@ async fn efficiency_steerer_class_migration_keeps_an_operator_override() -> anyh
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     sqlx::query(

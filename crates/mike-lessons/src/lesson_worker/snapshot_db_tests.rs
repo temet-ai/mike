@@ -77,7 +77,7 @@ async fn lesson_snapshot_same_project_two_machines_same_lessons() -> anyhow::Res
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (omit, mac) = (Uuid::new_v4(), Uuid::new_v4());
     crate::store::persistence::test_support::seed_machine(handle.pool(), omit).await?;
     crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?;
@@ -102,7 +102,8 @@ async fn lesson_snapshot_same_project_two_machines_same_lessons() -> anyhow::Res
         .session_projects_of(&[linux_session, mac_session])
         .await?;
     assert_eq!(placed.len(), 2);
-    for (session, project_id) in placed {
+    for (session, place) in placed {
+        let project_id = place.map(|place| place.project_id);
         assert_eq!(
             project_id,
             Some(project),

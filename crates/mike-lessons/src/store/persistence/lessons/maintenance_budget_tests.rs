@@ -1,13 +1,13 @@
 use super::maintenance_budget::{MaintenancePass, RefusalReason};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::{PersistHandle, test_support};
+use crate::store::persistence::test_support;
 
 #[tokio::test]
 async fn maintenance_counter_is_atomic_apart_from_the_proposer_counter() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     assert!(!handle.lessons().reserve_lesson_maintenance_call(0).await?);
     let (first, second) = tokio::join!(
         handle.lessons().reserve_lesson_maintenance_call(1),
@@ -34,7 +34,7 @@ async fn maintenance_reservation_fails_when_the_store_is_unreachable() -> anyhow
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle.pool().close().await;
     assert!(
         handle
@@ -66,7 +66,7 @@ async fn a_refusal_is_logged_once_an_hour_per_pass_and_listed_while_recent() -> 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let shape = |reason| {
         handle
             .lessons()

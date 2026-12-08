@@ -100,7 +100,7 @@ async fn dialog_on_an_answered_choice_names_the_dialog_jev_picked() -> anyhow::R
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply("permission_prompt")).await;
     let decider = decider(&server, &persist)?;
     let found = dialog(Some(&decider), "Allow this command?\n1. Yes\n2. No").await;
@@ -114,7 +114,7 @@ async fn dialog_with_a_failing_client_falls_back_to_the_screen_rule() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let found = dialog(Some(&decider), TRUST).await;

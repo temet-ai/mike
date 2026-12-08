@@ -1,8 +1,6 @@
 use chrono::{DateTime, Utc};
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 
-use mike::store::persistence::PersistHandle;
-
 use super::support::{seed_request_at, seed_session, seed_session_with_ids};
 use crate::test_db::TestDb;
 
@@ -13,7 +11,7 @@ async fn first_send_eligibility_excludes_consumed_and_dead_lettered_rows() -> an
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
@@ -93,7 +91,7 @@ async fn dead_letter_expired_undelivered_reaps_only_the_expired_undelivered_row(
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
@@ -207,7 +205,7 @@ async fn backfill_predicate_dead_letters_every_stranded_row_regardless_of_age() 
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
@@ -276,7 +274,7 @@ async fn dead_letter_expired_undelivered_skips_recipient_with_activity_in_any_la
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)

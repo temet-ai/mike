@@ -51,7 +51,7 @@ async fn disable_all_pending_wakes_after_finding_none_stays_quiet_until_interven
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let feed = fed(&handle);
     assert!(
         handle
@@ -97,7 +97,7 @@ async fn disable_all_pending_wakes_after_a_resync_runs_again() -> anyhow::Result
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let feed = fed(&handle);
     assert!(
         handle
@@ -136,7 +136,7 @@ async fn recover_stale_wakes_after_finding_none_stays_quiet_until_interventions_
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let feed = fed(&handle);
     let now = chrono::Utc::now();
     assert!(
@@ -179,7 +179,7 @@ async fn recover_stale_wakes_after_a_change_rechecks_once_the_claim_can_be_stale
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let _feed = fed(&handle);
     let wake = delivering_wake(&handle, 10).await?;
     let now = chrono::Utc::now();
@@ -225,7 +225,7 @@ async fn claim_due_wakes_after_finding_none_stays_quiet_until_interventions_chan
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let feed = fed(&handle);
     let now = chrono::Utc::now();
     assert!(
@@ -267,7 +267,7 @@ async fn claim_due_wakes_with_a_later_pending_wake_rechecks_once_it_is_due() -> 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let _feed = fed(&handle);
     let wake = pending_wake(&handle).await?;
     sqlx::query(

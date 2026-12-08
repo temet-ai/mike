@@ -2,7 +2,6 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{LEASE_ROLE, Scanned, TICK, store, tick};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::TestDb;
 
 #[tokio::test]
@@ -11,7 +10,7 @@ async fn scanner_tick_without_lease_reads_nothing() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let base = PersistHandle::connect(&db.database_url).await?;
+    let base = db.persist().await?;
     let holder = base.clone().as_machine(Uuid::new_v4());
     let follower = base.clone().as_machine(Uuid::new_v4());
     assert!(holder.holds_worker_role(LEASE_ROLE, TICK).await);
@@ -39,9 +38,7 @@ async fn scanner_tick_with_nothing_newly_settled_skips_the_cursor_read() -> anyh
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let holder = PersistHandle::connect(&db.database_url)
-        .await?
-        .as_machine(Uuid::new_v4());
+    let holder = db.persist().await?.as_machine(Uuid::new_v4());
     let shutdown = CancellationToken::new();
     let mut scanned = Scanned::default();
     let Some(first) = tick(&holder, &shutdown, &mut scanned).await else {
@@ -80,7 +77,7 @@ async fn advance_cursor_behind_the_stored_cursor_keeps_it() -> anyhow::Result<()
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     store::advance_cursor(pool, 100).await?;

@@ -12,7 +12,6 @@ use mike::filter::FilterConfig;
 use mike::filter::service::{
     FilterRuleCreateInput, FilterRulePatchInput, FilterService, FilterServiceError,
 };
-use mike::store::persistence::PersistHandle;
 use sqlx::PgPool;
 
 const IDENTITY_LINE: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
@@ -40,7 +39,7 @@ fn claude_code_187_body() -> anyhow::Result<Vec<u8>> {
 }
 
 async fn seeded_service(db: &TestDbHandle) -> anyhow::Result<Arc<FilterService>> {
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let seed_pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&seed_pool, "/tmp/issue-187").await?;
@@ -79,7 +78,7 @@ async fn create_reaches_the_live_arcswap_without_a_restart() -> anyhow::Result<(
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let filter_config = Arc::new(ArcSwap::from_pointee(FilterConfig::default()));
     let write_lock = Arc::new(Mutex::new(FilterWriteGuard));
@@ -134,7 +133,7 @@ async fn delete_removes_the_rule_and_it_never_reappears_on_reload() -> anyhow::R
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let filter_config = Arc::new(ArcSwap::from_pointee(FilterConfig::default()));
     let write_lock = Arc::new(Mutex::new(FilterWriteGuard));
@@ -281,7 +280,7 @@ async fn create_does_not_warn_when_no_request_has_ever_been_captured() -> anyhow
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let filter_config = Arc::new(ArcSwap::from_pointee(FilterConfig::default()));
     let write_lock = Arc::new(Mutex::new(FilterWriteGuard));
     let svc = FilterService::reconcile_on_startup(filter_config, write_lock, handle).await?;

@@ -36,7 +36,10 @@ fn goal(session_uuid: Uuid, goal: &str) -> SetSessionIdentity<'_> {
 async fn session_with_listener(
     database_url: &str,
 ) -> anyhow::Result<(PersistHandle, PgListener, Uuid)> {
-    let handle = PersistHandle::connect(database_url).await?;
+    let handle = crate::store::persistence::test_support::join_test_machine(
+        PersistHandle::connect(database_url).await?,
+    )
+    .await?;
     let session = Uuid::new_v4();
     handle
         .launch()

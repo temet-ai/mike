@@ -100,7 +100,7 @@ async fn final_text_leaves_out_suggestion_sidecar_text() -> anyhow::Result<()> {
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let answer = seed_request(&handle.pool, session_id, project_id, "primary", "All done.").await?;
     let suggestion = seed_request(
@@ -125,7 +125,7 @@ async fn final_text_is_empty_when_only_a_sidecar_spoke() -> anyhow::Result<()> {
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (project_id, session_id) = seed_session(&handle.pool).await?;
     let suggestion = seed_request(
         &handle.pool,

@@ -6,7 +6,6 @@ use tokio_util::task::TaskTracker;
 use super::{CLAIM_BACKSTOP, ClaimGate, IMMEDIATE_SETTLE, note_claim, queue_unchanged, settle_for};
 use crate::change_feed::{ChangeFeed, spawn_change_feed};
 use crate::store::models::RowChangedTable;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 const BUNDLE: i64 = 94;
@@ -82,7 +81,7 @@ async fn queue_unchanged_after_an_empty_claim_until_a_judge_queue_notice() -> an
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let feed = ChangeFeed::new();
     let (_events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();

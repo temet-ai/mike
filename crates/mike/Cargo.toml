@@ -126,7 +126,9 @@ futures = "0.3"
 insta = { version = "1", features = ["json"] }
 proptest = "1"
 proptest-derive = "0.9"
+proc-macro2 = "1"
 serial_test = { version = "4", default-features = false }
+syn = { version = "2", default-features = false, features = ["full", "visit", "parsing"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
 wiremock = "0.6"
 
@@ -176,6 +178,10 @@ path = "tests/release_preflight.rs"
 [[test]]
 name = "state_store_inventory"
 path = "tests/state_store_inventory.rs"
+
+[[test]]
+name = "tree_guard"
+path = "tests/tree_guard.rs"
 
 
 [[test]]

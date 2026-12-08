@@ -20,6 +20,7 @@ async fn refresher_state_on_background_pool(
         SchemaPolicy::Migrate,
     )
     .await?;
+    let persist = crate::store::persistence::test_support::join_test_machine(persist).await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.background());
     Ok((state, persist))

@@ -74,7 +74,7 @@ async fn agreed_supersedes_retires_the_superseded_lesson_and_agreed_refines_is_c
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -132,7 +132,7 @@ async fn declared_supersedes_retires_the_old_lesson_and_an_older_detector_versio
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

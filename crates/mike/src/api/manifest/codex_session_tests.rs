@@ -66,7 +66,7 @@ async fn codex_session_native_uuid_returns_canonical_session_and_ambiguity_refus
     let db = test_support::acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("Codex session route requires the test database"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());
     let thread = Uuid::new_v4().to_string();
@@ -90,7 +90,7 @@ async fn codex_session_opaque_thread_preserves_whitespace_and_unknown_refuses() 
     let db = test_support::acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("Codex session route requires the test database"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());
     let thread = format!(" Thread:Case/{} +é ", Uuid::new_v4());

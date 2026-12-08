@@ -35,7 +35,7 @@ async fn live_handoffs_with_a_fed_feed_keep_an_empty_answer_until_a_followup_cha
 -> anyhow::Result<()> {
     let env = Env::boot().await?;
     let id = filed(&env).await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     assert!(here.web().live_wright_handoffs().await?.is_empty());
 
@@ -82,7 +82,7 @@ fn filed_limit(daily_filed: i32) -> super::FollowupLimitsPatch {
 #[tokio::test]
 async fn followup_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> anyhow::Result<()> {
     let env = Env::boot().await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     let first = here.web().wright_followup_limits().await?.daily_filed;
 
@@ -112,7 +112,7 @@ async fn followup_limits_with_a_fed_feed_are_kept_until_the_limits_change() -> a
 #[tokio::test]
 async fn followup_limits_patched_through_the_same_handle_are_read_fresh() -> anyhow::Result<()> {
     let env = Env::boot().await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let _feed = fed(&here);
     let first = here.web().wright_followup_limits().await?.daily_filed;
     here.web()
@@ -155,7 +155,7 @@ async fn children_closed_with_a_fed_feed_is_not_asked_again_until_a_followup_cha
     env.file(child).await?;
     let root = env.record("root_cause", None, finding).await?;
     env.file(root).await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     assert_eq!(
         here.web().wright_followup_children_closed(root).await?,
@@ -193,7 +193,7 @@ async fn tracked_followups_with_a_fed_feed_are_not_read_again_until_a_followup_c
 -> anyhow::Result<()> {
     let env = Env::boot().await?;
     let first = filed(&env).await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     assert_eq!(
         tracked(here.web().tracked_wright_followups().await?),
@@ -227,7 +227,7 @@ async fn tracked_followups_with_a_fed_feed_are_not_read_again_until_a_followup_c
 async fn tracked_followups_closed_through_the_same_handle_are_read_fresh() -> anyhow::Result<()> {
     let env = Env::boot().await?;
     let id = filed(&env).await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let _feed = fed(&here);
     assert_eq!(here.web().tracked_wright_followups().await?.len(), 1);
     anyhow::ensure!(
@@ -246,7 +246,7 @@ async fn open_followups_with_a_fed_feed_are_not_read_again_until_a_followup_chan
     let (problem, episode) = env.problem(CHECK, true).await?;
     let finding = env.finding(problem, episode).await?;
     let first = env.record("hardening", Some("wire"), finding).await?;
-    let here = PersistHandle::connect(&env.db.database_url).await?;
+    let here = env.db.persist().await?;
     let feed = fed(&here);
     let read = here.web().open_wright_followups_with_findings(500).await?;
     assert_eq!(tracked(read.clone()), vec![first]);

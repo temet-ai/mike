@@ -17,7 +17,7 @@ async fn a_setting_is_kept_until_the_config_listener_reloads() -> anyhow::Result
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     write(&handle, 1).await?;
     assert_eq!(handle.setting_value("test.memo").await?, Some(1.into()));
     write(&handle, 2).await?;
@@ -52,7 +52,7 @@ async fn resolved_settings_are_kept_until_a_reload_or_an_own_write() -> anyhow::
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle.settings_changed();
     write(&handle, 1).await?;
     assert_eq!(

@@ -99,7 +99,7 @@ async fn reservation_prevents_turn_drain_and_failed_emission_releases_it() -> an
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, message) = seed(&handle).await?;
     let event = Uuid::new_v4();
     let source = PushSource::Mailbox {
@@ -163,7 +163,7 @@ async fn ack_before_completion_write_is_idempotent_and_stops_redelivery() -> any
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, message) = seed(&handle).await?;
     let event = Uuid::new_v4();
     let source = PushSource::Mailbox {
@@ -231,7 +231,7 @@ async fn reserve_steerer_injection_stamps_pushed_at_and_blocks_double_push() -> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, _session_id, intervention_uuid) = seed_steerer_intervention(&handle).await?;
     let source = PushSource::Steerer { intervention_uuid };
     let event = Uuid::new_v4();
@@ -289,7 +289,7 @@ async fn finish_steerer_injection_failed_emission_clears_pushed_at() -> anyhow::
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, _session_id, intervention_uuid) = seed_steerer_intervention(&handle).await?;
     let source = PushSource::Steerer { intervention_uuid };
     let event = Uuid::new_v4();
@@ -341,7 +341,7 @@ async fn ack_steering_interventions_stamps_acked_at() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, _session_id, intervention_uuid) = seed_steerer_intervention(&handle).await?;
     let source = PushSource::Steerer { intervention_uuid };
     let event = Uuid::new_v4();
@@ -383,7 +383,7 @@ async fn reserve_unclaimed_injection_for_lesson_source_has_no_owning_row() -> an
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     sqlx::query("WITH p AS (INSERT INTO projects.projects(project_path, display_name) VALUES ('/tmp/rc-lesson', 'rc-lesson') RETURNING id) INSERT INTO sessions.sessions(session_uuid, project_id) SELECT $1, id FROM p")
         .bind(session)

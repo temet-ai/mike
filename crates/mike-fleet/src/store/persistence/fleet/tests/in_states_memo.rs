@@ -34,7 +34,7 @@ async fn fleets_in_states_with_a_fed_feed_are_kept_until_a_fleet_changes() -> an
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let other = PersistHandle::connect(&f.db.database_url).await?;
+    let other = f.db.persist().await?;
     let feed = fed(&f.handle);
     assert_eq!(running(&f.handle).await?, 0);
 

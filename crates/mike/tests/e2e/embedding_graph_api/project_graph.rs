@@ -3,7 +3,6 @@ use crate::seed;
 use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 
 use chrono::Utc;
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::session_embeddings::SessionEmbeddingWrite;
 
 use super::support::{planar_unit, seed_project, seed_session};
@@ -13,7 +12,7 @@ async fn project_embedding_graph_populated_returns_nodes_and_siblings() -> anyho
     let Some(proxy) = db_helpers::start_proxy_with_db("http://127.0.0.1:1").await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&proxy.test_db.database_url).await?;
+    let persist = proxy.test_db.persist().await?;
 
     let project_id = seed_project(&proxy.pool, "project-graph-populated").await?;
     let sibling_project_id = seed_project(&proxy.pool, "project-graph-sibling").await?;
@@ -114,7 +113,7 @@ async fn project_embedding_graph_last_status_prefers_live_request_over_stale_cac
     let Some(proxy) = db_helpers::start_proxy_with_db("http://127.0.0.1:1").await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&proxy.test_db.database_url).await?;
+    let persist = proxy.test_db.persist().await?;
 
     let project_id = seed_project(&proxy.pool, "project-graph-live-status").await?;
     let (a_pk, a_uuid) = seed_session(&proxy.pool, project_id, Some("Session A")).await?;

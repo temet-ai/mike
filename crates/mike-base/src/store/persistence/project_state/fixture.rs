@@ -23,7 +23,7 @@ impl Fixture {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let sentinel = handle.sentinel_project_id().await?;
         let machine = Uuid::new_v4();
         let other_machine = Uuid::new_v4();
@@ -40,7 +40,7 @@ impl Fixture {
     }
 
     pub(crate) async fn second_handle(&self, host: Uuid) -> anyhow::Result<PersistHandle> {
-        let handle = PersistHandle::connect(&self.db.database_url).await?;
+        let handle = self.db.persist().await?;
         handle.set_host_machine(host);
         Ok(handle)
     }

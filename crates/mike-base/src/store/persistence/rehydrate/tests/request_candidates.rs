@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
 
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::messages::{canonicalise_body_messages, write_request_messages};
 use crate::store::persistence::reconstruct::strip_bulk_arrays;
 use crate::store::persistence::rehydrate::fetch_request_bodies_batch;
@@ -96,7 +95,7 @@ async fn request_candidates_message_holds_needle_found_without_request_body() ->
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let needle = format!("needle-{}", uuid::Uuid::new_v4());
     let project_id = seed_project(pool, &format!("/tmp/{needle}")).await?;
@@ -164,7 +163,7 @@ async fn request_candidates_system_prompt_holds_needle_found_from_envelope() -> 
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let needle = format!("sysneedle-{}", uuid::Uuid::new_v4());
     let project_id = seed_project(pool, &format!("/tmp/{needle}")).await?;
@@ -193,7 +192,7 @@ async fn request_bodies_batch_rebuilds_bodies_from_envelope_and_messages() -> an
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let project_id = seed_project(pool, &format!("/tmp/batch-{}", uuid::Uuid::new_v4())).await?;
     let base = Utc::now();

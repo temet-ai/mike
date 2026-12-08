@@ -14,7 +14,7 @@ async fn isolated() -> anyhow::Result<Option<(TestDbHandle, PersistHandle)>> {
         return Ok(None);
     };
     let db = factory.acquire_isolated().await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     Ok(Some((db, persist)))
 }
 

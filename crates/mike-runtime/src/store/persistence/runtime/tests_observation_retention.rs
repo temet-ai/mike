@@ -110,7 +110,7 @@ async fn observation_notification_reservation_survives_reopen_without_consuming_
         .runtime()
         .finish_runtime_mail_notification(message, "uncertain", Some("process outcome unknown"))
         .await?;
-    let reopened = crate::store::persistence::PersistHandle::connect(&f.db.database_url).await?;
+    let reopened = f.db.persist().await?;
     assert!(
         !reopened
             .runtime()

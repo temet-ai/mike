@@ -172,7 +172,7 @@ async fn a_blocked_question_goes_to_the_reference_seat_once_and_is_listed_for_th
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (asker, recipient, reference) = (
         Uuid::from_u128(21),
         Uuid::from_u128(22),
@@ -238,7 +238,7 @@ async fn nothing_is_claimed_when_the_fleet_has_no_reference_seat_and_a_question_
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (asker, reference) = (Uuid::from_u128(31), Uuid::from_u128(33));
     open_session(&persist, asker).await?;
     open_session(&persist, reference).await?;
@@ -313,7 +313,7 @@ async fn an_answer_that_changes_a_brief_is_a_new_version_that_later_syncs_keep()
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut facts = facts();
     facts.run_id = "fleet-amend-1".into();
     let seat = Uuid::from_u128(11);
@@ -384,7 +384,7 @@ async fn only_a_part_of_a_brief_can_be_amended() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let author = Uuid::from_u128(41);
     open_session(&persist, author).await?;
     let created = persist
@@ -417,7 +417,7 @@ async fn a_question_to_a_task_with_no_seat_is_held_and_mailed_when_the_seat_star
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (asker, seat, other) = (
         Uuid::from_u128(41),
         Uuid::from_u128(42),

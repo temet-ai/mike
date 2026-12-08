@@ -3,7 +3,6 @@ use uuid::Uuid;
 
 use crate::config::ProxyConfig;
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 #[tokio::test]
@@ -11,7 +10,7 @@ async fn delivery_names_an_instance_whose_agent_is_unresolved() -> anyhow::Resul
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

@@ -55,7 +55,7 @@ async fn a_recomputed_record_replaces_the_stored_one_and_keeps_the_four_numbers(
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (fleet, run_id) = fleet_with_run(&handle).await?;
 
     assert!(
@@ -99,7 +99,7 @@ async fn a_run_with_no_launches_measures_zero_without_failing() -> anyhow::Resul
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     let patterns = RunPatterns {
         operations: "a^",

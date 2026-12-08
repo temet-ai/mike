@@ -1,5 +1,4 @@
 use super::SteererUpdate;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -22,7 +21,7 @@ async fn update_steerer_merges_config_keeping_unsent_keys() -> anyhow::Result<()
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let current: Current = sqlx::query_as(
         "SELECT s.id, s.display_name, s.description, s.enabled, a.code AS authority,
                 m.code AS mode, s.model, s.priority, s.trigger_point, s.invocation

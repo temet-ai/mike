@@ -65,7 +65,7 @@ async fn child_session_never_takes_the_parent_sessions_turn_and_abort_preserves_
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let parent_session = uuid::Uuid::new_v4().to_string();
     let child_session = uuid::Uuid::new_v4().to_string();
     let mut parent = request(&handle, &parent_session, 910001, "primary").await?;
@@ -103,7 +103,7 @@ async fn inline_worker_retains_arrival_turn_when_parent_advances() -> anyhow::Re
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let mut parent = request(&handle, &session, 920001, "primary").await?;
     complete(&handle, &mut parent).await?;
@@ -132,7 +132,7 @@ async fn a_spawned_helper_session_keeps_its_requests_out_of_the_spawning_turn() 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let parent_session = uuid::Uuid::new_v4().to_string();
     let child_session = uuid::Uuid::new_v4().to_string();
     let mut parent = request(&handle, &parent_session, 930001, "primary").await?;
@@ -194,7 +194,7 @@ async fn missing_request_is_noop_and_database_errors_propagate() -> anyhow::Resu
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut tx = handle.pool.begin().await?;
     attribute_inherited_requests(&mut tx, i64::MAX).await?;
     assert_eq!(inherited_request_turn(&mut tx, i64::MAX).await?, None);
@@ -217,7 +217,7 @@ async fn a_later_session_spawned_down_a_chain_gets_no_turn_and_cycles_remain_unk
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let sessions: Vec<String> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
     let mut root = request(&handle, &sessions[0], 940001, "primary").await?;
     complete(&handle, &mut root).await?;
@@ -244,7 +244,7 @@ async fn producer_link_selects_spawning_turn_instead_of_newer_open_turn() -> any
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let mut root = request(&handle, &session, 950001, "primary").await?;
     complete(&handle, &mut root).await?;
@@ -275,7 +275,7 @@ async fn backfill_command_repairs_history_and_advances_past_unknown_requests() -
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let mut root = request(&handle, &session, 960001, "primary").await?;
     complete(&handle, &mut root).await?;

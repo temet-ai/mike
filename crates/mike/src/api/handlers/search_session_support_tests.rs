@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 use super::*;
@@ -23,7 +22,7 @@ pub(crate) async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/find-text-{}", Uuid::new_v4());
     let project_id: i64 = sqlx::query_scalar(
         "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen) \

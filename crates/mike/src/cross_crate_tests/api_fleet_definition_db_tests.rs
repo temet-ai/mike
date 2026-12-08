@@ -26,7 +26,7 @@ impl Harness {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

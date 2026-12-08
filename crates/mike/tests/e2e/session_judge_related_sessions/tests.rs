@@ -181,7 +181,7 @@ async fn judge_composes_related_sessions_block_and_writes_knowledge_not_lessons(
         .mount(&or_mock)
         .await;
 
-    let persist = PersistHandle::connect(&test_db.database_url).await?;
+    let persist = test_db.persist().await?;
     let project_id = seed_project(&pool, "judge-related-sessions-test").await?;
 
     let now = Utc::now();

@@ -11,7 +11,7 @@ async fn handle() -> anyhow::Result<(TestDbHandle, PersistHandle)> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok((db, handle))
 }
 

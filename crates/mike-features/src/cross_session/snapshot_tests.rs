@@ -36,7 +36,7 @@ async fn load_after_reads_the_rollup_again_only_after_an_eval_rollups_change() -
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let feed = ChangeFeed::new();
     let (_events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();

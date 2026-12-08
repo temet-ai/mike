@@ -76,7 +76,7 @@ async fn backfill_resolves_canonical_shape() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let body = json!({"system": three_block_system("You are Claude Code."), "messages": []});
     let request_id = seed_unresolved_request(&handle.pool, &body).await?;
@@ -116,7 +116,7 @@ async fn backfill_dedupes_identical_role_body_across_requests() -> anyhow::Resul
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let baseline_prompts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM system_prompts.system_prompts")
@@ -162,7 +162,7 @@ async fn backfill_records_unknown_shape_when_nothing_is_hashable() -> anyhow::Re
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let body = json!({
         "system": [{"type": "text", "text": "x-anthropic-billing-header: cch=abc;"}],
@@ -198,7 +198,7 @@ async fn backfill_resolves_the_four_block_interactive_shape() -> anyhow::Result<
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let body = json!({
         "system": [
@@ -231,7 +231,7 @@ async fn reclassify_resolves_previously_unknown_rows_only() -> anyhow::Result<()
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let four_block = json!({
         "system": [
@@ -299,7 +299,7 @@ async fn backfill_skips_rows_with_no_body_and_terminates() -> anyhow::Result<()>
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let body = json!({"system": three_block_system("irrelevant"), "messages": []});
     let request_id = seed_unresolved_request(&handle.pool, &body).await?;
@@ -332,7 +332,7 @@ async fn backfill_is_a_noop_on_rerun() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let baseline_prompts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM system_prompts.system_prompts")

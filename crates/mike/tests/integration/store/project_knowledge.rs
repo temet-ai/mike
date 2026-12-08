@@ -95,7 +95,7 @@ async fn project_knowledge_locations_and_revision_scope() -> anyhow::Result<()> 
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
 
     let unique = Uuid::new_v4();
@@ -247,7 +247,7 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let p = seed_project(handle.pool(), "/test/lesson-origin").await?;
     let target = seed_project(handle.pool(), "/test/lesson-target").await?;
@@ -324,7 +324,7 @@ async fn project_knowledge_work_thread_search_and_read_are_project_scoped() -> a
         return Ok(());
     };
     let db = test_db.acquire().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let launch_db = handle.launch();
     let suffix = Uuid::new_v4().simple().to_string();

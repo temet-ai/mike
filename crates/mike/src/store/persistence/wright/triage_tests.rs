@@ -19,7 +19,7 @@ impl Env {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         sqlx::query(
             "INSERT INTO wright.checks (name, source, cadence, expects, probe, query)
              VALUES ($1, 'capture_db', 'regular', 'nothing is slow', 'sql', 'SELECT 1')",

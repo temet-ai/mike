@@ -307,7 +307,7 @@ async fn project_lookups_return_one_identity_and_the_list_carries_it() -> anyhow
         return Ok(());
     };
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     state.persist = Some(handle.clone());
     let inspect = Inspect::start(state).await?;
     let project = define_project_with_locations(&inspect, &handle).await?;

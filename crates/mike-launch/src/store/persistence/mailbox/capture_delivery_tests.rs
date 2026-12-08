@@ -21,7 +21,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
         .await?
         .ok_or_else(|| anyhow::anyhow!("capture receipt tests need the disposable database"))?;
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let recipient = Uuid::new_v4();
     let other = Uuid::new_v4();
     for session in [recipient, other] {

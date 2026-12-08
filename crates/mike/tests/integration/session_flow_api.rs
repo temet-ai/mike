@@ -93,7 +93,7 @@ async fn get_flow(
 async fn register_eligible_session(persist: &PersistHandle) -> anyhow::Result<Uuid> {
     let session = Uuid::new_v4();
     mike::store::persistence::resolve_session_id(
-        persist.pool(),
+        &mut *persist.pool().acquire().await?,
         &session.to_string(),
         None,
         Some(1),
@@ -374,7 +374,7 @@ async fn eligible_session_export_route_returns_coverage_per_component() -> anyho
 
     let session = Uuid::new_v4();
     mike::store::persistence::resolve_session_id(
-        persist.pool(),
+        &mut *persist.pool().acquire().await?,
         &session.to_string(),
         None,
         Some(1),

@@ -19,7 +19,7 @@ impl Harness {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
         let machine = Uuid::new_v4();

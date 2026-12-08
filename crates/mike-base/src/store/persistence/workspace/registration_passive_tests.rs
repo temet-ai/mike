@@ -42,7 +42,7 @@ async fn passive_registration_after_the_launcher_keeps_the_launchers_folder() ->
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4();
     let exact = format!("/tmp/passive-keeps-{session}/forge/buildgate");
     let guessed = format!("/tmp/passive-keeps-{session}");
@@ -64,7 +64,7 @@ async fn the_launcher_replaces_an_earlier_passive_guess() -> anyhow::Result<()> 
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4();
     let exact = format!("/tmp/passive-first-{session}/forge/hyprlint");
     let guessed = format!("/tmp/passive-first-{session}");

@@ -30,6 +30,9 @@ pub fn selection_response(
 }
 
 pub fn persist_error_response(e: crate::store::persistence::PersistError) -> Response {
+    if let crate::store::persistence::PersistError::SessionNotFound(_) = &e {
+        return (StatusCode::NOT_FOUND, "unknown session").into_response();
+    }
     if let crate::store::persistence::PersistError::UnknownProject(message) = &e {
         return (
             StatusCode::NOT_FOUND,

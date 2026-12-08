@@ -38,7 +38,7 @@ async fn a_kept_identity_holds_until_its_session_changes() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/identity").await?;
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
     seed_two_sessions(handle.pool(), &a.to_string(), &b.to_string(), project).await?;
@@ -78,7 +78,7 @@ async fn a_display_name_change_sends_the_sessions_notice() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/identity-notice").await?;
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
     seed_two_sessions(handle.pool(), &a.to_string(), &b.to_string(), project).await?;
@@ -116,7 +116,7 @@ async fn a_deleted_session_sends_its_notice_and_leaves_the_memo() -> anyhow::Res
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/identity-delete").await?;
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
     seed_two_sessions(handle.pool(), &a.to_string(), &b.to_string(), project).await?;

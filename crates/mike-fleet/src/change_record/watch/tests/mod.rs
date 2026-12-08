@@ -78,7 +78,7 @@ pub async fn db(root: &str) -> anyhow::Result<Option<Db>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project_id = seed_project(persist.pool(), root).await?;
     Ok(Some(Db {
         db,

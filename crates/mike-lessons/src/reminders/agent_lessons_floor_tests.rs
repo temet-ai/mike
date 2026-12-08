@@ -8,7 +8,6 @@ use crate::extract::request::TurnOrigin;
 use crate::lesson_worker::LessonSnapshot;
 use crate::llm::decisions::point::Decider;
 use crate::store::models::RequestId;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 const FIRST: &str = "never approve without running tests";
@@ -69,7 +68,7 @@ async fn agent_lessons_with_the_point_on_supply_only_lessons_at_the_floor() -> a
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.1)])).await;
     let decider = decider(&server, &persist)?;
     let (text, ids) = appended(run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?)?;
@@ -87,7 +86,7 @@ async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> any
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.1), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
     let outcome = run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?;
@@ -101,7 +100,7 @@ async fn agent_lessons_with_a_failing_call_supply_every_lesson() -> anyhow::Resu
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let (text, ids) = appended(run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?)?;

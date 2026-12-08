@@ -52,7 +52,7 @@ async fn apply_recall_injection_appends_instead_of_pushing_to_a_live_channel() -
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, project_id) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());

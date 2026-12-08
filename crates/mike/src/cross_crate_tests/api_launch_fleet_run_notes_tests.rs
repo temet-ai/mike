@@ -38,7 +38,7 @@ async fn booted() -> anyhow::Result<Option<Setup>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     Ok(Some(Setup {
         db,
         persist,

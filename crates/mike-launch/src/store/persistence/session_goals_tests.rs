@@ -54,7 +54,10 @@ async fn two_handles(
     db_url: &str,
     session: Uuid,
 ) -> anyhow::Result<(PersistHandle, PersistHandle)> {
-    let here = PersistHandle::connect(db_url).await?;
+    let here = crate::store::persistence::test_support::join_test_machine(
+        PersistHandle::connect(db_url).await?,
+    )
+    .await?;
     let other = PersistHandle::connect(db_url).await?;
     here.launch()
         .ensure_session_exists(&session.to_string())

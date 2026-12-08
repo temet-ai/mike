@@ -1,7 +1,6 @@
 use crate::test_db::TestDb;
 
 use mike::agents::scanner::scan_dirs;
-use mike::store::persistence::PersistHandle;
 
 async fn write_fixture_agent(
     dir: &std::path::Path,
@@ -22,7 +21,7 @@ async fn scan_dirs_seeds_persona_alias_for_fixture_agent() -> anyhow::Result<()>
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let tmp = tempfile::tempdir()?;
     write_fixture_agent(
@@ -59,7 +58,7 @@ async fn scan_dirs_rerun_on_unchanged_files_does_not_bump_updated_at() -> anyhow
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let tmp = tempfile::tempdir()?;
     write_fixture_agent(
@@ -100,7 +99,7 @@ async fn scan_dirs_persona_collision_does_not_flip_ownership() -> anyhow::Result
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let shared_persona =
         "You are a Shared Fixture Persona -- deliberately duplicated across two agents.";
@@ -152,7 +151,7 @@ async fn scan_dirs_skips_persona_matching_existing_agent_name() -> anyhow::Resul
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     handle
         .bulk_upsert_file_backed_agents(

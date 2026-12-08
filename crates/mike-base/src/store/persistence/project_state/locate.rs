@@ -25,15 +25,7 @@ impl PersistHandle {
         &self,
         machine: &str,
     ) -> Result<Option<Uuid>, PersistError> {
-        if let Ok(uuid) = Uuid::parse_str(machine) {
-            return Ok(Some(uuid));
-        }
-        Ok(sqlx::query_scalar!(
-            "SELECT machine_uuid FROM projects.machines WHERE lower(name) = lower($1)",
-            machine,
-        )
-        .fetch_optional(self.pool())
-        .await?)
+        crate::machine_state::named::machine_by_name_or_uuid(self.pool(), machine).await
     }
 
     pub async fn folder_holds_projects(

@@ -60,7 +60,7 @@ async fn run(first: &str, second: &str) -> anyhow::Result<Option<Vec<(String, St
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(first, second).await;
     let client = OpenRouterClient::new(
         "sk-test".to_owned(),

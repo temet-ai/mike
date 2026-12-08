@@ -1,4 +1,3 @@
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 use super::mailbox_drain_support_tests::{drain_primary_turn, seed_session};
@@ -11,7 +10,7 @@ async fn drain_never_injects_a_dead_lettered_mailbox_row_regardless_of_redeliver
         else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
             .connect(&db.database_url)

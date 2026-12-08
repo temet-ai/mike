@@ -183,7 +183,7 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
     let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = crate::store::persistence::PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/recall-route-text-{}", uuid::Uuid::new_v4());
     let project_id =
         crate::store::persistence::test_support::seed_project(handle.pool(), &project_path).await?;

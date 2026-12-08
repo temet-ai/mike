@@ -29,8 +29,8 @@ impl Harness {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping managed admission DB test");
             return Ok(None);
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
-        let other = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
+        let other = db.persist().await?;
         let repo = tempfile::tempdir()?;
         let run = format!("managed-db-{}", Uuid::new_v4());
         persist

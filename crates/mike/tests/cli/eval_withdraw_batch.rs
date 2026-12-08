@@ -48,7 +48,7 @@ async fn withdraw_batch_withdraws_one_batch_and_leaves_another_untouched() -> an
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = test_support::seed_project(handle.pool(), "jc11-withdraw").await?;
     let session = uuid::Uuid::new_v4().to_string();
     let spare = uuid::Uuid::new_v4().to_string();

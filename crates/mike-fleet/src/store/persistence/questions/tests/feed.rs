@@ -29,7 +29,7 @@ async fn open_questions_with_a_fed_feed_keep_an_empty_answer_until_the_recipient
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let other = PersistHandle::connect(&f.db.database_url).await?;
+    let other = f.db.persist().await?;
     let feed = fed(&f.handle);
     let asker = session(&f.handle).await?;
     let recipient = session(&f.handle).await?;

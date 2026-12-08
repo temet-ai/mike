@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use mike::llm::LlmRole;
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::llm_calls::LlmCallInsert;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -39,7 +38,7 @@ async fn claim_first_machine_takes_the_role_and_renews_it() -> anyhow::Result<()
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let machine = Uuid::new_v4();
 
     assert!(
@@ -75,7 +74,7 @@ async fn claim_other_machine_is_refused_while_the_heartbeat_is_fresh() -> anyhow
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (owner, rival) = (Uuid::new_v4(), Uuid::new_v4());
 
     assert!(
@@ -108,7 +107,7 @@ async fn claim_other_machine_takes_over_a_stale_lease() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (owner, rival) = (Uuid::new_v4(), Uuid::new_v4());
 
     assert!(
@@ -141,7 +140,7 @@ async fn claim_two_machines_at_once_gives_the_role_to_exactly_one() -> anyhow::R
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let (first, second) = tokio::join!(
         handle.claim_llm_worker_lease("lesson_proposer", Uuid::new_v4(), TIMEOUT, &[]),
@@ -164,7 +163,7 @@ async fn claim_on_a_closed_pool_returns_an_error() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle.pool().close().await;
 
     assert!(
@@ -192,7 +191,7 @@ async fn holds_llm_role_only_the_first_machine_runs_a_role() -> anyhow::Result<(
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let base = PersistHandle::connect(&db.database_url).await?;
+    let base = db.persist().await?;
     let mac = base.clone().as_machine(Uuid::new_v4());
     let omit = base.clone().as_machine(Uuid::new_v4());
 
@@ -232,7 +231,7 @@ async fn holds_worker_role_rival_of_a_live_holder_reads_without_running_the_clai
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let base = PersistHandle::connect(&db.database_url).await?;
+    let base = db.persist().await?;
     let owner = base.clone().as_machine(Uuid::new_v4());
     let rival = base.clone().as_machine(Uuid::new_v4());
 
@@ -274,7 +273,7 @@ async fn holds_worker_role_rival_takes_a_stale_lease_over() -> anyhow::Result<()
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let base = PersistHandle::connect(&db.database_url).await?;
+    let base = db.persist().await?;
     let owner = Uuid::new_v4();
     let rival = Uuid::new_v4();
 
@@ -307,9 +306,7 @@ async fn insert_llm_call_records_the_machine_that_made_the_call() -> anyhow::Res
     };
     let db = factory.acquire_isolated().await?;
     let machine = Uuid::new_v4();
-    let handle = PersistHandle::connect(&db.database_url)
-        .await?
-        .as_machine(machine);
+    let handle = db.persist().await?.as_machine(machine);
 
     let id = handle
         .insert_llm_call(LlmCallInsert {

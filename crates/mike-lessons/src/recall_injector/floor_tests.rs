@@ -121,7 +121,7 @@ async fn recall_with_the_point_off_injects_every_lesson() -> anyhow::Result<()> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let text = injected_text(recalled(&persist, seeded.project_id, None).await?)?;
     assert!(text.contains(FIRST) && text.contains(SECOND));
@@ -134,7 +134,7 @@ async fn recall_with_the_point_on_injects_only_lessons_at_the_floor() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.9), (second, 0.1)])).await;
@@ -153,7 +153,7 @@ async fn recall_with_every_lesson_below_the_floor_declines() -> anyhow::Result<(
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.1), (second, 0.2)])).await;
@@ -172,7 +172,7 @@ async fn recall_with_a_failing_call_injects_every_lesson() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let server = stub(500, json!({})).await;
     let env = env(&persist, &server)?;

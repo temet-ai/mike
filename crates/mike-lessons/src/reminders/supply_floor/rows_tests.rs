@@ -107,7 +107,7 @@ async fn keep_rows_on_keeps_rows_at_the_floor_and_holds_the_rest() -> anyhow::Re
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
     let session = uuid::Uuid::new_v4().to_string();
@@ -130,7 +130,7 @@ async fn keep_rows_failing_call_returns_every_row() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let session = uuid::Uuid::new_v4().to_string();
@@ -152,7 +152,7 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
     let session = uuid::Uuid::new_v4().to_string();

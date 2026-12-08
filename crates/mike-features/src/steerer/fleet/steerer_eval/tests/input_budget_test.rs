@@ -12,7 +12,6 @@ use crate::steerer::arming::has_explicit_done_claim;
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
 use crate::steerer::fleet::verifier_judge::build_verifier_judge_context;
 use crate::store::RequestStore;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
 
@@ -73,7 +72,7 @@ async fn context_builder_under_v1_issues_recent_and_counts_not_full_list() -> an
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -119,7 +118,7 @@ async fn context_builder_uncapped_issues_full_list() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -161,7 +160,7 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

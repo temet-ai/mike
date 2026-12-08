@@ -17,7 +17,7 @@ async fn reconcile_source_without_item_adds_the_item() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Reconcile adds", Uuid::new_v4())
@@ -41,7 +41,7 @@ async fn reconcile_embedded_item_whose_project_moved_requeues_it() -> anyhow::Re
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Reconcile moves", Uuid::new_v4())

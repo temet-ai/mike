@@ -40,7 +40,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let hook = Arc::new(CountingHook::default());
     handle.set_new_session_hook(hook.clone());
     let mut store = RequestStore::new(small_policy(10));

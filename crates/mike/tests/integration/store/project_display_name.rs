@@ -1,4 +1,4 @@
-use mike::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH, id_resolvers};
+use mike::store::persistence::{SENTINEL_PROJECT_PATH, id_resolvers};
 use mike::store::test_support::TestDb;
 
 async fn seed_project_row(
@@ -64,7 +64,7 @@ async fn project_display_name_backfill_fixes_buggy_rows_only() -> anyhow::Result
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let tester = uuid::Uuid::new_v4();
 
     let buggy_path = format!("/Users/backfill-tester-{tester}/projects/temet/temet-proxy");
@@ -122,10 +122,16 @@ async fn resolve_session_id_sentinel_bootstrap_keeps_sentinel_display_name() -> 
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_id = uuid::Uuid::new_v4().to_string();
 
-    id_resolvers::resolve_session_id(handle.pool(), &session_id, None, None).await?;
+    id_resolvers::resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session_id,
+        None,
+        None,
+    )
+    .await?;
 
     let (display_name,): (String,) =
         sqlx::query_as("SELECT display_name FROM projects.projects WHERE project_path = $1")

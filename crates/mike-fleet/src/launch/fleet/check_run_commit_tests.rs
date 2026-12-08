@@ -7,7 +7,6 @@ use super::{SEAT_SESSION, inbox, project, queue, queued_check, results, seat_com
 use crate::launch::fleet::check::Runner;
 use crate::launch::fleet::events::{EventPayload, NewFleetEvent, SeatLaunchConfirmed};
 use crate::launch::fleet::managed_test_support as managed;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::NewRun;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -19,7 +18,7 @@ async fn each_new_commit_is_checked_without_an_ask_and_the_committer_gets_the_ve
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         persist
             .launch()
             .ensure_session_exists(&Uuid::from_u128(SEAT_SESSION).to_string())

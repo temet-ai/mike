@@ -57,7 +57,7 @@ async fn a_run_with_a_point_under_the_bar_files_one_issue_and_writes_no_setting(
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     seed(&persist, 12, 12).await?;
     let before = settings_snapshot(&persist).await?;
     let tracker = Fake::new(None, true);

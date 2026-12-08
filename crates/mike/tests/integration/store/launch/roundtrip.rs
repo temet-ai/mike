@@ -1,7 +1,6 @@
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch::{
     LaunchListFilter, LaunchOutcome, LaunchRow, LaunchSurfaceRefs, NewLaunch, StderrCapture,
 };
@@ -94,7 +93,7 @@ async fn launch_lifecycle_round_trips_every_column_and_lists_newest_first() -> a
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
     let session = Uuid::new_v4();
     let brief = format!("# Brief for {session}\n{}", "detail line\n".repeat(400));
@@ -192,7 +191,7 @@ async fn updates_on_unknown_launch_id_return_data_invariant() -> anyhow::Result<
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let launch_db = handle.launch();
 
     let outcome = launch_db.record_launch_closed(-1, "kill", None).await;

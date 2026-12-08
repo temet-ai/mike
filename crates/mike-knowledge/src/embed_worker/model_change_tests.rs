@@ -54,7 +54,7 @@ async fn requeue_on_model_change_with_chunks_from_another_model_queues_the_turn(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let stale = embedded_turn(&handle, "nomic-embed-text-v1.5").await?;
     let current = embedded_turn(&handle, "embeddinggemma").await?;
     assert!(!is_pending(&handle, stale).await?);
@@ -75,7 +75,7 @@ async fn requeue_on_model_change_with_the_same_model_twice_queues_nothing_more()
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut requeued_for = None;
     requeue_on_model_change(&handle, &service("embeddinggemma"), &mut requeued_for).await;
     let stale = embedded_turn(&handle, "nomic-embed-text-v1.5").await?;
@@ -122,7 +122,7 @@ async fn requeue_on_model_change_with_a_marked_turn_without_chunks_queues_it_aga
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let lost = marked_turn_without_chunks(&handle, "we fixed the cargo sweep").await?;
     let blank = marked_turn_without_chunks(&handle, "   ").await?;
     let current = embedded_turn(&handle, "embeddinggemma").await?;
@@ -142,7 +142,7 @@ async fn embed_turn_with_an_unreachable_embedder_leaves_the_turn_pending() -> an
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let turn_id = marked_turn_without_chunks(&handle, "we fixed the cargo sweep").await?;
     sqlx::query("UPDATE memory.operator_turns SET embedded_at = NULL WHERE id = $1")
         .bind(turn_id)
@@ -167,7 +167,7 @@ async fn requeue_on_model_change_with_embedding_disabled_queues_nothing() -> any
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let stale = embedded_turn(&handle, "nomic-embed-text-v1.5").await?;
     let disabled = EmbeddingService::new(&EmbeddingConfig::default());
     let mut requeued_for = None;

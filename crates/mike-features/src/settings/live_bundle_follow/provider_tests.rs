@@ -54,7 +54,7 @@ async fn provider_change_moves_both_live_judge_bundles_to_the_provider_tier_mode
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let turn = insert_live_bundle(&persist, "turn_judge", "google/gemini-3.8-flash").await?;
     let session =
         insert_live_bundle(&persist, "session_judge", "google/gemini-3.5-flash-lite").await?;
@@ -104,7 +104,7 @@ async fn returning_to_per_role_moves_the_live_bundle_back_to_the_roles_own_model
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let turn = insert_live_bundle(&persist, "turn_judge", "google/gemini-3.8-flash").await?;
     let service = service_for(&persist).await?;
     service
@@ -140,7 +140,7 @@ async fn provider_change_without_a_live_bundle_swaps_nothing() -> anyhow::Result
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let service = service_for(&persist).await?;
     service.set("llm.provider", json!("claude")).await?;
     let swaps = service
@@ -157,7 +157,7 @@ async fn a_per_role_model_change_under_a_provider_keeps_the_bundle_on_the_provid
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let turn = insert_live_bundle(&persist, "turn_judge", "google/gemini-3.8-flash").await?;
     let service = service_for(&persist).await?;
     service

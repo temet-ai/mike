@@ -108,6 +108,7 @@ pub mod session_prompt_lane_backfill;
 pub mod session_prompt_repair;
 pub mod session_request_reads;
 pub mod session_titles;
+pub mod session_tree;
 pub mod settings;
 mod settings_memo;
 pub mod startup_health;
@@ -279,7 +280,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let first = PersistHandle::connect(&db.database_url).await?;
+        let first = db.persist().await?;
         assert!(
             first.schema_exists().await?,
             "mike schema must exist after migrations"
@@ -298,7 +299,7 @@ mod tests {
             .execute(first.pool())
             .await?;
 
-        let second = PersistHandle::connect(&db.database_url).await?;
+        let second = db.persist().await?;
         let reapplied: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = $1)")
                 .bind(FORGOTTEN_VERSION)
@@ -376,7 +377,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         handle.preflight().await?;
         db.cleanup().await?;
         Ok(())
@@ -387,7 +388,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         assert!(
             handle.latest_capture_write_at().await?.is_none(),

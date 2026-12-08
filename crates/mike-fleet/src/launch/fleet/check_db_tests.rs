@@ -44,7 +44,7 @@ async fn a_failed_check_is_mailed_to_each_of_three_askers_sorted_into_their_own_
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fleet_db = persist.fleet();
     let launch_db = persist.launch();
     let sessions = [

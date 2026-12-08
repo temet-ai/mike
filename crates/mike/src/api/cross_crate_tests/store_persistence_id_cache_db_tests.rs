@@ -9,8 +9,8 @@ async fn shared_handle() -> anyhow::Result<Option<(PersistHandle, PersistHandle)
         return Ok(None);
     };
     let db = factory.acquire().await?;
-    let cached = PersistHandle::connect(&db.database_url).await?;
-    let fresh = PersistHandle::connect(&db.database_url).await?;
+    let cached = db.persist().await?;
+    let fresh = db.persist().await?;
     Ok(Some((cached, fresh)))
 }
 
@@ -18,7 +18,13 @@ async fn seed_session(handle: &PersistHandle) -> anyhow::Result<(String, i64)> {
     let path = format!("/id-cache/{}", Uuid::new_v4());
     let project = seed_project(handle.pool(), &path).await?;
     let session = Uuid::new_v4().to_string();
-    let id = resolve_session_id(handle.pool(), &session, Some(project), None).await?;
+    let id = resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session,
+        Some(project),
+        None,
+    )
+    .await?;
     Ok((session, id))
 }
 
@@ -70,7 +76,7 @@ async fn session_sweep_removing_rows_forgets_cached_ids() -> anyhow::Result<()> 
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, id) = seed_session(&handle).await?;
     assert_eq!(handle.resolve_session_db_id(&session).await?, Some(id));
     let far_future = chrono::Utc::now() + chrono::Duration::days(3650);

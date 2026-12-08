@@ -41,7 +41,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let session_id = uuid::Uuid::new_v4().to_string();
         snapshot_via_handle(&handle, &session_id, 10_001, "a", |req| {
@@ -115,7 +115,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let session_id = uuid::Uuid::new_v4().to_string();
         let base =
@@ -171,7 +171,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let session_id = uuid::Uuid::new_v4().to_string();
         let pinned_time = chrono::Utc::now();

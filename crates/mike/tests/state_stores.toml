@@ -1517,11 +1517,11 @@ reason = "recall topic answers per project id, written through to memory.recall_
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/project_state/session_map.rs"
-name = "SessionProjectMap.0"
+name = "SessionPlaceMap.0"
 kind = "cache_of"
 table = "sessions.sessions"
-reason = "session uuid to its live project id, loaded at boot and kept current from the sessions change feed"
-clear_ok = [{ fn = "replace_all", reason = "reloads every placed session's project from sessions.sessions at boot and on a change-feed resync" }]
+reason = "session uuid to its live place (project id and location), loaded at boot, kept current from the sessions change feed and published after a committed capture or registration"
+clear_ok = [{ fn = "replace_all", reason = "reloads every placed session's place from sessions.sessions at boot and on a change-feed resync" }]
 
 [[store]]
 file = "crates/mike-lessons/src/reminders/supply_floor/mod.rs"
@@ -1625,9 +1625,3 @@ name = "WARNED"
 kind = "local"
 reason = "hosts already warned about, so a warning is logged once"
 
-[[store]]
-file = "crates/mike-base/src/store/persistence/operator_turns/chunks.rs"
-name = "ChunkRoleIds.0"
-kind = "cache_of"
-table = "memory.chunk_roles"
-reason = "chunk role code to id; rows are reference data that is never renamed, so an id read once stays right"

@@ -2,7 +2,6 @@ use chrono::Utc;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch::{NewBackendValidation, NewLaunch, NewRun};
 
 use crate::test_db::TestDb;
@@ -14,7 +13,7 @@ async fn run_upsert_keeps_recorded_tab_and_close_is_idempotent() -> anyhow::Resu
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let run_id = format!("run-a-{}", Uuid::new_v4());
 
     handle
@@ -86,7 +85,7 @@ async fn latest_backend_validation_returns_newest_with_full_report() -> anyhow::
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     assert!(
         handle
             .launch()

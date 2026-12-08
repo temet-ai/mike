@@ -10,7 +10,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(handle))
 }
 
@@ -124,6 +124,7 @@ async fn patch_session_pin_updates_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let session_id = uuid::Uuid::new_v4().to_string();
+    handle.launch().ensure_session_exists(&session_id).await?;
 
     handle.launch().pin_session(&session_id).await?;
     let (pinned,): (bool,) =
@@ -155,6 +156,7 @@ async fn patch_session_ttl_updates_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let session_id = uuid::Uuid::new_v4().to_string();
+    handle.launch().ensure_session_exists(&session_id).await?;
 
     handle
         .launch()

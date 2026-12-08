@@ -4,7 +4,6 @@ use super::super::roster_test_support::{
     fed, insert_channel, live_names, register, unique_project,
 };
 use crate::store::models::RowChangedTable;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::workspace::RosterScope;
 
@@ -14,7 +13,7 @@ async fn roster_members_without_a_notice_are_not_read_again() -> anyhow::Result<
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
     let feed = fed(&here);
     let session = Uuid::new_v4();
     let project = unique_project("members-held");
@@ -63,8 +62,8 @@ async fn roster_members_after_a_release_notice_leave_the_live_roster() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = fed(&here);
     let project = unique_project("members-release");
     let kept = Uuid::new_v4();
@@ -102,7 +101,7 @@ async fn roster_members_after_a_channel_link_notice_show_the_channel() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
     let feed = fed(&here);
     let session = Uuid::new_v4();
     let project_id = register(&here, session, &unique_project("members-link")).await?;
@@ -155,7 +154,7 @@ async fn roster_heartbeats_without_a_notice_are_read_on_every_load() -> anyhow::
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
     let _feed = fed(&here);
     let session = Uuid::new_v4();
     let project_id = register(&here, session, &unique_project("members-beat")).await?;

@@ -166,7 +166,7 @@ async fn link_on_an_answered_choice_names_the_message() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply_body("m1")).await;
     let decider = decider(&server, &persist)?;
     let linked = link(&decider, "Yes, the parser is fine.", &candidates()).await;
@@ -186,7 +186,7 @@ async fn link_with_a_failing_client_is_unanswered() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let linked = link(&decider, "Yes.", &candidates()).await;

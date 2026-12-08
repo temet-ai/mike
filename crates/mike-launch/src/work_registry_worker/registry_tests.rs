@@ -101,7 +101,7 @@ async fn step_known_finding_quiet_and_dirty_passes_write_nothing() -> anyhow::Re
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (uuid, session) = orphaned_job(&persist).await?;
     let mut registry = Registry::default();
 
@@ -137,7 +137,7 @@ async fn step_deliver_mode_mails_a_finding_once() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     sqlx::query(
         "INSERT INTO config.settings (key, value) VALUES ('work_registry.wake_mode', '\"deliver\"')
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
@@ -181,7 +181,7 @@ async fn step_incremental_reads_match_the_full_ledger() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let uuid = Uuid::new_v4().to_string();
     let now = Utc::now();
     add_request(&persist, &uuid, None, now - Duration::minutes(20)).await?;

@@ -205,7 +205,7 @@ mod tests {
             return Ok(());
         };
         let db = factory.acquire().await?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let name = format!("pg19-registry-{}", uuid::Uuid::new_v4());
         let mut first = handle.pool.begin().await?;
         let (_, id) = find_or_create_agent_in_tx(&mut first, &name, Some("original.md")).await?;

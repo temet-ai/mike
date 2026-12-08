@@ -72,7 +72,7 @@ async fn a_check_without_a_declared_timeout_queues_behind_a_long_line_and_report
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let repo = tempfile::tempdir()?;
     let command = format!("long-line-{}", Uuid::new_v4());
     let def = definition(&command, repo.path());
@@ -125,7 +125,7 @@ async fn a_commit_that_outlasts_the_fence_timeout_is_read_back_from_the_database
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let repo = tempfile::tempdir()?;
     let command = "slow commit";
     slow_trigger(&persist, command, "PERFORM pg_sleep(2);").await?;
@@ -161,7 +161,7 @@ async fn a_commit_that_fails_is_read_back_as_not_created_and_leaves_nothing_bloc
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let repo = tempfile::tempdir()?;
     let command = "refused commit";
     slow_trigger(&persist, command, "RAISE EXCEPTION 'commit refused';").await?;

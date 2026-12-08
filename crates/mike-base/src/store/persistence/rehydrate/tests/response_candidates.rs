@@ -1,7 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
 
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::rehydrate::text_search::{
     BodySource, FindTextQuery, find_text_candidates,
 };
@@ -86,7 +85,7 @@ async fn response_candidates_request_in_window_found_by_its_created_at() -> anyh
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let needle = format!("needle-{}", uuid::Uuid::new_v4());
     let project_id = seed_project(pool, &format!("/tmp/{needle}")).await?;
@@ -139,7 +138,7 @@ async fn response_candidates_window_after_request_excludes_it() -> anyhow::Resul
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let needle = format!("needle-{}", uuid::Uuid::new_v4());
     let project_id = seed_project(pool, &format!("/tmp/{needle}")).await?;

@@ -68,7 +68,7 @@ async fn env(n: i64, batch: &str) -> anyhow::Result<Option<Env>> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = test_support::seed_project(handle.pool(), "jc11-holdout").await?;
     let session = uuid::Uuid::new_v4().to_string();
     let spare = uuid::Uuid::new_v4().to_string();

@@ -337,6 +337,7 @@ pub async fn move_session(
     )
     .execute(&mut **tx)
     .await?;
+    crate::store::persistence::session_tree::place::follow_location_machine(tx, session_id).await?;
     if locked.project_id != project_id {
         repoint_requests(tx, session_id, project_id).await?;
         repoint_project_copies(tx, session_id, project_id).await?;

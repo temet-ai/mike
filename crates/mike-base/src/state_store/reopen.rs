@@ -28,7 +28,7 @@ impl Reopen {
         let Some(db) = acquire_ephemeral_db().await? else {
             anyhow::bail!("MIKE_TEST_ADMIN_URL required");
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         queue().set_accepting(true);
         let relevance = Arc::new(LessonRelevance::default());
         session_memos().install_relevance(relevance.clone());

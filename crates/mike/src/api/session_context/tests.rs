@@ -9,7 +9,6 @@ use uuid::Uuid;
 use super::{ContextRequest, post_session_context};
 use crate::config::ProxyConfig;
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, starve_pool};
 
 fn request() -> Json<ContextRequest> {
@@ -63,7 +62,7 @@ async fn context_while_the_pool_is_stalled_answers_inside_the_prompt_budget() ->
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let mut toggles = (**state.feature_toggle_overlay.load()).clone();

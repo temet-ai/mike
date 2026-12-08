@@ -20,7 +20,7 @@ struct Reader {
 
 impl Reader {
     async fn start(db: &TestDbHandle) -> anyhow::Result<Self> {
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let feed = ChangeFeed::new();
         let tracker = TaskTracker::new();
         let shutdown = CancellationToken::new();
@@ -202,7 +202,7 @@ async fn recall_out_of_order_commits_reach_running_reader() -> anyhow::Result<()
         return Ok(());
     };
     let reader = Reader::start(&db).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let other = db.persist().await?;
     let project = project(&other).await?;
     commit(
         &other,

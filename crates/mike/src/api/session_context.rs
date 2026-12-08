@@ -72,7 +72,7 @@ pub(crate) async fn post_session_context(
 }
 
 async fn request_project_id(state: &AppState, session: &str, project: &str) -> Option<i64> {
-    if let Some(project_id) = state.session_projects.get(session) {
+    if let Some(project_id) = state.session_places.get(session) {
         return Some(project_id);
     }
     let persist = state.persist()?;
