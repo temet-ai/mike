@@ -18,7 +18,26 @@ const KNOWN: &[&str] = &[
     "r_nobody",
     "r_nolease_off",
     "rerank_nightly",
+    "r_weekly_running",
+    "r_weekly_stale",
 ];
+
+const WEEKLY_JOB: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "scheduled_job:test_weekly",
+    crate::worker_state::Cadence::Every(std::time::Duration::from_secs(7 * 86_400)),
+)
+.ticks_every(std::time::Duration::from_secs(60))
+.role(&crate::worker_roles::JUDGE_WORKER);
+
+fn weekly_record(worker: &str, role: &str, boot_id: i64, written_secs_ago: i64) -> WorkerRow {
+    WorkerRow {
+        worker: worker.to_owned(),
+        role: Some(role.to_owned()),
+        boot_id: Some(boot_id),
+        updated_at: Some(Utc::now() - TimeDelta::seconds(written_secs_ago)),
+        ..crate::worker_state::record::blank_row(&WEEKLY_JOB)
+    }
+}
 
 fn record(worker: &str, role: &str, boot_id: i64) -> WorkerRow {
     WorkerRow {
@@ -183,6 +202,42 @@ async fn worker_roles_view_tells_quiet_from_stopped() -> anyhow::Result<()> {
     assert_eq!(
         later.get("rerank_nightly").map(|r| r.lease_fresh),
         Some(false)
+    );
+
+    db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn weekly_job_role_reads_stopped_two_minutes_after_its_record_stops() -> anyhow::Result<()> {
+    let (db, persist) = isolated().await?;
+    let m = seed_machines(&persist).await?;
+    lease(&persist, "r_weekly_running", m.up, 5.0).await?;
+    lease(&persist, "r_weekly_stale", m.up, 5.0).await?;
+    persist
+        .upsert_worker_rows(
+            m.up,
+            &[
+                weekly_record("w_weekly_running", "r_weekly_running", m.up_boot, 50),
+                weekly_record("w_weekly_stale", "r_weekly_stale", m.up_boot, 130),
+            ],
+        )
+        .await?;
+
+    let seen = roles(&persist).await?;
+    assert_eq!(status(&seen, "r_weekly_running"), Some("running"));
+    assert_eq!(status(&seen, "r_weekly_stale"), Some("stopped"));
+    assert_eq!(
+        seen.get("r_weekly_running").map(|r| r.lease_fresh),
+        Some(true)
+    );
+
+    lease(&persist, "r_weekly_running", m.up, 200.0).await?;
+    let later = roles(&persist).await?;
+    assert_eq!(
+        later.get("r_weekly_running").map(|r| r.lease_fresh),
+        Some(false),
+        "the lease times out after the 60 s tick's timeout, not the week's"
     );
 
     db.cleanup().await?;

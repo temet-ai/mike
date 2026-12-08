@@ -69,6 +69,61 @@ fn pairs_record_waits_in_a_window_it_has_not_finished() {
     assert!(pairs.updated_at.is_some());
 }
 
+#[tokio::test]
+async fn pairs_record_outside_the_window_is_alive_for_the_live_boot() -> anyhow::Result<()> {
+    use chrono::Timelike;
+    use mike_base::store::persistence::state::PgStateSink;
+    use mike_base::store::persistence::test_support::{acquire_ephemeral_db, seed_machine};
+
+    let Some(db) = acquire_ephemeral_db().await? else {
+        anyhow::bail!("MIKE_TEST_ADMIN_URL required");
+    };
+    let persist = crate::store::persistence::PersistHandle::connect(&db.database_url).await?;
+    let machine = seed_machine(persist.pool(), uuid::Uuid::new_v4()).await?;
+    persist.set_host_machine(machine);
+    let live: i64 = sqlx::query_scalar(
+        "INSERT INTO state.boots (machine_uuid, boot_generation, db_tier, heartbeat_at)
+         VALUES ($1, $2, 'shared', now()) RETURNING id",
+    )
+    .bind(machine)
+    .bind(uuid::Uuid::new_v4())
+    .fetch_one(persist.pool())
+    .await?;
+    mike_base::mike_state::set_current_boot(live);
+    let queue = mike_base::state_store::queue();
+    queue.set_accepting(true);
+
+    let now = Utc::now();
+    let closed = RerankNightly {
+        start_hour_utc: (now.hour() + 2) % 24,
+        end_hour_utc: (now.hour() + 3) % 24,
+        ..RerankNightly::default()
+    };
+    let records = Records::open(Some(&persist)).await;
+    records.skipped(Skip::OutsideWindow, now, &closed);
+    let sink = PgStateSink {
+        persist: persist.clone(),
+        machine,
+    };
+    mike_base::state_store::writer::flush_once(queue, &sink, true).await;
+
+    let alive: bool = sqlx::query_scalar(
+        "SELECT boot_id = $3
+                AND updated_at > now() - make_interval(secs => 2 * record_interval_secs)
+                AND quiet_until > now()
+           FROM state.workers WHERE machine_uuid = $1 AND worker = $2",
+    )
+    .bind(machine)
+    .bind(PAIRS.name)
+    .bind(live)
+    .fetch_one(persist.pool())
+    .await?;
+    assert!(alive, "the pairs record passes the Done-when 2 condition");
+    drop(records);
+    persist.pool().close().await;
+    db.cleanup().await
+}
+
 #[test]
 fn pairs_record_is_skipped_when_tuning_is_off() {
     let records = detached();

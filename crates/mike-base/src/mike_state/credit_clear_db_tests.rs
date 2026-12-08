@@ -111,6 +111,16 @@ async fn answering_after_another_machines_402_clears_it_for_both() -> anyhow::Re
         Some(Credit::Answering)
     );
     cache().offer(super::super::cache::read(&persist, Some(b)).await?);
-    assert!(admits(SCOPE));
+    assert!(admits(SCOPE), "machine b admits");
+
+    forget_for_tests();
+    cache().offer(seen_by_a.clone());
+    assert!(admits(SCOPE), "machine a admits, with only the shared rows");
+    let health_a =
+        super::super::alerts::evaluate(&seen_by_a, &super::super::Local::default(), Utc::now());
+    assert!(
+        !health_a.alerts.iter().any(|fact| fact.id == "llm_credit"),
+        "machine a's health shows no credit alert"
+    );
     Ok(())
 }

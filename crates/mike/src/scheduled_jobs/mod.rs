@@ -254,6 +254,7 @@ impl Worker {
                 _ = self.shutdown.cancelled() => return None,
                 report = &mut run => return Some(report),
                 _ = beat.tick() => {
+                    lease::holds(self.persist.as_ref(), self.job, TICK).await;
                     if let Some(record) = &self.record {
                         record.alive();
                     }
