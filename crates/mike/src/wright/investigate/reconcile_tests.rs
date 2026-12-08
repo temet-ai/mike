@@ -200,7 +200,7 @@ async fn settle_counts_live_rows_it_keeps_so_the_worker_watches_them() -> anyhow
 async fn other_machine(
     persist: &PersistHandle,
     boot_started_secs_ago: i64,
-    beat_secs_ago: i64,
+    beat_secs_ago: Option<i64>,
 ) -> anyhow::Result<Uuid> {
     let machine = Uuid::new_v4();
     sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
@@ -215,7 +215,11 @@ async fn other_machine(
     .bind(machine)
     .bind(Uuid::new_v4())
     .bind(f64::from(u32::try_from(boot_started_secs_ago)?))
-    .bind(f64::from(u32::try_from(beat_secs_ago)?))
+    .bind(
+        beat_secs_ago
+            .map(|secs| u32::try_from(secs).map(f64::from))
+            .transpose()?,
+    )
     .execute(persist.pool())
     .await?;
     Ok(machine)
@@ -241,7 +245,7 @@ async fn wright_reconcile_settles_run_of_restarted_or_down_machine() -> anyhow::
     let rig = Rig::boot(Program::Claude).await?;
     let persist = &rig.ctx.persist;
 
-    let beating = other_machine(persist, 3600, 30).await?;
+    let beating = other_machine(persist, 3600, Some(30)).await?;
     let kept = started_run_on(persist, beating).await?;
     assert!(reconcile(persist, &me()).await?.is_empty());
     sqlx::query(
@@ -251,13 +255,23 @@ async fn wright_reconcile_settles_run_of_restarted_or_down_machine() -> anyhow::
     .execute(persist.pool())
     .await?;
 
-    let restarted = other_machine(persist, 60, 30).await?;
+    let restarted = other_machine(persist, 60, Some(30)).await?;
     let run = started_run_on(persist, restarted).await?;
     assert_eq!(reconcile(persist, &me()).await?, vec![run]);
     let (_, reason) = state_of(persist, run).await?;
     assert!(reason.is_some_and(|r| r.contains("restarted")));
 
-    let down = other_machine(persist, 3600, 240).await?;
+    let older_build = other_machine(persist, 60, None).await?;
+    let kept = started_run_on(persist, older_build).await?;
+    assert!(reconcile(persist, &me()).await?.is_empty());
+    sqlx::query(
+        "UPDATE wright.investigations SET state = 'finished', ended_at = now() WHERE id = $1",
+    )
+    .bind(kept)
+    .execute(persist.pool())
+    .await?;
+
+    let down = other_machine(persist, 3600, Some(240)).await?;
     let run = started_run_on(persist, down).await?;
     assert_eq!(reconcile(persist, &me()).await?, vec![run]);
     let (_, reason) = state_of(persist, run).await?;

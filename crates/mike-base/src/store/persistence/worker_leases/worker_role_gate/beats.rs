@@ -14,13 +14,22 @@ async fn holder_on_down_machine_does_not_make_others_wait() -> anyhow::Result<()
     let role = &worker_roles::RERANK_NIGHTLY;
     let long = Duration::from_secs(3600);
     let dead = rig.machine("dead").await?;
-    can(&dead, &[(Capability::RerankerEndpoint, true)]).await?;
-    assert!(dead.holds_worker_role(role, long).await);
-    beat_now(&rig.base, uuid_of(&dead)?, 200).await?;
-    age_lease(&rig, role.name, 200).await?;
-
     let alive = rig.machine("alive").await?;
+    can(&dead, &[(Capability::RerankerEndpoint, true)]).await?;
     can(&alive, &[(Capability::RerankerEndpoint, true)]).await?;
+    beat_now(&rig.base, uuid_of(&dead)?, 5).await?;
+    assert!(dead.holds_worker_role(role, long).await);
+    assert!(!alive.holds_worker_role(role, long).await);
+
+    sqlx::query(
+        "UPDATE state.boots SET heartbeat_at = now() - interval '200 seconds' WHERE machine_uuid = $1",
+    )
+    .bind(uuid_of(&dead)?)
+    .execute(rig.base.pool())
+    .await?;
+    age_lease(&rig, role.name, 200).await?;
+    alive.llm_leases.pass_time(super::super::RECHECK_FLOOR);
+    gate::expire_down_list(&alive);
     assert!(alive.holds_worker_role(role, long).await);
     assert_eq!(rig.holder(role.name).await?, Some(uuid_of(&alive)?));
     rig.cleanup().await

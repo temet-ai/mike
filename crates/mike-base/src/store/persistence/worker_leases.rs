@@ -59,12 +59,12 @@ fn wait_for_holder(
     timeout: Duration,
     down: &[Uuid],
 ) -> Option<Verdict> {
-    let holder = holder.filter(|h| {
+    holder.filter(|h| {
         h.machine_uuid != machine && h.age < timeout && !down.contains(&h.machine_uuid)
     })?;
     Some(Verdict {
         held: false,
-        fresh_for: timeout.saturating_sub(holder.age).max(RECHECK_FLOOR),
+        fresh_for: RECHECK_FLOOR,
     })
 }
 
@@ -113,6 +113,13 @@ impl LeaseMemo {
     #[cfg(test)]
     pub(super) fn forget_all(&self) {
         self.decisions.clear();
+    }
+
+    #[cfg(test)]
+    pub(super) fn pass_time(&self, by: Duration) {
+        for mut decision in self.decisions.iter_mut() {
+            decision.until = decision.until.checked_sub(by).unwrap_or(decision.until);
+        }
     }
 
     fn claim_gate(&self, role: &'static str) -> ClaimGate {

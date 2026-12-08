@@ -83,6 +83,14 @@ pub(super) async fn down_machines(persist: &PersistHandle) -> Arc<Vec<Uuid>> {
 }
 
 #[cfg(test)]
+pub(crate) fn expire_down_list(persist: &PersistHandle) {
+    let memo = persist.memo::<DownList>();
+    if let Ok(mut cached) = memo.cached.try_lock() {
+        *cached = None;
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn down_list_reads(persist: &PersistHandle) -> u64 {
     persist.memo::<DownList>().reads.load(Ordering::Acquire)
 }

@@ -62,14 +62,25 @@ fn holder(machine_uuid: Uuid, age_secs: u64) -> LeaseHolder {
 }
 
 #[test]
-fn wait_for_holder_another_live_holder_waits_until_its_heartbeat_expires() {
+fn wait_for_holder_live_holder_with_long_timeout_rechecks_within_the_floor() {
     let other = holder(Uuid::new_v4(), 40);
+    let three_hours = Duration::from_secs(3 * 60 * 60);
     assert_eq!(
-        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT, &[]),
+        wait_for_holder(Some(&other), Uuid::new_v4(), three_hours, &[]),
         Some(Verdict {
             held: false,
-            fresh_for: Duration::from_secs(140),
+            fresh_for: RECHECK_FLOOR,
         })
+    );
+}
+
+#[test]
+fn wait_for_holder_holder_on_a_down_machine_is_not_waited_for() {
+    let other = holder(Uuid::new_v4(), 40);
+    let down = [other.machine_uuid];
+    assert_eq!(
+        wait_for_holder(Some(&other), Uuid::new_v4(), MIN_LEASE_TIMEOUT, &down),
+        None
     );
 }
 

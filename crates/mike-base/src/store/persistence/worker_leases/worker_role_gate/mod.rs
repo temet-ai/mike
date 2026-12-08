@@ -147,9 +147,7 @@ async fn holder_that_loses_capability_hands_lease_back() -> anyhow::Result<()> {
     assert!(!a.holds_worker_role(ROLE, TICK).await);
     assert_eq!(rig.holder(ROLE.name).await?, None);
 
-    let b_uuid = uuid_of(&b)?;
-    let b = b.as_machine(b_uuid);
-    can(&b, &[(Capability::AgyCli, true)]).await?;
+    b.llm_leases.pass_time(super::RECHECK_FLOOR);
     assert!(b.holds_worker_role(ROLE, TICK).await);
     assert_eq!(rig.holder(ROLE.name).await?, Some(uuid_of(&b)?));
     rig.cleanup().await
@@ -344,9 +342,7 @@ async fn key_limit_403_moves_supply_verdict() -> anyhow::Result<()> {
     )])
     .await?;
     assert!(!a.holds_worker_role(role, TICK).await);
-    let b_uuid = uuid_of(&b)?;
-    let b = b.as_machine(b_uuid);
-    can(&b, &[(Capability::OpenRouterKey, true)]).await?;
+    b.llm_leases.pass_time(super::RECHECK_FLOOR);
     assert!(b.holds_worker_role(role, TICK).await);
     assert_eq!(rig.holder(role.name).await?, Some(uuid_of(&b)?));
     rig.cleanup().await
