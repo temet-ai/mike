@@ -14,6 +14,7 @@ fn finish(boot_id: i64, finished_at: DateTime<Utc>, trigger: &str) -> WorkerFini
         cadence_secs: Some(21_600),
         record_interval_secs: 21_600,
         lease_timeout_secs: None,
+        started_at: None,
         finished_at,
         outcome: "ran".to_owned(),
         due: "scheduled".to_owned(),

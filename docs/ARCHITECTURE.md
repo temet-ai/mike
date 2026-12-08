@@ -891,11 +891,16 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   `unknown` (a session frozen before this change).
 - **Worker records** (`worker_state/`). Every loop spawned by `serve/workers.rs`, and each
   scheduled job as `scheduled_job:<job>`, has a `WorkerSpec` (name, optional role from
-  `KNOWN_ROLES`, `Cadence`: `Every`, `Window`, `WindowOnce` or `Event`) and one `WorkerRecord` that
-  writes `state.workers`. The record's calls are `started`, `ran`, `skipped(Skip)`,
-  `quiet_until`, `waiting`, `failed` and `due`; `Skip` and `DueReason` are closed lists. A routine
-  write goes through the state writer when the outcome or skip reason changes, otherwise at most
-  once a minute (`WRITE_AT_MOST_EVERY`).
+  `KNOWN_ROLES`, `Cadence`: `Every`, `Window`, `WindowOnce` or `Event`, and an optional loop `tick`
+  when the loop wakes more often than its cadence, as a scheduled job's 60 s tick does) and one
+  `WorkerRecord` that writes `state.workers`. The record interval and the lease timeout follow the
+  loop's tick; the cadence decides when a run is due. The record's calls are `started`, `ran`,
+  `skipped(Skip)`, `quiet_until`, `waiting`, `alive`, `failed` and `due`; `Skip` and `DueReason`
+  are closed lists. A routine write goes through the state writer when the outcome or skip reason
+  changes, otherwise once per half record interval and at most once a minute
+  (`record::write_every`), and stamps `updated_at` with the time it was made. A record that runs
+  once per window (`rerank_nightly:pairs`, `eval_metrics:rollup`) is written on every tick of the
+  loop that owns it, with `quiet_until` set to its next window between runs.
   - **Awaited finish.** For an `Every` cadence of an hour or more and for window workers
     (`Cadence::awaited_finish`), a finish is its own statement with a 2 s deadline
     (`finish_worker`), so a run that decides the next one is in the database before the worker

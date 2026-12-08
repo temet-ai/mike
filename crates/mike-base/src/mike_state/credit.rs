@@ -70,9 +70,29 @@ pub fn observe_at(scope: &str, credit: Credit, at: DateTime<Utc>) {
         seen.insert(scope.to_owned(), Observation { credit, at });
         before.is_none_or(|held| held.credit != credit)
     };
-    if changed || credit == Credit::OutOfCredit {
+    if changed || credit == Credit::OutOfCredit || clears_shared(scope, credit, at) {
         write(scope, credit, at);
     }
+}
+
+static CLEARED: LazyLock<Mutex<HashMap<String, DateTime<Utc>>>> = LazyLock::new(Mutex::default);
+
+fn clears_shared(scope: &str, credit: Credit, at: DateTime<Utc>) -> bool {
+    if credit != Credit::Answering {
+        return false;
+    }
+    let Some(theirs) = shared(&cache().current(), scope) else {
+        return false;
+    };
+    if theirs.credit != Credit::OutOfCredit || theirs.at >= at {
+        return false;
+    }
+    let mut cleared = CLEARED.lock().unwrap_or_else(PoisonError::into_inner);
+    if cleared.get(scope).is_some_and(|done| *done >= theirs.at) {
+        return false;
+    }
+    cleared.insert(scope.to_owned(), theirs.at);
+    true
 }
 
 fn write(scope: &str, credit: Credit, at: DateTime<Utc>) {
@@ -152,6 +172,10 @@ pub fn admits(scope: &str) -> bool {
 #[cfg(any(test, feature = "test-seams"))]
 pub fn forget_for_tests() {
     SEEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    CLEARED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 #[cfg(test)]
@@ -161,3 +185,7 @@ mod tests;
 #[cfg(test)]
 #[path = "credit_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "credit_clear_db_tests.rs"]
+mod clear_db_tests;

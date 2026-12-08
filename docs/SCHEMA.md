@@ -634,8 +634,9 @@ pruning of the boot that wrote it.
 | `last_error` | `TEXT` | The last failure's message |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
-Routine writes go through the state writer, at most once a minute unless the outcome or skip reason
-changed. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
+Routine writes go through the state writer, once per half `record_interval_secs` and at most once a
+minute unless the outcome or skip reason changed; each write stamps `updated_at` with the time it
+was made, and a delayed batch cannot move it backwards. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
 statement (`PersistHandle::finish_worker`). Read by `state.worker_roles`, `GET /api/learning-loop`,
 `GET /api/scheduled-jobs` and `mike doctor`'s expected-worker check (`state/expected.rs`).
 
@@ -655,7 +656,8 @@ an awaited finish have rows.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `first_run_at` | `TIMESTAMPTZ NOT NULL` | The first finish in this boot |
+| `first_run_at` | `TIMESTAMPTZ NOT NULL` | When the boot's first finished run started (its finish time when the record saw no start) |
+| `first_finished_at` | `TIMESTAMPTZ` | When that run finished |
 | `first_due`, `first_window_start` | `TEXT`, `TIMESTAMPTZ` | Why it was due, and its window |
 | `last_finished_before`, `last_window_before` | `TIMESTAMPTZ` | What the record held when the boot started |
 | `seeded` | `BOOLEAN NOT NULL DEFAULT false` | `last_finished_before` came from older run evidence (the spec's seed) on the first boot that kept records |

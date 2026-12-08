@@ -35,7 +35,7 @@ fn period(job: &Job) -> Duration {
 
 pub(crate) fn spec_of(job: &Job) -> Option<WorkerSpec> {
     let name = NAMES.get(job.name)?;
-    let spec = WorkerSpec::new(name, Cadence::Every(period(job)));
+    let spec = WorkerSpec::new(name, Cadence::Every(period(job))).ticks_every(super::TICK);
     let role = job
         .leased
         .then(|| crate::worker_roles::job(job.name))
@@ -65,6 +65,10 @@ pub(super) async fn open(
     let seeded = persist.map(|handle| seed(handle, job, handle.host_machine()));
     Some(record_seeded(persist, spec, seeded).await)
 }
+
+#[cfg(test)]
+#[path = "spec_tests.rs"]
+mod spec_tests;
 
 pub(super) fn declined(
     persist: Option<&PersistHandle>,

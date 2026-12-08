@@ -238,11 +238,28 @@ impl Worker {
         if let Some(record) = &self.record {
             record.started();
         }
-        let report = tokio::select! {
-            _ = self.shutdown.cancelled() => return,
-            report = run_job(&self.root, self.job) => report,
+        let Some(report) = self.run_alive().await else {
+            return;
         };
         self.finish(report, trigger, started_at).await;
+    }
+
+    async fn run_alive(&self) -> Option<RunReport> {
+        let run = run_job(&self.root, self.job);
+        tokio::pin!(run);
+        let mut beat = interval_at(Instant::now() + TICK, TICK);
+        beat.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = self.shutdown.cancelled() => return None,
+                report = &mut run => return Some(report),
+                _ = beat.tick() => {
+                    if let Some(record) = &self.record {
+                        record.alive();
+                    }
+                }
+            }
+        }
     }
 
     fn refresh_script_dir(&self) -> bool {

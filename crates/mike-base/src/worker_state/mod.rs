@@ -9,6 +9,10 @@ pub use record::{Ran, WorkerRecord};
 pub use spec::{Cadence, DueReason, SeedFn, Skip, Trigger, WorkerSpec, due_every, due_window_once};
 
 #[cfg(test)]
+mod alive_db_tests;
+#[cfg(test)]
+mod alive_tests;
+#[cfg(test)]
 mod db_tests;
 #[cfg(test)]
 mod record_tests;

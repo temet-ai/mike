@@ -67,6 +67,17 @@ impl Records {
         Some(window)
     }
 
+    pub fn rollup_between_runs(&self, now: DateTime<Utc>, hour_utc: u32) {
+        let today = rollup_window_start(now.date_naive(), hour_utc);
+        let next = if today <= now {
+            today + chrono::Duration::days(1)
+        } else {
+            today
+        };
+        self.rollup.quiet_until(next);
+        self.rollup.waiting();
+    }
+
     pub async fn rollup_ran(&self, window: DateTime<Utc>) {
         self.rollup
             .ran(Ran {

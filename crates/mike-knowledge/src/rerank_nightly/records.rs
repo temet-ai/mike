@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Timelike, Utc};
 use futures::future::BoxFuture;
 
 use super::{Pass, TICK_INTERVAL, window_start};
@@ -13,6 +13,10 @@ use crate::worker_state::{
 #[cfg(test)]
 #[path = "records_tests.rs"]
 mod records_tests;
+
+#[cfg(test)]
+#[path = "records_between_runs_tests.rs"]
+mod records_between_runs_tests;
 
 pub const WORKER: WorkerSpec = WorkerSpec::new(
     crate::memory_workers::RERANK_NIGHTLY,
@@ -56,6 +60,20 @@ impl Records {
             let next = window_start(now, budget.start_hour_utc) + chrono::Duration::days(1);
             self.main.quiet_until(next);
         }
+        if reason == Skip::Off {
+            self.pairs.skipped(reason.recorded());
+        } else {
+            self.pairs_between_runs(now, budget);
+        }
+    }
+
+    pub fn pairs_between_runs(&self, now: DateTime<Utc>, budget: &QuietBudget) {
+        let window = window_start(now, budget.start_hour_utc);
+        let done = self.pairs.last_window_start() == Some(window);
+        if done || !budget.in_window(now.hour()) {
+            self.pairs.quiet_until(window + chrono::Duration::days(1));
+        }
+        self.pairs.waiting();
     }
 
     pub async fn finished(

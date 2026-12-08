@@ -14,7 +14,7 @@ fn drained(queue: &WriteQueue) -> usize {
 }
 
 #[tokio::test(start_paused = true)]
-async fn toggled_off_worker_writes_once_a_minute() {
+async fn toggled_off_worker_writes_every_half_record_interval() {
     let queue = Arc::new(WriteQueue::default());
     queue.set_accepting(true);
     let record = WorkerRecord::writing_to(EVENT, queue.clone());
@@ -24,7 +24,7 @@ async fn toggled_off_worker_writes_once_a_minute() {
         writes += drained(&queue);
         tokio::time::advance(Duration::from_secs(2)).await;
     }
-    assert_eq!(writes, 3);
+    assert_eq!(writes, 5);
     assert_eq!(record.last_skip().as_deref(), Some("toggle_off"));
 }
 

@@ -110,8 +110,9 @@ pub async fn run_tick(
     now: DateTime<Utc>,
 ) -> Tick {
     let tick = gated_tick(state, persist, records, now).await;
-    if let Err(reason) = skip_of(&tick) {
-        records.skipped(reason, now, &quiet_budget(state));
+    match skip_of(&tick) {
+        Err(reason) => records.skipped(reason, now, &quiet_budget(state)),
+        Ok(_) => records.pairs_between_runs(now, &quiet_budget(state)),
     }
     tick
 }
@@ -155,6 +156,9 @@ async fn gated_tick(
     };
     let window = window_start(now, budget.start_hour_utc);
     let with_pairs = due_window_once(window, records.pairs.last_window_start()).is_some();
+    if with_pairs {
+        records.pairs.started();
+    }
     let pass = pass_with(state, persist, &budget, now, &idle, with_pairs).await;
     records.finished(&pass, due, window, with_pairs).await;
     report(&pass);

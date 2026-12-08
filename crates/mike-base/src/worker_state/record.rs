@@ -49,6 +49,7 @@ pub(super) struct Held {
     pub seeded: bool,
     pub pending_finish: Option<WorkerFinish>,
     pub hours: HourCounts,
+    pub run_started: Option<DateTime<Utc>>,
 }
 
 pub(super) struct Inner {
@@ -78,7 +79,7 @@ pub fn blank_row(spec: &WorkerSpec) -> WorkerRow {
         role: spec.role.map(|role| role.name.to_owned()),
         cadence_kind: spec.cadence.kind().to_owned(),
         cadence_secs: spec.cadence.cadence_secs(),
-        record_interval_secs: spec.cadence.record_interval_secs(),
+        record_interval_secs: spec.record_interval_secs(),
         lease_timeout_secs: spec.lease_timeout_secs(),
         ..WorkerRow::default()
     }
@@ -113,6 +114,7 @@ impl WorkerRecord {
             seeded,
             pending_finish: None,
             hours: HourCounts::default(),
+            run_started: None,
         };
         let record = Self {
             inner: Arc::new(Inner {
@@ -165,6 +167,7 @@ impl WorkerRecord {
 
     pub fn started(&self) {
         let now = now_micros();
+        self.held().run_started = Some(now);
         self.change(|row| {
             row.last_started_at = Some(now);
             row.last_outcome = Some("started".to_owned());
@@ -189,6 +192,10 @@ impl WorkerRecord {
             row.last_outcome = Some("waiting".to_owned());
             row.last_skip = None;
         });
+    }
+
+    pub fn alive(&self) {
+        self.change(|_| {});
     }
 
     pub async fn ran(&self, ran: Ran) {
@@ -227,14 +234,16 @@ impl WorkerRecord {
             held.row.boot_id = current_boot().or(held.row.boot_id);
             let shown = (held.row.last_outcome.clone(), held.row.last_skip.clone());
             let changed = held.written.as_ref() != Some(&shown);
+            let every = write_every(held.row.record_interval_secs);
             let stale = held
                 .last_write
-                .is_none_or(|at| now.duration_since(at) >= WRITE_AT_MOST_EVERY);
+                .is_none_or(|at| now.duration_since(at) >= every);
             if !changed && !stale {
                 return;
             }
             held.written = Some(shown);
             held.last_write = Some(now);
+            held.row.updated_at = Some(now_micros());
             held.row.clone()
         };
         self.put(row);
@@ -270,6 +279,8 @@ impl WorkerRecord {
             held.row.last_trigger = Some(ran.trigger.as_str().to_owned());
             held.row.last_error = error.clone();
             held.row.boot_id = current_boot().or(held.row.boot_id);
+            held.row.updated_at = Some(now);
+            let started_at = held.run_started.take().filter(|at| *at <= now);
             WorkerFinish {
                 worker: held.row.worker.clone(),
                 role: held.row.role.clone(),
@@ -278,6 +289,7 @@ impl WorkerRecord {
                 cadence_secs: held.row.cadence_secs,
                 record_interval_secs: held.row.record_interval_secs,
                 lease_timeout_secs: held.row.lease_timeout_secs,
+                started_at,
                 finished_at: now,
                 outcome: outcome.to_owned(),
                 due: ran.due.as_str().to_owned(),
@@ -339,6 +351,11 @@ impl WorkerRecord {
     pub(super) fn writing_to(spec: WorkerSpec, queue: Arc<WriteQueue>) -> Self {
         Self::build(spec, None, queue, blank_row(&spec), false, true)
     }
+}
+
+pub fn write_every(record_interval_secs: i32) -> Duration {
+    let half = u64::try_from(record_interval_secs / 2).unwrap_or(0);
+    WRITE_AT_MOST_EVERY.min(Duration::from_secs(half.max(1)))
 }
 
 pub fn now_micros() -> DateTime<Utc> {

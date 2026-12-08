@@ -45,9 +45,7 @@ impl Cadence {
     }
 
     pub fn record_interval_secs(self) -> i32 {
-        self.tick()
-            .map_or(MIN_RECORD_INTERVAL_SECS, secs)
-            .max(MIN_RECORD_INTERVAL_SECS)
+        record_interval_of(self.tick())
     }
 
     pub fn awaited_finish(self) -> bool {
@@ -61,6 +59,11 @@ impl Cadence {
 
 fn secs(duration: Duration) -> i32 {
     i32::try_from(duration.as_secs()).unwrap_or(i32::MAX)
+}
+
+fn record_interval_of(tick: Option<Duration>) -> i32 {
+    tick.map_or(MIN_RECORD_INTERVAL_SECS, secs)
+        .max(MIN_RECORD_INTERVAL_SECS)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +167,7 @@ pub struct WorkerSpec {
     pub role: Option<&'static RoleSpec>,
     pub cadence: Cadence,
     pub seed: Option<SeedFn>,
+    pub tick: Option<Duration>,
 }
 
 impl std::fmt::Debug for WorkerSpec {
@@ -173,6 +177,7 @@ impl std::fmt::Debug for WorkerSpec {
             .field("role", &self.role.map(|role| role.name))
             .field("cadence", &self.cadence)
             .field("seeded", &self.seed.is_some())
+            .field("tick", &self.tick)
             .finish()
     }
 }
@@ -184,7 +189,21 @@ impl WorkerSpec {
             role: None,
             cadence,
             seed: None,
+            tick: None,
         }
+    }
+
+    pub const fn ticks_every(mut self, tick: Duration) -> Self {
+        self.tick = Some(tick);
+        self
+    }
+
+    pub fn loop_tick(&self) -> Option<Duration> {
+        self.tick.or(self.cadence.tick())
+    }
+
+    pub fn record_interval_secs(&self) -> i32 {
+        record_interval_of(self.loop_tick())
     }
 
     pub const fn role(mut self, role: &'static RoleSpec) -> Self {
@@ -198,7 +217,7 @@ impl WorkerSpec {
     }
 
     pub fn lease_timeout_secs(&self) -> Option<i32> {
-        let tick = self.cadence.tick().unwrap_or(Duration::ZERO);
+        let tick = self.loop_tick().unwrap_or(Duration::ZERO);
         self.role.map(|_| {
             secs(crate::store::persistence::worker_leases::lease_timeout(
                 tick,

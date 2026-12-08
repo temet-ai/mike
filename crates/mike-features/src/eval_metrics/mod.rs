@@ -5,6 +5,8 @@ pub mod schedule;
 pub mod settings;
 
 #[cfg(test)]
+mod records_between_runs_tests;
+#[cfg(test)]
 pub mod schedule_tests;
 #[cfg(test)]
 pub mod settings_tests;
@@ -176,6 +178,9 @@ pub async fn run_recorded_tick(
             records
                 .main
                 .skipped(crate::worker_state::Skip::DisabledSetting);
+            records
+                .rollup
+                .skipped(crate::worker_state::Skip::DisabledSetting);
         }
         return true;
     }
@@ -202,11 +207,16 @@ async fn gated_daily_pass(
         daily_pass(persist, s, t).await;
         return;
     };
-    let Some(window) = records.rollup_due(Utc::now(), s.rollup_hour_utc) else {
+    let now = Utc::now();
+    let Some(window) = records.rollup_due(now, s.rollup_hour_utc) else {
+        records.rollup_between_runs(now, s.rollup_hour_utc);
         return;
     };
+    records.rollup.started();
     if daily_pass(persist, s, t).await.is_some() {
         records.rollup_ran(window).await;
+    } else {
+        records.rollup.waiting();
     }
 }
 

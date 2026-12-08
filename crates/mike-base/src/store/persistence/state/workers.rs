@@ -34,6 +34,7 @@ pub struct WorkerFinish {
     pub cadence_secs: Option<i32>,
     pub record_interval_secs: i32,
     pub lease_timeout_secs: Option<i32>,
+    pub started_at: Option<DateTime<Utc>>,
     pub finished_at: DateTime<Utc>,
     pub outcome: String,
     pub due: String,
@@ -133,9 +134,10 @@ const FINISH_WORKER: &str = r"WITH finished AS (
     ),
     first_run AS (
         INSERT INTO state.worker_boot_runs
-            (machine_uuid, worker, boot_id, first_run_at, first_due, first_window_start,
-             last_finished_before, last_window_before, seeded)
-        SELECT $1, $2, $4, $9, $11, $12, $15, $16, $17
+            (machine_uuid, worker, boot_id, first_run_at, first_finished_at, first_due,
+             first_window_start, last_finished_before, last_window_before, seeded)
+        SELECT $1, $2, $4, LEAST(COALESCE($18::timestamptz, $9), $9), $9, $11, $12, $15, $16,
+               $17
          WHERE $4::bigint IS NOT NULL
         ON CONFLICT (machine_uuid, worker, boot_id) DO NOTHING
         RETURNING 1
@@ -236,6 +238,7 @@ impl PersistHandle {
                 .bind(finish.before_finished)
                 .bind(finish.before_window)
                 .bind(finish.seeded)
+                .bind(finish.started_at)
                 .fetch_one(&self.pool)
                 .await?;
             Ok(first)
