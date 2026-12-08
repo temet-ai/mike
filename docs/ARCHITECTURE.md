@@ -897,10 +897,16 @@ views in [`SCHEMA.md`](SCHEMA.md#domain-state)):
   loop's tick; the cadence decides when a run is due. The record's calls are `started`, `ran`,
   `skipped(Skip)`, `quiet_until`, `waiting`, `alive`, `failed` and `due`; `Skip` and `DueReason`
   are closed lists. A routine write goes through the state writer when the outcome or skip reason
-  changes, otherwise once per half record interval and at most once a minute
-  (`record::write_every`), and stamps `updated_at` with the time it was made. A record that runs
-  once per window (`rerank_nightly:pairs`, `eval_metrics:rollup`) is written on every tick of the
-  loop that owns it, with `quiet_until` set to its next window between runs.
+  changes, otherwise every `record::write_every`: half the record interval, capped at 60 s. A record
+  with the 60 s minimum interval (most loops that wake every minute or faster) therefore writes
+  every 30 s; one with a longer interval writes once a minute. Each write stamps `updated_at` with
+  the time it was made. A record that runs once per window (`rerank_nightly:pairs`,
+  `eval_metrics:rollup`) is written on every tick of the loop that owns it, with `quiet_until` set
+  to its next window between runs. While a scheduled job's script runs, the job's loop does not
+  tick, so `scheduled_jobs::Worker::run_alive` beats every 60 s: it renews the job's lease
+  (`lease::holds`, the same 60 s interval the lease is claimed with) and calls
+  `WorkerRecord::alive`, so a job that runs longer than its 180 s lease timeout keeps both its
+  lease and a live record.
   - **Awaited finish.** For an `Every` cadence of an hour or more and for window workers
     (`Cadence::awaited_finish`), a finish is its own statement with a 2 s deadline
     (`finish_worker`), so a run that decides the next one is in the database before the worker

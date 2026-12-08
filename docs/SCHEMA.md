@@ -634,8 +634,9 @@ pruning of the boot that wrote it.
 | `last_error` | `TEXT` | The last failure's message |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
-Routine writes go through the state writer, once per half `record_interval_secs` and at most once a
-minute unless the outcome or skip reason changed; each write stamps `updated_at` with the time it
+Routine writes go through the state writer when the outcome or skip reason changes, otherwise every
+half `record_interval_secs` capped at 60 s (every 30 s for the 60 s minimum interval); each write
+stamps `updated_at` with the time it
 was made, and a delayed batch cannot move it backwards. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
 statement (`PersistHandle::finish_worker`). Read by `state.worker_roles`, `GET /api/learning-loop`,
 `GET /api/scheduled-jobs` and `mike doctor`'s expected-worker check (`state/expected.rs`).
