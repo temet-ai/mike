@@ -24,8 +24,9 @@ async fn problem(db: &Db) -> anyhow::Result<i64> {
 async fn handed_off_followup(db: &Db) -> anyhow::Result<(i64, Uuid, Uuid)> {
     let session = Uuid::new_v4();
     let machine = Uuid::new_v4();
-    sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'omit')")
+    sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
         .bind(machine)
+        .bind(format!("omit-{machine}"))
         .execute(db.handle.pool())
         .await?;
     let id = sqlx::query_scalar(
@@ -99,7 +100,12 @@ async fn answer_about_a_problem_sees_its_followups_and_keeps_only_followup_links
     assert_eq!(item["issue_url"], ISSUE_URL);
     assert_eq!(item["fixer_session"], session.to_string());
     assert_eq!(item["fixer_machine_uuid"], machine.to_string());
-    assert_eq!(item["fixer_machine_name"], "omit");
+    assert!(
+        item["fixer_machine_name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("omit-")),
+        "{item}"
+    );
 
     let links: Value = sqlx::query_scalar(
         "SELECT links FROM wright.messages WHERE author = 'wright' AND reply_to = $1",

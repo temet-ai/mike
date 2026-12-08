@@ -24,8 +24,13 @@ async fn ensure_home_location_names_the_project_after_the_machine() -> anyhow::R
     .bind(first)
     .fetch_one(fx.handle.pool())
     .await?;
+    let machine_name: String =
+        sqlx::query_scalar("SELECT name FROM projects.machines WHERE machine_uuid = $1")
+            .bind(fx.machine)
+            .fetch_one(fx.handle.pool())
+            .await?;
     assert_eq!(path, format!("machine:{}", fx.machine));
-    assert_eq!(name, "host home");
+    assert_eq!(name, format!("{machine_name} home"));
     Ok(())
 }
 
