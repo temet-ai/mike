@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use super::scope_fixture::ScopeFixture;
 use crate::change_feed::ChangeFeed;
@@ -30,9 +29,8 @@ async fn filter_rule_written_by_other_process_reaches_running_service() -> anyho
     let fx = ScopeFixture::new().await?;
     let (service, config) = fx.service().await?;
     let feed = ChangeFeed::new();
-    let tracker = TaskTracker::new();
     let shutdown = CancellationToken::new();
-    service.spawn_rule_follower(&tracker, feed.clone(), shutdown.clone());
+    let follower = service.spawn_rule_follower(feed.clone(), shutdown.clone());
 
     let other = PersistHandle::connect(&fx.db.database_url).await?;
     let rule = new_drop_rule(FilterKind::XmlTag, "other-process");
@@ -47,8 +45,7 @@ async fn filter_rule_written_by_other_process_reaches_running_service() -> anyho
         "the rule written by another process reaches the running service"
     );
     shutdown.cancel();
-    tracker.close();
-    tracker.wait().await;
+    follower.await?;
     drop(fx.db);
     Ok(())
 }

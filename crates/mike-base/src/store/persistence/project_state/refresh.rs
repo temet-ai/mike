@@ -114,14 +114,13 @@ async fn sync_dirty_sessions(
 }
 
 pub fn spawn_session_project_sync(
-    tracker: &tokio_util::task::TaskTracker,
     persist: PersistHandle,
     feed: ChangeFeed,
     dirty: DirtySessions,
     shutdown: CancellationToken,
     map: SessionProjectMap,
 ) {
-    tracker.spawn(async move {
+    tokio::spawn(async move {
         let watched = [RowChangedTable::Sessions];
         loop {
             let since = feed.generation();
@@ -136,13 +135,12 @@ pub fn spawn_session_project_sync(
 }
 
 pub fn spawn_location_refresher(
-    tracker: &tokio_util::task::TaskTracker,
     persist: PersistHandle,
     feed: ChangeFeed,
     dirty: DirtySessions,
     shutdown: CancellationToken,
 ) {
-    tracker.spawn(async move {
+    tokio::spawn(async move {
         follow_generation(feed, dirty, PROJECT_LOCATIONS, shutdown, || {
             let persist = persist.clone();
             async move { refresh_locations(&persist).await }

@@ -159,7 +159,7 @@ pub async fn start_with(
         shutdown.clone(),
     ));
     let refreshing = persist.clone();
-    tracker.spawn(async move {
+    tokio::spawn(async move {
         follow_generation(feed, dirty, RECALL_TOPICS, shutdown, || {
             let persist = refreshing.clone();
             async move { reload(&persist).await }

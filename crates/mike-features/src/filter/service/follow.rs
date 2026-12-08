@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use super::FilterService;
 use crate::change_feed::ChangeFeed;
@@ -12,13 +12,12 @@ use crate::store::persistence::project_state::refresh::{
 impl FilterService {
     pub fn spawn_rule_follower(
         self: &Arc<Self>,
-        tracker: &TaskTracker,
         feed: ChangeFeed,
         shutdown: CancellationToken,
-    ) {
+    ) -> JoinHandle<()> {
         let service = Arc::clone(self);
         let dirty = generation_subscription(&feed);
-        tracker.spawn(async move {
+        tokio::spawn(async move {
             follow_generation(feed, dirty, FILTER_RULES, shutdown, || {
                 let service = Arc::clone(&service);
                 async move {
@@ -28,6 +27,6 @@ impl FilterService {
                 }
             })
             .await;
-        });
+        })
     }
 }

@@ -259,14 +259,12 @@ fn spawn_project_state_followers(
 ) {
     use crate::store::persistence::project_state::refresh;
     refresh::spawn_location_refresher(
-        &state.tracker,
         persist.clone(),
         state.change_feed.clone(),
         locations,
         state.shutdown(),
     );
     refresh::spawn_session_project_sync(
-        &state.tracker,
         persist.clone(),
         state.change_feed.clone(),
         sessions,
@@ -274,7 +272,7 @@ fn spawn_project_state_followers(
         state.session_projects.clone(),
     );
     if let Some(filters) = state.filter_service() {
-        filters.spawn_rule_follower(&state.tracker, state.change_feed.clone(), state.shutdown());
+        filters.spawn_rule_follower(state.change_feed.clone(), state.shutdown());
     }
 }
 
