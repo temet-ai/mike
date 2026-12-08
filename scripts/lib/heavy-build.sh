@@ -10,10 +10,25 @@
 # <class> and heavy_build_release around a build (scripts/cx); heavy_build_priority [class],
 # heavy_build_jobs and heavy_build_is_heavy <subcommand>. BUILD_GATE_LIB names another gate file.
 # MIKE_BUILD_JOBS (scripts/deploy-arm-local on deus) sets the job count, as BUILD_GATE_JOBS does.
+# heavy_build_memory_jobs [meminfo] is the job count the memory free right now allows: one job per
+# 3 GiB of MemAvailable, at least one and at most one per processor (deus runs a 9 GiB Minecraft
+# server, and a 4-job build beside it hung the machine on 2026-12-01 and 2026-12-08).
 
 if [[ -n "${MIKE_BUILD_JOBS:-}" && -z "${BUILD_GATE_JOBS:-}" ]]; then
     export BUILD_GATE_JOBS="${MIKE_BUILD_JOBS}"
 fi
+
+heavy_build_memory_jobs() {
+    local meminfo="${1:-/proc/meminfo}" cpus kib jobs
+    cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+    [[ "${cpus}" =~ ^[0-9]+$ ]] || cpus=1
+    kib="$(awk '$1 == "MemAvailable:" { print $2 }' "${meminfo}" 2>/dev/null)"
+    [[ "${kib}" =~ ^[0-9]+$ ]] || kib=0
+    jobs=$(( kib / (3 * 1024 * 1024) ))
+    if (( jobs < 1 )); then jobs=1; fi
+    if (( jobs > cpus )); then jobs="${cpus}"; fi
+    printf '%s\n' "${jobs}"
+}
 
 if [[ -r "${BUILD_GATE_LIB:-${HOME}/.local/share/temet-work/build-gate.sh}" ]]; then
     # shellcheck source=/dev/null
