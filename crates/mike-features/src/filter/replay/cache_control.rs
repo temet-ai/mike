@@ -7,7 +7,8 @@ use serde_json::value::RawValue;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ControlMap {
     source_blocks: Vec<Value>,
-    replacement_controls: Vec<Option<Range<usize>>>,
+    source_has_control: Vec<bool>,
+    replacement_controls: Vec<Range<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +38,11 @@ fn control_span(base: &[u8], block: &RawValue) -> Option<Option<Range<usize>>> {
     (end <= base.len()).then_some(Some(start..end))
 }
 
+fn has_control(block: &RawValue) -> Option<bool> {
+    let field: ControlField<'_> = serde_json::from_str(block.get()).ok()?;
+    Some(field.cache_control.is_some())
+}
+
 fn relative(span: Option<Range<usize>>, origin: usize) -> Option<Option<Range<usize>>> {
     match span {
         Some(r) => Some(Some(
@@ -56,9 +62,17 @@ impl ControlMap {
         let replacement_controls = replacement
             .iter()
             .map(|b| relative(control_span(filtered, b)?, replacement_start))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        let source_has_control = source
+            .iter()
+            .map(|b| has_control(b))
             .collect::<Option<Vec<_>>>()?;
         Some(Self {
             source_blocks: shapes(source)?,
+            source_has_control,
             replacement_controls,
         })
     }
@@ -72,24 +86,25 @@ impl ControlMap {
         if shapes(incoming)? != self.source_blocks {
             return None;
         }
-        if self.replacement_controls.iter().all(Option::is_none) {
-            return Some(replacement.to_vec());
+        let incoming_controls = incoming
+            .iter()
+            .map(|b| control_span(raw, b))
+            .collect::<Option<Vec<_>>>()?;
+        let has_control: Vec<bool> = incoming_controls.iter().map(Option::is_some).collect();
+        if has_control != self.source_has_control {
+            return None;
         }
-        if self.replacement_controls.len() != incoming.len() {
+        let incoming_controls: Vec<Range<usize>> =
+            incoming_controls.into_iter().flatten().collect();
+        if incoming_controls.len() != self.replacement_controls.len() {
             return None;
         }
         let mut out = Vec::with_capacity(replacement.len());
         let mut cursor = 0;
-        for (control, block) in self.replacement_controls.iter().zip(incoming) {
-            match (control, control_span(raw, block)?) {
-                (Some(at), Some(from)) => {
-                    out.extend_from_slice(replacement.get(cursor..at.start)?);
-                    out.extend_from_slice(raw.get(from)?);
-                    cursor = at.end;
-                }
-                (None, None) => {}
-                _ => return None,
-            }
+        for (at, from) in self.replacement_controls.iter().zip(incoming_controls) {
+            out.extend_from_slice(replacement.get(cursor..at.start)?);
+            out.extend_from_slice(raw.get(from)?);
+            cursor = at.end;
         }
         out.extend_from_slice(replacement.get(cursor..)?);
         Some(out)

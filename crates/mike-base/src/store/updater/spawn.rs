@@ -261,6 +261,7 @@ async fn handle_non_terminal_exit(ctx: &UpdaterLoopCtx<'_>, blocks: &mut BlockAc
     crate::store::RequestStore::close_aborted_request_in_db(
         ctx.block_target.store,
         ctx.block_target.request_id,
+        crate::store::persistence::request_lifecycle_close::AbortCause::StreamCutShort,
     )
     .await;
 }

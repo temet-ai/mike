@@ -155,3 +155,51 @@ fn apply_request_whose_block_lost_its_cache_control_declines() -> anyhow::Result
     assert!(replay.apply(&bare).is_none());
     Ok(())
 }
+
+fn appended_session(control: &str, inserted: Option<&str>) -> Vec<u8> {
+    let inserted = inserted
+        .map(|text| format!(r#"{{"type":"text","text":"{text}"}},"#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"model":"m","messages":[{{"role":"user","content":"hi"}}],"system":[{{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.330.40f; cch=6fd11;"}},{{"type":"text","text":"You are Claude Code.","cache_control":{control}}},{inserted}{{"type":"text","text":"agent prompt","cache_control":{control}}}]}}"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn apply_ttl_change_after_whole_block_append_sends_the_rewrite_with_new_ttl() -> anyhow::Result<()>
+{
+    let inserted = "# Changing and reading files";
+    let replay = SystemReplay::capture(
+        &appended_session(FIVE_MINUTES, None),
+        &appended_session(FIVE_MINUTES, Some(inserted)),
+        &[77],
+        7,
+    )
+    .context("capture from the session's first request")?;
+
+    let Some(sent) = replay.apply(&appended_session(HOUR, None)) else {
+        bail!("a request differing only in cache TTL declined the replay of an appended block");
+    };
+
+    assert_eq!(
+        String::from_utf8_lossy(&sent),
+        String::from_utf8_lossy(&appended_session(HOUR, Some(inserted))),
+        "the appended block lands and both cached blocks carry the new TTL"
+    );
+    Ok(())
+}
+
+#[test]
+fn apply_after_whole_block_append_when_a_block_lost_its_control_declines() -> anyhow::Result<()> {
+    let replay = SystemReplay::capture(
+        &appended_session(FIVE_MINUTES, None),
+        &appended_session(FIVE_MINUTES, Some("# Appended")),
+        &[77],
+        7,
+    )
+    .context("capture")?;
+    let bare = br#"{"model":"m","messages":[{"role":"user","content":"hi"}],"system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.330.40f; cch=6fd11;"},{"type":"text","text":"You are Claude Code."},{"type":"text","text":"agent prompt","cache_control":{"type":"ephemeral","ttl":"1h"}}]}"#;
+    assert!(replay.apply(bare).is_none());
+    Ok(())
+}

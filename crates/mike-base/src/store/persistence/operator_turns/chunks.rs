@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use dashmap::DashMap;
 use sqlx::postgres::Postgres;
 
 use super::PendingChunk;
@@ -24,7 +25,7 @@ impl PersistHandle {
         model: &str,
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("replace_turn_chunks", async move {
-            let role_ids = resolve_chunk_role_ids(&self.pool, plan).await?;
+            let role_ids = resolve_chunk_role_ids(self, plan).await?;
             let rows = build_chunk_rows(plan, vectors, &role_ids)?;
             let mut batches = rows.chunks(CHUNK_INSERT_BATCH_ROWS);
 
@@ -52,36 +53,44 @@ impl PersistHandle {
     }
 }
 
+#[derive(Default)]
+struct ChunkRoleIds(DashMap<&'static str, i64>);
+
 async fn resolve_chunk_role_ids(
-    pool: &sqlx::PgPool,
+    handle: &PersistHandle,
     plan: &[PendingChunk],
 ) -> Result<HashMap<&'static str, i64>, PersistError> {
     let mut codes: Vec<&'static str> = plan.iter().map(|chunk| chunk.chunk_role).collect();
     codes.sort_unstable();
     codes.dedup();
-    if codes.is_empty() {
-        return Ok(HashMap::new());
+    let known = handle.memo::<ChunkRoleIds>();
+    let missing: Vec<String> = codes
+        .iter()
+        .filter(|code| !known.0.contains_key(*code))
+        .map(|code| (*code).to_owned())
+        .collect();
+    if !missing.is_empty() {
+        let found = sqlx::query!(
+            "SELECT code, id FROM memory.chunk_roles WHERE code = ANY($1)",
+            &missing,
+        )
+        .fetch_all(&handle.pool)
+        .await?;
+        for row in found {
+            if let Some(code) = codes.iter().find(|code| **code == row.code) {
+                known.0.insert(*code, row.id);
+            }
+        }
     }
-
-    let wanted: Vec<String> = codes.iter().map(|code| (*code).to_owned()).collect();
-    let found: HashMap<String, i64> = sqlx::query!(
-        "SELECT code, id FROM memory.chunk_roles WHERE code = ANY($1)",
-        &wanted,
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|row| (row.code, row.id))
-    .collect();
 
     let mut role_ids = HashMap::with_capacity(codes.len());
     for code in codes {
-        let Some(role_id) = found.get(code) else {
+        let Some(role_id) = known.0.get(code).map(|id| *id) else {
             return Err(PersistError::DataInvariant(format!(
                 "unknown chunk_role: {code}"
             )));
         };
-        role_ids.insert(code, *role_id);
+        role_ids.insert(code, role_id);
     }
     Ok(role_ids)
 }
@@ -137,3 +146,7 @@ async fn insert_chunk_batch(
     .await?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "chunks_tests.rs"]
+mod chunks_tests;

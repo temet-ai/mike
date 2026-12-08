@@ -8,6 +8,7 @@ use tokio::sync::{RwLock, broadcast};
 
 use crate::store::RequestStore;
 use crate::store::models::{ProxyEvent, RequestId};
+use crate::store::persistence::request_lifecycle_close::AbortCause;
 
 #[derive(Debug, Clone)]
 pub struct InFlightRecord {
@@ -116,6 +117,7 @@ pub struct InFlightGuard {
     store: Arc<RwLock<RequestStore>>,
     request_id: RequestId,
     armed: bool,
+    cause: AbortCause,
 }
 
 impl InFlightGuard {
@@ -129,11 +131,20 @@ impl InFlightGuard {
             store,
             request_id,
             armed: true,
+            cause: AbortCause::ClientCancelled,
         }
     }
 
     pub fn forget(mut self) {
         self.armed = false;
+    }
+
+    pub fn mark_upstream_failed(&mut self) {
+        self.cause = AbortCause::UpstreamFailed;
+    }
+
+    pub fn abort_cause(&self) -> AbortCause {
+        self.cause
     }
 }
 
@@ -145,6 +156,7 @@ impl Drop for InFlightGuard {
         let registry = self.registry.clone();
         let store = self.store.clone();
         let request_id = self.request_id;
+        let cause = self.cause;
         if tokio::runtime::Handle::try_current().is_err() {
             registry.remove(request_id);
             return;
@@ -158,7 +170,8 @@ impl Drop for InFlightGuard {
                     "aborted: cleanup-on-drop before terminal event",
                 );
             }
-            crate::store::RequestStore::close_aborted_request_in_db(&store, request_id).await;
+            crate::store::RequestStore::close_aborted_request_in_db(&store, request_id, cause)
+                .await;
         });
     }
 }

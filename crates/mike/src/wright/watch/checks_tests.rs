@@ -30,6 +30,25 @@ async fn request_failures_opens_one_finding_per_error_shape_seen_five_times() ->
 }
 
 #[tokio::test]
+async fn request_failures_client_cancellations_open_no_finding() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    let session = db.session(Uuid::new_v4(), "1 minute").await?;
+    for _ in 0..8 {
+        let request = db.request(session, "5 minutes", "primary").await?;
+        db.request_error(request, "client cancelled").await?;
+    }
+    for _ in 0..5 {
+        let request = db.request(session, "5 minutes", "primary").await?;
+        db.request_error(request, "stream aborted").await?;
+    }
+
+    let findings = db.findings("request_failures").await?;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].resource, "stream aborted");
+    db.cleanup().await
+}
+
+#[tokio::test]
 async fn mcp_tool_errors_groups_by_tool_and_error_kind() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let session = db.session(Uuid::new_v4(), "1 minute").await?;

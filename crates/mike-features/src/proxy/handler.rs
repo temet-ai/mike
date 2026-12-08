@@ -33,7 +33,7 @@ pub async fn proxy_handler(
     };
     tracing::Span::current().record("session_id", accepted.signals.session_id.as_str());
 
-    let pipeline = match engine::run_request_pipeline(&state, accepted).await? {
+    let mut pipeline = match engine::run_request_pipeline(&state, accepted).await? {
         engine::PipelineOutcome::EarlyResponse(response) => return Ok(response),
         engine::PipelineOutcome::Continue(pipeline) => *pipeline,
     };
@@ -47,7 +47,8 @@ pub async fn proxy_handler(
         &pipeline.parts.headers,
         pipeline.upstream_body.clone(),
     )
-    .await?;
+    .await
+    .inspect_err(|_| pipeline.in_flight_guard.mark_upstream_failed())?;
 
     engine::finalize_and_respond(state, handler_start, pipeline, forwarded).await
 }
