@@ -223,3 +223,25 @@ fn set_max_raises_capacity_for_clones_of_the_registry() -> anyhow::Result<()> {
     assert_eq!(clone.max(), 2);
     Ok(())
 }
+
+#[test]
+fn guard_dropped_without_failure_mark_reports_client_cancelled() {
+    let store = Arc::new(tokio::sync::RwLock::new(crate::store::RequestStore::new(
+        crate::store::tests::small_policy(4),
+    )));
+    let mut guard = super::InFlightGuard::new(
+        Arc::new(InFlightRegistry::new()),
+        store,
+        RequestId::from_raw(505),
+    );
+    assert_eq!(
+        guard.abort_cause(),
+        crate::store::persistence::request_lifecycle_close::AbortCause::ClientCancelled
+    );
+    guard.mark_upstream_failed();
+    assert_eq!(
+        guard.abort_cause(),
+        crate::store::persistence::request_lifecycle_close::AbortCause::UpstreamFailed
+    );
+    guard.forget();
+}

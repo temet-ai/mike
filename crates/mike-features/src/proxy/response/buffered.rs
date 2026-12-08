@@ -15,7 +15,7 @@ pub async fn forward_buffered(ctx: ResponseCtx) -> Result<Response, ProxyError> 
         upstream_resp,
         session_id,
         session_toggles,
-        in_flight_guard,
+        mut in_flight_guard,
         handler_start,
         resp_headers,
         ..
@@ -29,7 +29,9 @@ pub async fn forward_buffered(ctx: ResponseCtx) -> Result<Response, ProxyError> 
         let mut stream = std::pin::pin!(stream);
         let mut overflow = false;
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| ProxyError::Internal(e.to_string()))?;
+            let chunk = chunk
+                .inspect_err(|_| in_flight_guard.mark_upstream_failed())
+                .map_err(|e| ProxyError::Internal(e.to_string()))?;
             if max_resp_body > 0 && collected.len() as u64 + chunk.len() as u64 > max_resp_body {
                 overflow = true;
                 break;
