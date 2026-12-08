@@ -172,7 +172,13 @@ async fn step_deliver_mode_mails_a_finding_once() -> anyhow::Result<()> {
         "a delivered finding is not mailed again"
     );
 
-    add_request(&persist, &uuid, Some("a1"), Utc::now() - Duration::minutes(16)).await?;
+    add_request(
+        &persist,
+        &uuid,
+        Some("a1"),
+        Utc::now() - Duration::minutes(16),
+    )
+    .await?;
     registry.step(&persist, dirty(&uuid), Utc::now()).await?;
     assert_eq!(
         mail_to(&persist, session).await?,
