@@ -143,7 +143,8 @@ impl InFlightGuard {
         self.cause = AbortCause::UpstreamFailed;
     }
 
-    pub fn abort_cause(&self) -> AbortCause {
+    #[cfg(test)]
+    pub(crate) fn abort_cause(&self) -> AbortCause {
         self.cause
     }
 }

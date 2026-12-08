@@ -195,7 +195,10 @@ impl RequestStore {
             handle
         };
 
-        if let Err(e) = persist.close_aborted_request(request_id.as_u64(), cause).await {
+        if let Err(e) = persist
+            .close_aborted_request(request_id.as_u64(), cause)
+            .await
+        {
             tracing::warn!(
                 request_id = %request_id,
                 error = %e,

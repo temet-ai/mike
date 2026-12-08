@@ -215,9 +215,15 @@ pub async fn run_fleet(args: FleetArgs) {
 
     loop {
         refresh_live_steerer(&mut ctx, live_config.as_deref());
-        if fleet_tick(&mut fleet_rx, &ctx, &mut debounce, &mut request_buf, &mut breaker)
-            .await
-            .is_break()
+        if fleet_tick(
+            &mut fleet_rx,
+            &ctx,
+            &mut debounce,
+            &mut request_buf,
+            &mut breaker,
+        )
+        .await
+        .is_break()
         {
             break;
         }

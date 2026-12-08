@@ -1407,6 +1407,13 @@ kind = "display_only"
 reason = "memory keeper health for the health page"
 
 [[store]]
+file = "crates/mike-base/src/store/persistence/operator_turns/chunks.rs"
+name = "ChunkRoleIds.0"
+kind = "cache_of"
+table = "memory.chunk_roles"
+reason = "chunk role code to its id; the rows are seeded by migration and never change"
+
+[[store]]
 file = "crates/mike-lessons/src/recall_injector/recall_topics/mod.rs"
 name = "RecallTopics"
 kind = "cache_of"

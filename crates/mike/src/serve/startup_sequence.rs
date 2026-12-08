@@ -89,7 +89,7 @@ fn raise_open_file_limit() {
     let soft = limit.current.unwrap_or(u64::MAX);
     let hard = limit.maximum.unwrap_or(u64::MAX);
     let Some(target) = target_soft_nofile(soft, hard, PLATFORM_NOFILE_CEILING) else {
-        tracing::info!(soft, hard, "open file limit already at its ceiling");
+        log_open_file_limit_at_ceiling(soft, hard);
         return;
     };
     let raised = Rlimit {
@@ -97,9 +97,17 @@ fn raise_open_file_limit() {
         maximum: limit.maximum,
     };
     match setrlimit(Resource::Nofile, raised) {
-        Ok(()) => tracing::info!(from = soft, to = target, hard, "raised the open file limit"),
+        Ok(()) => log_open_file_limit_raised(soft, target, hard),
         Err(error) => warn_open_file_limit_not_raised(soft, target, error),
     }
+}
+
+fn log_open_file_limit_at_ceiling(soft: u64, hard: u64) {
+    tracing::info!(soft, hard, "open file limit already at its ceiling");
+}
+
+fn log_open_file_limit_raised(soft: u64, target: u64, hard: u64) {
+    tracing::info!(from = soft, to = target, hard, "raised the open file limit");
 }
 
 fn warn_open_file_limit_not_raised(soft: u64, target: u64, error: rustix::io::Errno) {
