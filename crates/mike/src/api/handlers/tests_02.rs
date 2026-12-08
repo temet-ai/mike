@@ -296,6 +296,7 @@ pub(crate) fn session_summary_serializes_with_expected_keys() -> anyhow::Result<
         "last_status",
         "project",
         "project_id",
+        "project_uuid",
         "cwd",
         "project_resolution",
         "git_repo",
@@ -388,5 +389,6 @@ pub(crate) fn sample_session_summary_row_matching_view() -> SessionSummaryRow {
         machine_name: None,
         pending_inbox_count: 0,
         projects_touched: Vec::new(),
+        project_uuid: None,
     }
 }

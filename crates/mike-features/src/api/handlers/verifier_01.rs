@@ -30,9 +30,13 @@ pub async fn get_verifier_rate(
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
+    let project_id = handle
+        .project_filter(params.project.as_deref())
+        .await
+        .map_err(persist_error_response)?;
     let rows = handle
         .steerer()
-        .fetch_verifier_rate(params.project.as_deref())
+        .fetch_verifier_rate(project_id)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "get_verifier_rate: query failed");

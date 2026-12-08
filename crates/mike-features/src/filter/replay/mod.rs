@@ -102,14 +102,14 @@ pub fn carries_session_system(raw: &[u8]) -> bool {
     locate_mutable_region(raw).is_some_and(|region| region.start < region.end)
 }
 
-pub fn ruleset_fingerprint(cfg: &super::FilterConfig, project_path: &str) -> u64 {
+pub fn ruleset_fingerprint(cfg: &super::FilterConfig, project_id: Option<i64>) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for rule in cfg.rules.iter().filter(|r| {
-        r.enabled
-            && r.project_path
-                .as_deref()
-                .is_none_or(|p| super::project_scope_matches(p, project_path))
-    }) {
+    project_id.hash(&mut hasher);
+    for rule in cfg
+        .rules
+        .iter()
+        .filter(|r| super::rule_applies(r, project_id))
+    {
         rule.id.hash(&mut hasher);
         rule.updated_at.hash(&mut hasher);
     }

@@ -1,4 +1,3 @@
-mod cwd_project;
 pub mod flow;
 
 use flow::FlowAdmissionDto;
@@ -91,6 +90,7 @@ pub async fn register_session(
     let cwd = body.cwd.as_str();
 
     let location_project = resolve_location(handle, body.location_uuid).await?;
+    refuse_other_projects_location(handle, body.session_id, location_project.as_ref()).await?;
     let repo_root = body
         .repo_root
         .as_deref()
@@ -98,7 +98,7 @@ pub async fn register_session(
         .filter(|path| !path.is_empty());
     let repo_root = location_project
         .as_ref()
-        .map(|p| p.project_path.as_str())
+        .map(|p| p.project.project_path.as_str())
         .or(repo_root);
     let worktree = extract_worktree_name(cwd);
     let registered_via_raw = body.registered_via.as_deref().unwrap_or("rest");
@@ -138,13 +138,9 @@ pub async fn register_session(
         handle,
         &mut registered,
         body.session_id,
-        body.location_uuid,
         location_project,
     )
     .await?;
-    if body.location_uuid.is_none() && registered.project_resolution == "unresolved" {
-        cwd_project::resolve_from_cwd(&state, handle, &mut registered, body.session_id, cwd).await;
-    }
 
     let busy_ids = state.in_flight.busy_session_ids();
     let (briefing, roster) = build_workspace_briefing(BriefingBuildRequest {
@@ -180,19 +176,46 @@ pub async fn register_session(
     }))
 }
 
+struct LocationProject {
+    location: Uuid,
+    project: crate::store::persistence::project_identity::ProjectIdentity,
+}
+
 async fn resolve_location(
     handle: &PersistHandle,
     location: Option<Uuid>,
-) -> Result<Option<crate::store::persistence::project_identity::ProjectIdentity>, Response> {
-    Ok(match location {
-        Some(location) => Some(
-            handle
-                .project_for_location(location)
-                .await
-                .map_err(crate::web_base::knowledge_error)?,
-        ),
-        None => None,
-    })
+) -> Result<Option<LocationProject>, Response> {
+    let Some(location) = location else {
+        return Ok(None);
+    };
+    let project = handle
+        .project_for_location(location)
+        .await
+        .map_err(crate::web_base::knowledge_error)?;
+    Ok(Some(LocationProject { location, project }))
+}
+
+async fn refuse_other_projects_location(
+    handle: &PersistHandle,
+    session: Uuid,
+    location_project: Option<&LocationProject>,
+) -> Result<(), Response> {
+    let Some(target) = location_project else {
+        return Ok(());
+    };
+    let bound = handle
+        .bound_to_other_project(session, target.location)
+        .await
+        .map_err(persist_error_response)?;
+    if !bound {
+        return Ok(());
+    }
+    Err(super::workspace_error(
+        StatusCode::CONFLICT,
+        "bound_to_other_project",
+        "Session is already bound to a location of another project; its binding is unchanged"
+            .to_string(),
+    ))
 }
 
 async fn bind_location(
@@ -200,23 +223,24 @@ async fn bind_location(
     handle: &PersistHandle,
     registered: &mut RegisteredWorkspaceSession,
     session: Uuid,
-    location: Option<Uuid>,
-    location_project: Option<crate::store::persistence::project_identity::ProjectIdentity>,
+    location_project: Option<LocationProject>,
 ) -> Result<(), Response> {
-    if let Some(location) = location {
-        handle
-            .bind_session_location(session, location)
-            .await
-            .map_err(crate::web_base::knowledge_error)?;
-        if let Some(project) = location_project {
+    let Some(LocationProject { location, project }) = location_project else {
+        if registered.project_path.is_some() {
             state
                 .session_projects
-                .note(session.to_string(), project.project_path.clone());
-            registered.project_id = project.id;
-            registered.project_path = Some(project.project_path);
-            registered.project_resolution = "operator".to_string();
+                .set(session.to_string(), registered.project_id);
         }
-    }
+        return Ok(());
+    };
+    handle
+        .place_session_at(session, location)
+        .await
+        .map_err(crate::web_base::knowledge_error)?;
+    state.session_projects.set(session.to_string(), project.id);
+    registered.project_id = project.id;
+    registered.project_path = Some(project.project_path);
+    registered.project_resolution = "location".to_string();
     Ok(())
 }
 
@@ -241,8 +265,10 @@ pub async fn assign_session_project(
 ) -> Response {
     use crate::store::persistence::session_projects::AssignSessionProjectError;
 
-    let project_path = body.project_path.trim();
-    if project_path.is_empty() || project_path == crate::store::persistence::SENTINEL_PROJECT_PATH {
+    let requested_path = body.project_path.trim();
+    if requested_path.is_empty()
+        || requested_path == crate::store::persistence::SENTINEL_PROJECT_PATH
+    {
         return super::workspace_error(
             StatusCode::BAD_REQUEST,
             "invalid_project_path",
@@ -255,13 +281,13 @@ pub async fn assign_session_project(
     };
 
     match handle
-        .assign_session_project(session_id, project_path)
+        .assign_session_project(session_id, requested_path)
         .await
     {
         Ok(assignment) => {
             state
                 .session_projects
-                .note(session_id.to_string(), assignment.project_path.clone());
+                .set(session_id.to_string(), assignment.project_id);
             Json(AssignSessionProjectResponse {
                 session_id,
                 project_id: assignment.project_id,
@@ -276,6 +302,9 @@ pub async fn assign_session_project(
             "unknown_session",
             format!("session {session_id} does not exist"),
         ),
+        Err(AssignSessionProjectError::UnknownProject(selection)) => {
+            crate::web_base::selection_response(selection)
+        }
         Err(AssignSessionProjectError::Db(error)) => persist_error_response(error),
     }
 }

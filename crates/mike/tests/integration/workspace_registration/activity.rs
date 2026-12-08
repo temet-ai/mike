@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_host_location;
 
 use super::support::register;
 use serde_json::{Value, json};
@@ -39,7 +40,7 @@ async fn activity_returns_ledger_rows_full_fidelity_and_paginated() -> anyhow::R
     };
 
     let client = reqwest::Client::new();
-    let project_root = format!("/tmp/workspace-e2e-{}", uuid::Uuid::new_v4());
+    let (project_root, _) = seed_host_location(&handle.pool, "workspace-e2e").await?;
     let session = uuid::Uuid::new_v4();
 
     let (status, body) = register(

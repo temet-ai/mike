@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id\n                           FROM requests.requests r\n                           JOIN requests.turn_origins tor\n                             ON tor.id = r.turn_origin_id AND tor.code = 'primary_first'\n                          WHERE r.project_id = $1\n                          ORDER BY r.created_at DESC\n                          LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7ecc1d6c2224076564b6d4c7336177c259fe8cce3b26dfbd7f5005fecf969c14"
+}

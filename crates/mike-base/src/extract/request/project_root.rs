@@ -1,5 +1,3 @@
-use crate::store::persistence::session_parent::scratchpad_parent_session;
-
 use super::project_scan::{
     ProjectSignals, find_working_directory_path, has_unsafe_path_chars,
     trusted_working_directory_sources,
@@ -30,11 +28,7 @@ fn extract_from_working_directory_marker(sig: &ProjectSignals<'_>) -> Option<Str
         &sig.message_sources,
     );
     let path = find_working_directory_path(&trusted)?;
-    let root = if scratchpad_parent_session(path).is_some() {
-        path.trim_end_matches('/')
-    } else {
-        compute_project_root(path)
-    };
+    let root = path.trim_end_matches('/');
     root.split('/').find(|s| !s.is_empty())?;
     if has_unsafe_path_chars(root) {
         return None;
@@ -70,7 +64,7 @@ fn extract_shortest_from_contents_of(
                 continue;
             }
 
-            let root = compute_project_root(path);
+            let root = instruction_folder(path);
             if has_unsafe_path_chars(root) {
                 continue;
             }
@@ -110,21 +104,17 @@ fn annotation_is_user_global(annotation: &str) -> bool {
         || lower.contains("global instructions for all projects")
 }
 
-pub fn compute_project_root(path: &str) -> &str {
-    let effective = match path.find("/.claude/worktrees/") {
+pub fn instruction_folder(path: &str) -> &str {
+    if let Some(idx) = path.rfind("/CLAUDE.md") {
+        let folder = &path[..idx];
+        if !folder.ends_with("/.claude") {
+            return folder;
+        }
+    }
+    match path.rfind("/.claude/") {
         Some(idx) => &path[..idx],
         None => path,
-    };
-
-    if let Some(idx) = effective.find("/.claude/") {
-        return &effective[..idx];
     }
-
-    if let Some(idx) = effective.rfind("/CLAUDE.md") {
-        return &effective[..idx];
-    }
-
-    effective
 }
 
 pub fn project_display_name(root: &str) -> String {
@@ -135,17 +125,6 @@ pub fn project_display_name(root: &str) -> String {
     let skip = if segments.len() > 2 { 2 } else { 0 };
     let display: Vec<&str> = segments[skip..].to_vec();
     display.join("/")
-}
-
-pub fn legacy_trimmed_alias(root: &str) -> Option<String> {
-    if !root.starts_with('/') {
-        return None;
-    }
-    let trimmed = project_display_name(root);
-    if trimmed.is_empty() || trimmed == root {
-        return None;
-    }
-    Some(trimmed)
 }
 
 #[cfg(test)]

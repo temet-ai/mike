@@ -55,7 +55,7 @@ pub(crate) async fn list_lessons(
     };
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(&project_path)
+        .select_knowledge_project(&project_path)
         .await
         .map_err(crate::api::project_knowledge::knowledge_error)?;
     let lessons = fetch_lessons_for_project(

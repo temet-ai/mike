@@ -1,5 +1,6 @@
 use crate::anthropic_fixtures;
 use crate::db_helpers;
+use crate::seed::{seed_host_location_at, seed_project};
 
 use anthropic_fixtures::{MockResponse, RequestBody};
 use serde_json::{Value, json};
@@ -103,21 +104,24 @@ async fn assert_marker_request_does_not_mint_project(
 async fn assert_operator_assignment_survives_reregistration(
     client: &reqwest::Client,
     inspect_url: &str,
+    pool: &sqlx::PgPool,
     session_id: uuid::Uuid,
     git_root: &str,
 ) -> anyhow::Result<String> {
+    seed_host_location_at(pool, git_root).await?;
     let resolved = register(
         client,
         inspect_url,
         session_id,
-        "/tmp/repos-a/app/subdir",
+        &format!("{git_root}/subdir"),
         Some(git_root),
     )
     .await?;
     assert_eq!(resolved["project_path"], git_root);
-    assert_eq!(resolved["project_resolution"], "git");
+    assert_eq!(resolved["project_resolution"], "location");
 
-    let operator_root = format!("/tmp/repos-b-{}/app", uuid::Uuid::new_v4());
+    let operator_root = format!("/srv/repos-b-{}/app", uuid::Uuid::new_v4());
+    seed_project(pool, &operator_root).await?;
     let assignment = client
         .patch(format!("{inspect_url}/api/sessions/{session_id}/project"))
         .json(&json!({"project_path": operator_root}))
@@ -132,7 +136,7 @@ async fn assert_operator_assignment_survives_reregistration(
         client,
         inspect_url,
         session_id,
-        "/tmp/repos-a/app/again",
+        &format!("{git_root}/again"),
         Some(git_root),
     )
     .await?;
@@ -178,10 +182,11 @@ async fn session_project_identity_is_registration_and_operator_owned() -> anyhow
     )
     .await?;
 
-    let git_root = format!("/tmp/repos-a-{}/app", uuid::Uuid::new_v4());
+    let git_root = format!("/srv/repos-a-{}/app", uuid::Uuid::new_v4());
     let operator_root = assert_operator_assignment_survives_reregistration(
         &client,
         &handle.inspect_url,
+        &handle.pool,
         session_id,
         &git_root,
     )

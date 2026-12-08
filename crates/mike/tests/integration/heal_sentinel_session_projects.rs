@@ -22,6 +22,15 @@ async fn insert_project(pool: &sqlx::PgPool, project_path: &str) -> anyhow::Resu
     Ok(id)
 }
 
+async fn sentinel_project_id(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
+            .bind(SENTINEL_PROJECT_PATH)
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
 async fn insert_session(pool: &sqlx::PgPool, project_id: i64) -> anyhow::Result<uuid::Uuid> {
     let session_uuid = uuid::Uuid::new_v4();
     sqlx::query!(
@@ -116,7 +125,7 @@ async fn heal_sentinel_session_projects_heals_from_workspace_registration() -> a
         .await?;
 
     let unique = uuid::Uuid::new_v4();
-    let sentinel_id = insert_project(&pool, SENTINEL_PROJECT_PATH).await?;
+    let sentinel_id = sentinel_project_id(&pool).await?;
     let real_project_id = insert_project(&pool, &format!("real-project-{unique}")).await?;
 
     let dirty_session = insert_session(&pool, sentinel_id).await?;
@@ -187,7 +196,7 @@ async fn heal_sentinel_session_projects_heals_from_majority_request_project() ->
         .await?;
 
     let unique = uuid::Uuid::new_v4();
-    let sentinel_id = insert_project(&pool, SENTINEL_PROJECT_PATH).await?;
+    let sentinel_id = sentinel_project_id(&pool).await?;
     let majority_project_id = insert_project(&pool, &format!("majority-project-{unique}")).await?;
     let minority_project_id = insert_project(&pool, &format!("minority-project-{unique}")).await?;
 
@@ -225,7 +234,7 @@ async fn heal_sentinel_session_projects_tiebreak_picks_lower_project_id() -> any
         .await?;
 
     let unique = uuid::Uuid::new_v4();
-    let sentinel_id = insert_project(&pool, SENTINEL_PROJECT_PATH).await?;
+    let sentinel_id = sentinel_project_id(&pool).await?;
     let mut project_ids = [
         insert_project(&pool, &format!("tie-project-a-{unique}")).await?,
         insert_project(&pool, &format!("tie-project-b-{unique}")).await?,

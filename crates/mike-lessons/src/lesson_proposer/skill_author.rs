@@ -115,10 +115,7 @@ pub fn build_input(
     previous: Option<&PreviousDraft>,
     retired: Option<&RetiredSkill>,
 ) -> String {
-    let project = std::path::Path::new(&target.project_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| target.project_path.clone());
+    let project = &target.project_name;
     let mut out = String::new();
     let _ = writeln!(out, "## PROJECT\n{project}\n");
     let _ = writeln!(out, "## TOPIC\n{}\n", target.topic);

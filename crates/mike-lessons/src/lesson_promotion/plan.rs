@@ -211,8 +211,7 @@ fn emit(
     key: &str,
     candidate: &TopicCandidate,
 ) {
-    let Some(checkout) = local_checkout(&candidate.project, &candidate.roots, inputs.eligible)
-    else {
+    let Some(checkout) = local_checkout(&candidate.roots, inputs.eligible) else {
         plan.skipped.insert(candidate.project.clone());
         return;
     };

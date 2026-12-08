@@ -53,6 +53,7 @@ pub mod pool_classes;
 pub mod primary_activity;
 pub mod project_identity;
 pub mod project_placement;
+pub mod project_state;
 pub mod prompt_classification;
 pub mod reconstruct;
 pub mod rehydrate;

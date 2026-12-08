@@ -42,6 +42,9 @@ pub(crate) struct SessionSummary {
     #[serde(default)]
     pub(crate) project_id: Option<i64>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(type = "string | null"))]
+    pub(crate) project_uuid: Option<uuid::Uuid>,
+    #[serde(default)]
     pub(crate) cwd: Option<String>,
     #[serde(default)]
     pub(crate) project_resolution: String,
@@ -80,6 +83,7 @@ impl SessionSummary {
     pub(crate) const FALLBACK_OMITTED_FIELDS: &'static [&'static str] = &[
         "ttl_override",
         "project_id",
+        "project_uuid",
         "cwd",
         "project_resolution",
         "narrative_overview",
@@ -100,6 +104,7 @@ impl From<&SessionView> for SessionSummary {
             last_status: view.last_status.clone(),
             project: None,
             project_id: None,
+            project_uuid: None,
             cwd: None,
             project_resolution: "unresolved".to_string(),
             git_repo: None,
@@ -143,6 +148,7 @@ impl From<&SessionSummaryRow> for SessionSummary {
             last_status: row.last_status.clone().unwrap_or_default(),
             project,
             project_id: row.project_id,
+            project_uuid: row.project_uuid,
             cwd: row.cwd.clone(),
             project_resolution: row.project_resolution.clone(),
             git_repo: None,

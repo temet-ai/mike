@@ -401,12 +401,13 @@ export function assignSessionProject(
 	});
 }
 
+/** `project` is the project's uuid, or its path when the row has no uuid. */
 export function patchProjectPin(
-	path: string,
+	project: string,
 	pinned: boolean
 ): Promise<{ project_path: string; pinned: boolean }> {
 	return patchJson<{ pinned: boolean }, { project_path: string; pinned: boolean }>(
-		`/api/projects/${encodeURIComponent(path)}/pin`,
+		`/api/projects/${encodeURIComponent(project)}/pin`,
 		{ pinned }
 	).then((res) => {
 		void invalidateApiCache('/api/sessions');
@@ -451,17 +452,20 @@ export function getTimeSpent(params: TimeSpentParams = {}): Promise<TimeSpentDto
 	return rawGetJson<TimeSpentDto>(`/api/time_spent${suffix}`);
 }
 
+/** `project` is the project's uuid, or its path when the row has no uuid. */
 export function patchProjectName(
-	path: string,
+	project: string,
 	customName: string | null
 ): Promise<{ project_path: string; custom_name: string | null }> {
 	return patchJson<
 		{ custom_name: string | null },
 		{ project_path: string; custom_name: string | null }
-	>(`/api/projects/${encodeURIComponent(path)}/name`, { custom_name: customName }).then((res) => {
-		void invalidateApiCache('/api/sessions');
-		return res;
-	});
+	>(`/api/projects/${encodeURIComponent(project)}/name`, { custom_name: customName }).then(
+		(res) => {
+			void invalidateApiCache('/api/sessions');
+			return res;
+		}
+	);
 }
 
 export interface ProjectMergeResponse {
@@ -471,12 +475,13 @@ export interface ProjectMergeResponse {
 	sessions_moved: number;
 }
 
+/** `project` is the source project's uuid, or its path when the row has no uuid. */
 export function mergeProjectInto(
-	path: string,
+	project: string,
 	intoProjectUuid: string
 ): Promise<ProjectMergeResponse> {
 	return postJson<{ into_project_uuid: string }, ProjectMergeResponse>(
-		`/api/projects/${encodeURIComponent(path)}/merge`,
+		`/api/projects/${encodeURIComponent(project)}/merge`,
 		{ into_project_uuid: intoProjectUuid }
 	).then((res) => {
 		void invalidateApiCache('/api/sessions');

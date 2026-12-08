@@ -25,6 +25,8 @@ pub mod launch_state;
 pub mod lesson_hooks;
 pub mod mail_push;
 #[cfg(test)]
+mod project_state_db_tests;
+#[cfg(test)]
 mod tests;
 
 pub use construction_services::fold_db_settings;

@@ -4,6 +4,7 @@
 	import { getContext, onMount, untrack, type Component } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { goto } from '$app/navigation';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName, sessionWhere } from '$lib/sessionName';
@@ -120,6 +121,7 @@
 	);
 	const pinned = $derived(listEntry?.pinned === true || summary?.pinned === true);
 	const project = $derived(listEntry?.project ?? summary?.project ?? null);
+	const projectUuid = $derived(listEntry?.project_uuid ?? summary?.project_uuid ?? null);
 	/** Where the session ran: its own folder, which may sit below the project. */
 	const where = $derived(sessionWhere({ cwd: summary?.cwd ?? listEntry?.cwd, project }));
 	const commsHref = $derived(
@@ -468,7 +470,7 @@
 			</div>
 			<span class="session-subtitle">
 				{#if where}{#if project}<a
-							href={resolve(`projects/${encodeURIComponent(project)}`)}
+							href={resolve(projectHref(projectUuid, project))}
 							class="session-subtitle__project"
 						>
 							{where}

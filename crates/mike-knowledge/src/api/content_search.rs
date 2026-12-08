@@ -165,7 +165,7 @@ async fn resolve_project(
     };
     handle
         .knowledge()
-        .resolve_knowledge_project(selector)
+        .select_knowledge_project(selector)
         .await
         .map(|project| Some(project.id))
         .map_err(crate::api::project_knowledge::knowledge_error)

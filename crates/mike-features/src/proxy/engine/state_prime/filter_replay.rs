@@ -30,6 +30,8 @@ pub(crate) fn append_rule(id: i64) -> FilterRule {
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }
@@ -61,7 +63,8 @@ pub(crate) async fn run_filter(
         filter_cfg: cfg,
         lesson_snapshot: &lessons,
         session_id: session,
-        project_path: "",
+        cwd: "",
+        project_id: None,
         turn_origin: &turn_origin,
         request_id: RequestId::next(),
         is_tool_loop: false,

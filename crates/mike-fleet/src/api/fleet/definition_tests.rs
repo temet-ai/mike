@@ -42,6 +42,8 @@ fn row(state: &str, missing: Value) -> FleetRow {
         fleet_uuid: Uuid::nil(),
         slug: "night-run".to_string(),
         project_path: "/repo".to_string(),
+        project_id: None,
+        location_uuid: None,
         state: state.to_string(),
         definition: json!({"goal": "ship it"}),
         missing,

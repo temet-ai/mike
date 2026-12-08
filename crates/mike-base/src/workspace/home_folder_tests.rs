@@ -4,7 +4,7 @@ use super::{is_transient, top_folder, workspace_folder};
 
 #[test]
 fn workspace_folder_with_claude_md_is_found_from_a_subfolder() -> anyhow::Result<()> {
-    let home = tempfile::tempdir()?;
+    let home = tempfile::tempdir_in("/var/tmp")?;
     let project = home.path().join("Documents/cad/planter-post");
     std::fs::create_dir_all(project.join("parts"))?;
     std::fs::write(project.join("CLAUDE.md"), "# planter")?;

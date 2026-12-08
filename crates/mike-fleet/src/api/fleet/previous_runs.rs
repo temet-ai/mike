@@ -45,19 +45,14 @@ pub fn newest(thread: &str, mut history: Vec<HistoryEntry>) -> Option<PreviousRu
 
 pub async fn load(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: Option<i64>,
     def: &FleetDefinition,
 ) -> Option<PreviousRuns> {
     let thread = def.retrospective.thread.as_str();
-    let project = persist
-        .launch()
-        .resolve_work_thread_project(project_path)
-        .await
-        .ok()??;
     let detail = persist
         .launch()
         .get_work_thread(
-            project.id,
+            project_id?,
             thread,
             HistoryPage {
                 limit: WINDOW,

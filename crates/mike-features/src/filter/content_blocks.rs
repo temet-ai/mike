@@ -6,18 +6,13 @@ use serde_json::value::RawValue;
 
 use super::block_walk::walk_blocks;
 use super::matcher::block_matches;
-use super::{FilterConfig, FilterOutcome, FilterRule, project_scope_matches};
+use super::{FilterConfig, FilterOutcome, FilterRule, rule_applies};
 
-pub fn transform_body(raw: &[u8], cfg: &FilterConfig, project_path: &str) -> FilterOutcome {
+pub fn transform_body(raw: &[u8], cfg: &FilterConfig, project_id: Option<i64>) -> FilterOutcome {
     let active: Vec<&FilterRule> = cfg
         .rules
         .iter()
-        .filter(|r| {
-            r.enabled
-                && r.project_path
-                    .as_deref()
-                    .is_none_or(|p| project_scope_matches(p, project_path))
-        })
+        .filter(|r| rule_applies(r, project_id))
         .collect();
     if active.is_empty() {
         return FilterOutcome::Unchanged;

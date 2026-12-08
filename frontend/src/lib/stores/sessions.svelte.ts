@@ -7,6 +7,7 @@ import {
 	ApiError
 } from '$lib/api';
 import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
+import { projectSelector } from '$lib/projectHref';
 import type {
 	ProxyEvent,
 	SessionSummary,
@@ -567,15 +568,19 @@ export function createSessionListStore(): SessionListStore {
 	async function toggleProjectPin(path: string, next: boolean): Promise<void> {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const previousById = new Map<string, boolean | undefined>();
+		let projectUuid: string | null | undefined;
 		for (const sess of s.sessions) {
-			if (sess.project === path) previousById.set(sess.id, sess.pinned);
+			if (sess.project === path) {
+				previousById.set(sess.id, sess.pinned);
+				projectUuid ??= sess.project_uuid;
+			}
 		}
 		if (previousById.size === 0) return;
 		s.sessions = s.sessions.map((sess) =>
 			sess.project === path ? { ...sess, pinned: next } : sess
 		);
 		try {
-			const res = await patchProjectPin(path, next);
+			const res = await patchProjectPin(projectSelector(projectUuid, path), next);
 			s.sessions = s.sessions.map((sess) =>
 				sess.project === path ? { ...sess, pinned: res.pinned } : sess
 			);

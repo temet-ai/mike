@@ -10,17 +10,16 @@
 	import { EmbeddingGraphStore } from '$lib/graph/embeddingGraphStore.svelte';
 	import { ApiError } from '$lib/api';
 	import { getProjectEmbeddingGraph, type ProjectEmbeddingGraph } from '$lib/api/embeddingGraph';
-	import { getFleetProjects, FleetApiError } from '$lib/fleet/api';
+	import { getFleetProject, FleetApiError } from '$lib/fleet/api';
 	import type { FleetProjectSummary } from '$lib/fleet/types';
+	import { projectHref } from '$lib/projectHref';
 
 	const FULL_VIEWPORT = { width: 960, height: 560 };
 
-	const projectPath = $derived(page.params.projectPath ?? '');
-	const backHref = $derived(
-		resolve(`projects/${encodeURIComponent(projectPath)}` as `projects/${string}`)
-	);
+	/** The URL segment: a project uuid, or an old link's path or `mike:<uuid>` token. */
+	const projectSelector = $derived(page.params.projectPath ?? '');
 
-	let projects = $state<FleetProjectSummary[]>([]);
+	let project = $state<FleetProjectSummary | null>(null);
 	let projectsLoading = $state(true);
 	let projectsError = $state<string | null>(null);
 
@@ -28,10 +27,12 @@
 		projectsLoading = true;
 		projectsError = null;
 		try {
-			projects = await getFleetProjects();
+			project = await getFleetProject(projectSelector);
 		} catch (err) {
-			projects = [];
-			projectsError = err instanceof FleetApiError ? err.message : String(err);
+			project = null;
+			if (!(err instanceof FleetApiError && err.status === 404)) {
+				projectsError = err instanceof FleetApiError ? err.message : String(err);
+			}
 		} finally {
 			projectsLoading = false;
 		}
@@ -41,7 +42,11 @@
 		void loadProjects();
 	});
 
-	const project = $derived(projects.find((p) => p.project_path === projectPath) ?? null);
+	const projectPath = $derived(project?.project_path ?? projectSelector);
+	const projectTitle = $derived(
+		project === null ? 'Project' : (project.custom_name ?? project.project_path)
+	);
+	const backHref = $derived(resolve(projectHref(project?.project_uuid, projectPath)));
 	const projectNotFound = $derived(!projectsLoading && projectsError === null && project === null);
 
 	let data = $state<ProjectEmbeddingGraph | null>(null);
@@ -82,13 +87,13 @@
 	function goToSession(id: string): void {
 		void goto(resolve(`sessions/${encodeURIComponent(id)}` as `sessions/${string}`));
 	}
-	function goToProject(path: string): void {
-		void goto(resolve(`projects/${encodeURIComponent(path)}` as `projects/${string}`));
+	function goToProject(projectUuid: string | null | undefined, path: string): void {
+		void goto(resolve(projectHref(projectUuid, path)));
 	}
 </script>
 
 <svelte:head>
-	<title>Session map — {projectPath || 'Project'} — mike</title>
+	<title>Session map — {projectTitle} — mike</title>
 </svelte:head>
 
 <section class="peg-page" aria-label="Project embedding graph">
@@ -105,12 +110,14 @@
 		</span>
 		<div class="peg-header__titles">
 			<h2 class="peg-title">Session map</h2>
-			<span class="peg-subtitle">
-				{projectPath}
-				{#if data && data.centroid.present}
-					· {data.nodes.length} of {data.centroid.session_count} sessions plotted
-				{/if}
-			</span>
+			{#if project !== null}
+				<span class="peg-subtitle">
+					{projectTitle}
+					{#if data && data.centroid.present}
+						· {data.nodes.length} of {data.centroid.session_count} sessions plotted
+					{/if}
+				</span>
+			{/if}
 		</div>
 	</header>
 
@@ -132,8 +139,8 @@
 		{:else if projectNotFound}
 			<LoadErrorBanner
 				title="Project not found"
-				detail={`No captured traffic matches project path "${projectPath}".`}
-				hint="It may have been renamed, or its captured sessions may have aged out."
+				detail={`No project matches "${projectSelector}".`}
+				hint="It may have been removed, or its captured sessions may have aged out."
 				backHref="/projects"
 				backLabel="Back to projects"
 			/>
@@ -170,7 +177,7 @@
 								<button
 									type="button"
 									class="peg-siblings__link"
-									onclick={() => goToProject(sibling.project_path)}
+									onclick={() => goToProject(sibling.project_uuid, sibling.project_path)}
 								>
 									<span class="peg-siblings__path">{sibling.project_path}</span>
 									<span class="peg-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>

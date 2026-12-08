@@ -8,7 +8,7 @@ SELECT a.id AS "id!", a.run_id AS "run_id!", rk.code AS "run_kind!",
        a.counterpart_lesson_id, a.counterpart_uuid::text AS "counterpart_uuid?", a.counterpart_text,
        a.runners_up AS "runners_up!: sqlx::types::Json<Vec<super::RunnerUp>>",
        a.rank_detail AS "rank_detail?: sqlx::types::Json<serde_json::Value>",
-       a.injection_count, a.created_at AS "created_at!"
+       a.injection_count, a.created_at AS "created_at!", p.project_uuid AS "project_uuid?"
   FROM memory.consolidation_actions a
   JOIN memory.consolidation_runs r ON r.id = a.run_id
   JOIN memory.consolidation_run_kinds rk ON rk.id = r.run_kind_id

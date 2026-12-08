@@ -104,7 +104,7 @@ async fn hook_register_cwd_inside_known_location_binds_it() -> anyhow::Result<()
     assert!(body["project_path"].is_string(), "{body}");
     assert_eq!(
         harness.binding(session).await?,
-        (Some(location), "operator".to_string())
+        (Some(location), "location".to_string())
     );
     harness.cleanup().await
 }

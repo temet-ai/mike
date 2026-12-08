@@ -23,7 +23,7 @@ const NEWEST_ROLLUP: &str = "(SELECT id FROM eval.rollups WHERE finished_at IS N
 
 fn rates_query(f: &RatesFilter) -> QueryBuilder<Postgres> {
     let mut qb = QueryBuilder::new(RATES_SELECT);
-    if f.project.is_some() {
+    if f.project_id.is_some() {
         qb.push(" JOIN projects.projects pr ON pr.id = r.project_id");
     }
     qb.push(" WHERE true");
@@ -53,10 +53,9 @@ fn rates_query(f: &RatesFilter) -> QueryBuilder<Postgres> {
     if let Some(bundle_id) = f.bundle_id {
         qb.push(" AND r.bundle_id = ").push_bind(bundle_id);
     }
-    if let Some(project) = &f.project {
-        qb.push(" AND pr.project_path ILIKE '%' || ")
-            .push_bind(project)
-            .push(" || '%'");
+    if let Some(project_id) = f.project_id {
+        qb.push(" AND COALESCE(pr.merged_into_id, pr.id) = ")
+            .push_bind(project_id);
     }
     match f.window_days {
         Some(0) => {

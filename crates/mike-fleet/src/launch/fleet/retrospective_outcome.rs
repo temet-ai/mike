@@ -62,18 +62,13 @@ pub(super) async fn thread_exists(
     row: &FleetRow,
     def: &FleetDefinition,
 ) -> Result<bool, PersistError> {
-    let Some(project) = persist
-        .launch()
-        .resolve_work_thread_project(&row.project_path)
-        .await
-        .map_err(persist_error)?
-    else {
+    let Some(project_id) = row.project_id else {
         return Ok(false);
     };
     match persist
         .launch()
         .get_work_thread(
-            project.id,
+            project_id,
             &def.retrospective.thread,
             HistoryPage::everything(),
         )
@@ -102,34 +97,21 @@ pub(super) async fn findings(
     def: &FleetDefinition,
     session: Uuid,
 ) -> Result<usize, PersistError> {
-    let mut paths = vec![row.project_path.as_str()];
-    if def.repo != row.project_path {
-        paths.push(def.repo.as_str());
-    }
-    let mut found = 0;
-    for path in paths {
-        found += findings_in(persist, path, &def.retrospective.thread, session).await?;
-    }
-    Ok(found)
+    let Some(project_id) = row.project_id else {
+        return Ok(0);
+    };
+    findings_in(persist, project_id, &def.retrospective.thread, session).await
 }
 
 async fn findings_in(
     persist: &PersistHandle,
-    path: &str,
+    project_id: i64,
     thread: &str,
     session: Uuid,
 ) -> Result<usize, PersistError> {
-    let Some(project) = persist
-        .launch()
-        .resolve_work_thread_project(path)
-        .await
-        .map_err(persist_error)?
-    else {
-        return Ok(0);
-    };
     match persist
         .launch()
-        .get_work_thread(project.id, thread, HistoryPage::everything())
+        .get_work_thread(project_id, thread, HistoryPage::everything())
         .await
     {
         Ok(detail) => Ok(detail

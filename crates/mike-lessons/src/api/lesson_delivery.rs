@@ -33,6 +33,8 @@ pub struct ForPromptRequest {
     cwd: Option<String>,
     #[serde(default = "wants_card")]
     card: bool,
+    #[serde(skip)]
+    project_id: Option<i64>,
 }
 
 fn wants_card() -> bool {
@@ -58,11 +60,13 @@ struct Lessons {
 
 pub async fn post_for_prompt(
     State(state): State<AppState>,
-    Json(request): Json<ForPromptRequest>,
+    Json(mut request): Json<ForPromptRequest>,
 ) -> Result<Json<ForPromptResponse>, StatusCode> {
     let Ok(session) = Uuid::parse_str(&request.session) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    let cwd = request.cwd.as_deref().unwrap_or(&request.project);
+    request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
     let (context, primed) = tokio::join!(
         PromptContext::load(state.persist(), session),
         state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
@@ -167,7 +171,7 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
         state,
         &CardAsk {
             session,
-            project_path: &request.project,
+            project_id: request.project_id,
             prompt: Some(&request.prompt),
             cwd: request.cwd.as_deref(),
             carrier: Carrier::Mod,
@@ -195,12 +199,12 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     snapshot.relevance.holdings().note_client(session);
     track_client_holdings(state, &snapshot, request);
     let memory_topics = toggles.recall_injector.then(|| {
-        lesson_delivery::catalog_for_prompt(&snapshot, session, &request.project, &request.prompt)
+        lesson_delivery::catalog_for_prompt(&snapshot, session, request.project_id, &request.prompt)
     });
     let lessons = lesson_delivery::select_for_prompt(PromptLessons {
         snapshot: &snapshot,
         session_id: session,
-        project_path: &request.project,
+        project_id: request.project_id,
         prompt: query,
         held: &request.held,
         held_versions: request.held_versions.as_ref(),
@@ -225,7 +229,7 @@ fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &
     let Some(versions) = request.held_versions.as_ref() else {
         return;
     };
-    let held = lesson_delivery::client_held(snapshot, session, &request.project, versions);
+    let held = lesson_delivery::client_held(snapshot, request.project_id, versions);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
     spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }

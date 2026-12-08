@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 'rules.rules' AS \"table_name!\", id::text AS \"row_key!\", project_path AS \"project_path!\"\n                 FROM rules.rules WHERE project_id IS NULL AND project_path IS NOT NULL AND deleted_at IS NULL\n               UNION ALL\n               SELECT 'launch.fleets', fleet_uuid::text, project_path\n                 FROM launch.fleets WHERE project_id IS NULL\n               UNION ALL\n               SELECT 'launch.runs', run_id, project_path\n                 FROM launch.runs WHERE project_id IS NULL AND project_path IS NOT NULL\n               ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "table_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "row_key!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "project_path!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3b5ca1cce6d9553648c817fc095be302905dadbb8baaaa186191f42bd5803bfe"
+}

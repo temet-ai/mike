@@ -10,6 +10,7 @@ use crate::analysis::AnalyzerRegistry;
 use crate::filter::FilterConfig;
 use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
+use crate::store::persistence::PersistHandle;
 
 use super::construction_llm as llm_wiring;
 use super::construction_pipeline as pipeline;
@@ -151,7 +152,7 @@ struct Wired {
     tracker: TaskTracker,
     retention: crate::store::retention::RetentionPolicy,
     metrics_handle: metrics_exporter_prometheus::PrometheusHandle,
-    persist: Option<crate::store::persistence::PersistHandle>,
+    persist: Option<PersistHandle>,
     in_flight: Arc<crate::in_flight::InFlightRegistry>,
     feature_toggle_overlay: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
     settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
@@ -200,6 +201,8 @@ impl Wired {
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
             code_notes: Arc::new(mike_base::code_notes::CodeNotes::default()),
+            session_projects: crate::store::persistence::project_state::SessionProjectMap::default(
+            ),
         };
         (base, remote_control_streams, injection_gate)
     }
@@ -214,8 +217,63 @@ fn warn_retired_correction(config: &ProxyConfig) {
 }
 
 async fn finish(state: AppState) -> AppState {
+    start_project_state(&state).await;
     log_constructed(&state);
     state
+}
+
+async fn start_project_state(state: &AppState) {
+    let Some(persist) = state.persist.as_ref() else {
+        return;
+    };
+    use crate::store::persistence::project_state::refresh;
+    adopt_joined_host_machine(persist).await;
+    let locations = refresh::generation_subscription(&state.change_feed);
+    let sessions = refresh::session_subscription(&state.change_feed);
+    refresh::refresh_locations(persist).await;
+    refresh::load_session_projects(persist, &state.session_projects).await;
+    spawn_project_state_followers(state, persist, locations, sessions);
+}
+
+async fn adopt_joined_host_machine(persist: &PersistHandle) {
+    if persist.host_machine().is_some() {
+        return;
+    }
+    let Ok(identity) = crate::machine_identity::load_default().await else {
+        return;
+    };
+    match persist.machine_joined(identity.machine_uuid).await {
+        Ok(true) => persist.set_host_machine(identity.machine_uuid),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(%error, "project state: could not check whether this machine has joined");
+        }
+    }
+}
+
+fn spawn_project_state_followers(
+    state: &AppState,
+    persist: &PersistHandle,
+    locations: crate::change_feed::DirtySessions,
+    sessions: crate::change_feed::DirtySessions,
+) {
+    use crate::store::persistence::project_state::refresh;
+    refresh::spawn_location_refresher(
+        persist.clone(),
+        state.change_feed.clone(),
+        locations,
+        state.shutdown(),
+    );
+    refresh::spawn_session_project_sync(
+        persist.clone(),
+        state.change_feed.clone(),
+        sessions,
+        state.shutdown(),
+        state.session_projects.clone(),
+    );
+    if let Some(filters) = state.filter_service() {
+        filters.spawn_rule_follower(state.change_feed.clone(), state.shutdown());
+    }
 }
 
 fn log_constructed(state: &AppState) {

@@ -6,9 +6,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
+use crate::store::persistence::project_state::Selection;
 use crate::store::persistence::workspace::roster::LiveCount;
-use crate::store::persistence::workspace::{PathMatch, ProjectPathResolution};
-use crate::web_base::{persist_error_response, persist_unavailable_response};
+use crate::web_base::{persist_error_response, persist_unavailable_response, selection_response};
 
 #[derive(Debug, Deserialize, Default)]
 pub struct LiveCountQuery {
@@ -38,24 +38,13 @@ pub async fn get_project_live_count(
         return Err(persist_unavailable_response());
     };
     let exclude = excluded(query.exclude.as_deref())?;
-    let resolution = handle
-        .resolve_project(&project_path, PathMatch::OrSuffix)
+    let project_id = match handle
+        .select_project_id(&project_path, handle.host_machine())
         .await
-        .map_err(persist_error_response)?;
-    let project_id = match resolution {
-        ProjectPathResolution::Resolved(id, _) => id,
-        ProjectPathResolution::NotFound => return Ok(Json(LiveCount { live: 0 })),
-        ProjectPathResolution::Ambiguous(candidates) => {
-            return Err(super::workspace_error(
-                StatusCode::CONFLICT,
-                "ambiguous_project_path",
-                format!(
-                    "path suffix `{project_path}` matches {} projects: {} — pass more of the path to disambiguate",
-                    candidates.len(),
-                    candidates.join(", ")
-                ),
-            ));
-        }
+    {
+        Ok(id) => id,
+        Err(Selection::Unknown { .. }) => return Ok(Json(LiveCount { live: 0 })),
+        Err(other) => return Err(selection_response(other)),
     };
     handle
         .count_live_peers(project_id, exclude)

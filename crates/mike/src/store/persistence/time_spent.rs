@@ -6,9 +6,9 @@ use uuid::Uuid;
 use super::PersistError;
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct TimeSpentFilter<'a> {
-    pub(crate) project: Option<&'a str>,
-    pub(crate) project_path: Option<&'a str>,
+pub(crate) struct TimeSpentFilter {
+    pub(crate) project_id: Option<i64>,
+    pub(crate) project_path_id: Option<i64>,
     pub(crate) from: DateTime<Utc>,
     pub(crate) to: DateTime<Utc>,
     pub(crate) include_subagents: bool,
@@ -136,7 +136,7 @@ const SLOW_COMMANDS_TAIL: &str = r#"
  ORDER BY 4 DESC, 1, 2"#;
 
 const BUILDS_HEAD: &str = r#"WITH builds AS (
-    SELECT u.id, u.session_id, p.project_path,
+    SELECT u.id, u.session_id, COALESCE(p.merged_into_id, p.id) AS project_id,
            u.created_at AS started_at, min(r.created_at) AS ended_at,
            (q.agent_instance_id IS NULL AND q.subagent_persona IS NULL) AS main_session,
            s.session_uuid
@@ -151,7 +151,7 @@ const BUILDS_HEAD: &str = r#"WITH builds AS (
 const BUILDS_MIDDLE: &str = r#"
        AND (u.input ->> 'command') ~ '(nextest|(cargo|cx) (build|check|clippy|test|rustc)|make (test|lint|check|build|install)|scripts/gate)'
        AND coalesce((u.input ->> 'run_in_background')::bool, false) = false
-     GROUP BY u.id, p.project_path, q.agent_instance_id, q.subagent_persona, s.session_uuid
+     GROUP BY u.id, p.id, q.agent_instance_id, q.subagent_persona, s.session_uuid
     HAVING min(r.created_at) - u.created_at <= interval '1 hour'
 ), mine AS (
     SELECT b.id, b.session_id, b.started_at, b.ended_at
@@ -177,20 +177,18 @@ SELECT CASE WHEN others = 0 THEN 'none' WHEN others <= 2 THEN '1 to 2'
  GROUP BY 1
  ORDER BY 2"#;
 
-fn calls_query(filter: &TimeSpentFilter<'_>) -> QueryBuilder<Postgres> {
+fn calls_query(filter: &TimeSpentFilter) -> QueryBuilder<Postgres> {
     let mut qb = QueryBuilder::<Postgres>::new(CALLS_HEAD);
     qb.push_bind(filter.from)
         .push(" AND u.created_at < ")
         .push_bind(filter.to)
         .push(" AND q.completed_at IS NOT NULL");
-    if let Some(project) = filter.project {
-        qb.push(" AND p.project_path ILIKE '%' || ")
-            .push_bind(project.to_owned())
-            .push(" || '%'");
-    }
-    if let Some(project_path) = filter.project_path {
-        qb.push(" AND p.project_path = ")
-            .push_bind(project_path.to_owned());
+    for project_id in [filter.project_id, filter.project_path_id]
+        .into_iter()
+        .flatten()
+    {
+        qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
     }
     if !filter.include_subagents {
         qb.push(" AND (q.agent_instance_id IS NULL AND q.subagent_persona IS NULL)");
@@ -209,7 +207,7 @@ fn with_kind_names(sql: &str) -> String {
 impl crate::store::persistence::web_repo::WebDb<'_> {
     pub(crate) async fn time_spent_by_kind(
         self,
-        filter: &TimeSpentFilter<'_>,
+        filter: &TimeSpentFilter,
     ) -> Result<Vec<TimeSpentByKindRow>, PersistError> {
         crate::metrics::time_db("time_spent_by_kind", async move {
             let mut qb = calls_query(filter);
@@ -225,7 +223,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn time_spent_slow_commands(
         self,
-        filter: &TimeSpentFilter<'_>,
+        filter: &TimeSpentFilter,
         limit: i64,
         offset: i64,
         kind: Option<&str>,
@@ -252,7 +250,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
 
     pub(crate) async fn time_spent_builds_running_at_once(
         self,
-        filter: &TimeSpentFilter<'_>,
+        filter: &TimeSpentFilter,
     ) -> Result<Vec<BuildsRunningAtOnceRow>, PersistError> {
         crate::metrics::time_db("time_spent_builds_running_at_once", async move {
             let mut qb = QueryBuilder::<Postgres>::new(BUILDS_HEAD);
@@ -261,14 +259,11 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                 .push_bind(filter.to)
                 .push(BUILDS_MIDDLE)
                 .push_bind(filter.from);
-            if let Some(project) = filter.project {
-                qb.push(" AND b.project_path ILIKE '%' || ")
-                    .push_bind(project.to_owned())
-                    .push(" || '%'");
-            }
-            if let Some(project_path) = filter.project_path {
-                qb.push(" AND b.project_path = ")
-                    .push_bind(project_path.to_owned());
+            for project_id in [filter.project_id, filter.project_path_id]
+                .into_iter()
+                .flatten()
+            {
+                qb.push(" AND b.project_id = ").push_bind(project_id);
             }
             if !filter.include_subagents {
                 qb.push(" AND b.main_session");

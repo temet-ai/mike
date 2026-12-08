@@ -23,9 +23,7 @@ pub mod finalize;
 pub mod guards;
 pub mod mutation_stages;
 pub mod request_pipeline;
-pub mod workspace_location;
 pub mod workspace_register;
-pub mod workspace_repo;
 pub mod wright_engineer;
 
 #[cfg(test)]
@@ -147,7 +145,7 @@ pub async fn accept(state: &AppState, req: Request<Body>) -> Result<AcceptOutcom
     workspace_register::maybe_register_workspace_session(
         state,
         &signals.session_id,
-        &wright_engineer::registration_path(&parts.headers, &signals.project_path),
+        &wright_engineer::registration_path(&parts.headers, &signals.cwd),
         session_toggles.workspace_capture_registration,
     );
 

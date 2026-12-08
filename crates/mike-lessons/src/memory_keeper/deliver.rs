@@ -10,7 +10,7 @@ const RECENT_PROMPTS: usize = 3;
 
 pub struct CardAsk<'a> {
     pub session: Uuid,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub prompt: Option<&'a str>,
     pub cwd: Option<&'a str>,
     pub carrier: Carrier,
@@ -29,7 +29,7 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         &snapshot,
         &SupplyRequest {
             session: ask.session,
-            project_path: ask.project_path,
+            project_id: ask.project_id,
             prompt: ask.prompt,
             cwd: ask.cwd,
             branch: None,

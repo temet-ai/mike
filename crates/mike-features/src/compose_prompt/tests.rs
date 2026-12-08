@@ -204,11 +204,13 @@ fn classify_and_compose_shas_pre_filter_text_not_filter_rewritten_text() {
             trigger_token: None,
             inject_text: None,
             project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: false,
             title: None,
         }],
     };
-    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, "") {
+    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, None) {
         FilterOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         FilterOutcome::Unchanged => {
             panic!("setup: filter rule must fire to exercise a real rewrite")
@@ -245,7 +247,7 @@ fn classify_and_compose_shas_pre_filter_text_not_filter_rewritten_text() {
 fn classify_and_compose_unchanged_when_no_filter_rule_fires() {
     let pre_filter_body = three_block_body();
     let cfg = FilterConfig { rules: vec![] };
-    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, "") {
+    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, None) {
         FilterOutcome::Unchanged => pre_filter_body.clone(),
         FilterOutcome::Rewrote { .. } => {
             panic!("setup: no rules registered, nothing should fire")

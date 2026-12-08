@@ -60,6 +60,8 @@ pub mod global_cache_scope_guard {
             trigger_token: None,
             inject_text: None,
             project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: false,
             title: None,
         }
@@ -129,14 +131,14 @@ pub mod global_cache_scope_guard {
     }
 
     fn apply_filter(raw: &[u8], cfg: &FilterConfig) -> Vec<u8> {
-        match filter::apply_request_filter(raw, cfg, "") {
+        match filter::apply_request_filter(raw, cfg, None) {
             FilterOutcome::Unchanged => raw.to_vec(),
             FilterOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         }
     }
 
     fn apply_lazy(raw: &[u8], cfg: &FilterConfig) -> Vec<u8> {
-        match lazy_sections::apply_lazy_sections(raw, cfg, "", &crate::conversation::NO_REPLY) {
+        match lazy_sections::apply_lazy_sections(raw, cfg, None, &crate::conversation::NO_REPLY) {
             LazySectionsOutcome::Unchanged => raw.to_vec(),
             LazySectionsOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         }

@@ -160,7 +160,7 @@ async fn location_registration_repeated_returns_the_same_location_without_a_dupl
 }
 
 #[tokio::test]
-async fn workspace_register_with_a_location_resolves_the_project_as_operator() -> anyhow::Result<()>
+async fn workspace_register_with_a_location_resolves_the_project_as_location() -> anyhow::Result<()>
 {
     let harness = Harness::boot().await?;
     let project = harness.project("Portable").await?;
@@ -172,7 +172,7 @@ async fn workspace_register_with_a_location_resolves_the_project_as_operator() -
     let (status, body) = harness.register(session, location).await?;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["project_resolution"], "operator");
+    assert_eq!(body["project_resolution"], "location");
     assert_eq!(harness.bound_location(session).await?, Some(location));
     harness.cleanup().await
 }
@@ -196,7 +196,7 @@ async fn workspace_register_repeated_with_the_same_location_is_idempotent() -> a
     assert_eq!(first_status, StatusCode::OK, "{first}");
     assert_eq!(second_status, StatusCode::OK, "{second}");
     assert_eq!(first["project_id"], second["project_id"]);
-    assert_eq!(second["project_resolution"], "operator");
+    assert_eq!(second["project_resolution"], "location");
     assert_eq!(harness.bound_location(session).await?, Some(location));
     assert_eq!(harness.location_rows().await?, 1);
     harness.cleanup().await

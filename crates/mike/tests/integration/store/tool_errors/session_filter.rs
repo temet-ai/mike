@@ -12,6 +12,7 @@ const SESSION_A: &str = "e0000000-0000-4000-8000-00000000000a";
 const SESSION_B: &str = "e0000000-0000-4000-8000-00000000000b";
 
 struct Seeded {
+    project_id: i64,
     request_a: i64,
     request_b: i64,
 }
@@ -57,6 +58,7 @@ async fn seed_two_sessions(handle: &PersistHandle) -> anyhow::Result<Seeded> {
     seed_write_and_error(handle, session_a, request_a, "a").await?;
     seed_write_and_error(handle, session_b, request_b, "b").await?;
     Ok(Seeded {
+        project_id,
         request_a,
         request_b,
     })
@@ -105,9 +107,9 @@ async fn file_writes_session_filter_drops_other_sessions_in_count_and_page() -> 
     let Some((handle, db)) = isolated_handle().await? else {
         return Ok(());
     };
-    seed_two_sessions(&handle).await?;
+    let seeded = seed_two_sessions(&handle).await?;
     let filter = |session_uuid| FileWriteFilter {
-        project: Some("proj-session-filter"),
+        project_id: Some(seeded.project_id),
         from: None,
         to: None,
         path: None,

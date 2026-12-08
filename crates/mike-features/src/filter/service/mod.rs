@@ -1,6 +1,8 @@
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 pub mod dto;
+mod follow;
 pub mod parse;
+mod scope;
 
 use std::sync::Arc;
 
@@ -14,8 +16,7 @@ pub use dto::{
 pub use parse::{parse_action, parse_kind};
 
 use super::{
-    FilterConfig, FilterOutcome, FilterRule, RuleSource, apply_request_filter,
-    canonicalize_project_path, normalize_title,
+    FilterConfig, FilterOutcome, FilterRule, RuleSource, apply_request_filter, normalize_title,
 };
 use crate::config::FilterWriteGuard;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -26,6 +27,8 @@ pub struct FilterService {
     write_lock: Arc<Mutex<FilterWriteGuard>>,
 
     persist: PersistHandle,
+
+    unresolved: scope::UnresolvedScopeLog,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +41,9 @@ pub enum FilterServiceError {
 
     #[error("no filter rule with that id")]
     NotFound,
+
+    #[error("{0}")]
+    Project(crate::store::persistence::project_state::Selection),
 
     #[error("persistence error: {0}")]
     Persistence(#[from] PersistError),
@@ -53,6 +59,7 @@ impl FilterService {
             filter_config,
             write_lock,
             persist,
+            unresolved: scope::UnresolvedScopeLog::default(),
         });
 
         {
@@ -70,6 +77,7 @@ impl FilterService {
     ) -> Result<FilterRuleEnvelopeOutput, FilterServiceError> {
         let kind = parse_kind(&body.kind).map_err(FilterServiceError::Parse)?;
         let action = parse_action(&body.action).map_err(FilterServiceError::Parse)?;
+        let project = scope::resolve_selector(&self.persist, body.project.as_deref()).await?;
 
         let mut rule = FilterRule {
             id: 0,
@@ -84,10 +92,13 @@ impl FilterService {
             text: body.text,
             trigger_token: body.trigger_token,
             inject_text: body.inject_text,
-            project_path: body.project_path.as_deref().map(canonicalize_project_path),
+            project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: body.style_override,
             title: normalize_title(body.title),
         };
+        scope::set_scope(&mut rule, project.as_ref());
         rule.validate().map_err(FilterServiceError::Validation)?;
 
         {
@@ -122,8 +133,10 @@ impl FilterService {
     pub async fn update(
         &self,
         id: i64,
-        patch: FilterRulePatchInput,
+        mut patch: FilterRulePatchInput,
     ) -> Result<FilterRuleEnvelopeOutput, FilterServiceError> {
+        let scope_change =
+            scope::resolve_change(&self.persist, std::mem::take(&mut patch.project)).await?;
         let updated = {
             let _guard = self.write_lock.lock().await;
 
@@ -133,6 +146,7 @@ impl FilterService {
             };
             let mut updated = existing.clone();
             apply_patch_fields(&mut updated, patch)?;
+            scope::apply_change(&mut updated, scope_change);
             updated.updated_at = Utc::now();
             updated.validate().map_err(FilterServiceError::Validation)?;
 
@@ -194,6 +208,7 @@ impl FilterService {
     }
 
     fn rebuild_arcswap(&self, mut new_rules: Vec<FilterRule>) {
+        self.unresolved.note(&new_rules);
         new_rules.sort_by(|a, b| {
             a.sort_order
                 .cmp(&b.sort_order)
@@ -204,17 +219,16 @@ impl FilterService {
     }
 
     async fn anchor_unreachable_warning(&self, rule: &FilterRule) -> Option<String> {
+        if scope::is_unresolved_scope(rule) {
+            return None;
+        }
         let request_id = self.latest_anchor_probe_request_id(rule).await?;
         let body = self.anchor_probe_body(rule, request_id).await?;
 
         let probe_cfg = FilterConfig {
             rules: vec![rule.clone()],
         };
-        let outcome = apply_request_filter(
-            &body,
-            &probe_cfg,
-            rule.project_path.as_deref().unwrap_or(""),
-        );
+        let outcome = apply_request_filter(&body, &probe_cfg, rule.project_id);
         let unreachable = matches!(outcome, FilterOutcome::Unchanged)
             && super::content_blocks::anchor_matches_any_block(rule, &body);
         if !unreachable {
@@ -240,7 +254,7 @@ impl FilterService {
         let request_id = match self
             .persist
             .proxy()
-            .fetch_latest_primary_first_request_id(rule.project_path.as_deref())
+            .fetch_latest_primary_first_request_id(rule.project_id)
             .await
         {
             Ok(Some(id)) => id,
@@ -333,11 +347,6 @@ fn apply_patch_fields(
     }
     if let Some(e) = patch.enabled {
         rule.enabled = e;
-    }
-    match patch.project_path {
-        OptionalField::Absent => {}
-        OptionalField::Null => rule.project_path = None,
-        OptionalField::Some(p) => rule.project_path = Some(canonicalize_project_path(&p)),
     }
     if let Some(s) = patch.sort_order {
         rule.sort_order = s;

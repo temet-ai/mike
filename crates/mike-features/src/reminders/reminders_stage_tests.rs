@@ -29,7 +29,8 @@ async fn reminders_enabled_follows_the_reminders_toggle() -> anyhow::Result<()> 
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "s",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -42,7 +43,8 @@ async fn reminders_enabled_follows_the_reminders_toggle() -> anyhow::Result<()> 
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "s",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -78,7 +80,8 @@ async fn reminders_apply_appends_reminder_from_prior_findings() -> anyhow::Resul
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -111,7 +114,8 @@ async fn reminders_apply_leaves_body_untouched_when_no_prior_findings() -> anyho
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "reminders-stage-no-prior-test",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -145,7 +149,8 @@ async fn diagnostic_reminders_enabled_only_on_session_own_lane_without_agent_id(
         lesson_snapshot: &snapshot,
         turn_origin: origin,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     };

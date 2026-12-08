@@ -1,4 +1,4 @@
-use super::scan_test_support::{live_documents, register, write};
+use super::scan_test_support::{durable_tempdir, live_documents, register, write};
 use super::sync::{ScanMemo, scan_machine};
 use crate::store::persistence::{
     PersistHandle,
@@ -13,8 +13,8 @@ async fn scan_machine_indexes_the_claude_home_sources_and_the_checkout_instructi
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     seed_project(handle.pool(), "/test/scan-machine-sources").await?;
-    let home = tempfile::tempdir()?;
-    let repo = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
+    let repo = durable_tempdir()?;
     let machine = Uuid::new_v4();
     register(&handle, "/test/scan-machine-sources", machine, repo.path()).await?;
     write(
@@ -76,7 +76,7 @@ async fn a_machine_with_no_checkout_registers_its_sources_once_it_is_recorded() 
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
-    let home = tempfile::tempdir()?;
+    let home = durable_tempdir()?;
     write(
         &home.path().join("agents/dev.md"),
         "---\nname: dev\n---\nDevelops.",

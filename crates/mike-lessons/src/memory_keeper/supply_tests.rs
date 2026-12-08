@@ -9,8 +9,6 @@ use super::super::resolve::ThreadFacts;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
 use super::*;
 
-const ROOT: &str = "/work/app";
-
 fn now() -> DateTime<Utc> {
     DateTime::<Utc>::UNIX_EPOCH + Duration::seconds(1_794_225_600)
 }
@@ -41,7 +39,7 @@ fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
         projects,
-        roots: vec![(ROOT.to_owned(), 7)],
+        loaded: true,
     }
 }
 
@@ -52,7 +50,7 @@ fn a_session() -> Uuid {
 fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
     SupplyRequest {
         session,
-        project_path: ROOT,
+        project_id: Some(7),
         prompt,
         cwd: None,
         branch: None,
@@ -137,7 +135,7 @@ fn supply_unknown_project_returns_nothing_and_records_nothing() -> Result<()> {
     let me = a_session();
     let snap = snapshot(vec![entry("alpha", Some(me), "implementing")]);
     let mut req = request(me, Some("continue"));
-    req.project_path = "/elsewhere";
+    req.project_id = Some(8);
     assert_eq!(supply(&snap, &req), Supply::nothing());
     Ok(())
 }

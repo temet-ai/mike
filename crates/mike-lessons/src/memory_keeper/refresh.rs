@@ -6,25 +6,22 @@ use super::resolve::ThreadFacts;
 use super::snapshot::{KeeperCache, KeeperSnapshot, ProjectThreads, ThreadEntry};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::WorkThreadError;
-use crate::store::persistence::work_threads::cards::{LocationRoot, OpenCardRow};
+use crate::store::persistence::work_threads::cards::OpenCardRow;
 
 pub async fn refresh(
     persist: &PersistHandle,
     cache: &KeeperCache,
 ) -> Result<bool, WorkThreadError> {
     let generation = persist.launch().thread_cards_generation().await?;
-    if cache.load().generation == generation && !cache.load().roots.is_empty() {
+    if cache.load().generation == generation && cache.load().loaded {
         return Ok(false);
     }
-    let (rows, roots) = tokio::try_join!(
-        persist.launch().open_thread_cards(),
-        persist.launch().location_roots()
-    )?;
-    cache.store(Arc::new(build(generation, rows, roots)));
+    let rows = persist.launch().open_thread_cards().await?;
+    cache.store(Arc::new(build(generation, rows)));
     Ok(true)
 }
 
-pub fn build(generation: i64, rows: Vec<OpenCardRow>, roots: Vec<LocationRoot>) -> KeeperSnapshot {
+pub fn build(generation: i64, rows: Vec<OpenCardRow>) -> KeeperSnapshot {
     let mut projects: HashMap<i64, ProjectThreads> = HashMap::new();
     for row in rows {
         projects
@@ -39,10 +36,7 @@ pub fn build(generation: i64, rows: Vec<OpenCardRow>, roots: Vec<LocationRoot>) 
             .into_iter()
             .map(|(id, threads)| (id, Arc::new(threads)))
             .collect(),
-        roots: roots
-            .into_iter()
-            .map(|root| (root.root_path, root.project_id))
-            .collect(),
+        loaded: true,
     }
 }
 

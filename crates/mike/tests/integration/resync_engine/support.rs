@@ -7,6 +7,14 @@ pub(super) async fn connect(url: &str) -> anyhow::Result<PgPool> {
 }
 
 pub(super) async fn count(pool: &PgPool, table: &str) -> anyhow::Result<i64> {
+    if table == "projects.projects" {
+        return Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM projects.projects WHERE project_path <> $1",
+        )
+        .bind(mike::store::persistence::SENTINEL_PROJECT_PATH)
+        .fetch_one(pool)
+        .await?);
+    }
     let n: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
         .fetch_one(pool)
         .await?;

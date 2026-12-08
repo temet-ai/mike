@@ -7,7 +7,7 @@ pub use crate::lesson_cache::marks::ChangeMark;
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct InjectableLessonRow {
     pub id: i64,
-    pub project_path: String,
+    pub project_id: i64,
     pub kind: String,
     pub text: String,
     pub topic: Option<String>,
@@ -63,7 +63,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let machine = self.host_machine();
         crate::metrics::time_db("list_project_injectable_lessons", async move {
             let rows = sqlx::query_as::<_, InjectableLessonRow>( // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
-                r#"SELECT l.id, p.project_path, lk.code AS kind, l.text, l.topic, l.agent_id,
+                r#"SELECT l.id, COALESCE(p.merged_into_id, p.id) AS project_id, lk.code AS kind, l.text, l.topic, l.agent_id,
                           l.revision, lr.route
                      FROM memory.lessons l
                      JOIN projects.projects p ON p.id = l.project_id

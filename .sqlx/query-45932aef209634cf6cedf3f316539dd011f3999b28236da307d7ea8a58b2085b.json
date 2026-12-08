@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.session_uuid, s.cwd, main.location_uuid AS \"wright_location?\"\n                 FROM sessions.sessions s\n                 LEFT JOIN wright.investigations i ON i.session_uuid = s.session_uuid AND $2::bigint IS NOT NULL\n                 LEFT JOIN LATERAL (\n                   SELECT l.location_uuid FROM projects.locations l\n                    WHERE l.project_id = $2::bigint AND l.machine_uuid = $1\n                      AND l.parent_location_uuid IS NULL AND l.gone_at IS NULL\n                    ORDER BY length(l.root_path), l.location_uuid\n                    LIMIT 1\n                 ) main ON i.session_uuid IS NOT NULL\n                WHERE s.machine_uuid = $1\n                  AND s.location_uuid IS NULL\n                  AND s.project_resolution <> 'operator'\n                  AND (NULLIF(s.cwd, '') IS NOT NULL OR main.location_uuid IS NOT NULL)\n                ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cwd",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "wright_location?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "location_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "45932aef209634cf6cedf3f316539dd011f3999b28236da307d7ea8a58b2085b"
+}

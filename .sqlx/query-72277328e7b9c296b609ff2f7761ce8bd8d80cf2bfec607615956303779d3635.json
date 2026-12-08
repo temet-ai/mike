@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions SET location_uuid = $2, project_id = $3, project_resolution = $4\n          WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72277328e7b9c296b609ff2f7761ce8bd8d80cf2bfec607615956303779d3635"
+}

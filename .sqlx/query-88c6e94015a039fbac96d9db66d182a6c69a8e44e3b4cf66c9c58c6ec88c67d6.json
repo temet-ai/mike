@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE launch.fleets f SET location_uuid = p.winner\n           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)\n          WHERE f.location_uuid = p.loser",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "88c6e94015a039fbac96d9db66d182a6c69a8e44e3b4cf66c9c58c6ec88c67d6"
+}

@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_host_location;
 
 use serde_json::{Value, json};
 
@@ -60,7 +61,7 @@ async fn a_recently_heartbeating_channel_reads_live_with_channel_source() -> any
         return Ok(());
     };
     let client = reqwest::Client::new();
-    let project_root = format!("/tmp/rc-roster-live-{}", uuid::Uuid::new_v4());
+    let (project_root, _) = seed_host_location(&handle.pool, "rc-roster-live").await?;
     let with_channel = uuid::Uuid::new_v4();
     let without_channel = uuid::Uuid::new_v4();
 
@@ -125,7 +126,7 @@ async fn a_channel_overdue_by_more_than_three_intervals_reads_stale() -> anyhow:
         return Ok(());
     };
     let client = reqwest::Client::new();
-    let project_root = format!("/tmp/rc-roster-stale-{}", uuid::Uuid::new_v4());
+    let (project_root, _) = seed_host_location(&handle.pool, "rc-roster-stale").await?;
     let stale_channel = uuid::Uuid::new_v4();
     let anchor = uuid::Uuid::new_v4();
 

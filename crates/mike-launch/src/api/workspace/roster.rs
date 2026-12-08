@@ -8,9 +8,8 @@ use uuid::Uuid;
 
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::workspace::{
-    CoordinationEventRow, PathMatch, ProjectPathResolution, WorkspaceRosterRow,
-};
+use crate::store::persistence::project_state::Selection;
+use crate::store::persistence::workspace::{CoordinationEventRow, WorkspaceRosterRow};
 use crate::web_base::{persist_error_response, persist_unavailable_response};
 use crate::workspace::RosterScope;
 
@@ -106,36 +105,25 @@ pub async fn resolve_project_path(
     project_path: String,
 ) -> Result<(i64, String), Response> {
     match handle
-        .resolve_project(&project_path, PathMatch::OrSuffix)
+        .select_project(&project_path, handle.host_machine())
         .await
     {
-        Ok(ProjectPathResolution::Resolved(id, canonical)) => Ok((id, canonical)),
-        Ok(ProjectPathResolution::Ambiguous(candidates)) => Err(super::workspace_error(
+        Ok(project) => Ok((project.id, project.project_path)),
+        Err(Selection::Ambiguous { candidates }) => Err(super::workspace_error(
             StatusCode::CONFLICT,
-            "ambiguous_project_path",
+            "ambiguous_project",
             format!(
-                "path suffix `{project_path}` matches {} projects: {} — pass more of the path to disambiguate",
+                "`{project_path}` matches {} projects: {} — pass the project uuid",
                 candidates.len(),
                 candidates.join(", ")
             ),
         )),
-        Ok(ProjectPathResolution::NotFound) => {
-            let known = handle
-                .list_recent_project_paths(5)
-                .await
-                .unwrap_or_default();
-            let hint = if known.is_empty() {
-                String::new()
-            } else {
-                format!(" known project paths: {}", known.join(", "))
-            };
-            Err(super::workspace_error(
-                StatusCode::NOT_FOUND,
-                "project_not_found",
-                format!("no project registered at path {project_path}.{hint}"),
-            ))
-        }
-        Err(e) => Err(persist_error_response(e)),
+        Err(Selection::Unknown { near }) => Err(super::workspace_error(
+            StatusCode::NOT_FOUND,
+            "project_not_found",
+            Selection::Unknown { near }.to_string(),
+        )),
+        Err(Selection::Db(e)) => Err(persist_error_response(e)),
     }
 }
 

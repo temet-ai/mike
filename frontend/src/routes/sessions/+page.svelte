@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { folderName } from '$lib/sessionName';
 	import { SearchX } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
@@ -577,7 +578,12 @@
 			{#if !group.isUngrouped && group.path}
 				<a
 					class="ssn-project-name ssn-project-name--link"
-					href={resolve(`projects/${encodeURIComponent(group.path)}`)}
+					href={resolve(
+						projectHref(
+							group.rows.find((r) => r.session.project_uuid)?.session.project_uuid,
+							group.path
+						)
+					)}
 				>
 					{group.name}
 				</a>

@@ -465,7 +465,7 @@ async fn lesson_title_is_its_first_line() -> anyhow::Result<()> {
     let project = memory
         .handle
         .knowledge()
-        .resolve_knowledge_project(&memory.path)
+        .select_knowledge_project(&memory.path)
         .await?
         .id;
     memory

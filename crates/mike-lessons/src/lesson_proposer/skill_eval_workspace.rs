@@ -110,9 +110,9 @@ pub async fn ensure(
     }
     let path = persist
         .lessons()
-        .skill_draft_project_path(draft.project_id)
+        .skill_draft_checkout(draft.project_id, persist.host_machine())
         .await
-        .map_err(|e| EvalError::Deferred(format!("project path: {e}")))?;
+        .map_err(|e| EvalError::Deferred(format!("project checkout: {e}")))?;
     progress.workspace = Some(load(path.as_deref().unwrap_or_default(), material).await);
     Ok(())
 }

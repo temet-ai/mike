@@ -129,18 +129,64 @@ pub async fn get_project(
 ) -> Response {
     match Uuid::parse_str(&project_uuid) {
         Ok(uuid) => project_response(&state, ProjectSelector::Uuid(uuid), &project_uuid).await,
-        Err(e) => (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "error": format!(
-                    "project_uuid `{project_uuid}` is not a UUID ({e}); \
-                     use GET /api/projects/by-path/{{project_path}} to look a project up by path"
-                ),
-                "project_uuid": project_uuid,
-            })),
-        )
-            .into_response(),
+        Err(_) => {
+            project_response(&state, ProjectSelector::Path(&project_uuid), &project_uuid).await
+        }
     }
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct LocateQuery {
+    pub path: String,
+    #[serde(default)]
+    pub machine: Option<String>,
+}
+
+pub async fn get_project_locate(
+    State(state): State<BaseState>,
+    axum::extract::Query(query): axum::extract::Query<LocateQuery>,
+) -> Response {
+    let Some(handle) = state.persist() else {
+        return crate::web_base::persist_unavailable_response();
+    };
+    let machine = match query
+        .machine
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        None => handle.host_machine(),
+        Some(machine) => match handle.machine_uuid_by_name_or_uuid(machine).await {
+            Ok(found) => found,
+            Err(e) => return crate::web_base::persist_error_response(e),
+        },
+    };
+    let Some(machine) = machine else {
+        return locate_not_found(&query.path);
+    };
+    match handle.locate_path(machine, &query.path).await {
+        Ok(Some(found)) => Json(serde_json::json!({
+            "project_uuid": found.project_uuid,
+            "location_uuid": found.location_uuid,
+            "root": found.root_path,
+            "name": found.name,
+            "holds_projects": found.holds_projects,
+        }))
+        .into_response(),
+        Ok(None) => locate_not_found(&query.path),
+        Err(e) => crate::web_base::persist_error_response(e),
+    }
+}
+
+fn locate_not_found(path: &str) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({
+            "error": format!("no project location holds `{path}` on that machine"),
+            "path": path,
+        })),
+    )
+        .into_response()
 }
 
 pub async fn get_project_by_path(

@@ -81,6 +81,7 @@ pub struct BaseState {
     pub steerer_openrouter_key: OpenRouterKeySlot,
     pub mail_push: Arc<dyn MailPush>,
     pub code_notes: Arc<crate::code_notes::CodeNotes>,
+    pub session_projects: crate::store::persistence::project_state::SessionProjectMap,
 }
 
 impl BaseState {

@@ -65,6 +65,7 @@ export interface ProjectGraphNode {
 
 export interface SiblingProject {
 	project_id: number;
+	project_uuid?: string | null;
 	project_path: string;
 	similarity: number;
 }

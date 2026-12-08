@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { ArrowUpRight, Folder, FolderOpen, GripVertical, Settings } from '@lucide/svelte';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import { projectHref } from '$lib/projectHref';
 	import {
 		buildProjectTree,
 		flattenVisibleProjectTree,
@@ -68,10 +69,6 @@
 
 	const toggleMode = $derived(rowMode === 'toggle');
 	let collapsedFolders = $state<Set<string>>(new Set());
-
-	function projectHref(path: string): `projects/${string}` {
-		return `projects/${encodeURIComponent(path)}`;
-	}
 
 	function countLabel(count: number, noun: string): string {
 		return `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
@@ -339,11 +336,11 @@
 	{@render projectVitals(p, showBadge)}
 {/snippet}
 
-{#snippet openProjectLink(path: string, name: string)}
+{#snippet openProjectLink(projectUuid: string | undefined, path: string, name: string)}
 	{#if toggleMode}
 		<a
 			class="inline-flex size-6 items-center justify-center rounded-[2px] text-[var(--text-3)] hover:bg-[var(--surface-card)] hover:text-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-			href={resolve(projectHref(path))}
+			href={resolve(projectHref(projectUuid, path))}
 			aria-label={`Open project ${name}`}
 			title="Open the project"
 			data-slot="project-open-link"
@@ -410,7 +407,7 @@
 			</button>
 		{:else}
 			<a
-				href={resolve(projectHref(p.project_path))}
+				href={resolve(projectHref(p.project_uuid, p.project_path))}
 				class="pt-project-link"
 				class:pt-project-link--expanded={expandedPath === p.project_path}
 				data-slot="project-row"
@@ -429,7 +426,7 @@
 				)}
 			</a>
 		{/if}
-		{@render openProjectLink(p.project_path, p.custom_name ?? displayName)}
+		{@render openProjectLink(p.project_uuid, p.project_path, p.custom_name ?? displayName)}
 		{@render gearButton(p.project_path)}
 		<PinToggle
 			pinned={true}
@@ -545,7 +542,11 @@
 										)}
 									</button>
 									{@render gearButton(r.node.path)}
-									{@render openProjectLink(r.node.path, r.node.project.custom_name ?? r.node.name)}
+									{@render openProjectLink(
+										r.node.project.project_uuid,
+										r.node.path,
+										r.node.project.custom_name ?? r.node.name
+									)}
 									<PinToggle
 										pinned={r.node.project.pinned}
 										ariaLabel={r.node.project.pinned ? 'Unpin project' : 'Pin project'}
@@ -554,7 +555,7 @@
 								</div>
 							{:else}
 								<a
-									href={resolve(projectHref(r.node.path))}
+									href={resolve(projectHref(r.node.project.project_uuid, r.node.path))}
 									class="pt-project-link"
 									class:pt-project-link--expanded={isExpanded}
 									data-slot="project-row"
@@ -617,7 +618,7 @@
 							</button>
 						{:else}
 							<a
-								href={resolve(projectHref(p.project_path))}
+								href={resolve(projectHref(p.project_uuid, p.project_path))}
 								class="pt-project-link pt-project-link--unknown"
 								class:pt-project-link--expanded={isExpanded}
 								data-slot="project-row"

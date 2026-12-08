@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE launch.runs SET project_id = $2, location_uuid = $3 WHERE run_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b63cb2738d4516dc54a3913e268335755f36130247a7faa264c75fa93e8fe55"
+}

@@ -43,6 +43,7 @@ pub struct ToolUsesFeedRow {
     pub error_content: Option<serde_json::Value>,
     pub error_content_bytes: Option<i64>,
     pub error_content_sha256: Option<String>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 pub struct ToolUsesPage {
@@ -65,11 +66,13 @@ const USES_PAGE_SELECT: &str = "SELECT tu.id AS use_id,
        r.id AS result_id,
        CASE WHEN r.is_error THEN r.content END AS error_content,
        CASE WHEN r.is_error THEN r.content_bytes END AS error_content_bytes,
-       CASE WHEN r.is_error THEN r.content_sha256 END AS error_content_sha256
+       CASE WHEN r.is_error THEN r.content_sha256 END AS error_content_sha256,
+       live.project_uuid AS project_uuid
   FROM tools.uses tu
   JOIN sessions.sessions s ON s.id = tu.session_id
   JOIN requests.requests rq ON rq.id = tu.request_id
   LEFT JOIN projects.projects p ON p.id = rq.project_id
+  LEFT JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)
   LEFT JOIN tools.results r ON r.tool_use_id = tu.id
  WHERE TRUE";
 
@@ -105,14 +108,18 @@ fn push_use_filters(
     }
 }
 
-fn push_scope_filters(qb: &mut QueryBuilder<Postgres>, filter: &ToolUsesFilter) {
-    if let Some(project) = &filter.project {
+fn push_scope_filters(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &ToolUsesFilter,
+    project_id: Option<i64>,
+) {
+    if let Some(project_id) = project_id {
         qb.push(
             " AND EXISTS (SELECT 1 FROM requests.requests rq
                JOIN projects.projects p ON p.id = rq.project_id
-              WHERE rq.id = tu.request_id AND p.project_path = ",
+              WHERE rq.id = tu.request_id AND COALESCE(p.merged_into_id, p.id) = ",
         )
-        .push_bind(project.clone())
+        .push_bind(project_id)
         .push(")");
     }
     if filter.errors_only {
@@ -145,8 +152,9 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                 },
                 None => None,
             };
-            let total = self.count_tool_uses(filter, session).await?;
-            let rows = self.tool_uses_page(filter, session).await?;
+            let project_id = self.project_filter(filter.project.as_deref()).await?;
+            let total = self.count_tool_uses(filter, session, project_id).await?;
+            let rows = self.tool_uses_page(filter, session, project_id).await?;
             let (rows, next_cursor) = split_page(rows, filter.limit, |row| KeysetCursor {
                 at: row.created_at,
                 id: row.use_id,
@@ -164,12 +172,13 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         filter: &ToolUsesFilter,
         session: Option<i64>,
+        project_id: Option<i64>,
     ) -> Result<CappedCount, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(
             "SELECT count(*) FROM (SELECT 1 FROM tools.uses tu WHERE TRUE",
         );
         push_use_filters(&mut qb, filter, session);
-        push_scope_filters(&mut qb, filter);
+        push_scope_filters(&mut qb, filter, project_id);
         qb.push(" LIMIT ")
             .push_bind(probe_limit(super::keyset::COUNT_CAP))
             .push(") capped");
@@ -181,11 +190,13 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         filter: &ToolUsesFilter,
         session: Option<i64>,
+        project_id: Option<i64>,
     ) -> Result<Vec<ToolUsesFeedRow>, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(USES_PAGE_SELECT);
         push_use_filters(&mut qb, filter, session);
-        if let Some(project) = &filter.project {
-            qb.push(" AND p.project_path = ").push_bind(project.clone());
+        if let Some(project_id) = project_id {
+            qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
+                .push_bind(project_id);
         }
         if filter.errors_only {
             qb.push(" AND r.is_error");

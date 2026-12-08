@@ -289,7 +289,7 @@ async fn tick(persist: &PersistHandle) -> bool {
     else {
         return true;
     };
-    let fleets = super::here::on_this_machine(fleets, super::here::checkout_present);
+    let fleets = super::here::fleets_here(persist, fleets).await;
     for row in &fleets {
         refresh(persist, row).await;
     }

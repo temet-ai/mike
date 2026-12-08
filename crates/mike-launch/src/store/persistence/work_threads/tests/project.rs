@@ -1,15 +1,37 @@
+use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
 use super::super::WorkThreadError;
 use super::fixture;
 
+async fn add_location(
+    handle: &PersistHandle,
+    machine: Uuid,
+    root: &str,
+    project: i64,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)
+         VALUES ($1, $2, $3, now())",
+    )
+    .bind(project)
+    .bind(machine)
+    .bind(root)
+    .execute(handle.pool())
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
-async fn a_registered_location_outranks_a_bare_project_path_and_two_locations_are_ambiguous()
+async fn a_location_on_this_machine_outranks_a_bare_project_path_and_a_shared_name_is_ambiguous()
 -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
+    let host = Uuid::new_v4();
+    crate::store::persistence::test_support::seed_machine(f.handle.pool(), host).await?;
+    f.handle.set_host_machine(host);
     let duplicate = f
         .handle
         .define_knowledge_project("duplicate", Uuid::new_v4())
@@ -22,14 +44,7 @@ async fn a_registered_location_outranks_a_bare_project_path_and_two_locations_ar
         .handle
         .define_knowledge_project("canonical", Uuid::new_v4())
         .await?;
-    f.handle
-        .add_checkout_location(
-            crate::store::persistence::test_support::seed_machine(f.handle.pool(), Uuid::new_v4())
-                .await?,
-            "/shared/checkout",
-            canonical.id,
-        )
-        .await?;
+    add_location(&f.handle, host, "/shared/checkout", canonical.id).await?;
 
     let by_location = f
         .handle
@@ -40,42 +55,28 @@ async fn a_registered_location_outranks_a_bare_project_path_and_two_locations_ar
 
     let rival = f
         .handle
-        .define_knowledge_project("rival", Uuid::new_v4())
-        .await?;
-    f.handle
-        .add_checkout_location(
-            crate::store::persistence::test_support::seed_machine(f.handle.pool(), Uuid::new_v4())
-                .await?,
-            "/shared/checkout",
-            rival.id,
-        )
+        .define_knowledge_project("canonical", Uuid::new_v4())
         .await?;
     let ambiguous = f
         .handle
         .launch()
-        .resolve_work_thread_project("/shared/checkout")
+        .resolve_work_thread_project("canonical")
         .await;
     assert!(
         matches!(&ambiguous, Err(WorkThreadError::Invalid(m)) if m.contains("project UUID")),
         "{ambiguous:?}"
     );
-    sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1")
-        .bind(rival.id)
+    sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = ANY($1)")
+        .bind(vec![rival.id, duplicate.id])
         .bind(canonical.id)
         .execute(f.handle.pool())
         .await?;
-
-    sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1")
-        .bind(duplicate.id)
-        .bind(canonical.id)
-        .execute(f.handle.pool())
-        .await?;
-    let resolved = f
+    let by_name = f
         .handle
         .launch()
-        .resolve_work_thread_project("/shared/checkout")
+        .resolve_work_thread_project("canonical")
         .await?;
-    assert_eq!(resolved.map(|p| p.id), Some(canonical.id));
+    assert_eq!(by_name.map(|p| p.id), Some(canonical.id));
     let by_uuid = f
         .handle
         .launch()

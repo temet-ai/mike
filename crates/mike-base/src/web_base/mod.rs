@@ -12,4 +12,6 @@ pub mod route_manifest;
 pub mod search_window;
 pub mod spa_origin;
 
-pub use errors::{knowledge_error, persist_error_response, persist_unavailable_response};
+pub use errors::{
+    knowledge_error, persist_error_response, persist_unavailable_response, selection_response,
+};

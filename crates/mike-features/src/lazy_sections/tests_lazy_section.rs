@@ -22,6 +22,8 @@ fn lazy_rule(id: i64) -> FilterRule {
         trigger_token: Some(TOKEN.to_string()),
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }
@@ -50,7 +52,7 @@ fn strip_replaces_section_preserving_cache_control_and_siblings() -> anyhow::Res
     let (v, stripped, injected, firing) = rewrote(apply_lazy_sections(
         &body,
         &cfg(vec![lazy_rule(7)]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     let arr = v["system"]
@@ -93,7 +95,7 @@ fn strip_skips_a_globally_scoped_block() -> anyhow::Result<()> {
     match apply_lazy_sections(
         &body,
         &cfg(vec![lazy_rule(7)]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ) {
         LazySectionsOutcome::Unchanged => Ok(()),
@@ -116,7 +118,7 @@ fn trigger_in_history_strips_and_injects() -> anyhow::Result<()> {
     let (v, _, injected, _) = rewrote(apply_lazy_sections(
         &body,
         &cfg(vec![lazy_rule(1)]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);
@@ -151,7 +153,7 @@ fn tag_marker_wraps_reminder_in_matching_tag() -> anyhow::Result<()> {
     let (v, _, injected, _) = rewrote(apply_lazy_sections(
         &body,
         &cfg(vec![rule]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     assert!(injected);
@@ -195,7 +197,7 @@ fn block_that_is_only_the_section_with_whitespace_stub_is_dropped() -> anyhow::R
     let (v, _, _, _) = rewrote(apply_lazy_sections(
         &body,
         &cfg(vec![rule]),
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     let arr = v["system"]
@@ -216,7 +218,7 @@ fn heading_absent_is_unchanged() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![lazy_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -233,7 +235,12 @@ fn disabled_rule_is_unchanged() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![rule]), "", &crate::conversation::NO_REPLY),
+        apply_lazy_sections(
+            &body,
+            &cfg(vec![rule]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -255,6 +262,8 @@ fn non_lazy_rules_are_ignored() -> anyhow::Result<()> {
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -263,7 +272,12 @@ fn non_lazy_rules_are_ignored() -> anyhow::Result<()> {
         "messages": [],
     }))?;
     assert!(matches!(
-        apply_lazy_sections(&body, &cfg(vec![other]), "", &crate::conversation::NO_REPLY),
+        apply_lazy_sections(
+            &body,
+            &cfg(vec![other]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -279,7 +293,7 @@ fn string_shaped_system_is_never_touched() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![lazy_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -293,7 +307,7 @@ fn malformed_json_is_unchanged() {
         apply_lazy_sections(
             b"not json {{{",
             &cfg(vec![lazy_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -317,7 +331,7 @@ fn thinking_blocks_present_skips_rewrite_r1_guard() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![lazy_rule(1)]),
-            "",
+            None,
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -328,7 +342,8 @@ fn thinking_blocks_present_skips_rewrite_r1_guard() -> anyhow::Result<()> {
 #[test]
 fn project_scoped_rule_for_other_project_is_unchanged() -> anyhow::Result<()> {
     let mut rule = lazy_rule(1);
-    rule.project_path = Some("projects/temet/other".to_string());
+    rule.project_path = Some("/work/other".to_string());
+    rule.project_id = Some(2);
     let body = serde_json::to_vec(&json!({
         "system": [chrome_system_block()],
         "messages": [],
@@ -337,7 +352,7 @@ fn project_scoped_rule_for_other_project_is_unchanged() -> anyhow::Result<()> {
         apply_lazy_sections(
             &body,
             &cfg(vec![rule]),
-            "projects/temet/temet-proxy",
+            Some(1),
             &crate::conversation::NO_REPLY
         ),
         LazySectionsOutcome::Unchanged
@@ -355,16 +370,43 @@ fn strip_is_idempotent_over_the_stub() -> anyhow::Result<()> {
     let (first, _, _, _) = rewrote(apply_lazy_sections(
         &body,
         &c,
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     let first_bytes = serde_json::to_vec(&first)?;
     let (second, _, _, _) = rewrote(apply_lazy_sections(
         &first_bytes,
         &c,
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
     assert_eq!(first, second, "second pass must be a fixpoint");
     Ok(())
+}
+
+#[test]
+fn project_scoped_rule_for_this_project_rewrites() -> anyhow::Result<()> {
+    let mut rule = lazy_rule(1);
+    rule.project_path = Some("/work/this".to_string());
+    rule.project_id = Some(7);
+    let body = serde_json::to_vec(&json!({
+        "system": [chrome_system_block()],
+        "messages": [],
+    }))?;
+    rewrote(apply_lazy_sections(
+        &body,
+        &cfg(vec![rule]),
+        Some(7),
+        &crate::conversation::NO_REPLY,
+    ))?;
+    Ok(())
+}
+
+#[test]
+fn rule_with_path_and_no_project_id_is_not_active() {
+    let mut rule = lazy_rule(1);
+    rule.project_path = Some("/work/unresolved".to_string());
+    let c = cfg(vec![rule]);
+    assert!(!crate::lazy_sections::has_active_rules(&c, None));
+    assert!(!crate::lazy_sections::has_active_rules(&c, Some(1)));
 }

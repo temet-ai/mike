@@ -11,7 +11,10 @@
 	import 'augmented-ui/augmented-ui.min.css';
 
 	const STORY_PROJECT_PATH = '/Users/dev/temet-proxy';
+	const STORY_PROJECT_UUID = '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a5b';
 	const timeSpentUrls: string[] = [];
+	const projectUrls: string[] = [];
+	const renameUrls: string[] = [];
 
 	const KNOWLEDGE_SEARCH: KnowledgeSearchResponse = {
 		retrieval_path: 'lexical',
@@ -24,6 +27,7 @@
 	const PROJECTS: FleetProjectWithCounts[] = [
 		{
 			project_path: STORY_PROJECT_PATH,
+			project_uuid: STORY_PROJECT_UUID,
 			session_count: 42,
 			request_count: 1380,
 			first_seen: '2026-04-10T09:00:00Z',
@@ -33,6 +37,7 @@
 		},
 		{
 			project_path: '/Users/dev/temet-aide',
+			project_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a6c',
 			session_count: 9,
 			request_count: 210,
 			first_seen: '2026-05-02T11:00:00Z',
@@ -86,14 +91,17 @@
 				if (url.includes('/api/knowledge/search'))
 					return typed<KnowledgeSearchResponse>(KNOWLEDGE_SEARCH);
 				if (method === 'PATCH' && url.includes('/name')) {
+					renameUrls.push(url);
 					const sent = (body ?? {}) as { custom_name?: string | null };
 					return typed<{ project_path: string; custom_name: string | null }>({
 						project_path: STORY_PROJECT_PATH,
 						custom_name: sent.custom_name ?? null
 					});
 				}
-				if (url.includes('/api/projects/by-path/'))
+				if (url.includes('/api/projects/by-path/')) {
+					projectUrls.push(url);
 					return typed<FleetProjectWithCounts>(PROJECTS[0]!);
+				}
 				return typed<FleetProjectWithCounts[]>(PROJECTS);
 			});
 			return {};
@@ -103,8 +111,8 @@
 		sveltekit_experimental: {
 			state: {
 				page: {
-					url: new URL(`http://localhost/projects/${encodeURIComponent(STORY_PROJECT_PATH)}`),
-					params: { projectPath: STORY_PROJECT_PATH }
+					url: new URL(`http://localhost/projects/${STORY_PROJECT_UUID}`),
+					params: { projectPath: STORY_PROJECT_UUID }
 				}
 			}
 		}
@@ -116,6 +124,8 @@
 			selector: '[data-slot="project-detail-path"]'
 		});
 		await expect(path).toBeInTheDocument();
+		// The URL carries the uuid; the page asks the API for that one project.
+		await expect(projectUrls[0]).toContain(`/api/projects/by-path/${STORY_PROJECT_UUID}`);
 
 		const vitals = await waitFor(() => {
 			const el = canvasElement.querySelector('[data-slot="project-detail-vitals"]');
@@ -297,6 +307,7 @@
 		await expect(
 			canvasElement.querySelector('[data-slot="project-detail-path"]')?.textContent
 		).toBe(STORY_PROJECT_PATH);
+		await expect(renameUrls[0]).toContain(`/api/projects/${STORY_PROJECT_UUID}/name`);
 
 		await userEvent.click(
 			canvas.getByRole('button', { name: /edit friendly name for this project/i })

@@ -36,10 +36,12 @@ SELECT s.session_uuid::text AS "session_id!",
             ARRAY_AGG(DISTINCT rp.project_path ORDER BY rp.project_path)
                 FILTER (WHERE rp.project_path IS NOT NULL),
             ARRAY[]::text[]
-        ) AS "projects_touched!"
+        ) AS "projects_touched!",
+        CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS "project_uuid?"
  FROM sessions.sessions s
  LEFT JOIN runtime.session_observation_v observation ON observation.session_id = s.id
  JOIN projects.projects p ON p.id = s.project_id
+ JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)
  LEFT JOIN projects.machines mm ON mm.machine_uuid = s.machine_uuid
  LEFT JOIN runtime.model_call_facts r ON r.session_id = s.id
  LEFT JOIN projects.projects rp ON rp.id = r.project_id
@@ -154,6 +156,6 @@ SELECT s.session_uuid::text AS "session_id!",
       LIMIT 1
  ) newest_status ON TRUE
  WHERE s.id = $1
- GROUP BY s.id, p.id, mm.machine_uuid, first_op.user_prompt, first_text.human_prompt,
+ GROUP BY s.id, p.id, live.id, mm.machine_uuid, first_op.user_prompt, first_text.human_prompt,
           sjq.session_outcome, sjq.session_quality_score, sjq.session_judged_at,
           mbx.pending_inbox_count

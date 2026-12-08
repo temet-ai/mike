@@ -5,7 +5,7 @@ WITH run_launches AS MATERIALIZED (
      WHERE run_id = $1 AND session_uuid IS NOT NULL
      ORDER BY session_uuid, created_at, id
 ), tagged_notes AS MATERIALIZED (
-    SELECT n.id, n.session_id, f.project_path
+    SELECT n.id, n.session_id, f.project_id
       FROM launch.fleets f
       JOIN workspace.session_notes n
         ON n.tags @> ARRAY['fleet:' || f.fleet_uuid::text]
@@ -20,8 +20,7 @@ WITH run_launches AS MATERIALIZED (
     SELECT n.id
       FROM tagged_notes n
       JOIN sessions.sessions s ON s.id = n.session_id
-      JOIN projects.projects p ON p.id = s.project_id
-                               AND p.project_path = n.project_path
+     WHERE s.project_id = n.project_id
 )
 SELECT n.note_uuid,
        s.session_uuid,

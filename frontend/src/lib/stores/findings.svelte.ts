@@ -297,6 +297,7 @@ export interface RequestGroup {
 export interface SessionGroup {
 	session_id: string;
 	project: string | null;
+	project_uuid?: string | null;
 	model: string | null;
 	count: number;
 	newest_created_at: string;
@@ -343,6 +344,7 @@ export function groupFindings(findings: Finding[]): CategoryGroup[] {
 			let sessionCount = 0;
 			let sessionNewest = '';
 			let sessionProject: string | null = null;
+			let sessionProjectUuid: string | null = null;
 			let sessionModel: string | null = null;
 			for (const [requestId, list] of requestMap) {
 				const sorted = list.slice().sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -359,12 +361,14 @@ export function groupFindings(findings: Finding[]): CategoryGroup[] {
 					sessionNewest = newest.created_at;
 				}
 				if (sessionProject === null) sessionProject = newest.request.project;
+				if (sessionProjectUuid === null) sessionProjectUuid = newest.request.project_uuid ?? null;
 				if (sessionModel === null) sessionModel = newest.request.model;
 			}
 			requests.sort((a, b) => (a.newest_created_at < b.newest_created_at ? 1 : -1));
 			sessions.push({
 				session_id: sessionId,
 				project: sessionProject,
+				project_uuid: sessionProjectUuid,
 				model: sessionModel,
 				count: sessionCount,
 				newest_created_at: sessionNewest,

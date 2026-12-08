@@ -24,7 +24,7 @@ pub use rehydrate::RequestListFilters;
 pub struct SessionListFilters<'a> {
     pub search: Option<&'a str>,
     pub min_request_count: Option<i64>,
-    pub project: Option<&'a str>,
+    pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
 }
 
@@ -119,7 +119,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                     },
                     search: filters.search,
                     min_request_count: filters.min_request_count,
-                    project: filters.project,
+                    project_id: filters.project_id,
                     machine: filters.machine,
                 },
             ),
@@ -160,7 +160,14 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             ProjectSelector::Uuid(uuid) => {
                 rehydrate::find_project_id_by_uuid(&self.pool, uuid).await?
             }
-            ProjectSelector::Path(path) => self.find_project_id_by_path(path).await?,
+            ProjectSelector::Path(path) => match self
+                .select_project_id(path, self.host_machine())
+                .await
+            {
+                Ok(id) => Some(id),
+                Err(crate::store::persistence::project_state::Selection::Db(e)) => return Err(e),
+                Err(_) => None,
+            },
         };
         let Some(project_id) = project_id else {
             return Ok(None);

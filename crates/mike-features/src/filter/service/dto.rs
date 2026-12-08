@@ -17,7 +17,7 @@ pub struct FilterRuleCreateInput {
     pub trigger_token: Option<String>,
     pub inject_text: Option<String>,
     pub enabled: bool,
-    pub project_path: Option<String>,
+    pub project: Option<String>,
     pub style_override: bool,
     pub title: Option<String>,
 }
@@ -31,7 +31,7 @@ pub struct FilterRulePatchInput {
     pub trigger_token: OptionalField<String>,
     pub inject_text: OptionalField<String>,
     pub enabled: Option<bool>,
-    pub project_path: OptionalField<String>,
+    pub project: OptionalField<String>,
     pub sort_order: Option<i32>,
     pub style_override: Option<bool>,
     pub title: OptionalField<String>,

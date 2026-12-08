@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_host_location_at;
 
 use super::support::register;
 use serde_json::{Value, json};
@@ -15,6 +16,7 @@ async fn roster_resolves_unique_project_path_suffix() -> anyhow::Result<()> {
     let repo_name = format!("temet-proxy-{unique}");
     let absolute_cwd = format!("/Users/tester-{unique}/projects/temet/{repo_name}");
     let canonical_project_path = absolute_cwd.clone();
+    seed_host_location_at(&handle.pool, &absolute_cwd).await?;
 
     let session = uuid::Uuid::new_v4();
     let (status, body) =
@@ -65,8 +67,8 @@ async fn roster_ambiguous_project_path_suffix_returns_409_with_candidates() -> a
     let repo_name = format!("temet-proxy-{unique}");
     let cwd_a = format!("/Users/tester-{unique}/projects/org-a/{repo_name}");
     let cwd_b = format!("/Users/tester-{unique}/projects/org-b/{repo_name}");
-    let canonical_a = format!("projects/org-a/{repo_name}");
-    let canonical_b = format!("projects/org-b/{repo_name}");
+    seed_host_location_at(&handle.pool, &cwd_a).await?;
+    seed_host_location_at(&handle.pool, &cwd_b).await?;
 
     let (status_a, body_a) = register(
         &client,
@@ -97,11 +99,11 @@ async fn roster_ambiguous_project_path_suffix_returns_409_with_candidates() -> a
     let status = resp.status();
     let body: Value = resp.json().await?;
     assert_eq!(status, reqwest::StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"], "ambiguous_project_path", "{body}");
+    assert_eq!(body["error"], "ambiguous_project", "{body}");
     let message = body["message"].as_str().unwrap_or_default();
     assert!(
-        message.contains(&canonical_a) && message.contains(&canonical_b),
-        "ambiguous response must list every candidate path: {message}"
+        message.contains(&cwd_a) && message.contains(&cwd_b),
+        "ambiguous response must list every candidate project: {message}"
     );
 
     handle.shutdown.cancel();
@@ -110,8 +112,7 @@ async fn roster_ambiguous_project_path_suffix_returns_409_with_candidates() -> a
 }
 
 #[tokio::test]
-async fn roster_zero_match_project_path_suffix_returns_404_with_known_paths() -> anyhow::Result<()>
-{
+async fn roster_unknown_project_returns_404_naming_near_projects() -> anyhow::Result<()> {
     let Some(handle) = db_helpers::start_proxy_with_shared_db("http://127.0.0.1:1").await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset — skipping workspace_registration test");
         return Ok(());
@@ -120,7 +121,8 @@ async fn roster_zero_match_project_path_suffix_returns_404_with_known_paths() ->
     let client = reqwest::Client::new();
     let unique = uuid::Uuid::new_v4();
     let known_cwd = format!("/Users/tester-{unique}/projects/temet/known-project-{unique}");
-    let known_canonical = format!("projects/temet/known-project-{unique}");
+    seed_host_location_at(&handle.pool, &known_cwd).await?;
+    let partial = format!("known-project-{}", &unique.to_string()[..8]);
     let (status, body) = register(
         &client,
         &handle.inspect_url,
@@ -133,7 +135,7 @@ async fn roster_zero_match_project_path_suffix_returns_404_with_known_paths() ->
 
     let resp = client
         .get(format!(
-            "{}/api/workspace/projects/no-such-project-{unique}/roster",
+            "{}/api/workspace/projects/{partial}/roster",
             handle.inspect_url
         ))
         .send()
@@ -144,8 +146,8 @@ async fn roster_zero_match_project_path_suffix_returns_404_with_known_paths() ->
     assert_eq!(body["error"], "project_not_found", "{body}");
     let message = body["message"].as_str().unwrap_or_default();
     assert!(
-        message.contains(&known_canonical),
-        "the 404 must name a known project path as a candidate: {message}"
+        message.contains(&known_cwd),
+        "the 404 must name the near project: {message}"
     );
 
     handle.shutdown.cancel();

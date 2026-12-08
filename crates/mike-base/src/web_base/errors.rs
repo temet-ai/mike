@@ -9,7 +9,34 @@ pub fn persist_unavailable_response() -> Response {
         .into_response()
 }
 
+pub fn selection_response(
+    selection: crate::store::persistence::project_state::Selection,
+) -> Response {
+    use crate::store::persistence::project_state::Selection;
+    let message = selection.to_string();
+    match selection {
+        Selection::Db(error) => persist_error_response(error),
+        Selection::Unknown { near } => (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({ "error": message, "near": near })),
+        )
+            .into_response(),
+        Selection::Ambiguous { candidates } => (
+            StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({ "error": message, "candidates": candidates })),
+        )
+            .into_response(),
+    }
+}
+
 pub fn persist_error_response(e: crate::store::persistence::PersistError) -> Response {
+    if let crate::store::persistence::PersistError::UnknownProject(message) = &e {
+        return (
+            StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({ "error": message })),
+        )
+            .into_response();
+    }
     if let Some(response) = temporary_response(&e) {
         return response;
     }

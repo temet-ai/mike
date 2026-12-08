@@ -30,7 +30,8 @@ async fn workspace_briefing_enabled_requires_toggle_primary_turn_and_no_tool_loo
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -45,7 +46,8 @@ async fn workspace_briefing_enabled_requires_toggle_primary_turn_and_no_tool_loo
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -58,7 +60,8 @@ async fn workspace_briefing_enabled_requires_toggle_primary_turn_and_no_tool_loo
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -72,7 +75,8 @@ async fn workspace_briefing_enabled_requires_toggle_primary_turn_and_no_tool_loo
         lesson_snapshot: &snapshot,
         turn_origin: &subagent,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -97,7 +101,8 @@ async fn workspace_briefing_enabled_for_a_forked_session_first_turn() -> anyhow:
         lesson_snapshot: &snapshot,
         turn_origin: &primary_first,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -120,7 +125,8 @@ async fn workspace_briefing_apply_records_no_persist_when_no_db_is_configured() 
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "workspace-briefing-no-persist-test",
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -160,7 +166,8 @@ async fn workspace_briefing_enabled_only_on_session_own_lane_without_agent_id() 
         lesson_snapshot: &snapshot,
         turn_origin: origin,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     };
@@ -193,7 +200,8 @@ async fn workspace_briefing_apply_leaves_a_template_session_body_unchanged() -> 
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

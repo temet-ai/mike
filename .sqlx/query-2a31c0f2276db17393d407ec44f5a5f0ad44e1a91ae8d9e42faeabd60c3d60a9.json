@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(p.merged_into_id, p.id) AS \"project!\"\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE s.session_uuid = $1 AND s.project_resolution <> 'unresolved'\n                  AND p.project_path <> $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2a31c0f2276db17393d407ec44f5a5f0ad44e1a91ae8d9e42faeabd60c3d60a9"
+}

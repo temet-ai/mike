@@ -74,6 +74,7 @@ pub struct ConsolidationActionDto {
     pub rank_detail: Option<serde_json::Value>,
     pub injection_count: Option<i32>,
     pub created_at: String,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 impl From<ConsolidationActionRow> for ConsolidationActionDto {
@@ -108,6 +109,7 @@ impl From<ConsolidationActionRow> for ConsolidationActionDto {
             rank_detail: a.rank_detail.map(|j| j.0),
             injection_count: a.injection_count,
             created_at: a.created_at.to_rfc3339(),
+            project_uuid: a.project_uuid,
         }
     }
 }

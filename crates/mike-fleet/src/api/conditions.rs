@@ -13,8 +13,7 @@ use crate::store::persistence::conditions::{
     ConditionError, ConditionFilter, ListedCondition, NewCondition,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use crate::store::persistence::launch_repo::LaunchPersist as _;
-use crate::store::persistence::work_threads::WorkThreadError;
+use crate::store::persistence::project_state::Selection;
 use crate::web_base::{persist_error_response, persist_unavailable_response};
 
 const DEFAULT_CHECK_EVERY_SECS: i32 = 300;
@@ -190,15 +189,13 @@ async fn resolve_project(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return match persist.launch().resolve_work_thread_project(selector).await {
-            Ok(Some(project)) => Ok(Some(project.id)),
-            Ok(None) => Err(invalid(format!(
-                "no project matches `{selector}`; list_projects shows the known ones"
-            ))),
-            Err(WorkThreadError::Invalid(message) | WorkThreadError::NotFound(message)) => {
-                Err(invalid(message))
-            }
-            Err(WorkThreadError::Persist(error)) => Err(ConditionError::Persist(error)),
+        return match persist
+            .select_project_id(selector, persist.host_machine())
+            .await
+        {
+            Ok(id) => Ok(Some(id)),
+            Err(Selection::Db(error)) => Err(ConditionError::Persist(error)),
+            Err(other) => Err(invalid(other.to_string())),
         };
     }
     let Some(session) = optional_uuid("session_id", req.session_id.as_deref())? else {

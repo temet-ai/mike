@@ -5,7 +5,7 @@ use mike::store::persistence::proxy_repo::ProxyPersist as _;
 use mike::workspace::{Liveness, RosterScope};
 
 use crate::store::workspace::support::{
-    register_input, shared_handle, shared_pool_and_url, unique,
+    located_project, register_input, shared_handle, shared_pool_and_url, unique,
 };
 
 async fn seed_activity_request(
@@ -99,7 +99,7 @@ async fn fetch_workspace_roster_filters_by_scope() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    let project_path = unique("roster-scope-test");
+    let (project_path, project_id) = located_project(&handle, "roster-scope-test").await?;
     let live_session = uuid::Uuid::new_v4();
     let stale_session = uuid::Uuid::new_v4();
     let ended_session = uuid::Uuid::new_v4();
@@ -109,10 +109,6 @@ async fn fetch_workspace_roster_filters_by_scope() -> anyhow::Result<()> {
             .register_workspace_session(register_input(session, &project_path))
             .await?;
     }
-    let project_id = handle
-        .find_project_id_by_path(&project_path)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("project not found after registration"))?;
 
     sqlx::query!(
         "UPDATE workspace.session_registrations SET lease_expires_at = now() - INTERVAL '20 minutes'

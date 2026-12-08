@@ -138,16 +138,10 @@ mod tests {
     use serde_json::json;
 
     async fn seed_session(pool: &sqlx::PgPool) -> anyhow::Result<i64> {
-        let project_path = format!("/tmp/session-prompt-repair-{}", uuid::Uuid::new_v4());
+        let project_path = format!("/srv/session-prompt-repair-{}", uuid::Uuid::new_v4());
         let now = chrono::Utc::now();
-        let project_id: i64 = sqlx::query_scalar(
-            "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, $2, $2) RETURNING id",
-        )
-        .bind(&project_path)
-        .bind(now)
-        .fetch_one(pool)
-        .await?;
+        let project_id =
+            crate::store::persistence::test_support::seed_project(pool, &project_path).await?;
         let session_id: i64 = sqlx::query_scalar(
             "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
              VALUES ($1::text::uuid, $2, $3, $3) RETURNING id",

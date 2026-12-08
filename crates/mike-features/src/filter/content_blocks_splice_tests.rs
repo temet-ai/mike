@@ -23,7 +23,7 @@ fn rewrite_leaves_untouched_top_level_fields_byte_identical() -> anyhow::Result<
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is present and the rule is enabled");
     };
 
@@ -63,7 +63,7 @@ fn sent_content_captures_a_system_only_rewrite_alongside_a_tools_array() -> anyh
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is present and the rule is enabled");
     };
 
@@ -106,7 +106,7 @@ fn issue_166_rule_71_anchor_in_the_identity_block_never_fires() -> anyhow::Resul
         Some("\n\n# Communicating with the user\n..."),
     )]);
 
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote {
             firing_rule_ids, ..
@@ -133,7 +133,7 @@ fn rewrite_keeps_unmatched_system_blocks_byte_identical_with_their_key_order() -
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw.as_bytes(), &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw.as_bytes(), &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is in system[1]");
     };
 

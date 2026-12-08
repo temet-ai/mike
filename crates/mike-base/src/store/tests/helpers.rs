@@ -131,6 +131,7 @@ impl RequestStore {
                         status: req.status.to_string(),
                         path: req.path.clone(),
                         project: req.project.clone(),
+                        project_uuid: None,
                         human_prompt: req.human_prompt.clone(),
                         created_at: req.created_at,
                     },

@@ -179,14 +179,9 @@ mod tests {
 
     async fn seed_session_with_first_turns(pool: &sqlx::PgPool, n: usize) -> anyhow::Result<i64> {
         let now = chrono::Utc::now();
-        let project_id: i64 = sqlx::query_scalar(
-            "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, $2, $2) RETURNING id",
-        )
-        .bind(format!("/tmp/first-turns-{}", uuid::Uuid::new_v4()))
-        .bind(now)
-        .fetch_one(pool)
-        .await?;
+        let project_id =
+            test_support::seed_project(pool, &format!("/srv/first-turns-{}", uuid::Uuid::new_v4()))
+                .await?;
         let session_id: i64 = sqlx::query_scalar(
             "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
              VALUES ($1::text::uuid, $2, $3, $3) RETURNING id",

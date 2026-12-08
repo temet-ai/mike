@@ -149,7 +149,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 
     pub async fn knowledge_project_health(self, project: &str) -> Result<Value, PersistError> {
-        let identity = self.resolve_knowledge_project(project).await?;
+        let identity = self.select_knowledge_project(project).await?;
         Ok(sqlx::query_file_scalar!(
             "src/store/persistence/project_knowledge/health.sql",
             identity.id

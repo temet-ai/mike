@@ -51,7 +51,7 @@ async fn tick(state: &BaseState, persist: &PersistHandle, seen: &mut Seen) -> bo
     else {
         return true;
     };
-    let fleets = here::on_this_machine(fleets, here::checkout_present);
+    let fleets = here::fleets_here(persist, fleets).await;
     let busy = !fleets.is_empty();
     let backend = state
         .config()

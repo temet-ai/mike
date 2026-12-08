@@ -125,7 +125,7 @@ async fn a_draft_without_trigger_queries_is_rejected_at_once() -> anyhow::Result
     };
     let target = DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: FOLDER.to_owned(),
         topic: FOLDER.to_owned(),
         agent_id: None,

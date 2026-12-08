@@ -1,5 +1,5 @@
 use super::RegisterWorkspaceSession;
-use crate::store::persistence::{PersistError, SENTINEL_PROJECT_PATH};
+use crate::store::persistence::PersistError;
 use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -92,11 +92,5 @@ async fn existing_session(
 }
 
 async fn sentinel_project(tx: &mut sqlx::PgConnection) -> Result<i64, PersistError> {
-    Ok(sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, now(), now()) ON CONFLICT (project_path) DO SELECT FOR KEY SHARE RETURNING id",
-        SENTINEL_PROJECT_PATH,
-    )
-    .fetch_one(&mut *tx)
-    .await?)
+    crate::store::persistence::project_state::sentinel_project_id(&mut *tx).await
 }

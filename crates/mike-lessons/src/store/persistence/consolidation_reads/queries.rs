@@ -9,7 +9,11 @@ use super::{
 };
 use crate::store::persistence::PersistError;
 
-fn push_run_filter(query: &mut QueryBuilder<Postgres>, filter: &ConsolidationRunsFilter) {
+fn push_run_filter(
+    query: &mut QueryBuilder<Postgres>,
+    filter: &ConsolidationRunsFilter,
+    project_id: Option<i64>,
+) {
     query.push(" WHERE TRUE");
     if let Some(kind) = &filter.kind {
         query.push(" AND rk.code = ").push_bind(kind);
@@ -26,8 +30,10 @@ fn push_run_filter(query: &mut QueryBuilder<Postgres>, filter: &ConsolidationRun
                         LEFT JOIN projects.projects afp ON afp.id = af.project_id
                        WHERE af.run_id = r.id",
     );
-    if let Some(project) = &filter.project {
-        query.push(" AND afp.project_path = ").push_bind(project);
+    if let Some(project_id) = project_id {
+        query
+            .push(" AND COALESCE(afp.merged_into_id, afp.id) = ")
+            .push_bind(project_id);
     }
     if let Some(session) = filter.session {
         query.push(" AND af.session_uuid = ").push_bind(session);
@@ -41,10 +47,16 @@ fn push_run_filter(query: &mut QueryBuilder<Postgres>, filter: &ConsolidationRun
     query.push(")");
 }
 
-fn push_decision_filter(query: &mut QueryBuilder<Postgres>, filter: &ConsolidationDecisionsFilter) {
+fn push_decision_filter(
+    query: &mut QueryBuilder<Postgres>,
+    filter: &ConsolidationDecisionsFilter,
+    project_id: Option<i64>,
+) {
     query.push(" WHERE TRUE");
-    if let Some(project) = &filter.project {
-        query.push(" AND p.project_path = ").push_bind(project);
+    if let Some(project_id) = project_id {
+        query
+            .push(" AND COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
     }
     if let Some(session) = filter.session {
         query.push(" AND a.session_uuid = ").push_bind(session);
@@ -65,6 +77,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         filter: &ConsolidationRunsFilter,
     ) -> Result<(i64, Vec<ConsolidationRunRow>), PersistError> {
+        let project_id = self.project_filter(filter.project.as_deref()).await?;
         crate::metrics::time_db("list_consolidation_runs", async move {
             let mut count = QueryBuilder::<Postgres>::new(
                 "SELECT COUNT(*)
@@ -72,12 +85,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                    JOIN memory.consolidation_run_kinds rk ON rk.id = r.run_kind_id
                    JOIN memory.consolidation_run_statuses st ON st.id = r.status_id",
             );
-            push_run_filter(&mut count, filter);
+            push_run_filter(&mut count, filter, project_id);
             let total_count: i64 = count.build_query_scalar().fetch_one(&self.pool).await?;
 
             let mut page = QueryBuilder::<Postgres>::new("SELECT ");
             page.push(RUN_SELECT).push(" FROM ").push(RUN_FROM);
-            push_run_filter(&mut page, filter);
+            push_run_filter(&mut page, filter, project_id);
             page.push(" ORDER BY r.started_at DESC OFFSET ")
                 .push_bind(filter.offset)
                 .push(" LIMIT ")
@@ -125,6 +138,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         filter: &ConsolidationDecisionsFilter,
     ) -> Result<(i64, Vec<ConsolidationActionRow>), PersistError> {
+        let project_id = self.project_filter(filter.project.as_deref()).await?;
         crate::metrics::time_db("list_consolidation_decisions", async move {
             let mut count = QueryBuilder::<Postgres>::new(
                 "SELECT COUNT(*)
@@ -132,12 +146,12 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                    LEFT JOIN projects.projects p ON p.id = a.project_id
                    JOIN memory.consolidation_action_kinds ak ON ak.id = a.action_kind_id",
             );
-            push_decision_filter(&mut count, filter);
+            push_decision_filter(&mut count, filter, project_id);
             let total_count: i64 = count.build_query_scalar().fetch_one(&self.pool).await?;
 
             let mut page = QueryBuilder::<Postgres>::new("SELECT ");
             page.push(ACTION_SELECT).push(" FROM ").push(ACTION_FROM);
-            push_decision_filter(&mut page, filter);
+            push_decision_filter(&mut page, filter, project_id);
             page.push(" ORDER BY a.created_at DESC OFFSET ")
                 .push_bind(filter.offset)
                 .push(" LIMIT ")
@@ -253,13 +267,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn list_archived_lessons(
         self,
-        project_path: &str,
+        project: &str,
     ) -> Result<Vec<ArchivedLessonRow>, PersistError> {
+        let project_id = self.project_filter(Some(project)).await?;
         crate::metrics::time_db("list_archived_lessons", async move {
             let rows = sqlx::query_file_as!(
                 ArchivedLessonRow,
                 "src/store/persistence/consolidation_reads/archived_lessons.sql",
-                project_path,
+                project_id,
             )
             .fetch_all(&self.pool)
             .await?;

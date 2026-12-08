@@ -250,7 +250,7 @@ impl RequestStage for WorkspaceBriefingStage {
             state: ctx.state,
             body_bytes: body.body(),
             session_id: ctx.session_id,
-            project_path: ctx.project_path,
+            project_path: ctx.cwd,
             request_id: ctx.request_id,
             push_deps: &push_deps,
         })
@@ -323,7 +323,8 @@ fn rewrite_with_briefing(
             policy_id: "workspace_briefing",
             policy_version: 1,
             resolved_parameters: serde_json::json!({
-                "project_path": ctx.project_path,
+                "cwd": ctx.cwd,
+                "project_id": ctx.project_id,
                 "peer_count": peer_count,
             }),
             new_bytes: new_bytes.as_ref(),

@@ -60,8 +60,7 @@ fn record_injected(ctx: &StageContext<'_>, outcome: &RemindersOutcome) {
     };
     let given = crate::lesson_delivery::revisions_of(
         ctx.lesson_snapshot,
-        ctx.session_id,
-        ctx.project_path,
+        ctx.project_id,
         source_finding_ids,
     );
     hold(ctx, "proxy", &given, lessons_block(reminder_text).as_ref());
@@ -74,17 +73,13 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
     ) {
         return;
     }
-    let tagged = crate::lesson_delivery::tagged_in_body(
-        ctx.lesson_snapshot,
-        ctx.session_id,
-        ctx.project_path,
-        body.body(),
-    );
+    let tagged =
+        crate::lesson_delivery::tagged_in_body(ctx.lesson_snapshot, ctx.project_id, body.body());
     hold(ctx, "body", &tagged, None);
     let present = crate::lesson_delivery::already_present_ids(
         ctx.lesson_snapshot,
         ctx.session_id,
-        ctx.project_path,
+        ctx.project_id,
     );
     if present.is_empty() {
         return;
@@ -157,7 +152,7 @@ impl RequestStage for SessionLessonsStage {
             SessionLessonsRequest {
                 body_bytes: body.body(),
                 session_id: ctx.session_id,
-                project_path: ctx.project_path,
+                project_id: ctx.project_id,
                 is_tool_loop: ctx.is_tool_loop,
                 turn_origin: ctx.turn_origin,
                 snapshot: ctx.lesson_snapshot,

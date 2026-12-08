@@ -44,14 +44,14 @@ fn inject_reminder_continue_body_with_trigger_in_continued_reply_injects_like_fu
     let (whole, _, whole_injected, whole_firing) = rewrote(apply_lazy_sections(
         &full,
         &rules,
-        "",
+        None,
         &crate::conversation::NO_REPLY,
     ))?;
 
     let reply = crate::conversation::ContinuedReply::from_value(&triggering_reply());
     let thread = thread_body(vec![tool_result()])?;
     let (continued, _, injected, firing) =
-        rewrote(apply_lazy_sections(&thread, &rules, "", &reply))?;
+        rewrote(apply_lazy_sections(&thread, &rules, None, &reply))?;
 
     assert!(whole_injected && injected);
     assert_eq!(firing, whole_firing);
@@ -66,7 +66,7 @@ fn inject_reminder_continue_body_with_trigger_in_continued_reply_injects_like_fu
         Some(true)
     );
     assert!(matches!(
-        apply_lazy_sections(&thread, &rules, "", &crate::conversation::NO_REPLY),
+        apply_lazy_sections(&thread, &rules, None, &crate::conversation::NO_REPLY),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -83,7 +83,7 @@ fn inject_reminder_continue_body_with_continued_reply_without_trigger_is_noop() 
         json!({"role": "user", "content": [{"type": "text", "text": "next"}]}),
     ])?;
     assert!(matches!(
-        apply_lazy_sections(&thread, &rules, "", &reply),
+        apply_lazy_sections(&thread, &rules, None, &reply),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())
@@ -116,7 +116,7 @@ fn lazy_sections_continue_body_with_thinking_in_continued_reply_is_left_unchange
     }));
     let thread = thread_body(vec![tool_result()])?;
     assert!(matches!(
-        apply_lazy_sections(&thread, &rules, "", &reply),
+        apply_lazy_sections(&thread, &rules, None, &reply),
         LazySectionsOutcome::Unchanged
     ));
     Ok(())

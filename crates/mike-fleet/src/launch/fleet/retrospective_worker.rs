@@ -178,7 +178,7 @@ async fn process_owned(
     if owner.is_some_and(|owner| !owner.is_empty() && owner != host) {
         return;
     }
-    if host.is_empty() && !super::here::checkout_present(&row.project_path) {
+    if host.is_empty() && !super::here::checkout_present(&persist.fleet().fleet_folder(row).await) {
         return;
     }
     if let Err(err) = process(state, persist, row, breaker).await {

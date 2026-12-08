@@ -47,3 +47,7 @@ pub(super) async fn live_documents(
     .fetch_all(handle.pool())
     .await?)
 }
+
+pub(super) fn durable_tempdir() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir_in("/var/tmp")
+}

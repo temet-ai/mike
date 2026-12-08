@@ -28,7 +28,7 @@ pub struct SessionPageFilter<'a> {
     pub date_from: Option<DateTime<Utc>>,
     pub date_to: Option<DateTime<Utc>>,
     pub search: Option<&'a str>,
-    pub project: Option<&'a str>,
+    pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
     pub min_request_count: Option<i64>,
 }
@@ -58,11 +58,10 @@ fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilt
             .push(") || '%'))");
         sep = " AND ";
     }
-    if let Some(project) = filter.project {
+    if let Some(project_id) = filter.project_id {
         qb.push(sep)
-            .push("p.project_path ILIKE '%' || ")
-            .push_bind(project)
-            .push(" || '%'");
+            .push("COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
         sep = " AND ";
     }
     if let Some(machine) = filter.machine {
@@ -133,3 +132,7 @@ pub async fn list_sessions_paginated(
     };
     list_sessions_page(pool, filter, offset, limit, order).await
 }
+
+#[cfg(test)]
+#[path = "session_summary_db_tests.rs"]
+mod session_summary_db_tests;

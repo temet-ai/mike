@@ -2,7 +2,8 @@ use crate::db_helpers;
 use serde_json::Value;
 
 #[tokio::test]
-async fn list_steerers_project_filter_includes_legacy_alias_project_id() -> anyhow::Result<()> {
+async fn list_steerers_project_filter_includes_a_steerer_named_by_a_merged_project_path()
+-> anyhow::Result<()> {
     let upstream = wiremock::MockServer::start().await;
     let Some(proxy) = db_helpers::start_proxy_with_db(&upstream.uri()).await? else {
         return Ok(());
@@ -20,8 +21,15 @@ async fn list_steerers_project_filter_includes_legacy_alias_project_id() -> anyh
     .bind(&legacy_path)
     .fetch_one(&pool)
     .await?;
-    sqlx::query("INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1)")
-        .bind(&canonical_path)
+    let canonical_id: i64 = sqlx::query_scalar(
+        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
+    )
+    .bind(&canonical_path)
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1")
+        .bind(legacy_id)
+        .bind(canonical_id)
         .execute(&pool)
         .await?;
 
@@ -42,8 +50,8 @@ async fn list_steerers_project_filter_includes_legacy_alias_project_id() -> anyh
     let create_body: Value = create_resp.json().await?;
     assert_eq!(
         create_body["steerer"]["project_id"].as_i64(),
-        Some(legacy_id),
-        "setup: steerer must resolve to the legacy row's id"
+        Some(canonical_id),
+        "a steerer named by a merged project's path must land on the project it was merged into"
     );
 
     let list_resp = client
@@ -61,7 +69,7 @@ async fn list_steerers_project_filter_includes_legacy_alias_project_id() -> anyh
         .collect();
     assert!(
         names.contains(&steerer_name.as_str()),
-        "a steerer attached to the legacy-alias project id must still \
+        "a steerer named by the merged project's path must \
          appear when filtering by the canonical path: {names:?}"
     );
 

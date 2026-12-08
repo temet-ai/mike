@@ -2,6 +2,7 @@
 	import { Undo2 } from '@lucide/svelte';
 	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import {
 		describeActionKind,
 		outcomeTone,
@@ -100,7 +101,7 @@
 			{#if action.project_path && !inSession}
 				<a
 					class="dac-chip dac-chip--link"
-					href={resolve(`projects/${encodeURIComponent(action.project_path)}` as const)}
+					href={resolve(projectHref(action.project_uuid, action.project_path))}
 					title={action.project_path}
 				>
 					{shortProject(action.project_path)}

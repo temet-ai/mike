@@ -5,22 +5,13 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub async fn create_lesson(
     State(state): State<AppState>,
-    Json(mut body): Json<LessonCreate>,
+    Json(body): Json<LessonCreate>,
 ) -> Result<(StatusCode, Json<CreateLessonResponse>), Response> {
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
     validate_lesson_create_shape(&body).map_err(|e| *e)?;
-    if let Some(project) = handle
-        .knowledge()
-        .find_knowledge_project(&body.project_path)
-        .await
-        .map_err(crate::api::project_knowledge::knowledge_error)?
-    {
-        body.project_path = project.project_path;
-    } else if body.project_path.parse::<uuid::Uuid>().is_ok() {
-        return Err(lesson_error(StatusCode::NOT_FOUND, "Unknown project UUID"));
-    }
+    let project_id = lesson_project(&state, handle, &body).await?;
     let mut notes: Vec<String> = Vec::new();
     let supersedes = match body.supersedes {
         Some(declared) => {
@@ -37,13 +28,6 @@ pub async fn create_lesson(
         None => None,
     };
 
-    let project_id = handle
-        .upsert_project_returning_id(&body.project_path)
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "create_lesson: project upsert failed");
-            persist_error_response(e)
-        })?;
     let agent_id = resolve_agent_id(handle, body.agent_name.as_deref()).await?;
     let (session_db_id, resolved_source_turn_id) =
         resolve_lesson_provenance(handle, body.source_turn_id, body.session_id.as_deref()).await?;
@@ -109,6 +93,28 @@ pub async fn create_lesson(
             note,
         }),
     ))
+}
+
+async fn lesson_project(
+    state: &AppState,
+    handle: &crate::store::persistence::PersistHandle,
+    body: &LessonCreate,
+) -> Result<i64, Response> {
+    use crate::store::persistence::project_state::Selection;
+    let session = body
+        .session_id
+        .as_deref()
+        .and_then(|session| state.session_projects.get(session));
+    match handle
+        .select_project_id(&body.project_path, handle.host_machine())
+        .await
+    {
+        Ok(project_id) => Ok(project_id),
+        Err(Selection::Unknown { near }) => {
+            session.ok_or_else(|| crate::web_base::selection_response(Selection::Unknown { near }))
+        }
+        Err(selection) => Err(crate::web_base::selection_response(selection)),
+    }
 }
 
 pub fn resolved_supersedes(declared: i64, live_heads: &[i64]) -> (i64, Option<String>) {

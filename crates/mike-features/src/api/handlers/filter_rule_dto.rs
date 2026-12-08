@@ -18,6 +18,8 @@ pub struct FilterRuleDto {
     pub sort_order: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_uuid: Option<uuid::Uuid>,
     pub last_fired_at: Option<String>,
     pub fires_24h: i64,
     pub fires_7d: i64,
@@ -52,6 +54,7 @@ impl From<&crate::filter::FilterRule> for FilterRuleDto {
             updated_at: r.updated_at.to_rfc3339(),
             sort_order: r.sort_order,
             project_path: r.project_path.clone(),
+            project_uuid: r.project_uuid,
             last_fired_at: None,
             fires_24h: 0,
             fires_7d: 0,

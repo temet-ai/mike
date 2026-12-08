@@ -4,7 +4,7 @@ use crate::lesson_cache::marks::LessonOutcome;
 #[test]
 fn distinctive_task_terms_outweigh_repeated_project_boilerplate() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "/repo".into(),
+        1,
         vec![
             ("convention".into(), "project checks alpha".into()),
             ("convention".into(), "project checks beta".into()),
@@ -13,7 +13,7 @@ fn distinctive_task_terms_outweigh_repeated_project_boilerplate() {
             ("correction".into(), "cache invalidation".into()),
         ],
     )]);
-    let candidates: Vec<_> = snapshot.for_project("/repo").iter().collect();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
     let selected = snapshot
         .relevance
         .select(&candidates, "session", "project checks cache", 1);
@@ -24,7 +24,7 @@ fn distinctive_task_terms_outweigh_repeated_project_boilerplate() {
 #[test]
 fn lexical_matching_beats_recency_and_delivery_is_versioned() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![
             ("correction".into(), "Use blue backgrounds".into()),
             (
@@ -35,7 +35,7 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
     )]);
     let cache = LessonRelevance::default();
     let selected = cache.select(
-        &snapshot.for_project("project").iter().collect::<Vec<_>>(),
+        &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
         "session",
         "cargo test",
         1,
@@ -45,7 +45,7 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
         .holdings()
         .hold("session", &[(selected[0].id, selected[0].revision)]);
     let next = cache.select(
-        &snapshot.for_project("project").iter().collect::<Vec<_>>(),
+        &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
         "session",
         "cargo test",
         1,
@@ -53,7 +53,7 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
     assert!(next.is_empty());
     assert_eq!(
         cache.select(
-            &snapshot.for_project("project").iter().collect::<Vec<_>>(),
+            &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
             "other",
             "cargo test",
             1
@@ -66,7 +66,7 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
 #[tokio::test]
 async fn cached_semantics_retrieves_without_word_overlap() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![
             ("correction".into(), "Blue backgrounds".into()),
             ("correction".into(), "Reuse verification evidence".into()),
@@ -82,7 +82,7 @@ async fn cached_semantics_retrieves_without_word_overlap() {
     }
     assert_eq!(
         cache.select(
-            &snapshot.for_project("project").iter().collect::<Vec<_>>(),
+            &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
             "session",
             "avoid duplicate checks",
             1
@@ -95,10 +95,10 @@ async fn cached_semantics_retrieves_without_word_overlap() {
 #[tokio::test]
 async fn word_overlap_with_another_meaning_supplies_nothing_once_the_query_is_embedded() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![("correction".into(), "Grid charging of the battery".into())],
     )]);
-    let candidates = snapshot.for_project("project").iter().collect::<Vec<_>>();
+    let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
     assert_eq!(cache.select(&candidates, "session", "grid", 1).len(), 1);
     assert!(cache.query_to_embed("grid").await.is_some());
@@ -124,11 +124,11 @@ fn pending_queries_are_bounded_and_repeated_queries_are_coalesced() {
 #[test]
 fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![("correction".into(), "Reuse cargo results".into())],
     )]);
     let cache = LessonRelevance::default();
-    let candidates = snapshot.for_project("project").iter().collect::<Vec<_>>();
+    let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let selected = cache.select(&candidates, "session", "cargo", 1);
     cache
         .holdings()
@@ -156,7 +156,7 @@ fn long_queries_still_queue_in_bounded_chunks() {
 #[test]
 fn supply_floor_weak_matches_supply_nothing_and_drop_far_below_best() {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![
             ("correction".into(), "cache invalidation".into()),
             (
@@ -165,7 +165,7 @@ fn supply_floor_weak_matches_supply_nothing_and_drop_far_below_best() {
             ),
         ],
     )]);
-    let candidates = snapshot.for_project("project").iter().collect::<Vec<_>>();
+    let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
     let chosen = cache.select(&candidates, "session", "cache invalidation", 5);
     assert_eq!(chosen.len(), 1);
@@ -191,13 +191,13 @@ fn outcome(lesson_id: i64, judged: i64, used: i64) -> LessonOutcome {
 
 async fn first_chosen(followed: i64, ignored: i64) -> anyhow::Result<i64> {
     let snapshot = LessonSnapshot::from_pairs([(
-        "project".into(),
+        1,
         vec![
             ("correction".into(), "Run cargo test alpha".into()),
             ("correction".into(), "Run cargo test beta".into()),
         ],
     )]);
-    let candidates = snapshot.for_project("project").iter().collect::<Vec<_>>();
+    let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
     cache
         .replace_outcomes(vec![outcome(followed, 12, 11), outcome(ignored, 12, 0)])

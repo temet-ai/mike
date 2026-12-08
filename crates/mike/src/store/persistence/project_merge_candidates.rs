@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{PersistError, SENTINEL_PROJECT_PATH};
+use super::PersistError;
 
 #[derive(Debug, Clone)]
 pub(crate) struct MergeCandidate {
@@ -29,11 +29,10 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
                               AS "origin_urls!: Vec<String>"
                    FROM projects.projects p
                    LEFT JOIN projects.locations l ON l.project_id = p.id
-                   WHERE p.merged_into_id IS NULL AND p.project_path <> $1
+                   WHERE p.merged_into_id IS NULL AND p.id <> projects.sentinel_id()
                    GROUP BY p.id
                    ORDER BY p.last_seen DESC
-                   LIMIT $2"#,
-                SENTINEL_PROJECT_PATH,
+                   LIMIT $1"#,
                 limit,
             )
             .fetch_all(self.pool())

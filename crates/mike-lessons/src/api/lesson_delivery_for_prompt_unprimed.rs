@@ -15,7 +15,8 @@ use crate::state_store::{MemoSource, REQUEST_PRIME_BUDGET, SessionRows, session_
 use crate::store::persistence::PersistError;
 
 const TIMER_TICK: Duration = Duration::from_millis(1);
-const PROJECT: &str = "/tmp/project";
+const PROJECT: &str = "/srv/project";
+const PROJECT_ID: i64 = 7;
 
 struct Stalls;
 
@@ -41,7 +42,7 @@ async fn lessons_on() -> anyhow::Result<AppState> {
     state.feature_toggle_overlay.store(Arc::new(toggles));
     state.lesson_cache.store(Arc::new(
         crate::lesson_cache::LessonSnapshot::from_topic_fixtures(
-            PROJECT,
+            PROJECT_ID,
             vec![
                 (
                     "Run the narrow check before the full suite",
@@ -77,6 +78,7 @@ fn request(session: Uuid) -> Json<ForPromptRequest> {
         refresh: false,
         cwd: None,
         card: false,
+        project_id: None,
     })
 }
 
@@ -86,7 +88,11 @@ async fn for_prompt_unprimed_session_waits_at_most_50ms_and_withholds() -> anyho
     tokio::time::pause();
 
     session_memos().install_source(Arc::new(Answers));
-    let control = post_for_prompt(State(state.clone()), request(Uuid::new_v4()))
+    let primed_session = Uuid::new_v4();
+    state
+        .session_projects
+        .set(primed_session.to_string(), PROJECT_ID);
+    let control = post_for_prompt(State(state.clone()), request(primed_session))
         .await
         .map_err(|status| anyhow::anyhow!("control answered {status}"))?;
     assert!(control.memory_grammar.is_some());

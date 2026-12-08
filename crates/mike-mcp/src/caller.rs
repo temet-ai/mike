@@ -178,8 +178,8 @@ async fn caller_project(
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    text("/summary/project")
-        .filter(|project| *project != NO_PROJECT)
+    text("/summary/project_uuid")
+        .or_else(|| text("/summary/project").filter(|project| *project != NO_PROJECT))
         .or_else(|| text("/summary/cwd").filter(|cwd| cwd.starts_with('/')))
         .map(str::to_string)
         .ok_or_else(|| {

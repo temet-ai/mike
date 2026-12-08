@@ -2,17 +2,13 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::store::persistence::project_identity::ProjectIdentity;
+use crate::store::persistence::project_state::is_transient_folder;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const WORKSPACE_MARKERS: [&str; 3] = ["CLAUDE.md", "AGENTS.md", ".claude"];
-const TRANSIENT_SEGMENTS: [&str; 3] = ["/.cache/", "/.local/state/", "/warm/cwd"];
 
 pub fn is_transient(cwd: &Path) -> bool {
-    let text = format!("{}/", cwd.to_string_lossy().trim_end_matches('/'));
-    TRANSIENT_SEGMENTS
-        .iter()
-        .any(|segment| text.contains(segment))
+    is_transient_folder(&cwd.to_string_lossy())
 }
 
 pub fn workspace_folder(cwd: &Path, home: &Path, claude_home: &Path) -> Option<PathBuf> {
@@ -47,12 +43,11 @@ pub fn claude_home(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".claude"))
 }
 
-pub async fn bind_in_machine_home(
+pub async fn machine_home_location(
     persist: &PersistHandle,
-    session: Uuid,
     machine: Uuid,
     cwd: &str,
-) -> Result<Option<ProjectIdentity>, PersistError> {
+) -> Result<Option<Uuid>, PersistError> {
     let Some(home) = host_home() else {
         return Ok(None);
     };
@@ -62,22 +57,15 @@ pub async fn bind_in_machine_home(
     }
     if let Some(top) = top_folder(cwd, &home)
         && persist
-            .folder_holds_other_projects(machine, &top.to_string_lossy())
+            .folder_holds_projects(machine, &top.to_string_lossy())
             .await?
     {
         return Ok(None);
     }
     let root = workspace_folder(cwd, &home, &claude_home(&home)).unwrap_or(home);
-    let Some(location) = persist
-        .ensure_home_location(machine, &root.to_string_lossy())
-        .await?
-    else {
-        return Ok(None);
-    };
     persist
-        .bind_session_location(session, location)
+        .ensure_home_location(machine, &root.to_string_lossy())
         .await
-        .map(Some)
 }
 
 #[cfg(test)]

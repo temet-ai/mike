@@ -112,7 +112,7 @@ async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Bloc
         &snapshot,
         &SupplyRequest {
             session,
-            project_path: ctx.project_path,
+            project_id: ctx.project_id,
             prompt: Some(prompt),
             cwd: None,
             branch: None,

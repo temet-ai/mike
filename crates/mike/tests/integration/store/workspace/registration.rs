@@ -1,4 +1,3 @@
-use mike::extract::request::{compute_project_root, project_display_name};
 use mike::store::persistence::PersistError;
 use mike::store::persistence::SENTINEL_PROJECT_PATH;
 use mike::store::persistence::id_resolvers::resolve_session_id;
@@ -6,7 +5,7 @@ use mike::store::persistence::proxy_repo::ProxyPersist as _;
 use mike::store::persistence::workspace::{EndRegistrationOutcome, RegisterWorkspaceSession};
 use mike::workspace::{Liveness, RosterScope};
 
-use crate::store::workspace::support::{register_input, shared_handle, unique};
+use crate::store::workspace::support::{located_project, register_input, shared_handle, unique};
 
 #[tokio::test]
 async fn register_end_roster_lifecycle() -> anyhow::Result<()> {
@@ -14,7 +13,7 @@ async fn register_end_roster_lifecycle() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    let project_path = unique("workspace-test");
+    let (project_path, project_id) = located_project(&handle, "workspace-test").await?;
     let session_a = uuid::Uuid::new_v4();
     let session_b = uuid::Uuid::new_v4();
 
@@ -80,10 +79,10 @@ async fn register_end_roster_lifecycle() -> anyhow::Result<()> {
         Err(PersistError::RegistrationNotFound(uuid)) if uuid == session_a
     ));
 
-    let found = handle.find_project_id_by_path(&project_path).await?;
-    assert_eq!(found, Some(registered_a.project_id));
-    let missing = handle.find_project_id_by_path("/no/such/project").await?;
-    assert_eq!(missing, None);
+    assert_eq!(
+        registered_a.project_id, project_id,
+        "the sessions resolve to the project whose location holds their cwd"
+    );
 
     handle.pool().close().await;
     Ok(())
@@ -109,7 +108,7 @@ async fn register_rejects_invalid_registered_via() -> anyhow::Result<()> {
         Err(PersistError::InvalidRegisteredVia(v)) if v == "carrier-pigeon"
     ));
 
-    let found = handle.find_project_id_by_path(&project_path).await?;
+    let found = handle.project_by_display_key(&project_path).await?;
     assert_eq!(
         found, None,
         "a rejected registered_via must not create a project row either"
@@ -187,23 +186,35 @@ async fn end_and_renew_lifecycle_covers_unknown_pid_mismatch_and_post_end_404s()
 }
 
 #[tokio::test]
-async fn register_by_absolute_cwd_resolves_same_project_as_capture() -> anyhow::Result<()> {
+async fn register_by_absolute_cwd_resolves_the_project_whose_location_holds_it()
+-> anyhow::Result<()> {
     let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
 
     let unique = uuid::Uuid::new_v4();
-    let absolute_cwd = format!("/Users/tester-{unique}/projects/temet/temet-proxy");
-    let canonical = project_display_name(compute_project_root(&absolute_cwd));
+    let machine = uuid::Uuid::new_v4();
+    mike::store::test_support::seed_named_machine(
+        handle.pool(),
+        machine,
+        &format!("host-{unique}"),
+    )
+    .await?;
+    handle.set_host_machine(machine);
+    let root = format!("/srv/tester-{unique}/projects/temet/temet-proxy");
+    let project = handle
+        .define_knowledge_project(&format!("temet-proxy-{unique}"), uuid::Uuid::new_v4())
+        .await?;
+    let added = handle.add_location(project.id, machine, &root).await?;
+    assert!(added.location().is_some(), "{added:?}");
 
-    let capture_project_id = handle.upsert_project_returning_id(&canonical).await?;
-
+    let cwd = format!("{root}/crates/mike");
     let session = uuid::Uuid::new_v4();
     let registered = handle
         .register_workspace_session(RegisterWorkspaceSession {
             session_uuid: session,
-            project_path: Some(&canonical),
-            cwd: &absolute_cwd,
+            project_path: Some(&root),
+            cwd: &cwd,
             worktree: None,
             registered_via: "hook",
             intent: None,
@@ -215,16 +226,19 @@ async fn register_by_absolute_cwd_resolves_same_project_as_capture() -> anyhow::
         .await?;
 
     assert_eq!(
-        registered.project_id, capture_project_id,
-        "registration(absolute cwd) and capture(trimmed) must resolve to one project row"
+        registered.project_id, project.id,
+        "registration by a cwd under a location must resolve to that location's project"
     );
 
     let row_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM projects.projects WHERE project_path = $1")
-            .bind(&canonical)
+            .bind(&root)
             .fetch_one(handle.pool())
             .await?;
-    assert_eq!(row_count, 1, "no duplicate project row for the same repo");
+    assert_eq!(
+        row_count, 0,
+        "registration must not create a project for the path"
+    );
 
     handle.pool().close().await;
     Ok(())
@@ -239,10 +253,11 @@ async fn register_heals_session_off_sentinel_when_quota_probe_preceded_it() -> a
     let session = uuid::Uuid::new_v4();
     resolve_session_id(handle.pool(), &session.to_string(), None, None).await?;
 
-    let project_path = unique("sentinel-heal-test");
+    let (project_path, project_id) = located_project(&handle, "sentinel-heal-test").await?;
     let registered = handle
         .register_workspace_session(register_input(session, &project_path))
         .await?;
+    assert_eq!(registered.project_id, project_id);
 
     let session_project_id: i64 =
         sqlx::query_scalar("SELECT project_id FROM sessions.sessions WHERE session_uuid = $1")
@@ -276,7 +291,7 @@ async fn register_does_not_repoint_a_session_already_on_a_real_project() -> anyh
     };
 
     let session = uuid::Uuid::new_v4();
-    let original_project_path = unique("sentinel-heal-original");
+    let (original_project_path, _) = located_project(&handle, "sentinel-heal-original").await?;
 
     resolve_session_id(handle.pool(), &session.to_string(), None, None).await?;
     let assignment = handle
@@ -284,7 +299,7 @@ async fn register_does_not_repoint_a_session_already_on_a_real_project() -> anyh
         .await
         .map_err(|e| anyhow::anyhow!("assign_session_project failed: {e:?}"))?;
 
-    let other_project_path = unique("sentinel-heal-other");
+    let (other_project_path, _) = located_project(&handle, "sentinel-heal-other").await?;
     handle
         .register_workspace_session(register_input(session, &other_project_path))
         .await?;

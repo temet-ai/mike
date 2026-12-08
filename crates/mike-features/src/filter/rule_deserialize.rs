@@ -60,6 +60,8 @@ impl<'de> Deserialize<'de> for FilterRule {
             trigger_token: raw.trigger_token,
             inject_text: None,
             project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: false,
             title: None,
         };

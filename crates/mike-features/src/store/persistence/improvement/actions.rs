@@ -37,15 +37,15 @@ pub struct GuardQuestionActionRow {
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn list_lesson_actions(
         self,
-        project_path: Option<&str>,
+        project_id: Option<i64>,
     ) -> Result<Vec<LessonActionRow>, PersistError> {
         crate::metrics::time_db("list_lesson_actions", async move {
-            let rows = match project_path {
-                Some(path) => {
+            let rows = match project_id {
+                Some(project_id) => {
                     sqlx::query_file_as!(
                         LessonActionRow,
                         "src/store/persistence/improvement/lesson_actions_for_project.sql",
-                        path,
+                        project_id,
                     )
                     .fetch_all(&self.pool)
                     .await?

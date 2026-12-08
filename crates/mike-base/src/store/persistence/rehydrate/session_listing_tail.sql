@@ -21,7 +21,8 @@
                 ranked.machine_uuid,
                 ranked.machine_name,
                 COALESCE(mbx.pending_inbox_count, 0) AS pending_inbox_count,
-         pt.projects_touched
+         pt.projects_touched,
+                ranked.project_uuid
          FROM ranked
          LEFT JOIN runtime.session_observation_v observation ON observation.session_id = ranked.id
          LEFT JOIN LATERAL (

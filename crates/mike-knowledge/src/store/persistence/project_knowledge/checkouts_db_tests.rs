@@ -17,9 +17,6 @@ fn git(dir: &Path, args: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A folder mike does not treat as scratch, for repos that must make a project.
-/// The crate folder serves unless the checkout itself sits in a scratch place
-/// (a worktree under a session's scratchpad), and then the home folder does.
 fn non_scratch_parent() -> PathBuf {
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     if !crate::workspace::checkouts::is_scratch(&format!("{}/", crate_dir.display())) {
@@ -50,14 +47,11 @@ async fn location(
     root: &str,
     project: i64,
 ) -> anyhow::Result<Uuid> {
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     handle
-        .knowledge()
-        .add_checkout_location(
-            crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?,
-            root,
-            project,
-        )
+        .add_location(project, machine, root)
         .await?
+        .location()
         .ok_or_else(|| anyhow::anyhow!("the location is free"))
 }
 
@@ -84,7 +78,7 @@ async fn a_checkout_finds_the_project_of_its_remote_on_another_machine() -> anyh
         .set_location_origin(elsewhere, REMOTE)
         .await?;
 
-    let tmp = tempfile::tempdir()?;
+    let tmp = tempfile::tempdir_in("/var/tmp")?;
     let checkout = repo(tmp.path(), "tether")?;
     let inside = checkout.join("src").to_string_lossy().into_owned();
 
@@ -100,9 +94,9 @@ async fn a_checkout_finds_the_project_of_its_remote_on_another_machine() -> anyh
     assert_eq!(handle.knowledge().locations_on_machine(mac).await?.len(), 1);
     assert_eq!(
         handle
-            .knowledge()
-            .project_id_enclosing(mac, &inside)
-            .await?,
+            .locate_path(mac, &inside)
+            .await?
+            .map(|found| found.project_id),
         Some(project)
     );
 
@@ -238,7 +232,7 @@ async fn a_folder_outside_a_repository_takes_the_location_above_it() -> anyhow::
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project = seed_project(handle.pool(), "/any").await?;
     let machine = Uuid::new_v4();
-    let tmp = tempfile::tempdir()?;
+    let tmp = tempfile::tempdir_in("/var/tmp")?;
     let root = fs::canonicalize(tmp.path())?;
     let inner = root.join("notes");
     fs::create_dir_all(&inner)?;
@@ -265,7 +259,7 @@ async fn only_a_checkout_root_records_its_remote() -> anyhow::Result<()> {
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project = seed_project(handle.pool(), "/any").await?;
     let machine = Uuid::new_v4();
-    let tmp = tempfile::tempdir()?;
+    let tmp = tempfile::tempdir_in("/var/tmp")?;
     let checkout = repo(tmp.path(), "tether")?;
     let root = location(&handle, machine, &checkout.to_string_lossy(), project).await?;
     let inner = checkout.join("src");

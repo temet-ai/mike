@@ -10,15 +10,12 @@ use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project
 const REMOTE: &str = "github.com/temet-ai/traceroot";
 
 async fn locate(handle: &PersistHandle, project: i64, root: &str) -> anyhow::Result<()> {
+    let machine = Uuid::new_v4();
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let location = handle
-        .knowledge()
-        .add_checkout_location(
-            crate::store::persistence::test_support::seed_machine(handle.pool(), Uuid::new_v4())
-                .await?,
-            root,
-            project,
-        )
+        .add_location(project, machine, root)
         .await?
+        .location()
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
     handle
         .knowledge()

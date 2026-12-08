@@ -56,7 +56,7 @@ const REQUIRED: [(&str, &str); 51] = [
     (LESSONS, "lesson_proposer/replay.rs PROD_ANSWERS"),
     (LESSONS, "lesson_proposer/purpose_pick.rs VERDICTS"),
     (LESSONS, "reminders/supply_floor/mod.rs HELD"),
-    (LESSONS, "recall_injector/topic_memory.rs TopicMemory"),
+    (LESSONS, "recall_injector/recall_topics/mod.rs RecallTopics"),
     (
         LAUNCH,
         "api/workspace/briefing/deliveries.rs RosterDeliveries",

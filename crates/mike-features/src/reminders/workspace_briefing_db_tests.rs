@@ -51,6 +51,24 @@ impl Env {
         Ok(Some(Self { db, state, persist }))
     }
 
+    async fn located_root(&self, label: &str) -> anyhow::Result<String> {
+        let machine = self
+            .persist
+            .host_machine()
+            .ok_or_else(|| anyhow::anyhow!("the proxy state must record its host machine"))?;
+        let root = format!("/srv/{label}-{}", Uuid::new_v4());
+        let project = self
+            .persist
+            .define_knowledge_project(&root, Uuid::new_v4())
+            .await?;
+        let added = self
+            .persist
+            .add_location(project.id, machine, &root)
+            .await?;
+        anyhow::ensure!(added.location().is_some(), "{root}: {added:?}");
+        Ok(root)
+    }
+
     async fn cleanup(self) -> anyhow::Result<()> {
         self.state.shutdown().cancel();
         self.db.cleanup().await
@@ -62,8 +80,20 @@ async fn roster_rows_for_session(
     project_path: &str,
     session_uuid: Uuid,
 ) -> anyhow::Result<Vec<WorkspaceRosterRow>> {
-    let Some(project_id) = persist.find_project_id_by_path(project_path).await? else {
-        return Ok(Vec::new());
+    let project_id = match persist
+        .select_project_id(project_path, persist.host_machine())
+        .await
+    {
+        Ok(id) => id,
+        Err(selection)
+            if !matches!(
+                selection,
+                crate::store::persistence::project_state::Selection::Db(_)
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(selection) => return Err(selection.into()),
     };
     let roster = persist
         .proxy()
@@ -109,7 +139,8 @@ async fn apply_stage_to(
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path,
+        cwd: project_path,
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -166,7 +197,7 @@ async fn briefing_names_a_peer_registered_on_the_same_project() -> anyhow::Resul
         return Ok(());
     };
 
-    let project_path = format!("/tmp/workspace-briefing-peer-test-{}", Uuid::new_v4());
+    let project_path = env.located_root("workspace-briefing-peer-test").await?;
     let peer_uuid = Uuid::new_v4();
     env.persist
         .register_workspace_session(RegisterWorkspaceSession {
@@ -295,7 +326,7 @@ async fn stage_after_a_peer_joins_injects_only_that_peer_then_nothing() -> anyho
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    let project_path = format!("/tmp/workspace-briefing-join-test-{}", Uuid::new_v4());
+    let project_path = env.located_root("workspace-briefing-join-test").await?;
     let first_peer = register_peer(&env.persist, &project_path, "first peer goal").await?;
     let session_id = register_peer(&env.persist, &project_path, "own goal")
         .await?
@@ -334,7 +365,7 @@ async fn stage_sends_the_full_roster_when_the_client_roster_never_arrived() -> a
     env.state
         .feature_toggle_overlay
         .store(std::sync::Arc::new(toggles));
-    let project_path = format!("/tmp/workspace-briefing-missed-test-{}", Uuid::new_v4());
+    let project_path = env.located_root("workspace-briefing-missed-test").await?;
     let session_uuid = register_peer(&env.persist, &project_path, "own goal").await?;
     let session_id = session_uuid.to_string();
     let blocks = crate::reminders::client_context::prompt_context_within(

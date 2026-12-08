@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_project;
 
 use super::support::{
     fetch_session_row, mock_upstream_canned, send_request, wait_for_persisted_rows,
@@ -25,6 +26,7 @@ async fn t4_project_retarget_backfills_earlier_requests() -> anyhow::Result<()> 
         "T4 step 1: first request without marker must resolve to sentinel"
     );
 
+    seed_project(&handle.pool, "/tmp/phase1-t4-proj").await?;
     let assign = client
         .patch(format!(
             "{}/api/sessions/{session_id}/project",

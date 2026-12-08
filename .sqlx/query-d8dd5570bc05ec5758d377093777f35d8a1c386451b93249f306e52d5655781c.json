@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects.location_former_roots (location_uuid, root_path, moved_at)\n         SELECT p.winner, f.root_path, f.moved_at\n           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)\n           JOIN projects.location_former_roots f ON f.location_uuid = p.loser\n           JOIN projects.locations w ON w.location_uuid = p.winner\n          WHERE f.root_path <> rtrim(w.root_path, '/')\n         ON CONFLICT (location_uuid, root_path) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d8dd5570bc05ec5758d377093777f35d8a1c386451b93249f306e52d5655781c"
+}

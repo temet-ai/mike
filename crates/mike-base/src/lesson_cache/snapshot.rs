@@ -16,8 +16,7 @@ static PROXY_GIVEN: MemoView<bool> = MemoView::new(MemoKind::AgentLessonsProxy);
 pub struct LessonSnapshot {
     pub shared: Vec<InjectableLesson>,
     pub relevance: Arc<LessonRelevance>,
-    pub session_project_paths: HashMap<String, String>,
-    pub by_project: HashMap<String, Vec<InjectableLesson>>,
+    pub by_project: HashMap<i64, Vec<InjectableLesson>>,
     pub by_agent: HashMap<i64, Vec<InjectableLesson>>,
     pub persona_alias_map: HashMap<String, i64>,
     pub topic_withheld: Arc<HashSet<i64>>,
@@ -67,29 +66,13 @@ pub struct InjectableLesson {
 }
 
 impl LessonSnapshot {
-    pub fn project_for_session<'a>(&'a self, session: &str, path: &'a str) -> &'a str {
-        self.session_project_paths
-            .get(session)
-            .map(String::as_str)
-            .unwrap_or(path)
-    }
-
-    pub fn with_session_project(&self, session: String, project: String) -> Self {
-        let mut snapshot = self.clone();
-        snapshot.session_project_paths.insert(session, project);
-        snapshot
-    }
-
     pub fn withholds_content(&self, lesson: &InjectableLesson) -> bool {
         lesson.topic.is_some() && self.topic_withheld.contains(&lesson.id)
     }
 
-    pub fn for_project(&self, project_path: &str) -> &[InjectableLesson] {
-        if let Some(lessons) = self.by_project.get(project_path) {
-            return lessons.as_slice();
-        }
-        crate::extract::request::legacy_trimmed_alias(project_path)
-            .and_then(|alias| self.by_project.get(&alias))
+    pub fn for_project(&self, project_id: Option<i64>) -> &[InjectableLesson] {
+        project_id
+            .and_then(|id| self.by_project.get(&id))
             .map(Vec::as_slice)
             .unwrap_or(&[])
     }
@@ -151,7 +134,7 @@ impl LessonSnapshot {
 
     pub fn from_pairs<I>(entries: I) -> Self
     where
-        I: IntoIterator<Item = (String, Vec<(String, String)>)>,
+        I: IntoIterator<Item = (i64, Vec<(String, String)>)>,
     {
         let mut next_id = 0i64;
         let by_project = entries
@@ -182,7 +165,7 @@ impl LessonSnapshot {
     }
 
     #[cfg(any(test, feature = "test-seams"))]
-    pub fn from_topic_fixtures(project: &str, lessons: Vec<(&str, Option<&str>, bool)>) -> Self {
+    pub fn from_topic_fixtures(project: i64, lessons: Vec<(&str, Option<&str>, bool)>) -> Self {
         let mut withheld = HashSet::new();
         let injectable = lessons
             .into_iter()
@@ -203,7 +186,7 @@ impl LessonSnapshot {
             })
             .collect();
         Self {
-            by_project: HashMap::from([(project.to_owned(), injectable)]),
+            by_project: HashMap::from([(project, injectable)]),
             topic_withheld: Arc::new(withheld),
             ..Default::default()
         }

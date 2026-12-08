@@ -197,7 +197,7 @@ async fn a_project_without_captured_requests_has_no_listing_bodies() -> anyhow::
 async fn rejected_draft(fx: &Fixture, watermark: i64, eval: Option<Value>) -> anyhow::Result<i64> {
     let target = DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: format!("topic-{watermark}"),
         topic: format!("topic-{watermark}"),
         agent_id: None,

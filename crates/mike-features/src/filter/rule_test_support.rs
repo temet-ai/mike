@@ -17,6 +17,8 @@ pub fn new_drop_rule(kind: FilterKind, value: &str) -> FilterRule {
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }
@@ -44,6 +46,8 @@ pub fn new_lazy_rule() -> FilterRule {
         trigger_token: Some("!!CHROME!!".to_string()),
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }
@@ -64,6 +68,8 @@ pub fn new_inject_reminder_rule() -> FilterRule {
         trigger_token: Some("<chrome>".to_string()),
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     }

@@ -54,6 +54,9 @@ pub enum PersistError {
     #[error("request {0} has no row in requests.requests")]
     RequestNotFound(i64),
 
+    #[error("{0}")]
+    UnknownProject(String),
+
     #[error("machine {0} has not joined mike; start mike there")]
     MachineNotJoined(uuid::Uuid),
 

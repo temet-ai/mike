@@ -15,6 +15,7 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { slide } from 'svelte/transition';
 	import { formatRelative } from '$lib/time';
 	import { formatBytes, shortSessionId } from '$lib/format';
@@ -103,7 +104,9 @@
 		{#if !group.isUngrouped && group.path}
 			<a
 				class="tpg-name tpg-name--link"
-				href={resolve(`projects/${encodeURIComponent(group.path)}` as const)}
+				href={resolve(
+					projectHref(group.rows.find((r) => r.project_uuid)?.project_uuid, group.path)
+				)}
 			>
 				{group.name}
 			</a>

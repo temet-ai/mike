@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.session_uuid,\n                      CASE WHEN p.project_path = $2 THEN NULL\n                           ELSE COALESCE(p.merged_into_id, p.id) END AS project_id\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE s.session_uuid = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "2b95b9cebbc1e0f6639a1dd853a6a7f23ee4c0b1ad090c7e729cc7a71cf03273"
+}

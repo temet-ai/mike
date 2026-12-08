@@ -158,7 +158,8 @@ async fn enabled_with_change_record(on: bool) -> anyhow::Result<bool> {
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: "hint-test",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -194,7 +195,8 @@ async fn reason_after_git_read(state: &crate::state::AppState, session_id: &str)
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id,
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });

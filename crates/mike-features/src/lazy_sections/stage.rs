@@ -19,7 +19,7 @@ impl RequestStage for LazySectionsStage {
         let outcome = lazy_sections::apply_lazy_sections(
             body.body(),
             cfg,
-            ctx.project_path,
+            ctx.project_id,
             body.continued_reply(),
         );
         let LazySectionsOutcome::Rewrote {
@@ -31,7 +31,7 @@ impl RequestStage for LazySectionsStage {
             firing_rule_ids: lazy_rule_ids,
         } = outcome
         else {
-            let reason = if lazy_sections::has_active_rules(cfg, ctx.project_path) {
+            let reason = if lazy_sections::has_active_rules(cfg, ctx.project_id) {
                 "lazy_sections_no_match"
             } else {
                 "lazy_sections_no_rules"
@@ -102,6 +102,8 @@ mod tests {
             trigger_token: Some(TOKEN.to_string()),
             inject_text: None,
             project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: false,
             title: None,
         }
@@ -120,7 +122,8 @@ mod tests {
             filter_cfg,
             lesson_snapshot,
             session_id: "session-lazy-sections-stage-test",
-            project_path: "",
+            cwd: "",
+            project_id: None,
             turn_origin,
             request_id: RequestId::next(),
             is_tool_loop: false,

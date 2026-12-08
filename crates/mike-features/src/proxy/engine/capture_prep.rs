@@ -70,6 +70,7 @@ pub async fn prepare_capture(inputs: CapturePrepInputs<'_>) -> CapturePrepOutcom
         subagent_persona,
         request_headers: masked_headers,
         claude_code_agent_id,
+        cwd,
         ..
     } = signals;
     let turn_type = turn_type_enum.to_string();
@@ -79,7 +80,8 @@ pub async fn prepare_capture(inputs: CapturePrepInputs<'_>) -> CapturePrepOutcom
 
     let streaming_model = model.clone();
 
-    let (resolved_project, is_new_session) = resolve_project(state, &session_id).await;
+    let (adopted_cwd, is_new_session) = resolve_project(state, &session_id).await;
+    let resolved_project = Some(cwd).filter(|cwd| !cwd.is_empty()).or(adopted_cwd);
 
     let human_prompt_for_classification = human_prompt.clone();
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.projects SET custom_name = $2\n              WHERE id = $1 AND custom_name IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "511c1fd61c41d83b50e7758c2722e82e4bf0c6b0f11e34d86b78351c67ec2fbf"
+}

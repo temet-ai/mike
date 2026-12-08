@@ -51,15 +51,10 @@ const NO_PROJECT_ANSWER: &str = "This session is not assigned to a project, so m
                                  project roster to read for it.";
 
 async fn session_project(state: &AppState, session: &str) -> Option<String> {
-    let captured = state
-        .store
-        .read()
-        .await
-        .project_for_session(session)
-        .unwrap_or_default();
-    let snapshot = state.lesson_cache.load();
-    let project = snapshot.project_for_session(session, &captured);
-    (!project.is_empty()).then(|| project.to_owned())
+    state
+        .session_projects
+        .get(session)
+        .map(|project_id| project_id.to_string())
 }
 
 pub async fn post_weasel_guard(

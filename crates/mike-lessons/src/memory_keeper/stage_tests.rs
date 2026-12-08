@@ -49,7 +49,7 @@ fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
         projects,
-        roots: vec![(ROOT.to_owned(), 3)],
+        loaded: true,
     }
 }
 
@@ -79,7 +79,8 @@ async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
         lesson_snapshot: &lessons,
         turn_origin: &origin,
         session_id: &id,
-        project_path: ROOT,
+        cwd: ROOT,
+        project_id: Some(3),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -156,7 +157,8 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
         lesson_snapshot: &lessons,
         turn_origin: &origin,
         session_id: &id,
-        project_path: ROOT,
+        cwd: ROOT,
+        project_id: Some(3),
         is_tool_loop: false,
         subagent_persona: None,
     });

@@ -147,6 +147,13 @@ impl Home {
         for row in &mut case.lessons {
             if row.project_path == PLACEHOLDER_PATH {
                 row.project_path.clone_from(&checkout);
+                let roots = case
+                    .locations
+                    .entry(row.project_uuid.to_string())
+                    .or_default();
+                if !roots.contains(&checkout) {
+                    roots.push(checkout.clone());
+                }
             }
         }
         let drafts = DraftSets::from_rows(case.drafts);

@@ -13,6 +13,8 @@ export interface ThreadGroup {
 	kind: ThreadGroupKind;
 	name: string;
 	path: string | null;
+	/** The project's uuid, which its page link carries; null for "No project". */
+	projectUuid: string | null;
 	threads: ThreadSummaryDto[];
 	messageCount: number;
 	lastMessageAt: string;
@@ -43,6 +45,7 @@ function newGroup(thread: ThreadSummaryDto, kind: ThreadGroupKind): ThreadGroup 
 		kind,
 		name: none ? NO_PROJECT_NAME : projectDisplayName(project.name, project.path),
 		path: none ? null : project.path,
+		projectUuid: none ? null : project.project_uuid,
 		threads: [],
 		messageCount: 0,
 		lastMessageAt: thread.last_message_at

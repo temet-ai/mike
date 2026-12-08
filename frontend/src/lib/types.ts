@@ -86,6 +86,7 @@ export interface FindingRequestRef {
 	status: string;
 	path: string;
 	project: string | null;
+	project_uuid?: string | null;
 	human_prompt: string;
 	created_at: string;
 }
@@ -246,6 +247,7 @@ export interface SessionSummary {
 	id: string;
 	project: string | null;
 	project_id: number | null;
+	project_uuid?: string | null;
 	cwd: string | null;
 	project_resolution: 'unresolved' | 'git' | 'operator';
 	first_seen: string;
@@ -1465,6 +1467,7 @@ export interface ToolUsesFeedRow {
 	request_id: number;
 	session_id: string;
 	project: string | null;
+	project_uuid?: string | null;
 	tool_name: string;
 	created_at: string;
 	ord: number;

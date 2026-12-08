@@ -27,6 +27,8 @@ async fn insert_request_initial_writes_firing_rule_junction_rows() -> anyhow::Re
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -44,6 +46,8 @@ async fn insert_request_initial_writes_firing_rule_junction_rows() -> anyhow::Re
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };

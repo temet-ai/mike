@@ -22,14 +22,14 @@ async fn run_snapshot_refresh_scenario(state: &AppState, pool: &PgPool) -> anyho
 
     mike::lesson_worker::refresh_lesson_cache(state).await;
     assert!(
-        state.injectable_lessons(project_path).is_empty(),
+        state.injectable_lessons(Some(project_id)).is_empty(),
         "snapshot must be empty before any daily/long_term lesson exists"
     );
 
     insert_lesson(pool, project_id, "convention", "raw-only lesson", "raw").await?;
     mike::lesson_worker::refresh_lesson_cache(state).await;
     assert_eq!(
-        state.injectable_lessons(project_path).len(),
+        state.injectable_lessons(Some(project_id)).len(),
         1,
         "explicit operator lessons are injectable before indexing"
     );
@@ -45,7 +45,7 @@ async fn run_snapshot_refresh_scenario(state: &AppState, pool: &PgPool) -> anyho
         .bind(judge).execute(pool).await?;
     mike::lesson_worker::refresh_lesson_cache(state).await;
     assert_eq!(
-        state.injectable_lessons(project_path).len(),
+        state.injectable_lessons(Some(project_id)).len(),
         1,
         "raw judge candidates remain excluded"
     );
@@ -59,7 +59,7 @@ async fn run_snapshot_refresh_scenario(state: &AppState, pool: &PgPool) -> anyho
     )
     .await?;
     mike::lesson_worker::refresh_lesson_cache(state).await;
-    let after = state.injectable_lessons(project_path);
+    let after = state.injectable_lessons(Some(project_id));
     assert_eq!(
         after.len(),
         2,
@@ -94,7 +94,7 @@ async fn run_staged_promotion_scenario(state: &AppState, pool: &PgPool) -> anyho
     assert_eq!(stage, "long_term", "daily lesson must promote to long_term");
 
     mike::lesson_worker::refresh_lesson_cache(state).await;
-    let after = state.injectable_lessons(project_path);
+    let after = state.injectable_lessons(Some(project_id));
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].text, "promote me");
     Ok(())

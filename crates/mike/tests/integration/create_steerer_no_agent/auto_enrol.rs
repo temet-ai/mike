@@ -1,5 +1,6 @@
 use crate::anthropic_fixtures;
 use crate::db_helpers;
+use crate::seed::seed_host_location_at;
 
 use anthropic_fixtures::{MockResponse, RequestBody};
 use serde_json::Value;
@@ -124,12 +125,7 @@ async fn auto_enrol_respects_project_scope() -> anyhow::Result<()> {
     let label_y = format!("auto-enrol-y-{run_id}");
     let project_path_x = auto_enrol_expected_project_path(&label_x);
 
-    let project_id_x: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&project_path_x)
-    .fetch_one(&env.pool)
-    .await?;
+    let project_id_x = seed_host_location_at(&env.pool, &project_path_x).await?;
 
     let global_resp = client
         .post(format!("{}/api/steerers", env.inspect_url))

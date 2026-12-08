@@ -3,7 +3,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{ProjectDetailHead, ProjectListRow};
-use crate::store::persistence::{PersistError, SENTINEL_PROJECT_PATH};
+use crate::store::persistence::PersistError;
 
 #[derive(Debug)]
 pub struct ProjectLocationRow {
@@ -19,9 +19,8 @@ pub async fn find_project_id_by_uuid(
     project_uuid: Uuid,
 ) -> Result<Option<i64>, PersistError> {
     let id = sqlx::query_scalar!(
-        "SELECT id FROM projects.projects WHERE project_uuid = $1 AND project_path <> $2",
+        "SELECT id FROM projects.projects WHERE project_uuid = $1 AND id <> projects.sentinel_id()",
         project_uuid,
-        SENTINEL_PROJECT_PATH,
     )
     .fetch_optional(pool)
     .await?;
@@ -60,9 +59,8 @@ pub async fn fetch_project_row(
              WHERE s.project_id = $1
              GROUP BY s.project_id
          ) req_agg ON req_agg.project_id = p.id
-         WHERE p.id = $1 AND p.project_path <> $2"#,
+         WHERE p.id = $1 AND p.id <> projects.sentinel_id()"#,
         project_id,
-        SENTINEL_PROJECT_PATH,
     )
     .fetch_optional(pool)
     .await?;

@@ -81,17 +81,14 @@ pub fn compose(asked: &Asked, missing: &[String], catalog: &[String]) -> Vec<Map
         .collect()
 }
 
-async fn catalog(persist: &PersistHandle, project_path: &str) -> (Option<i64>, Vec<String>) {
-    let Ok(Some(project_id)) = persist.project_id_for_path(project_path).await else {
-        return (None, Vec::new());
-    };
+async fn catalog(persist: &PersistHandle, project_id: i64) -> Vec<String> {
     let mut topics = persist
         .lessons()
         .project_topics(project_id)
         .await
         .unwrap_or_default();
     topics.truncate(MAX_CATALOG);
-    (Some(project_id), topics)
+    topics
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -104,7 +101,7 @@ pub struct NearMissContext<'a> {
 pub async fn map_near_misses(
     env: Option<&DecisionEnv>,
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     missing: &[String],
     context: NearMissContext<'_>,
 ) -> Vec<Mapping> {
@@ -115,7 +112,7 @@ pub async fn map_near_misses(
     if missing.is_empty() {
         return Vec::new();
     }
-    let (project_id, catalog) = catalog(persist, project_path).await;
+    let catalog = catalog(persist, project_id).await;
     if catalog.is_empty() {
         return Vec::new();
     }
@@ -127,7 +124,7 @@ pub async fn map_near_misses(
             DecisionSubject {
                 request_id: context.request_id,
                 session_id: context.session_id,
-                project_id,
+                project_id: Some(project_id),
                 ..DecisionSubject::default()
             },
             json!({ "min_map": MIN_MAP }),

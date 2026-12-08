@@ -51,7 +51,8 @@ async fn enabled_for(on: bool, origin: TurnOrigin, is_tool_loop: bool) -> anyhow
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: "tail-test",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop,
         subagent_persona: None,
     });
@@ -272,7 +273,8 @@ async fn context_tail_advances_the_cursor_once_and_the_stage_stands_aside() -> a
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: &me,
-        project_path: &seat.checkout,
+        cwd: &seat.checkout,
+        project_id: Some(seat.project),
         is_tool_loop: false,
         subagent_persona: None,
     });

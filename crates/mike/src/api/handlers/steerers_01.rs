@@ -1,5 +1,4 @@
 use super::*;
-use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 
 #[derive(Debug, Serialize)]
@@ -138,19 +137,19 @@ pub(crate) async fn resolve_steerer_project_id(
     let Some(path) = project_path else {
         return Ok(None);
     };
-    match handle.lessons().get_project_ids_for_path(path).await {
-        Ok(ids) if ids.is_empty() => Err(steerer_error_response(
-            StatusCode::BAD_REQUEST,
-            "unknown project_path",
-        )),
-        Ok(ids) => Ok(ids.into_iter().next()),
-        Err(e) => {
-            tracing::warn!(error = %e, project_path = path, "steerer: project_path resolution failed");
+    match handle.select_project_id(path, handle.host_machine()).await {
+        Ok(id) => Ok(Some(id)),
+        Err(crate::store::persistence::project_state::Selection::Db(e)) => {
+            tracing::warn!(error = %e, project_path = path, "steerer: project resolution failed");
             Err(steerer_error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "database error resolving project_path",
+                "database error resolving the project",
             ))
         }
+        Err(_) => Err(steerer_error_response(
+            StatusCode::BAD_REQUEST,
+            "unknown project",
+        )),
     }
 }
 
@@ -169,9 +168,9 @@ pub(crate) async fn list_steerers(
     let project_filter_ids: Vec<i64> = match params.project.as_deref() {
         Some(path) => match state.persist() {
             Some(handle) => handle
-                .lessons()
-                .get_project_ids_for_path(path)
+                .select_project_id(path, handle.host_machine())
                 .await
+                .map(|id| vec![id])
                 .unwrap_or_default(),
             None => Vec::new(),
         },

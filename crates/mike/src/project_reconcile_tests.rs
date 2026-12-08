@@ -33,10 +33,12 @@ async fn machine(handle: &PersistHandle) -> anyhow::Result<Uuid> {
 
 async fn located_project(handle: &PersistHandle, path: &str) -> anyhow::Result<i64> {
     let project = seed_project(handle.pool(), path).await?;
+    let mac = Uuid::new_v4();
+    crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?;
     let location = handle
-        .knowledge()
-        .add_checkout_location(machine(handle).await?, path, project)
+        .add_location(project, mac, path)
         .await?
+        .location()
         .ok_or_else(|| anyhow::anyhow!("the location is free"))?;
     handle
         .knowledge()

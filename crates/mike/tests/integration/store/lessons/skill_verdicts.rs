@@ -38,7 +38,7 @@ impl Fixture {
     fn target(&self, topic: &str, watermark: i64) -> DraftTarget {
         DraftTarget {
             project_id: self.project_id,
-            project_path: "/tmp/skill-drafts".to_owned(),
+            project_name: "skill-drafts".to_owned(),
             folder: topic.to_owned(),
             topic: topic.to_owned(),
             agent_id: None,

@@ -261,7 +261,7 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
     .await?;
     let loc = location(&handle, "/test/lesson-target").await?;
     let note = seed_notebook(&handle, session).await?;
-    knowledge_db.bind_session_location(session, loc).await?;
+    handle.place_session_at(session, loc).await?;
     let note_ref = format!("note:{}", note);
     assert!(
         knowledge_db
@@ -286,14 +286,6 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
             .resolve_lesson_project(&session.to_string(), "/remote/other-path")
             .await?,
         target
-    );
-    assert_eq!(
-        knowledge_db
-            .lesson_session_projects()
-            .await?
-            .get(&session.to_string())
-            .map(String::as_str),
-        Some("/test/lesson-target")
     );
     assert_lesson_file_round_trip(&handle, loc, target).await?;
 

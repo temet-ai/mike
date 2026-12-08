@@ -1,6 +1,8 @@
 use uuid::Uuid;
 
-use crate::store::persistence::session_parent::db_tests::Fixture;
+use crate::store::persistence::project_state::fixture::Fixture;
+use crate::store::persistence::project_state::{PlacementSource, is_transient_folder};
+use crate::workspace::home_folder::host_home;
 
 #[tokio::test]
 async fn ensure_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
@@ -46,81 +48,102 @@ async fn ensure_home_location_unknown_machine_is_none() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn unresolved_home_roots_lists_home_cwds_of_unresolved_sessions() -> anyhow::Result<()> {
+async fn place_session_under_home_takes_the_machine_home_location() -> anyhow::Result<()> {
+    let Some(home) = host_home().map(|home| home.to_string_lossy().into_owned()) else {
+        return Ok(());
+    };
+    if is_transient_folder(&home) {
+        return Ok(());
+    }
     let fx = Fixture::new().await?;
-    let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
-    fx.unresolved(Some(&home)).await?;
-    fx.unresolved(Some(&format!("{home}/.config/x"))).await?;
-    fx.unresolved(Some("/tmp/elsewhere")).await?;
+    let cwd = format!("{home}/ps-home-{}/notes", Uuid::new_v4().simple());
+    let session = fx.unresolved(&cwd).await?;
 
-    let roots = fx.handle.unresolved_home_roots().await?;
-
-    let found = roots
-        .iter()
-        .find(|root| root.home_root == home)
-        .ok_or_else(|| anyhow::anyhow!("home root missing"))?;
-    assert_eq!(found.sessions, 2);
-    assert_eq!(found.machine_uuid, fx.machine);
-    Ok(())
-}
-
-#[tokio::test]
-async fn backfill_home_subfolder_takes_the_machine_home_location() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
-    let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
-    let repo = fx.project(&format!("{home}/projects/repo")).await?;
-    fx.location(repo, &format!("{home}/projects/repo")).await?;
-    let location = fx.handle.ensure_home_location(fx.machine, &home).await?;
-    let session = fx.unresolved(Some(&format!("{home}/.config/hypr"))).await?;
-    let in_repo = fx
-        .unresolved(Some(&format!("{home}/projects/repo/src")))
-        .await?;
-
-    let proposals = fx.handle.propose_unresolved_session_projects(None).await?;
-
-    let home_pick = proposals.iter().find(|p| p.session_uuid == session);
-    assert_eq!(home_pick.and_then(|p| p.location_uuid), location);
-    let repo_pick = proposals.iter().find(|p| p.session_uuid == in_repo);
-    assert_eq!(repo_pick.map(|p| p.project_id), Some(repo));
-    Ok(())
-}
-
-#[tokio::test]
-async fn live_local_root_never_prefix_matches_the_machine_home() -> anyhow::Result<()> {
-    let fx = Fixture::new().await?;
-    let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
-    fx.handle.ensure_home_location(fx.machine, &home).await?;
-    let cwd = format!("{home}/Documents/cad");
-    let session = fx.unresolved(Some(&cwd)).await?;
-
-    let bound = fx
+    let placed = fx
         .handle
-        .bind_session_to_local_root(session, fx.machine, &cwd)
-        .await?;
+        .place_session(session, &cwd)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no placement under the home folder"))?;
 
-    assert!(bound.is_none());
+    let home_location = fx
+        .handle
+        .location_at(fx.machine, &home)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
+    assert_eq!(placed.source, PlacementSource::Home);
+    assert_eq!(placed.location_uuid, Some(home_location));
+    let row = fx.placed(session).await?;
+    assert_eq!(row.location, Some(home_location));
+    assert_eq!(row.resolution, "location");
     Ok(())
 }
 
 #[tokio::test]
-async fn backfill_folder_of_repos_under_home_is_left_out() -> anyhow::Result<()> {
+async fn place_session_under_a_home_folder_of_projects_stays_unresolved() -> anyhow::Result<()> {
+    let Some(home) = host_home().map(|home| home.to_string_lossy().into_owned()) else {
+        return Ok(());
+    };
+    if is_transient_folder(&home) {
+        return Ok(());
+    }
+    let fx = Fixture::new().await?;
+    let top = format!("{home}/ps-home-{}", Uuid::new_v4().simple());
+    let repo = fx.project("home-repo").await?;
+    fx.location(repo, &format!("{top}/repo")).await?;
+    let cwd = format!("{top}/other");
+    let session = fx.unresolved(&cwd).await?;
+
+    let placed = fx.handle.place_session(session, &cwd).await?;
+
+    assert!(placed.is_none());
+    let row = fx.placed(session).await?;
+    assert_eq!(row.location, None);
+    assert_eq!(row.resolution, "unresolved");
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() -> anyhow::Result<()>
+{
     let fx = Fixture::new().await?;
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
-    let repo = fx.project(&format!("{home}/projects/trainer/core")).await?;
-    fx.location(repo, &format!("{home}/projects/trainer/core"))
+    let trainer = fx.project("trainer-core").await?;
+    fx.location(trainer, &format!("{home}/projects/trainer/core"))
         .await?;
-    fx.handle.ensure_home_location(fx.machine, &home).await?;
-    let session = fx
-        .unresolved(Some(&format!("{home}/projects/trainer")))
-        .await?;
+    let location = fx
+        .handle
+        .ensure_home_location(fx.machine, &home)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
+    let home_project: i64 =
+        sqlx::query_scalar("SELECT project_id FROM projects.locations WHERE location_uuid = $1")
+            .bind(location)
+            .fetch_one(fx.handle.pool())
+            .await?;
+    let mut sessions = Vec::new();
+    for cwd in [
+        format!("{home}/.config/hypr"),
+        home.clone(),
+        format!("{home}/projects/trainer"),
+        format!("{home}/.cache/uv"),
+    ] {
+        sessions.push(fx.located(&cwd, home_project, location, "location").await?);
+    }
+    let [config, root, projects, cache] = sessions[..] else {
+        anyhow::bail!("four sessions expected");
+    };
 
-    let proposals = fx.handle.propose_unresolved_session_projects(None).await?;
+    let stale: Vec<Uuid> = fx
+        .handle
+        .stale_placements(fx.machine)
+        .await?
+        .into_iter()
+        .map(|row| row.session_uuid)
+        .collect();
 
-    assert!(proposals.iter().all(|p| p.session_uuid != session));
-    assert!(
-        fx.handle
-            .folder_holds_other_projects(fx.machine, &format!("{home}/projects"))
-            .await?
-    );
+    assert!(!stale.contains(&config));
+    assert!(!stale.contains(&root));
+    assert!(stale.contains(&projects));
+    assert!(stale.contains(&cache));
     Ok(())
 }

@@ -124,7 +124,7 @@ async fn filter_replay_bytes_and_fingerprint_after_reopen() -> anyhow::Result<()
         .get(&session)
         .ok_or_else(|| anyhow::anyhow!("no replay after reopen"))?;
     assert_eq!(*read_back, *captured);
-    assert!(read_back.matches_ruleset(ruleset_fingerprint(&cfg, "")));
+    assert!(read_back.matches_ruleset(ruleset_fingerprint(&cfg, None)));
     let later = run_filter(&state, &session, &cfg, TurnOrigin::Primary).await;
     assert_eq!(later.reason.as_deref(), Some("filter_replay_applied"));
     assert_eq!(later.bytes, first.bytes);

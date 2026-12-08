@@ -34,6 +34,7 @@ pub async fn run(overrides: CliOverrides) -> anyhow::Result<()> {
         .await
         .context("failed to initialize app state")?;
     crate::lesson_delivery::hooks::install(&state);
+    crate::recall_injector::recall_topics::start(&state).await;
     if shutdown.is_cancelled() {
         let drained = drain_tracker(state.tracker(), TRACKER_DRAIN_TIMEOUT).await;
         tracing_init::flush_otel(tracing_guards.otel_provider);
