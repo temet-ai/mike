@@ -21,6 +21,7 @@ pub(crate) struct Observed {
     pub(crate) launch_backend: String,
     pub(crate) code_scan: Option<super::code_scan::CodeScanFacts>,
     pub(crate) features: FeatureFacts,
+    pub(crate) state: Option<Result<super::state::StateFacts, String>>,
 }
 
 #[derive(Debug, Clone)]

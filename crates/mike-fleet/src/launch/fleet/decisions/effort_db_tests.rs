@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use arc_swap::ArcSwap;
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
@@ -10,6 +7,7 @@ use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
+use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::fleet::tests::seed::{seed_request, seed_response, usage};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -88,11 +86,13 @@ fn decisions(server: &MockServer, fx: &DecisionsFixture) -> anyhow::Result<Fleet
     Ok(FleetDecisions::new(
         client,
         fx.handle.clone(),
-        Arc::new(ArcSwap::from_pointee(FeatureToggles {
-            decisions: true,
-            ..FeatureToggles::default()
-        })),
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())),
+        InForce::new(
+            FeatureToggles {
+                decisions: true,
+                ..FeatureToggles::default()
+            },
+            SettingsOverlay::default(),
+        ),
     ))
 }
 

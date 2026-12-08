@@ -30,10 +30,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 pub use sync::{ScanMemo, ScanReport, scan_machine};
 
 const TICK: Duration = Duration::from_secs(120);
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("knowledge_scan", Cadence::Every(TICK));
 
 pub fn claude_home() -> Option<PathBuf> {
     if let Some(configured) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
@@ -51,6 +54,7 @@ pub fn spawn_knowledge_scan(state: &KnowledgeState) {
     };
     let Some(claude_home) = claude_home() else {
         tracing::warn!("knowledge_scan: neither CLAUDE_CONFIG_DIR nor HOME is set, not spawning");
+        crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClaudeHome);
         return;
     };
     let shutdown = state.shutdown();
@@ -60,6 +64,7 @@ pub fn spawn_knowledge_scan(state: &KnowledgeState) {
 }
 
 async fn run(persist: PersistHandle, claude_home: PathBuf, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut interval = tokio::time::interval(TICK);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut memo = ScanMemo::default();
@@ -69,7 +74,7 @@ async fn run(persist: PersistHandle, claude_home: PathBuf, shutdown: Cancellatio
             biased;
             _ = shutdown.cancelled() => return,
             _ = interval.tick() => {
-                tick(&persist, &claude_home, &mut memo, &mut legacy_merged).await;
+                tick(&persist, &claude_home, &mut memo, &mut legacy_merged, &record).await;
             }
         }
     }
@@ -80,18 +85,38 @@ async fn tick(
     claude_home: &std::path::Path,
     memo: &mut ScanMemo,
     legacy_merged: &mut bool,
+    record: &WorkerRecord,
 ) {
     let Some(machine) = joined_machine(persist) else {
+        record.skipped(Skip::NoHostMachine);
         return;
     };
+    record.started();
     if !*legacy_merged {
         *legacy_merged = merge_legacy(persist, machine).await;
     }
-    match scan_machine(persist, machine, claude_home, memo).await {
-        Ok(report) => log_report(&report),
-        Err(error) => tracing::warn!(%error, "knowledge_scan: cycle failed"),
-    }
+    let scanned = scan_machine(persist, machine, claude_home, memo).await;
     record_origins(persist, machine).await;
+    record_scan(record, scanned).await;
+}
+
+async fn record_scan<E: std::fmt::Display>(record: &WorkerRecord, scanned: Result<ScanReport, E>) {
+    let due = Ran::scheduled(false, DueReason::Scheduled);
+    match scanned {
+        Ok(report) => {
+            log_report(&report);
+            record
+                .ran(Ran {
+                    empty: !report.changed(),
+                    ..due
+                })
+                .await;
+        }
+        Err(error) => {
+            tracing::warn!(%error, "knowledge_scan: cycle failed");
+            record.failed(&error.to_string(), due).await;
+        }
+    }
 }
 
 fn joined_machine(persist: &PersistHandle) -> Option<uuid::Uuid> {

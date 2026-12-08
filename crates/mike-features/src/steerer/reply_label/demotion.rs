@@ -20,6 +20,11 @@ pub const PRECISION_BAR: f64 = 0.6;
 const WINDOW_HOURS: i64 = 72;
 const CHECK_EVERY: Duration = Duration::from_secs(600);
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "steerer_demotion",
+    crate::worker_state::Cadence::Every(CHECK_EVERY),
+);
+
 pub fn should_switch_off(right: i64, wrong: i64) -> bool {
     let n = right + wrong;
     n >= MIN_LABELS
@@ -98,17 +103,32 @@ pub fn spawn_steerer_demotion(state: &AppState) {
     let (Some(persist), Some(svc)) = (state.persist().cloned(), state.steerer_service().cloned())
     else {
         tracing::debug!("steerer demotion: no persistence or steering service — not spawning");
+        crate::worker_state::declined(
+            state.persist(),
+            WORKER,
+            crate::worker_state::Skip::NoService,
+        );
         return;
     };
     let shutdown = state.shutdown();
     state.tracker.spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut ticker = interval(CHECK_EVERY);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
-                _ = ticker.tick() => run_steerer_demotion(&persist, &svc).await,
+                _ = ticker.tick() => {
+                    record.started();
+                    run_steerer_demotion(&persist, &svc).await;
+                    record
+                        .ran(crate::worker_state::Ran::scheduled(
+                            false,
+                            crate::worker_state::DueReason::Scheduled,
+                        ))
+                        .await;
+                }
             }
         }
     });

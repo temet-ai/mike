@@ -1,59 +1,9 @@
-use std::sync::{Arc, LazyLock};
-
-use arc_swap::ArcSwap;
-use chrono::{DateTime, Utc};
-
+use crate::store::persistence::state::workers::WorkerRow;
 use crate::web_base::capability::{CapabilityRow, CapabilityState};
+use crate::worker_state::Skip;
 
 const ID: &str = "memory_keeper";
 const LABEL: &str = "Work thread cards";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LastPass {
-    Built {
-        at: DateTime<Utc>,
-        rebuilt: usize,
-        written: usize,
-    },
-    Failed {
-        at: DateTime<Utc>,
-        error: String,
-    },
-    NotLeader {
-        at: DateTime<Utc>,
-    },
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct KeeperHealth {
-    pub running: bool,
-    pub last: Option<LastPass>,
-}
-
-static HEALTH: LazyLock<ArcSwap<KeeperHealth>> =
-    LazyLock::new(|| ArcSwap::from_pointee(KeeperHealth::default()));
-
-pub fn snapshot() -> KeeperHealth {
-    (**HEALTH.load()).clone()
-}
-
-pub fn set_running(running: bool) {
-    HEALTH.rcu(|current| {
-        Arc::new(KeeperHealth {
-            running,
-            last: current.last.clone(),
-        })
-    });
-}
-
-pub fn record(pass: LastPass) {
-    HEALTH.rcu(|current| {
-        Arc::new(KeeperHealth {
-            running: current.running,
-            last: Some(pass.clone()),
-        })
-    });
-}
 
 fn row(state: CapabilityState, detail: String, fix: &str) -> CapabilityRow {
     CapabilityRow {
@@ -65,38 +15,85 @@ fn row(state: CapabilityState, detail: String, fix: &str) -> CapabilityRow {
     }
 }
 
-fn running_row(last: Option<&LastPass>) -> CapabilityRow {
-    match last {
-        None => row(
-            CapabilityState::Active,
-            "The card worker is running and has not finished its first pass yet".to_owned(),
-            "",
+fn at_text(at: Option<chrono::DateTime<chrono::Utc>>) -> String {
+    at.map_or_else(|| "an unknown time".to_owned(), |at| at.to_string())
+}
+
+fn not_started() -> CapabilityRow {
+    row(
+        CapabilityState::Inert,
+        "The memory_keeper toggle is on but the card worker has not started yet; it checks the toggle every 2 seconds".to_owned(),
+        "Wait a few seconds and reload; if it stays inert, check the mike log",
+    )
+}
+
+fn first_pass_pending() -> CapabilityRow {
+    row(
+        CapabilityState::Active,
+        "The card worker is running and has not finished its first pass yet".to_owned(),
+        "",
+    )
+}
+
+fn failed_row(worker: &WorkerRow) -> CapabilityRow {
+    let error = worker.last_error.as_deref().unwrap_or("no error was kept");
+    row(
+        CapabilityState::Degraded,
+        format!(
+            "The last card build failed at {}: {error}. Cards keep their previous text",
+            at_text(worker.last_finished_at)
         ),
-        Some(LastPass::Built {
-            at,
-            rebuilt,
-            written,
-        }) => row(
-            CapabilityState::Active,
-            format!("Last pass at {at}: rebuilt {rebuilt} cards, {written} with new text"),
-            "",
-        ),
-        Some(LastPass::Failed { at, error }) => row(
-            CapabilityState::Degraded,
-            format!("The last card build failed at {at}: {error}. Cards keep their previous text"),
-            "Check the mike log for memory_keeper errors and the database connection",
-        ),
-        Some(LastPass::NotLeader { at }) => row(
+        "Check the mike log for memory_keeper errors and the database connection",
+    )
+}
+
+fn skipped_row(worker: &WorkerRow) -> CapabilityRow {
+    let skip = worker.last_skip.as_deref().unwrap_or("");
+    if skip == Skip::LeaseHeldElsewhere.as_str() {
+        return row(
             CapabilityState::Inert,
             format!(
-                "Another machine holds the memory_keeper_cards lease and builds the cards (checked at {at})"
+                "Another machine holds the memory_keeper_cards lease and builds the cards (checked at {})",
+                at_text(worker.updated_at.or(worker.last_started_at))
             ),
             "",
-        ),
+        );
+    }
+    if skip == Skip::BreakerOpen.as_str() {
+        return failed_row(worker);
+    }
+    not_started()
+}
+
+fn finished_row(worker: &WorkerRow, empty: bool) -> CapabilityRow {
+    let at = at_text(worker.last_finished_at);
+    let detail = if empty {
+        format!("Last pass at {at}: no card needed rebuilding")
+    } else {
+        format!("Last pass at {at}: rebuilt cards from changed threads")
+    };
+    row(CapabilityState::Active, detail, "")
+}
+
+fn running_row(worker: &WorkerRow) -> CapabilityRow {
+    match worker.last_outcome.as_deref() {
+        Some("ran") => finished_row(worker, false),
+        Some("ran_empty") => finished_row(worker, true),
+        Some("failed") => failed_row(worker),
+        Some("skipped") => skipped_row(worker),
+        Some("started") if worker.last_finished_at.is_some() => {
+            finished_row(worker, worker.last_error.is_none())
+        }
+        Some("started") => first_pass_pending(),
+        _ => not_started(),
     }
 }
 
-pub fn capability_row(persistence: bool, enabled: bool, health: &KeeperHealth) -> CapabilityRow {
+pub fn capability_row(
+    persistence: bool,
+    enabled: bool,
+    worker: Option<&WorkerRow>,
+) -> CapabilityRow {
     if !persistence {
         return row(
             CapabilityState::Off,
@@ -111,12 +108,5 @@ pub fn capability_row(persistence: bool, enabled: bool, health: &KeeperHealth) -
             "Turn on Work thread cards at /settings",
         );
     }
-    if !health.running {
-        return row(
-            CapabilityState::Inert,
-            "The memory_keeper toggle is on but the card worker has not started yet; it checks the toggle every 2 seconds".to_owned(),
-            "Wait a few seconds and reload; if it stays inert, check the mike log",
-        );
-    }
-    running_row(health.last.as_ref())
+    worker.map_or_else(not_started, running_row)
 }

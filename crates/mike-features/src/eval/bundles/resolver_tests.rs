@@ -23,7 +23,7 @@ fn publisher(persist: &PersistHandle, smoke_run: bool) -> BundlePublisher {
     let resolver = BundleResolver::new(persist.clone(), inputs, registry);
     BundlePublisher::new(
         resolver,
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())),
+        crate::mike_state::InForce::default(),
         Arc::new(Mutex::new(SettingsWriteGuard)),
     )
 }

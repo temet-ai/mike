@@ -2,14 +2,15 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::Utc;
 use serde_json::{Value, json};
 
 use crate::lesson_proposer::full_pass::{FullPass, run_full_pass};
 use crate::lesson_proposer::{ProposerDeps, ProposerSettings};
-use crate::memory_workers::{self, LESSON_PROPOSER, Skip};
+use crate::memory_workers::Skip;
+use crate::quiescence_worker::proposer_tick::WORKER;
 use crate::quiescence_worker::proposer_tick::{lesson_client, semantic_config};
 use crate::state::AppState;
+use crate::worker_state::{DueReason, Ran, Trigger, find_or_open};
 
 #[cfg(test)]
 #[path = "proposer_pass_tests.rs"]
@@ -33,9 +34,9 @@ pub(crate) async fn post_proposer_pass(State(state): State<AppState>) -> Respons
     let Some(persist) = state.persist() else {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "persistence is disabled");
     };
-    let now = Utc::now();
-    if !state.feature_toggle_overlay.load().judge_lessons {
-        memory_workers::record_skip(LESSON_PROPOSER, now, Skip::Off);
+    let record = find_or_open(Some(persist), WORKER).await;
+    if !state.in_force.toggles().judge_lessons {
+        record.skipped(Skip::Off.recorded());
         return refuse(
             StatusCode::CONFLICT,
             "the judge_lessons feature toggle is off; turn it on in /settings to run the lesson proposer",
@@ -48,7 +49,7 @@ pub(crate) async fn post_proposer_pass(State(state): State<AppState>) -> Respons
         state.llm_usage_sink.as_ref(),
         &state.steerer_openrouter_key,
     ) else {
-        memory_workers::record_skip(LESSON_PROPOSER, now, Skip::NoClient);
+        record.skipped(Skip::NoClient.recorded());
         return refuse(
             StatusCode::SERVICE_UNAVAILABLE,
             "no lesson proposer model client: set an OpenRouter key for the steerer, or choose a model in judge_lessons.model this proxy can call",
@@ -64,8 +65,15 @@ pub(crate) async fn post_proposer_pass(State(state): State<AppState>) -> Respons
         settings: &settings,
         decisions: env.as_ref(),
     };
-    memory_workers::mark_running(LESSON_PROPOSER, Utc::now());
+    record.started();
     let pass = run_full_pass(&deps).await;
-    memory_workers::record_ran(LESSON_PROPOSER, Utc::now(), &pass.counts());
+    record
+        .ran(Ran {
+            empty: false,
+            due: DueReason::Manual,
+            window_start: None,
+            trigger: Trigger::Manual,
+        })
+        .await;
     Json(ran_body(&pass)).into_response()
 }

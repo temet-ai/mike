@@ -1,16 +1,15 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use serde::Serialize;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 pub(crate) mod dispatch;
 pub(crate) mod filter_rule;
@@ -40,6 +39,13 @@ pub(crate) use runner::{PassReport, pass};
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_REMEDIES;
 const TOGGLE_POLL: Duration = Duration::from_secs(15);
 const MAX_GAP: Duration = Duration::from_secs(5 * 60);
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "wright_remedies",
+    Cadence::Event {
+        backstop: Some(MAX_GAP),
+    },
+)
+.role(LEASE_ROLE);
 pub(crate) const PAUSE_AFTER_REFUSALS: i32 = 3;
 pub(crate) const TURN_OFF_AFTER_INEFFECTIVE: i32 = 3;
 
@@ -131,7 +137,7 @@ pub fn spawn_remedies_worker(state: &AppState) {
     let Some(owners) = Owners::from_state(state) else {
         return log_not_spawned("no persistence");
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     state
         .tracker
         .spawn(run_loop(owners, toggles, state.shutdown()));
@@ -141,11 +147,8 @@ pub fn spawn_remedies_worker(state: &AppState) {
     );
 }
 
-async fn run_loop(
-    owners: Owners,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run_loop(owners: Owners, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&owners.persist), WORKER).await;
     let mut wake = Wake::default();
     loop {
         tokio::select! {
@@ -153,8 +156,10 @@ async fn run_loop(
             () = shutdown.cancelled() => return,
             () = tokio::time::sleep(TOGGLE_POLL) => {}
         }
-        if toggles.load().wright {
-            tick(&owners, &mut wake).await;
+        if toggles.toggles().wright {
+            tick(&owners, &mut wake, &record).await;
+        } else {
+            record.skipped(Skip::ToggleOff);
         }
     }
 }
@@ -169,7 +174,7 @@ async fn latest_check_run(owners: &Owners) -> Result<Option<i64>, PersistError> 
     owners.persist.web().latest_wright_check_run().await
 }
 
-async fn tick(owners: &Owners, wake: &mut Wake) {
+async fn tick(owners: &Owners, wake: &mut Wake, record: &WorkerRecord) {
     let latest = match latest_check_run(owners).await {
         Ok(latest) => latest,
         Err(e) => return log_latest_failed(&e),
@@ -178,16 +183,30 @@ async fn tick(owners: &Owners, wake: &mut Wake) {
         return;
     }
     if !owners.persist.holds_worker_role(LEASE_ROLE, MAX_GAP).await {
-        return;
+        return record.skipped(Skip::LeaseHeldElsewhere);
     }
-    run_pass(owners).await;
+    run_pass(owners, record).await;
 }
 
-async fn run_pass(owners: &Owners) {
+async fn run_pass(owners: &Owners, record: &WorkerRecord) {
+    record.started();
     match pass(owners).await {
-        Ok(report) => log_pass(&report),
-        Err(e) => log_pass_failed(&e),
+        Ok(report) => {
+            log_pass(&report);
+            let ran = Ran::scheduled(report_is_empty(&report), DueReason::Scheduled);
+            record.ran(ran).await;
+        }
+        Err(e) => {
+            log_pass_failed(&e);
+            let ran = Ran::scheduled(false, DueReason::Scheduled);
+            record.failed(&e.to_string(), ran).await;
+        }
     }
+}
+
+fn report_is_empty(report: &PassReport) -> bool {
+    report.verified + report.refused + report.failed + report.deferred + report.paused == 0
+        && report.measured.is_empty()
 }
 
 fn log_latest_failed(error: &impl std::fmt::Display) {

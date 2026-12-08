@@ -1,12 +1,12 @@
 use crate::store::persistence::runtime_repo::RuntimePersist as _;
 use std::time::Duration;
 
-use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::state::AppState;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, Ran, WorkerRecord, WorkerSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RetentionSweepOutcome {
@@ -24,6 +24,7 @@ async fn run_retention_sweep_tick(
     let messages_removed = sweep_orphans(persist, orphan_batch_size).await;
     sweep_runtime(persist, now, orphan_batch_size).await;
     sweep_state_memos(persist).await;
+    sweep_toggle_freezes(persist, now, orphan_batch_size).await;
 
     tracing::info!(
         sessions_removed,
@@ -50,6 +51,37 @@ async fn sweep_sessions(
             0
         }
     }
+}
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "retention_sweep",
+    Cadence::Every(Duration::from_secs(3_600)),
+);
+
+const CHECK_EVERY: Duration = Duration::from_secs(60);
+
+pub(crate) async fn sweep_toggle_freezes(
+    persist: &PersistHandle,
+    now: chrono::DateTime<chrono::Utc>,
+    batch: i64,
+) {
+    let horizon = now - chrono::TimeDelta::days(crate::feature_toggles::freeze::KEEP_DAYS);
+    match persist.sweep_toggle_freezes(horizon, batch).await {
+        Ok(0) => {}
+        Ok(removed) => log_toggle_freezes_swept(removed),
+        Err(error) => log_toggle_freeze_sweep_failed(&error),
+    }
+}
+
+fn log_toggle_freezes_swept(removed: u64) {
+    tracing::info!(
+        removed,
+        "retention_sweep: session toggle freezes past 30 days deleted"
+    );
+}
+
+fn log_toggle_freeze_sweep_failed(error: &PersistError) {
+    tracing::warn!(error = %error, "retention_sweep: toggle freeze sweep failed");
 }
 
 const STATE_MEMO_SWEEP_LIMIT: i64 = 5_000;
@@ -145,7 +177,7 @@ pub fn spawn_retention_sweep_worker(state: &AppState) {
     let cfg = state.config().retention_sweep.clone();
     let default_ttl =
         crate::store::retention::RetentionPolicy::parse_duration(&state.config().default_ttl);
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let shutdown = state.shutdown();
     let tracker = state.tracker.clone();
 
@@ -169,41 +201,49 @@ async fn run(
     persist: PersistHandle,
     default_ttl: Duration,
     cfg: crate::config::retention_sweep::RetentionSweepConfig,
-    toggles: std::sync::Arc<arc_swap::ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    toggles: crate::mike_state::InForce,
     shutdown: CancellationToken,
 ) {
-    let mut ticker = interval(Duration::from_secs(cfg.interval_secs));
-    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
-
+    let spec = WorkerSpec {
+        cadence: Cadence::Every(Duration::from_secs(cfg.interval_secs)),
+        ..WORKER
+    };
+    let record = crate::worker_state::record(Some(&persist), spec).await;
     loop {
+        if !wait_for_toggle_on(&toggles, &shutdown, &record).await {
+            log_shutdown_signalled();
+            return;
+        }
+        match record.due(chrono::Utc::now()).await {
+            Some(due) => {
+                record.started();
+                let outcome =
+                    run_retention_sweep_tick(&persist, default_ttl, cfg.orphan_batch_size).await;
+                let empty = outcome == RetentionSweepOutcome::default();
+                record.ran(Ran::scheduled(empty, due)).await;
+            }
+            None => record.waiting(),
+        }
         tokio::select! {
             biased;
-
             _ = shutdown.cancelled() => {
                 log_shutdown_signalled();
                 return;
             }
-
-            _ = ticker.tick() => {
-                if !wait_for_toggle_on(&toggles, &shutdown).await {
-                    log_shutdown_signalled();
-                    return;
-                }
-
-                run_retention_sweep_tick(&persist, default_ttl, cfg.orphan_batch_size).await;
-            }
+            () = tokio::time::sleep(CHECK_EVERY) => {}
         }
     }
 }
 
 async fn wait_for_toggle_on(
-    toggles: &arc_swap::ArcSwap<crate::feature_toggles::FeatureToggles>,
+    toggles: &crate::mike_state::InForce,
     shutdown: &CancellationToken,
+    record: &WorkerRecord,
 ) -> bool {
-    if !toggles.load().retention_sweep {
+    if !toggles.toggles().retention_sweep {
         log_paused_via_toggle();
     }
-    wait_until_on(toggles, |t| t.retention_sweep, shutdown).await
+    wait_until_on_recorded(toggles, |t| t.retention_sweep, shutdown, record).await
 }
 
 fn log_shutdown_signalled() {

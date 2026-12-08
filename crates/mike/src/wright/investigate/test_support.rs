@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -61,11 +59,14 @@ pub(super) fn paths(root: &Path) -> anyhow::Result<EnginePaths> {
     })
 }
 
-pub(super) fn toggles(wright: bool) -> Arc<ArcSwap<FeatureToggles>> {
-    Arc::new(ArcSwap::from_pointee(FeatureToggles {
-        wright,
-        ..FeatureToggles::default()
-    }))
+pub(super) fn toggles(wright: bool) -> crate::mike_state::InForce {
+    crate::mike_state::InForce::new(
+        FeatureToggles {
+            wright,
+            ..FeatureToggles::default()
+        },
+        crate::settings::SettingsOverlay::default(),
+    )
 }
 
 pub(super) struct Rig {

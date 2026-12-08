@@ -15,6 +15,7 @@ import type { StatusMarkTone } from '$lib/components/ui/status-mark';
 import { machineLabel } from '$lib/format';
 import { lastRunFailed } from '$lib/scheduledJobStatus';
 import { formatRelative, parseIso } from '$lib/time';
+import { isHealthy, roleMark, workerMark, type WorkerMark } from '$lib/workerStatus';
 import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
 
 export type JobStatus =
@@ -66,6 +67,11 @@ export interface RowView {
 	runTip: string;
 	runVariant: 'default' | 'outline';
 	laneTone: LaneTone;
+	/**
+	 * How the job's worker stands when that needs a look: its role's status, or this machine's record for
+	 * an unleased job. Null when the worker is healthy (its words join statusTip instead) or unknown.
+	 */
+	worker: WorkerMark | null;
 }
 
 export interface RowContext {
@@ -242,25 +248,43 @@ function laneTone(status: JobStatus): LaneTone {
 	}
 }
 
+/** A leased job's role status, or an unleased job's worker status on this machine. */
+function jobWorkerMark(job: ScheduledJob): WorkerMark | null {
+	return job.role_status !== null
+		? roleMark(job.role_status)
+		: workerMark(job.worker_status, job.worker_status_reason);
+}
+
+/** The worker mark a row shows, or null; an off worker under a job that is itself off adds nothing. */
+function rowWorker(mark: WorkerMark | null, status: JobStatus): WorkerMark | null {
+	if (mark === null || isHealthy(mark)) return null;
+	if (mark.status === 'off') return status === 'off' ? null : { ...mark, word: 'worker off' };
+	return mark;
+}
+
 /** Everything a row shows, derived once so its words never disagree. */
 export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 	const status = jobStatus(job, ctx);
 	const look = STATUS_LOOK[status];
 	const attention = ATTENTION.includes(status);
+	const mark = jobWorkerMark(job);
+	const worker = rowWorker(mark, status);
+	const workerTip = mark !== null && isHealthy(mark) ? ` ${mark.tip}` : '';
 	return {
 		status,
 		icon: look.icon,
 		word: status === 'elsewhere' ? (ownerName(job) ?? look.word) : look.word,
 		tone: look.tone,
 		spin: look.spin ?? false,
-		statusTip: statusTip(job, status, ctx),
+		statusTip: `${statusTip(job, status, ctx)}${workerTip}`,
 		attention,
 		lastRan: lastRanLine(job, status, ctx.now),
 		next: nextLine(job, status, ctx),
 		runDisabled: RUN_BLOCKED.includes(status),
 		runTip: runTip(job, status),
 		runVariant: attention ? 'default' : 'outline',
-		laneTone: laneTone(status)
+		laneTone: laneTone(status),
+		worker
 	};
 }
 

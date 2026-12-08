@@ -97,6 +97,9 @@ pub enum RowKey {
         worker: String,
         key: String,
     },
+    Worker {
+        worker: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -105,6 +108,7 @@ pub enum Table {
     LimiterWindows,
     SessionMemos,
     WorkerMemos,
+    Workers,
 }
 
 impl Table {
@@ -114,6 +118,7 @@ impl Table {
             Table::LimiterWindows => "state.llm_limiter_windows",
             Table::SessionMemos => "state.session_memos",
             Table::WorkerMemos => "state.worker_memos",
+            Table::Workers => "state.workers",
         }
     }
 }
@@ -125,6 +130,7 @@ impl RowKey {
             RowKey::LimiterWindow { .. } => Table::LimiterWindows,
             RowKey::SessionMemo { .. } => Table::SessionMemos,
             RowKey::WorkerMemo { .. } => Table::WorkerMemos,
+            RowKey::Worker { .. } => Table::Workers,
         }
     }
 

@@ -156,6 +156,12 @@ async fn relay_refuses_an_unfound_quote_and_a_switched_off_setting() -> anyhow::
     f.handle
         .upsert_setting("eval.relay_labels_enabled", &json!(false))
         .await?;
+    if let Some(persist) = api.state.persist() {
+        api.state
+            .in_force
+            .reload(persist, mike::mike_state::ReloadCause::Reload)
+            .await?;
+    }
     let (status, refused) = api
         .post("/api/eval/labels/relay", relay("it was done"), None)
         .await?;

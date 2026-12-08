@@ -97,9 +97,9 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `project_uuid` | uuid NOT NULL DEFAULT gen_random_uuid() |
 
-The `(no project)` sentinel is seeded once by `20261208100005_seed_no_project_sentinel.sql`, and
+The `(no project)` sentinel is seeded once by `20261209110005_seed_no_project_sentinel.sql`, and
 `projects.sentinel_id()` returns its id by path, so nothing creates a project row on the request path.
-`20261208100006_delete_path_stub_projects.sql` deletes the stub projects that writers used to make from a
+`20261209110006_delete_path_stub_projects.sql` deletes the stub projects that writers used to make from a
 passing folder (see `projects.delete_path_stub_projects()` below).
 
 **Project state triggers:**
@@ -113,7 +113,7 @@ passing folder (see `projects.delete_path_stub_projects()` below).
 
 ### `projects.location_former_roots`
 
-Added by `20261208100001_project_state_history.sql`. The roots a location had before it moved, so an old
+Added by `20261209110001_project_state_history.sql`. The roots a location had before it moved, so an old
 path still selects its project. Written only by the trigger `trg_locations_former_root` on
 `projects.locations` and by a machine merge (`carry_location_links` in `machine_merge.rs` copies a folded
 location's former roots to the surviving location). A former root carries no machine: readers join the
@@ -132,7 +132,7 @@ location's current machine, so a machine merge keeps it resolvable. Read by the 
 
 ### `projects.project_former_names`
 
-Added by `20261208100001_project_state_history.sql`. The names a project had before a rename, so an old
+Added by `20261209110001_project_state_history.sql`. The names a project had before a rename, so an old
 name still selects it. Written only by `trg_projects_former_name`; read by the project selector.
 
 | Column | Type | Purpose |
@@ -148,7 +148,7 @@ on `lower(name)`.
 
 ### Project state functions
 
-Added by `20261208100002_project_state_functions.sql` and the migrations after it. `project_state::LocationIndex`
+Added by `20261209110002_project_state_functions.sql` and the migrations after it. `project_state::LocationIndex`
 applies the rules of `deepest_location` in memory; the test `location_index_matches_sql_function` holds the
 two together.
 
@@ -271,7 +271,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 | `gone_at` | `TIMESTAMPTZ` | When the machine's knowledge scan first found the root missing on disk; cleared when it returns or the location moves. NULL while present |
 | `present_at` | `TIMESTAMPTZ` | Last time the machine's knowledge scan found the root on disk, refreshed at most every 10 minutes. NULL until first seen; an automatic move needs it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was registered (rows older than the migration carry its time). An automatic move only targets a checkout registered after the missing one was last seen |
-| `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261208100000_project_state_locations.sql` stamped every existing row |
+| `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261209110000_project_state_locations.sql` stamped every existing row |
 
 `root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays, and the old root goes to `projects.location_former_roots`.
 
@@ -285,7 +285,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 - `locations_origin_url`: `origin_url` (BTree, partial: not null)
 - `locations_parent`: `parent_location_uuid` (BTree, partial: not null)
 - `locations_machine_root_prefix`: `(machine_uuid, root_path text_pattern_ops)` (BTree) — prefix lookups of `projects.deepest_location`
-- `locations_location_project_key`: UNIQUE `(location_uuid, project_id)` and `locations_location_machine_key`: UNIQUE `(location_uuid, machine_uuid)` (`20261210100000_locations_place_keys.sql`, #630) — the targets of the session place keys on `sessions.sessions`
+- `locations_location_project_key`: UNIQUE `(location_uuid, project_id)` and `locations_location_machine_key`: UNIQUE `(location_uuid, machine_uuid)` (`20261212100000_locations_place_keys.sql`, #630) — the targets of the session place keys on `sessions.sessions`
 
 **Project state triggers:**
 - `trg_locations_rearm_replacement` — BEFORE UPDATE OF `root_path`, `machine_uuid`, `project_id`, `gone_at`; `projects.rearm_location_replacement()` sets `replacement_done_at` to NULL when the root, machine or project changes or a gone location returns.
@@ -352,10 +352,10 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `location_uuid` | uuid REFERENCES projects.locations(location_uuid). Since #630 also part of the place keys below: a located session's project and machine are its location's |
 | `cwd` | text. The session's working directory, from its workspace registration |
-| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261208100004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
-| `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261210100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
+| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
+| `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261212100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
 
-**The session tree (#630, `20261210100000`–`20261210100011`).** A session hangs off a machine, and a
+**The session tree (#630, `20261212100000`–`20261212100011`).** A session hangs off a machine, and a
 located session off its location, whose project and machine it shares:
 
 | Constraint | Definition |
@@ -382,7 +382,7 @@ is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` h
 
 ### `sessions.session_places` (view)
 
-Added by `20261210100011_session_places.sql` (#630). The one reader of a session's place: one row per
+Added by `20261212100011_session_places.sql` (#630). The one reader of a session's place: one row per
 session, `session_id`, `session_uuid`, `machine_uuid`, `machine_name`, `location_uuid`, `root_path`,
 `project_id`, `project_uuid`, `project_resolution`. Joins `projects.projects` and left-joins
 `projects.locations` and `projects.machines`. Read by `PersistHandle::session_place(SessionRef)` and
@@ -512,6 +512,13 @@ them back. Every part reads them through one handle (`crates/mike-base/src/state
 them through one `StateWriter` per process, which saves dirty keys every 250 ms. `mike_adhoc` reads
 the schema through `pg_read_all_data`. #633's views and #634's action record come in later migrations.
 
+temet-ai/mike#629 (`20261211100000` to `20261211100015`, one table or view per migration) adds a running
+mike's live facts to `state.boots`, the worker records (`state.workers`, `state.worker_hours`,
+`state.worker_boot_runs`), dependency conditions (`state.dependencies`), the session toggle freezes
+(`state.session_toggle_freezes`) and the views `state.settings_in_force`, `state.worker_roles`,
+`state.openrouter_credit`, `state.machine_links` and `state.mike_now`. What reads them and why:
+[`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
 ### `state.boots`
 
 One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` before the listener binds
@@ -532,6 +539,19 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | `stopped_at` | `TIMESTAMPTZ` | Set by the writer's shutdown flush |
 | `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
 | `heartbeat_at` | `TIMESTAMPTZ` | The machine's one heartbeat (`20261209100002_state_boots_heartbeat.sql`, #628): the running process sets it to `now()` once before its workers start and then every 60 s (`machine_state/heartbeat.rs`). NULL on a boot of a build older than #628, and on a smoke run |
+| `known_roles` | `TEXT[]` | The worker roles this build knows (`worker_roles::names()`). NULL on a boot of a build older than #629 (`20261211100000_state_boots_live.sql`, like every column below) |
+| `expected_workers` | `TEXT[]` | Every worker this build spawns on this machine: `serve::worker_specs::WORKERS` and one `scheduled_job:<job>` per scheduled job |
+| `settings_version` | `BIGINT` | The `settings_in_force` generation this process has loaded |
+| `settings_loaded_at` | `TIMESTAMPTZ` | When it loaded it |
+| `restart_pending` | `TEXT[]` | Restart-only setting keys whose configured value differs from the one this process started with |
+| `listener` | `TEXT` | CHECK in (`connecting`, `connected`, `backing_off`): the config listener |
+| `listener_since` | `TIMESTAMPTZ` | When `listener` last changed |
+| `last_notice_at` | `TIMESTAMPTZ` | The listener's last notification, written at most once a minute |
+| `feed` | `TEXT` | CHECK in (`alive`, `stopped`): the change-feed pump |
+| `feed_since` | `TIMESTAMPTZ` | When `feed` last changed |
+
+`mike_state::boot_live::run` writes the #629 columns when one of them changes, starting when
+`set_current_boot` names the boot, so facts seen before the row existed are written then.
 
 **Indexes:** `idx_state_boots_machine_started`: `(machine_uuid, started_at DESC)`.
 
@@ -621,6 +641,163 @@ primary key's leading `session_uuid`.
 A lease-held worker's progress cursor, shared across machines so the next lease holder carries on.
 Primary key `(worker, key)`; `worker` in (`supply_verdict`); columns `value JSONB`, `updated_at`. Today
 one row: `('supply_verdict', 'standing_covered')`.
+
+### `state.workers`
+
+One record per worker loop per machine (`20261211100001_state_workers.sql`, #629), written by
+`worker_state::WorkerRecord`. Primary key `(machine_uuid, worker)`; `machine_uuid` references
+`projects.machines` with `ON DELETE CASCADE`. `boot_id` has no foreign key, so a record outlives the
+pruning of the boot that wrote it.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `worker` | `TEXT NOT NULL` | The `WorkerSpec` name; a scheduled job is `scheduled_job:<job>` |
+| `role` | `TEXT` | The leased role (`KNOWN_ROLES`) the worker runs, or NULL |
+| `boot_id` | `BIGINT` | The boot that last wrote the row |
+| `cadence_kind` | `TEXT NOT NULL` | CHECK in (`every`, `window`, `window_once`, `event`) |
+| `cadence_secs` | `INTEGER` | The period of `every`; 86400 for window cadences; the backstop or NULL for `event` |
+| `record_interval_secs` | `INTEGER NOT NULL` | CHECK `>= 60`: the worker's tick, at least 60 s. A record not written within twice this is not alive (`state.worker_roles`) |
+| `lease_timeout_secs` | `INTEGER` | The lease timeout for the worker's tick, when it has a role |
+| `last_started_at`, `last_finished_at` | `TIMESTAMPTZ` | |
+| `last_outcome` | `TEXT` | CHECK in (`started`, `ran`, `ran_empty`, `skipped`, `declined`, `failed`, `waiting`) |
+| `last_skip` | `TEXT` | The `Skip` reason of the last skip or decline (`toggle_off`, `disabled_setting`, `lease_held_elsewhere`, `cannot_serve`, `quiet_window`, `idle`, `no_client`, `no_checkout` and the rest of `worker_state::Skip`) |
+| `last_due` | `TEXT` | CHECK in (`scheduled`, `window_pass`, `window_once`, `catch_up`, `manual`, `first_ever`): why the last run was due |
+| `last_window_start` | `TIMESTAMPTZ` | The window of the last window run |
+| `last_trigger` | `TEXT` | `schedule` or `manual` |
+| `quiet_until` | `TIMESTAMPTZ` | Until when the worker is quiet on purpose (outside its window) |
+| `last_error` | `TEXT` | The last failure's message |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+Routine writes go through the state writer when the outcome or skip reason changes, otherwise every
+half `record_interval_secs` capped at 60 s (every 30 s for the 60 s minimum interval); each write
+stamps `updated_at` with the time it
+was made, and a delayed batch cannot move it backwards. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
+statement (`PersistHandle::finish_worker`). Read by `state.worker_roles`, `GET /api/learning-loop`,
+`GET /api/scheduled-jobs` and `mike doctor`'s expected-worker check (`state/expected.rs`).
+
+### `state.worker_hours`
+
+Per machine, worker and hour (`20261211100002_state_worker_hours.sql`): `runs`, `empty_runs`, `skips`,
+`failures` (`INTEGER NOT NULL DEFAULT 0`). Primary key `(machine_uuid, worker, hour)`. Counts are
+kept in memory and added once a minute when they changed (`worker_state::hours::run_flusher`), which
+also deletes this machine's rows older than 30 days once an hour.
+
+### `state.worker_boot_runs`
+
+Each worker's first finished run in each boot (`20261211100003_state_worker_boot_runs.sql`), so a run
+that a restart repeated can be seen. Primary key `(machine_uuid, worker, boot_id)`; no foreign key on
+`boot_id`. Inserted by the awaited finish statement (`ON CONFLICT DO NOTHING`), so only workers with
+an awaited finish have rows.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `first_run_at` | `TIMESTAMPTZ NOT NULL` | When the boot's first finished run started (its finish time when the record saw no start) |
+| `first_finished_at` | `TIMESTAMPTZ` | When that run finished |
+| `first_due`, `first_window_start` | `TEXT`, `TIMESTAMPTZ` | Why it was due, and its window |
+| `last_finished_before`, `last_window_before` | `TIMESTAMPTZ` | What the record held when the boot started |
+| `seeded` | `BOOLEAN NOT NULL DEFAULT false` | `last_finished_before` came from older run evidence (the spec's seed) on the first boot that kept records |
+
+Rows older than 30 days are deleted by the machine that wrote them, with `state.worker_hours`.
+
+### `state.dependencies`
+
+One condition per machine, dependency and scope (`20261211100004_state_dependencies.sql`). Primary key
+`(machine_uuid, dependency, scope)`; `machine_uuid` references `projects.machines` with `ON DELETE
+CASCADE`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `dependency` | `TEXT NOT NULL` | CHECK in (`database`, `database_load`, `openrouter_credit`) |
+| `scope` | `TEXT NOT NULL DEFAULT ''` | For `openrouter_credit`, the key scope: the first 16 hex characters of the key's sha256, never the key |
+| `condition` | `TEXT NOT NULL` | `database`: `answering`, `down`. `database_load`: `ok`, `high`. `openrouter_credit`: `answering`, `out_of_credit` |
+| `since` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves only when the condition changes |
+| `detail` | `JSONB NOT NULL DEFAULT '{}'` | `database`: `tier` (`shared` or `local_fallback`) and the reason, or on recovery the down period; `database_load`: `db_secs_per_hour` and the report detail |
+| `affects_sessions` | `BOOLEAN NOT NULL` | True for `database` and `openrouter_credit`, false for `database_load` |
+| `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every observation |
+
+### `state.session_toggle_freezes`
+
+The feature toggles a session got at its first request (`20261211100005_state_session_toggle_freezes.sql`),
+recorded once: `insert_toggle_freeze` uses `ON CONFLICT (session_uuid) DO NOTHING`, so the first
+insert wins.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID PRIMARY KEY` | No foreign key: the insert runs before capture has written the session |
+| `machine_uuid` | `UUID NOT NULL` | The machine that froze it; no foreign key |
+| `boot_id` | `BIGINT` | The boot that froze it |
+| `version` | `BIGINT` | The settings version in force at the freeze |
+| `toggles` | `JSONB NOT NULL` | The eight session toggles and the session-scoped setting rows (`feature_rows`), `feature_toggles::freeze::FrozenToggles` |
+| `frozen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** `idx_session_toggle_freezes_machine_frozen` `(machine_uuid, frozen_at)`, for the boot load of
+this machine's last 30 days. The retention sweep deletes rows older than 30 days.
+
+### `state.settings_in_force` (view)
+
+`20261211100011_state_settings_in_force_view.sql`. Every setting and toggle as each machine has it
+configured: one row per machine (from `projects.machines` and `config.machine_settings`) and key.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `kind` | `kind` is `setting` or `toggle` |
+| `key`, `value` | A toggle's value is its `enabled` as JSON |
+| `source` | `machine` (a `config.machine_settings` row, which wins) or `shared` |
+| `changed_at`, `changed_via`, `changed_by`, `build_sha` | From the newest `config.change_log` row for the subject (`<key>@<machine>` for a machine row) |
+
+Keys with no row read their compiled default and are not listed; whether a key applies live or on
+restart is added by the reader from `SETTINGS_META`. Read by `mike print-config` and by
+`state.mike_now` (the spend ceiling).
+
+### `state.worker_roles` (view)
+
+`20261211100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
+that some up machine knows and nobody leases. Columns: `role`, `holder_machine`, `heartbeat_at`,
+`heartbeat_age_secs`, `lease_fresh` (the heartbeat is within the holder record's
+`lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`.
+`status` is the first match of `retired`, `holder_down`, `build_predates_state`, `stopped`, `off`,
+`quiet_on_schedule`, `running`; a role with no lease reads `off` or `held_by_nobody`. The rules are
+in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
+### `state.openrouter_credit` (view)
+
+`20261211100013_state_openrouter_credit_view.sql`. Per key scope, the newest `openrouter_credit` row
+from any machine (by `checked_at`): `scope`, `observed_by`, `observed`, `since`, `checked_at` and
+`condition`, which is `out_of_credit` only while that newest row says so and is under 15 minutes
+old, and `unknown` after.
+
+### `state.machine_links` (view)
+
+`20261211100014_state_machine_links_view.sql`. One condition per machine and LLM link, listed when
+the machine has a `state.llm_links` row for it or a capability the link needs. First match wins:
+`logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
+`out_of_credit` (an OpenRouter link whose scope is out of credit), `usage_limited`, `breaker_open`,
+`backing_off`, `answering` (no failures), `unknown`. Also carries `failed_capability`,
+`capability_detail` and the link's `failures`, `failing_since`, `open_until`, `hold_until`,
+`timeout_streak`, `updated_at`.
+
+### `state.mike_now` (view)
+
+`20261211100015_state_mike_now_view.sql`. One row per machine with a boot, for its newest boot. Read
+through `PersistHandle::read_mike_now` (`store/persistence/state/mike_now.sql`) by the
+`mike_state` cache, `mike doctor`, `mike print-config` and `mike migrate-check`.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `name`, `up`, `up_basis` | From `state.machine_now` |
+| `boot_id`, `boot_generation`, `build_version`, `build_sha`, `started_at`, `stopped_at`, `heartbeat_at`, `db_tier` | The newest boot |
+| `binary_migration_max` | The boot's `migration_version` |
+| `ledger_max`, `ledger_ahead` | The newest successful `_sqlx_migrations` version, and whether it is above the binary's |
+| `settings_version`, `settings_loaded_at`, `generation_now`, `settings_behind` | The loaded version against the current `settings_in_force` generation |
+| `restart_pending`, `listener`, `listener_since`, `last_notice_at`, `feed`, `feed_since`, `known_roles`, `expected_workers` | From the boot row |
+| `role_counts` | JSONB, status → number of roles this machine holds |
+| `links` | JSONB array of `state.machine_links` rows |
+| `dependencies` | JSONB array of `state.dependencies` rows; an `openrouter_credit` row also carries `effective`, from `state.openrouter_credit` |
+| `limiter_windows` | JSONB array of `state.llm_limiter_windows` rows |
+| `spend_today`, `spend_today_usd` | Today's (UTC) `llm.daily_spend` per role and in total, for the whole database (it has no machine) |
+| `spend_ceiling_usd` | `llm.daily_spend_ceiling_usd` as configured for the machine, NULL when the default applies |
+
+`ledger_ahead` and `settings_behind` are NULL for a boot of a build that does not record the fact.
 
 ---
 
@@ -1051,7 +1228,7 @@ Runtime CRUD, DB-only (authored via the inspect API / MCP `*_filter_rule` tools;
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `project_path` | `TEXT NULL` | The scoped project's display key, still written for binaries that read it. Scope is decided by `project_id` |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
 | `sort_order` | `INTEGER NOT NULL DEFAULT nextval('rules.rules_sort_order_seq')` | Operator-controlled application order (ascending). Consumers order by `(sort_order ASC, id ASC)` — duplicates are permitted by design (no UNIQUE, to allow swap/reorder UPDATEs) |
 | `trigger_token` | `TEXT NULL` | `lazy_section`/`inject_reminder` rules only: token (e.g. `!!CHROME!!`) whose appearance in assistant text re-injects the associated content as a `<system-reminder>`. NULL for every other kind |
 | `inject_text` | `TEXT NULL` | For `lazy_section` rules: overrides the re-injected content when `trigger_token` fires, instead of the extracted section text. NULL falls back to extracting the section from the request body |
@@ -2060,7 +2237,11 @@ worker closes a still-running job from the last line of its output file
 
 Added by `20260923200000_work_item_attention.sql`. A raise-once ledger of the conditions the
 work-registry worker finds in a session's work ledger (`work_items/attention.rs::assess`): kinds
-`result_lost`, `agent_silent`, `landed_polling`, `stalled_wait` and `main_idle_with_open_work`. One
+`agent_silent` and `landed_polling`, each with the agent id as its subject, so a session hears
+about one agent once. Rows of the retired kinds `result_lost`, `stalled_wait` and
+`main_idle_with_open_work` (raised until 2026-12-08) stay as history: Claude Code itself wakes
+the main thread when a background job ends and resumes the subagent that owns it, so those kinds
+contradicted what the session was told and woke sessions that were waiting correctly. One
 row per `(session, kind, subject)`, upserted by `work_item_attention_record.sql`; the worker
 (`work_registry_worker/delivery.rs`) mails the session once through the mailbox, retrying with
 exponential backoff up to six attempts (`20261007100100_work_item_attention_delivery_attempts.sql`),
@@ -2868,11 +3049,14 @@ snapshot to reload. `skill_installs` and `agents` are added by
 `20261123090000_skill_installs_and_agents_generations.sql`: the lesson worker keeps the topic-withheld
 lesson ids (`lessons`, `skill_installs`, `agents`) and the agent alias map (`agents`) until one of those
 rows moves (`PersistHandle::kept_while_named_generations_hold`, `generation_memo.rs`). `project_locations`,
-`recall_topics` and `filter_rules` are added by `20261208100003_project_state_generations.sql`; each
+`recall_topics` and `filter_rules` are added by `20261209110003_project_state_generations.sql`; each
 process follows them through `project_state::refresh::follow_generation`, which wakes on the
 `change_generations` notice: `project_locations` reloads the `LocationIndex` and resumes owed
 re-placements, `recall_topics` reloads the live rows of `memory.recall_topics`, and `filter_rules`
 rebuilds the filter rule set.
+`settings_in_force` is added by `20261211100006_settings_in_force_generation.sql` (#629): the generation
+of the shared settings tables. A running mike records the generation it has loaded in
+`state.boots.settings_version` and is behind while that is below this row (`state.mike_now.settings_behind`).
 
 **Triggers that bump it:**
 - `lessons`: `trg_lessons_change_generation`/`_upd` on `memory.lessons`, `trg_lesson_relations_change_generation`/`_upd` on `memory.lesson_relations`, `trg_lesson_shape_findings_change_generation`/`_upd` on `memory.lesson_shape_findings`
@@ -2884,6 +3068,7 @@ rebuilds the filter rule set.
 - `project_locations`: `trg_locations_generation_ins`/`_del`/`_upd` on `projects.locations` (insert, delete, a change of `root_path`, `project_id` or `machine_uuid`, or `gone_at` turning NULL or non-NULL) and `trg_projects_locations_generation_upd` on `projects.projects` (a change of `merged_into_id`)
 - `recall_topics`: `trg_recall_topics_generation_ins`/`_upd`/`_del` on `memory.recall_topics` (once per statement that changed rows)
 - `filter_rules`: `trg_rules_generation_ins`/`_del` (once per statement that changed rows) and `trg_rules_generation_upd` (per row that changed) on `rules.rules`
+- `settings_in_force`: `trg_settings_in_force_generation`/`_upd` on `config.settings` (insert, delete, a change of `key` or `value`), `trg_machine_settings_in_force_generation`/`_upd` on `config.machine_settings` (insert, delete, a change of `machine_uuid`, `key` or `value`), `trg_feature_toggles_in_force_generation`/`_upd` on `config.feature_toggles` (insert, delete, a change of `key`, `enabled` or `operator_set`); migrations `20261211100007` to `20261211100009`. An equal-value upsert moves `updated_at` and bumps nothing
 - `thread_card_sources`: `trg_thread_card_candidates_card_sources` on `work.thread_card_candidates` (insert or delete, once per statement), `trg_threads_card_sources`/`_upd` on `work.threads` (any change), `trg_thread_state_card_sources`/`_upd` on `work.thread_state` (the state fields, `files` and `updated_at`; not the embedding columns), `trg_thread_log_card_sources`/`_upd` on `work.thread_log` (any change), `trg_thread_sessions_card_sources`/`_upd` on `work.thread_sessions` (insert, delete, a change of `contribution`; not `last_seen_at`)
 
 The same migration adds `idx_lessons_expires_at` on `memory.lessons (expires_at) WHERE expires_at IS NOT NULL`
@@ -2893,7 +3078,7 @@ for the expiry count.
 
 ### `memory.recall_topics`
 
-Added in `20261208100010_recall_topics.sql`. The recall injector's answers for topics that matched no
+Added in `20261209110010_recall_topics.sql`. The recall injector's answers for topics that matched no
 lesson, kept across restarts and shared between machines (`crates/mike-lessons/src/recall_injector/recall_topics/`).
 Each process holds the live rows in memory and answers from there on the request path; new answers are
 queued and written in the background. Readers keep a mapped answer 24 hours and an unmapped one 1 hour,
@@ -3463,7 +3648,7 @@ location for the current version, so it includes conflicted ones; `conflicted`: 
 
 ### `memory.knowledge_sources` (root kinds)
 
-Migration `20261208100011_knowledge_root_kinds.sql` derives a checkout source's root from its location, so a
+Migration `20261209110011_knowledge_root_kinds.sql` derives a checkout source's root from its location, so a
 moved checkout needs no rewrite of its sources.
 
 | Column | Type | Purpose |
@@ -6144,7 +6329,7 @@ later launches under the same id split panes inside it.
 | `tab_ref` | `TEXT NULL` | The backend's opaque handle for the tab. NULL when the backend has no tab placement; the run still exists so `list`/`kill --run` can group by it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `closed_at` | `TIMESTAMPTZ NULL` | |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The checkout the run works in |
 
 `trg_runs_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
@@ -6315,7 +6500,7 @@ managed command receipts settle. Read and written through
 | `created_by` | `UUID NULL` | The session that created the fleet. Deliberately not a foreign key: that session may have no `sessions.sessions` row yet, and the fleet must outlive it |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `updated_at` is bumped on every write and is the compare value of `save_fleet_definition`: it writes only while `updated_at` still equals the value the writer read, so two writers cannot silently overwrite each other |
 | `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `set_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
 
 `trg_fleets_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
@@ -6796,6 +6981,8 @@ mutation and egress toggles off on a database that has captured no requests yet.
 
 **Indexes:** none beyond the PK — the table has ≤10 rows and is read at startup and on every settings-page load.
 
+`trg_feature_toggles_in_force_generation`/`_upd` (#629) bump the `settings_in_force` row of `memory.change_generations` when a row is added or removed or `enabled` or `operator_set` changes.
+
 Migration `20261124160000_remove_compression_toggles.sql` deletes the `file_read_compression` and `shell_output_compression` rows. `trg_feature_toggles_change_log` records the delete in `config.change_log`.
 
 The `decisions` key is the master switch of the Jev decisions layer (`crates/mike-base/src/feature_toggles/meta.rs`: scope global, applies immediately). It needs no migration and no seeded row. Its code default is off, because the questions carry captured text to OpenRouter. The per-point modes are `config.settings` keys (`decisions.<point>.mode`), not toggles.
@@ -6826,6 +7013,8 @@ Migration `20261124160100_remove_compression_settings.sql` deletes every row who
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Last time this setting was written |
 
 **Indexes:** none beyond the PK — point lookups only, table stays small (~50 rows).
+
+`trg_settings_in_force_generation`/`_upd` (#629) bump the `settings_in_force` row of `memory.change_generations` when a row is added or removed or its value changes; `config.machine_settings` has the same pair. A machine's `config.machine_settings` row wins over the shared row (`state.settings_in_force`).
 
 ---
 
@@ -7253,6 +7442,8 @@ Changes to the seeded set since then:
 `wright.check_runs.check_name` and `wright.problems.check_name` reference `wright.checks(name)` with
 `ON DELETE CASCADE`: removing a check removes its runs, problems and episodes.
 
+`wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261211100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
+
 ### `wright.followups`
 
 Added in migration `20261115050000_wright_followups.sql` (temet-ai/mike#269). One row per piece of
@@ -7425,7 +7616,7 @@ One row (`id boolean PRIMARY KEY CHECK (id)`), changed only through `PATCH
 The views below project domain tables for the Rust REST/MCP layer. Use the current `mike`
 schema name when querying them; `claude_proxy` was renamed in July 2026.
 
-**Project columns.** `20261208100012_views_project_ids.sql` makes every view that exposes `project_path`
+**Project columns.** `20261209110012_views_project_ids.sql` makes every view that exposes `project_path`
 also expose the project's `project_uuid`, and `project_id` where the view lacked it, appended after the existing
 columns, so readers key by id and treat `project_path` as a display value: `memory.operator_turns_v`, `memory.skill_evidence_v`,
 `mike.session_steering_v`, `mike.session_summary_v`, `requests.requests_v`, `steering.verifier_rate_v` and

@@ -56,7 +56,7 @@ async fn fetch_weasel_intercept_row(
     let weasel_enabled = overrides
         .get("weasel_intercept")
         .copied()
-        .unwrap_or(state.feature_toggle_overlay.load().weasel_intercept);
+        .unwrap_or(state.in_force.toggles().weasel_intercept);
     Ok(SessionAnalyzerDto {
         analyzer_name: "weasel_intercept".to_string(),
         display_name: "Weasel intercept".to_string(),

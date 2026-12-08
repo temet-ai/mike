@@ -56,6 +56,16 @@ pub struct CaptureOutageTracker {
 }
 
 impl CaptureOutageTracker {
+    fn now(&self, now: DateTime<Utc>) -> OutageNow {
+        OutageNow {
+            down_reason: self
+                .announced
+                .then(|| "captures are not being saved".to_owned()),
+            since: self.since,
+            observed_at: now,
+        }
+    }
+
     pub fn read(
         &mut self,
         reading: OutageReading,
@@ -115,16 +125,39 @@ impl CaptureOutageTracker {
 }
 
 static TRACKER: OnceLock<Mutex<CaptureOutageTracker>> = OnceLock::new();
+static CURRENT: OnceLock<Mutex<Option<OutageNow>>> = OnceLock::new();
 
-pub fn note_reading(reading: OutageReading) {
-    let tracker = TRACKER.get_or_init(Mutex::default);
-    let event = tracker
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutageNow {
+    pub down_reason: Option<String>,
+    pub since: Option<DateTime<Utc>>,
+    pub observed_at: DateTime<Utc>,
+}
+
+pub fn current() -> Option<OutageNow> {
+    CURRENT
+        .get_or_init(Mutex::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .read(reading, Utc::now());
-    if let Some(event) = event {
-        announce(&event);
+        .clone()
+}
+
+pub fn note_reading(reading: OutageReading) -> Option<CaptureOutageEvent> {
+    let now = Utc::now();
+    let tracker = TRACKER.get_or_init(Mutex::default);
+    let (event, held) = {
+        let mut tracker = tracker.lock().unwrap_or_else(|e| e.into_inner());
+        let event = tracker.read(reading, now);
+        (event, tracker.now(now))
+    };
+    *CURRENT
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(held);
+    if let Some(event) = &event {
+        announce(event);
     }
+    event
 }
 
 #[cfg(any(test, feature = "test-seams"))]

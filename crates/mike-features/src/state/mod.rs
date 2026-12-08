@@ -33,6 +33,7 @@ pub use construction_services::fold_db_settings;
 
 #[cfg(any(test, feature = "test-seams"))]
 pub mod test_seams;
+pub mod toggle_freeze;
 #[cfg(any(test, feature = "test-seams"))]
 pub use test_seams::register_in_flight_for_tests;
 

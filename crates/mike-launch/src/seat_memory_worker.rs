@@ -1,16 +1,15 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
-use crate::feature_toggles::FeatureToggles;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
+use crate::mike_state::InForce;
 use crate::store::persistence::seat_memory::{SeatMemoryMarks, SeatMemoryRefresh};
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 #[cfg(test)]
 mod tests;
@@ -20,12 +19,15 @@ const TICK: Duration = Duration::from_secs(30);
 const BACKSTOP: Duration = Duration::from_secs(30 * 60);
 const MIN_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("seat_memory_index", Cadence::Every(TICK)).role(LEASE_ROLE);
+
 pub fn spawn_seat_memory_worker(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
         log_not_spawned("no persistence");
         return;
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     state.tracker.spawn(run(persist, toggles, state.shutdown()));
     log_spawned();
 }
@@ -88,14 +90,11 @@ pub struct Refreshed {
     pub swept: bool,
 }
 
-async fn run(
-    persist: PersistHandle,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run(persist: PersistHandle, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut mark = RefreshMark::default();
-    while wait_until_on(&toggles, |t| t.seat_memory_index, &shutdown).await {
-        if !work_while_on(&persist, &toggles, &shutdown, &mut mark).await {
+    while wait_until_on_recorded(&toggles, |t| t.seat_memory_index, &shutdown, &record).await {
+        if !work_while_on(&persist, &toggles, &shutdown, &mut mark, &record).await {
             return;
         }
         mark = RefreshMark::default();
@@ -105,12 +104,13 @@ async fn run(
 
 async fn work_while_on(
     persist: &PersistHandle,
-    toggles: &ArcSwap<FeatureToggles>,
+    toggles: &InForce,
     shutdown: &CancellationToken,
     mark: &mut RefreshMark,
+    record: &WorkerRecord,
 ) -> bool {
-    while toggles.load().seat_memory_index {
-        step(persist, mark).await;
+    while toggles.toggles().seat_memory_index {
+        step(persist, mark, record).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return false,
@@ -120,22 +120,48 @@ async fn work_while_on(
     true
 }
 
-async fn step(persist: &PersistHandle, mark: &mut RefreshMark) {
+async fn step(persist: &PersistHandle, mark: &mut RefreshMark, record: &WorkerRecord) {
     if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
         *mark = RefreshMark::default();
+        record.skipped(Skip::LeaseHeldElsewhere);
         return;
     }
-    let generation = match persist.launch().seat_memory_generation().await {
-        Ok(generation) => generation,
-        Err(e) => return log_failed("generation read", &e),
-    };
-    let now = Instant::now();
-    if mark.due(generation, now) {
-        refresh(persist, mark, generation, now).await;
+    record.started();
+    match pass(persist, mark).await {
+        Ok(empty) => {
+            record
+                .ran(Ran::scheduled(empty, DueReason::Scheduled))
+                .await
+        }
+        Err(error) => {
+            record
+                .failed(&error, Ran::scheduled(false, DueReason::Scheduled))
+                .await;
+        }
     }
 }
 
-async fn refresh(persist: &PersistHandle, mark: &mut RefreshMark, generation: i64, now: Instant) {
+async fn pass(persist: &PersistHandle, mark: &mut RefreshMark) -> Result<bool, String> {
+    let generation = match persist.launch().seat_memory_generation().await {
+        Ok(generation) => generation,
+        Err(e) => {
+            log_failed("generation read", &e);
+            return Err(e.to_string());
+        }
+    };
+    let now = Instant::now();
+    if mark.due(generation, now) {
+        return refresh(persist, mark, generation, now).await;
+    }
+    Ok(true)
+}
+
+async fn refresh(
+    persist: &PersistHandle,
+    mark: &mut RefreshMark,
+    generation: i64,
+    now: Instant,
+) -> Result<bool, String> {
     let since = mark.since(now);
     match persist.launch().refresh_seat_memory_items(since).await {
         Ok(outcome) => {
@@ -144,9 +170,14 @@ async fn refresh(persist: &PersistHandle, mark: &mut RefreshMark, generation: i6
                 swept: since.is_none(),
             };
             mark.record(generation, now, refreshed);
+            let empty = outcome.written == 0 && outcome.removed == 0;
             log_refreshed(outcome);
+            Ok(empty)
         }
-        Err(e) => log_failed("refresh", &e),
+        Err(e) => {
+            log_failed("refresh", &e);
+            Err(e.to_string())
+        }
     }
 }
 

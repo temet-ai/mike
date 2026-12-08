@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::{HeldCandidates, LAPSE_RECHECK};
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::{ProxyEvent, RowChangedTable};
 use crate::store::persistence::workspace::ReapCandidate;
 
@@ -24,7 +24,7 @@ fn fed_feed() -> (
     let feed = ChangeFeed::new();
     let (events, rx) = tokio::sync::broadcast::channel(16);
     let tracker = TaskTracker::new();
-    spawn_change_feed(&feed, None, rx, CancellationToken::new(), &tracker);
+    spawn_change_feed_for_tests(&feed, None, rx, CancellationToken::new(), &tracker);
     (feed, events, tracker)
 }
 

@@ -3,21 +3,21 @@ use uuid::Uuid;
 use super::tree_fixture::{Fixture, row};
 
 const KEY_MIGRATIONS: [&str; 11] = [
-    include_str!("../migrations/20261210100000_locations_place_keys.sql"),
-    include_str!("../migrations/20261210100001_sessions_fill_machine_trigger.sql"),
-    include_str!("../migrations/20261210100002_sessions_machine_backfill.sql"),
-    include_str!("../migrations/20261210100003_sessions_machine_fkey.sql"),
-    include_str!("../migrations/20261210100004_sessions_location_project_fkey.sql"),
-    include_str!("../migrations/20261210100005_sessions_location_machine_fkey.sql"),
-    include_str!("../migrations/20261210100006_sessions_located_has_machine.sql"),
-    include_str!("../migrations/20261210100007_validate_sessions_machine_fkey.sql"),
-    include_str!("../migrations/20261210100008_validate_sessions_location_machine_fkey.sql"),
-    include_str!("../migrations/20261210100009_validate_sessions_location_project_fkey.sql"),
-    include_str!("../migrations/20261210100010_validate_sessions_located_has_machine.sql"),
+    include_str!("../migrations/20261212100000_locations_place_keys.sql"),
+    include_str!("../migrations/20261212100001_sessions_fill_machine_trigger.sql"),
+    include_str!("../migrations/20261212100002_sessions_machine_backfill.sql"),
+    include_str!("../migrations/20261212100003_sessions_machine_fkey.sql"),
+    include_str!("../migrations/20261212100004_sessions_location_project_fkey.sql"),
+    include_str!("../migrations/20261212100005_sessions_location_machine_fkey.sql"),
+    include_str!("../migrations/20261212100006_sessions_located_has_machine.sql"),
+    include_str!("../migrations/20261212100007_validate_sessions_machine_fkey.sql"),
+    include_str!("../migrations/20261212100008_validate_sessions_location_machine_fkey.sql"),
+    include_str!("../migrations/20261212100009_validate_sessions_location_project_fkey.sql"),
+    include_str!("../migrations/20261212100010_validate_sessions_located_has_machine.sql"),
 ];
 
 const VALIDATE_PROJECT_KEY: &str =
-    include_str!("../migrations/20261210100009_validate_sessions_location_project_fkey.sql");
+    include_str!("../migrations/20261212100009_validate_sessions_location_project_fkey.sql");
 
 const KEYS: [&str; 4] = [
     "sessions_machine_fkey",

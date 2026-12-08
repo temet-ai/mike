@@ -18,11 +18,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 use detect::{Candidate, Kind, Verdict};
 use store::Found;
 
 const TICK: Duration = Duration::from_secs(60);
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::PROMPT_CACHE_SCAN;
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("prompt_cache_scan", Cadence::Every(TICK)).role(LEASE_ROLE);
 const BATCH_IDS: i64 = 2_000;
 const BACKFILL_DAYS: i64 = 7;
 
@@ -188,6 +191,9 @@ pub(crate) async fn tick(
         *scanned = Scanned::default();
         return None;
     }
+    if let Some(record) = crate::worker_state::find(WORKER.name) {
+        record.started();
+    }
     Some(scan(persist, shutdown, scanned).await)
 }
 
@@ -211,12 +217,24 @@ fn log_scan_failed(error: &sqlx::Error) {
     tracing::warn!(%error, "prompt cache scan failed");
 }
 
+async fn note_scan(record: &WorkerRecord, result: Option<&Result<ScanOutcome, sqlx::Error>>) {
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    match result {
+        None => record.skipped(Skip::LeaseHeldElsewhere),
+        Some(Ok(outcome)) => record.ran(ran(outcome.recorded == 0)).await,
+        Some(Err(e)) => record.failed(&e.to_string(), ran(false)).await,
+    }
+}
+
 async fn run(persist: PersistHandle, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut scanned = Scanned::default();
     loop {
-        if let Some(result) = tick(&persist, &shutdown, &mut scanned).await {
-            log_scan(&result);
+        let result = tick(&persist, &shutdown, &mut scanned).await;
+        if let Some(result) = &result {
+            log_scan(result);
         }
+        note_scan(&record, result.as_ref()).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,

@@ -427,3 +427,33 @@ fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_tra
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn supply_verdict_seeds_from_newest_verdict() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let lessons = [SuppliedLesson {
+        lesson_id: f.lessons[0],
+        route: "mod",
+        score: Some(0.9),
+    }];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .await?;
+    let judge = FakeJudge::new(vec![answer("used")]);
+    judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;
+    let newest: Option<chrono::DateTime<Utc>> =
+        sqlx::query_scalar("SELECT max(judged_at) FROM memory.supplied_item_verdicts")
+            .fetch_one(f.handle.pool())
+            .await?;
+    assert!(newest.is_some(), "a verdict was written");
+    let machine = crate::store::persistence::test_support::seed_machine(
+        f.handle.pool(),
+        uuid::Uuid::new_v4(),
+    )
+    .await?;
+    f.handle.set_host_machine(machine);
+    let record = crate::worker_state::record(Some(&f.handle), super::WORKER).await;
+    assert_eq!(record.last_finished(), newest);
+    Ok(())
+}

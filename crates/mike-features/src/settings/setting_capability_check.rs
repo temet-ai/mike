@@ -269,7 +269,6 @@ fn unchecked_key_is_never_refused() -> anyhow::Result<()> {
 mod db {
     use std::sync::Arc;
 
-    use arc_swap::ArcSwap;
     use serde_json::json;
     use tokio::sync::Mutex;
     use uuid::Uuid;
@@ -278,8 +277,8 @@ mod db {
     use crate::config::SettingsWriteGuard;
     use crate::machine_state::join::join_as;
     use crate::machine_state::{Capability, CapabilityRow};
+    use crate::settings::meta_turn_judge;
     use crate::settings::service::{SettingsService, SettingsServiceError};
-    use crate::settings::{SettingsOverlay, meta_turn_judge};
     use crate::store::persistence::PersistHandle;
     use crate::store::persistence::change_log::ChangeLogFilter;
     use crate::store::persistence::test_support;
@@ -310,9 +309,8 @@ mod db {
     }
 
     async fn service_for(persist: &PersistHandle) -> anyhow::Result<Arc<SettingsService>> {
-        let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
         SettingsService::reconcile_on_startup(
-            overlay,
+            crate::mike_state::InForce::default(),
             Arc::new(Mutex::new(SettingsWriteGuard)),
             persist.clone(),
         )

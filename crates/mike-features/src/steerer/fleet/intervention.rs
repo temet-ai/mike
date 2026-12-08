@@ -213,7 +213,12 @@ async fn insert_enrolled_intervention(
                 .eval_inputs
                 .judged_turn_id
                 .or(fire.scope.map(|s| s.operator_turn_id)),
-            bundle_id: fire.ctx.settings.load().bundles.steerer(fire.steerer.id),
+            bundle_id: fire
+                .ctx
+                .settings
+                .settings()
+                .bundles
+                .steerer(fire.steerer.id),
             delivery_channel: (addressing(fire.steerer, fire.scope).route == DeliveryRoute::Append)
                 .then_some("append"),
             addressed_to: Some(addressing(fire.steerer, fire.scope).addressed_to),

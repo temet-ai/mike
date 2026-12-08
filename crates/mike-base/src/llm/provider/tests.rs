@@ -2,6 +2,12 @@ use serde_json::json;
 
 use super::models::check_routes_to;
 use super::*;
+use crate::mike_state::InForce;
+use crate::settings::SettingsOverlay;
+
+fn installed(overlay: SettingsOverlay) -> InForce {
+    InForce::new(crate::feature_toggles::FeatureToggles::default(), overlay)
+}
 
 pub struct InstalledProvider;
 
@@ -13,14 +19,14 @@ impl InstalledProvider {
             llm_provider: Arc::new(policy),
             ..SettingsOverlay::default()
         };
-        install(Arc::new(ArcSwap::from_pointee(overlay)));
+        install(installed(overlay));
         Self
     }
 }
 
 impl Drop for InstalledProvider {
     fn drop(&mut self) {
-        install(Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())));
+        install(installed(SettingsOverlay::default()));
     }
 }
 
@@ -264,7 +270,7 @@ fn validate_setting_rejects_blank_and_wrong_provider_models() {
 #[test]
 #[serial_test::serial(llm_provider)]
 fn current_follows_the_installed_overlay_and_defaults_to_per_role() {
-    install(Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())));
+    install(installed(SettingsOverlay::default()));
     assert_eq!(current().provider(), LlmProvider::PerRole);
     {
         let _installed = InstalledProvider::with("codex");
@@ -277,15 +283,15 @@ fn current_follows_the_installed_overlay_and_defaults_to_per_role() {
 #[test]
 #[serial_test::serial(llm_provider)]
 fn current_sees_a_provider_change_stored_into_the_installed_overlay() {
-    let shared = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
+    let shared = installed(SettingsOverlay::default());
     install(shared.clone());
     assert_eq!(resolve(Some(ModelTier::Strong), "own"), "own");
     let mut policy = ProviderPolicy::default();
     policy.set_provider("claude");
-    shared.store(Arc::new(SettingsOverlay {
+    shared.set_settings(SettingsOverlay {
         llm_provider: Arc::new(policy),
         ..SettingsOverlay::default()
-    }));
+    });
     assert_eq!(resolve(Some(ModelTier::Strong), "own"), "claude/opus");
-    install(Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())));
+    install(installed(SettingsOverlay::default()));
 }

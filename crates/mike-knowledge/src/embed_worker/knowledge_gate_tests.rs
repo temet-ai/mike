@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::*;
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::embed_worker::knowledge::{SweepUpkeep, lead_sweep};
 use crate::embed_worker::knowledge_tests::{breaker, embedding_server};
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -29,7 +29,7 @@ fn fed(persist: &PersistHandle) -> Fed {
     let feed = ChangeFeed::new();
     let (events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(persist),
         rx,

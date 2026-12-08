@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Duration, Utc};
 
-use super::attention::{self, Clock};
+use super::attention;
 use super::ledger::{self, GitOutputRow, Ledger, WorkItemRow};
 
 const REREAD_OVERLAP_MINUTES: i64 = 10;
@@ -19,7 +19,6 @@ pub struct ActivityRow {
     pub session_db_id: i64,
     pub agent_id: Option<String>,
     pub last_request_at: DateTime<Utc>,
-    pub main_last_request_at: Option<DateTime<Utc>>,
     pub last_edit_at: Option<DateTime<Utc>>,
 }
 
@@ -47,7 +46,6 @@ struct CachedSession {
     session_uuid: String,
     items: Vec<WorkItemRow>,
     agents: HashMap<String, AgentActivity>,
-    main_last_request_at: Option<DateTime<Utc>>,
     git: BTreeMap<(DateTime<Utc>, i64), GitOutputRow>,
     read_up_to: Option<DateTime<Utc>>,
 }
@@ -67,7 +65,6 @@ impl CachedSession {
             session_uuid,
             items: Vec::new(),
             agents: HashMap::new(),
-            main_last_request_at: None,
             git: BTreeMap::new(),
             read_up_to: None,
         }
@@ -75,7 +72,6 @@ impl CachedSession {
 
     fn forget_reads(&mut self) {
         self.agents.clear();
-        self.main_last_request_at = None;
         self.git.clear();
         self.read_up_to = None;
     }
@@ -86,7 +82,6 @@ impl CachedSession {
             entry.last_request_at = later(entry.last_request_at, Some(row.last_request_at));
             entry.last_edit_at = later(entry.last_edit_at, row.last_edit_at);
         }
-        self.main_last_request_at = later(self.main_last_request_at, row.main_last_request_at);
         self.read_up_to = later(self.read_up_to, Some(row.last_request_at));
     }
 
@@ -104,15 +99,11 @@ impl CachedSession {
             .collect()
     }
 
-    fn ledger(&self, now: DateTime<Utc>) -> (Ledger, Clock) {
+    fn ledger(&self, now: DateTime<Utc>) -> Ledger {
         let git: Vec<GitOutputRow> = self.git.values().cloned().collect();
         let mut built = ledger::build_ledger(&self.session_uuid, &self.rows(), &git);
-        let clock = Clock {
-            now,
-            main_last_request_at: self.main_last_request_at,
-        };
-        built.attention = attention::assess(&built, &clock);
-        (built, clock)
+        built.attention = attention::assess(&built, now);
+        built
     }
 }
 
@@ -202,16 +193,13 @@ impl LedgerCache {
     }
 
     pub fn ledger(&self, id: i64, now: DateTime<Utc>) -> Option<Ledger> {
-        self.sessions.get(&id).map(|cached| cached.ledger(now).0)
+        self.sessions.get(&id).map(|cached| cached.ledger(now))
     }
 
     pub fn next_change(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         self.sessions
             .values()
-            .filter_map(|cached| {
-                let (built, clock) = cached.ledger(now);
-                attention::next_change(&built, &clock)
-            })
+            .filter_map(|cached| attention::next_change(&cached.ledger(now), now))
             .min()
     }
 }

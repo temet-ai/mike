@@ -33,7 +33,7 @@ pub async fn create_lesson(
         resolve_lesson_provenance(handle, body.source_turn_id, body.session_id.as_deref()).await?;
 
     let max_chars = lesson_shape_limit(handle).await;
-    let hold = state.feature_toggle_overlay.load().judge_lessons;
+    let hold = state.in_force.toggles().judge_lessons;
     let assessment = crate::lesson_shape::assess(&body.text, body.topic.as_deref(), max_chars);
     let row = handle
         .lessons()

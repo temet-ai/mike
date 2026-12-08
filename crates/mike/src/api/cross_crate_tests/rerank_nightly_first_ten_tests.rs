@@ -191,7 +191,13 @@ async fn run_tick_tunes_on_searches_graded_relevant_without_a_used_result_and_re
     }
     grade_relevant_only(&harness, &events).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &crate::rerank_nightly::Records::open(Some(&harness.handle)).await,
+        at(23),
+    )
+    .await;
 
     let Tick::Ran(Pass {
         tuned: Some(Tuned::Recorded { kept, tried }),

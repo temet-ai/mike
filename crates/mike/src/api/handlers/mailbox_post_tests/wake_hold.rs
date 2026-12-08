@@ -41,9 +41,9 @@ async fn asked_reaches(server: &MockServer, count: usize) -> anyhow::Result<()> 
 }
 
 fn layer(f: &Fleet, on: bool) {
-    let mut toggles = (**f.env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*f.env.state.in_force.toggles()).clone();
     toggles.decisions = on;
-    f.env.state.feature_toggle_overlay.store(Arc::new(toggles));
+    f.env.state.in_force.set_toggles(toggles);
 }
 
 async fn claimed(f: &Fleet, to: Uuid, honour_held: bool) -> anyhow::Result<usize> {

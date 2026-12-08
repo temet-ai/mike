@@ -24,5 +24,6 @@ mod rerank_nightly_first_ten_tests;
 mod rerank_nightly_first_ten_texts_tests;
 mod rerank_nightly_lesson_pairs_tests;
 mod rerank_nightly_run_now_tests;
+mod rerank_nightly_window_tests;
 mod rerank_nightly_worker_tests;
 mod store_persistence_id_cache_db_tests;

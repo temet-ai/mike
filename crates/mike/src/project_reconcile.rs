@@ -8,10 +8,12 @@ use crate::state::AppState;
 use crate::store::persistence::project_placement::{MachineLocationRoot, UnplacedProject};
 use crate::store::persistence::web_repo::WebPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 use crate::workspace::checkouts::is_scratch;
 use crate::workspace::git_repo::{RepoIdentity, repo_identity_bounded};
 
 const TICK: Duration = Duration::from_secs(600);
+pub const WORKER: WorkerSpec = WorkerSpec::new("project_reconcile", Cadence::Every(TICK));
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ReconcileReport {
@@ -44,30 +46,38 @@ pub(crate) fn spawn_project_reconcile(state: &AppState) {
 }
 
 async fn run(persist: PersistHandle, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut interval = tokio::time::interval(TICK);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             biased;
             _ = shutdown.cancelled() => return,
-            _ = interval.tick() => tick(&persist).await,
+            _ = interval.tick() => tick(&persist, &record).await,
         }
     }
 }
 
-async fn tick(persist: &PersistHandle) {
+async fn tick(persist: &PersistHandle, record: &WorkerRecord) {
     let Some(machine) = persist.host_machine() else {
         tracing::warn!(
             "project_reconcile: this server has not joined mike as a machine, skipping this cycle"
         );
-        return;
+        return record.skipped(Skip::NoHostMachine);
     };
-    log_cycle(reconcile_unplaced_projects(persist, machine).await);
+    record.started();
+    let outcome = reconcile_unplaced_projects(persist, machine).await;
+    log_cycle(&outcome);
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    match outcome {
+        Ok(report) => record.ran(ran(!report.changed())).await,
+        Err(error) => record.failed(&error.to_string(), ran(false)).await,
+    }
 }
 
-fn log_cycle(outcome: Result<ReconcileReport, PersistError>) {
+fn log_cycle(outcome: &Result<ReconcileReport, PersistError>) {
     match outcome {
-        Ok(report) if report.changed() => log_changes(report),
+        Ok(report) if report.changed() => log_changes(*report),
         Ok(_) => {}
         Err(error) => tracing::warn!(%error, "project_reconcile: cycle failed"),
     }

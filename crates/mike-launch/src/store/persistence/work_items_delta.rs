@@ -24,7 +24,6 @@ struct ActivityRecord {
     session_id: i64,
     agent_id: Option<String>,
     last_request_at: DateTime<Utc>,
-    main_last_request_at: Option<DateTime<Utc>>,
     last_edit_at: Option<DateTime<Utc>>,
 }
 
@@ -115,7 +114,6 @@ async fn reads(
                 session_db_id: a.session_id,
                 agent_id: a.agent_id,
                 last_request_at: a.last_request_at,
-                main_last_request_at: a.main_last_request_at,
                 last_edit_at: a.last_edit_at,
             })
             .collect(),

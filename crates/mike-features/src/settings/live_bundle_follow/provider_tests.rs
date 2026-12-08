@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use super::super::service::SettingsService;
-use super::super::{SettingsOverlay, meta_session_end, meta_turn_judge};
+use super::super::{meta_session_end, meta_turn_judge};
 use crate::change_log::ChangeSource;
 use crate::config::SettingsWriteGuard;
 use crate::store::persistence::PersistHandle;
@@ -39,9 +38,8 @@ async fn bundle_model(persist: &PersistHandle, id: i64) -> anyhow::Result<String
 }
 
 async fn service_for(persist: &PersistHandle) -> anyhow::Result<Arc<SettingsService>> {
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
     SettingsService::reconcile_on_startup(
-        overlay,
+        crate::mike_state::InForce::default(),
         Arc::new(Mutex::new(SettingsWriteGuard)),
         persist.clone(),
     )

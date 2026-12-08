@@ -25,7 +25,7 @@ pub async fn since_you_last_looked(
     run: &str,
     session: Uuid,
 ) -> Option<Vec<String>> {
-    if !state.feature_toggle_overlay.load().change_record_tail {
+    if !state.in_force.toggles().change_record_tail {
         return None;
     }
     let persist = state.persist()?;
@@ -67,7 +67,7 @@ async fn read_tail(persist: &PersistHandle, caller: &Caller) -> Option<Vec<Strin
 }
 
 pub async fn note_answer_tail(state: &BaseState, session: Uuid) -> Option<Vec<String>> {
-    if !state.feature_toggle_overlay.load().change_record_tail {
+    if !state.in_force.toggles().change_record_tail {
         return None;
     }
     session_tail_lines(state.persist()?, session).await

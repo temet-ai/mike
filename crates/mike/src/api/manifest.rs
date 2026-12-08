@@ -407,12 +407,12 @@ mod tests {
         state
             .steerer_openrouter_key
             .store(std::sync::Arc::new(None));
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 steerer: true,
                 ..Default::default()
-            },
-        ));
+            });
         let body = capabilities_json(inspect_router(state)).await?;
         let rows = body["capabilities"]
             .as_array()

@@ -91,6 +91,11 @@ pub async fn tick(persist: &PersistHandle, monitor: &mut Monitor) -> DbCostRepor
     monitor.finish(built, fetched)
 }
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "db_cost_monitor",
+    crate::worker_state::Cadence::Every(Duration::from_secs(60)),
+);
+
 pub fn spawn_db_cost_monitor(state: &AppState) {
     let Some(persist) = state.persist().cloned() else {
         tracing::debug!("db_cost: no persistence, not spawning");
@@ -100,6 +105,11 @@ pub fn spawn_db_cost_monitor(state: &AppState) {
     let period = Duration::from_secs(config.interval_secs.max(MIN_INTERVAL_SECS));
     let shutdown = state.shutdown();
     state.tracker.spawn(async move {
+        let spec = crate::worker_state::WorkerSpec {
+            cadence: crate::worker_state::Cadence::Every(period),
+            ..WORKER
+        };
+        let record = crate::worker_state::record(Some(&persist), spec).await;
         let mut monitor = Monitor::new(config);
         let mut ticker = interval(period);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -108,8 +118,11 @@ pub fn spawn_db_cost_monitor(state: &AppState) {
                 biased;
                 () = shutdown.cancelled() => break,
                 _ = ticker.tick() => {
+                    record.started();
                     let report = tick(&persist, &mut monitor).await;
+                    super::load_row::note(&persist, &report);
                     super::publish(report);
+                    record.ran(crate::worker_state::Ran::scheduled(false, crate::worker_state::DueReason::Scheduled)).await;
                 }
             }
         }

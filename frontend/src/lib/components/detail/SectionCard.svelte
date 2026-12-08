@@ -16,6 +16,7 @@
 		ariaLabel,
 		children,
 		headerActions,
+		titleAside,
 		collapsible = false,
 		sectionKey = '',
 		defaultCollapsed = false,
@@ -31,6 +32,8 @@
 		ariaLabel?: string;
 		children: Snippet;
 		headerActions?: Snippet;
+		/** Rendered on the title's line, after the title, for a short state of what the card holds. */
+		titleAside?: Snippet;
 		collapsible?: boolean;
 		sectionKey?: string;
 		defaultCollapsed?: boolean;
@@ -106,6 +109,9 @@
 				{/if}
 				{#if titleTooltip}
 					<TitleHint text={titleTooltip} {title} size={12} />
+				{/if}
+				{#if titleAside}
+					{@render titleAside()}
 				{/if}
 			</div>
 			{#if headerActions}

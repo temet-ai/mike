@@ -32,7 +32,7 @@ async fn next_feed_step(
     tokio::select! {
         () = token.cancelled() => false,
         received = feed.recv() => take_from_feed(fleet, tree, received).await,
-        () = tokio::time::sleep(POLL) => fleet.toggles.load().change_record,
+        () = tokio::time::sleep(POLL) => fleet.toggles.toggles().change_record,
     }
 }
 

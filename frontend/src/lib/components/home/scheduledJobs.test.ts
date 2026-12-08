@@ -80,6 +80,43 @@ describe('jobStatus', () => {
 });
 
 describe('rowView', () => {
+	it("shows a leased job's role status and an unleased job's worker status, reason in plain words", () => {
+		const leased = rowView(job({ role_status: 'holder_down' }), ctx).worker;
+		expect(leased?.word).toBe('machine down');
+		expect(leased?.tone).toBe('danger');
+		// A healthy worker shows no mark; its words join the job mark's tooltip.
+		const quiet = rowView(job({ role_status: 'quiet_on_schedule' }), ctx);
+		expect(quiet.worker).toBeNull();
+		expect(quiet.statusTip).toBe(
+			'The last run succeeded and none is overdue. Its worker is up and waits for its next window.'
+		);
+		expect(rowView(job({ role_status: 'running' }), ctx).worker).toBeNull();
+		expect(rowView(job({ role_status: null, worker_status: 'idle' }), ctx).worker).toBeNull();
+		expect(rowView(job({ role_status: 'held_by_nobody' }), ctx).worker?.word).toBe(
+			'nobody holds it'
+		);
+		expect(rowView(job({ role_status: 'build_predates_state' }), ctx).worker?.word).toBe(
+			'older build'
+		);
+		const declined = rowView(
+			job({ role_status: null, worker_status: 'declined', worker_status_reason: 'no_checkout' }),
+			ctx
+		).worker;
+		expect(declined?.word).toBe('not started: no checkout');
+		expect(declined?.tone).toBe('info');
+		const off = rowView(
+			job({ role_status: null, worker_status: 'off', worker_status_reason: 'disabled_setting' }),
+			ctx
+		).worker;
+		expect(off?.word).toBe('worker off');
+		expect(off?.tip).toContain('turned off in settings');
+		// Under a job that is itself off, an off worker adds nothing.
+		expect(
+			rowView(job({ enabled: false, state: 'off', role_status: 'off' }), ctx).worker
+		).toBeNull();
+		expect(rowView(job({ role_status: null, worker_status: null }), ctx).worker).toBeNull();
+	});
+
 	it('reads a last run that exited non-zero as failing, whatever the schedule says', () => {
 		const view = rowView(job({ state: 'ok', last_exit_code: 1 }), ctx);
 		expect(view.status).toBe('failing');
@@ -143,7 +180,9 @@ describe('rowView', () => {
 		});
 		const view = rowView(owned, { ...ctx, machineUuid: 'omit' });
 		expect(view.word).toBe('infra');
-		expect(view.statusTip).toBe('infra runs this job; this one does not.');
+		expect(view.statusTip).toBe(
+			'infra runs this job; this one does not. The machine that holds the role is up and its worker reports in.'
+		);
 		expect(view.runTip).toBe("infra runs this job. Run it from infra's mike.");
 	});
 

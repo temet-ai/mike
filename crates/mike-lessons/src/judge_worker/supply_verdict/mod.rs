@@ -19,16 +19,32 @@ use tokio::time::{MissedTickBehavior, interval};
 use crate::lesson_proposer::ProposerSettings;
 use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
-use crate::memory_workers::{self, SUPPLY_VERDICT, Skip};
+use crate::memory_workers::{SUPPLY_VERDICT, Skip};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::supplied_items::{NewVerdict, PendingVerdict};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec, find_or_open};
 pub use prompt::SYSTEM as SYSTEM_PROMPT;
 use prompt::{Answer, SYSTEM, schema, user_message, valid};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SUPPLY_VERDICT;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(SUPPLY_VERDICT, Cadence::Every(TICK_INTERVAL))
+    .role(&crate::worker_roles::SUPPLY_VERDICT)
+    .seed(seed_from_newest_verdict);
+
+pub fn seed_from_newest_verdict(
+    persist: &PersistHandle,
+) -> futures::future::BoxFuture<
+    '_,
+    Result<Option<DateTime<Utc>>, crate::store::persistence::PersistError>,
+> {
+    Box::pin(crate::store::persistence::judge::newest_supply_verdict_at(
+        persist.pool(),
+    ))
+}
 const BATCH: i64 = 25;
 const LOOKBACK_DAYS: i64 = 14;
 const SETTLE_MINUTES: i64 = 30;
@@ -55,6 +71,10 @@ pub struct Pass {
 }
 
 impl Pass {
+    pub fn is_empty(&self) -> bool {
+        self.judged == 0 && self.failed == 0
+    }
+
     pub fn counts(&self) -> Value {
         json!({
             "judged": self.judged,
@@ -130,7 +150,7 @@ pub fn spawn_supply_verdict(state: &AppState) {
     let state = state.clone();
     let shutdown = state.shutdown();
     state.tracker().spawn(async move {
-        seed_last_run(&persist).await;
+        find_or_open(Some(&persist), WORKER).await;
         let mut ticker = interval(TICK_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -145,14 +165,9 @@ pub fn spawn_supply_verdict(state: &AppState) {
     });
 }
 
-async fn seed_last_run(persist: &PersistHandle) {
-    let newest = crate::store::persistence::judge::newest_supply_verdict_at(persist.pool()).await;
-    memory_workers::seed(SUPPLY_VERDICT, newest.ok().flatten());
-}
-
 pub async fn run_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
     let tick = gated_tick(state, persist, now).await;
-    record(tick, now);
+    record(persist, tick, DueReason::Scheduled).await;
     tick
 }
 
@@ -164,7 +179,7 @@ pub(super) fn closed_gate(judge_lessons: bool, leader: bool) -> Option<Tick> {
 }
 
 async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let judge_lessons = state.feature_toggle_overlay.load().judge_lessons;
+    let judge_lessons = state.in_force.toggles().judge_lessons;
     let leader = judge_lessons && persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await;
     if let Some(skip) = closed_gate(judge_lessons, leader) {
         return skip;
@@ -174,13 +189,13 @@ async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let tick = if state.feature_toggle_overlay.load().judge_lessons {
+    let tick = if state.in_force.toggles().judge_lessons {
         let settings = ProposerSettings::load(persist).await;
         judge_with_model(state, persist, settings, now).await
     } else {
         Tick::Off
     };
-    record(tick, now);
+    record(persist, tick, DueReason::Manual).await;
     tick
 }
 
@@ -193,10 +208,17 @@ pub fn skip_of(tick: Tick) -> Result<Pass, Skip> {
     }
 }
 
-fn record(tick: Tick, now: DateTime<Utc>) {
+async fn record(persist: &PersistHandle, tick: Tick, due: DueReason) {
+    let record = find_or_open(Some(persist), WORKER).await;
     match skip_of(tick) {
-        Ok(pass) => memory_workers::record_ran(SUPPLY_VERDICT, Utc::now(), &pass.counts()),
-        Err(reason) => memory_workers::record_skip(SUPPLY_VERDICT, now, reason),
+        Ok(pass) => {
+            let mut ran = Ran::scheduled(pass.is_empty(), due);
+            if due == DueReason::Manual {
+                ran.trigger = crate::worker_state::Trigger::Manual;
+            }
+            record.ran(ran).await;
+        }
+        Err(reason) => record.skipped(reason.recorded()),
     }
 }
 
@@ -214,7 +236,7 @@ async fn judge_with_model(
         model: settings.effective_model,
         system: system_prompt(persist).await,
     };
-    memory_workers::mark_running(SUPPLY_VERDICT, Utc::now());
+    find_or_open(Some(persist), WORKER).await.started();
     let env = state.decision_env();
     match jev::JevJudge::new(&judge, env.as_ref()) {
         Some(decided) => Tick::Ran(judge_batch(persist, &decided, now).await),

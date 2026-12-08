@@ -230,7 +230,8 @@
 		container-type: inline-size;
 	}
 	.sj-list {
-		--sj-cols: minmax(10rem, 15rem) 8.5rem minmax(14rem, 1fr) 12rem 2.25rem 7.5rem;
+		--sj-cols: minmax(10rem, 15rem) minmax(8.5rem, min-content) minmax(14rem, 1fr) 12rem 2.25rem
+			7.5rem;
 		position: relative;
 		padding-inline: var(--space-3);
 	}

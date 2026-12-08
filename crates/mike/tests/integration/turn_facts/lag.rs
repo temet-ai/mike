@@ -1,7 +1,5 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use mike::dossier::worker::{DossierWorkerDeps, run_dossier_builder};
 use mike::feature_toggles::FeatureToggles;
 use mike::store::models::{ProxyEvent, RequestId};
@@ -50,10 +48,13 @@ async fn lagged_broadcast_is_recovered_by_backstop() -> anyhow::Result<()> {
     let deps = DossierWorkerDeps {
         base: None,
         persist: f.handle.clone(),
-        toggles: Arc::new(ArcSwap::from_pointee(FeatureToggles {
-            dossier_builder: true,
-            ..FeatureToggles::default()
-        })),
+        toggles: mike::mike_state::InForce::new(
+            FeatureToggles {
+                dossier_builder: true,
+                ..FeatureToggles::default()
+            },
+            mike::settings::SettingsOverlay::default(),
+        ),
         shutdown: shutdown.clone(),
     };
     let worker = tokio::spawn(run_dossier_builder(rx, deps));

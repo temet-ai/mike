@@ -83,7 +83,7 @@ fn features_settings_registered_meta_holds_moved_keys() {
 }
 
 #[test]
-fn features_settings_overlay_defaults_match_meta_defaults() {
+fn features_settings_defaults_match_meta_defaults() {
     super::register();
     let meta_default = |key: &str| {
         crate::settings::SETTINGS_META

@@ -25,6 +25,7 @@ fn record_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
         | LlmError::ProviderUnavailable { .. }
+        | LlmError::OutOfCredit { .. }
         | LlmError::Schema(_) => None,
     }
 }

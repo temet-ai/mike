@@ -30,6 +30,9 @@ pub(super) async fn run_startup_sequence(state: &AppState) -> Option<i64> {
 
     let boot = super::state_boot::load(state).await;
     let boot_id = super::state_boot::record_boot(state, &boot).await;
+    if let Some(boot_id) = boot_id {
+        crate::mike_state::set_current_boot(boot_id);
+    }
     super::state_boot::spawn_writer(state, &boot, boot_id);
 
     crate::startup::run_mailbox_reload(state).await;

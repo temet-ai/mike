@@ -1,8 +1,10 @@
 import type {
+	RoleStatus,
 	ScheduledJob,
 	ScheduledJobGroup,
 	ScheduledJobWindow,
-	ScheduledJobsResponse
+	ScheduledJobsResponse,
+	WorkerStatus
 } from '$lib/api/scheduledJobs';
 
 /** A Friday morning, after the night's jobs have run. */
@@ -165,6 +167,13 @@ const SPECS: Spec[] = [
 	}
 ];
 
+/** The jobs no worker lease covers; they report this machine's worker record instead of a role. */
+export const UNLEASED_JOBS: readonly string[] = [
+	'learning_promote',
+	'lessons_commit',
+	'kit_reviews'
+];
+
 const MIN = 60_000;
 const DAY = 86_400_000;
 
@@ -205,7 +214,10 @@ function build(spec: Spec, now: number): ScheduledJob {
 		fix: '',
 		group: spec.group,
 		window: spec.window,
-		enabled_key: spec.enabled_key
+		enabled_key: spec.enabled_key,
+		...(UNLEASED_JOBS.includes(spec.id)
+			? { role_status: null, worker_status: 'idle', worker_status_reason: null }
+			: { role_status: 'running', worker_status: null, worker_status_reason: null })
 	};
 }
 
@@ -237,4 +249,52 @@ export const iso = (ms: number): string => new Date(ms).toISOString();
 
 export function response(jobs: ScheduledJob[]): ScheduledJobsResponse {
 	return { machine_uuid: THIS_MACHINE, machine_name: 'omit', jobs };
+}
+
+/** Every role status a leased job can report, in the order the stories show them. */
+export const ROLE_STATUSES: readonly RoleStatus[] = [
+	'running',
+	'quiet_on_schedule',
+	'off',
+	'stopped',
+	'holder_down',
+	'held_by_nobody',
+	'retired',
+	'build_predates_state'
+];
+
+/** Every worker status an unleased job can report, each with the reason the server would send. */
+export const WORKER_STATUSES: readonly (readonly [WorkerStatus, string | null])[] = [
+	['declined', 'no_checkout'],
+	['off', 'disabled_setting'],
+	['not_started', null],
+	['running', null],
+	['idle', null]
+];
+
+/**
+ * One job per role status and per worker status: the real jobs first, then copies of a leased and an
+ * unleased job named for the status they carry, for the statuses left over.
+ */
+export function workerStatusJobs(now: number = NOW_DAY): ScheduledJob[] {
+	const jobs = realJobs(now);
+	const leased = jobs.filter((job) => !UNLEASED_JOBS.includes(job.id));
+	const unleased = jobs.filter((job) => UNLEASED_JOBS.includes(job.id));
+	const roleJobs = ROLE_STATUSES.map((status, i): ScheduledJob => {
+		const base = leased[i] ?? {
+			...leased[0]!,
+			id: `role_${status}`,
+			label: `Leased job, role ${status.replace(/_/g, ' ')}`
+		};
+		return { ...base, role_status: status, worker_status: null, worker_status_reason: null };
+	});
+	const workerJobs = WORKER_STATUSES.map(([status, reason], i): ScheduledJob => {
+		const base = unleased[i] ?? {
+			...unleased[0]!,
+			id: `worker_${status}`,
+			label: `Unleased job, worker ${status.replace(/_/g, ' ')}`
+		};
+		return { ...base, role_status: null, worker_status: status, worker_status_reason: reason };
+	});
+	return [...roleJobs, ...workerJobs];
 }

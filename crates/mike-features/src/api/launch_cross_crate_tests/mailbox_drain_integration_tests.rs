@@ -37,12 +37,12 @@ async fn drain_never_injects_a_dead_lettered_mailbox_row_regardless_of_redeliver
         let mut state =
             crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 mailbox_redelivery: redelivery_enabled,
                 ..crate::feature_toggles::FeatureToggles::default()
-            },
-        ));
+            });
         let session_uuid_str = to_uuid.to_string();
         {
             let mut store = state.store.write().await;

@@ -75,16 +75,12 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
         key_slot: Arc::new(ArcSwap::from_pointee(Some(secrecy::SecretString::new(
             "sk-test".to_string().into(),
         )))),
-        toggles: Arc::new(ArcSwap::from_pointee(
-            crate::feature_toggles::FeatureToggles::default(),
-        )),
+        toggles: crate::mike_state::InForce::default(),
         config: SteererConfig::default(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
         injection_gate: Arc::new(crate::injection::InjectionGate),
-        settings: Arc::new(ArcSwap::from_pointee(
-            crate::settings::SettingsOverlay::default(),
-        )),
+        settings: crate::mike_state::InForce::default(),
     };
     let mut debounce = HashMap::new();
     let mut breaker = CircuitBreaker::new(10, Duration::from_secs(30), Duration::from_secs(600));

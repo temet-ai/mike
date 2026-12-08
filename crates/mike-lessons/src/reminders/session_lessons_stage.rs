@@ -107,7 +107,7 @@ impl RequestStage for SessionLessonsStage {
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
         if crate::lesson_delivery::client_holds_lessons(
-            ctx.state.feature_toggle_overlay.load().mod_lesson_delivery,
+            ctx.state.in_force.toggles().mod_lesson_delivery,
             ctx.lesson_snapshot,
             ctx.session_id,
         ) {
@@ -119,8 +119,7 @@ impl RequestStage for SessionLessonsStage {
             return;
         }
         let holdings = ctx.lesson_snapshot.relevance.holdings();
-        if ctx.state.feature_toggle_overlay.load().mod_lesson_delivery
-            && holdings.is_declared(ctx.session_id)
+        if ctx.state.in_force.toggles().mod_lesson_delivery && holdings.is_declared(ctx.session_id)
         {
             if holdings.note_unreachable(ctx.session_id) {
                 tracing::warn!(

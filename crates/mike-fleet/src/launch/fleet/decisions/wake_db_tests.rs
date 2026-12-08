@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use arc_swap::ArcSwap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -10,6 +7,7 @@ use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
+use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::mailbox::ThreadedMessageInsert;
 
@@ -34,7 +32,7 @@ async fn stub(status: u16, body: Value) -> MockServer {
 
 struct Layer {
     decisions: FleetDecisions,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
+    toggles: InForce,
 }
 
 fn layer(server: &MockServer, fx: &DecisionsFixture, on: bool) -> anyhow::Result<Layer> {
@@ -44,16 +42,14 @@ fn layer(server: &MockServer, fx: &DecisionsFixture, on: bool) -> anyhow::Result
         Some(server.uri()),
         None,
     )?;
-    let toggles = Arc::new(ArcSwap::from_pointee(FeatureToggles {
-        decisions: on,
-        ..FeatureToggles::default()
-    }));
-    let decisions = FleetDecisions::new(
-        client,
-        fx.handle.clone(),
-        toggles.clone(),
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())),
+    let toggles = InForce::new(
+        FeatureToggles {
+            decisions: on,
+            ..FeatureToggles::default()
+        },
+        SettingsOverlay::default(),
     );
+    let decisions = FleetDecisions::new(client, fx.handle.clone(), toggles.clone());
     Ok(Layer { decisions, toggles })
 }
 
@@ -135,10 +131,10 @@ async fn flipping_the_toggle_off_releases_held_mail_and_the_next_decision_is_not
     let on = layer(&server, &fx, true)?;
     let held = queue(&fx, fx.peer, true).await?;
     assert!(honouring_with(&fx.handle, on.decisions.layer_on(), fx.worker).await);
-    on.toggles.store(Arc::new(FeatureToggles {
+    on.toggles.set_toggles(FeatureToggles {
         decisions: false,
         ..FeatureToggles::default()
-    }));
+    });
     assert!(!honouring_with(&fx.handle, on.decisions.layer_on(), fx.worker).await);
     assert!(
         !hold_with(
@@ -176,10 +172,10 @@ async fn flipping_the_toggle_on_makes_the_next_decision_hold_with_no_restart() -
         )
         .await
     );
-    off.toggles.store(Arc::new(FeatureToggles {
+    off.toggles.set_toggles(FeatureToggles {
         decisions: true,
         ..FeatureToggles::default()
-    }));
+    });
     assert!(
         hold_with(
             &fx.handle,

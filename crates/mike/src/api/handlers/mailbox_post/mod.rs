@@ -139,7 +139,7 @@ async fn deliver_send(
         crate::change_record::writers::spawn_mail_event(
             &state.tracker(),
             handle.clone(),
-            state.feature_toggle_overlay.load().change_record,
+            state.in_force.toggles().change_record,
             facts,
         );
     }

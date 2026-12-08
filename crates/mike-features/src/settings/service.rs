@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::{SettingsOverlay, apply_db_rows_to_overlay, validate_setting_value};
+use super::finish::{LiveConfigSlot, OverlayFinish};
+use super::validate_setting_value;
 use crate::change_log::{ChangeSource, current_build};
 use crate::config::SettingsWriteGuard;
-use crate::eval::bundles::{BundleCause, BundlePublisher};
+use crate::eval::bundles::BundlePublisher;
+use crate::mike_state::{InForce, ReloadCause};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[derive(Debug, thiserror::Error)]
@@ -58,15 +59,13 @@ impl MachineView {
 pub use super::validate::is_secret_setting_key;
 
 pub struct SettingsService {
-    pub overlay: Arc<ArcSwap<SettingsOverlay>>,
+    pub in_force: InForce,
 
     write_lock: Arc<Mutex<SettingsWriteGuard>>,
 
     pub persist: PersistHandle,
 
-    publisher: Option<Arc<BundlePublisher>>,
-
-    live_config: std::sync::OnceLock<Arc<crate::config::live::LiveConfig>>,
+    live_config: LiveConfigSlot,
 }
 
 impl SettingsService {
@@ -74,66 +73,55 @@ impl SettingsService {
         let _already_attached = self.live_config.set(live_config);
     }
 
-    fn refold_live_config(&self, rows: &[(String, serde_json::Value)]) {
-        if let Some(live_config) = self.live_config.get() {
-            live_config.refold(rows);
-        }
-    }
-
     pub async fn reconcile_on_startup(
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
+        in_force: InForce,
         write_lock: Arc<Mutex<SettingsWriteGuard>>,
         persist: PersistHandle,
     ) -> anyhow::Result<Arc<Self>> {
-        Self::reconcile_on_startup_with_bundles(overlay, write_lock, persist, None).await
+        Self::reconcile_on_startup_with_bundles(in_force, write_lock, persist, None).await
     }
 
     pub async fn reconcile_on_startup_with_bundles(
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
+        in_force: InForce,
         write_lock: Arc<Mutex<SettingsWriteGuard>>,
         persist: PersistHandle,
         publisher: Option<Arc<BundlePublisher>>,
     ) -> anyhow::Result<Arc<Self>> {
+        let live_config = LiveConfigSlot::default();
+        in_force.install_finish(Arc::new(OverlayFinish {
+            publisher,
+            live_config: live_config.clone(),
+        }));
+        persist.attach_in_force(&in_force);
         let service = Arc::new(Self {
-            overlay,
+            in_force,
             write_lock,
             persist,
-            publisher,
-            live_config: std::sync::OnceLock::new(),
+            live_config,
         });
-
-        {
-            let _guard = service.write_lock.lock().await;
-            let db_rows = service.persist.fetch_settings().await?;
-            let new_overlay = apply_db_rows_to_overlay(db_rows);
-            let new_overlay = service
-                .with_bundles(new_overlay, BundleCause::startup())
-                .await;
-            service.overlay.store(Arc::new(new_overlay));
-        }
-
+        service
+            .in_force
+            .reload(&service.persist, ReloadCause::Startup)
+            .await?;
         Ok(service)
     }
 
     pub async fn reload_from_db(&self) -> Result<(), PersistError> {
-        let _guard = self.write_lock.lock().await;
-        let rows = self.persist.fetch_settings().await?;
-        self.refold_live_config(&rows);
-        let new_overlay = apply_db_rows_to_overlay(rows);
-        let new_overlay = self.with_bundles(new_overlay, BundleCause::reload()).await;
-        self.overlay.store(Arc::new(new_overlay));
-        Ok(())
+        self.reload(ReloadCause::Reload).await
     }
 
-    async fn with_bundles(
-        &self,
-        mut overlay: SettingsOverlay,
-        cause: BundleCause,
-    ) -> SettingsOverlay {
-        if let Some(publisher) = &self.publisher {
-            overlay.bundles = Arc::new(publisher.resolve_ids(&overlay, cause).await);
+    async fn reload(&self, cause: ReloadCause) -> Result<(), PersistError> {
+        self.in_force.reload(&self.persist, cause).await.map(|_| ())
+    }
+
+    async fn reload_after_write(&self, key: &str, ids: &[i64]) {
+        let cause = ReloadCause::Setting {
+            key: key.to_owned(),
+            ids: ids.to_vec(),
+        };
+        if let Err(error) = self.reload(cause).await {
+            tracing::warn!(%error, key, "setting saved; the settings in force reload on the next change notice");
         }
-        overlay
     }
 
     pub async fn set(
@@ -206,6 +194,7 @@ impl SettingsService {
             .persist
             .delete_machine_setting_with_source(key, target, &source_json)
             .await?;
+        self.reload_after_write(key, &[]).await;
         Ok((target, deleted))
     }
 
@@ -252,26 +241,6 @@ impl SettingsService {
         Ok((target, source.to_setting_json(&current_build())))
     }
 
-    async fn refresh_overlay(&self, key: &str, ids: &[i64]) {
-        match self.persist.fetch_settings().await {
-            Ok(rows) => {
-                self.refold_live_config(&rows);
-                let new_overlay = apply_db_rows_to_overlay(rows);
-                let new_overlay = self
-                    .with_bundles(new_overlay, BundleCause::setting(key, ids.to_vec()))
-                    .await;
-                self.overlay.store(Arc::new(new_overlay));
-            }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    key,
-                    "settings: DB write succeeded but re-fetch for overlay update failed; overlay may lag by one tick"
-                );
-            }
-        }
-    }
-
     pub async fn set_for_machine_with_source(
         &self,
         key: &str,
@@ -292,7 +261,7 @@ impl SettingsService {
             return Ok(Vec::new());
         }
         let machines = self.persist.machines_now().await?;
-        let policy = self.overlay.load().llm_provider.clone();
+        let policy = self.in_force.settings().llm_provider.clone();
         let policy = policy.as_ref();
         super::capability_check::check(key, value, policy, &machines).map_err(|refusal| {
             SettingsServiceError::NotRunnable {
@@ -336,9 +305,7 @@ impl SettingsService {
             }
         };
 
-        if refreshes_overlay(meta) {
-            self.refresh_overlay(key, &ids).await;
-        }
+        self.reload_after_write(key, &ids).await;
 
         Ok(SetOutcome {
             value: validated,
@@ -350,12 +317,6 @@ impl SettingsService {
     pub async fn fetch_all(&self) -> Result<Vec<(String, serde_json::Value)>, PersistError> {
         self.persist.fetch_settings().await
     }
-}
-
-fn refreshes_overlay(meta: &super::SettingMeta) -> bool {
-    meta.scope == super::SettingScope::Session
-        || meta.applies == super::SettingApplies::NextCycle
-        || meta.applies == super::SettingApplies::NextMessage
 }
 
 fn validated_value(

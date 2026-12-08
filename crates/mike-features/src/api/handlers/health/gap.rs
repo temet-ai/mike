@@ -85,10 +85,6 @@ pub fn current(stored: &StoredSections, now: DateTime<Utc>) -> CaptureGapHealth 
     capture_gap_health(stored.capture_activity.as_ref(), now)
 }
 
-pub fn apply_gap_alarm(status: &'static str, alarm: bool) -> &'static str {
-    if alarm { "degraded" } else { status }
-}
-
 pub async fn read_activity(
     persist: &PersistHandle,
     now: DateTime<Utc>,

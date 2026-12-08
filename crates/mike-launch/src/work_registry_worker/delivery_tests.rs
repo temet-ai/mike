@@ -34,27 +34,18 @@ fn recorded(
 
 #[test]
 fn a_session_is_mailed_only_about_what_still_holds_after_the_rescan() {
-    let item = attention("stalled_wait", "job1@100");
+    let item = attention("agent_silent", "a1");
     assert!(current(None, &item).is_none());
     assert!(current(Some(&[]), &item).is_none());
-    assert!(current(Some(&[attention("stalled_wait", "job2@100")]), &item).is_none());
-    assert!(current(Some(&[attention("result_lost", "job1@100")]), &item).is_none());
-    assert!(current(Some(&[attention("stalled_wait", "job1@100")]), &item).is_some());
-}
-
-#[test]
-fn a_main_idle_notice_is_withdrawn_when_main_resumed_or_the_open_count_changed() {
-    let queued = attention("main_idle_with_open_work", "main@100#3a0j");
-    let resumed = attention("main_idle_with_open_work", "main@900#3a0j");
-    let fewer = attention("main_idle_with_open_work", "main@100#2a0j");
-    assert!(current(Some(&[resumed]), &queued).is_none());
-    assert!(current(Some(&[fewer]), &queued).is_none());
+    assert!(current(Some(&[attention("agent_silent", "a2")]), &item).is_none());
+    assert!(current(Some(&[attention("landed_polling", "a1")]), &item).is_none());
+    assert!(current(Some(&[attention("agent_silent", "a1")]), &item).is_some());
 }
 
 #[test]
 fn delivery_uses_the_message_as_of_the_rescan() {
-    let queued = attention("stalled_wait", "job1@100");
-    let mut fresh = attention("stalled_wait", "job1@100");
+    let queued = attention("agent_silent", "a1");
+    let mut fresh = attention("agent_silent", "a1");
     fresh.message = "as of delivery".to_owned();
     let found = current(Some(std::slice::from_ref(&fresh)), &queued);
     assert_eq!(found.map(|a| a.message.as_str()), Some("as of delivery"));
@@ -62,7 +53,7 @@ fn delivery_uses_the_message_as_of_the_rescan() {
 
 #[test]
 fn an_item_recorded_in_log_mode_is_mailed_once_deliver_mode_is_on() {
-    let item = attention("stalled_wait", "job1@100");
+    let item = attention("agent_silent", "a1");
     let existing = recorded(false, 0, None);
     let now = Utc::now();
     assert!(
@@ -78,9 +69,9 @@ fn an_item_recorded_in_log_mode_is_mailed_once_deliver_mode_is_on() {
 #[test]
 fn a_delivered_or_stale_item_is_not_mailed_again() {
     let now = Utc::now();
-    let item = attention("stalled_wait", "job1@100");
+    let item = attention("agent_silent", "a1");
     assert!(!wants_mail(true, &recorded(true, 0, None), &item, now));
-    let mut stale = attention("stalled_wait", "job1@100");
+    let mut stale = attention("agent_silent", "a1");
     stale.since = now - Duration::hours(5);
     assert!(!wants_mail(true, &recorded(false, 0, None), &stale, now));
 }
@@ -88,7 +79,7 @@ fn a_delivered_or_stale_item_is_not_mailed_again() {
 #[test]
 fn decide_old_pending_item_in_deliver_mode_settles_it_stale_once() {
     let now = Utc::now();
-    let mut old = attention("stalled_wait", "job1@100");
+    let mut old = attention("agent_silent", "a1");
     old.since = now - Duration::hours(5);
     let pending = recorded(false, 0, None);
     assert_eq!(decide(true, &old, &pending, now), Decision::SettleStale);
@@ -98,7 +89,7 @@ fn decide_old_pending_item_in_deliver_mode_settles_it_stale_once() {
     };
     assert_eq!(decide(true, &old, &settled, now), Decision::Nothing);
     assert_eq!(decide(false, &old, &pending, now), Decision::Nothing);
-    let fresh = attention("stalled_wait", "job1@100");
+    let fresh = attention("agent_silent", "a1");
     assert_eq!(decide(true, &fresh, &pending, now), Decision::Mail);
     assert_eq!(
         decide(true, &fresh, &delivered(&pending), now),
@@ -119,7 +110,7 @@ fn a_failing_item_waits_out_its_backoff_then_gives_up() {
         Retry::Exhausted,
         "an item past its attempts is left for the operator, not retried"
     );
-    let item = attention("stalled_wait", "job1@100");
+    let item = attention("agent_silent", "a1");
     assert!(!wants_mail(
         true,
         &recorded(false, 1, just_failed),

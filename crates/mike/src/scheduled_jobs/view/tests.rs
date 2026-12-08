@@ -1,6 +1,6 @@
 use super::super::jobs::{AUDIT, PROMOTE, SIX_HOURLY_FIXTURE, USAGE_AUDIT};
 use super::*;
-use crate::scheduled_jobs::status::Trigger;
+use crate::scheduled_jobs::control::Trigger;
 use chrono::TimeZone;
 use std::path::PathBuf;
 

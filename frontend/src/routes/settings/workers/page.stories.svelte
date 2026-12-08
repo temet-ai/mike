@@ -5,6 +5,7 @@
 	import type { FeatureDto, SettingMeta, SyncStatusDto } from '$lib/api/settings';
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import type { WorkersPageData } from './+page';
+	import type { HealthWorkerRecord } from '$lib/types';
 	import { ALARMS, BUNDLES } from '$lib/test-support/judgesFixtures';
 
 	const FEATURES: FeatureDto[] = [
@@ -172,6 +173,34 @@
 	};
 	const ALARM_LIST = [UNCLAIMED_ALARM, ...ALARMS];
 
+	/**
+	 * This machine's worker records: the lesson worker's last pass failed, the retention sweep is off
+	 * until the next restart while its switch is on, and the resync worker waits for its next pass.
+	 */
+	const WORKERS: HealthWorkerRecord[] = [
+		{
+			worker: 'lesson_worker',
+			role: null,
+			status: 'failing',
+			reason: null,
+			last_finished_at: '2026-12-08T03:00:00Z'
+		},
+		{
+			worker: 'retention_sweep',
+			role: null,
+			status: 'off',
+			reason: 'disabled_setting',
+			last_finished_at: '2026-12-07T04:00:00Z'
+		},
+		{
+			worker: 'resync_worker',
+			role: null,
+			status: 'idle',
+			reason: null,
+			last_finished_at: '2026-12-08T06:10:00Z'
+		}
+	];
+
 	function buildData(): WorkersPageData {
 		return {
 			features: FEATURES,
@@ -182,7 +211,8 @@
 			syncStatusError: null,
 			alarms: { total: ALARM_LIST.length, limit: 100, offset: 0, alarms: ALARM_LIST },
 			alarmsError: null,
-			bundles: BUNDLES
+			bundles: BUNDLES,
+			workers: WORKERS
 		};
 	}
 
@@ -311,6 +341,25 @@
 		);
 		await expect(retentionSwitch).not.toBeNull();
 		await expect(retentionSwitch?.getAttribute('aria-checked')).toBe('true');
+
+		const marks = new Map(
+			[...canvasElement.querySelectorAll<HTMLElement>('[data-slot="worker-card-status"]')].map(
+				(mark) => [mark.textContent?.trim(), mark.getAttribute('data-tone')]
+			)
+		);
+		// The harvester keeps no worker record, so three of the four cards carry a mark.
+		await expect([...marks.entries()]).toEqual([
+			['failing', 'danger'],
+			['off until restart', 'quiet'],
+			['idle', 'quiet']
+		]);
+		// The mark sits on the title's line, after the title, apart from the switch and its hint.
+		const status = canvasElement.querySelector('[data-slot="worker-card-status"]') as HTMLElement;
+		await expect(status.closest('.wc-actions')).toBeNull();
+		const title = status.closest('section')?.querySelector('.panel-hd') as HTMLElement;
+		await expect(status.getBoundingClientRect().left).toBeGreaterThan(
+			title.getBoundingClientRect().right
+		);
 
 		await expect(canvasElement.textContent).toContain('Relation detector');
 		await expect(canvasElement.textContent).toContain('Lesson relations: enabled');

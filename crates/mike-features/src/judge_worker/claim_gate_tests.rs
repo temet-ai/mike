@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use super::{CLAIM_BACKSTOP, ClaimGate, IMMEDIATE_SETTLE, note_claim, queue_unchanged, settle_for};
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -85,7 +85,7 @@ async fn queue_unchanged_after_an_empty_claim_until_a_judge_queue_notice() -> an
     let feed = ChangeFeed::new();
     let (_events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(&persist),
         rx,

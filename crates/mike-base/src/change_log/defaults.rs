@@ -15,8 +15,7 @@ pub fn code_defaults(config: &ProxyConfig) -> Value {
         };
         settings.insert(meta.key.to_owned(), value);
     }
-    let overlay = crate::feature_toggles::build_feature_toggle_overlay(config);
-    let toggles_now = overlay.load();
+    let toggles_now = crate::feature_toggles::boot_feature_toggles(config);
     let mut toggles = Map::new();
     for meta in TOGGLE_META {
         if let Some(enabled) = get_toggle_enabled(&toggles_now, meta.key) {

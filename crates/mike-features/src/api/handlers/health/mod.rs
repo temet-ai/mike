@@ -1,13 +1,18 @@
 use super::*;
 
 pub mod capture_outage;
+pub mod database_row;
 pub mod dto;
+pub mod facts;
+#[cfg(test)]
+mod fixture_tests;
 pub mod gap;
 pub mod judge;
 pub mod probe;
 pub mod rerank;
 #[cfg(test)]
 pub mod rerank_tests;
+pub mod state_section;
 pub mod stored;
 #[cfg(test)]
 pub mod unrecorded_captures_tests;
@@ -60,35 +65,25 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     let embedding = embedding_health(&state, &stored, embedding_state, now);
     let persistence = persistence_health(&state, persistence_state, capture);
     let llm = steering_health(&state);
-    let llm_failures_degrade_status = state
-        .settings_overlay
-        .load()
-        .health_llm_failures_degrade_status;
-    let status = compute_health_status(
-        SubsystemReadiness::new(persistence.enabled, persistence.reachable),
-        SubsystemReadiness::new(
-            state.embedding_service().is_available(),
-            embedding.reachable,
-        ),
-        llm.consecutive_failures,
-        llm_failures_degrade_status,
-        persistence.capture_stalled,
-    );
     let judge = judge::judge_health(&state);
-    let status = judge::apply_judge_alarm(status, judge.backlog_alarm);
     let capture_gap = gap::current(&stored, now);
-    let status = gap::apply_gap_alarm(status, capture_gap.alarm);
     let db_cost_report = crate::db_cost::current();
-    let status = crate::db_cost::health::apply_alarm(status, db_cost_report.as_deref());
+    let probes = probes_of(&state, &embedding, &persistence, &llm, &judge, &capture_gap);
+    let alerts = alerts_now(&probes, db_cost_report.as_deref(), now);
     let db_cost = crate::db_cost::health::health_section(db_cost_report.as_deref());
     let state_health = crate::state_store::health::health();
+    let section = state_section::build(
+        &state.in_force.load(),
+        &crate::mike_state::cache().current(),
+        &alerts,
+    );
 
     Json(HealthResponse {
         instance: InstanceHealth {
             instance_id: state.config().instance_id.clone(),
             boot_generation: state.config().boot_generation.clone(),
         },
-        status,
+        status: alerts.status,
         embedding,
         rerank: rerank_health(&state),
         persistence,
@@ -101,7 +96,69 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         db_cost,
         build: BuildIdentity::current(),
         process: ProcessIdentity::from_uptime(state.started_at.elapsed()),
+        state: section,
     })
+}
+
+fn alerts_now(
+    probes: &facts::Probes,
+    db_cost: Option<&crate::db_cost::report::DbCostReport>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> crate::mike_state::Alerts {
+    let probes = facts::Probes {
+        database_load: db_cost
+            .is_some_and(|report| report.status == crate::db_cost::report::ReportStatus::Degraded),
+        ..probes.clone()
+    };
+    facts::note(&probes, now);
+    crate::mike_state::evaluate(
+        &crate::mike_state::cache().current(),
+        &crate::mike_state::local::snapshot(),
+        now,
+    )
+}
+
+fn probes_of(
+    state: &AppState,
+    embedding: &EmbeddingHealth,
+    persistence: &PersistenceHealth,
+    llm: &SteeringHealth,
+    judge: &JudgeHealth,
+    capture_gap: &gap::CaptureGapHealth,
+) -> facts::Probes {
+    facts::Probes {
+        persistence_enabled: persistence.enabled,
+        persistence: Some(persistence.reachable_state),
+        capture_stalled: persistence.capture_stalled,
+        capture_fix: persistence.fix.clone(),
+        embedding_available: state.embedding_service().is_available(),
+        embedding: Some(embedding.reachable_state),
+        embedding_url: embedding.url.clone(),
+        llm_failures: llm.consecutive_failures,
+        llm_failures_degrade: state.in_force.settings().health_llm_failures_degrade_status,
+        judge_backlog: judge.backlog_alarm,
+        capture_gap: capture_gap.alarm,
+        database_load: false,
+    }
+}
+
+pub async fn observe(state: &AppState) {
+    let stored = stored::current();
+    let now = chrono::Utc::now();
+    let service = state.embedding_service();
+    let (embedding_state, persistence_state, capture) = tokio::join!(
+        probe::probe_embedding(&service, probe::LIVE_PROBE_DEADLINE),
+        probe::probe_persistence(state.persist(), probe::LIVE_PROBE_DEADLINE),
+        probe::probe_latest_capture(state.persist(), probe::LIVE_PROBE_DEADLINE),
+    );
+    let embedding = embedding_health(state, &stored, embedding_state, now);
+    let persistence = persistence_health(state, persistence_state, capture);
+    let llm = steering_health(state);
+    let judge = judge::judge_health(state);
+    let capture_gap = gap::current(&stored, now);
+    let probes = probes_of(state, &embedding, &persistence, &llm, &judge, &capture_gap);
+    let report = crate::db_cost::current();
+    alerts_now(&probes, report.as_deref(), now);
 }
 
 fn embedding_health(
@@ -190,18 +247,6 @@ fn steering_health(state: &AppState) -> SteeringHealth {
     }
 }
 
-pub async fn probe_embedding_reachable(embedding_service: &EmbeddingService) -> bool {
-    probe::probe_embedding_url(embedding_service, probe::CAPABILITY_PROBE_DEADLINE).await
-        == ProbeState::Ok
-}
-
-pub async fn probe_persistence_reachable(
-    persist: &crate::store::persistence::PersistHandle,
-) -> bool {
-    probe::probe_persistence(Some(persist), probe::CAPABILITY_PROBE_DEADLINE).await
-        == ProbeState::Ok
-}
-
 pub fn compute_capture_stalled(
     persistence_enabled: bool,
     last_capturable_request_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -220,36 +265,6 @@ pub fn compute_capture_stalled(
     match capture_write_age_secs {
         Some(age) => age > CAPTURE_STALL_WRITE_AGE_SECS,
         None => uptime_secs > CAPTURE_STALL_STARTUP_GRACE_SECS,
-    }
-}
-
-pub fn compute_health_status(
-    persistence: SubsystemReadiness,
-    embedding: SubsystemReadiness,
-    llm_consecutive_failures: u32,
-    llm_failures_degrade_status: bool,
-    capture_stalled: bool,
-) -> &'static str {
-    let llm_ok = !llm_failures_degrade_status || llm_consecutive_failures == 0;
-    if persistence.is_ok() && embedding.is_ok() && llm_ok && !capture_stalled {
-        "ok"
-    } else {
-        "degraded"
-    }
-}
-
-pub struct SubsystemReadiness {
-    enabled: bool,
-    reachable: bool,
-}
-
-impl SubsystemReadiness {
-    pub fn new(enabled: bool, reachable: bool) -> Self {
-        Self { enabled, reachable }
-    }
-
-    fn is_ok(&self) -> bool {
-        !self.enabled || self.reachable
     }
 }
 

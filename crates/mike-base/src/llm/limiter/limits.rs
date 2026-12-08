@@ -1,7 +1,4 @@
-use std::sync::Arc;
 use std::time::Duration;
-
-use arc_swap::ArcSwap;
 
 use crate::llm::budget::{RoleSharePcts, RoleShares};
 use crate::settings::SettingsOverlay;
@@ -91,14 +88,14 @@ impl LimiterLimits {
 
 pub enum LimitSource {
     Fixed(LimiterLimits),
-    Overlay(Arc<ArcSwap<SettingsOverlay>>),
+    InForce(crate::mike_state::InForce),
 }
 
 impl LimitSource {
     pub fn resolve(&self) -> LimiterLimits {
         match self {
             Self::Fixed(limits) => *limits,
-            Self::Overlay(overlay) => LimiterLimits::from_overlay(&overlay.load()),
+            Self::InForce(in_force) => LimiterLimits::from_overlay(&in_force.settings()),
         }
     }
 }

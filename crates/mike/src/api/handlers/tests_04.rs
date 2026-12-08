@@ -126,23 +126,23 @@ pub(crate) async fn get_sync_status_returns_default_snapshot() -> anyhow::Result
     let Json(status) = get_sync_status(State(state)).await;
 
     assert!(
-        status.last_run_at.is_none(),
+        status.resync.last_run_at.is_none(),
         "last_run_at must be None before any tick"
     );
     assert!(
-        !status.dest_reachable,
+        !status.resync.dest_reachable,
         "dest_reachable must default false before any tick"
     );
     assert!(
-        status.last_report.tables.is_empty(),
+        status.resync.last_report.tables.is_empty(),
         "last_report.tables must be empty before any successful drain"
     );
     assert_eq!(
-        status.last_report.total_rows, 0,
+        status.resync.last_report.total_rows, 0,
         "last_report.total_rows must be 0 before any successful drain"
     );
     assert!(
-        status.last_error.is_none(),
+        status.resync.last_error.is_none(),
         "last_error must be None before any failed tick"
     );
 

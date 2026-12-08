@@ -6,6 +6,11 @@ use std::time::Duration;
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 pub const REFRESH_READ_DEADLINE: Duration = Duration::from_secs(20);
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "health_refresher",
+    crate::worker_state::Cadence::Every(REFRESH_INTERVAL),
+);
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored<T> {
     pub value: T,
@@ -356,7 +361,9 @@ async fn probe_capture_pool(
 /// Notes a capture outage and returns the newest capture this process wrote.
 pub async fn note_capture_outage(state: &AppState) -> Option<chrono::DateTime<chrono::Utc>> {
     let (reading, newest_capture) = read_capture_outage(state).await?;
-    capture_outage::note_reading(reading);
+    if let Some(event) = capture_outage::note_reading(reading) {
+        super::database_row::write(state, &event);
+    }
     newest_capture
 }
 
@@ -382,10 +389,22 @@ fn outage_reading(
 }
 
 pub async fn refresh_once(state: &AppState) {
+    super::observe(state).await;
     let newest_capture = note_capture_outage(state).await;
     let readings = read_all(state, newest_capture).await;
     let next = current().renewed(readings, chrono::Utc::now());
     publish(next);
+}
+
+async fn refresh_recorded(state: &AppState, record: &crate::worker_state::WorkerRecord) {
+    record.started();
+    refresh_once(state).await;
+    record
+        .ran(crate::worker_state::Ran::scheduled(
+            false,
+            crate::worker_state::DueReason::Scheduled,
+        ))
+        .await;
 }
 
 pub fn spawn_health_refresher(state: &AppState) {
@@ -395,8 +414,9 @@ pub fn spawn_health_refresher(state: &AppState) {
     let owned = state.clone();
     let shutdown = state.shutdown();
     state.tracker.spawn(async move {
+        let record = crate::worker_state::record(owned.persist(), WORKER).await;
         refresh_on_ticks(shutdown, refresh_ticks(REFRESH_INTERVAL), || {
-            refresh_once(&owned)
+            refresh_recorded(&owned, &record)
         })
         .await;
     });

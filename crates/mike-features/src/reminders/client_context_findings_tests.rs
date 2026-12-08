@@ -24,9 +24,9 @@ use crate::store::updater::run_analysis_and_notify;
 async fn state_with_reminders(on: bool) -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.reminders = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 

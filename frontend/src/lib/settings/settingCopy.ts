@@ -281,7 +281,7 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'work_registry.wake_mode': {
 		description:
 			'What happens when a session needs attention: log it, or log it and deliver it to the session.',
-		hint: 'Cases: a result nobody received, a background job whose owner went quiet, an agent that landed its work and only polls, a main thread idle with open work. deliver sends it to the session’s mailbox, which wakes it.'
+		hint: 'Cases: an agent that has made no request for 15 minutes, and an agent that landed its work and only polls. Each agent is reported once. deliver sends it to the session’s mailbox, which wakes it.'
 	},
 	'semantic.allow_remote_embedding': {
 		description:

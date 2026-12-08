@@ -8,6 +8,7 @@ use crate::semantic::KnowledgeState;
 use crate::store::operator_turns::embed_closed_pending;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 mod idle_reap;
 pub mod knowledge;
@@ -99,6 +100,8 @@ const CIRCUIT_BREAKER_COOLDOWN_BASE: Duration = Duration::from_secs(300);
 
 const CIRCUIT_BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(3600);
 
+pub const WORKER: WorkerSpec = WorkerSpec::new("embed_backfill", Cadence::Every(TURN_INTERVAL));
+
 pub fn spawn_embed_backfill(state: &KnowledgeState) {
     let embedding = state.embedding_service();
     let Some(persist) = state.persist.clone() else {
@@ -118,6 +121,7 @@ pub fn spawn_embed_backfill(state: &KnowledgeState) {
 }
 
 async fn run(persist: PersistHandle, embedding: EmbeddingService, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     log_starting();
 
     let mut interval = tokio::time::interval(BACKFILL_INTERVAL);
@@ -144,13 +148,19 @@ async fn run(persist: PersistHandle, embedding: EmbeddingService, shutdown: Canc
             }
 
             _ = interval.tick() => {
-                run_one_tick(&persist, &embedding, &mut breaker).await;
+                if run_one_tick(&persist, &embedding, &mut breaker).await {
+                    record.ran(Ran::scheduled(false, DueReason::Scheduled)).await;
+                } else {
+                    record.skipped(Skip::BreakerOpen);
+                }
             }
 
             _ = turns.tick() => {
                 requeue_on_model_change(&persist, &embedding, &mut requeued_for).await;
                 if drain_gate.should_drain(&persist, Instant::now()) {
-                    drain_catchup(&persist, &embedding, &mut breaker, &shutdown).await;
+                    drain_recorded(&persist, &embedding, &mut breaker, &shutdown, &record).await;
+                } else {
+                    record.waiting();
                 }
             }
         }
@@ -247,16 +257,37 @@ fn log_shutdown_signalled() {
     tracing::debug!("embed_backfill: shutdown signalled, exiting");
 }
 
+async fn drain_recorded(
+    persist: &PersistHandle,
+    embedding: &EmbeddingService,
+    breaker: &mut CircuitBreaker,
+    shutdown: &CancellationToken,
+    record: &WorkerRecord,
+) {
+    let open = breaker.should_skip(Instant::now());
+    if !open {
+        record.started();
+    }
+    let written = drain_catchup(persist, embedding, breaker, shutdown).await;
+    if open {
+        record.skipped(Skip::BreakerOpen);
+    } else {
+        record
+            .ran(Ran::scheduled(written == 0, DueReason::Scheduled))
+            .await;
+    }
+}
+
 async fn run_one_tick(
     persist: &PersistHandle,
     embedding: &EmbeddingService,
     breaker: &mut CircuitBreaker,
-) {
+) -> bool {
     let now = Instant::now();
 
     if breaker.should_skip(now) {
         log_breaker_open();
-        return;
+        return false;
     }
     if breaker.is_probing(now) {
         log_breaker_probing();
@@ -264,9 +295,10 @@ async fn run_one_tick(
 
     if breaker.should_skip(Instant::now()) {
         log_vector_refresh_skipped();
-        return;
+        return false;
     }
     refresh_vectors_and_log(persist, embedding, breaker).await;
+    true
 }
 
 fn log_breaker_open() {

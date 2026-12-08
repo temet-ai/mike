@@ -70,7 +70,7 @@ pub(crate) async fn list_checks(State(state): State<AppState>) -> Result<Json<Va
         .collect();
     Ok(Json(json!({
         "checks": views,
-        "watch_enabled": state.feature_toggle_overlay.load().wright,
+        "watch_enabled": state.in_force.toggles().wright,
     })))
 }
 

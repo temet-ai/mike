@@ -1,6 +1,3 @@
-use std::sync::Arc;
-
-use arc_swap::ArcSwap;
 use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -9,6 +6,7 @@ use super::super::test_support::DecisionsFixture;
 use super::*;
 use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
+use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 
 fn picked(key: &str) -> Value {
@@ -40,11 +38,13 @@ fn decisions(server: &MockServer, fx: &DecisionsFixture) -> anyhow::Result<Fleet
     Ok(FleetDecisions::new(
         client,
         fx.handle.clone(),
-        Arc::new(ArcSwap::from_pointee(FeatureToggles {
-            decisions: true,
-            ..FeatureToggles::default()
-        })),
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay::default())),
+        InForce::new(
+            FeatureToggles {
+                decisions: true,
+                ..FeatureToggles::default()
+            },
+            SettingsOverlay::default(),
+        ),
     ))
 }
 

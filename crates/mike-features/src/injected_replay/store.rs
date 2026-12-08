@@ -9,8 +9,12 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 use super::InjectedBlockRegistry;
 use super::splice::InjectedBlocks;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(600);
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("injected_replay_store", Cadence::Every(EXPIRE_EVERY));
 
 fn stored_identity(identity: u64) -> i64 {
     i64::from_be_bytes(identity.to_be_bytes())
@@ -105,12 +109,23 @@ fn warn_expire_failed(err: &PersistError) {
 }
 
 pub async fn sweep(persist: &PersistHandle, machine: Uuid, registry: &InjectedBlockRegistry) {
+    let _ = sweep_once(persist, machine, registry).await;
+}
+
+async fn sweep_once(
+    persist: &PersistHandle,
+    machine: Uuid,
+    registry: &InjectedBlockRegistry,
+) -> Result<(), PersistError> {
     if let Err(err) = keep_lanes_in_use(persist, machine, registry).await {
-        return warn_keep_failed(&err);
+        warn_keep_failed(&err);
+        return Err(err);
     }
     if let Err(err) = expire_unused(persist, machine, registry).await {
         warn_expire_failed(&err);
+        return Err(err);
     }
+    Ok(())
 }
 
 pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBlockRegistry>) {
@@ -124,8 +139,10 @@ pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBloc
             tracing::warn!(
                 "injected replay: no machine identity, so stored records are not loaded"
             );
+            crate::worker_state::declined(Some(&persist), WORKER, Skip::NoHostMachine);
             return;
         };
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         match restore_stored(&persist, machine, &registry).await {
             Ok(loaded) => {
                 tracing::info!(loaded, "injected replay: restored the last hour's records");
@@ -135,7 +152,12 @@ pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBloc
             }
         }
         loop {
-            sweep(&persist, machine, &registry).await;
+            record.started();
+            let pass = Ran::scheduled(false, DueReason::Scheduled);
+            match sweep_once(&persist, machine, &registry).await {
+                Ok(()) => record.ran(pass).await,
+                Err(err) => record.failed(&err.to_string(), pass).await,
+            }
             tokio::select! {
                 () = shutdown.cancelled() => {
                     if let Err(err) = keep_lanes_in_use(&persist, machine, &registry).await {

@@ -37,16 +37,25 @@ pub mod verifier;
 pub mod verifier_precheck;
 
 use crate::state::AppState;
+use crate::worker_state::{Cadence, Skip, WorkerSpec};
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("steerer_fleet", Cadence::Event { backstop: None });
 
 pub fn spawn_steerer_fleet(state: &AppState) {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
 
     let config = state.config().steerer.clone();
+    let llm = build_openrouter_client(state, &config);
+    spawn_steerer_fleet_with(state, config, llm);
+}
 
-    let Some(llm) = build_openrouter_client(state, &config) else {
+pub fn spawn_steerer_fleet_with(
+    state: &AppState,
+    config: crate::config::steerer::SteererConfig,
+    llm: Option<crate::llm::OpenRouterClient>,
+) {
+    let Some(llm) = llm else {
+        crate::worker_state::declined(state.persist(), WORKER, Skip::NoClient);
         return;
     };
 
@@ -71,9 +80,7 @@ fn build_openrouter_client(
         Ok(client) => Some(
             client
                 .with_attribution(crate::llm::LlmRole::Steerer, state.llm_usage_sink.as_ref())
-                .with_live_settings(crate::settings::steerer_live_source(
-                    &state.settings_overlay,
-                )),
+                .with_live_settings(crate::settings::steerer_live_source(&state.in_force)),
         ),
         Err(e) => {
             tracing::warn!(error = %e, "steerer fleet: failed to build LLM client — not spawning");
@@ -93,14 +100,14 @@ fn fleet_args_from_state(
         store: state.store.clone(),
         persist: state.persist.clone(),
         steerer_registry: state.steerer_registry.clone(),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         llm,
         key_slot: state.steerer_openrouter_key.clone(),
         config,
         shutdown: state.shutdown.clone(),
         remote_control_streams: state.remote_control_streams.clone(),
         injection_gate: state.injection_gate.clone(),
-        settings: state.settings_overlay.clone(),
+        settings: state.in_force.clone(),
         live_config: Some(state.live_config.clone()),
     }
 }

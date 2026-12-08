@@ -10,6 +10,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::link_state::{self, SIDE_CALL_FALLBACK};
 use super::model_ref::{ModelRef, Provider};
+use super::openrouter::note_credit_outcome;
 use super::provider::local::LOCAL_BUSY;
 use super::saved_breaker::SavedBreaker;
 use super::{LlmError, OpenRouterClient};
@@ -141,7 +142,8 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::CeilingExceeded { .. }
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
-        | LlmError::UsageLimited { .. } => true,
+        | LlmError::UsageLimited { .. }
+        | LlmError::OutOfCredit { .. } => true,
         LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
     }
 }
@@ -277,7 +279,10 @@ impl SideCallChain {
     }
 
     fn note_failure(link: &Link, error: &LlmError) {
-        if is_local_busy(error) || is_limiter_refusal(error) {
+        if is_local_busy(error)
+            || is_limiter_refusal(error)
+            || matches!(error, LlmError::OutOfCredit { .. })
+        {
             return;
         }
         crate::machine_state::nudge_after_failure(link.provider, error);
@@ -402,6 +407,7 @@ impl SideCallChain {
             .client
             .attempt_verdict::<T>(ask.system, ask.user, ask.schema)
             .await;
+        note_credit_outcome(link.provider, &link.client.credit_scope(), &result);
         Some(match result {
             Ok((value, _usage)) => {
                 link.record(true);

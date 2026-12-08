@@ -52,7 +52,7 @@ async fn probe_openrouter(state: &AppState) -> Vec<CapabilityRow> {
 }
 
 async fn probe_local_llm(state: &AppState) -> Vec<CapabilityRow> {
-    let endpoint = LocalEndpoint::from_overlay(&state.settings_overlay.load());
+    let endpoint = LocalEndpoint::from_overlay(&state.in_force.settings());
     probe_local(&state.client, &endpoint, &endpoint.api_key()).await
 }
 
@@ -109,6 +109,11 @@ pub async fn run_pass(state: &AppState, only: Option<&[Capability]>) -> Vec<Capa
     .collect()
 }
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "machine_probe",
+    crate::worker_state::Cadence::Every(Duration::from_secs(PROBE_PERIOD_SECS)),
+);
+
 pub fn spawn(state: &AppState) {
     let Some(persist) = state.persist().cloned() else {
         tracing::debug!("machine probe: no persistence, not spawning");
@@ -144,9 +149,19 @@ async fn wake(
     }
 }
 
-async fn record(persist: &PersistHandle, rows: &[CapabilityRow]) {
-    if let Err(error) = persist.record_capabilities(rows).await {
-        tracing::warn!(%error, "machine probe: capabilities could not be recorded");
+async fn record(
+    persist: &PersistHandle,
+    rows: &[CapabilityRow],
+    worker: &crate::worker_state::WorkerRecord,
+) {
+    let pass =
+        crate::worker_state::Ran::scheduled(false, crate::worker_state::DueReason::Scheduled);
+    match persist.record_capabilities(rows).await {
+        Ok(()) => worker.ran(pass).await,
+        Err(error) => {
+            tracing::warn!(%error, "machine probe: capabilities could not be recorded");
+            worker.failed(&error.to_string(), pass).await;
+        }
     }
 }
 
@@ -156,6 +171,7 @@ async fn run(
     nudges: &Nudges,
     shutdown: CancellationToken,
 ) {
+    let worker = crate::worker_state::record(Some(persist), WORKER).await;
     let mut nudger = Nudger::default();
     let mut ticker = interval(Duration::from_secs(PROBE_PERIOD_SECS));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -165,11 +181,12 @@ async fn run(
             Wake::Skip => continue,
             Wake::Pass(only) => only,
         };
+        worker.started();
         let rows = tokio::select! {
             () = shutdown.cancelled() => return,
             rows = run_pass(state, only.as_deref()) => rows,
         };
         nudger.observe(&rows);
-        record(persist, &rows).await;
+        record(persist, &rows, &worker).await;
     }
 }

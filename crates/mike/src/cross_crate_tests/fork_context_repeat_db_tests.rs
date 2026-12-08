@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
@@ -72,10 +71,10 @@ impl Env {
         ])?;
         let state = AppState::new(config).await?;
         crate::state::serve_every_stage_for_tests(&state);
-        let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+        let mut toggles = (*state.in_force.toggles()).clone();
         toggles.self_identity_reminder = true;
         toggles.workspace_briefing = true;
-        state.feature_toggle_overlay.store(Arc::new(toggles));
+        state.in_force.set_toggles(toggles);
         let persist = state
             .persist()
             .cloned()

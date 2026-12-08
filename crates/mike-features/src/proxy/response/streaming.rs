@@ -207,10 +207,9 @@ fn spawn_store_updater_for(
             request_id,
             in_flight: state.in_flight.clone(),
             persist: state.persist().cloned(),
-            response_hook: state.lesson_hooks().response_hook(
-                &state.config(),
-                Some(state.feature_toggle_overlay.load().harvester),
-            ),
+            response_hook: state
+                .lesson_hooks()
+                .response_hook(&state.config(), Some(state.in_force.toggles().harvester)),
         },
         &state.tracker,
     );

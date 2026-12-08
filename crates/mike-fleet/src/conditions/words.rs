@@ -22,7 +22,7 @@ pub async fn judge(
     spec: &WordsSpec,
     now: DateTime<Utc>,
 ) -> Result<bool, String> {
-    if !state.feature_toggle_overlay.load().side_calls || !sql_check_due(row, now) {
+    if !state.in_force.toggles().side_calls || !sql_check_due(row, now) {
         return Ok(false);
     }
     let since = spec.since.unwrap_or(row.not_before);
@@ -66,7 +66,7 @@ async fn ask_the_chain(
     row: &ConditionRow,
     user: &str,
 ) -> Option<WordsAnswer> {
-    let models = state.settings_overlay.load().side_call_models.clone();
+    let models = state.in_force.settings().side_call_models.clone();
     let capabilities = persist.capabilities().await;
     let chain =
         SideCallChain::from_models(&models, &capabilities, |model| build_client(state, model));

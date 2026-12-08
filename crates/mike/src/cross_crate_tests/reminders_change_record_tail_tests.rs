@@ -1,6 +1,5 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::process::Command;
-use std::sync::Arc;
 
 use bytes::Bytes;
 
@@ -33,9 +32,9 @@ async fn state_with_tail(on: bool) -> anyhow::Result<crate::state::AppState> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record_tail = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 
@@ -227,9 +226,9 @@ async fn state_on_db(seat: &Seat, on: bool) -> anyhow::Result<crate::state::AppS
     crate::launch::cli::fleet_settings::install();
     let state = crate::state::AppState::new(config).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record_tail = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 

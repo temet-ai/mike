@@ -169,6 +169,13 @@ async fn probe(database_url: &str, connect_timeout: Duration) -> Result<(), Pers
 }
 
 impl PersistHandle {
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn unreachable_for_tests() -> Result<Self, PersistError> {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://mike@127.0.0.1:1/unreachable")?;
+        Ok(Self::from_pools(PoolClasses::single(pool)))
+    }
+
     pub fn from_pools(pools: PoolClasses) -> Self {
         Self {
             pool: pools.capture.clone(),

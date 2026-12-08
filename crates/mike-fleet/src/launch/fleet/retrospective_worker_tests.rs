@@ -1,12 +1,12 @@
 use super::{AUDIT_SETTLE, AuditGate, QueueGate};
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::proxy_event::RowChangedTable;
 use std::time::{Duration, Instant};
 
 fn fed_feed() -> ChangeFeed {
     let feed = ChangeFeed::default();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         None,
         rx,

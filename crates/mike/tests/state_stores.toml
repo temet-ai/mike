@@ -424,12 +424,6 @@ kind = "local"
 reason = "mcp_channel registry: connected peer addresses"
 
 [[store]]
-file = "crates/mike-base/src/memory_workers/mod.rs"
-name = "STATUS"
-kind = "display_only"
-reason = "memory worker status for the health page"
-
-[[store]]
 file = "crates/mike-base/src/metrics/install.rs"
 name = "HANDLE"
 kind = "local"
@@ -616,22 +610,6 @@ kind = "local"
 reason = "sessions to classify again after a missed write"
 
 [[store]]
-file = "crates/mike-base/src/store/persistence/settings_memo.rs"
-name = "SettingValues.resolved"
-kind = "cache_of"
-table = "config.settings"
-reason = "resolved settings per machine"
-clear_ok = [{ fn = "forget_settings", reason = "drops the memo after this process writes config.settings or config.machine_settings, and on each config reload" }]
-
-[[store]]
-file = "crates/mike-base/src/store/persistence/settings_memo.rs"
-name = "SettingValues.values"
-kind = "cache_of"
-table = "config.settings"
-reason = "setting values"
-clear_ok = [{ fn = "forget_settings", reason = "drops the memo after this process writes config.settings or config.machine_settings, and on each config reload" }]
-
-[[store]]
 file = "crates/mike-base/src/store/persistence/worker_leases.rs"
 name = "LeaseMemo.claims"
 kind = "cache_of"
@@ -752,8 +730,8 @@ reason = "eval prelabels with their record id"
 [[store]]
 file = "crates/mike-features/src/api/handlers/health/capture_outage.rs"
 name = "TRACKER"
-kind = "display_only"
-reason = "capture outage for the health page"
+kind = "local"
+reason = "this process's outage detector: it debounces readings and announces each down and recovery, which it writes to the state.dependencies database row"
 
 [[store]]
 file = "crates/mike-features/src/api/handlers/health/probe.rs"
@@ -1348,13 +1326,6 @@ kind = "derived"
 reason = "query embeddings, recomputed from the query text"
 
 [[store]]
-file = "crates/mike-knowledge/src/rerank_nightly/once.rs"
-name = "FINISHED_WINDOW"
-kind = "local"
-reason = "the last nightly rerank window finished"
-owner = "#629"
-
-[[store]]
 file = "crates/mike-knowledge/src/store/persistence/project_knowledge/memos.rs"
 name = "Remembered.entries"
 kind = "cache_of"
@@ -1496,12 +1467,6 @@ table = "decisions.records"
 reason = "lesson proposer prod answers, reached through prod_point"
 
 [[store]]
-file = "crates/mike-lessons/src/memory_keeper/health.rs"
-name = "HEALTH"
-kind = "display_only"
-reason = "memory keeper health for the health page"
-
-[[store]]
 file = "crates/mike-base/src/store/persistence/operator_turns/chunks.rs"
 name = "ChunkRoleIds.0"
 kind = "cache_of"
@@ -1577,12 +1542,6 @@ kind = "local"
 reason = "database URL, set once at startup"
 
 [[store]]
-file = "crates/mike/src/scheduled_jobs/status.rs"
-name = "STATUS"
-kind = "display_only"
-reason = "scheduled job status for the health page"
-
-[[store]]
 file = "crates/mike/src/serve/tracing_init.rs"
 name = "FILTER_HANDLE"
 kind = "local"
@@ -1625,3 +1584,99 @@ name = "WARNED"
 kind = "local"
 reason = "hosts already warned about, so a warning is logged once"
 
+[[store]]
+file = "crates/mike/src/scheduled_jobs/control.rs"
+name = "CONTROL"
+kind = "local"
+reason = "scheduler controls of this process: a pending Run now request, running since, the located checkout and script flags; run facts come from jobs.runs and the job's state.workers record"
+
+[[store]]
+file = "crates/mike/src/scheduled_jobs/control.rs"
+name = "IN_FORCE"
+kind = "local"
+reason = "the settings-in-force handle this process reads each job's switch from"
+
+[[store]]
+file = "crates/mike/src/scheduled_jobs/spec.rs"
+name = "NAMES"
+kind = "local"
+reason = "the fixed worker names of the compiled scheduled jobs"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/boot.rs"
+name = "CURRENT"
+kind = "cache_of"
+table = "state.boots"
+reason = "this process's own boot row id, set right after the boot insert"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/boot_live.rs"
+name = "EXPECTED"
+kind = "local"
+reason = "the worker names this build expects, written to state.boots.expected_workers"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/cache.rs"
+name = "CACHE"
+kind = "cache_of"
+table = "state.mike_now"
+reason = "mike's state for health, capabilities and the state route; refreshed on change and every 30 s"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/credit.rs"
+name = "SEEN"
+kind = "cache_of"
+table = "state.dependencies"
+reason = "this process's newest OpenRouter credit observation per key scope"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/credit.rs"
+name = "SINK"
+kind = "local"
+reason = "the handle and machine credit facts are written with"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/credit.rs"
+name = "CLEARED"
+kind = "local"
+reason = "which other machine's 402 this process has already answered with a success row, so each is cleared once; after a restart a clear is written at most once more"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/feed.rs"
+name = "FEED"
+kind = "cache_of"
+table = "state.boots"
+reason = "whether this process's change-feed pump runs; written to the boot row"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/listener.rs"
+name = "LISTENER"
+kind = "cache_of"
+table = "state.boots"
+reason = "the config listener's condition; written to the boot row"
+
+[[store]]
+file = "crates/mike-base/src/mike_state/local.rs"
+name = "LOCAL"
+kind = "local"
+reason = "this process's own probe facts, read by alerts::evaluate without the database"
+
+[[store]]
+file = "crates/mike-base/src/worker_state/hours.rs"
+name = "RECORDS"
+kind = "cache_of"
+table = "state.workers"
+reason = "the live worker records of this process and their unflushed hour counts"
+
+[[store]]
+file = "crates/mike-features/src/api/handlers/health/capture_outage.rs"
+name = "CURRENT"
+kind = "local"
+reason = "the outage detector's current reading, read by the health facts"
+
+[[store]]
+file = "crates/mike-features/src/db_cost/load_row.rs"
+name = "LAST"
+kind = "cache_of"
+table = "state.dependencies"
+reason = "the last database load condition written, so a row is written only on change"

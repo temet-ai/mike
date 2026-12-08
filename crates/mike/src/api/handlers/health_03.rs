@@ -8,12 +8,12 @@ mod capabilities_tests {
     async fn state_with_configured_key() -> anyhow::Result<AppState> {
         crate::llm::health::reset_for_test();
         let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 steerer: true,
                 ..crate::feature_toggles::FeatureToggles::default()
-            },
-        ));
+            });
         state
             .steerer_openrouter_key
             .store(std::sync::Arc::new(Some(SecretString::new(
@@ -27,6 +27,7 @@ mod capabilities_tests {
             .capabilities
             .iter()
             .find(|row| row.id == "steering")
+            .map(|out| &out.row)
             .ok_or_else(|| anyhow::anyhow!("capabilities response must carry a steering row"))
     }
 
@@ -134,12 +135,12 @@ mod capabilities_tests {
     async fn steering_inert_when_no_key_configured() -> anyhow::Result<()> {
         crate::llm::health::reset_for_test();
         let state = AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 steerer: true,
                 ..crate::feature_toggles::FeatureToggles::default()
-            },
-        ));
+            });
         state
             .steerer_openrouter_key
             .store(std::sync::Arc::new(None));
@@ -188,6 +189,31 @@ mod capabilities_tests {
         Ok(())
     }
 
+    fn status_with(
+        llm_failures: u32,
+        llm_failures_degrade: bool,
+        capture_stalled: bool,
+    ) -> &'static str {
+        use crate::api::handlers::health::facts::{Probes, embedding, others, persistence};
+        let now = chrono::Utc::now();
+        let probes = Probes {
+            persistence_enabled: true,
+            persistence: Some(crate::api::handlers::health::ProbeState::Ok),
+            capture_stalled,
+            llm_failures,
+            llm_failures_degrade,
+            ..Probes::default()
+        };
+        let facts = [persistence(&probes, None, now), embedding(&probes, now)]
+            .into_iter()
+            .flatten()
+            .chain(others(&probes, now))
+            .map(|fact| (fact.id, fact))
+            .collect();
+        let local = crate::mike_state::Local { facts };
+        crate::mike_state::evaluate(&crate::mike_state::cache().current(), &local, now).status
+    }
+
     #[test]
     fn capture_stalled_true_when_traffic_recent_and_writes_stale() {
         let now = chrono::Utc::now();
@@ -201,13 +227,7 @@ mod capabilities_tests {
             "recent traffic with a stale capture write must read as a real outage"
         );
         assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                0,
-                false,
-                stalled
-            ),
+            status_with(0, false, stalled),
             "degraded",
             "a stalled capture path must not report ok even though the pool itself is reachable"
         );
@@ -216,13 +236,7 @@ mod capabilities_tests {
     #[test]
     fn llm_failures_do_not_degrade_status_when_setting_is_off() {
         assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                7,
-                false,
-                false
-            ),
+            status_with(7, false, false),
             "ok",
             "LLM failures must not fold into the aggregate while the opt-in setting is off"
         );
@@ -231,24 +245,12 @@ mod capabilities_tests {
     #[test]
     fn llm_failures_degrade_status_when_setting_is_on() {
         assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                1,
-                true,
-                false
-            ),
+            status_with(1, true, false),
             "degraded",
             "opting in must restore the pre-change coupling exactly"
         );
         assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                0,
-                true,
-                false
-            ),
+            status_with(0, true, false),
             "ok",
             "opting in must not degrade on a healthy LLM tracker"
         );
@@ -266,16 +268,7 @@ mod capabilities_tests {
             !stalled,
             "no traffic in the last {CAPTURE_STALL_TRAFFIC_WINDOW_SECS}s means idle, not stalled"
         );
-        assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                0,
-                false,
-                stalled
-            ),
-            "ok"
-        );
+        assert_eq!(status_with(0, false, stalled), "ok");
     }
 
     #[test]
@@ -287,16 +280,7 @@ mod capabilities_tests {
         let stalled =
             compute_capture_stalled(true, last_request_at, capture_write_age_secs, 600, now);
         assert!(!stalled);
-        assert_eq!(
-            compute_health_status(
-                SubsystemReadiness::new(true, true),
-                SubsystemReadiness::new(false, false),
-                0,
-                false,
-                stalled
-            ),
-            "ok"
-        );
+        assert_eq!(status_with(0, false, stalled), "ok");
     }
 
     #[test]
@@ -372,13 +356,13 @@ mod capabilities_tests {
         let mut config = crate::config::ProxyConfig::for_tests_in_memory();
         config.embedding.enabled = false;
         let state = AppState::new(config).await?;
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 steerer: false,
                 weasel_intercept: false,
                 ..Default::default()
-            },
-        ));
+            });
         let Json(payload) = capabilities(State(state)).await;
 
         for (id, owning_page) in [

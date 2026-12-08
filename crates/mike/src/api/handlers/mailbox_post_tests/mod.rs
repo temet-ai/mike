@@ -1,7 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::seed_fleet_running;
-use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -172,9 +171,9 @@ impl Env {
     }
 
     fn tail(&self, on: bool) {
-        let mut toggles = (**self.state.feature_toggle_overlay.load()).clone();
+        let mut toggles = (*self.state.in_force.toggles()).clone();
         toggles.change_record_tail = on;
-        self.state.feature_toggle_overlay.store(Arc::new(toggles));
+        self.state.in_force.set_toggles(toggles);
     }
 }
 

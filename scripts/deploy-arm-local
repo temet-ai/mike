@@ -8,8 +8,9 @@
 # systemd user unit mike-arm-deploy, then returns; nobody waits on it. It builds with
 # `scripts/build-local-release aarch64-unknown-linux-gnu --deploy` in this checkout's one
 # build worktree (.claude/worktrees/deploy-aarch64-unknown-linux-gnu, which keeps its
-# target directory, so a commit rebuilds only what it changed) on every processor at the
-# lowest priority, installs it here with scripts/deploy-release-build --local, then copies
+# target directory, so a commit rebuilds only what it changed) at the lowest priority, with as
+# many jobs as the memory free at the start allows (heavy_build_memory_jobs; MIKE_BUILD_JOBS
+# overrides), installs it here with scripts/deploy-release-build --local, then copies
 # it to each host (default infra:projects/mike), moves that checkout's main forward to the
 # commit, and installs it there. After each install, here too, it waits up to 180s for that
 # machine's mike to report the build in machine state (mike machine wait) and fails the
@@ -27,6 +28,8 @@ die() { echo "deploy-arm-local: $*" >&2; exit 1; }
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/machine-wait.sh
 source "$script_dir/lib/machine-wait.sh"
+# shellcheck source=lib/heavy-build.sh
+source "$script_dir/lib/heavy-build.sh"
 # The mike deploy-release-build --local installs here; it asks the shared database whether
 # each machine has come up on the build.
 mike_cli="$HOME/.local/bin/mike"
@@ -48,7 +51,7 @@ done
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/mike/arm-deploy"
 mkdir -p "$state"
-export MIKE_BUILD_JOBS="${MIKE_BUILD_JOBS:-$(nproc)}"
+export MIKE_BUILD_JOBS="${MIKE_BUILD_JOBS:-$(heavy_build_memory_jobs)}"
 
 deploy_one() {
   local sha="$1" short="${1:0:9}" started=$SECONDS built pair host repo

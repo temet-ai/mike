@@ -18,7 +18,7 @@ fn handle() -> anyhow::Result<PersistHandle> {
 fn fed(handle: &PersistHandle) -> ChangeFeed {
     let feed = ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    crate::change_feed::spawn_change_feed(
+    crate::change_feed::spawn_change_feed_for_tests(
         &feed,
         Some(handle),
         rx,

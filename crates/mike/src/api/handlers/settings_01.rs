@@ -18,7 +18,7 @@ pub(crate) struct FeatureToggleErrorBody {
 }
 
 pub(crate) async fn list_features(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let overlay = state.feature_toggle_overlay.load();
+    let overlay = state.in_force.toggles();
     let features: Vec<FeatureToggleDto> = crate::feature_toggles::TOGGLE_META
         .iter()
         .map(|m| {

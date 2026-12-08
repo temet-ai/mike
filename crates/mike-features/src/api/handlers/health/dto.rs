@@ -60,6 +60,7 @@ pub struct HealthResponse {
     pub db_cost: Option<crate::db_cost::health::DbCostHealth>,
     pub build: BuildIdentity,
     pub process: ProcessIdentity,
+    pub state: super::state_section::StateSection,
 }
 
 #[derive(Serialize)]

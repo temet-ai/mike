@@ -18,9 +18,7 @@ async fn diagnostic_off_keeps_complete_capture_and_usage_without_duplicate_bodie
     else {
         return Ok(());
     };
-    h.state
-        .toggles
-        .store(std::sync::Arc::new(Default::default()));
+    h.state.toggles.set_toggles(Default::default());
     let response = routes(h.state.clone())
         .oneshot(Request::post("/codex/responses").body(Body::from(REQUEST))?)
         .await?;

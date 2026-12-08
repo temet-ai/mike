@@ -90,7 +90,7 @@ pub async fn get_guard(State(state): State<AppState>) -> Response {
     let modes = question_modes(persist, steerer_id).await;
     let config = guard_config(persist, steerer_id).await;
     let settings = GuardSettings::load(persist).await;
-    let live = state.settings_overlay.load().turn_judge_live_bundle_id > 0;
+    let live = state.in_force.settings().turn_judge_live_bundle_id > 0;
     let now = Utc::now();
     let window = GuardMetricsWindow {
         steerer_id,
@@ -119,7 +119,7 @@ pub async fn get_guard(State(state): State<AppState>) -> Response {
         })
         .collect();
     Json(json!({
-        "enabled": state.feature_toggle_overlay.load().turn_guard,
+        "enabled": state.in_force.toggles().turn_guard,
         "steerer_id": steerer_id,
         "steerer_enabled": steerer_enabled,
         "rubric_version": GUARD_RUBRIC_VERSION,

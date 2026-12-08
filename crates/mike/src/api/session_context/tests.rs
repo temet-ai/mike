@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -34,9 +33,9 @@ async fn context_non_uuid_session_is_400() -> anyhow::Result<()> {
 async fn context_answers_the_identity_block_tagged_with_its_stage() -> anyhow::Result<()> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.self_identity_reminder = true;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     let id = Uuid::new_v4().to_string();
     let Ok(Json(answer)) =
         post_session_context(State(state.clone()), Path(id.clone()), request()).await
@@ -65,12 +64,12 @@ async fn context_while_the_pool_is_stalled_answers_inside_the_prompt_budget() ->
     let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.self_identity_reminder = true;
     toggles.workspace_briefing = true;
     toggles.change_record_tail = true;
     toggles.reminders = true;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     state.persist = Some(handle.clone());
     let id = Uuid::new_v4().to_string();
     let stall = starve_pool(handle.pool(), Duration::from_secs(3)).await?;

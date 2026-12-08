@@ -2,17 +2,17 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::semantic::{EmbedderRow, SemanticWindow};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 use super::anchor_carry::{Carried, carry_anchors};
 use super::builder::{BuildReport, Builder};
@@ -31,10 +31,13 @@ const BREAKER_BASE: Duration = Duration::from_secs(300);
 const BREAKER_MAX: Duration = Duration::from_secs(3_600);
 const DIRECTIVE_BATCH: i64 = 64;
 
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("semantic", Cadence::Every(Duration::from_secs(300)));
+
 pub struct SemanticWorker {
     pub persist: PersistHandle,
     pub embedding: EmbeddingService,
-    pub toggles: Arc<ArcSwap<FeatureToggles>>,
+    pub toggles: InForce,
     pub handle: SemanticHandle,
     pub alarms: Arc<dyn DriftAlarms>,
     pub base: crate::base_state::BaseState,
@@ -325,7 +328,7 @@ impl SemanticWorker {
     }
 
     pub async fn tick(&self, state: &mut LoopState) -> Result<TickReport, SemanticError> {
-        if !self.toggles.load().semantic_context {
+        if !self.toggles.toggles().semantic_context {
             return Ok(TickReport {
                 status: "disabled".to_owned(),
                 ..TickReport::default()
@@ -375,23 +378,32 @@ impl SemanticWorker {
         });
     }
 
-    async fn guarded_tick(&self, state: &mut LoopState, breaker: &mut CircuitBreaker) {
+    async fn guarded_tick(
+        &self,
+        state: &mut LoopState,
+        breaker: &mut CircuitBreaker,
+        worker: &WorkerRecord,
+    ) {
+        worker.started();
         let result = self.tick(state).await;
         let ok = !matches!(&result, Err(e) if e.trips_breaker());
         breaker.record(ok, Instant::now());
         self.record(&result, breaker.should_skip(Instant::now()));
         log_tick(&result);
+        record_tick(worker, &result).await;
     }
 
     async fn run(self, shutdown: CancellationToken) {
+        let worker = crate::worker_state::record(Some(&self.persist), WORKER).await;
         let mut state = LoopState::default();
         let mut breaker = CircuitBreaker::new(BREAKER_THRESHOLD, BREAKER_BASE, BREAKER_MAX);
         loop {
             let interval = Duration::from_secs(self.handle.config().sweep_interval_secs.max(60));
             if breaker.should_skip(Instant::now()) {
                 state.breaker_was_open = true;
+                worker.skipped(Skip::BreakerOpen);
             } else {
-                self.guarded_tick(&mut state, &mut breaker).await;
+                self.guarded_tick(&mut state, &mut breaker, &worker).await;
             }
             tokio::select! {
                 biased;
@@ -402,6 +414,26 @@ impl SemanticWorker {
     }
 }
 
+async fn record_tick(worker: &WorkerRecord, result: &Result<TickReport, SemanticError>) {
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    match result {
+        Ok(report) if report.status == "disabled" => worker.skipped(Skip::ToggleOff),
+        Ok(report) => worker.ran(ran(report_is_empty(report))).await,
+        Err(e) if e.is_embedding_disabled() => worker.skipped(Skip::CannotServe),
+        Err(e) => worker.failed(&e.to_string(), ran(false)).await,
+    }
+}
+
+fn report_is_empty(report: &TickReport) -> bool {
+    report.build.turns == 0
+        && report.build.copied == 0
+        && report.build.embedded == 0
+        && report.directives == 0
+        && report.tagged == 0
+        && report.floors_written == 0
+        && report.drift_days == 0
+}
+
 pub fn spawn_semantic_worker(state: &KnowledgeState) {
     let Some(persist) = state.persist.clone() else {
         tracing::info!("semantic: not spawning, no persistence");
@@ -410,7 +442,7 @@ pub fn spawn_semantic_worker(state: &KnowledgeState) {
     let worker = SemanticWorker {
         persist,
         embedding: state.embedding_service(),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         handle: state.semantic(),
         alarms: state.drift_alarms.clone(),
         base: state.base.clone(),
@@ -427,7 +459,7 @@ pub async fn run_semantic_once(state: &KnowledgeState) -> anyhow::Result<TickRep
     let worker = SemanticWorker {
         persist,
         embedding: state.embedding_service(),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         handle: state.semantic(),
         alarms: state.drift_alarms.clone(),
         base: state.base.clone(),

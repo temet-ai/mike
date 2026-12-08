@@ -1,19 +1,18 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::{CheckRow, RecordedRun};
+use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 use crate::wright::{Cadence, CheckOutcome};
 
 pub(crate) mod bounded;
@@ -66,6 +65,8 @@ const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_
 const TICK: Duration = Duration::from_secs(5 * 60);
 const EVENT_DEBOUNCE: Duration = Duration::from_secs(30);
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("wright_watch", crate::worker_state::Cadence::Every(TICK)).role(LEASE_ROLE);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pass {
@@ -99,7 +100,7 @@ pub fn spawn_wright_worker(state: &AppState) {
         machine: None,
         repo_root: None,
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let events = state.event_tx.subscribe();
     state
         .tracker
@@ -123,20 +124,21 @@ async fn next_event(events: &mut Option<Receiver<ProxyEvent>>) -> Result<ProxyEv
 
 async fn run(
     mut ctx: WatchContext,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
+    toggles: InForce,
     events: Receiver<ProxyEvent>,
     shutdown: CancellationToken,
 ) {
     ctx.machine = ctx.persist.host_machine();
     ctx.repo_root = logs_collect::discover_root().await;
+    let record = crate::worker_state::record(Some(&ctx.persist), WORKER).await;
     let mut schedule = Schedule {
         events: Some(events),
         next_regular: Instant::now(),
         event_due: None,
     };
-    let mut enabled = toggles.load().wright;
+    let mut enabled = toggles.toggles().wright;
     loop {
-        let now_enabled = toggles.load().wright;
+        let now_enabled = toggles.toggles().wright;
         if now_enabled != enabled {
             log_toggled(now_enabled);
             schedule.restart(now_enabled);
@@ -153,10 +155,11 @@ async fn run(
             }
         }
         if !enabled {
+            record.skipped(Skip::ToggleOff);
             continue;
         }
         if let Some(kind) = schedule.due(Instant::now()) {
-            pass(&ctx, kind).await;
+            pass(&ctx, kind, &record).await;
         }
     }
 }
@@ -238,21 +241,38 @@ fn log_record_failed(check: &str, e: &PersistError) {
     tracing::warn!(error = %e, check, "wright: recording a check run failed");
 }
 
-pub(crate) async fn pass(ctx: &WatchContext, kind: Pass) {
+pub(crate) async fn pass(ctx: &WatchContext, kind: Pass, record: &WorkerRecord) {
     logs_collect::collect_on_regular(ctx, kind == Pass::Regular).await;
     if !ctx.persist.holds_worker_role(LEASE_ROLE, TICK).await {
+        record.skipped(Skip::LeaseHeldElsewhere);
         return;
     }
+    record.started();
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    let empty = match run_enabled_checks(ctx, kind).await {
+        Ok(empty) => empty,
+        Err(e) => {
+            log_checks_load_failed(&e);
+            return record.failed(&e.to_string(), ran(false)).await;
+        }
+    };
+    crate::wright::triage::run(&ctx.persist).await;
+    record.ran(ran(empty)).await;
+}
+
+async fn run_enabled_checks(ctx: &WatchContext, kind: Pass) -> Result<bool, PersistError> {
     let cadences: Vec<String> = cadences_for(ctx, kind)
         .await
         .into_iter()
         .map(|cadence| cadence.code().to_owned())
         .collect();
-    match ctx.persist.web().enabled_wright_checks(&cadences).await {
-        Ok(checks) => run_checks(ctx, &checks).await,
-        Err(e) => return tracing::warn!(error = %e, "wright: cannot load the enabled checks"),
-    }
-    crate::wright::triage::run(&ctx.persist).await;
+    let checks = ctx.persist.web().enabled_wright_checks(&cadences).await?;
+    run_checks(ctx, &checks).await;
+    Ok(checks.is_empty())
+}
+
+fn log_checks_load_failed(e: &PersistError) {
+    tracing::warn!(error = %e, "wright: cannot load the enabled checks");
 }
 
 async fn run_checks(ctx: &WatchContext, checks: &[CheckRow]) {

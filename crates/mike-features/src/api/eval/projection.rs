@@ -19,7 +19,7 @@ pub async fn project_after_gold(
     persist: &PersistHandle,
     labels: &[EvalLabelRow],
 ) {
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     if overlay.turn_judge_live_bundle_id <= 0 {
         return;
     }

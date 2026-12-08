@@ -61,6 +61,7 @@ mod request_body;
 mod request_deltas;
 mod request_transform;
 mod scheduled_jobs;
+mod scheduled_jobs_status;
 mod search_body;
 mod search_own;
 mod search_reminders;
@@ -151,10 +152,15 @@ pub(crate) use usage_workflows_01::*;
 pub(crate) use worker_toggles::*;
 
 mod capabilities;
+mod capabilities_facts;
 mod diagnostics;
 mod filter_dry_run;
 #[cfg(test)]
 mod health_03;
+#[cfg(test)]
+mod health_state_tests;
+#[cfg(test)]
+mod health_view_tests;
 mod mailbox_post;
 mod mailbox_post_fanout;
 mod mailbox_post_name;

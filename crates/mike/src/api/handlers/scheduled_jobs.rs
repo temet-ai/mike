@@ -1,5 +1,6 @@
 use super::*;
 use crate::scheduled_jobs::{JOBS, JobState, JobView, build_view, snapshot};
+use crate::store::persistence::state::mike_now::WorkerRoleRow;
 use uuid::Uuid;
 
 const INERT_AFTER_FAILURES: u32 = 3;
@@ -62,23 +63,23 @@ async fn gather(state: &AppState) -> ScheduledJobsResponse {
     let owners = lease_owners(state).await;
     let names = owner_names(state, &owners).await;
     let now = chrono::Utc::now();
-    let jobs = JOBS
-        .iter()
-        .map(|job| {
-            let owner = owners
+    let roles = worker_roles(state).await;
+    let mut jobs = Vec::with_capacity(JOBS.len());
+    for job in &JOBS {
+        let owner = owners
+            .iter()
+            .find(|(role, _)| role == job.name)
+            .map(|(_, machine)| *machine);
+        let mut view = build_view(job, &snapshot(state.persist(), job, now).await, owner, now);
+        view.owner_machine_name = view.owner_machine_uuid.and_then(|uuid| {
+            names
                 .iter()
-                .find(|(role, _)| role == job.name)
-                .map(|(_, machine)| *machine);
-            let mut view = build_view(job, &snapshot(job.name), owner, now);
-            view.owner_machine_name = view.owner_machine_uuid.and_then(|uuid| {
-                names
-                    .iter()
-                    .find(|(machine, _)| *machine == uuid)
-                    .map(|(_, name)| name.clone())
-            });
-            view
-        })
-        .collect();
+                .find(|(machine, _)| *machine == uuid)
+                .map(|(_, name)| name.clone())
+        });
+        super::scheduled_jobs_status::fill(&mut view, job, &roles);
+        jobs.push(view);
+    }
     ScheduledJobsResponse {
         machine_uuid,
         machine_name,
@@ -96,9 +97,13 @@ pub(crate) struct LoopJob {
     pub(crate) view: JobView,
 }
 
-pub(crate) fn loop_job(name: &str, now: chrono::DateTime<chrono::Utc>) -> Option<LoopJob> {
+pub(crate) async fn loop_job(
+    persist: Option<&crate::store::persistence::PersistHandle>,
+    name: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<LoopJob> {
     let job = JOBS.iter().find(|job| job.name == name)?;
-    let view = build_view(job, &snapshot(job.name), None, now);
+    let view = build_view(job, &snapshot(persist, job, now).await, None, now);
     Some(LoopJob {
         enabled_key: job.enabled_key,
         failing: view.state == JobState::Failing,
@@ -174,6 +179,17 @@ pub(crate) async fn scheduled_jobs_capability(state: &AppState) -> CapabilityRow
     scheduled_jobs_row(&gather(state).await.jobs)
 }
 
+async fn worker_roles(state: &AppState) -> Vec<WorkerRoleRow> {
+    let Some(persist) = state.persist() else {
+        return Vec::new();
+    };
+    persist
+        .read_worker_roles()
+        .await
+        .inspect_err(|e| tracing::debug!(error = %e, "scheduled jobs: no role status"))
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,7 +197,7 @@ mod tests {
     fn view(index: usize, state: JobState, failures: u32) -> JobView {
         let mut v = build_view(
             &JOBS[index],
-            &snapshot("test_only"),
+            &crate::scheduled_jobs::JobStatus::default(),
             None,
             chrono::Utc::now(),
         );

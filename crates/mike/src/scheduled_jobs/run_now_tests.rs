@@ -29,6 +29,14 @@ fn ready() -> JobStatus {
     }
 }
 
+fn ready_control() -> control::Control {
+    control::Control {
+        started: true,
+        root: Some(PathBuf::from("/srv/mike")),
+        ..control::Control::default()
+    }
+}
+
 fn reason_for(status: &JobStatus) -> Option<RefusalReason> {
     refusal(&PROMOTE, status).map(|refusal| refusal.reason)
 }
@@ -141,7 +149,7 @@ fn request_for_an_unknown_job_names_it_and_the_known_jobs() -> anyhow::Result<()
 #[test]
 fn request_is_queued_once_then_taken_by_the_worker_and_refused_while_running() -> anyhow::Result<()>
 {
-    status::update(QUEUED.name, |s| *s = ready());
+    control::update(QUEUED.name, |s| *s = ready_control());
     let first = request_job_run(&QUEUED, at(21, 30)).map_err(|r| anyhow::anyhow!(r.message))?;
     assert!(!first.already_requested);
     assert_eq!(first.run_requested_at, at(21, 30));
@@ -149,7 +157,7 @@ fn request_is_queued_once_then_taken_by_the_worker_and_refused_while_running() -
     assert!(again.already_requested);
     assert_eq!(again.run_requested_at, at(21, 30));
     assert!(take_request(QUEUED.name, at(21, 32)));
-    let taken = status::snapshot(QUEUED.name);
+    let taken = control::control(QUEUED.name);
     assert_eq!(taken.run_requested_at, None);
     assert_eq!(taken.running_since, Some(at(21, 32)));
     let Err(refusal) = request_job_run(&QUEUED, at(21, 33)) else {
@@ -161,7 +169,7 @@ fn request_is_queued_once_then_taken_by_the_worker_and_refused_while_running() -
 
 #[test]
 fn take_request_without_a_request_is_false_and_changes_nothing() {
-    status::update(IDLE.name, |s| *s = ready());
+    control::update(IDLE.name, |s| *s = ready_control());
     assert!(!take_request(IDLE.name, at(21, 30)));
-    assert_eq!(status::snapshot(IDLE.name), ready());
+    assert_eq!(control::control(IDLE.name), ready_control());
 }

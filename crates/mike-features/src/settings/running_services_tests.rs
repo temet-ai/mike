@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 use tokio::sync::Mutex;
 
-use super::running_services::{apply_stored_rows, sync_running_services};
+use super::running_services::apply_stored_rows;
 use crate::analysis::{EmbeddingConfig, EmbeddingService, RerankConfig, RerankService};
 use crate::config::{ProxyConfig, SettingsWriteGuard};
 use crate::state::AppState;
@@ -16,7 +16,7 @@ async fn machine(database_url: &str) -> anyhow::Result<AppState> {
     state.persist = Some(handle.clone());
     state.settings_service = Some(
         crate::settings::service::SettingsService::reconcile_on_startup(
-            state.settings_overlay.clone(),
+            state.in_force.clone(),
             Arc::new(Mutex::new(SettingsWriteGuard)),
             handle,
         )
@@ -30,7 +30,15 @@ async fn sync(state: &AppState) -> anyhow::Result<Vec<String>> {
         .persist
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("machine has no database handle"))?;
-    Ok(sync_running_services(persist, &state.embedding_service(), &state.rerank_service()).await?)
+    state
+        .in_force
+        .reload(persist, crate::mike_state::ReloadCause::Reload)
+        .await?;
+    Ok(apply_stored_rows(
+        &state.in_force.load().row_list(),
+        &state.embedding_service(),
+        &state.rerank_service(),
+    ))
 }
 
 #[tokio::test]
