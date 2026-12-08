@@ -115,8 +115,18 @@ async fn delete_session_embedding_of_other_model_keeps_the_current_models_vector
             .await?,
         0
     );
-    assert!(knowledge.session_embedding_status(old_uuid).await?.is_none());
-    assert!(knowledge.session_embedding_status(current_uuid).await?.is_some());
+    assert!(
+        knowledge
+            .session_embedding_status(old_uuid)
+            .await?
+            .is_none()
+    );
+    assert!(
+        knowledge
+            .session_embedding_status(current_uuid)
+            .await?
+            .is_some()
+    );
 
     pool.close().await;
     test_db.cleanup().await?;
@@ -161,7 +171,11 @@ async fn similarity_and_project_centroids_with_vectors_of_another_model_leave_th
         .into_iter()
         .map(|n| n.session_id)
         .collect();
-    assert_eq!(near, vec![b], "the old-model vectors are not compared with a");
+    assert_eq!(
+        near,
+        vec![b],
+        "the old-model vectors are not compared with a"
+    );
 
     assert_eq!(knowledge.refresh_project_centroids("test-model").await?, 1);
     let rows: Vec<(i64, String, i32)> = sqlx::query_as(

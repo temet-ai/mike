@@ -27,11 +27,12 @@ async fn refresh_session_embedding_inner(
         .await?;
 
     if let Some(overview_text) = overview {
-        let chunk_count = chunks.centroid.as_ref().map_or(0, |c| {
-            i32::try_from(c.chunk_count).unwrap_or(i32::MAX)
-        });
-        let vectors = match embedding_service
-            .embed_documents(&[overview_text.to_string()])
+        let chunk_count = chunks
+            .centroid
+            .as_ref()
+            .map_or(0, |c| i32::try_from(c.chunk_count).unwrap_or(i32::MAX));
+        let (embedded_with, vectors) = match embedding_service
+            .embed_documents_checked(&[overview_text.to_string()], |_| true)
             .await
         {
             Ok(v) => v,
@@ -52,7 +53,7 @@ async fn refresh_session_embedding_inner(
             .upsert_session_embedding(SessionEmbeddingWrite {
                 session_id,
                 embedding: &vector,
-                model: &model,
+                model: &embedded_with.model,
                 source: "overview",
                 chunk_count,
                 source_updated_at,

@@ -119,7 +119,15 @@ pub(super) async fn seed_chunk(
     embedding: &[f32],
     embedded_at: DateTime<Utc>,
 ) -> anyhow::Result<i64> {
-    seed_chunk_of_model(pool, turn_id, chunk_idx, embedding, embedded_at, "test-model").await
+    seed_chunk_of_model(
+        pool,
+        turn_id,
+        chunk_idx,
+        embedding,
+        embedded_at,
+        "test-model",
+    )
+    .await
 }
 
 pub(super) async fn seed_chunk_of_model(

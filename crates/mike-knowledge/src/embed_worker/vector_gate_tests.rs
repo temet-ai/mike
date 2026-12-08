@@ -132,7 +132,10 @@ async fn project_centroids_wait_until_a_session_embedding_changes() -> anyhow::R
     let fed = fed(&persist);
     let now = Utc::now();
     let embedding = embedding();
-    assert_eq!(stale_project_centroids(&persist, &embedding, false, now).await, 0);
+    assert_eq!(
+        stale_project_centroids(&persist, &embedding, false, now).await,
+        0
+    );
     assert!(persist.is_fresh(PROJECT_CENTROIDS_CURRENT, SESSION_VECTORS, now));
     fed.feed
         .record(RowChangedTable::SessionEmbeddingSources, None);

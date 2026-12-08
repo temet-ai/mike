@@ -92,7 +92,14 @@ async fn session_chunk_centroid_with_another_models_chunks_averages_only_the_cur
     let (session_pk, session_uuid) = seed_session(&pool, project_id, None, now).await?;
     let turn_id = seed_turn(&pool, session_pk, project_id).await?;
     let old_at = now - ChronoDuration::seconds(5);
-    seed_chunk(&pool, turn_id, 0, &planar_unit(0.0), now - ChronoDuration::seconds(10)).await?;
+    seed_chunk(
+        &pool,
+        turn_id,
+        0,
+        &planar_unit(0.0),
+        now - ChronoDuration::seconds(10),
+    )
+    .await?;
     seed_chunk_of_model(&pool, turn_id, 1, &planar_unit(90.0), old_at, "old-model").await?;
 
     let chunks = persist
@@ -109,7 +116,15 @@ async fn session_chunk_centroid_with_another_models_chunks_averages_only_the_cur
 
     let (only_old_pk, only_old_uuid) = seed_session(&pool, project_id, None, now).await?;
     let only_old_turn = seed_turn(&pool, only_old_pk, project_id).await?;
-    seed_chunk_of_model(&pool, only_old_turn, 0, &planar_unit(0.0), old_at, "old-model").await?;
+    seed_chunk_of_model(
+        &pool,
+        only_old_turn,
+        0,
+        &planar_unit(0.0),
+        old_at,
+        "old-model",
+    )
+    .await?;
     let only_old = persist
         .knowledge()
         .session_chunk_centroid(only_old_uuid, "test-model")

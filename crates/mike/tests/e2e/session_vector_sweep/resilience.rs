@@ -58,7 +58,12 @@ async fn sweep_continues_past_a_failing_candidate_to_embed_the_rest() -> anyhow:
     let (inspect_url2, shutdown2, state) =
         start_proxy_with_state(&upstream_mock.uri(), &test_db.database_url).await?;
     patch_embedding_setting(&inspect_url2, "embedding.enabled", serde_json::json!(true)).await?;
-    patch_embedding_setting(&inspect_url2, "embedding.model", serde_json::json!(SEED_MODEL)).await?;
+    patch_embedding_setting(
+        &inspect_url2,
+        "embedding.model",
+        serde_json::json!(SEED_MODEL),
+    )
+    .await?;
     patch_embedding_setting(
         &inspect_url2,
         "embedding.url",

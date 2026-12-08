@@ -59,7 +59,10 @@ async fn project_embedding_graph_populated_returns_nodes_and_siblings() -> anyho
             source_updated_at: now,
         })
         .await?;
-    persist.knowledge().refresh_project_centroids("test-model").await?;
+    persist
+        .knowledge()
+        .refresh_project_centroids("test-model")
+        .await?;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -156,7 +159,10 @@ async fn project_embedding_graph_last_status_prefers_live_request_over_stale_cac
             source_updated_at: now,
         })
         .await?;
-    persist.knowledge().refresh_project_centroids("test-model").await?;
+    persist
+        .knowledge()
+        .refresh_project_centroids("test-model")
+        .await?;
 
     let client = reqwest::Client::new();
     let resp = client
