@@ -299,8 +299,9 @@ async fn repo_location_on_machine_finds_own_root_another_machines_path_and_no_lo
         uuid::Uuid::new_v4(),
     );
     for (machine, root) in [(linux, &linux_root), (mac, &mac_root)] {
-        sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'm')")
+        sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
             .bind(machine)
+            .bind(format!("m-{machine}"))
             .execute(pool)
             .await?;
         sqlx::query(

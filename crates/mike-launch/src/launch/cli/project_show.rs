@@ -42,8 +42,7 @@ pub async fn run(config: &ProxyConfig, args: ShowArgs) -> anyhow::Result<()> {
         let until = args.until.unwrap_or_else(Utc::now);
         let since = args.since.unwrap_or(until - Duration::days(30));
         let breakdown = handle.breakdown(machine, since, until).await?;
-        print!("{}", render_breakdown(&breakdown, since, until));
-        return Ok(());
+        return write_report(&render_breakdown(&breakdown, since, until));
     }
     let selector = args
         .project
@@ -55,7 +54,14 @@ pub async fn run(config: &ProxyConfig, args: ShowArgs) -> anyhow::Result<()> {
     let sessions = handle
         .sessions_by_location(state.id, RECENT_PER_LOCATION)
         .await?;
-    print!("{}", render_project(&state, &sessions));
+    write_report(&render_project(&state, &sessions))
+}
+
+fn write_report(report: &str) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    out.write_all(report.as_bytes())?;
+    out.flush()?;
     Ok(())
 }
 
@@ -67,7 +73,7 @@ async fn unresolved_machine(
         None => Ok(handle.host_machine()),
         Some("all") => Ok(None),
         Some(name) => handle
-            .machine_by_name_or_uuid(name)
+            .machine_uuid_by_name_or_uuid(name)
             .await?
             .map(Some)
             .with_context(|| format!("no machine named {name}")),

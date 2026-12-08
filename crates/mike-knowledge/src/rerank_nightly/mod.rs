@@ -32,7 +32,7 @@ use candidates::candidates_phase;
 use grade::{Graded, grade_event};
 use tune::{Tuned, tune_if_due};
 
-const LEASE_ROLE: &str = "rerank_nightly";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::RERANK_NIGHTLY;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
 const GRADE_BATCH: i64 = 200;
 const SEARCH_CALLS_PER_PASS: usize = 100;

@@ -64,72 +64,51 @@ async fn run(persist: PersistHandle, claude_home: PathBuf, shutdown: Cancellatio
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut memo = ScanMemo::default();
     let mut legacy_merged = false;
-    let mut machine_recorded = false;
     loop {
         tokio::select! {
             biased;
             _ = shutdown.cancelled() => return,
             _ = interval.tick() => {
-                let once = OnceSteps { legacy_merged: &mut legacy_merged, machine_recorded: &mut machine_recorded };
-                tick(&persist, &claude_home, &mut memo, once).await;
+                tick(&persist, &claude_home, &mut memo, &mut legacy_merged).await;
             }
         }
     }
-}
-
-/// Steps a scan does once per process: each flag turns true when its step succeeds.
-/// The machine row is never removed while this machine runs, so recording it on
-/// every tick only repeated an insert that did nothing.
-struct OnceSteps<'a> {
-    legacy_merged: &'a mut bool,
-    machine_recorded: &'a mut bool,
 }
 
 async fn tick(
     persist: &PersistHandle,
     claude_home: &std::path::Path,
     memo: &mut ScanMemo,
-    once: OnceSteps<'_>,
+    legacy_merged: &mut bool,
 ) {
-    let Some(identity) = load_machine().await else {
+    let Some(machine) = joined_machine(persist) else {
         return;
     };
-    once_steps(persist, &identity, once).await;
-    match scan_machine(persist, identity.machine_uuid, claude_home, memo).await {
+    if !*legacy_merged {
+        *legacy_merged = merge_legacy(persist, machine).await;
+    }
+    match scan_machine(persist, machine, claude_home, memo).await {
         Ok(report) => log_report(&report),
         Err(error) => tracing::warn!(%error, "knowledge_scan: cycle failed"),
     }
-    record_origins(persist, identity.machine_uuid).await;
+    record_origins(persist, machine).await;
 }
 
-async fn once_steps(
-    persist: &PersistHandle,
-    identity: &crate::machine_identity::MachineIdentity,
-    once: OnceSteps<'_>,
-) {
-    if !*once.legacy_merged {
-        *once.legacy_merged =
-            crate::machine_identity::merge_legacy_at_startup(persist, identity).await;
+fn joined_machine(persist: &PersistHandle) -> Option<uuid::Uuid> {
+    let machine = persist.host_machine();
+    if machine.is_none() {
+        tracing::warn!(
+            "knowledge_scan: this server has not joined mike as a machine, skipping this cycle"
+        );
     }
-    if !*once.machine_recorded {
-        *once.machine_recorded = record_machine(persist, identity).await;
-    }
+    machine
 }
 
-async fn record_machine(
-    persist: &PersistHandle,
-    identity: &crate::machine_identity::MachineIdentity,
-) -> bool {
-    match persist
-        .ensure_machine(identity.machine_uuid, &identity.machine_name)
-        .await
-    {
-        Ok(()) => true,
-        Err(error) => {
-            tracing::warn!(%error, "knowledge_scan: recording this machine failed");
-            false
-        }
-    }
+async fn merge_legacy(persist: &PersistHandle, machine: uuid::Uuid) -> bool {
+    let identity = crate::machine_identity::MachineIdentity {
+        machine_uuid: machine,
+    };
+    crate::machine_identity::merge_legacy_at_startup(persist, &identity).await
 }
 
 async fn record_origins(persist: &PersistHandle, machine: uuid::Uuid) {
@@ -159,14 +138,4 @@ fn log_report(report: &ScanReport) {
         failed = report.failed,
         "knowledge_scan: cycle finished"
     );
-}
-
-async fn load_machine() -> Option<crate::machine_identity::MachineIdentity> {
-    match crate::machine_identity::load_default().await {
-        Ok(identity) => Some(identity),
-        Err(error) => {
-            tracing::warn!(%error, "knowledge_scan: no machine identity, skipping this cycle");
-            None
-        }
-    }
 }

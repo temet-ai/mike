@@ -30,8 +30,8 @@ impl ScopeFixture {
         let handle = PersistHandle::connect(&db.database_url).await?;
         let omit = Uuid::new_v4();
         let mac = Uuid::new_v4();
-        handle.ensure_machine(omit, "omit").await?;
-        handle.ensure_machine(mac, "mac").await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), omit).await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?;
         handle.set_host_machine(omit);
         Ok(Self {
             db,

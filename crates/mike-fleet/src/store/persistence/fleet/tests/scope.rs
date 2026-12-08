@@ -18,7 +18,7 @@ async fn host() -> anyhow::Result<Option<Host>> {
         return Ok(None);
     };
     let machine = Uuid::new_v4();
-    f.handle.ensure_machine(machine, "host").await?;
+    crate::store::persistence::test_support::seed_machine(f.handle.pool(), machine).await?;
     f.handle.set_host_machine(machine);
     let base = format!("/srv/fleet-scope-{}", machine.simple());
     Ok(Some(Host { f, machine, base }))

@@ -6,6 +6,22 @@ use uuid::Uuid;
 use crate::store::persistence::PersistError;
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ListedCondition {
+    #[serde(flatten)]
+    pub condition: ConditionRow,
+    pub machine_name: Option<String>,
+    pub machine_down: bool,
+}
+
+impl std::ops::Deref for ListedCondition {
+    type Target = ConditionRow;
+
+    fn deref(&self) -> &ConditionRow {
+        &self.condition
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ConditionRow {
     pub id: i64,
     pub condition_uuid: Uuid,

@@ -392,6 +392,20 @@ else
     "${SCRIPT_DIR}/deploy-proxy.sh" "--${BUILD_PROFILE}" ${FORCE_FLAG:+"${FORCE_FLAG}"}
 fi
 
+# ── Step 2b: confirm this machine's state shows the live build (#628) ───────
+# deploy-proxy.sh waits after a cutover; this also covers its no-cutover path (the live
+# binary was already this build), where nothing else confirms the machine is up on it.
+# shellcheck source=lib/machine-wait.sh
+source "${SCRIPT_DIR}/lib/machine-wait.sh"
+# The commit deploy-proxy.sh recorded as live, not HEAD now: a commit made during the build
+# is not what runs.
+LIVE_COMMIT="$(cat "${DEPLOY_DIR}/mike.deployed.commit" 2>/dev/null || true)"
+LIVE_COMMIT="${LIVE_COMMIT:-$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)}"
+if ! mike_machine_wait_or_fail "${DEPLOY_DIR}/mike.deployed" "${LIVE_COMMIT}" --self 180; then
+    echo "==> start-proxy: this machine's state does not show the live build — deploy FAILED." >&2
+    exit 1
+fi
+
 # ── Step 3: resolve ports from the deployed binary ───────────────────────────
 # print-config --shell emits the effective MIKE_* exports from the same config
 # the deployed binary resolved — authoritative port numbers for the SPA proxy.

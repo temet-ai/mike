@@ -171,7 +171,7 @@ impl Worker {
         let Some(persist) = &self.persist else {
             return;
         };
-        self.machine = persist.llm_machine_uuid().await;
+        self.machine = persist.host_machine();
         let Some(runs) = history::load(persist, self.job, self.machine).await else {
             return;
         };

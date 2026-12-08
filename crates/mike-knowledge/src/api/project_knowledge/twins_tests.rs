@@ -11,7 +11,7 @@ const REMOTE: &str = "github.com/temet-ai/traceroot";
 
 async fn locate(handle: &PersistHandle, project: i64, root: &str) -> anyhow::Result<()> {
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "host").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let location = handle
         .add_location(project, machine, root)
         .await?

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, name_source, host_name FROM projects.machines WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "name_source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "host_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3056dff51034854c08e31ad8f2da4ca331026ae8c7c9f77bf9f7095a10e2cd9f"
+}

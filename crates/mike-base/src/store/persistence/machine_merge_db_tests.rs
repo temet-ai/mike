@@ -32,7 +32,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
 impl Fixture {
     async fn location(&self, machine: Uuid, root: &str, minutes_ago: i32) -> anyhow::Result<Uuid> {
         sqlx::query(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, 'host')
+            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, 'host-' || $1::uuid::text)
              ON CONFLICT DO NOTHING",
         )
         .bind(machine)

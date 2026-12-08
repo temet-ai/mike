@@ -30,7 +30,7 @@ async fn a_location_on_this_machine_outranks_a_bare_project_path_and_a_shared_na
         return Ok(());
     };
     let host = Uuid::new_v4();
-    f.handle.ensure_machine(host, "host").await?;
+    crate::store::persistence::test_support::seed_machine(f.handle.pool(), host).await?;
     f.handle.set_host_machine(host);
     let duplicate = f
         .handle

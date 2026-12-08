@@ -66,7 +66,7 @@ async fn fresh_database_keeps_sentinel_after_stub_delete() -> anyhow::Result<()>
     let fx = Fixture::new().await?;
     let home = fx
         .handle
-        .ensure_machine_home_location(fx.machine, &fx.root("home"))
+        .ensure_home_location(fx.machine, &fx.root("home"))
         .await?;
 
     delete_stubs(&fx).await?;

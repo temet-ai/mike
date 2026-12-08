@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use chrono::{TimeDelta, Utc};
 use uuid::Uuid;
 
-use crate::machine_identity::MachineIdentity;
 use crate::state::AppState;
 use crate::state_store::session::REPLAY_CAPACITY;
 use crate::state_store::{queue, session_memos, worker_memos};
@@ -20,7 +19,7 @@ static WRITER_STOP: OnceLock<tokio_util::sync::CancellationToken> = OnceLock::ne
 pub(crate) struct BootLoad {
     pub open_links: serde_json::Value,
     pub load_ms: i32,
-    pub machine: Option<MachineIdentity>,
+    pub machine: Option<Uuid>,
 }
 
 pub(crate) async fn load(state: &AppState) -> BootLoad {
@@ -30,12 +29,9 @@ pub(crate) async fn load(state: &AppState) -> BootLoad {
     };
     session_memos().install_source(Arc::new(persist.clone()));
     crate::state_store::worker::install_worker_source(persist.clone());
-    let machine = crate::machine_identity::load_default()
-        .await
-        .map_err(|error| warn_load("machine identity", &error))
-        .ok();
+    let machine = persist.host_machine();
     let started = Instant::now();
-    let loading = load_rows(persist, machine.as_ref().map(|m| m.machine_uuid));
+    let loading = load_rows(persist, machine);
     if tokio::time::timeout(BOOT_LOAD_DEADLINE, loading)
         .await
         .is_err()
@@ -133,15 +129,8 @@ pub(crate) async fn record_boot(state: &AppState, boot: &BootLoad) -> Option<i64
         return None;
     }
     let persist = state.persist()?;
-    let machine = boot.machine.as_ref()?;
-    let ensured = persist
-        .ensure_machine(machine.machine_uuid, &machine.machine_name)
-        .await;
-    if let Err(error) = ensured {
-        error_boot_not_recorded(&error);
-        return None;
-    }
-    let row = boot_row(persist, &config, machine.machine_uuid, boot).await;
+    let machine = boot.machine?;
+    let row = boot_row(persist, &config, machine, boot).await;
     persist
         .insert_boot(&row)
         .await
@@ -187,14 +176,14 @@ pub(crate) fn spawn_writer(state: &AppState, boot: &BootLoad, boot_id: Option<i6
     if state.config().smoke_run {
         return;
     }
-    let (Some(persist), Some(machine)) = (state.persist().cloned(), boot.machine.as_ref()) else {
+    let (Some(persist), Some(machine)) = (state.persist().cloned(), boot.machine) else {
         return;
     };
     let queue = queue().clone();
     queue.set_accepting(true);
     let sink = Arc::new(PgStateSink {
         persist: persist.clone(),
-        machine: machine.machine_uuid,
+        machine,
     });
     let cancel = WRITER_STOP
         .get_or_init(tokio_util::sync::CancellationToken::new)

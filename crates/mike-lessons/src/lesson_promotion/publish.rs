@@ -91,13 +91,12 @@ fn installs(ledger: &Ledger) -> Vec<ReportedInstall> {
 
 pub(super) async fn report_installs(
     persist: &PersistHandle,
-    machine: (Uuid, &str),
+    machine: Uuid,
     ledger: &Ledger,
 ) -> Value {
     let rows = installs(ledger);
     let report = InstallReport {
-        machine_uuid: machine.0,
-        machine_name: machine.1,
+        machine_uuid: machine,
         installs: &rows,
     };
     match persist.lessons().record_skill_installs(report).await {

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.machines SET name = $2, name_source = 'operator'\n              WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b89f43f5812f2a3f0eb45146e9b74c785b749393a46ffa2606a45353d68b830d"
+}

@@ -30,9 +30,12 @@ pub async fn located_project(handle: &PersistHandle, label: &str) -> anyhow::Res
         Some(machine) => machine,
         None => {
             let machine = Uuid::new_v4();
-            handle
-                .ensure_machine(machine, &format!("host-{machine}"))
-                .await?;
+            mike::store::test_support::seed_named_machine(
+                handle.pool(),
+                machine,
+                &format!("host-{machine}"),
+            )
+            .await?;
             handle.set_host_machine(machine);
             machine
         }

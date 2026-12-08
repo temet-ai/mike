@@ -55,8 +55,11 @@ async fn named_source(
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.project_uuid.to_string(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: format!("header-{name}"),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             root_path: format!("/work/{name}"),
         })
         .await?;

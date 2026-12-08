@@ -12,7 +12,6 @@ pub use crate::store::persistence::project_identity::ProjectIdentity;
 pub struct LocationInput {
     pub project: String,
     pub machine_uuid: Uuid,
-    pub machine_name: String,
     pub root_path: String,
 }
 
@@ -51,18 +50,10 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self,
         input: &LocationInput,
     ) -> Result<Value, PersistError> {
-        if input.machine_name.trim().is_empty() || input.root_path.trim().is_empty() {
-            return Err(invalid("Machine name and root path must not be empty"));
+        if input.root_path.trim().is_empty() {
+            return Err(invalid("Root path must not be empty"));
         }
         let project = self.select_knowledge_project(&input.project).await?;
-        sqlx::query!(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-            ON CONFLICT(machine_uuid) DO UPDATE SET name = EXCLUDED.name",
-            input.machine_uuid,
-            &input.machine_name
-        )
-        .execute(self.pool())
-        .await?;
         let location = match self
             .add_location(project.id, input.machine_uuid, &input.root_path)
             .await?

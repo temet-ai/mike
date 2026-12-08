@@ -64,7 +64,7 @@ pub async fn machine_home_location(
     }
     let root = workspace_folder(cwd, &home, &claude_home(&home)).unwrap_or(home);
     persist
-        .ensure_machine_home_location(machine, &root.to_string_lossy())
+        .ensure_home_location(machine, &root.to_string_lossy())
         .await
 }
 

@@ -26,7 +26,7 @@ impl Seeded {
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
         let seed = PersistHandle::connect(&db.database_url).await?;
         let machine = crate::machine_identity::load_default().await?.machine_uuid;
-        seed.ensure_machine(machine, "host").await?;
+        crate::store::persistence::test_support::seed_machine(seed.pool(), machine).await?;
         Ok(Self {
             db,
             seed,

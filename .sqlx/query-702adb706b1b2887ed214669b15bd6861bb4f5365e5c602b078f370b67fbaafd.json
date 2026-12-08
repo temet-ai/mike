@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SET LOCAL mike.machine_rename = 'on'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "702adb706b1b2887ed214669b15bd6861bb4f5365e5c602b078f370b67fbaafd"
+}

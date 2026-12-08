@@ -44,13 +44,13 @@ async fn claim_first_machine_takes_the_role_and_renews_it() -> anyhow::Result<()
 
     assert!(
         handle
-            .claim_llm_worker_lease("steerer", machine, TIMEOUT)
+            .claim_llm_worker_lease("steerer", machine, TIMEOUT, &[])
             .await?
     );
     age_lease(handle.pool(), "steerer", 100).await?;
     assert!(
         handle
-            .claim_llm_worker_lease("steerer", machine, TIMEOUT)
+            .claim_llm_worker_lease("steerer", machine, TIMEOUT, &[])
             .await?
     );
 
@@ -80,19 +80,19 @@ async fn claim_other_machine_is_refused_while_the_heartbeat_is_fresh() -> anyhow
 
     assert!(
         handle
-            .claim_llm_worker_lease("session_judge", owner, TIMEOUT)
+            .claim_llm_worker_lease("session_judge", owner, TIMEOUT, &[])
             .await?
     );
     age_lease(handle.pool(), "session_judge", 170).await?;
     assert!(
         !handle
-            .claim_llm_worker_lease("session_judge", rival, TIMEOUT)
+            .claim_llm_worker_lease("session_judge", rival, TIMEOUT, &[])
             .await?
     );
     assert_eq!(holder_of(handle.pool(), "session_judge").await?, owner);
     assert!(
         handle
-            .claim_llm_worker_lease("eval", rival, TIMEOUT)
+            .claim_llm_worker_lease("eval", rival, TIMEOUT, &[])
             .await?,
         "a different role is independent"
     );
@@ -113,19 +113,19 @@ async fn claim_other_machine_takes_over_a_stale_lease() -> anyhow::Result<()> {
 
     assert!(
         handle
-            .claim_llm_worker_lease("judge_worker", owner, TIMEOUT)
+            .claim_llm_worker_lease("judge_worker", owner, TIMEOUT, &[])
             .await?
     );
     age_lease(handle.pool(), "judge_worker", 190).await?;
     assert!(
         handle
-            .claim_llm_worker_lease("judge_worker", rival, TIMEOUT)
+            .claim_llm_worker_lease("judge_worker", rival, TIMEOUT, &[])
             .await?
     );
     assert_eq!(holder_of(handle.pool(), "judge_worker").await?, rival);
     assert!(
         !handle
-            .claim_llm_worker_lease("judge_worker", owner, TIMEOUT)
+            .claim_llm_worker_lease("judge_worker", owner, TIMEOUT, &[])
             .await?,
         "the previous holder is refused once the new holder's heartbeat is fresh"
     );
@@ -144,8 +144,8 @@ async fn claim_two_machines_at_once_gives_the_role_to_exactly_one() -> anyhow::R
     let handle = PersistHandle::connect(&db.database_url).await?;
 
     let (first, second) = tokio::join!(
-        handle.claim_llm_worker_lease("lesson_proposer", Uuid::new_v4(), TIMEOUT),
-        handle.claim_llm_worker_lease("lesson_proposer", Uuid::new_v4(), TIMEOUT),
+        handle.claim_llm_worker_lease("lesson_proposer", Uuid::new_v4(), TIMEOUT, &[]),
+        handle.claim_llm_worker_lease("lesson_proposer", Uuid::new_v4(), TIMEOUT, &[]),
     );
     assert_eq!(
         [first?, second?].iter().filter(|held| **held).count(),
@@ -169,7 +169,7 @@ async fn claim_on_a_closed_pool_returns_an_error() -> anyhow::Result<()> {
 
     assert!(
         handle
-            .claim_llm_worker_lease("steerer", Uuid::new_v4(), TIMEOUT)
+            .claim_llm_worker_lease("steerer", Uuid::new_v4(), TIMEOUT, &[])
             .await
             .is_err()
     );
@@ -177,7 +177,7 @@ async fn claim_on_a_closed_pool_returns_an_error() -> anyhow::Result<()> {
     assert!(
         !handle
             .clone()
-            .with_llm_machine(Uuid::new_v4())
+            .as_machine(Uuid::new_v4())
             .holds_llm_role(LlmRole::Steerer, Duration::ZERO)
             .await,
         "a proxy that cannot reach the database must not run the role"
@@ -193,8 +193,8 @@ async fn holds_llm_role_only_the_first_machine_runs_a_role() -> anyhow::Result<(
     };
     let db = factory.acquire_isolated().await?;
     let base = PersistHandle::connect(&db.database_url).await?;
-    let mac = base.clone().with_llm_machine(Uuid::new_v4());
-    let omit = base.clone().with_llm_machine(Uuid::new_v4());
+    let mac = base.clone().as_machine(Uuid::new_v4());
+    let omit = base.clone().as_machine(Uuid::new_v4());
 
     assert!(mac.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
     assert!(!omit.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
@@ -233,12 +233,20 @@ async fn holds_worker_role_rival_of_a_live_holder_reads_without_running_the_clai
     };
     let db = factory.acquire_isolated().await?;
     let base = PersistHandle::connect(&db.database_url).await?;
-    let owner = base.clone().with_llm_machine(Uuid::new_v4());
-    let rival = base.clone().with_llm_machine(Uuid::new_v4());
+    let owner = base.clone().as_machine(Uuid::new_v4());
+    let rival = base.clone().as_machine(Uuid::new_v4());
 
-    assert!(owner.holds_worker_role("wright_watch", TIMEOUT).await);
+    assert!(
+        owner
+            .holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT)
+            .await
+    );
     assert_eq!(row_lock_xid(base.pool(), "wright_watch").await?, 0);
-    assert!(!rival.holds_worker_role("wright_watch", TIMEOUT).await);
+    assert!(
+        !rival
+            .holds_worker_role(&mike::worker_roles::WRIGHT_WATCH, TIMEOUT)
+            .await
+    );
     assert_eq!(
         row_lock_xid(base.pool(), "wright_watch").await?,
         0,
@@ -246,7 +254,7 @@ async fn holds_worker_role_rival_of_a_live_holder_reads_without_running_the_clai
     );
     assert!(
         !base
-            .claim_llm_worker_lease("wright_watch", Uuid::new_v4(), TIMEOUT)
+            .claim_llm_worker_lease("wright_watch", Uuid::new_v4(), TIMEOUT, &[])
             .await?
     );
     assert_ne!(
@@ -271,7 +279,7 @@ async fn holds_worker_role_rival_takes_a_stale_lease_over() -> anyhow::Result<()
     let rival = Uuid::new_v4();
 
     assert!(
-        base.claim_llm_worker_lease("rerank_nightly", owner, TIMEOUT)
+        base.claim_llm_worker_lease("rerank_nightly", owner, TIMEOUT, &[])
             .await?
     );
     age_lease(base.pool(), "rerank_nightly", 181).await?;
@@ -280,8 +288,8 @@ async fn holds_worker_role_rival_takes_a_stale_lease_over() -> anyhow::Result<()
     assert!(holder.is_some_and(|h| h.age >= TIMEOUT));
     assert!(
         base.clone()
-            .with_llm_machine(rival)
-            .holds_worker_role("rerank_nightly", Duration::ZERO)
+            .as_machine(rival)
+            .holds_worker_role(&mike::worker_roles::RERANK_NIGHTLY, Duration::ZERO)
             .await
     );
     assert_eq!(holder_of(base.pool(), "rerank_nightly").await?, rival);
@@ -301,7 +309,7 @@ async fn insert_llm_call_records_the_machine_that_made_the_call() -> anyhow::Res
     let machine = Uuid::new_v4();
     let handle = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(machine);
+        .as_machine(machine);
 
     let id = handle
         .insert_llm_call(LlmCallInsert {

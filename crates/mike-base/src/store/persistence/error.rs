@@ -56,6 +56,12 @@ pub enum PersistError {
 
     #[error("{0}")]
     UnknownProject(String),
+
+    #[error("machine {0} has not joined mike; start mike there")]
+    MachineNotJoined(uuid::Uuid),
+
+    #[error("boot {0} has no row in state.boots")]
+    BootNotFound(i64),
 }
 
 #[cfg(test)]

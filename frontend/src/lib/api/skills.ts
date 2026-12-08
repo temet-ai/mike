@@ -45,8 +45,14 @@ export interface SkillProjectsResponse {
 	waiting: number;
 }
 
+/** The machine a skill was written on: its uuid, and its name when it has one. */
+export interface SkillInstallMachine {
+	uuid: string;
+	name: string | null;
+}
+
 export interface SkillInstall {
-	machine_name: string;
+	machine: SkillInstallMachine;
 	path: string;
 	draft_id: number | null;
 	first_written: string;

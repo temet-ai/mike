@@ -21,7 +21,7 @@ impl PersistHandle {
         locate_within(self.pool(), machine, path, floor).await
     }
 
-    pub async fn machine_by_name_or_uuid(
+    pub async fn machine_uuid_by_name_or_uuid(
         &self,
         machine: &str,
     ) -> Result<Option<Uuid>, PersistError> {

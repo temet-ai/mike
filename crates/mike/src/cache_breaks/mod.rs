@@ -22,7 +22,7 @@ use detect::{Candidate, Kind, Verdict};
 use store::Found;
 
 const TICK: Duration = Duration::from_secs(60);
-const LEASE_ROLE: &str = "prompt_cache_scan";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::PROMPT_CACHE_SCAN;
 const BATCH_IDS: i64 = 2_000;
 const BACKFILL_DAYS: i64 = 7;
 

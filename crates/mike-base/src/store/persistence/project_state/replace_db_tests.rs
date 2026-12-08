@@ -402,7 +402,7 @@ async fn replace_keeps_machine_home_descendant() -> anyhow::Result<()> {
     let home = format!("/home/fixture-{}", Uuid::new_v4().simple());
     let location = fx
         .handle
-        .ensure_machine_home_location(fx.machine, &home)
+        .ensure_home_location(fx.machine, &home)
         .await?
         .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
     let home_project: i64 =

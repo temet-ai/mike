@@ -194,9 +194,12 @@ async fn register_by_absolute_cwd_resolves_the_project_whose_location_holds_it()
 
     let unique = uuid::Uuid::new_v4();
     let machine = uuid::Uuid::new_v4();
-    handle
-        .ensure_machine(machine, &format!("host-{unique}"))
-        .await?;
+    mike::store::test_support::seed_named_machine(
+        handle.pool(),
+        machine,
+        &format!("host-{unique}"),
+    )
+    .await?;
     handle.set_host_machine(machine);
     let root = format!("/srv/tester-{unique}/projects/temet/temet-proxy");
     let project = handle

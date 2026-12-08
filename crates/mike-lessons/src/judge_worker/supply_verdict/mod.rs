@@ -27,7 +27,7 @@ use crate::store::persistence::supplied_items::{NewVerdict, PendingVerdict};
 pub use prompt::SYSTEM as SYSTEM_PROMPT;
 use prompt::{Answer, SYSTEM, schema, user_message, valid};
 
-const LEASE_ROLE: &str = "supply_verdict";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SUPPLY_VERDICT;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
 const BATCH: i64 = 25;
 const LOOKBACK_DAYS: i64 = 14;

@@ -111,7 +111,7 @@ async fn knowledge_roots_follow_move_for_checkout_memory_worktree_and_outside() 
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project = seed_project(handle.pool(), "/test/knowledge-roots").await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "host").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let main = location(&handle, project, machine, "/work/old").await?;
     let tree = location(&handle, project, machine, "/work/old/.claude/worktrees/wt").await?;
     let skills = registered(&handle, main, "skills", "/work/old/.claude/skills").await?;
@@ -168,7 +168,7 @@ async fn knowledge_source_inserted_by_old_scanner_is_classified() -> anyhow::Res
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project = seed_project(handle.pool(), "/test/old-scanner").await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "host").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let at = location(&handle, project, machine, "/work/app").await?;
     let memory_root = "/home/u/.claude/projects/-work-app/memory";
     let cases = [
@@ -224,7 +224,7 @@ async fn old_scanner_reroot_of_classified_source_is_reclassified() -> anyhow::Re
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project = seed_project(handle.pool(), "/test/reroot").await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "host").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     let at = location(&handle, project, machine, "/work/app").await?;
     let source = registered(&handle, at, "skills", "/work/app/.claude/skills").await?;
     assert_eq!(

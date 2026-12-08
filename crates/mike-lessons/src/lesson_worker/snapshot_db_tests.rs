@@ -79,8 +79,8 @@ async fn lesson_snapshot_same_project_two_machines_same_lessons() -> anyhow::Res
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
     let (omit, mac) = (Uuid::new_v4(), Uuid::new_v4());
-    handle.ensure_machine(omit, "omit").await?;
-    handle.ensure_machine(mac, "mac").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), omit).await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), mac).await?;
     let tag = Uuid::new_v4().simple().to_string();
     let linux_root = format!("/mnt/data/projects/app-{tag}");
     let mac_root = format!("/Users/dev/projects/app-{tag}");

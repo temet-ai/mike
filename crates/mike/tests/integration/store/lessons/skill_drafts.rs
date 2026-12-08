@@ -23,7 +23,7 @@ pub(super) async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let handle = PersistHandle::connect(&db.database_url).await?;
     let project_id = test_support::seed_project(handle.pool(), "/tmp/skill-drafts").await?;
     let host = uuid::Uuid::new_v4();
-    handle.ensure_machine(host, "skill-drafts-host").await?;
+    mike::store::test_support::seed_machine(handle.pool(), host).await?;
     handle.set_host_machine(host);
     let added = handle.add_location(project_id, host, CHECKOUT).await?;
     anyhow::ensure!(added.location().is_some(), "{CHECKOUT}: {added:?}");

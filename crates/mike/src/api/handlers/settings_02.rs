@@ -31,8 +31,9 @@ pub(crate) async fn put_steerer_openrouter_key(
         );
     }
 
-    let base_url = state.config().steerer.openrouter_base_url.clone();
-    if let Err(reason) = probe_openrouter_key(&state.client, &base_url, &key).await {
+    let found = probe_openrouter_key(&state, &key).await;
+    let row = found.capability_row();
+    if let Err(reason) = found.into_result() {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(PutOpenRouterKeyResponse {
@@ -45,6 +46,7 @@ pub(crate) async fn put_steerer_openrouter_key(
     }
 
     apply_openrouter_key(&state, &key).await;
+    crate::machine_probe::record_found(&state, vec![row]);
 
     (
         StatusCode::OK,

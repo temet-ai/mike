@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{
-    ConditionError, ConditionFilter, ConditionRow, NewCondition,
+    ConditionError, ConditionFilter, ListedCondition, NewCondition,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::project_state::Selection;
@@ -212,7 +212,7 @@ pub async fn post_condition(
     let Some(persist) = state.persist() else {
         return persist_unavailable_response();
     };
-    let Some(machine_uuid) = state.resolve_host_machine_uuid().await else {
+    let Some(machine_uuid) = persist.host_machine() else {
         return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "no_machine_identity",
@@ -256,7 +256,7 @@ pub struct ListConditionsQuery {
 pub async fn list_conditions(
     State(state): State<BaseState>,
     Query(query): Query<ListConditionsQuery>,
-) -> Result<Json<Vec<ConditionRow>>, Response> {
+) -> Result<Json<Vec<ListedCondition>>, Response> {
     let Some(persist) = state.persist() else {
         return Err(persist_unavailable_response());
     };

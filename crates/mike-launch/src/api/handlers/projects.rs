@@ -156,7 +156,7 @@ pub async fn get_project_locate(
         .filter(|m| !m.is_empty())
     {
         None => handle.host_machine(),
-        Some(machine) => match handle.machine_by_name_or_uuid(machine).await {
+        Some(machine) => match handle.machine_uuid_by_name_or_uuid(machine).await {
             Ok(found) => found,
             Err(e) => return crate::web_base::persist_error_response(e),
         },

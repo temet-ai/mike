@@ -109,7 +109,7 @@ pub(super) async fn record_missing(
     }
     let recorded = persist
         .knowledge()
-        .record_machine_knowledge_roots_missing(&inputs(machine, missing.iter()))
+        .record_knowledge_roots_missing_on_machine(&inputs(machine, missing.iter()))
         .await?;
     Ok(usize::try_from(recorded).unwrap_or(usize::MAX))
 }

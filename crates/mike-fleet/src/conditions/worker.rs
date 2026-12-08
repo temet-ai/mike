@@ -102,7 +102,7 @@ pub fn until(at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Duration {
 }
 
 async fn pass(state: &BaseState, persist: &PersistHandle) -> Wait {
-    let Some(machine) = state.resolve_host_machine_uuid().await else {
+    let Some(machine) = persist.host_machine() else {
         return Wait::Watch;
     };
     match persist.fleet().next_armed_condition_at(machine).await {

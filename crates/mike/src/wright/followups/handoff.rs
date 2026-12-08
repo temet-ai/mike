@@ -74,6 +74,7 @@ where
         Ok(target) => target,
         Err(reasons) => return Ok(Handoff::NoQuietMachine(reasons)),
     };
+    let machine = fixer_machine_uuid(ctx, &target).await?;
     let place = FixerPlace {
         worktree: &batch.worktree,
         branch: &batch.branch,
@@ -81,7 +82,7 @@ where
     };
     let session = spawn(&ctx.runner, &limits.repo, &row, &target, &place).await?;
     if !web
-        .mark_wright_followup_handed_off(row.id, session, &target.machine)
+        .mark_wright_followup_handed_off(row.id, session, machine)
         .await?
     {
         return Err(FollowupError::Output(format!(
@@ -94,6 +95,38 @@ where
         session,
         machine: target.machine,
     })
+}
+
+async fn fixer_machine_uuid<R, S>(
+    ctx: &FollowupContext<R, S>,
+    target: &Target,
+) -> Result<Uuid, FollowupError> {
+    if target.place == Place::Local
+        && let Some(machine) = ctx.persist.host_machine()
+    {
+        return Ok(machine);
+    }
+    let machines = ctx.persist.machines_now().await?;
+    let wanted = target.machine.trim();
+    let by_name = machines
+        .iter()
+        .find(|machine| machine.name.eq_ignore_ascii_case(wanted));
+    let by_host = || {
+        machines.iter().find(|machine| {
+            machine
+                .host_name
+                .as_deref()
+                .is_some_and(|host| host.eq_ignore_ascii_case(wanted))
+        })
+    };
+    by_name
+        .or_else(by_host)
+        .map(|machine| machine.machine_uuid)
+        .ok_or_else(|| {
+            FollowupError::Output(format!(
+                "fixer machine {wanted} matches no machine's name or host name in projects.machines; no fixer was started. Name the fixer entry after the machine as projects.machines names it, or run mike serve on that machine once so it joins"
+            ))
+        })
 }
 
 async fn quiet_target<R, S>(

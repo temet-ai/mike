@@ -18,7 +18,7 @@ use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::WorkThreadError;
 
-pub const LEASE_ROLE: &str = "memory_keeper_cards";
+pub const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::MEMORY_KEEPER_CARDS;
 pub const TICK: Duration = Duration::from_secs(10);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
 const BUSY_BACKSTOP: chrono::Duration = chrono::Duration::seconds(600);

@@ -1,3 +1,5 @@
+use std::io::Write as _;
+
 use anyhow::{Context, Result};
 use clap::Args;
 
@@ -34,10 +36,11 @@ pub(super) async fn resolve_session_projects(
         .await
         .context("this machine has no mike identity; it places only its own sessions")?;
     handle.set_host_machine(machine.machine_uuid);
-    println!(
-        "placing the sessions of {} ({}) only",
-        machine.machine_name, machine.machine_uuid
-    );
+    writeln!(
+        std::io::stdout().lock(),
+        "placing the sessions of machine {} only",
+        machine.machine_uuid
+    )?;
     if args.rules.iter().any(|rule| rule == "replace") {
         return replace(&handle, args.execute).await;
     }

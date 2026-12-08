@@ -52,7 +52,7 @@ impl PersistHandle {
         current_name: &str,
     ) -> Result<MachineMergeReport, PersistError> {
         let mut tx = self.pool().begin().await?;
-        ensure_machine(&mut tx, current, current_name).await?;
+        carry_machine_row(&mut tx, legacy, current, current_name).await?;
         let pairs = colliding_locations(&mut tx, legacy, current).await?;
         let collisions = merge_collisions(&mut tx, &pairs).await?;
         let locations_moved = move_locations(&mut tx, legacy, current).await?;
@@ -78,12 +78,84 @@ impl PersistHandle {
     }
 }
 
-async fn ensure_machine(tx: &mut Tx<'_>, machine: Uuid, name: &str) -> Result<(), sqlx::Error> {
+struct LegacyRow {
+    name: String,
+    name_source: String,
+    host_name: Option<String>,
+}
+
+async fn carry_machine_row(
+    tx: &mut Tx<'_>,
+    legacy: Uuid,
+    current: Uuid,
+    current_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("SET LOCAL mike.machine_rename = 'on'")
+        .execute(&mut **tx)
+        .await?;
+    let row = sqlx::query_as!(
+        LegacyRow,
+        "SELECT name, name_source, host_name FROM projects.machines WHERE machine_uuid = $1",
+        legacy
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
     sqlx::query!(
-        "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-         ON CONFLICT(machine_uuid) DO NOTHING",
-        machine,
-        name
+        "UPDATE projects.machines SET name = name || ' (merged into ' || $2::uuid::text || ')'
+          WHERE machine_uuid = $1",
+        legacy,
+        current
+    )
+    .execute(&mut **tx)
+    .await?;
+    let operator_name = row
+        .as_ref()
+        .filter(|row| row.name_source == "operator")
+        .map(|row| row.name.clone());
+    let host_name = row
+        .and_then(|row| row.host_name)
+        .unwrap_or_else(|| current_name.to_owned());
+    upsert_current(tx, current, current_name, operator_name, &host_name).await?;
+    sqlx::query!(
+        "INSERT INTO projects.machine_capabilities
+                (machine_uuid, capability, ok, detail, checked_at, since)
+         SELECT $2, capability, ok, detail, checked_at, since
+           FROM projects.machine_capabilities WHERE machine_uuid = $1
+         ON CONFLICT (machine_uuid, capability) DO NOTHING",
+        legacy,
+        current
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn upsert_current(
+    tx: &mut Tx<'_>,
+    current: Uuid,
+    current_name: &str,
+    operator_name: Option<String>,
+    host_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO projects.machines (machine_uuid, name, name_source, host_name)
+         SELECT $1,
+                COALESCE($3, CASE WHEN EXISTS (SELECT 1 FROM projects.machines
+                                                WHERE lower(name) = lower($2) AND machine_uuid <> $1)
+                                  THEN $4 ELSE $2 END),
+                CASE WHEN $3::text IS NULL THEN 'host' ELSE 'operator' END,
+                $5
+         ON CONFLICT (machine_uuid) DO UPDATE
+            SET name = CASE WHEN EXCLUDED.name_source = 'operator'
+                            THEN EXCLUDED.name ELSE projects.machines.name END,
+                name_source = CASE WHEN EXCLUDED.name_source = 'operator'
+                                   THEN 'operator' ELSE projects.machines.name_source END,
+                host_name = COALESCE(projects.machines.host_name, EXCLUDED.host_name)",
+        current,
+        current_name,
+        operator_name,
+        crate::machine_state::join::fallback_name(current_name, current),
+        host_name
     )
     .execute(&mut **tx)
     .await?;

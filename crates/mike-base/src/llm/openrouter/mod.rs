@@ -24,6 +24,7 @@ pub mod cli_call;
 pub mod codex_call;
 pub mod jev_call;
 pub mod key_guard;
+pub mod key_probe;
 pub mod local_call;
 pub mod recording;
 
@@ -296,7 +297,7 @@ impl OpenRouterClient {
                 }
                 Err(e) => {
                     if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
-                        note_final_failure(role, &e);
+                        note_final_failure(role, transport, &e);
                         return Err(e);
                     }
                     retry_delay(attempt, &e).await;
@@ -325,10 +326,11 @@ fn note_transport_outcome<T>(transport: Provider, outcome: &Result<T, LlmError>)
     }
 }
 
-fn note_final_failure(role: LlmRole, error: &LlmError) {
+fn note_final_failure(role: LlmRole, transport: Provider, error: &LlmError) {
     if error.is_refusal() {
         return;
     }
+    crate::machine_state::nudge_after_failure(transport, error);
     health::record_failure(health::LlmFailureDetail::from(error));
     outage::note_failure(role, &error.to_string());
 }

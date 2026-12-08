@@ -33,16 +33,17 @@ impl World {
         project: &ProjectIdentity,
         machine: Uuid,
         root: &str,
-    ) -> Result<serde_json::Value, PersistError> {
-        self.handle
+    ) -> anyhow::Result<serde_json::Value> {
+        crate::store::persistence::test_support::seed_machine(self.handle.pool(), machine).await?;
+        Ok(self
+            .handle
             .knowledge()
             .register_project_location(&LocationInput {
                 project: project.project_uuid.to_string(),
                 machine_uuid: machine,
-                machine_name: "machine".into(),
                 root_path: root.into(),
             })
-            .await
+            .await?)
     }
 
     async fn location(
@@ -65,8 +66,11 @@ impl World {
     }
 }
 
-fn is_refused(result: Result<serde_json::Value, PersistError>) -> bool {
-    matches!(result, Err(PersistError::DataInvariant(_)))
+fn is_refused(result: anyhow::Result<serde_json::Value>) -> bool {
+    matches!(
+        result.map_err(|e| e.downcast::<PersistError>()),
+        Err(Ok(PersistError::DataInvariant(_)))
+    )
 }
 
 #[tokio::test]

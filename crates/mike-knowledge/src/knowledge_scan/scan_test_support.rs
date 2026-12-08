@@ -23,8 +23,11 @@ pub(super) async fn register(
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: machine,
-            machine_name: format!("machine-{machine}"),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                machine,
+            )
+            .await?,
             root_path: root.to_string_lossy().into_owned(),
         })
         .await?;

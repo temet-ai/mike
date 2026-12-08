@@ -9,7 +9,7 @@ pub fn machine_project_path(machine: Uuid) -> String {
 }
 
 impl PersistHandle {
-    pub async fn ensure_machine_home_location(
+    pub async fn ensure_home_location(
         &self,
         machine: Uuid,
         root: &str,

@@ -56,7 +56,7 @@ fn usable(raw: Option<&str>) -> Option<&str> {
 impl Here {
     pub(crate) async fn detect() -> Self {
         Self {
-            host: crate::wright::investigate::context::machine().await.host,
+            host: crate::wright::investigate::context::host_name(),
             checkout: resolve_checkout(),
             loadavg: PathBuf::from("/proc/loadavg"),
         }

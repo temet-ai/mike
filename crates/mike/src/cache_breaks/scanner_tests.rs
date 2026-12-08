@@ -12,8 +12,8 @@ async fn scanner_tick_without_lease_reads_nothing() -> anyhow::Result<()> {
     };
     let db = factory.acquire_isolated().await?;
     let base = PersistHandle::connect(&db.database_url).await?;
-    let holder = base.clone().with_llm_machine(Uuid::new_v4());
-    let follower = base.clone().with_llm_machine(Uuid::new_v4());
+    let holder = base.clone().as_machine(Uuid::new_v4());
+    let follower = base.clone().as_machine(Uuid::new_v4());
     assert!(holder.holds_worker_role(LEASE_ROLE, TICK).await);
 
     let outcome = tick(
@@ -41,7 +41,7 @@ async fn scanner_tick_with_nothing_newly_settled_skips_the_cursor_read() -> anyh
     let db = factory.acquire_isolated().await?;
     let holder = PersistHandle::connect(&db.database_url)
         .await?
-        .with_llm_machine(Uuid::new_v4());
+        .as_machine(Uuid::new_v4());
     let shutdown = CancellationToken::new();
     let mut scanned = Scanned::default();
     let Some(first) = tick(&holder, &shutdown, &mut scanned).await else {

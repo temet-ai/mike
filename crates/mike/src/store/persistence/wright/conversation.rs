@@ -304,6 +304,7 @@ fn followup_evidence(row: &FollowupRow) -> Value {
         "issue_number": row.issue_number,
         "issue_url": row.issue_url,
         "fixer_session": row.fixer_session,
-        "fixer_machine": row.fixer_machine,
+        "fixer_machine_uuid": row.fixer_machine_uuid,
+        "fixer_machine_name": row.fixer_machine_name,
     })
 }

@@ -40,7 +40,7 @@ use context::{FollowupContext, Here, gh_ready};
 use runner::{ProcessRunner, StepError};
 use sessions::LedgerSessions;
 
-const LEASE_ROLE: &str = "wright_followups";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_FOLLOWUPS;
 const TICK: Duration = Duration::from_secs(60);
 const TOGGLE_POLL: Duration = Duration::from_secs(15);
 

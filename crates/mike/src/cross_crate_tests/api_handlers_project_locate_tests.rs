@@ -37,7 +37,8 @@ async fn projects_locate_returns_uuid_for_path_on_machine() -> anyhow::Result<()
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "Studio").await?;
+    crate::store::persistence::test_support::seed_named_machine(handle.pool(), machine, "Studio")
+        .await?;
     let root = "/srv/locate/app";
     let (project, location) = located_project(&handle, machine, root).await?;
     let inspect = inspect_on(&handle).await?;
@@ -67,7 +68,8 @@ async fn projects_locate_unknown_is_404() -> anyhow::Result<()> {
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "Studio").await?;
+    crate::store::persistence::test_support::seed_named_machine(handle.pool(), machine, "Studio")
+        .await?;
     located_project(&handle, machine, "/srv/locate/app").await?;
     let inspect = inspect_on(&handle).await?;
     let machine_uuid = machine.to_string();
@@ -91,7 +93,8 @@ async fn project_route_accepts_legacy_token_path_and_uuid() -> anyhow::Result<()
     };
     let handle = PersistHandle::connect(&db.database_url).await?;
     let host = Uuid::new_v4();
-    handle.ensure_machine(host, "Host").await?;
+    crate::store::persistence::test_support::seed_named_machine(handle.pool(), host, "Host")
+        .await?;
     handle.set_host_machine(host);
     let root = "/srv/route/app";
     let (project, _) = located_project(&handle, host, root).await?;

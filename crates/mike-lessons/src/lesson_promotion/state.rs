@@ -14,7 +14,6 @@ pub struct Environment {
     pub home: PathBuf,
     pub root: PathBuf,
     pub machine_uuid: Uuid,
-    pub machine_name: String,
 }
 
 impl Environment {

@@ -11,15 +11,34 @@ pub(crate) struct ScheduledJobsResponse {
     pub(crate) jobs: Vec<JobView>,
 }
 
-async fn machine_identity() -> Option<crate::machine_identity::MachineIdentity> {
-    let dir = crate::machine_identity::default_state_dir().ok()?;
-    match crate::machine_identity::load_from(&dir).await {
-        Ok(identity) => Some(identity),
-        Err(e) => {
-            tracing::debug!(error = %e, "scheduled jobs: no machine identity to report");
-            None
-        }
-    }
+async fn host_machine(state: &AppState) -> (Option<Uuid>, Option<String>) {
+    let Some(persist) = state.persist() else {
+        return (None, None);
+    };
+    let Some(machine) = persist.host_machine() else {
+        return (None, None);
+    };
+    let name = persist
+        .machine_name(machine)
+        .await
+        .inspect_err(|e| tracing::debug!(error = %e, "scheduled jobs: no machine name to report"))
+        .ok()
+        .flatten();
+    (Some(machine), name)
+}
+
+async fn owner_names(state: &AppState, owners: &[(String, Uuid)]) -> Vec<(Uuid, String)> {
+    let Some(persist) = state.persist() else {
+        return Vec::new();
+    };
+    let mut machines: Vec<Uuid> = owners.iter().map(|(_, machine)| *machine).collect();
+    machines.sort_unstable();
+    machines.dedup();
+    persist
+        .machine_names(&machines)
+        .await
+        .inspect_err(|e| tracing::debug!(error = %e, "scheduled jobs: no owner machine names"))
+        .unwrap_or_default()
 }
 
 async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
@@ -39,8 +58,9 @@ async fn lease_owners(state: &AppState) -> Vec<(String, Uuid)> {
 }
 
 async fn gather(state: &AppState) -> ScheduledJobsResponse {
-    let identity = machine_identity().await;
+    let (machine_uuid, machine_name) = host_machine(state).await;
     let owners = lease_owners(state).await;
+    let names = owner_names(state, &owners).await;
     let now = chrono::Utc::now();
     let jobs = JOBS
         .iter()
@@ -49,12 +69,19 @@ async fn gather(state: &AppState) -> ScheduledJobsResponse {
                 .iter()
                 .find(|(role, _)| role == job.name)
                 .map(|(_, machine)| *machine);
-            build_view(job, &snapshot(job.name), owner, now)
+            let mut view = build_view(job, &snapshot(job.name), owner, now);
+            view.owner_machine_name = view.owner_machine_uuid.and_then(|uuid| {
+                names
+                    .iter()
+                    .find(|(machine, _)| *machine == uuid)
+                    .map(|(_, name)| name.clone())
+            });
+            view
         })
         .collect();
     ScheduledJobsResponse {
-        machine_uuid: identity.as_ref().map(|i| i.machine_uuid),
-        machine_name: identity.map(|i| i.machine_name),
+        machine_uuid,
+        machine_name,
         jobs,
     }
 }

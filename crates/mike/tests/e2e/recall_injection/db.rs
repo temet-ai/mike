@@ -49,7 +49,7 @@ pub(super) async fn locate_project_at(
     let host = persist
         .host_machine()
         .ok_or_else(|| anyhow::anyhow!("the proxy has no host machine"))?;
-    persist.ensure_machine(host, "e2e-host").await?;
+    mike::store::test_support::seed_machine(persist.pool(), host).await?;
     let added = persist.add_location(project_id, host, root).await?;
     anyhow::ensure!(added.location().is_some(), "{root}: {added:?}");
     Ok(())

@@ -135,7 +135,7 @@ async fn prepare(
         return Err("fleet startup was cancelled before preparation".into());
     }
     let mut def = FleetDefinition::from_value(&row.definition)?;
-    resolve_repo_on_this_machine(state, persist, &row, &mut def).await?;
+    resolve_repo_on_this_machine(persist, &row, &mut def).await?;
     let run_id = run_id_for(&row);
     let fence = super::owned_execution::registry().fence(&run_id).await;
     if fence.is_stopping() {
@@ -185,13 +185,12 @@ async fn existing(persist: &PersistHandle, session: Option<Uuid>) -> Option<Uuid
 }
 
 async fn resolve_repo_on_this_machine(
-    state: &BaseState,
     persist: &PersistHandle,
     row: &FleetRow,
     def: &mut FleetDefinition,
 ) -> Result<(), String> {
     let fleet = row.fleet_uuid;
-    let Some(machine) = state.resolve_host_machine_uuid().await else {
+    let Some(machine) = persist.host_machine() else {
         return Ok(());
     };
     let Some(repo) = repo_here(persist, row, def, machine).await? else {

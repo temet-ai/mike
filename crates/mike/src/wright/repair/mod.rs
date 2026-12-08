@@ -295,9 +295,11 @@ async fn live_context(
             return None;
         }
     };
-    let identity = crate::machine_identity::load_default().await.ok();
-    let machine = identity.as_ref().map(|m| m.machine_uuid);
-    let machine_name = identity.map(|m| m.machine_name);
+    let machine = persist.host_machine();
+    let machine_name = match machine {
+        Some(machine) => persist.machine_name(machine).await.ok().flatten(),
+        None => None,
+    };
     Some(RepairContext {
         persist: persist.clone(),
         runner: ProcessRunner,

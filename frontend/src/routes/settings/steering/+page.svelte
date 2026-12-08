@@ -21,6 +21,7 @@
 	import ModelTable from '$lib/components/settings/ModelTable.svelte';
 	import ModelPickerPopover from '$lib/components/settings/ModelPickerPopover.svelte';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
+	import NotRunOnLine from '$lib/components/settings/NotRunOnLine.svelte';
 	import { helpFor } from '$lib/help/helpContent';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
@@ -600,6 +601,8 @@
 					<p class="st-model-err" role="alert">
 						Could not save the model: {settingRowError['steerer.model']}
 					</p>
+				{:else}
+					<NotRunOnLine rows={settings.find((s) => s.key === 'steerer.model')?.not_run_on} />
 				{/if}
 			</div>
 			{@render cfg([

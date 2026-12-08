@@ -313,11 +313,23 @@ describe('follow-ups', () => {
 		const f = followupFixture({
 			state: 'handed_off',
 			attempts: 2,
-			fixer_machine: 'omit',
+			fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+			fixer_machine_name: 'omit',
 			handed_off_at: null
 		});
 		expect(followupLine(f, limits)).toBe('omit, attempt 2 of 3.');
 		expect(followupLine(f, null)).toBe('omit, attempt 2.');
+	});
+
+	it('names an unnamed fixer machine by its short uuid', () => {
+		const f = followupFixture({
+			state: 'handed_off',
+			attempts: 1,
+			fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+			fixer_machine_name: null,
+			handed_off_at: null
+		});
+		expect(followupLine(f, null)).toBe('5e7a1c90, attempt 1.');
 	});
 
 	it('writes the state line for each state', () => {

@@ -15,22 +15,6 @@ pub struct MachineLocationRoot {
 }
 
 impl PersistHandle {
-    pub async fn ensure_machine(
-        &self,
-        machine: Uuid,
-        machine_name: &str,
-    ) -> Result<(), PersistError> {
-        sqlx::query!(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-             ON CONFLICT(machine_uuid) DO NOTHING",
-            machine,
-            machine_name
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
-    }
-
     pub async fn set_location_origin(
         &self,
         location: Uuid,
@@ -110,4 +94,32 @@ pub struct MachineLocation {
     pub location_uuid: Uuid,
     pub root_path: String,
     pub origin_url: Option<String>,
+}
+
+impl PersistHandle {
+    pub async fn machine_joined(&self, machine: Uuid) -> Result<bool, PersistError> {
+        let mut connection = self.pool().acquire().await?;
+        match require_joined(&mut connection, machine).await {
+            Ok(()) => Ok(true),
+            Err(PersistError::MachineNotJoined(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+pub async fn require_joined(
+    connection: &mut sqlx::PgConnection,
+    machine: Uuid,
+) -> Result<(), PersistError> {
+    let joined = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM projects.machines WHERE machine_uuid = $1) AS "joined!""#,
+        machine,
+    )
+    .fetch_one(connection)
+    .await?;
+    if joined {
+        Ok(())
+    } else {
+        Err(PersistError::MachineNotJoined(machine))
+    }
 }

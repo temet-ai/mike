@@ -29,7 +29,7 @@ async fn handle_with_project(
         .define_knowledge_project("import tests", Uuid::new_v4())
         .await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "test machine").await?;
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
     handle.set_host_machine(machine);
     sqlx::query(
         "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)

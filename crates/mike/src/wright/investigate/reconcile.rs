@@ -29,6 +29,18 @@ fn same_machine(row: &LiveRun, me: &Machine) -> bool {
 }
 
 fn elsewhere(row: &LiveRun, overdue: bool) -> Verdict {
+    if row.machine_restarted {
+        return Verdict::Reconcile(format!(
+            "mike on {} restarted after the run started, so the run's process is gone",
+            row.host
+        ));
+    }
+    if row.machine_down {
+        return Verdict::Reconcile(format!(
+            "{} has stopped writing its heartbeat, so the run was interrupted",
+            row.host
+        ));
+    }
     if !overdue {
         return Verdict::Keep;
     }

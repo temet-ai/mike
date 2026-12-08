@@ -60,7 +60,7 @@ async fn locate_container_matches_only_its_root() -> anyhow::Result<()> {
     let held = fx.location(inner_project, &fx.root("c/work/held")).await?;
     let home = fx
         .handle
-        .ensure_machine_home_location(fx.machine, &fx.root("c/home"))
+        .ensure_home_location(fx.machine, &fx.root("c/home"))
         .await?
         .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
 
@@ -116,7 +116,7 @@ async fn index_layout(fx: &Fixture) -> anyhow::Result<IndexLayout> {
     let held = fx.location(held_project, &fx.root("idx/box/inner")).await?;
     let home = fx
         .handle
-        .ensure_machine_home_location(fx.machine, &fx.root("idx/home"))
+        .ensure_home_location(fx.machine, &fx.root("idx/home"))
         .await?
         .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
     let tie_a = fx.location(repo_project, &fx.root("idx/tie")).await?;
@@ -285,7 +285,7 @@ async fn transient_predicate_matches_breakdown_sql() -> anyhow::Result<()> {
     let until = Utc::now() + Duration::hours(1);
     for (path, transient) in super::transient::tests::CASES {
         let machine = Uuid::new_v4();
-        fx.handle.ensure_machine(machine, "case").await?;
+        crate::store::persistence::test_support::seed_machine(fx.handle.pool(), machine).await?;
         fx.session_on(Some(machine), Some(path), None).await?;
         let rows = fx
             .handle

@@ -16,6 +16,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	import { Button } from '$lib/components/ui/button';
 	import {
 		dayAndTimeInline,
+		fixerMachine,
 		followupBadge,
 		followupLine,
 		followupMeta,
@@ -42,6 +43,8 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 		followup.issue_url !== null && isExternalHref(followup.issue_url) ? followup.issue_url : null
 	);
 
+	const machine = $derived(fixerMachine(followup));
+
 	const links = $derived.by<LinkChip[]>(() => {
 		const chips: LinkChip[] = [];
 		if (followup.issue_url !== null && followup.issue_number !== null) {
@@ -57,10 +60,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 			chips.push({
 				icon: Wrench,
 				kind: 'Fixer',
-				text:
-					followup.fixer_machine === null
-						? followup.fixer_session
-						: `${followup.fixer_machine} · ${followup.fixer_session}`,
+				text: machine === null ? followup.fixer_session : `${machine} · ${followup.fixer_session}`,
 				href: resolve('/sessions/[sessionId]', { sessionId: followup.fixer_session })
 			});
 		}
@@ -78,7 +78,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 		[
 			['Noted', followup.created_at, null],
 			['Filed', followup.filed_at, null],
-			[`Handed to ${followup.fixer_machine ?? 'a session'}`, followup.handed_off_at, null],
+			[`Handed to ${machine ?? 'a session'}`, followup.handed_off_at, null],
 			[
 				'Closed',
 				followup.closed_at,

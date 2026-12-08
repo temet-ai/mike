@@ -27,8 +27,8 @@ impl Fixture {
         let sentinel = handle.sentinel_project_id().await?;
         let machine = Uuid::new_v4();
         let other_machine = Uuid::new_v4();
-        handle.ensure_machine(machine, "host").await?;
-        handle.ensure_machine(other_machine, "other").await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
+        crate::store::persistence::test_support::seed_machine(handle.pool(), other_machine).await?;
         handle.set_host_machine(machine);
         Ok(Self {
             db,

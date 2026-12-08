@@ -1,10 +1,9 @@
 use uuid::Uuid;
 
 use crate::config::ProxyConfig;
-use crate::machine_identity::MachineIdentity;
 use crate::serve::state_boot::{BootLoad, record_boot, spawn_writer};
 use crate::state::AppState;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_machine};
 
 async fn state_on_db(smoke_run: bool) -> anyhow::Result<(AppState, TestDbHandle)> {
     let Some(db) = acquire_ephemeral_db().await? else {
@@ -35,10 +34,7 @@ fn boot(machine: Uuid) -> BootLoad {
             "cooldown_ms": 60_000
         }]),
         load_ms: 12,
-        machine: Some(MachineIdentity {
-            machine_uuid: machine,
-            machine_name: "record-boot-test".to_owned(),
-        }),
+        machine: Some(machine),
     }
 }
 
@@ -57,14 +53,14 @@ async fn boots_of(state: &AppState, machine: Uuid) -> anyhow::Result<i64> {
 #[tokio::test]
 async fn record_boot_writes_one_row() -> anyhow::Result<()> {
     let (state, _db) = state_on_db(false).await?;
-    let machine = Uuid::new_v4();
+    let persist = state
+        .persist()
+        .ok_or_else(|| anyhow::anyhow!("persist enabled"))?;
+    let machine = seed_machine(persist.pool(), Uuid::new_v4()).await?;
     let Some(id) = record_boot(&state, &boot(machine)).await else {
         anyhow::bail!("the boot row was not written");
     };
     assert_eq!(boots_of(&state, machine).await?, 1);
-    let persist = state
-        .persist()
-        .ok_or_else(|| anyhow::anyhow!("persist enabled"))?;
     let row: (
         String,
         uuid::Uuid,

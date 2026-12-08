@@ -167,7 +167,10 @@ async fn project_lookup_without_persistence_returns_503() -> anyhow::Result<()> 
     Ok(())
 }
 
-async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Value> {
+async fn define_project_with_locations(
+    inspect: &Inspect,
+    handle: &PersistHandle,
+) -> anyhow::Result<Value> {
     let project = inspect
         .post(
             "/api/knowledge/projects",
@@ -175,12 +178,18 @@ async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Valu
         )
         .await?;
     for (machine, root) in [("Studio", "/Users/test/app"), ("Laptop", "/home/test/app")] {
+        let machine_uuid = crate::store::persistence::test_support::seed_named_machine(
+            handle.pool(),
+            Uuid::new_v4(),
+            &format!("{machine} {}", Uuid::new_v4().simple()),
+        )
+        .await?;
         inspect
             .post(
                 "/api/knowledge/locations",
                 json!({
-                    "project": project["project_uuid"], "machine_uuid": Uuid::new_v4(),
-                    "machine_name": machine, "root_path": root
+                    "project": project["project_uuid"], "machine_uuid": machine_uuid,
+                    "root_path": root
                 }),
             )
             .await?;
@@ -197,10 +206,10 @@ fn field<'a>(value: &'a Value, name: &str) -> anyhow::Result<&'a str> {
 async fn assert_lookups_agree(inspect: &Inspect, project: &Value) -> anyhow::Result<()> {
     let uuid = field(project, "project_uuid")?;
     let (status, by_uuid) = inspect.get(&["api", "projects", uuid]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_uuid}");
+    assert_eq!(status, StatusCode::OK, "the lookup by uuid must succeed");
     let path = format!("mike:{uuid}");
     let (status, by_path) = inspect.get(&["api", "projects", "by-path", &path]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_path}");
+    assert_eq!(status, StatusCode::OK, "the lookup by path must succeed");
     assert_eq!(by_uuid, by_path);
     assert_eq!(by_uuid["project_uuid"], uuid);
     assert_eq!(by_uuid["project_path"], path);
@@ -208,15 +217,16 @@ async fn assert_lookups_agree(inspect: &Inspect, project: &Value) -> anyhow::Res
     assert_eq!(by_uuid["session_count"], 0);
     let machines: Vec<&str> = by_uuid["locations"]
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("locations missing: {by_uuid}"))?
+        .ok_or_else(|| anyhow::anyhow!("the project detail must carry a locations array"))?
         .iter()
         .filter_map(|l| l["machine_name"].as_str())
+        .filter_map(|name| name.split_once(' ').map(|(label, _)| label))
         .collect();
     assert_eq!(machines, ["Laptop", "Studio"]);
     let first = &by_uuid["locations"][0];
     assert_eq!(first["root_path"], "/home/test/app");
     for name in ["location_uuid", "machine_uuid", "last_seen"] {
-        assert!(first[name].is_string(), "{name}: {first}");
+        assert!(first[name].is_string(), "{name} must be a string");
     }
     Ok(())
 }
@@ -268,7 +278,11 @@ async fn assert_legacy_path_and_misses(
         .execute(handle.pool())
         .await?;
     let (status, by_path) = inspect.get(&["api", "projects", "by-path", legacy]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_path}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the lookup by a legacy path must succeed"
+    );
     assert_eq!(by_path["session_count"], 1);
     assert_eq!(by_path["locations"], json!([]));
     let uuid = field(&by_path, "project_uuid")?;
@@ -296,7 +310,7 @@ async fn project_lookups_return_one_identity_and_the_list_carries_it() -> anyhow
     let handle = PersistHandle::connect(&db.database_url).await?;
     state.persist = Some(handle.clone());
     let inspect = Inspect::start(state).await?;
-    let project = define_project_with_locations(&inspect).await?;
+    let project = define_project_with_locations(&inspect, &handle).await?;
     assert_lookups_agree(&inspect, &project).await?;
     assert_list_carries_uuids(&inspect, &project).await?;
     assert_legacy_path_and_misses(&inspect, &handle).await?;

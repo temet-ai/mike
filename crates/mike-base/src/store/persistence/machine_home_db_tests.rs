@@ -5,16 +5,16 @@ use crate::store::persistence::project_state::{PlacementSource, is_transient_fol
 use crate::workspace::home_folder::host_home;
 
 #[tokio::test]
-async fn ensure_machine_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
+async fn ensure_home_location_names_the_project_after_the_machine() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
 
     let first = fx
         .handle
-        .ensure_machine_home_location(fx.machine, "/home/u/")
+        .ensure_home_location(fx.machine, "/home/u/")
         .await?;
     let again = fx
         .handle
-        .ensure_machine_home_location(fx.machine, "/home/u")
+        .ensure_home_location(fx.machine, "/home/u")
         .await?;
 
     assert!(first.is_some());
@@ -26,17 +26,22 @@ async fn ensure_machine_home_location_names_the_project_after_the_machine() -> a
     .bind(first)
     .fetch_one(fx.handle.pool())
     .await?;
+    let machine_name: String =
+        sqlx::query_scalar("SELECT name FROM projects.machines WHERE machine_uuid = $1")
+            .bind(fx.machine)
+            .fetch_one(fx.handle.pool())
+            .await?;
     assert_eq!(path, format!("machine:{}", fx.machine));
-    assert_eq!(name, "host home");
+    assert_eq!(name, format!("{machine_name} home"));
     Ok(())
 }
 
 #[tokio::test]
-async fn ensure_machine_home_location_unknown_machine_is_none() -> anyhow::Result<()> {
+async fn ensure_home_location_unknown_machine_is_none() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let placed = fx
         .handle
-        .ensure_machine_home_location(Uuid::new_v4(), "/home/u")
+        .ensure_home_location(Uuid::new_v4(), "/home/u")
         .await?;
     assert!(placed.is_none());
     Ok(())
@@ -107,7 +112,7 @@ async fn stale_placements_home_rule_keeps_home_cwds_and_drops_project_folders() 
         .await?;
     let location = fx
         .handle
-        .ensure_machine_home_location(fx.machine, &home)
+        .ensure_home_location(fx.machine, &home)
         .await?
         .ok_or_else(|| anyhow::anyhow!("no machine home location"))?;
     let home_project: i64 =

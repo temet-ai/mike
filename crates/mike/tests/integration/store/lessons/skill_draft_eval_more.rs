@@ -6,7 +6,7 @@ async fn the_checkout_of_a_draft_is_its_projects_location_on_the_machine() -> an
         return Ok(());
     };
     let machine = uuid::Uuid::new_v4();
-    fx.handle.ensure_machine(machine, "drafts-host").await?;
+    mike::store::test_support::seed_machine(fx.handle.pool(), machine).await?;
     let added = fx
         .handle
         .add_location(fx.project_id, machine, "/srv/skill-drafts")

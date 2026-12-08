@@ -277,6 +277,7 @@ fn the_view_serializes_to_the_documented_shape() -> anyhow::Result<()> {
         "schedule",
         "scope",
         "owner_machine_uuid",
+        "owner_machine_name",
         "enabled",
         "state",
         "running_since",

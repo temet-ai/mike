@@ -18,7 +18,7 @@ def synthetic_project(root):
     project = root / "synthetic-project"
     project.mkdir(mode=0o700)
     return {"root": str(project), "project_uuid": str(uuid.uuid4()),
-            "machine_uuid": str(uuid.uuid4()), "machine_name": "archive-synthetic-machine"}
+            "machine_uuid": str(uuid.uuid4())}
 
 
 class NormalCohort(Cohort):

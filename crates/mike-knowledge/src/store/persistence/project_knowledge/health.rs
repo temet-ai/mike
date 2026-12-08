@@ -84,7 +84,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .rows_affected())
     }
 
-    pub async fn record_machine_knowledge_roots_missing(
+    pub async fn record_knowledge_roots_missing_on_machine(
         self,
         roots: &[MachineSourceInput],
     ) -> Result<u64, PersistError> {

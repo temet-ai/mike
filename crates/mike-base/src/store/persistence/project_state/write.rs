@@ -34,6 +34,10 @@ impl PersistHandle {
             tracing::debug!(root, "project state: a transient folder is not a location");
             return Ok(AddedLocation::TransientRefused);
         }
+        let mut connection = self.pool().acquire().await?;
+        crate::store::persistence::project_placement::require_joined(&mut connection, machine)
+            .await?;
+        drop(connection);
         let added = self.insert_location(project_id, machine, root).await?;
         if let AddedLocation::Added(location) = added {
             self.after_location_added(location, machine).await?;

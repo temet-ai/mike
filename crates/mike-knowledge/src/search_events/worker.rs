@@ -7,7 +7,7 @@ use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::search_events::{USED_BATCH, UsedPass};
 
-const LEASE_ROLE: &str = "search_events_used";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SEARCH_EVENTS_USED;
 const PASS_INTERVAL: Duration = Duration::from_secs(120);
 
 pub fn spawn_search_events_worker(state: &KnowledgeState) {

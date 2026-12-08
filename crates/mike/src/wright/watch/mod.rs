@@ -62,7 +62,7 @@ mod scheduled_job_checks_tests;
 
 pub(crate) use catalogue::{WatchContext, run_check};
 
-const LEASE_ROLE: &str = "wright_watch";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_WATCH;
 const TICK: Duration = Duration::from_secs(5 * 60);
 const EVENT_DEBOUNCE: Duration = Duration::from_secs(30);
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
@@ -127,10 +127,7 @@ async fn run(
     events: Receiver<ProxyEvent>,
     shutdown: CancellationToken,
 ) {
-    ctx.machine = crate::machine_identity::load_default()
-        .await
-        .ok()
-        .map(|m| m.machine_uuid);
+    ctx.machine = ctx.persist.host_machine();
     ctx.repo_root = logs_collect::discover_root().await;
     let mut schedule = Schedule {
         events: Some(events),

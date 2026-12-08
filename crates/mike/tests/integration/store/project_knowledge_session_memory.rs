@@ -417,8 +417,8 @@ async fn index_on_machine(handle: &PersistHandle, path: &str) -> anyhow::Result<
         .knowledge()
         .register_project_location(&LocationInput {
             project: path.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "machine".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: format!("/work/{}", Uuid::new_v4()),
         })
         .await?;

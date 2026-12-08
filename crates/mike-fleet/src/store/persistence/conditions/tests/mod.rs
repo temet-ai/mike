@@ -1,6 +1,7 @@
 mod backoff;
 mod crud;
 mod holds;
+mod machine_down;
 mod next_armed;
 mod presence;
 mod spec;

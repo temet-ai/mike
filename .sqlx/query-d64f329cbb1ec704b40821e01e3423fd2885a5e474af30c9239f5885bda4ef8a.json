@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM projects.machines WHERE machine_uuid = $1) AS \"joined!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "joined!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d64f329cbb1ec704b40821e01e3423fd2885a5e474af30c9239f5885bda4ef8a"
+}

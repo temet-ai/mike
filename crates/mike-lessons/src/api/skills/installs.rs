@@ -16,14 +16,10 @@ const RETIRED_REASONS: [&str; 4] = ["unloaded", "corrected_above_base", "user", 
 #[derive(Debug, Deserialize)]
 pub struct InstallsBody {
     machine_uuid: Uuid,
-    machine_name: String,
     installs: Vec<ReportedInstall>,
 }
 
 fn invalid(body: &InstallsBody) -> Option<&'static str> {
-    if body.machine_name.trim().is_empty() {
-        return Some("machine_name is required");
-    }
     let bad_reason = body.installs.iter().any(|i| {
         i.retired_reason
             .as_deref()
@@ -50,7 +46,6 @@ pub async fn report_installs(
     }
     let report = InstallReport {
         machine_uuid: body.machine_uuid,
-        machine_name: &body.machine_name,
         installs: &body.installs,
     };
     match persist.lessons().record_skill_installs(report).await {

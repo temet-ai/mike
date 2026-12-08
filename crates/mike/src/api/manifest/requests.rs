@@ -226,7 +226,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             "/api/diagnostics/spa_delta_fallback",
             handlers::spa_delta_fallback_route(),
         )
-        .route("/api/health", get(handlers::health))
+        .route("/api/health", get(handlers::health_route))
         .route("/api/connection-info", get(handlers::connection_info))
         .route("/api/capabilities", get(handlers::capabilities))
         .route("/api/scheduled-jobs", get(handlers::scheduled_jobs))

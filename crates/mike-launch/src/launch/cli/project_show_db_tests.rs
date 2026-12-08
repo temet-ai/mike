@@ -17,7 +17,8 @@ async fn db() -> anyhow::Result<Db> {
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     let machine = Uuid::new_v4();
-    handle.ensure_machine(machine, "showhost").await?;
+    crate::store::persistence::test_support::seed_named_machine(handle.pool(), machine, "showhost")
+        .await?;
     handle.set_host_machine(machine);
     Ok(Db {
         _db: db,
@@ -104,13 +105,16 @@ async fn project_show_lists_sessions_by_location() -> anyhow::Result<()> {
 
     assert!(
         text.contains(&format!("showhost:{root}/app  (2 sessions)")),
-        "{text}"
+        "the main checkout's group lists its two sessions"
     );
     assert!(
         text.contains(&format!("showhost:{root}/app-wt  (1 sessions)")),
-        "{text}"
+        "the worktree's group lists its one session"
     );
-    assert!(text.contains("no location  (1 sessions)"), "{text}");
+    assert!(
+        text.contains("no location  (1 sessions)"),
+        "the unlocated session has its own group"
+    );
     Ok(())
 }
 
@@ -177,6 +181,9 @@ async fn unresolved_breakdown_counts_each_reason() -> anyhow::Result<()> {
     let all = db.handle.breakdown(None, since, until).await?;
     assert_eq!(all.count("unresolved", "no_machine"), 1);
     let text = render_breakdown(&mine, since, until);
-    assert!(text.contains("misplaced: 1"), "{text}");
+    assert!(
+        text.contains("misplaced: 1"),
+        "the breakdown prints the misplaced count"
+    );
     Ok(())
 }

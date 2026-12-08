@@ -100,6 +100,8 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::api::handlers::spawn_health_refresher(state);
 
+    crate::machine_probe::spawn(state);
+
     crate::db_cost::spawn_db_cost_monitor(state);
 
     crate::scheduled_jobs::spawn_scheduled_jobs(state);

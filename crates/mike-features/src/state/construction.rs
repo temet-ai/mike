@@ -197,7 +197,6 @@ impl Wired {
             change_feed: crate::change_feed::ChangeFeed::new(),
             feature_toggle_overlay: self.feature_toggle_overlay,
             settings_overlay: self.settings_overlay,
-            host_machine_uuid: Arc::new(tokio::sync::OnceCell::new()),
             llm_usage_sink: self.llm_usage_sink,
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
@@ -218,11 +217,6 @@ fn warn_retired_correction(config: &ProxyConfig) {
 }
 
 async fn finish(state: AppState) -> AppState {
-    if let Some(persist) = state.persist.as_ref()
-        && let Some(machine) = state.resolve_host_machine_uuid().await
-    {
-        persist.set_host_machine(machine);
-    }
     start_project_state(&state).await;
     log_constructed(&state);
     state
@@ -233,7 +227,7 @@ async fn start_project_state(state: &AppState) {
         return;
     };
     use crate::store::persistence::project_state::refresh;
-    record_this_machine(persist).await;
+    adopt_joined_host_machine(persist).await;
     let locations = refresh::generation_subscription(&state.change_feed);
     let sessions = refresh::session_subscription(&state.change_feed);
     refresh::refresh_locations(persist).await;
@@ -241,13 +235,19 @@ async fn start_project_state(state: &AppState) {
     spawn_project_state_followers(state, persist, locations, sessions);
 }
 
-async fn record_this_machine(persist: &PersistHandle) {
-    if let Ok(identity) = crate::machine_identity::load_default().await
-        && let Err(error) = persist
-            .ensure_machine(identity.machine_uuid, &identity.machine_name)
-            .await
-    {
-        tracing::warn!(%error, "project state: could not record this machine");
+async fn adopt_joined_host_machine(persist: &PersistHandle) {
+    if persist.host_machine().is_some() {
+        return;
+    }
+    let Ok(identity) = crate::machine_identity::load_default().await else {
+        return;
+    };
+    match persist.machine_joined(identity.machine_uuid).await {
+        Ok(true) => persist.set_host_machine(identity.machine_uuid),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(%error, "project state: could not check whether this machine has joined");
+        }
     }
 }
 
