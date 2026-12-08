@@ -49,6 +49,14 @@ pub fn legacy_verdict(composed: &Composed, words: Option<Words>) -> JudgeVerdict
     }
 }
 
+pub fn with_jev_cost(mut usage: CallUsage, jev: &JevVerdict) -> CallUsage {
+    usage.cost_usd = match (usage.cost_usd, jev.asked.cost_usd) {
+        (Some(text), Some(jev)) => Some(text + jev),
+        (text, jev) => text.or(jev),
+    };
+    usage
+}
+
 pub fn facts_of(ctx: &JudgeTurnContext) -> TurnFacts<'_> {
     TurnFacts {
         turn_id: ctx.turn_id,
@@ -90,7 +98,7 @@ pub async fn judge_v2(
     let input = crate::analysis::judge::input_v2::build_judge_input_v2(ctx, cfg.builder);
     Some(V2Judged {
         verdict: two_axis_verdict(&verdict.composed, words),
-        usage,
+        usage: with_jev_cost(usage, &verdict),
         input,
         model: Some(decider.model().to_owned()),
         jev: Some(verdict),
@@ -140,7 +148,7 @@ pub async fn judge_legacy(
     };
     Some(LegacyJudged {
         verdict: legacy_verdict(&verdict.composed, words),
-        usage,
+        usage: with_jev_cost(usage, &verdict),
         jev: verdict,
     })
 }

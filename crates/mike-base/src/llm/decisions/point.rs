@@ -34,6 +34,7 @@ pub struct Asked {
     pub answers: BTreeMap<String, Answer>,
     pub expected: usize,
     pub error: Option<String>,
+    pub cost_usd: Option<f64>,
 }
 
 pub fn point_mode(toggle_on: bool, overlay: &SettingsOverlay, point: &str) -> Option<DecisionMode> {
@@ -211,18 +212,27 @@ fn settle(
         Err(_) => {}
     }
     match result {
-        Ok(response) => Asked {
-            record_id,
-            answers: response.answers,
-            expected,
-            error: None,
-        },
+        Ok(response) => answered_by(record_id, expected, response),
         Err(error) => Asked {
             record_id,
             expected,
             error: Some(error.to_string()),
             ..Asked::default()
         },
+    }
+}
+
+fn answered_by(
+    record_id: Option<i64>,
+    expected: usize,
+    response: super::DecisionResponse,
+) -> Asked {
+    Asked {
+        record_id,
+        answers: response.answers,
+        expected,
+        error: None,
+        cost_usd: response.usage.cost_usd,
     }
 }
 
@@ -386,5 +396,20 @@ mod tests {
         )]));
         assert_eq!(a.choice("pick"), Some(("b", 0.8)));
         assert_eq!(a.choice("other"), None);
+    }
+
+    #[test]
+    fn answered_by_reported_cost_carries_the_cost_on_the_asked() {
+        let response = super::super::DecisionResponse {
+            model: "typesafe/jev-1.14".to_owned(),
+            answers: BTreeMap::new(),
+            usage: crate::llm::CallUsage {
+                cost_usd: Some(0.000_072),
+                ..crate::llm::CallUsage::default()
+            },
+        };
+        let asked = answered_by(Some(7), 0, response);
+        assert_eq!(asked.cost_usd, Some(0.000_072));
+        assert_eq!(asked.record_id, Some(7));
     }
 }
