@@ -238,16 +238,16 @@ impl Worker {
         if let Some(record) = &self.record {
             record.started();
         }
-        let Some(report) = self.run_alive().await else {
+        let Some(report) = self.run_alive(TICK).await else {
             return;
         };
         self.finish(report, trigger, started_at).await;
     }
 
-    async fn run_alive(&self) -> Option<RunReport> {
+    async fn run_alive(&self, beat_every: Duration) -> Option<RunReport> {
         let run = run_job(&self.root, self.job);
         tokio::pin!(run);
-        let mut beat = interval_at(Instant::now() + TICK, TICK);
+        let mut beat = interval_at(Instant::now() + beat_every, beat_every);
         beat.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tokio::select! {
@@ -326,3 +326,7 @@ impl Worker {
 #[cfg(test)]
 #[path = "state_db_tests.rs"]
 mod state_db_tests;
+
+#[cfg(test)]
+#[path = "run_alive_db_tests.rs"]
+mod run_alive_db_tests;
