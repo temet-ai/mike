@@ -15,7 +15,7 @@ async fn fixture() -> anyhow::Result<Option<(TestDbHandle, PersistHandle, String
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let run = format!("sender-notified-{}", Uuid::new_v4());
     handle
         .launch()

@@ -18,14 +18,14 @@ use crate::store::persistence::workspace::{RegisterWorkspaceSession, WorkspaceRo
 use crate::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH};
 use crate::workspace::RosterScope;
 
-struct Env {
-    db: TestDbHandle,
-    state: AppState,
-    persist: PersistHandle,
+pub(crate) struct Env {
+    pub(crate) db: TestDbHandle,
+    pub(crate) state: AppState,
+    pub(crate) persist: PersistHandle,
 }
 
 impl Env {
-    async fn boot() -> anyhow::Result<Option<Self>> {
+    pub(crate) async fn boot() -> anyhow::Result<Option<Self>> {
         let Some(db) = acquire_ephemeral_db().await? else {
             return Ok(None);
         };
@@ -51,7 +51,7 @@ impl Env {
         Ok(Some(Self { db, state, persist }))
     }
 
-    async fn located_root(&self, label: &str) -> anyhow::Result<String> {
+    pub(crate) async fn located_root(&self, label: &str) -> anyhow::Result<String> {
         let machine = self
             .persist
             .host_machine()
@@ -69,7 +69,7 @@ impl Env {
         Ok(root)
     }
 
-    async fn cleanup(self) -> anyhow::Result<()> {
+    pub(crate) async fn cleanup(self) -> anyhow::Result<()> {
         self.state.shutdown().cancel();
         self.db.cleanup().await
     }
@@ -114,7 +114,7 @@ fn user_turn_body() -> anyhow::Result<Vec<u8>> {
     }))?)
 }
 
-async fn apply_stage(
+pub(crate) async fn apply_stage(
     state: &AppState,
     session_id: &str,
     project_path: &str,

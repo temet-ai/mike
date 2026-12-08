@@ -71,7 +71,7 @@ async fn window_counts_attempts_inside_24_hours() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_pk = session_with_turn(&handle).await?;
     let t0 = Utc::now() - Duration::hours(3);
     for step in 0..3 {
@@ -94,7 +94,7 @@ async fn window_restarts_after_24_hours() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_pk = session_with_turn(&handle).await?;
     let t0 = Utc::now() - Duration::hours(30);
     handle
@@ -123,7 +123,7 @@ async fn legacy_selection_skips_session_at_daily_cap() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_pk = session_with_turn(&handle).await?;
     let t0 = Utc::now() - Duration::hours(2);
     for step in 0..3 {
@@ -162,7 +162,7 @@ async fn legacy_selection_takes_session_again_when_window_rolls() -> anyhow::Res
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_pk = session_with_turn(&handle).await?;
     let t0 = Utc::now() - Duration::hours(26);
     for step in 0..3 {

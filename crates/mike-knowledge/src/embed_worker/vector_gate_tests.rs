@@ -90,7 +90,7 @@ async fn found_nothing_waits_until_a_session_embedding_source_changes() -> anyho
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fed = fed(&persist);
     let embedding = embedding();
     let pool = PgPool::connect(&db.database_url).await?;
@@ -123,7 +123,7 @@ async fn project_centroids_wait_until_a_session_embedding_changes() -> anyhow::R
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fed = fed(&persist);
     let now = Utc::now();
     assert_eq!(stale_project_centroids(&persist, false, now).await, 0);
@@ -145,7 +145,7 @@ async fn sweeps_every_pass_without_a_change_feed() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let embedding = embedding();
     let pool = PgPool::connect(&db.database_url).await?;
     refresh_session_vectors_when_owed(&persist, &embedding).await?;

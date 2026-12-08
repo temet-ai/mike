@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::SessionProjectMap;
+use super::SessionPlaceMap;
 use crate::change_feed::{ChangeFeed, DirtySessions};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
@@ -82,7 +82,7 @@ fn log_resume_failure(error: &crate::store::persistence::PersistError) {
     tracing::warn!(%error, "project state: re-placement under new locations failed");
 }
 
-pub async fn load_session_projects(persist: &PersistHandle, map: &SessionProjectMap) {
+pub async fn load_session_projects(persist: &PersistHandle, map: &SessionPlaceMap) {
     match persist.placed_session_projects().await {
         Ok(rows) => map.replace_all(rows),
         Err(error) => tracing::warn!(%error, "project state: could not load the session projects"),
@@ -91,7 +91,7 @@ pub async fn load_session_projects(persist: &PersistHandle, map: &SessionProject
 
 async fn sync_dirty_sessions(
     persist: &PersistHandle,
-    map: &SessionProjectMap,
+    map: &SessionPlaceMap,
     dirty: &DirtySessions,
 ) {
     let drained = dirty.drain();
@@ -118,7 +118,7 @@ pub fn spawn_session_project_sync(
     feed: ChangeFeed,
     dirty: DirtySessions,
     shutdown: CancellationToken,
-    map: SessionProjectMap,
+    map: SessionPlaceMap,
 ) {
     tokio::spawn(async move {
         let watched = [RowChangedTable::Sessions];

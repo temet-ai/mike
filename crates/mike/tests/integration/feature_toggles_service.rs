@@ -8,7 +8,6 @@ use mike::config::FeatureToggleWriteGuard;
 use mike::feature_toggles::service::{FeatureToggleService, FeatureToggleServiceError};
 use mike::feature_toggles::{FeatureToggles, TOGGLE_META, get_toggle_enabled};
 use mike::mike_state::InForce;
-use mike::store::persistence::PersistHandle;
 
 #[tokio::test]
 async fn reconcile_seeds_overlay_from_db() -> anyhow::Result<()> {
@@ -16,7 +15,7 @@ async fn reconcile_seeds_overlay_from_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
@@ -45,7 +44,7 @@ async fn reconcile_prefers_code_default_when_not_operator_set() -> anyhow::Resul
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let raw_pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -87,7 +86,7 @@ async fn set_updates_db_and_overlay() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
@@ -134,7 +133,7 @@ async fn set_unknown_key_returns_not_found() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));

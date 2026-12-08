@@ -20,7 +20,7 @@ pub(super) async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "/tmp/skill-drafts").await?;
     let host = uuid::Uuid::new_v4();
     mike::store::test_support::seed_machine(handle.pool(), host).await?;

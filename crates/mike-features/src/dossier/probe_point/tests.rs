@@ -14,7 +14,6 @@ use crate::llm::decisions::Answer;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Asked;
 use crate::settings::SettingsOverlay;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 fn candidate(session_id: i64, prompt: &str, reason: Reason) -> Candidate {
@@ -127,7 +126,7 @@ async fn fill_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> an
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let id = 987_654_101;
     let server = MockServer::start().await;
     let reply = json!({

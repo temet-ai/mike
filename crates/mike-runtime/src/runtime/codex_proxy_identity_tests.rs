@@ -8,7 +8,7 @@ async fn wire_binds_a_spawn_and_children_without_hooks() -> anyhow::Result<()> {
     let db = test_support::acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("proxy identity check requires the test database"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let home = tempfile::tempdir()?;
     let home = home.path().canonicalize()?;
     let launch = Uuid::new_v4();
@@ -57,7 +57,7 @@ async fn ordinary_wire_identity_is_stable_and_unknown_launch_cannot_adopt_it() -
     let db = test_support::acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("proxy identity check requires the test database"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut source = ProxySource {
         launch: None,
         home: None,

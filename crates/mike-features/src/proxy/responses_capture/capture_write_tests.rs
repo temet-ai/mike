@@ -6,7 +6,7 @@ async fn changed_or_inserted_prefix_keeps_reusing_the_shared_suffix() -> anyhow:
     let db = test_support::acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("capture matching requires an isolated test database"))?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let previous = persist.runtime().create_capture_document(None).await?;
     let original: Vec<_> = (0..32).map(|index| vec![index as u8; 4096]).collect();
     let input: Vec<_> = original

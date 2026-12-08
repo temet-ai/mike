@@ -26,7 +26,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(Fixture {
         _db: db,
         handle,

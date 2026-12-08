@@ -112,7 +112,7 @@ pub(super) async fn database()
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let namespace = namespace();
     handle
         .runtime()

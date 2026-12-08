@@ -1,7 +1,6 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::NewLaunch;
 use crate::store::persistence::test_support;
 
@@ -11,7 +10,7 @@ async fn insert_launch_herdr_core_keeps_its_backend_and_reason() -> anyhow::Resu
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     let mut new = NewLaunch::new("herdr-core", "/tmp/backend-reason");
     new.session_uuid = Some(session);
@@ -37,7 +36,7 @@ async fn insert_launch_unknown_backend_is_refused() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let refused = handle
         .launch()
         .insert_launch(&NewLaunch::new("screen", "/tmp/backend-reason"))

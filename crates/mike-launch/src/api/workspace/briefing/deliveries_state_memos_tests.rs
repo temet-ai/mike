@@ -17,7 +17,7 @@ async fn connect() -> anyhow::Result<(PersistHandle, TestDbHandle)> {
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    Ok((PersistHandle::connect(&db.database_url).await?, db))
+    Ok((db.persist().await?, db))
 }
 
 #[tokio::test]

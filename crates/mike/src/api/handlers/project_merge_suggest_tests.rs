@@ -110,7 +110,7 @@ async fn suggest_on_a_high_answer_proposes_the_merge_without_making_it() -> anyh
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(0.9)).await;
     let decider = decider(&server, &persist)?;
     let candidates = [
@@ -130,7 +130,7 @@ async fn suggest_with_a_failing_client_proposes_nothing() -> anyhow::Result<()> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let candidates = [

@@ -90,7 +90,7 @@ async fn for_prompt_unprimed_session_waits_at_most_50ms_and_withholds() -> anyho
     session_memos().install_source(Arc::new(Answers));
     let primed_session = Uuid::new_v4();
     state
-        .session_projects
+        .session_places
         .set(primed_session.to_string(), PROJECT_ID);
     let control = post_for_prompt(State(state.clone()), request(primed_session))
         .await

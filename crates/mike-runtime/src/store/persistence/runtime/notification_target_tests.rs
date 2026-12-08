@@ -13,7 +13,7 @@ async fn db_notification_target_proxy_binding_requires_matching_home_thread_and_
         .await?
         .ok_or_else(|| anyhow::anyhow!("notification target tests need the disposable database"))?;
     let db = test_db.acquire_isolated().await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let home = tempfile::tempdir()?;
     let home = home.path().canonicalize()?;
     let home_str = home.to_string_lossy();

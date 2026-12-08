@@ -47,7 +47,7 @@ async fn a_seat_whose_session_ended_is_exited_and_a_live_one_is_not() -> anyhow:
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let ended = Uuid::new_v4();
     let live = Uuid::new_v4();
     register(&handle, ended).await?;
@@ -118,7 +118,7 @@ async fn a_never_opened_launch_closes_when_its_session_ended_even_with_requests(
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let run = "fleet-unopened";
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'herdr')")
         .bind(run)

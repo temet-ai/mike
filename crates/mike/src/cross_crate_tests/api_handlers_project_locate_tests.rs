@@ -35,7 +35,7 @@ async fn projects_locate_returns_uuid_for_path_on_machine() -> anyhow::Result<()
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_named_machine(handle.pool(), machine, "Studio")
         .await?;
@@ -66,7 +66,7 @@ async fn projects_locate_unknown_is_404() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_named_machine(handle.pool(), machine, "Studio")
         .await?;
@@ -91,7 +91,7 @@ async fn project_route_accepts_legacy_token_path_and_uuid() -> anyhow::Result<()
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let host = Uuid::new_v4();
     crate::store::persistence::test_support::seed_named_machine(handle.pool(), host, "Host")
         .await?;

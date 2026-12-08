@@ -1,5 +1,3 @@
-use mike::store::persistence::PersistHandle;
-
 use crate::test_db::TestDb;
 
 #[tokio::test]
@@ -9,7 +7,7 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let toggles = handle.fetch_feature_toggles().await?;
 
@@ -97,7 +95,7 @@ async fn upsert_feature_toggle_round_trips_and_sets_operator_set() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     handle.upsert_feature_toggle("steerer", false).await?;
     let toggles = handle.fetch_feature_toggles().await?;

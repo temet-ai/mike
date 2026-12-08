@@ -76,7 +76,7 @@ async fn create_instances_for_dispatches_several_agents_pairs_each_with_its_own_
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
 
     let mut orchestrator =

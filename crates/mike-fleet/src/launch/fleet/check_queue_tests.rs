@@ -57,7 +57,7 @@ async fn one_checkout_queues_without_holding_the_caller_and_records_then_mails_r
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         persist
             .launch()
             .ensure_session_exists(&Uuid::from_u128(SEAT_SESSION).to_string())
@@ -180,7 +180,7 @@ async fn a_failed_receipt_write_never_starts_the_command() -> anyhow::Result<()>
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let root = tempfile::tempdir()?;
         let (repo, def) = project(root.path()).await?;
         let fleet = managed::running_fleet(&persist, &def, "fleet-command-refused").await?;
@@ -224,7 +224,7 @@ async fn status_reports_an_interrupted_durable_receipt_instead_of_claiming_nothi
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let root = tempfile::tempdir()?;
         let (_, def) = project(root.path()).await?;
         let request = CheckRequest {

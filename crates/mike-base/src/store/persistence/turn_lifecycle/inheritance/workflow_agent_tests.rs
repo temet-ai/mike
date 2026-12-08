@@ -50,7 +50,7 @@ async fn workflow_agent_outliving_its_turn_keeps_every_request_on_the_workflow_t
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
 
     let mut launching = request(&session, 639_001, "primary", "prompt-wf");

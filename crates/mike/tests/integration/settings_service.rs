@@ -8,7 +8,6 @@ use mike::config::SettingsWriteGuard;
 use mike::features_settings::RemindersOverlay;
 use mike::mike_state::InForce;
 use mike::settings::service::{SettingsService, SettingsServiceError};
-use mike::store::persistence::PersistHandle;
 
 #[tokio::test]
 async fn reconcile_seeds_overlay_from_empty_db() -> anyhow::Result<()> {
@@ -17,7 +16,7 @@ async fn reconcile_seeds_overlay_from_empty_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(SettingsWriteGuard));
@@ -41,7 +40,7 @@ async fn set_updates_db_and_overlay_for_session_scoped_key() -> anyhow::Result<(
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(SettingsWriteGuard));
@@ -80,7 +79,7 @@ async fn set_unknown_key_returns_not_found() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(SettingsWriteGuard));
@@ -102,7 +101,7 @@ async fn set_rejects_secret_key_and_writes_no_row() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(SettingsWriteGuard));
@@ -137,7 +136,7 @@ async fn set_invalid_value_returns_invalid_value_error() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     mike::feature_settings::install();
     let in_force = InForce::default();

@@ -33,7 +33,11 @@ pub struct SessionPageFilter<'a> {
     pub min_request_count: Option<i64>,
 }
 
-fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilter<'a>) {
+fn push_page_where<'a>(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &SessionPageFilter<'a>,
+    machine: Option<Option<uuid::Uuid>>,
+) {
     let mut sep = " WHERE ";
     if let Some(from) = filter.date_from {
         qb.push(sep).push("s.last_seen >= ").push_bind(from);
@@ -64,14 +68,16 @@ fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilt
             .push_bind(project_id);
         sep = " AND ";
     }
-    if let Some(machine) = filter.machine {
-        qb.push(sep)
-            .push("(s.machine_uuid = sessions.try_uuid(")
-            .push_bind(machine)
-            .push(") OR s.machine_uuid IN (SELECT m.machine_uuid FROM projects.machines m WHERE lower(m.name) = lower(")
-            .push_bind(machine)
-            .push(")))");
-        sep = " AND ";
+    match machine {
+        Some(Some(machine)) => {
+            qb.push(sep).push("s.machine_uuid = ").push_bind(machine);
+            sep = " AND ";
+        }
+        Some(None) => {
+            qb.push(sep).push("FALSE");
+            sep = " AND ";
+        }
+        None => {}
     }
     if let Some(min) = filter.min_request_count.filter(|m| *m > 0) {
         qb.push(sep)
@@ -91,8 +97,14 @@ pub async fn list_sessions_page(
     limit: usize,
     order: SortOrder,
 ) -> Result<Vec<SessionSummaryRow>, PersistError> {
+    let machine = match filter.machine {
+        Some(machine) => {
+            Some(crate::machine_state::named::machine_by_name_or_uuid(pool, machine).await?)
+        }
+        None => None,
+    };
     let mut qb = QueryBuilder::<Postgres>::new(RANKED_HEAD_SQL);
-    push_page_where(&mut qb, &filter);
+    push_page_where(&mut qb, &filter, machine);
     qb.push(" ORDER BY s.last_seen ")
         .push(order.sql())
         .push(" LIMIT ")

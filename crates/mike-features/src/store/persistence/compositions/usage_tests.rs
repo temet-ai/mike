@@ -36,7 +36,7 @@ async fn composition_usage_stats_returns_totals_and_recent_in_one_round_trip() -
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session_id = uuid::Uuid::new_v4().to_string();
     let sha = format!(
@@ -103,7 +103,7 @@ async fn composition_usage_stats_returns_zero_and_empty_for_unknown_composition(
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let stats = handle.composition_usage_stats(i64::MAX, 50).await?;
     assert_eq!(stats.count_total, 0);
@@ -124,7 +124,7 @@ async fn count_applied_24h_counts_only_override_applied_requests_per_composition
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session_id = uuid::Uuid::new_v4().to_string();
     let sha = format!(

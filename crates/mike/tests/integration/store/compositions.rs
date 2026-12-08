@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
 use crate::test_db::TestDb;
@@ -144,7 +143,7 @@ async fn list_anomalies_reassembles_firing_rules_from_junction() -> anyhow::Resu
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let fixture = seed_structural_mismatch_anomaly_fixture(handle.pool()).await?;
 
     let groups = handle

@@ -25,6 +25,34 @@ where
     rest().await
 }
 
+pub(crate) trait JoinedHost {
+    fn joined_machine(&self) -> Option<uuid::Uuid>;
+}
+
+impl JoinedHost for PersistHandle {
+    fn joined_machine(&self) -> Option<uuid::Uuid> {
+        self.host_machine()
+    }
+}
+
+pub(crate) fn require_joined_machine<H: JoinedHost>(host: &H) -> anyhow::Result<uuid::Uuid> {
+    host.joined_machine().context(
+        "this mike has no joined machine, so it would create sessions with no machine; it will not serve",
+    )
+}
+
+pub(super) async fn bind_when_joined<H, B, BF, T>(host: Option<&H>, bind: B) -> anyhow::Result<T>
+where
+    H: JoinedHost,
+    B: FnOnce() -> BF,
+    BF: Future<Output = anyhow::Result<T>>,
+{
+    if let Some(host) = host {
+        require_joined_machine(host)?;
+    }
+    bind().await
+}
+
 pub(super) async fn join_host(persist: PersistHandle) -> anyhow::Result<()> {
     let identity = crate::machine_identity::load_default()
         .await

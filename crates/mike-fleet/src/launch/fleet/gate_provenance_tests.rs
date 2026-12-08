@@ -183,7 +183,7 @@ async fn simultaneous_gate_asks_join_one_execution_and_keep_both_receipts() -> a
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, mut def, target) = execution_project().await?;
         def.gate.command = "printf x >> .claude/worktrees/executions; sleep 0.1".into();
         let tracker = tokio_util::task::TaskTracker::new();
@@ -269,7 +269,7 @@ async fn gate_receipt_failure_never_starts_the_command_or_registers_a_flight() -
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (root, mut def, target) = execution_project().await?;
         def.gate.command = "touch should-not-run".into();
         let fleet = managed::running_fleet(&persist, &def, "gate-no-receipt").await?;
@@ -303,7 +303,7 @@ async fn identical_gate_in_another_fleet_is_busy_without_joining_its_receipt() -
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, mut def, target) = execution_project().await?;
         def.gate.command = "true".into();
         let tracker = tokio_util::task::TaskTracker::new();
@@ -362,7 +362,7 @@ async fn interrupted_gate_receipt_is_not_reported_as_never_run() -> anyhow::Resu
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let ledger = ledger(&format!("interrupted-gate-{}", Uuid::new_v4()));
         let id = persist
             .fleet()

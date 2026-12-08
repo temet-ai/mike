@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use super::super::PersistHandle;
+
     use crate::store::persistence::request_write::IdMode;
     use crate::store::persistence::test_support as test_util;
 
@@ -9,7 +9,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let req = crate::store::tests::make_test_request(
@@ -43,7 +43,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut req = crate::store::tests::make_test_request(
@@ -79,7 +79,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut req = crate::store::tests::make_test_request(
@@ -114,7 +114,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut empty = crate::store::tests::make_test_request(
@@ -174,7 +174,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut envelope = crate::store::tests::make_test_request(

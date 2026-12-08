@@ -74,7 +74,7 @@ async fn capture_without_edits_stores_no_sent_content() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     for sent in [None, Some(&original)] {
         let id = capture_one(&handle, &original, sent).await?;
@@ -95,7 +95,7 @@ async fn capture_system_prompt_edit_stores_only_the_envelope() -> anyhow::Result
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     let sent = with(original.clone(), |b| {
         b["system"][0]["text"] = json!("S and the composer")
@@ -131,7 +131,7 @@ async fn capture_added_message_edit_stores_that_ord() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     let sent = with(original.clone(), |b| {
         b["messages"][2]["content"][0]["text"] = json!("turn 2 <proxy-lessons>x</proxy-lessons>");
@@ -154,7 +154,7 @@ async fn capture_carried_message_edit_stores_it_and_reuses_the_predecessors_row(
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_id = uuid::Uuid::new_v4().to_string();
     let suppress =
         |b: &mut JsonValue| b["messages"][0]["content"][0]["text"] = json!("[read removed]");
@@ -195,7 +195,7 @@ async fn capture_message_count_change_stores_every_sent_message() -> anyhow::Res
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     let sent = with(original.clone(), |b| {
         if let Some(messages) = b["messages"].as_array_mut() {
@@ -219,7 +219,7 @@ async fn capture_tools_edit_keeps_the_sent_tools_inline() -> anyhow::Result<()> 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     let appended = with(original.clone(), |b| {
         if let Some(tools) = b["tools"].as_array_mut() {
@@ -246,7 +246,7 @@ async fn a_new_capture_stores_no_raw_body_and_serves_both_versions() -> anyhow::
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let original = conversation(3);
     let sent = with(original.clone(), |b| {
         b["messages"][2]["content"][0]["text"] = json!("edited")

@@ -99,7 +99,7 @@ async fn reranked_pair_reaches_the_judge_and_is_marked_judged() -> anyhow::Resul
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (project, a, b) = queued_pair(&handle).await?;
     let judge = judge();
 
@@ -128,7 +128,7 @@ async fn reranked_pair_in_a_dry_run_stays_queued() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (project, a, _) = queued_pair(&handle).await?;
     let judge = judge();
 
@@ -151,7 +151,7 @@ async fn distance_detection_skips_the_pairs_the_reranked_pass_handled() -> anyho
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (project, a, b) = queued_pair(&handle).await?;
     let judge = judge();
 

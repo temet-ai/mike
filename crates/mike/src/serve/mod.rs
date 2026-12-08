@@ -64,7 +64,9 @@ async fn serve_joined(
     let task_tracker = state.tracker();
 
     let service_token = state.service_token().clone();
-    let targets = listeners::bind_and_log(state).await?;
+    let persist = state.persist().cloned();
+    let targets =
+        machine_join::bind_when_joined(persist.as_ref(), || listeners::bind_and_log(state)).await?;
     announce_ownership(control.as_ref(), &service_token, &targets, &owner)?;
 
     let served = shutdown::serve_until_shutdown(targets).await;

@@ -174,7 +174,7 @@ impl PersistHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+
     use crate::store::persistence::test_support;
 
     async fn seed_session_with_first_turns(pool: &sqlx::PgPool, n: usize) -> anyhow::Result<i64> {
@@ -232,7 +232,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session_with_first_turns(&handle.pool, 5).await?;
         assert_eq!(first_turn_count(&handle.pool, session_id).await?, 5);
 
@@ -272,7 +272,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session_with_first_turns(&handle.pool, 1).await?;
 
         assert_eq!(handle.demote_duplicate_first_turns(false).await?, 0);

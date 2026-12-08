@@ -11,7 +11,7 @@ async fn self_anonymous_open_peer_and_reply_messages_keep_distinct_phases() -> a
     let f = Fixture::new().await?;
     let peer = Uuid::new_v4();
     let peer_id = mike::store::persistence::id_resolvers::resolve_session_id(
-        f.handle.pool(),
+        &mut *f.handle.pool().acquire().await?,
         &peer.to_string(),
         None,
         None,
@@ -147,7 +147,7 @@ async fn peer_actor_bound_keeps_endpoint_ids_and_reports_omission() -> anyhow::R
 async fn deleted_sender_preserves_message_with_unknown_endpoint() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let sender = mike::store::persistence::id_resolvers::resolve_session_id(
-        f.handle.pool(),
+        &mut *f.handle.pool().acquire().await?,
         &Uuid::new_v4().to_string(),
         None,
         None,

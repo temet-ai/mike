@@ -3,6 +3,7 @@ use super::request_write::{
     insert_requests_row, resolve_capture_session_and_project,
 };
 use super::request_write_tool_io::InsertedToolResult;
+use super::session_tree::SightedVia;
 use super::{PersistError, PersistHandle};
 use crate::store::models::InterceptedRequest;
 
@@ -39,19 +40,12 @@ impl PersistHandle {
             let req = req.as_ref();
             let is_new_session = is_new_session && !self.session_set_up(&req.session_id);
             let prep = RequestEnvelopePrep::compute(req)?;
+            let sighting = self.sighting_of(&req.session_id, SightedVia::Capture)?;
             let session_epoch = self.session_epoch();
             let mut tx = self.pool.begin().await?;
 
-            let (session_db_id, project_id) =
-                resolve_capture_session_and_project(&mut tx, req, is_new_session).await?;
-            if is_new_session && let Some(machine) = self.host_machine() {
-                super::session_machine::stamp_session_machine_by_id(
-                    &mut tx,
-                    session_db_id,
-                    machine,
-                )
-                .await?;
-            }
+            let admission = resolve_capture_session_and_project(&mut tx, req, sighting).await?;
+            let (session_db_id, project_id) = admission.ids();
             let returned_id =
                 insert_requests_row(&mut tx, req, id_mode, session_db_id, project_id, &prep)
                     .await?;
@@ -86,6 +80,7 @@ impl PersistHandle {
 
             tx.commit().await?;
             self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
+            self.publish_admitted_place(&req.session_id, &admission);
             if row_inserted {
                 self.note_capture_write(req.created_at);
             }

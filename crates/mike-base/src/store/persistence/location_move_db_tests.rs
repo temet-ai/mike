@@ -15,7 +15,7 @@ impl Fixture {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let project = seed_project(handle.pool(), "/test/location-move").await?;
         let machine = Uuid::new_v4();
         crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;

@@ -322,7 +322,7 @@ mod db {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         up_machine_without_codex(&persist).await?;
         let service = service_for(&persist).await?;
 
@@ -355,7 +355,7 @@ mod db {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let components = json!({"model": "google/gemini-3.8-flash", "system_prompt": "judge"});
         let sha = crate::eval::bundles::content_sha256(&components);
         let bundle: i64 = sqlx::query_scalar(

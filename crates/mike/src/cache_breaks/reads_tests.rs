@@ -1,5 +1,4 @@
 use super::*;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 #[tokio::test]
@@ -7,7 +6,7 @@ async fn rows_of_a_session_with_a_cwd_and_project_return_both() -> anyhow::Resul
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project = seed_project(pool, "/nonexistent/checkouts/repo").await?;
     let session_id: i64 = sqlx::query_scalar(

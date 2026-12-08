@@ -237,7 +237,7 @@ async fn startup_and_ordinary_gates_keep_their_own_commits_in_the_same_warm_slot
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, mut def) = project().await?;
         let first = super::super::gate::Target {
             commit: clean_commit(&def).await.map_err(anyhow::Error::msg)?,
@@ -314,7 +314,7 @@ async fn cancelled_startup_cannot_complete_a_gate_verdict() -> anyhow::Result<()
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, mut def) = project().await?;
         def.gate.command = "sleep 60".into();
         let facts = starting_fleet(&persist, &def).await?;

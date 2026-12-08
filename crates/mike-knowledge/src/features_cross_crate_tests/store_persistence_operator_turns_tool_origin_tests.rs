@@ -82,7 +82,7 @@ async fn capture_tool_written_prompt_stores_machine_turn_with_tool_kind() -> any
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     for (idx, prompt) in TOOL_PROMPTS.iter().enumerate() {
         let session_id = capture(&handle, 93_100 + idx as u64, prompt).await?;
         let rows = stored_origin(handle.pool(), &session_id).await?;
@@ -185,7 +185,7 @@ async fn backfill_reclassifies_tool_written_turns_once_and_recall_skips_them() -
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let seeded = seed_pre_migration_rows(pool).await?;
     let mut all = seeded.tool_turns.clone();

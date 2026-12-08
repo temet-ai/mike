@@ -42,7 +42,7 @@ async fn an_empty_search_names_the_twin_that_shares_its_origin() -> anyhow::Resu
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let asked = seed_project(handle.pool(), "/mnt/data/projects/temet/traceroot").await?;
     locate(&handle, asked, "/mnt/data/projects/temet/traceroot").await?;
     let twin = seed_project(handle.pool(), "/Users/dawid/projects/temet/traceroot").await?;
@@ -73,7 +73,7 @@ async fn an_empty_search_names_a_twin_with_the_same_folder_name() -> anyhow::Res
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let asked = seed_project(handle.pool(), "/mnt/data/projects/temet/ledger").await?;
     let twin = seed_project(handle.pool(), "/Users/dawid/projects/temet/Ledger").await?;
     let other = seed_project(handle.pool(), "/Users/dawid/projects/temet/unrelated").await?;
@@ -97,7 +97,7 @@ async fn a_search_with_items_or_a_later_page_names_no_twin() -> anyhow::Result<(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let asked = seed_project(handle.pool(), "/mnt/data/projects/temet/ledger").await?;
     let twin = seed_project(handle.pool(), "/Users/dawid/projects/temet/ledger").await?;
     insert_lesson(&handle, twin).await?;

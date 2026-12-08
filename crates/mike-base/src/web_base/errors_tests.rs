@@ -23,3 +23,10 @@ fn persist_error_response_lasting_failure_is_500() {
 
     assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
 }
+
+#[test]
+fn persist_error_response_unknown_session_is_404() {
+    let response = persist_error_response(PersistError::SessionNotFound("unknown".to_owned()));
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}

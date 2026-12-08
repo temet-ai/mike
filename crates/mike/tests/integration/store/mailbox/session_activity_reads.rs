@@ -1,8 +1,6 @@
 use chrono::{DateTime, Utc};
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 
-use mike::store::persistence::PersistHandle;
-
 use super::support::{seed_request_at, seed_session_with_ids};
 use crate::test_db::TestDb;
 
@@ -14,7 +12,7 @@ async fn fetch_for_session_inbox_rows_carry_recipient_activity_with_eligible_lan
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -68,7 +66,7 @@ async fn fetch_for_session_outbox_rows_carry_per_recipient_activity() -> anyhow:
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -144,7 +142,7 @@ async fn fetch_recipient_activity_returns_timestamps_or_none() -> anyhow::Result
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

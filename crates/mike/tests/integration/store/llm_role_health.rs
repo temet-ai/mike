@@ -35,7 +35,7 @@ async fn role_outcomes_report_the_trailing_failure_streak_and_last_success() -> 
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let now = Utc::now();
     let model = "google/gemini-3.8-flash";
     insert_call(
@@ -118,7 +118,7 @@ async fn role_outcomes_ignore_calls_older_than_the_window() -> anyhow::Result<()
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     insert_call(
         &handle,
         "steerer",
@@ -143,7 +143,7 @@ async fn spend_rollups_count_codex_calls_as_subscription_calls() -> anyhow::Resu
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let now = Utc::now();
     insert_call(&handle, "judge_worker", "codex/gpt-6-sol", "ok", None, now).await?;
     insert_call(&handle, "judge_worker", "codex/gpt-6-sol", "ok", None, now).await?;
@@ -192,7 +192,7 @@ async fn worker_toggle_states_return_only_the_requested_keys_with_their_age() ->
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle.upsert_feature_toggle("judge_lessons", false).await?;
     handle
         .upsert_feature_toggle("weasel_intercept", false)

@@ -21,7 +21,7 @@ pub(super) async fn harness(openai: &str, chatgpt: &str) -> anyhow::Result<Optio
         return Ok(None);
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let upstreams = Upstreams {
         openai: openai.to_string(),
         chatgpt: chatgpt.to_string(),

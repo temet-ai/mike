@@ -3,7 +3,6 @@ use super::knowledge_tests::{breaker, scan, source};
 use crate::analysis::{EmbeddingConfig, EmbeddingService};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::{
-    PersistHandle,
     project_knowledge::{KNOWLEDGE_COUNT_CAP, ModelKeys},
     test_support::acquire_ephemeral_db,
 };
@@ -42,7 +41,7 @@ async fn knowledge_state_counts_track_ready_and_current_failures() -> anyhow::Re
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Counts", Uuid::new_v4())
@@ -104,7 +103,7 @@ async fn knowledge_state_counts_stop_one_past_the_cap() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let key = format!("cap-{}", Uuid::new_v4());
     sqlx::query(
         "INSERT INTO memory.knowledge_embedding_state
@@ -136,7 +135,7 @@ async fn knowledge_state_counts_unknown_model_is_zero() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let counts = handle
         .knowledge()
         .knowledge_embedding_state_counts(&ModelKeys::only(format!("none-{}", Uuid::new_v4())))

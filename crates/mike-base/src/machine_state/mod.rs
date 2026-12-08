@@ -8,6 +8,7 @@ use crate::llm::model_ref::{ModelRef, Provider};
 
 pub mod heartbeat;
 pub mod join;
+pub mod named;
 pub mod nudge;
 mod store;
 

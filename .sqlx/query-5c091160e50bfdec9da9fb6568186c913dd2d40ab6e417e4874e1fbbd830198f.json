@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n                SET machine_uuid = COALESCE(s.machine_uuid,\n                                            (SELECT l.machine_uuid FROM projects.locations l\n                                              WHERE l.location_uuid = s.location_uuid),\n                                            $2),\n                    cwd = COALESCE(s.cwd, $3)\n              WHERE s.id = $1\n                AND (s.machine_uuid IS NULL OR (s.cwd IS NULL AND $3::text IS NOT NULL))\n          RETURNING s.machine_uuid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "machine_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "machine_uuid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5c091160e50bfdec9da9fb6568186c913dd2d40ab6e417e4874e1fbbd830198f"
+}

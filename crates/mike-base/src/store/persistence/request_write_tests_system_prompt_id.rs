@@ -50,7 +50,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let sha = format!("{:064x}", 0x7a11_u64);
         let blocks = serde_json::json!([{ "type": "text", "text": "carried by id" }]);
 
@@ -107,7 +107,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let req = request_with_prompt(96_201, None, None);
         let request_id = handle

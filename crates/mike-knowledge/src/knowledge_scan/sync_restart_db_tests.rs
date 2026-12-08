@@ -20,7 +20,7 @@ async fn a_restarted_scan_leaves_an_unchanged_source_alone() -> anyhow::Result<(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-restart").await?;
     let home = durable_tempdir()?;
     let checkout = durable_tempdir()?;

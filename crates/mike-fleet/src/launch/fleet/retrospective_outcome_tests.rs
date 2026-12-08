@@ -1,8 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::test_support;
 use crate::store::persistence::test_support::{seed_project, seed_two_sessions};
 use crate::store::persistence::work_threads::{CheckpointInput, EntryInput, MetaUpdate};
-use crate::store::persistence::{PersistHandle, test_support};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -164,7 +164,7 @@ async fn a_retrospective_with_no_turns_ends_failed_with_the_reason_and_tells_the
         eprintln!("MIKE_TEST_ADMIN_URL unset; retrospective outcome DB test NOT RUN");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let repo = tempfile::tempdir()?;
     let repo_path = repo.path().to_string_lossy().to_string();
     let project = seed_project(persist.pool(), &repo_path).await?;
@@ -252,7 +252,7 @@ async fn only_finding_entries_by_the_retrospective_session_count() -> anyhow::Re
         eprintln!("MIKE_TEST_ADMIN_URL unset; retrospective findings DB test NOT RUN");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let path = format!("/tmp/findings-{}", Uuid::new_v4());
     let project = seed_project(persist.pool(), &path).await?;
     let (retro, other) = (Uuid::new_v4(), Uuid::new_v4());
@@ -319,7 +319,7 @@ async fn the_launch_creates_a_missing_thread_and_the_outcome_can_tell_it_was_mis
         eprintln!("MIKE_TEST_ADMIN_URL unset; retrospective thread DB test NOT RUN");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let path = format!("/tmp/thread-{}", Uuid::new_v4());
     let project = seed_project(persist.pool(), &path).await?;
     let row = crate::store::persistence::fleet::FleetRow {

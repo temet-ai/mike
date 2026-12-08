@@ -50,7 +50,7 @@ async fn prod_point_answer_read_back_after_reopen() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let answered = json!({
         "model": "typesafe/jev-1.14",
         "answers": {"only_nudge": {"type": "noul", "noul": 0.95}},

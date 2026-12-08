@@ -24,7 +24,7 @@ impl Seeded {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let seed = PersistHandle::connect(&db.database_url).await?;
+        let seed = db.persist().await?;
         let machine = crate::machine_identity::load_default().await?.machine_uuid;
         crate::store::persistence::test_support::seed_machine(seed.pool(), machine).await?;
         Ok(Self {
@@ -133,7 +133,7 @@ async fn first_request_takes_project_from_location_index() -> anyhow::Result<()>
     let found = session_project(&state, &session, &seeded.root("mike/sub"));
 
     assert_eq!(found, Some(project));
-    assert_eq!(state.session_projects.get(&session), Some(project));
+    assert_eq!(state.session_places.get(&session), Some(project));
     state.shutdown().cancel();
     seeded.db.cleanup().await
 }
@@ -145,9 +145,9 @@ async fn replace_refreshes_in_memory_session_project() -> anyhow::Result<()> {
     let second = seeded.project("mike/crates").await?;
     let session = seeded.session(first, 0).await?;
     let state = seeded.boot().await?;
-    assert_eq!(state.session_projects.get(&session), Some(first));
+    assert_eq!(state.session_places.get(&session), Some(first));
 
-    let other = PersistHandle::connect(&seeded.db.database_url).await?;
+    let other = seeded.db.persist().await?;
     sqlx::query("UPDATE sessions.sessions SET project_id = $2 WHERE session_uuid = $1::uuid")
         .bind(&session)
         .bind(second)
@@ -158,7 +158,7 @@ async fn replace_refreshes_in_memory_session_project() -> anyhow::Result<()> {
         .record(RowChangedTable::Sessions, Some(&session));
 
     assert!(
-        wait_until(|| state.session_projects.get(&session) == Some(second)).await,
+        wait_until(|| state.session_places.get(&session) == Some(second)).await,
         "the session's new project reaches the running state"
     );
     state.shutdown().cancel();
@@ -188,6 +188,43 @@ async fn location_index_follows_other_process_insert() -> anyhow::Result<()> {
         })
         .await,
         "a location written by another process reaches the running location index"
+    );
+    state.shutdown().cancel();
+    seeded.db.cleanup().await
+}
+
+#[tokio::test]
+async fn first_request_signals_carry_request_place() -> anyhow::Result<()> {
+    let seeded = Seeded::new().await?;
+    let project = seeded.project("signals").await?;
+    seeded.location(project, "signals").await?;
+    let location: Uuid =
+        sqlx::query_scalar("SELECT location_uuid FROM projects.locations WHERE root_path = $1")
+            .bind(seeded.root("signals"))
+            .fetch_one(seeded.seed.pool())
+            .await?;
+    let state = seeded.boot().await?;
+    let first = Uuid::new_v4().to_string();
+    let found = crate::extract::signals::session_place(&state, &first, &seeded.root("signals/sub"));
+    let expected = crate::store::persistence::session_tree::RequestPlace {
+        project_id: project,
+        location_uuid: Some(location),
+    };
+    assert_eq!(found, Some(expected));
+    assert_eq!(state.session_places.place(&first), Some(expected));
+    let mapped = Uuid::new_v4().to_string();
+    let committed = crate::store::persistence::session_tree::RequestPlace {
+        project_id: project,
+        location_uuid: None,
+    };
+    state.session_places.set_place(mapped.clone(), committed);
+    assert_eq!(
+        crate::extract::signals::session_place(&state, &mapped, &seeded.root("signals/sub")),
+        Some(committed)
+    );
+    assert_eq!(
+        crate::extract::signals::session_place(&state, &Uuid::new_v4().to_string(), ""),
+        None
     );
     state.shutdown().cancel();
     seeded.db.cleanup().await

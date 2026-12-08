@@ -108,7 +108,7 @@ async fn knowledge_roots_follow_move_for_checkout_memory_worktree_and_outside() 
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/knowledge-roots").await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
@@ -165,7 +165,7 @@ async fn knowledge_source_inserted_by_old_scanner_is_classified() -> anyhow::Res
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/old-scanner").await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
@@ -221,7 +221,7 @@ async fn old_scanner_reroot_of_classified_source_is_reclassified() -> anyhow::Re
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/reroot").await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
@@ -266,7 +266,7 @@ async fn claude_project_dir_matches_encode_project_dir() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let cases = [
         "/mnt/data/projects/temet/temet-proxy",
         "/Users/dawid/projects/temet/mike/.claude/worktrees/issue-627",

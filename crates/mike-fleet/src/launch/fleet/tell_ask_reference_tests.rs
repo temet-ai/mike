@@ -54,7 +54,7 @@ async fn recent_reads_with_seat_and_outside_uses_reads_only_unasked_seats_readin
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let pool = persist.pool();
     let project = test_seed::project(pool).await?;
     let now = test_seed::micros_now()?;
@@ -96,7 +96,7 @@ async fn recent_reads_when_the_database_is_closed_reads_nothing() -> anyhow::Res
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     persist.pool().close().await;
     let def = seated_def(Uuid::new_v4(), Uuid::new_v4());
     let found = recent_reads(&persist, &def, test_seed::micros_now()?, |_| false).await;

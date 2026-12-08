@@ -10,7 +10,7 @@ async fn lead_sweep_skipped_tick_keeps_the_daily_reconcile_clock() -> anyhow::Re
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (_server, service) = embedding_server().await;
     let lease = Duration::from_secs(30);
     let mut upkeep = SweepUpkeep::default();
@@ -35,7 +35,7 @@ async fn lead_sweep_after_a_restart_or_lease_move_keeps_the_daily_reconcile() ->
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (_server, service) = embedding_server().await;
     let lease = Duration::from_secs(30);
     assert!(

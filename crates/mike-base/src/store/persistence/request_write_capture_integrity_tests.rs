@@ -11,7 +11,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    Ok(Some(PersistHandle::connect(&db.database_url).await?))
+    Ok(Some(db.persist().await?))
 }
 
 async fn insert(

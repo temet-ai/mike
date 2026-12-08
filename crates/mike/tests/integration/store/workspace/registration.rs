@@ -251,7 +251,13 @@ async fn register_heals_session_off_sentinel_when_quota_probe_preceded_it() -> a
     };
 
     let session = uuid::Uuid::new_v4();
-    resolve_session_id(handle.pool(), &session.to_string(), None, None).await?;
+    resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session.to_string(),
+        None,
+        None,
+    )
+    .await?;
 
     let (project_path, project_id) = located_project(&handle, "sentinel-heal-test").await?;
     let registered = handle
@@ -293,7 +299,13 @@ async fn register_does_not_repoint_a_session_already_on_a_real_project() -> anyh
     let session = uuid::Uuid::new_v4();
     let (original_project_path, _) = located_project(&handle, "sentinel-heal-original").await?;
 
-    resolve_session_id(handle.pool(), &session.to_string(), None, None).await?;
+    resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session.to_string(),
+        None,
+        None,
+    )
+    .await?;
     let assignment = handle
         .assign_session_project(session, &original_project_path)
         .await

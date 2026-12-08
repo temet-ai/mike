@@ -2,7 +2,7 @@ use serde_json::Value as JsonValue;
 
 use super::PersistError;
 use super::capture_classification::classify_author_kind;
-use super::id_resolvers::resolve_session_and_project_id;
+use super::session_tree::{Admission, Sighting, admit};
 use super::{reconstruct, sent_content, text_sanitize};
 use crate::store::models::{self, InterceptedRequest};
 
@@ -115,27 +115,10 @@ pub fn fallback_id_skip_outcome(
 pub async fn resolve_capture_session_and_project(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
-    is_new_session: bool,
-) -> Result<(i64, i64), PersistError> {
-    let message_count = Some(req.message_count as i32);
-    let existing_uuid = if is_new_session {
-        None
-    } else {
-        req.session_id.parse::<uuid::Uuid>().ok()
-    };
-    if let Some(session_uuid) = existing_uuid {
-        let existing: Option<(i64, i64)> = sqlx::query!(
-            "SELECT id, project_id FROM sessions.sessions WHERE session_uuid = $1",
-            session_uuid
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|row| (row.id, row.project_id));
-        if let Some(found) = existing {
-            return Ok(found);
-        }
-    }
-    resolve_session_and_project_id(&mut *tx, &req.session_id, None, message_count).await
+    sighting: Sighting,
+) -> Result<Admission, PersistError> {
+    let sighting = sighting.with_message_count(Some(req.message_count as i32));
+    admit(&mut *tx, &sighting).await
 }
 
 async fn insert_requests_row_mint(

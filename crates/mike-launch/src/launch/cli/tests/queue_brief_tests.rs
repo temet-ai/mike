@@ -103,7 +103,7 @@ async fn a_queued_file_brief_becomes_the_sessions_brief_note_once_the_queue_drai
     };
     let home = tempfile::tempdir()?;
     let queued = open_with_a_long_brief_and_no_ledger(home.path()).await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let ledger = Ledger::new(Some(persist.clone())).with_queue(Some(queued.queue.clone()));
 
     let replay = queue_replay::replay(&ledger).await;

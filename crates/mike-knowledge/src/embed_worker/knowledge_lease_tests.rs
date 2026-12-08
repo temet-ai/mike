@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::knowledge::sweep_if_leader;
 use super::knowledge_key::LEASE_ROLE;
 use super::knowledge_tests::{breaker, embedding_server};
-use crate::store::persistence::{PersistHandle, test_support::acquire_ephemeral_db};
+use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 #[tokio::test]
 async fn a_machine_whose_embedder_fails_leaves_the_lease_to_one_that_works() -> anyhow::Result<()> {
@@ -13,12 +13,8 @@ async fn a_machine_whose_embedder_fails_leaves_the_lease_to_one_that_works() -> 
         return Ok(());
     };
     let (_server, service) = embedding_server().await;
-    let failing = PersistHandle::connect(&db.database_url)
-        .await?
-        .as_machine(Uuid::new_v4());
-    let working = PersistHandle::connect(&db.database_url)
-        .await?
-        .as_machine(Uuid::new_v4());
+    let failing = db.persist().await?.as_machine(Uuid::new_v4());
+    let working = db.persist().await?.as_machine(Uuid::new_v4());
     let mut open = breaker();
     for _ in 0..3 {
         open.record(false, Instant::now());

@@ -44,7 +44,7 @@ async fn delete_consolidation_run_removes_the_row() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -106,7 +106,7 @@ async fn record_consolidation_actions_dedups_identical_skips_and_records_changed
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -193,7 +193,7 @@ async fn nightly_ran_since_ignores_failed_runs_but_honors_completed() -> anyhow:
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let since = Utc::now() - chrono::Duration::minutes(1);
 

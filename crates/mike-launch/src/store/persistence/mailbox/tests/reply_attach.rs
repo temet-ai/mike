@@ -42,7 +42,7 @@ async fn attach_reply_to_an_unthreaded_parent_threads_both_and_links_the_reply_o
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (asker, replier) = (session(&handle).await?, session(&handle).await?);
     let parent = mail(&handle, replier, asker).await?;
     let reply = mail(&handle, asker, replier).await?;

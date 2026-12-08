@@ -110,6 +110,9 @@ pub(super) async fn start_proxy_with_config_upstream(
     ])?;
     let config = mike::config::load(overrides)?;
     let state = AppState::new(config).await?;
+    if let Some(persist) = state.persist() {
+        mike::store::test_support::join_test_machine(persist.clone()).await?;
+    }
     let shutdown = state.shutdown();
 
     let proxy_listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -216,6 +219,9 @@ pub(super) mod remediation_helpers {
         ])?;
         let config = mike::config::load(overrides)?;
         let state = AppState::new(config).await?;
+        if let Some(persist) = state.persist() {
+            mike::store::test_support::join_test_machine(persist.clone()).await?;
+        }
         let shutdown = state.shutdown();
 
         let proxy_listener = TcpListener::bind("127.0.0.1:0").await?;

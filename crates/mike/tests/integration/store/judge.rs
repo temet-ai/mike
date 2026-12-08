@@ -1,5 +1,4 @@
 use chrono::{DateTime, Utc};
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::eval_repo::EvalPersist as _;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -13,8 +12,9 @@ async fn record_judge_attempt_counts_attempts_and_resets_failures_on_success() -
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session_uuid = uuid::Uuid::new_v4().to_string();
+    handle.launch().ensure_session_exists(&session_uuid).await?;
     handle.launch().pin_session(&session_uuid).await?;
     let session_db_id = handle
         .resolve_session_db_id(&session_uuid)
@@ -86,8 +86,9 @@ async fn repeated_digest_is_skipped_without_spending_an_attempt() -> anyhow::Res
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session_uuid = uuid::Uuid::new_v4().to_string();
+    handle.launch().ensure_session_exists(&session_uuid).await?;
     handle.launch().pin_session(&session_uuid).await?;
     let session_db_id = handle
         .resolve_session_db_id(&session_uuid)

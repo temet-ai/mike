@@ -8,7 +8,6 @@ use crate::api::fleet::definition_patch::{PatchFleetRequest, save_definition};
 use crate::api::fleet::definition_view::DefinitionError;
 use crate::config::ProxyConfig;
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewFleet;
 use crate::store::persistence::launch::NewRun;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -19,7 +18,7 @@ async fn definition_patch_stale_running_row_refuses_retry_after_stop_fence() -> 
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     crate::launch::cli::fleet_settings::install();
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());

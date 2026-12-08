@@ -52,7 +52,7 @@ const NO_PROJECT_ANSWER: &str = "This session is not assigned to a project, so m
 
 async fn session_project(state: &AppState, session: &str) -> Option<String> {
     state
-        .session_projects
+        .session_places
         .get(session)
         .map(|project_id| project_id.to_string())
 }

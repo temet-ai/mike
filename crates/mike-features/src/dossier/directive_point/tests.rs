@@ -16,7 +16,6 @@ use crate::llm::decisions::Answer;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Asked;
 use crate::settings::SettingsOverlay;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::dossier_entries::DirectiveSourceRow;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -162,7 +161,7 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/alpha/decisions"))

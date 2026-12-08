@@ -96,7 +96,7 @@ async fn unknown_unadmitted_future_and_empty_are_distinct() -> anyhow::Result<()
     assert!(empty.coverage.exhausted && empty.coverage.upper_id.is_none());
     let old = Uuid::new_v4();
     mike::store::persistence::id_resolvers::resolve_session_id(
-        f.handle.pool(),
+        &mut *f.handle.pool().acquire().await?,
         &old.to_string(),
         None,
         None,

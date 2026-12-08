@@ -13,6 +13,7 @@ use super::briefing::{BriefingBuildRequest, build_workspace_briefing, extract_wo
 use super::roster::RosterEntryDto;
 use crate::base_state::BaseState;
 use crate::launch::state::LaunchState;
+use crate::store::persistence::session_tree::{RequestPlace, SessionRef};
 use crate::store::persistence::workspace::{
     EndRegistrationOutcome, RegisterWorkspaceSession, RegisteredWorkspaceSession,
 };
@@ -228,8 +229,8 @@ async fn bind_location(
     let Some(LocationProject { location, project }) = location_project else {
         if registered.project_path.is_some() {
             state
-                .session_projects
-                .set(session.to_string(), registered.project_id);
+                .session_places
+                .set_place(session.to_string(), registered_place(registered));
         }
         return Ok(());
     };
@@ -237,11 +238,27 @@ async fn bind_location(
         .place_session_at(session, location)
         .await
         .map_err(crate::web_base::knowledge_error)?;
-    state.session_projects.set(session.to_string(), project.id);
     registered.project_id = project.id;
     registered.project_path = Some(project.project_path);
     registered.project_resolution = "location".to_string();
+    registered.location_uuid = Some(location);
+    if let Ok(Some(place)) = handle.session_place(SessionRef::Uuid(session)).await {
+        registered.root_path = place.root_path;
+        if let Some(machine) = place.machine_uuid {
+            registered.machine_uuid = machine;
+        }
+    }
+    state
+        .session_places
+        .set_place(session.to_string(), registered_place(registered));
     Ok(())
+}
+
+fn registered_place(registered: &RegisteredWorkspaceSession) -> RequestPlace {
+    RequestPlace {
+        project_id: registered.project_id,
+        location_uuid: registered.location_uuid,
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -286,7 +303,7 @@ pub async fn assign_session_project(
     {
         Ok(assignment) => {
             state
-                .session_projects
+                .session_places
                 .set(session_id.to_string(), assignment.project_id);
             Json(AssignSessionProjectResponse {
                 session_id,

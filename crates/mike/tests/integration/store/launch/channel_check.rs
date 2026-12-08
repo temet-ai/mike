@@ -1,8 +1,6 @@
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
-
 use crate::test_db::TestDb;
 
 #[tokio::test]
@@ -12,7 +10,7 @@ async fn channel_check_false_until_a_channel_links_the_session() -> anyhow::Resu
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session = Uuid::new_v4();
     let other = Uuid::new_v4();
     let cse_other = format!("cse_other_{}", Uuid::new_v4());

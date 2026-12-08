@@ -64,7 +64,7 @@ async fn swap_copies_the_live_bundle_with_only_the_model_changed_and_retires_it(
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let promoted = chrono::Utc::now() - chrono::Duration::days(10);
     let components = json!({"model": "google/gemini-3.8-flash", "system_prompt": "judge", "rubric_version": "v2"});
     let live = insert_bundle(&persist, "live", &components, Some(promoted)).await?;
@@ -100,7 +100,7 @@ async fn swap_stamps_promoted_at_when_the_live_bundle_had_none() -> anyhow::Resu
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let live = insert_bundle(&persist, "live_ungated", &json!({"model": "a"}), None).await?;
     let swap = persist
         .eval()
@@ -122,7 +122,7 @@ async fn swap_does_nothing_for_the_same_model_or_a_retired_bundle() -> anyhow::R
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let live = insert_bundle(&persist, "live", &json!({"model": "a"}), None).await?;
     assert!(
         persist
@@ -155,7 +155,7 @@ async fn retire_bundle_retires_only_a_live_bundle_once() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let previous = insert_bundle(&persist, "live", &json!({"model": "a"}), None).await?;
     let next = insert_bundle(&persist, "live_ungated", &json!({"model": "b"}), None).await?;
     assert!(persist.eval().retire_bundle(previous, next, SOURCE).await?);

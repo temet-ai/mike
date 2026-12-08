@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 use mike::store::persistence::memory_ask_ledger::NewAskLedgerEntry;
 use mike::store::persistence::test_support;
@@ -45,7 +44,7 @@ async fn append_then_fetch_orders_oldest_first_and_caps_to_the_most_recent_withi
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -122,7 +121,7 @@ async fn kind_check_violation_rejects_invalid_kind() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -150,7 +149,7 @@ async fn fk_violations_reject_unknown_session_and_unknown_operator_turn() -> any
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

@@ -1,5 +1,5 @@
-use super::RegisterWorkspaceSession;
 use crate::store::persistence::PersistError;
+use crate::store::persistence::session_tree::{Admission, Sighting, admit};
 use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -18,29 +18,20 @@ pub struct FlowAdmissionResult {
 
 pub async fn resolve_registration_session(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    input: &RegisterWorkspaceSession<'_>,
-) -> Result<(i64, FlowAdmissionResult), PersistError> {
-    if let Some(row) = existing_session(tx, input.session_uuid).await? {
-        return Ok((row.id, row.result()));
-    }
-    let project_id = sentinel_project(tx).await?;
-    let row = sqlx::query_as!(
-        AdmissionRow,
-        "INSERT INTO sessions.sessions (session_uuid, project_id)
-         VALUES ($1, $2)
-         ON CONFLICT (session_uuid) DO SELECT FOR UPDATE
-         RETURNING id, flow_capture_version, flow_admitted_at, flow_producer,
-                   flow_hook_event_name, flow_start_source",
-        input.session_uuid,
-        project_id,
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok((row.id, row.result()))
+    sighting: &Sighting,
+) -> Result<(Admission, FlowAdmissionResult), PersistError> {
+    let admission = admit(tx, sighting).await?;
+    let row = existing_session(tx, sighting.session_uuid)
+        .await?
+        .ok_or_else(|| {
+            PersistError::DataInvariant(
+                "an admitted session row is missing from its transaction".into(),
+            )
+        })?;
+    Ok((admission, row.result()))
 }
 
 struct AdmissionRow {
-    id: i64,
     flow_capture_version: Option<i32>,
     flow_admitted_at: Option<DateTime<Utc>>,
     flow_producer: Option<String>,
@@ -82,15 +73,11 @@ async fn existing_session(
 ) -> Result<Option<AdmissionRow>, PersistError> {
     Ok(sqlx::query_as!(
         AdmissionRow,
-        "SELECT id, flow_capture_version, flow_admitted_at, flow_producer,
+        "SELECT flow_capture_version, flow_admitted_at, flow_producer,
                 flow_hook_event_name, flow_start_source
          FROM sessions.sessions WHERE session_uuid = $1 FOR UPDATE",
         session,
     )
     .fetch_optional(tx)
     .await?)
-}
-
-async fn sentinel_project(tx: &mut sqlx::PgConnection) -> Result<i64, PersistError> {
-    crate::store::persistence::project_state::sentinel_project_id(&mut *tx).await
 }

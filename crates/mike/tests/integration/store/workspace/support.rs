@@ -9,7 +9,7 @@ pub async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(handle))
 }
 

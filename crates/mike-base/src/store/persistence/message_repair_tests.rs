@@ -16,7 +16,7 @@ async fn seed_with_a_copy(first_id: u64) -> anyhow::Result<Option<Seeded>> {
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let body = serde_json::json!({"messages": [
         {"role": "user", "content": "opening"},

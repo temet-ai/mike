@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use super::super::PersistHandle;
+
     use crate::store::persistence::request_write::IdMode;
     use crate::store::persistence::test_support as test_util;
 
@@ -10,7 +10,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut predecessor = crate::store::tests::make_test_request(
@@ -86,7 +86,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut predecessor = crate::store::tests::make_test_request(
@@ -139,7 +139,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let wire = br#"{"model":"claude-opus-5","messages":[{"role":"user","content":"hello"}],"system":[{"type":"text","text":"be helpful"}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}],"metadata":{"user_id":"u-1"},"max_tokens":64000,"context_management":{"edits":[]},"output_config":{"effort":"xhigh"},"diagnostics":{"previous_message_id":"msg_01"},"stream":true}"#;

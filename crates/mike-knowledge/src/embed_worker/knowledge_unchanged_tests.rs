@@ -51,7 +51,7 @@ async fn a_requeued_item_whose_body_is_unchanged_is_not_embedded_again() -> anyh
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Unchanged", Uuid::new_v4())

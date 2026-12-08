@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use mike::store::persistence::workspace::flow_admission::resolve_registration_session;
 
-use super::input;
+use super::{input, sighting};
 use crate::store::workspace::support::{shared_handle, unique};
 
 #[tokio::test]
@@ -48,7 +48,7 @@ async fn capture_insert_in_flight_blocks_a_concurrent_registration_until_commit(
     let cwd = unique("flow-admission-race-capture");
     let mut capture = handle.pool().begin().await?;
     mike::store::persistence::id_resolvers::resolve_session_id(
-        &mut *capture,
+        &mut capture,
         &session.to_string(),
         None,
         Some(1),
@@ -84,7 +84,7 @@ async fn registration_insert_is_invisible_until_commit_and_a_later_capture_never
     let cwd = unique("flow-admission-race-invisible");
     let mut registration = handle.pool().begin().await?;
     let (id, admission) =
-        resolve_registration_session(&mut registration, &input(session, &cwd)).await?;
+        resolve_registration_session(&mut registration, &sighting(&handle, session, &cwd)?).await?;
     assert!(admission.evidence.is_none());
     let visible: Option<i64> =
         sqlx::query_scalar("SELECT id FROM sessions.sessions WHERE session_uuid = $1")
@@ -98,13 +98,13 @@ async fn registration_insert_is_invisible_until_commit_and_a_later_capture_never
     registration.commit().await?;
 
     let captured = mike::store::persistence::id_resolvers::resolve_session_id(
-        handle.pool(),
+        &mut *handle.pool().acquire().await?,
         &session.to_string(),
         None,
         Some(1),
     )
     .await?;
-    assert_eq!(id, captured);
+    assert_eq!(id.session_id, captured);
 
     let retry = handle
         .register_workspace_session(input(session, &cwd))

@@ -38,7 +38,7 @@ async fn compaction_keeps_a_body_whose_sent_version_does_not_rebuild() -> anyhow
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session_id = uuid::Uuid::new_v4().to_string();
     let (plain, session_db_id) = capture_raw(&handle, &session_id, PLAIN).await?;
     let (spaced, _) = capture_raw(&handle, &session_id, SPACED).await?;

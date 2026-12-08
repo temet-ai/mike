@@ -1,4 +1,3 @@
-use super::*;
 use crate::store::persistence::test_support;
 use chrono::{Duration, Utc};
 
@@ -88,7 +87,7 @@ async fn compaction_keeps_the_final_request_of_a_session() -> anyhow::Result<()>
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true, true]).await?;
 
@@ -127,7 +126,7 @@ async fn compaction_keeps_bodies_of_recently_active_sessions() -> anyhow::Result
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let young = seed_session(&handle.pool, 2, &[true, true, true]).await?;
 
@@ -152,7 +151,7 @@ async fn compaction_refuses_a_row_without_an_envelope() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, false, true]).await?;
 
@@ -188,7 +187,7 @@ async fn compaction_rerun_is_a_noop() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     seed_session(&handle.pool, 30, &[true, true, true]).await?;
 
@@ -210,7 +209,7 @@ async fn compaction_leaves_delta_rows_untouched() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true]).await?;
     let compacted = seeded.request_ids[0];
@@ -267,7 +266,7 @@ async fn survey_writes_nothing() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true, true]).await?;
 

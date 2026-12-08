@@ -56,7 +56,7 @@ async fn list_filter_project_is_selector_not_substring() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (mike, mike_session) = named_project_with_session(&handle, "mike").await?;
     named_project_with_session(&handle, "mike-artifacts").await?;
 

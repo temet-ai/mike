@@ -78,7 +78,7 @@ async fn vector_repair_fills_legacy_and_wrong_model_without_promoting_or_repeati
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = test_support::seed_project(handle.pool(), "vector-repair").await?;
     let legacy = seed(
         &handle,
@@ -132,7 +132,7 @@ async fn vector_repair_failure_retains_candidate_and_recovers_after_cursor_wrap(
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = test_support::seed_project(handle.pool(), "vector-repair-retry").await?;
     let id = seed(
         &handle,
@@ -200,7 +200,7 @@ async fn vector_repair_excludes_expired_archived_and_unapproved_lessons() -> any
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = test_support::seed_project(handle.pool(), "vector-repair-eligibility").await?;
     let expired = seed(&handle, project, "Expired lesson").await?;
     let archived = seed(&handle, project, "Archived lesson").await?;
@@ -256,7 +256,7 @@ async fn vector_repair_after_finding_none_stays_quiet_until_lessons_change() -> 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let feed = fed(&handle);
     let project = test_support::seed_project(handle.pool(), "vector-repair-quiet").await?;
     let server = MockServer::start().await;
@@ -301,7 +301,7 @@ async fn vector_repair_after_finding_none_runs_again_when_the_embedder_changes()
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let _feed = fed(&handle);
     let project = test_support::seed_project(handle.pool(), "vector-repair-model").await?;
     let id = seed(&handle, project, "Lesson embedded by the embedder in use").await?;

@@ -28,7 +28,7 @@ async fn close_aborted_request_client_cancelled_records_cancellation_not_stream_
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     pending_request(&handle, 930001).await?;
     pending_request(&handle, 930002).await?;
     pending_request(&handle, 930003).await?;

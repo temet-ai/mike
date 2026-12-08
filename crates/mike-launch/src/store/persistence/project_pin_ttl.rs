@@ -1,11 +1,12 @@
 use super::PersistError;
 use super::meta;
 use crate::store::persistence::project_state::{ProjectState, Selection};
+use crate::store::persistence::session_tree::{SightedVia, admit};
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn pin_session(self, session_id: &str) -> Result<(), PersistError> {
         crate::metrics::time_db("pin_session", async move {
-            let db_id = self.ensure_session_exists(session_id).await?;
+            let db_id = self.find_session_id(session_id).await?;
             sqlx::query!(
                 "UPDATE sessions.sessions
                  SET pinned = TRUE,
@@ -39,7 +40,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         ttl: Option<std::time::Duration>,
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("set_session_ttl", async move {
-            let db_id = self.ensure_session_exists(session_id).await?;
+            let db_id = self.find_session_id(session_id).await?;
             let ttl_pg: Option<sqlx::postgres::types::PgInterval> =
                 ttl.map(|d| sqlx::postgres::types::PgInterval {
                     months: 0,
@@ -155,8 +156,20 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
 
     async fn insert_or_find_session(self, session_id: &str) -> Result<i64, PersistError> {
         crate::metrics::time_db("ensure_session_exists", async move {
-            super::id_resolvers::resolve_session_id(&self.pool, session_id, None, None).await
+            let sighting = self.sighting_of(session_id, SightedVia::Notebook)?;
+            let mut conn = self.pool.acquire().await?;
+            Ok(admit(&mut conn, &sighting).await?.session_id)
         })
         .await
     }
+
+    pub async fn find_session_id(self, session_id: &str) -> Result<i64, PersistError> {
+        self.resolve_session_db_id(session_id)
+            .await?
+            .ok_or_else(|| PersistError::SessionNotFound(session_id.to_owned()))
+    }
 }
+
+#[cfg(test)]
+#[path = "project_pin_ttl_db_tests.rs"]
+mod db_tests;

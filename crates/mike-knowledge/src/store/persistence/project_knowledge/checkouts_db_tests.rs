@@ -69,7 +69,7 @@ async fn a_checkout_finds_the_project_of_its_remote_on_another_machine() -> anyh
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/mnt/data/projects/tether").await?;
     let (omit, mac) = (Uuid::new_v4(), Uuid::new_v4());
     let elsewhere = location(&handle, omit, "/mnt/data/projects/tether", project).await?;
@@ -108,7 +108,7 @@ async fn a_remote_on_two_projects_places_nothing() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let machine = Uuid::new_v4();
     for name in ["/one", "/two"] {
         let project = seed_project(handle.pool(), name).await?;
@@ -143,7 +143,7 @@ async fn a_repository_no_project_holds_gets_one_project_across_machines() -> any
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (mac, omit) = (Uuid::new_v4(), Uuid::new_v4());
     let tmp = tempfile::tempdir_in(non_scratch_parent())?;
     let here = repo(tmp.path(), "here")?;
@@ -181,7 +181,7 @@ async fn a_clone_in_a_scratch_folder_makes_no_project() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let tmp = tempfile::tempdir_in("/tmp")?;
     let clone = repo(tmp.path(), "clone")?;
 
@@ -204,7 +204,7 @@ async fn a_repository_with_no_remote_makes_no_project() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let tmp = tempfile::tempdir()?;
     let path = fs::canonicalize(tmp.path())?.join("local");
     fs::create_dir_all(&path)?;
@@ -229,7 +229,7 @@ async fn a_folder_outside_a_repository_takes_the_location_above_it() -> anyhow::
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/any").await?;
     let machine = Uuid::new_v4();
     let tmp = tempfile::tempdir_in("/var/tmp")?;
@@ -256,7 +256,7 @@ async fn only_a_checkout_root_records_its_remote() -> anyhow::Result<()> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/any").await?;
     let machine = Uuid::new_v4();
     let tmp = tempfile::tempdir_in("/var/tmp")?;

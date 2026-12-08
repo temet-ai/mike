@@ -69,7 +69,7 @@ async fn fill_on_stores_the_accept_chances_and_orders_the_likely_accept_first() 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (rejected, accepted) = (900_021, 900_022);
     let server = stub(200, reply(accepted, rejected)).await;
     let decider = decider_for(&server, &persist)?;
@@ -103,7 +103,7 @@ async fn fill_failing_call_stores_no_guess_keeps_the_order_and_records_the_failu
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (first, second) = (900_023, 900_024);
     let server = stub(500, json!({"error": {"code": 500}})).await;
     let decider = decider_for(&server, &persist)?;

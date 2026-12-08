@@ -55,7 +55,7 @@ async fn registration_notices_skip_a_live_lease_renewal_and_name_a_release() -> 
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     register(&handle, session, &unique_project("notice-lease")).await?;
     let mut listener = listening(&db.database_url).await?;
@@ -95,7 +95,7 @@ async fn channel_notices_name_a_link_and_a_revived_heartbeat_but_not_a_steady_on
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     register(&handle, session, &unique_project("notice-channel")).await?;
     let cse_id = format!("cse_notice_{session}");
@@ -136,7 +136,7 @@ async fn session_facts_notices_name_a_new_row_and_an_ended_lifecycle() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     register(&handle, session, &unique_project("notice-facts")).await?;
     let mut listener = listening(&db.database_url).await?;

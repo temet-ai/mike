@@ -247,7 +247,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session(&handle.pool).await?;
 
         let sidecar_blocks = blocks_for("name this session");
@@ -312,7 +312,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session(&handle.pool).await?;
 
         let earlier_blocks = blocks_for("prompt a");
@@ -361,7 +361,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session(&handle.pool).await?;
 
         let sidecar_blocks = blocks_for("name this session");

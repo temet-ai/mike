@@ -6,7 +6,7 @@ async fn a_legacy_source_only_event_does_not_establish_execution_policy() -> any
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fleet_db = persist.fleet();
     let launch_db = persist.launch();
     let (_dir, repo) = scratch_repo().await?;

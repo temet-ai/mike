@@ -100,7 +100,7 @@ async fn backfill_old_patches_rebuild_the_true_sent_body_without_request_body() 
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (id, true_sent) = seed_patched_row(&handle).await?;
     assert_eq!(true_sent["model"], json!("m2"));
     assert_eq!(
@@ -151,7 +151,7 @@ async fn backfill_patches_that_do_not_apply_are_reported_and_left_alone() -> any
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let id = capture_raw(&handle).await?;
     sqlx::query(
         "UPDATE requests.requests

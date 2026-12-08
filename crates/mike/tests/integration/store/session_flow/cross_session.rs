@@ -12,7 +12,7 @@ async fn result_carrier_scope_preserves_emitter_identity_without_peer_expansion(
     let carrier = f.request(None, "primary").await?;
     let peer = Uuid::new_v4();
     let peer_id = mike::store::persistence::id_resolvers::resolve_session_id(
-        f.handle.pool(),
+        &mut *f.handle.pool().acquire().await?,
         &peer.to_string(),
         None,
         None,

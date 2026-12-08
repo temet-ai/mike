@@ -33,7 +33,7 @@ async fn a_delivered_message_is_consumed_by_the_next_request_that_carries_its_te
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project_id = seed_project(pool, &format!("/proj/carried-{}", Uuid::new_v4())).await?;
     let recipient = Uuid::new_v4();
@@ -85,7 +85,7 @@ async fn mail_never_delivered_is_not_consumed_by_a_request_that_happens_to_carry
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project_id = seed_project(
         pool,
@@ -121,7 +121,7 @@ async fn a_request_of_another_session_does_not_consume_the_mail() -> anyhow::Res
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project_id = seed_project(pool, &format!("/proj/carried-other-{}", Uuid::new_v4())).await?;
     let recipient = Uuid::new_v4();

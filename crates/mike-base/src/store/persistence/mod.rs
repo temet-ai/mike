@@ -108,6 +108,7 @@ pub mod session_prompt_lane_backfill;
 pub mod session_prompt_repair;
 pub mod session_request_reads;
 pub mod session_titles;
+pub mod session_tree;
 pub mod settings;
 pub mod startup_health;
 pub mod state;
@@ -278,7 +279,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let first = PersistHandle::connect(&db.database_url).await?;
+        let first = db.persist().await?;
         assert!(
             first.schema_exists().await?,
             "mike schema must exist after migrations"
@@ -353,7 +354,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         handle.preflight().await?;
         db.cleanup().await?;
         Ok(())
@@ -364,7 +365,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         assert!(
             handle.latest_capture_write_at().await?.is_none(),

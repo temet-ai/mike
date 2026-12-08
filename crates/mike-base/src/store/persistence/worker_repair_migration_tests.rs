@@ -177,7 +177,7 @@ async fn repair_migrations_mispaired_session_pairs_instances_and_moves_turns_bac
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let (dispatching_turn, later_turn) = seed_capture(&handle, &session).await?;
     mispair(&handle, &session, later_turn).await?;

@@ -3,7 +3,6 @@ use uuid::Uuid;
 
 use super::{items, mail_text, tell};
 use crate::launch::fleet::status::{FleetStatus, ProblemStatus};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -114,7 +113,7 @@ async fn the_author_is_told_each_unresolved_item_once() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let author = Uuid::new_v4();
     persist
         .launch()

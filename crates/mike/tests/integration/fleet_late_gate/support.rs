@@ -78,7 +78,7 @@ impl Fixture {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (repo, reported, checked) = checkout().await?;
         let project = seed_project(persist.pool(), &repo.path().display().to_string()).await?;
         let [old, successor, coordinator, producer] = std::array::from_fn(|_| Uuid::new_v4());

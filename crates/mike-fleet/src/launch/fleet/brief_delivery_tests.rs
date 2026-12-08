@@ -247,7 +247,7 @@ async fn booted(
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     for n in [1u128, 2, 3, 11] {
         persist
             .launch()

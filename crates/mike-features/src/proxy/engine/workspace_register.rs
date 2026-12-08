@@ -86,11 +86,6 @@ async fn register_via_cell(
                     pid: None,
                 })
                 .await?;
-            if registered.project_path.is_some() {
-                state
-                    .session_projects
-                    .set(session_id.to_owned(), registered.project_id);
-            }
             Ok::<_, crate::store::persistence::PersistError>(registered)
         })
         .await;

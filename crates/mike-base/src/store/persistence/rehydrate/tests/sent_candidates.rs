@@ -64,7 +64,7 @@ async fn sent_candidates_needle_only_in_a_sent_override_found_without_request_bo
         return Ok(());
     };
     let handle = db.acquire().await?;
-    let persist = PersistHandle::connect(&handle.database_url).await?;
+    let persist = handle.persist().await?;
     let pool = persist.pool();
     let needle = format!("sentneedle-{}", uuid::Uuid::new_v4());
     let at = Utc::now() - Duration::days(30);

@@ -19,7 +19,7 @@ impl Fixture {
         let db = test_support::acquire_ephemeral_db().await?.ok_or_else(|| {
             anyhow::anyhow!("Codex spawn identity check requires the test database")
         })?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let home = tempfile::tempdir()?;
         let path = home.path().canonicalize()?.to_string_lossy().into_owned();
         let namespace = codex_home::namespace_for(std::path::Path::new(&path));

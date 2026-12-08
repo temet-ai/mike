@@ -27,7 +27,7 @@ async fn an_undeclared_coordinator_is_the_author_and_no_session_id_is_invented()
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let author = session(&persist).await?;
     let def = changed(json!({"coordinator": {"session": null}, "acceptance": {"session": null}}));
     let seats = control_seats(&persist, &def, Some(author)).await;
@@ -44,7 +44,7 @@ async fn a_recorded_session_that_never_existed_is_dropped_and_a_real_one_is_kept
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (author, running) = (session(&persist).await?, session(&persist).await?);
     let phantom = Uuid::new_v4();
     let stale = changed(json!({
@@ -102,7 +102,7 @@ async fn a_failed_start_mails_the_session_that_created_the_fleet() -> anyhow::Re
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let author = session(&persist).await?;
     let slug = format!("start-fail-{}", Uuid::new_v4());
     let row = persist

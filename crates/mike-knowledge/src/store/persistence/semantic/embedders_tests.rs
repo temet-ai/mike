@@ -80,7 +80,7 @@ async fn current_embedder_with_a_fed_feed_reads_again_only_after_a_change() -> a
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fed = fed(&persist);
     let pool = PgPool::connect(&db.database_url).await?;
     insert(&persist, "memo-a").await?;
@@ -115,7 +115,7 @@ async fn current_embedder_after_touch_shows_the_new_check_time() -> anyhow::Resu
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let _fed = fed(&persist);
     let id = insert(&persist, "memo-touch").await?;
     let Some(before) = persist.knowledge().current_semantic_embedder().await? else {
@@ -138,7 +138,7 @@ async fn current_embedder_without_a_fed_feed_reads_the_database_each_time() -> a
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
     insert(&persist, "unfed").await?;
     assert_eq!(current_key(&persist).await?.as_deref(), Some("unfed"));
@@ -159,7 +159,7 @@ async fn semantic_embedder_write_sends_a_row_changed_notice() -> anyhow::Result<
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut listener = PgListener::connect(&db.database_url).await?;
     listener.listen("proxy.row_changed").await?;
     insert(&persist, "notice").await?;

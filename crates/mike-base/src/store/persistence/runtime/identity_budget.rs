@@ -1,7 +1,8 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::store::persistence::{PersistError, PersistHandle, id_resolvers};
+use crate::store::persistence::session_tree::{self, SightedVia};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub async fn lock(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query!("SELECT kind FROM runtime.storage_accounting WHERE kind = 'facts' FOR UPDATE")
@@ -63,10 +64,10 @@ impl PersistHandle {
         {
             return Ok(id);
         }
+        let sighting = self.sighting(session, SightedVia::Runtime)?;
         let mut tx = self.pool().begin().await?;
         lock(&mut tx).await?;
-        let id =
-            id_resolvers::resolve_session_id(&mut *tx, &session.to_string(), None, None).await?;
+        let id = session_tree::admit(&mut tx, &sighting).await?.session_id;
         sqlx::query!("INSERT INTO runtime.session_identities (session_id) VALUES ($1) ON CONFLICT DO NOTHING", id)
             .execute(&mut *tx).await?;
         admit(&mut tx, limits).await?;

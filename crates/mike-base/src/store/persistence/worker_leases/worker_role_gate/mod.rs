@@ -27,7 +27,7 @@ impl Rig {
             return Ok(None);
         };
         let db = factory.acquire_isolated().await?;
-        let base = PersistHandle::connect(&db.database_url).await?;
+        let base = db.persist().await?;
         Ok(Some(Self { db, base }))
     }
 

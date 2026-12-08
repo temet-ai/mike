@@ -1,7 +1,5 @@
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
-
 use crate::test_db::TestDb;
 
 const LAUNCH_DOMAIN_MIGRATION: &str = include_str!(
@@ -15,7 +13,7 @@ async fn launch_migration_applied_twice_converges() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     sqlx::raw_sql(LAUNCH_DOMAIN_MIGRATION)
         .execute(handle.pool())
@@ -69,7 +67,7 @@ async fn registered_via_accepts_launcher_and_rejects_unknown() -> anyhow::Result
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session = Uuid::new_v4();
     sqlx::query(
         "WITH p AS (INSERT INTO projects.projects (project_path, display_name) \

@@ -102,7 +102,7 @@ async fn unverified_automatic_check_never_records_proof_or_blames_a_seat() -> an
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         persist
             .launch()
             .ensure_session_exists(&Uuid::from_u128(SEAT_SESSION).to_string())

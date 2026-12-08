@@ -14,7 +14,7 @@ async fn connect_existing_accepts_a_current_schema() -> anyhow::Result<()> {
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    PersistHandle::connect(&db.database_url).await?;
+    db.persist().await?;
 
     let handle = PersistHandle::connect_existing(&db.database_url).await?;
     handle.pool().close().await;
@@ -26,7 +26,7 @@ async fn connect_existing_refuses_pending_migrations_and_applies_none() -> anyho
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let newest = *ledger_versions(handle.pool())
         .await?
         .last()

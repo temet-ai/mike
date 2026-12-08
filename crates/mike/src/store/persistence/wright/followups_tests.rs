@@ -20,7 +20,7 @@ impl Env {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let run = sqlx::query_scalar(
             "INSERT INTO wright.check_runs (check_name, source, cadence, started_at, outcome)
              VALUES ($1, 'capture_db', 'regular', now(), 'fail') RETURNING id",

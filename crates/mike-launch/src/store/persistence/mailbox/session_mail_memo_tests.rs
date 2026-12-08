@@ -40,8 +40,8 @@ async fn a_sessions_mail_lists_are_read_again_only_after_its_mailbox_moves() -> 
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let here = PersistHandle::connect(&db.database_url).await?;
-    let other = PersistHandle::connect(&db.database_url).await?;
+    let here = db.persist().await?;
+    let other = db.persist().await?;
     let feed = fed(&here);
     let sender = Uuid::new_v4();
     let recipient = Uuid::new_v4();
@@ -75,7 +75,7 @@ async fn a_mailbox_change_notice_names_the_recipient_and_the_sender() -> anyhow:
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let sender = Uuid::new_v4();
     let recipient = Uuid::new_v4();
     for session in [sender, recipient] {

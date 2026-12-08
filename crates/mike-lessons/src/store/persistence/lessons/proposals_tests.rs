@@ -214,7 +214,7 @@ async fn fixture(
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), PROJECT).await?;
     test_support::seed_two_sessions(handle.pool(), SESSION, OTHER_SESSION, project_id).await?;
     let seeded = seed_verdict(

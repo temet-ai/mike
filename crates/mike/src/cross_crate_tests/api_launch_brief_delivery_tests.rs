@@ -273,7 +273,7 @@ fn uuids(briefs: &[QueuedLaunchBrief]) -> Vec<Uuid> {
 }
 
 async fn launch_elsewhere(env: &Env, session: Uuid, text: &str) -> anyhow::Result<Uuid> {
-    let other_machine = PersistHandle::connect(&env.db.database_url).await?;
+    let other_machine = env.db.persist().await?;
     let note = Uuid::new_v4();
     let mut new = NewLaunch::new("herdr", "/tmp/launch-brief");
     new.session_uuid = Some(session);

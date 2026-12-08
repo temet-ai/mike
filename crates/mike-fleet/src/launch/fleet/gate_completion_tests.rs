@@ -37,7 +37,7 @@ async fn automatic_gate_completion_reaches_acceptance_on_green_failure_and_no_ex
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let acceptance = Uuid::new_v4();
     persist
         .launch()

@@ -113,7 +113,19 @@ pub struct TestDbHandle {
     shared: bool,
 }
 
+pub const TEST_HOST_MACHINE: Uuid = Uuid::from_u128(0x0000_0000_0000_4630_8000_0000_0000_0630);
+
 impl TestDbHandle {
+    pub async fn persist(
+        &self,
+    ) -> Result<crate::store::persistence::PersistHandle, crate::store::persistence::PersistError>
+    {
+        join_test_machine(
+            crate::store::persistence::PersistHandle::connect(&self.database_url).await?,
+        )
+        .await
+    }
+
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
         if self.cleaned_up || self.shared {
             return Ok(());
@@ -122,6 +134,16 @@ impl TestDbHandle {
         self.cleaned_up = true;
         Ok(())
     }
+}
+
+pub async fn join_test_machine(
+    handle: crate::store::persistence::PersistHandle,
+) -> Result<crate::store::persistence::PersistHandle, crate::store::persistence::PersistError> {
+    let mut conn = handle.pool().acquire().await?;
+    super::sessions::ensure_test_machine(&mut conn).await?;
+    drop(conn);
+    handle.set_host_machine(TEST_HOST_MACHINE);
+    Ok(handle)
 }
 
 impl std::fmt::Debug for TestDbHandle {

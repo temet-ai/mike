@@ -22,7 +22,7 @@ async fn indexed() -> anyhow::Result<Option<Indexed>> {
         return Ok(None);
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let scenario = build(handle.pool()).await?;
     let swept = handle.launch().refresh_seat_memory_items(None).await?;
     let project: String =

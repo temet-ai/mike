@@ -1,7 +1,6 @@
 use chrono::{DateTime, Utc};
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::mailbox::AckOutcome;
 
 use super::support::seed_session;
@@ -14,7 +13,7 @@ async fn insert_failed_send_resolves_attempted_by_and_allows_null() -> anyhow::R
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -112,7 +111,7 @@ async fn has_pending_inbound_mail_reflects_claim_state() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -168,7 +167,7 @@ async fn ack_message_refuses_undelivered_row_then_succeeds_once_delivered() -> a
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -255,7 +254,7 @@ async fn claim_message_refuses_dead_lettered_and_consumed_rows() -> anyhow::Resu
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -324,7 +323,7 @@ async fn unclaim_message_refuses_a_row_dead_lettered_since_the_claim() -> anyhow
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -376,7 +375,7 @@ async fn is_first_mail_for_recipient_tracks_per_recipient_ordering() -> anyhow::
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

@@ -104,7 +104,7 @@ async fn lesson_project(
     let session = body
         .session_id
         .as_deref()
-        .and_then(|session| state.session_projects.get(session));
+        .and_then(|session| state.session_places.get(session));
     match handle
         .select_project_id(&body.project_path, handle.host_machine())
         .await

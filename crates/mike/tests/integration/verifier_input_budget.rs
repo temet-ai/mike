@@ -17,7 +17,7 @@ async fn seed() -> anyhow::Result<Option<Seeded>> {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "verifier-input-budget").await?;
     let session_uuid = uuid::Uuid::new_v4().to_string();
     let other_uuid = uuid::Uuid::new_v4().to_string();

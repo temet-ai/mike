@@ -161,7 +161,7 @@ async fn merge_uses_a_remembered_verdict_without_asking_again() -> anyhow::Resul
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let lines = wordings_on("mike::memoised");
@@ -183,7 +183,7 @@ async fn merge_asks_a_pair_once_and_remembers_the_answer() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(0.95)).await;
     let decider = decider(&server, &persist)?;
     let lines = wordings_on("mike::asked_once");
@@ -277,7 +277,7 @@ async fn merge_on_a_same_problem_answer_joins_the_groups() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(200, reply(0.95)).await;
     let decider = decider(&server, &persist)?;
     let lines = wordings_on("mike::joined");
@@ -293,7 +293,7 @@ async fn merge_with_a_failing_client_leaves_the_groups_as_the_digit_rule_made_th
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
     let lines = wordings_on("mike::failing");

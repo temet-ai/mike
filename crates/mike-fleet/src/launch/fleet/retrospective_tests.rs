@@ -221,12 +221,12 @@ fn retries_back_off_are_bounded_and_permanent_errors_do_not_retry() {
 async fn closing_queues_one_durable_job_and_only_done_fleets_dispatch() -> anyhow::Result<()> {
     use crate::store::persistence::fleet::NewFleet;
     use crate::store::persistence::launch::NewRun;
-    use crate::store::persistence::{PersistHandle, test_support};
+    use crate::store::persistence::test_support;
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         eprintln!("MIKE_TEST_ADMIN_URL unset; retrospective lifecycle DB test NOT RUN");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let source = format!("source-{}", Uuid::new_v4());
     persist
         .launch()

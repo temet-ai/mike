@@ -154,7 +154,7 @@ async fn memory() -> anyhow::Result<Option<Memory>> {
         return Ok(None);
     };
     let db = test_db.acquire().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let suffix = Uuid::new_v4().simple().to_string();
     let path = format!("/test/session-memory-{suffix}");
     let other_path = format!("/test/session-memory-other-{suffix}");

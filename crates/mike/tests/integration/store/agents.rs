@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::compositions::{NewCompositionParams, PatchCompositionParams};
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 use mike::wire::composition::CompositionMode;
@@ -12,7 +11,7 @@ async fn list_agents_with_evidence_counts_linked_compositions() -> anyhow::Resul
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let blocks = serde_json::json!([
         {"text": "billing-header"},
@@ -123,7 +122,7 @@ async fn bulk_upsert_file_backed_agents_inserts_and_promotes() -> anyhow::Result
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let promote_name = format!("promote-me-{}", uuid::Uuid::new_v4());
     let bulk_a_name = format!("bulk-a-{}", uuid::Uuid::new_v4());

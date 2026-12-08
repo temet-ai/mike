@@ -46,7 +46,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now();
 
@@ -125,7 +125,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let session_id = uuid::Uuid::new_v4().to_string();
         let diags = vec![
@@ -206,7 +206,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut req = crate::store::tests::make_test_request(
@@ -249,7 +249,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut req = crate::store::tests::make_test_request(
@@ -300,7 +300,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let patterns: &[(&str, &str)] = &[
             (
@@ -399,7 +399,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut req = crate::store::tests::make_test_request(

@@ -7,7 +7,6 @@ use tokio_util::sync::CancellationToken;
 use super::context::{EnginePaths, EngineerContext, Machine, Program, upstream};
 use super::sandbox::Binaries;
 use crate::feature_toggles::FeatureToggles;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 pub(super) const BWRAP: &str = "/usr/bin/bwrap";
@@ -81,7 +80,7 @@ impl Rig {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let tmp = tempfile::tempdir()?;
         let ctx = EngineerContext {
             persist,

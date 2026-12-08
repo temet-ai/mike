@@ -29,7 +29,7 @@ impl Fixture {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let fleet_db = persist.fleet();
         let repo = tempfile::tempdir()?;
         let row = fleet_db

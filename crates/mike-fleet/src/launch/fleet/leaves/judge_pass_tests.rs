@@ -155,7 +155,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (dir, repo) = scratch_repo().await?;
     let sha = git(&repo, &["rev-parse", "HEAD"], None)
         .await

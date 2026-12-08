@@ -23,7 +23,7 @@ async fn scan_machine_indexes_memory_and_skills_for_this_machines_locations_only
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-a").await?;
     let home = durable_tempdir()?;
     let mine = durable_tempdir()?;
@@ -98,7 +98,7 @@ async fn scan_machine_skips_locations_without_the_directories() -> anyhow::Resul
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-bare").await?;
     let home = durable_tempdir()?;
     let bare = durable_tempdir()?;
@@ -116,7 +116,7 @@ async fn scan_machine_records_a_failure_and_keeps_the_index_when_a_file_is_not_u
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-bad").await?;
     let home = durable_tempdir()?;
     let root = durable_tempdir()?;
@@ -153,7 +153,7 @@ async fn closest_guidance_finds_memory_by_text_and_records_what_was_cited() -> a
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-find").await?;
     let other_id = seed_project(handle.pool(), "/test/scan-other").await?;
@@ -228,7 +228,7 @@ async fn proposal_guidance_keeps_one_row_per_correction_and_search_reports_memor
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-find").await?;
     let home = durable_tempdir()?;
@@ -303,7 +303,7 @@ async fn closest_guidance_orders_by_vector_similarity_and_drops_unrelated_docume
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let project_id = seed_project(handle.pool(), "/test/scan-vector").await?;
     let home = durable_tempdir()?;
@@ -373,7 +373,7 @@ async fn scan_machine_indexes_declared_sources_and_records_a_vanished_root() -> 
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-declared").await?;
     let home = durable_tempdir()?;
     let repo = durable_tempdir()?;

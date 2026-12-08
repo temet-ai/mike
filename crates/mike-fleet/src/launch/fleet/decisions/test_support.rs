@@ -59,7 +59,7 @@ impl DecisionsFixture {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let run = format!("decisions-{}", Uuid::new_v4());
         handle
             .launch()

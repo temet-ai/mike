@@ -1,9 +1,6 @@
 use super::scan_test_support::{durable_tempdir, live_documents, register, write};
 use super::sync::{ScanMemo, scan_machine};
-use crate::store::persistence::{
-    PersistHandle,
-    test_support::{acquire_ephemeral_db, seed_project},
-};
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use uuid::Uuid;
 #[tokio::test]
 async fn scan_machine_indexes_the_claude_home_sources_and_the_checkout_instructions()
@@ -11,7 +8,7 @@ async fn scan_machine_indexes_the_claude_home_sources_and_the_checkout_instructi
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/scan-machine-sources").await?;
     let home = durable_tempdir()?;
     let repo = durable_tempdir()?;
@@ -75,7 +72,7 @@ async fn a_machine_with_no_checkout_registers_its_sources_once_it_is_recorded() 
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let home = durable_tempdir()?;
     write(
         &home.path().join("agents/dev.md"),

@@ -27,7 +27,7 @@ async fn connect() -> anyhow::Result<(PersistHandle, TestDbHandle)> {
         anyhow::bail!("MIKE_TEST_ADMIN_URL required");
     };
     queue().set_accepting(true);
-    Ok((PersistHandle::connect(&db.database_url).await?, db))
+    Ok((db.persist().await?, db))
 }
 
 async fn reopen(persist: &PersistHandle, session: &str) -> anyhow::Result<()> {

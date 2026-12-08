@@ -68,13 +68,7 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
     };
     match read {
         Ok(row) => {
-            let fact = row.as_ref().map_or(SeatFact::OUTSIDE_ANY_FLEET, |launch| {
-                SeatFact::from_launch(
-                    launch.run_id.as_deref(),
-                    launch.seat.as_deref(),
-                    launch.template_id,
-                )
-            });
+            let fact = fact_of(row.as_ref());
             remember(key, fact);
             fact
         }
@@ -83,6 +77,27 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
             SeatFact::OUTSIDE_ANY_FLEET
         }
     }
+}
+
+fn fact_of(launch: Option<&crate::store::persistence::launch::types::LaunchRow>) -> SeatFact {
+    launch.map_or(SeatFact::OUTSIDE_ANY_FLEET, |launch| {
+        SeatFact::from_launch(
+            launch.run_id.as_deref(),
+            launch.seat.as_deref(),
+            launch.template_id,
+        )
+    })
+}
+
+#[cfg(any(test, feature = "test-seams"))]
+pub async fn learn_seat_for_test(
+    persist: &PersistHandle,
+    session: Uuid,
+) -> Result<SeatFact, crate::store::persistence::PersistError> {
+    let row = persist.launch().find_launch_by_session(session).await?;
+    let fact = fact_of(row.as_ref());
+    remember(session.to_string(), fact);
+    Ok(fact)
 }
 
 fn warn_slow_launch_row(session: Uuid) {

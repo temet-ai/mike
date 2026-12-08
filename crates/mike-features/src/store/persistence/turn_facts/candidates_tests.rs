@@ -95,7 +95,7 @@ async fn find_candidates_served_turn_backs_off_and_other_sessions_still_served()
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (stuck_session, stuck_turn) = seed_closed_turn(&handle.pool, "/tmp/backstop-a").await?;
 
     assert_eq!(candidates(&handle).await?, vec![stuck_session]);
@@ -123,7 +123,7 @@ async fn find_candidates_last_allowed_attempt_marks_turn_unbuildable() -> anyhow
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, turn) = seed_closed_turn(&handle.pool, "/tmp/backstop-unbuildable").await?;
     assert_eq!(candidates(&handle).await?, vec![session]);
 
@@ -186,7 +186,7 @@ async fn stamp_turn_facts_built_at_rewrites_only_pending_turns() -> anyhow::Resu
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, settled) = seed_closed_turn(&handle.pool, "/tmp/stamp-settled").await?;
     seed_facts(&handle.pool, session, settled, "none_session_settled").await?;
     let (pending_session, pending) = seed_closed_turn(&handle.pool, "/tmp/stamp-pending").await?;
@@ -210,7 +210,7 @@ async fn stamp_turn_facts_built_at_clears_backstop_attempt() -> anyhow::Result<(
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, turn) = seed_closed_turn(&handle.pool, "/tmp/backstop-cleared").await?;
     assert_eq!(candidates(&handle).await?, vec![session]);
 

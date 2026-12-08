@@ -63,7 +63,7 @@ async fn confirm_and_reject_relation_missing_id_return_not_found() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
 
     let confirm_outcome = lessons_db.confirm_relation(999_999_999, "operator").await?;
@@ -88,7 +88,7 @@ async fn confirm_relation_twice_returns_wrong_status_on_the_second_call() -> any
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
     let pool = PgPoolOptions::new()
         .max_connections(2)
@@ -129,7 +129,7 @@ async fn confirmed_supersedes_excludes_only_the_older_lesson_from_injection() ->
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
     let pool = PgPoolOptions::new()
         .max_connections(2)
@@ -304,7 +304,7 @@ async fn retire_by_outcome_rarely_followed_lesson_leaves_supply_and_stays_search
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
     let pool = PgPoolOptions::new()
         .max_connections(2)
@@ -405,7 +405,7 @@ async fn adjudicated_contradiction_supersedes_only_the_older_lesson() -> anyhow:
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
     let pool = PgPoolOptions::new()
         .max_connections(2)

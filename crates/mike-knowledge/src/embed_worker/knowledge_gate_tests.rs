@@ -100,7 +100,7 @@ async fn lead_sweep_found_nothing_skips_the_pick_until_a_knowledge_item_changes(
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fed = fed(&persist);
     let pool = PgPool::connect(&db.database_url).await?;
     let (_server, service) = embedding_server().await;
@@ -134,7 +134,7 @@ async fn rest_until_due_with_an_item_in_backoff_wakes_when_it_is_due() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let _fed = fed(&persist);
     let pool = PgPool::connect(&db.database_url).await?;
     let kind = kind(&pool).await?;

@@ -53,7 +53,7 @@ async fn finish_location_moves_rewrites_checkout_and_memory_roots_and_leaves_out
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/source-roots").await?;
     let machine = Uuid::new_v4();
     crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;

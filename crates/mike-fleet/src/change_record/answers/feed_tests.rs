@@ -1,7 +1,6 @@
 use super::feed;
 use crate::change_record::ChangeKind;
 use crate::change_record::answers::{Caller, tail};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::change_record::test_seed::{self, CHECKOUT};
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::test_support;
@@ -12,7 +11,7 @@ async fn feed_lists_every_author_newest_first_and_leaves_the_place_alone() -> an
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project = test_seed::project(pool).await?;
     let me = test_seed::session(pool, project, None).await?;

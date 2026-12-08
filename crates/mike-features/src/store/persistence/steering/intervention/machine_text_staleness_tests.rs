@@ -91,7 +91,7 @@ async fn assert_prompt_does_not_supersede(human_prompt: &str, label: &str) -> an
         eprintln!("MIKE_TEST_ADMIN_URL unset — skipping {label}");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -175,7 +175,7 @@ async fn genuine_operator_prompt_still_supersedes() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset — skipping genuine_operator_prompt_still_supersedes");
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

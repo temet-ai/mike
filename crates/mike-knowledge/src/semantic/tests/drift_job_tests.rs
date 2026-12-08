@@ -33,7 +33,7 @@ async fn drift_day_already_recorded_computes_only_missing_streams() -> anyhow::R
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
     persist
         .knowledge()

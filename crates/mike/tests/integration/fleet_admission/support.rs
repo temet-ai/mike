@@ -43,7 +43,7 @@ impl Harness {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let repo = repository().await?;
         let sessions = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
         for session in sessions {

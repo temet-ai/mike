@@ -106,7 +106,7 @@ async fn check_mailbox_nudge_is_held_by_code_without_asking_jev() -> anyhow::Res
         return Ok(());
     };
     let db = test_db.acquire().await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = never_called().await;
     let decider = decider(&server, &persist)?;
     let verdict = quiet_verdict();
@@ -139,7 +139,7 @@ async fn check_held_fire_drawn_for_holdback_is_sent_and_marked_a_hold() -> anyho
         return Ok(());
     };
     let db = test_db.acquire().await?;
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = never_called().await;
     let decider = decider(&server, &persist)?;
     let verdict = quiet_verdict();

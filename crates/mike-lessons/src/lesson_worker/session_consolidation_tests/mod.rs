@@ -8,7 +8,6 @@ use fixtures::{
 };
 
 use crate::lesson_worker::session_consolidation::consolidate_project;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons::NewLessonWrite;
 use crate::store::persistence::test_support;
 use sqlx::postgres::PgPoolOptions;
@@ -18,7 +17,7 @@ async fn near_duplicate_raw_lesson_is_promoted_not_archived() -> anyhow::Result<
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -85,7 +84,7 @@ async fn raw_lesson_without_neighbour_is_promoted() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -128,7 +127,7 @@ async fn archive_lesson_still_archives_independently_of_consolidation() -> anyho
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -175,7 +174,7 @@ async fn session_consolidation_records_full_decision_evidence() -> anyhow::Resul
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -235,7 +234,7 @@ async fn session_consolidation_skip_causes_are_distinguishable() -> anyhow::Resu
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

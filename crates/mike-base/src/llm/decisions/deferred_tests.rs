@@ -60,7 +60,7 @@ async fn ask_unrecorded_answers_and_record_writes_one_row_with_its_mark_and_ask_
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = answering(200).await;
     let point = "deferred_test_answered";
     let decider = decider(&server, &persist, point)?;
@@ -120,7 +120,7 @@ async fn ask_unrecorded_failed_call_records_the_failure_as_fail_open() -> anyhow
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let server = answering(500).await;
     let point = "deferred_test_failed";
     let decider = decider(&server, &persist, point)?;
