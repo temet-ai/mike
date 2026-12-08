@@ -57,9 +57,53 @@ fn identity_resolves_the_four_block_interactive_shape() -> anyhow::Result<()> {
             {"type": "text", "text": "role body", "cache_control": {"type": "ephemeral"}},
         ]
     });
-    assert_eq!(err_of(&body)?, UnknownShapeReason::NonThreeBlock { len: 4 });
+    let triple =
+        parse_system_blocks(&body).map_err(|r| anyhow::anyhow!("expected Ok, got {r:?}"))?;
+    assert_eq!(triple.block2_text, "role body");
     assert_eq!(ident_of(&body)?.role_body_text, "role body");
     Ok(())
+}
+
+#[test]
+fn four_block_shape_with_global_scope_parses_and_trips_the_global_guard() -> anyhow::Result<()> {
+    let body = json!({
+        "system": [
+            {"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.237.f50; cch=dbbda;"},
+            {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
+            {"type": "text", "text": "harness prompt", "cache_control": {"type": "ephemeral", "scope": "global"}},
+            {"type": "text", "text": "session block", "cache_control": {"type": "ephemeral"}},
+        ]
+    });
+    let triple =
+        parse_system_blocks(&body).map_err(|r| anyhow::anyhow!("expected Ok, got {r:?}"))?;
+    assert_eq!(triple.block2_text, "session block");
+    assert!(block2_is_globally_scoped(&body));
+    Ok(())
+}
+
+#[test]
+fn global_guard_four_block_with_global_role_body_is_scoped() {
+    let body = json!({
+        "system": [
+            {"type": "text", "text": "billing"},
+            {"type": "text", "text": "preamble"},
+            {"type": "text", "text": "harness"},
+            {"type": "text", "text": "role body", "cache_control": {"type": "ephemeral", "scope": "global"}},
+        ]
+    });
+    assert!(block2_is_globally_scoped(&body));
+}
+
+#[test]
+fn global_guard_global_only_in_preamble_is_not_scoped() {
+    let body = json!({
+        "system": [
+            {"type": "text", "text": "billing"},
+            {"type": "text", "text": "preamble", "cache_control": {"type": "ephemeral", "scope": "global"}},
+            {"type": "text", "text": "role body"},
+        ]
+    });
+    assert!(!block2_is_globally_scoped(&body));
 }
 
 #[test]
@@ -167,7 +211,7 @@ fn parse_two_block_array_returns_non_three_block() -> anyhow::Result<()> {
 }
 
 #[test]
-fn parse_four_block_array_returns_non_three_block() -> anyhow::Result<()> {
+fn parse_four_block_array_takes_the_last_block_as_role_body() -> anyhow::Result<()> {
     let body = json!({
         "system": [
             {"type": "text", "text": "a"},
@@ -176,7 +220,9 @@ fn parse_four_block_array_returns_non_three_block() -> anyhow::Result<()> {
             {"type": "text", "text": "d"},
         ]
     });
-    assert_eq!(err_of(&body)?, UnknownShapeReason::NonThreeBlock { len: 4 });
+    let triple =
+        parse_system_blocks(&body).map_err(|r| anyhow::anyhow!("expected Ok, got {r:?}"))?;
+    assert_eq!(triple.block2_text, "d");
     Ok(())
 }
 

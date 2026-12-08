@@ -179,6 +179,7 @@ impl RequestStore {
     pub async fn close_aborted_request_in_db(
         store: &Arc<RwLock<RequestStore>>,
         request_id: RequestId,
+        cause: persistence::request_lifecycle_close::AbortCause,
     ) {
         if Self::hand_off_deferred(store, request_id).await {
             return;
@@ -194,7 +195,7 @@ impl RequestStore {
             handle
         };
 
-        if let Err(e) = persist.close_aborted_request(request_id.as_u64()).await {
+        if let Err(e) = persist.close_aborted_request(request_id.as_u64(), cause).await {
             tracing::warn!(
                 request_id = %request_id,
                 error = %e,

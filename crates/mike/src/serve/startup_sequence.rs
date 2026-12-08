@@ -1,6 +1,17 @@
 use crate::state::AppState;
 
+#[cfg(test)]
+#[path = "startup_sequence_tests.rs"]
+mod startup_sequence_tests;
+
+#[cfg(target_os = "macos")]
+const PLATFORM_NOFILE_CEILING: u64 = 10_240;
+#[cfg(not(target_os = "macos"))]
+const PLATFORM_NOFILE_CEILING: u64 = 1_048_576;
+
 pub(super) async fn run_startup_sequence(state: &AppState) {
+    raise_open_file_limit();
+
     warn_on_non_loopback_binds(state);
 
     crate::startup::run_crash_recovery(state).await;
@@ -70,4 +81,32 @@ fn warn_inspect_bind_non_loopback(inspect_addr: &str) {
 
 fn is_loopback_addr(addr: &str) -> bool {
     addr.starts_with("127.") || addr.starts_with("localhost")
+}
+
+fn raise_open_file_limit() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = getrlimit(Resource::Nofile);
+    let soft = limit.current.unwrap_or(u64::MAX);
+    let hard = limit.maximum.unwrap_or(u64::MAX);
+    let Some(target) = target_soft_nofile(soft, hard, PLATFORM_NOFILE_CEILING) else {
+        tracing::info!(soft, hard, "open file limit already at its ceiling");
+        return;
+    };
+    let raised = Rlimit {
+        current: Some(target),
+        maximum: limit.maximum,
+    };
+    match setrlimit(Resource::Nofile, raised) {
+        Ok(()) => tracing::info!(from = soft, to = target, hard, "raised the open file limit"),
+        Err(error) => warn_open_file_limit_not_raised(soft, target, error),
+    }
+}
+
+fn warn_open_file_limit_not_raised(soft: u64, target: u64, error: rustix::io::Errno) {
+    tracing::warn!(soft, target, %error, "mike could not raise its open file limit");
+}
+
+fn target_soft_nofile(soft: u64, hard: u64, ceiling: u64) -> Option<u64> {
+    let target = hard.min(ceiling);
+    (target > soft).then_some(target)
 }

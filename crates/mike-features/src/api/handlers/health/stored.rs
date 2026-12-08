@@ -38,10 +38,50 @@ pub struct TurnCounts {
     pub open_unembedded: Option<i64>,
 }
 
+pub const TURNS_MAX_AGE_SECS: i64 = 900;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TurnsMark {
+    pub newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+    pub writes: u64,
+    pub read_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TurnsRead {
+    Query,
+    Keep(TurnCounts, TurnsMark),
+}
+
+pub fn plan_turns_read(
+    previous: &StoredSections,
+    newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+    writes: u64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> TurnsRead {
+    match (&previous.turns, previous.turns_through) {
+        (Some(stored), Some(through))
+            if through.newest_capture == newest_capture
+                && through.writes == writes
+                && (now - through.read_at).num_seconds() < TURNS_MAX_AGE_SECS =>
+        {
+            TurnsRead::Keep(stored.value, through)
+        }
+        _ => TurnsRead::Query,
+    }
+}
+
+fn complete_mark(counts: Option<TurnCounts>, mark: TurnsMark) -> Option<TurnsMark> {
+    counts
+        .filter(|c| c.closed_unembedded.is_some() && c.open_unembedded.is_some())
+        .map(|_| mark)
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoredSections {
     pub knowledge: Option<Stored<serde_json::Value>>,
     pub turns: Option<Stored<TurnCounts>>,
+    pub turns_through: Option<TurnsMark>,
     pub capture_activity: Option<Stored<Vec<gap::SessionActivity>>>,
     /// The newest capture this process had written when `capture_activity` was read.
     pub capture_activity_through: Option<chrono::DateTime<chrono::Utc>>,
@@ -51,6 +91,7 @@ pub struct StoredSections {
 pub struct Readings {
     pub knowledge: Option<serde_json::Value>,
     pub turns: Option<TurnCounts>,
+    pub turns_through: Option<TurnsMark>,
     pub capture_activity: Option<Vec<gap::SessionActivity>>,
     pub capture_activity_through: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -104,9 +145,15 @@ impl StoredSections {
         } else {
             self.capture_activity_through
         };
+        let turns_through = if readings.turns.is_some() {
+            readings.turns_through
+        } else {
+            self.turns_through
+        };
         StoredSections {
             knowledge: renew(self.knowledge.as_ref(), readings.knowledge, now),
             turns: renew(self.turns.as_ref(), readings.turns, now),
+            turns_through,
             capture_activity: renew(
                 self.capture_activity.as_ref(),
                 readings.capture_activity,
@@ -205,6 +252,26 @@ async fn read_turns(persist: &crate::store::persistence::PersistHandle) -> Optio
     })
 }
 
+async fn read_turns_when_changed(
+    persist: &crate::store::persistence::PersistHandle,
+    newest_capture: Option<chrono::DateTime<chrono::Utc>>,
+) -> (Option<TurnCounts>, Option<TurnsMark>) {
+    let now = chrono::Utc::now();
+    let writes = persist.turn_count_writes();
+    match plan_turns_read(&current(), newest_capture, writes, now) {
+        TurnsRead::Keep(counts, mark) => (Some(counts), Some(mark)),
+        TurnsRead::Query => {
+            let counts = read_turns(persist).await;
+            let mark = TurnsMark {
+                newest_capture,
+                writes,
+                read_at: now,
+            };
+            (counts, complete_mark(counts, mark))
+        }
+    }
+}
+
 async fn read_knowledge(state: &AppState) -> Option<serde_json::Value> {
     if !state.embedding_service().is_available() {
         return None;
@@ -242,9 +309,11 @@ pub async fn read_all(
     let Some(persist) = state.persist() else {
         return Readings::default();
     };
+    let (turns, turns_through) = read_turns_when_changed(persist, newest_capture).await;
     Readings {
         knowledge: read_knowledge(state).await,
-        turns: read_turns(persist).await,
+        turns,
+        turns_through,
         capture_activity: read_activity(persist, newest_capture).await,
         capture_activity_through: newest_capture,
     }
@@ -338,3 +407,6 @@ mod tests;
 
 #[cfg(test)]
 mod outage_pool_tests;
+
+#[cfg(test)]
+mod turns_tests;

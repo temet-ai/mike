@@ -344,8 +344,8 @@ pub mod global_cache_scope_guard {
         );
 
         assert!(
-            matches!(outcome, ComposeOutcome::UnknownShape { .. }),
-            "composer must not force a canonical decision on a 4-block system; got {outcome:?}"
+            matches!(outcome, ComposeOutcome::Passthrough { .. }),
+            "composer must pass a globally scoped 4-block system through untouched; got {outcome:?}"
         );
         Ok(())
     }

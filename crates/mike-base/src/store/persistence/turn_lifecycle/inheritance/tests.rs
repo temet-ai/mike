@@ -81,7 +81,12 @@ async fn child_session_never_takes_the_parent_sessions_turn_and_abort_preserves_
     assert_eq!(turn(&handle, 910003).await?, None);
     let _aborted = request(&handle, &child_session, 910004, "subagent").await?;
     assert_eq!(turn(&handle, 910004).await?, None);
-    handle.close_aborted_request(910004).await?;
+    handle
+        .close_aborted_request(
+            910004,
+            crate::store::persistence::request_lifecycle_close::AbortCause::StreamCutShort,
+        )
+        .await?;
     assert_eq!(turn(&handle, 910004).await?, None);
     assert!(turn(&handle, 910001).await?.is_some());
     let open: i64 =

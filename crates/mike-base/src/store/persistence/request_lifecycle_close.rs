@@ -4,6 +4,23 @@ use crate::wire::genuine::disposition::{LaneFacts, TurnDisposition, turn_disposi
 use crate::wire::genuine::{PromptInput, classify_prompt};
 use chrono::Utc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbortCause {
+    ClientCancelled,
+    UpstreamFailed,
+    StreamCutShort,
+}
+
+impl AbortCause {
+    pub fn error_message(self) -> &'static str {
+        match self {
+            AbortCause::ClientCancelled => "client cancelled",
+            AbortCause::UpstreamFailed => "upstream failed before a response",
+            AbortCause::StreamCutShort => "stream aborted",
+        }
+    }
+}
+
 struct AbortedRequestFacts {
     session_id: i64,
     turn_origin: String,
@@ -86,6 +103,7 @@ async fn find_open_turn_for_session(
 async fn flip_pending_to_error(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     id: i64,
+    cause: AbortCause,
 ) -> Result<bool, PersistError> {
     let flipped: Option<i64> = sqlx::query_scalar!(
         "WITH upd AS (
@@ -101,9 +119,10 @@ async fn flip_pending_to_error(
               RETURNING r.id
          )
          INSERT INTO requests.errors (request_id, message)
-         SELECT id, 'stream aborted' FROM upd
+         SELECT id, $2::text FROM upd
          RETURNING request_id",
         id,
+        cause.error_message(),
     )
     .fetch_optional(&mut **tx)
     .await?;
@@ -242,7 +261,11 @@ async fn apply_abort_disposition(
 }
 
 impl PersistHandle {
-    pub async fn close_aborted_request(&self, request_id: u64) -> Result<(), PersistError> {
+    pub async fn close_aborted_request(
+        &self,
+        request_id: u64,
+        cause: AbortCause,
+    ) -> Result<(), PersistError> {
         crate::metrics::time_db("close_aborted_request", async move {
             let id = request_id as i64;
             self.note_turn_embed_owed();
@@ -251,7 +274,7 @@ impl PersistHandle {
             let facts = load_aborted_request_facts(&mut tx, id).await?;
             let session_db_id = facts.session_id;
 
-            if !flip_pending_to_error(&mut tx, id).await? {
+            if !flip_pending_to_error(&mut tx, id, cause).await? {
                 tx.commit().await?;
                 tracing::debug!(
                     request_id = id,
@@ -394,3 +417,7 @@ fn report_mark_intercepted(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "request_lifecycle_close_tests.rs"]
+mod request_lifecycle_close_tests;
