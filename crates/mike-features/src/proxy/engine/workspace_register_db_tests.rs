@@ -43,6 +43,24 @@ impl Env {
         Ok(Some(Self { db, state, persist }))
     }
 
+    async fn located_root(&self, label: &str) -> anyhow::Result<String> {
+        let machine = self
+            .persist
+            .host_machine()
+            .ok_or_else(|| anyhow::anyhow!("the proxy state must record its host machine"))?;
+        let root = format!("/srv/{label}-{}", Uuid::new_v4());
+        let project = self
+            .persist
+            .define_knowledge_project(&root, Uuid::new_v4())
+            .await?;
+        let added = self
+            .persist
+            .add_location(project.id, machine, &root)
+            .await?;
+        anyhow::ensure!(added.location().is_some(), "{root}: {added:?}");
+        Ok(root)
+    }
+
     async fn cleanup(self) -> anyhow::Result<()> {
         self.state.shutdown().cancel();
         self.db.cleanup().await
@@ -134,7 +152,7 @@ async fn capture_path_does_not_duplicate_an_already_hook_registered_session() ->
         return Ok(());
     };
 
-    let project_path = format!("/tmp/workspace-capture-test-{}", Uuid::new_v4());
+    let project_path = env.located_root("workspace-capture-test").await?;
     let session_uuid = Uuid::new_v4();
 
     env.persist

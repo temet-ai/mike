@@ -65,16 +65,18 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                     FROM system_prompts.session_prompts sp
                     JOIN requests.requests r ON r.id = sp.request_id",
             );
-            if let Some(project_id) = scope.project_id {
-                query
-                    .push(" JOIN projects.projects p ON p.id = r.project_id AND COALESCE(p.merged_into_id, p.id) = ")
-                    .push_bind(project_id);
-            }
             query
                 .push(" WHERE sp.lane = ")
                 .push_bind(lane)
                 .push(" AND sp.subagent_persona IS NOT DISTINCT FROM ")
-                .push_bind(persona)
+                .push_bind(persona);
+            if let Some(project_id) = scope.project_id {
+                query
+                    .push(" AND r.project_id IN (SELECT id FROM projects.projects WHERE COALESCE(merged_into_id, id) = ")
+                    .push_bind(project_id)
+                    .push(")");
+            }
+            query
                 .push(" AND sp.created_at >= COALESCE(")
                 .push_bind(window_start)
                 .push("::timestamptz, NOW() - INTERVAL '7 days') AND sp.created_at < COALESCE(")

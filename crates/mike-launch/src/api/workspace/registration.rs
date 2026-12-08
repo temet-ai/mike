@@ -90,6 +90,7 @@ pub async fn register_session(
     let cwd = body.cwd.as_str();
 
     let location_project = resolve_location(handle, body.location_uuid).await?;
+    refuse_other_projects_location(handle, body.session_id, location_project.as_ref()).await?;
     let repo_root = body
         .repo_root
         .as_deref()
@@ -192,6 +193,29 @@ async fn resolve_location(
         .await
         .map_err(crate::web_base::knowledge_error)?;
     Ok(Some(LocationProject { location, project }))
+}
+
+async fn refuse_other_projects_location(
+    handle: &PersistHandle,
+    session: Uuid,
+    location_project: Option<&LocationProject>,
+) -> Result<(), Response> {
+    let Some(target) = location_project else {
+        return Ok(());
+    };
+    let bound = handle
+        .bound_to_other_project(session, target.location)
+        .await
+        .map_err(persist_error_response)?;
+    if !bound {
+        return Ok(());
+    }
+    Err(super::workspace_error(
+        StatusCode::CONFLICT,
+        "bound_to_other_project",
+        "Session is already bound to a location of another project; its binding is unchanged"
+            .to_string(),
+    ))
 }
 
 async fn bind_location(

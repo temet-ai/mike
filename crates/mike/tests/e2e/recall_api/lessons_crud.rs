@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_project;
 
 use serde_json::{Value, json};
 
@@ -8,9 +9,10 @@ async fn lessons_crud_round_trip_preserves_full_text() -> anyhow::Result<()> {
     let Some(proxy) = db_helpers::start_proxy_with_db(&mock.uri()).await? else {
         return Ok(());
     };
-    let (_proxy_url, inspect_url, _shutdown, _pool, test_db) = proxy.into_parts();
+    let (_proxy_url, inspect_url, _shutdown, pool, test_db) = proxy.into_parts();
 
     let project_path = "test-lessons-crud";
+    seed_project(&pool, project_path).await?;
     let client = reqwest::Client::new();
 
     let long_text = format!(

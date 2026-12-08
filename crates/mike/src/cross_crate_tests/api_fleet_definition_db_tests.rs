@@ -1,6 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
-use crate::store::persistence::test_support::seed_fleet_starting;
+use crate::store::persistence::test_support::{seed_fleet_starting, seed_project};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -207,6 +207,7 @@ async fn list_omits_definitions_filters_by_project_and_honours_the_limit() -> an
     let Some(h) = Harness::boot().await? else {
         return Ok(());
     };
+    seed_project(h.handle.pool(), "/repo").await?;
     h.create("first").await?;
     h.create("second").await?;
     let (_, other) = h

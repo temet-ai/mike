@@ -214,6 +214,7 @@ async fn create_lesson_without_session_id_returns_empty_related_arrays() -> anyh
     let Some(proxy) = db_helpers::start_proxy_with_db("http://127.0.0.1:1").await? else {
         return Ok(());
     };
+    seed_project(&proxy.pool, "lesson-no-session-test").await?;
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("{}/api/lessons", proxy.inspect_url))

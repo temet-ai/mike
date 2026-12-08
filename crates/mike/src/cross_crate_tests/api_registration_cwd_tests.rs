@@ -33,6 +33,7 @@ impl Harness {
                 generated
             }
         };
+        handle.set_host_machine(machine);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let router = crate::app::inspect_router_on(state, listener.local_addr()?);
         let base = format!("http://{}", listener.local_addr()?);
@@ -112,7 +113,7 @@ async fn hook_register_cwd_inside_known_location_binds_it() -> anyhow::Result<()
     assert!(body["project_path"].is_string(), "{body}");
     assert_eq!(
         harness.binding(session).await?,
-        (Some(location), "operator".to_string())
+        (Some(location), "location".to_string())
     );
     harness.cleanup().await
 }

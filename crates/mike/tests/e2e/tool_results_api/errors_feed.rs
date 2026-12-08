@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::{seed_location, seed_project};
 use serde_json::{Value, json};
 
 use super::support::{
@@ -118,6 +119,14 @@ async fn seed_two_project_error_rows(
         insert_emitting_request(pool, session_a, project_a, tool_use_a, "Bash", 0).await?;
     let emitting_b =
         insert_emitting_request(pool, session_b, project_b, tool_use_b, "Bash", 1).await?;
+    let project_a_id = seed_project(pool, project_a).await?;
+    seed_location(
+        pool,
+        project_a_id,
+        uuid::Uuid::new_v4(),
+        &format!("/srv/{}/{project_a}", uuid::Uuid::new_v4().simple()),
+    )
+    .await?;
 
     for (session_id, tool_use_id) in [(session_a, tool_use_a), (session_b, tool_use_b)] {
         let follow_up = follow_up_body_with_tool_result(
@@ -176,7 +185,7 @@ async fn assert_project_filter_isolates(
     Ok(())
 }
 
-async fn assert_project_filter_substring_matches(
+async fn assert_project_filter_last_segment_matches(
     client: &reqwest::Client,
     inspect_url: &str,
     emitting_a: i64,
@@ -196,22 +205,20 @@ async fn assert_project_filter_substring_matches(
     assert!(
         rows.iter()
             .any(|r| r["request_id"].as_i64() == Some(emitting_a)),
-        "substring filter must still match project_a's error row"
+        "a last path segment filter must match project_a's error row"
     );
     assert!(
         !rows
             .iter()
             .any(|r| r["request_id"].as_i64() == Some(emitting_b)),
-        "substring filter must not pull in project_b's row"
+        "a last path segment filter must not pull in project_b's row"
     );
     Ok(())
 }
 
-async fn assert_project_filter_bogus_returns_empty(
+async fn assert_project_filter_unknown_is_404(
     client: &reqwest::Client,
     inspect_url: &str,
-    emitting_a: i64,
-    emitting_b: i64,
 ) -> anyhow::Result<()> {
     let resp = client
         .get(format!(
@@ -219,17 +226,10 @@ async fn assert_project_filter_bogus_returns_empty(
         ))
         .send()
         .await?;
-    assert_eq!(resp.status(), 200);
-    let body: Value = resp.json().await?;
-    let rows = body["rows"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("rows must be an array"))?;
-    assert!(
-        !rows
-            .iter()
-            .any(|r| r["request_id"].as_i64() == Some(emitting_a)
-                || r["request_id"].as_i64() == Some(emitting_b)),
-        "a non-matching project filter must return zero of our fixture rows"
+    assert_eq!(
+        resp.status(),
+        404,
+        "an unknown project filter is refused, not answered with an empty list"
     );
     Ok(())
 }
@@ -248,9 +248,9 @@ async fn list_tool_errors_project_filter_scopes_to_matching_project_only() -> an
 
     assert_project_filter_isolates(&client, &inspect_url, project_a, emitting_a, emitting_b)
         .await?;
-    assert_project_filter_substring_matches(&client, &inspect_url, emitting_a, emitting_b).await?;
-    assert_project_filter_bogus_returns_empty(&client, &inspect_url, emitting_a, emitting_b)
+    assert_project_filter_last_segment_matches(&client, &inspect_url, emitting_a, emitting_b)
         .await?;
+    assert_project_filter_unknown_is_404(&client, &inspect_url).await?;
 
     shutdown.cancel();
     pool.close().await;

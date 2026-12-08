@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_location;
 
 use super::support::{
     InsertOperatorTurnParams, InsertRequestParams, bootstrap_project_session, insert_operator_turn,
@@ -12,6 +13,13 @@ async fn seed_corrected_turns_in_two_projects(
     let session_a = "cccccccc-cccc-4ccc-8ccc-cccccccccc14";
     let project_a = "am-night-watch/tools/pipeline-utilities-214a";
     let project_a_id = bootstrap_project_session(pool, project_a, session_a).await?;
+    seed_location(
+        pool,
+        project_a_id,
+        uuid::Uuid::new_v4(),
+        &format!("/srv/{}/{project_a}", uuid::Uuid::new_v4().simple()),
+    )
+    .await?;
     let r_a1 = insert_request(
         pool,
         InsertRequestParams {
@@ -106,24 +114,21 @@ async fn list_corrected_turns_by_outcome_project_filter_scopes_to_matching_proje
     let body: Vec<serde_json::Value> = resp.json().await?;
     assert!(
         body.iter().any(|t| t["turn_id"] == turn_a_id),
-        "substring filter must still match project_a's corrected turn: {body:?}"
+        "a last path segment filter must match project_a's corrected turn: {body:?}"
     );
     assert!(
         !body.iter().any(|t| t["turn_id"] == turn_b_id),
-        "substring filter must not pull in project_b's turn: {body:?}"
+        "a last path segment filter must not pull in project_b's turn: {body:?}"
     );
 
     let url = format!(
         "{inspect_url}/api/operator-turns/by-outcome?outcome=corrected&project=no-such-project-214&date_from=2000-01-01T00:00:00Z"
     );
     let resp = client.get(&url).send().await?;
-    assert_eq!(resp.status(), reqwest::StatusCode::OK);
-    let body: Vec<serde_json::Value> = resp.json().await?;
-    assert!(
-        !body
-            .iter()
-            .any(|t| t["turn_id"] == turn_a_id || t["turn_id"] == turn_b_id),
-        "a non-matching project filter must return zero of our fixture turns: {body:?}"
+    assert_eq!(
+        resp.status(),
+        reqwest::StatusCode::NOT_FOUND,
+        "an unknown project filter is refused, not answered with an empty list"
     );
 
     test_db.cleanup().await?;

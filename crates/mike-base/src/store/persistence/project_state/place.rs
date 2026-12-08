@@ -97,6 +97,28 @@ impl PersistHandle {
         .await
     }
 
+    pub async fn bound_to_other_project(
+        &self,
+        session: Uuid,
+        location: Uuid,
+    ) -> Result<bool, PersistError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM sessions.sessions s
+                   JOIN projects.locations cur ON cur.location_uuid = s.location_uuid
+                   JOIN projects.projects pc ON pc.id = cur.project_id
+                   JOIN projects.locations target ON target.location_uuid = $2
+                   JOIN projects.projects pt ON pt.id = target.project_id
+                  WHERE s.session_uuid = $1
+                    AND COALESCE(pc.merged_into_id, pc.id) <> COALESCE(pt.merged_into_id, pt.id)
+               ) AS "bound!""#,
+            session,
+            location,
+        )
+        .fetch_one(self.pool())
+        .await?)
+    }
+
     async fn settle(
         &self,
         row: &SessionRow,

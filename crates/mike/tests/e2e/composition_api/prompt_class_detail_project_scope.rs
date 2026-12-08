@@ -1,5 +1,6 @@
 use crate::anthropic_fixtures;
 use crate::db_helpers;
+use crate::seed::seed_project;
 use crate::upstream;
 
 use anthropic_fixtures::{RequestBody, cached_text_block, text_block};
@@ -39,6 +40,7 @@ async fn fire_main_request_in_project(
     let _ = resp.bytes().await?;
 
     let request_id = loop_for_request_id(pool, session_uuid, prompt).await?;
+    seed_project(pool, project_path).await?;
 
     let assign = client
         .patch(format!("{inspect_url}/api/sessions/{session_uuid}/project"))

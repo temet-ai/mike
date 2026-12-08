@@ -6,7 +6,7 @@ use mike::store::persistence::session_goals::SetSessionIdentity;
 use mike::store::persistence::workspace::RegisterWorkspaceSession;
 use uuid::Uuid;
 
-use super::workspace::support::{register_input, shared_handle, unique};
+use super::workspace::support::{located_project, register_input, shared_handle, unique};
 
 fn identity<'a>(session_uuid: Uuid) -> SetSessionIdentity<'a> {
     SetSessionIdentity {
@@ -167,7 +167,7 @@ async fn resolve_name_recipient_is_case_insensitive_and_reports_ambiguity() -> a
     let Some(handle) = shared_handle().await? else {
         return Ok(());
     };
-    let project_path = unique("identity-name");
+    let (project_path, _) = located_project(&handle, "identity-name").await?;
     let (sender, project_id) = registered(&handle, &project_path).await?;
     let (named, _) = registered(&handle, &project_path).await?;
     let (dup_a, _) = registered(&handle, &project_path).await?;

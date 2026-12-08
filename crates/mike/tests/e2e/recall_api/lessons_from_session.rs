@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed;
 
 use serde_json::{Value, json};
 
@@ -149,7 +150,8 @@ async fn lessons_create_with_unknown_session_id_returns_400() -> anyhow::Result<
     let Some(proxy) = db_helpers::start_proxy_with_db(&mock.uri()).await? else {
         return Ok(());
     };
-    let (_proxy_url, inspect_url, _shutdown, _pool, test_db) = proxy.into_parts();
+    let (_proxy_url, inspect_url, _shutdown, pool, test_db) = proxy.into_parts();
+    seed::seed_project(&pool, "test-lessons-unknown-session").await?;
     let client = reqwest::Client::new();
 
     let resp = client

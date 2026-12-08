@@ -84,7 +84,15 @@ impl Env {
         let proxy_url = format!("http://{}", listener.local_addr()?);
         let router = crate::app::proxy_router(state.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
-        let project = format!("/tmp/fork-context-repeat-{}", Uuid::new_v4());
+        let machine = persist
+            .host_machine()
+            .ok_or_else(|| anyhow::anyhow!("the proxy state must record its host machine"))?;
+        let project = format!("/srv/fork-context-repeat-{}", Uuid::new_v4());
+        let defined = persist
+            .define_knowledge_project(&project, Uuid::new_v4())
+            .await?;
+        let added = persist.add_location(defined.id, machine, &project).await?;
+        anyhow::ensure!(added.location().is_some(), "{project}: {added:?}");
         Ok(Self {
             db,
             state,
