@@ -97,9 +97,9 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `project_uuid` | uuid NOT NULL DEFAULT gen_random_uuid() |
 
-The `(no project)` sentinel is seeded once by `20261208100005_seed_no_project_sentinel.sql`, and
+The `(no project)` sentinel is seeded once by `20261209110005_seed_no_project_sentinel.sql`, and
 `projects.sentinel_id()` returns its id by path, so nothing creates a project row on the request path.
-`20261208100006_delete_path_stub_projects.sql` deletes the stub projects that writers used to make from a
+`20261209110006_delete_path_stub_projects.sql` deletes the stub projects that writers used to make from a
 passing folder (see `projects.delete_path_stub_projects()` below).
 
 **Project state triggers:**
@@ -113,7 +113,7 @@ passing folder (see `projects.delete_path_stub_projects()` below).
 
 ### `projects.location_former_roots`
 
-Added by `20261208100001_project_state_history.sql`. The roots a location had before it moved, so an old
+Added by `20261209110001_project_state_history.sql`. The roots a location had before it moved, so an old
 path still selects its project. Written only by the trigger `trg_locations_former_root` on
 `projects.locations` and by a machine merge (`carry_location_links` in `machine_merge.rs` copies a folded
 location's former roots to the surviving location). A former root carries no machine: readers join the
@@ -132,7 +132,7 @@ location's current machine, so a machine merge keeps it resolvable. Read by the 
 
 ### `projects.project_former_names`
 
-Added by `20261208100001_project_state_history.sql`. The names a project had before a rename, so an old
+Added by `20261209110001_project_state_history.sql`. The names a project had before a rename, so an old
 name still selects it. Written only by `trg_projects_former_name`; read by the project selector.
 
 | Column | Type | Purpose |
@@ -148,7 +148,7 @@ on `lower(name)`.
 
 ### Project state functions
 
-Added by `20261208100002_project_state_functions.sql` and the migrations after it. `project_state::LocationIndex`
+Added by `20261209110002_project_state_functions.sql` and the migrations after it. `project_state::LocationIndex`
 applies the rules of `deepest_location` in memory; the test `location_index_matches_sql_function` holds the
 two together.
 
@@ -271,7 +271,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 | `gone_at` | `TIMESTAMPTZ` | When the machine's knowledge scan first found the root missing on disk; cleared when it returns or the location moves. NULL while present |
 | `present_at` | `TIMESTAMPTZ` | Last time the machine's knowledge scan found the root on disk, refreshed at most every 10 minutes. NULL until first seen; an automatic move needs it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was registered (rows older than the migration carry its time). An automatic move only targets a checkout registered after the missing one was last seen |
-| `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261208100000_project_state_locations.sql` stamped every existing row |
+| `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261209110000_project_state_locations.sql` stamped every existing row |
 
 `root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays, and the old root goes to `projects.location_former_roots`.
 
@@ -351,7 +351,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `location_uuid` | uuid REFERENCES projects.locations(location_uuid) |
 | `cwd` | text. The session's working directory, from its workspace registration |
-| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261208100004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
+| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
 | `machine_uuid` | uuid, no foreign key. Machine (`projects.machines`) whose mike first captured the session: stamped once when the session row is first written (`insert_request_initial`, only while NULL), backfilled from `location_uuid`'s machine by migration `20261118020000_session_machine.sql`, retagged by `merge_machine_identity`. Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}` and the workspace roster. A machine may stamp before it registers, so there is no foreign key; the name comes from a LEFT JOIN. Unindexed: the filter runs over a table of thousands of rows. |
 
 ### `sessions.session_goals`
@@ -1017,7 +1017,7 @@ Runtime CRUD, DB-only (authored via the inspect API / MCP `*_filter_rule` tools;
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `project_path` | `TEXT NULL` | The scoped project's display key, still written for binaries that read it. Scope is decided by `project_id` |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
 | `sort_order` | `INTEGER NOT NULL DEFAULT nextval('rules.rules_sort_order_seq')` | Operator-controlled application order (ascending). Consumers order by `(sort_order ASC, id ASC)` — duplicates are permitted by design (no UNIQUE, to allow swap/reorder UPDATEs) |
 | `trigger_token` | `TEXT NULL` | `lazy_section`/`inject_reminder` rules only: token (e.g. `!!CHROME!!`) whose appearance in assistant text re-injects the associated content as a `<system-reminder>`. NULL for every other kind |
 | `inject_text` | `TEXT NULL` | For `lazy_section` rules: overrides the re-injected content when `trigger_token` fires, instead of the extracted section text. NULL falls back to extracting the section from the request body |
@@ -2838,7 +2838,7 @@ snapshot to reload. `skill_installs` and `agents` are added by
 `20261123090000_skill_installs_and_agents_generations.sql`: the lesson worker keeps the topic-withheld
 lesson ids (`lessons`, `skill_installs`, `agents`) and the agent alias map (`agents`) until one of those
 rows moves (`PersistHandle::kept_while_named_generations_hold`, `generation_memo.rs`). `project_locations`,
-`recall_topics` and `filter_rules` are added by `20261208100003_project_state_generations.sql`; each
+`recall_topics` and `filter_rules` are added by `20261209110003_project_state_generations.sql`; each
 process follows them through `project_state::refresh::follow_generation`, which wakes on the
 `change_generations` notice: `project_locations` reloads the `LocationIndex` and resumes owed
 re-placements, `recall_topics` reloads the live rows of `memory.recall_topics`, and `filter_rules`
@@ -2863,7 +2863,7 @@ for the expiry count.
 
 ### `memory.recall_topics`
 
-Added in `20261208100010_recall_topics.sql`. The recall injector's answers for topics that matched no
+Added in `20261209110010_recall_topics.sql`. The recall injector's answers for topics that matched no
 lesson, kept across restarts and shared between machines (`crates/mike-lessons/src/recall_injector/recall_topics/`).
 Each process holds the live rows in memory and answers from there on the request path; new answers are
 queued and written in the background. Readers keep a mapped answer 24 hours and an unmapped one 1 hour,
@@ -3433,7 +3433,7 @@ location for the current version, so it includes conflicted ones; `conflicted`: 
 
 ### `memory.knowledge_sources` (root kinds)
 
-Migration `20261208100011_knowledge_root_kinds.sql` derives a checkout source's root from its location, so a
+Migration `20261209110011_knowledge_root_kinds.sql` derives a checkout source's root from its location, so a
 moved checkout needs no rewrite of its sources.
 
 | Column | Type | Purpose |
@@ -6114,7 +6114,7 @@ later launches under the same id split panes inside it.
 | `tab_ref` | `TEXT NULL` | The backend's opaque handle for the tab. NULL when the backend has no tab placement; the run still exists so `list`/`kill --run` can group by it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `closed_at` | `TIMESTAMPTZ NULL` | |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The checkout the run works in |
 
 `trg_runs_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
@@ -6285,7 +6285,7 @@ managed command receipts settle. Read and written through
 | `created_by` | `UUID NULL` | The session that created the fleet. Deliberately not a foreign key: that session may have no `sessions.sessions` row yet, and the fleet must outlive it |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `updated_at` is bumped on every write and is the compare value of `save_fleet_definition`: it writes only while `updated_at` still equals the value the writer read, so two writers cannot silently overwrite each other |
 | `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `set_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261208100008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
 
 `trg_fleets_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
@@ -7395,7 +7395,7 @@ One row (`id boolean PRIMARY KEY CHECK (id)`), changed only through `PATCH
 The views below project domain tables for the Rust REST/MCP layer. Use the current `mike`
 schema name when querying them; `claude_proxy` was renamed in July 2026.
 
-**Project columns.** `20261208100012_views_project_ids.sql` makes every view that exposes `project_path`
+**Project columns.** `20261209110012_views_project_ids.sql` makes every view that exposes `project_path`
 also expose the project's `project_uuid`, and `project_id` where the view lacked it, appended after the existing
 columns, so readers key by id and treat `project_path` as a display value: `memory.operator_turns_v`, `memory.skill_evidence_v`,
 `mike.session_steering_v`, `mike.session_summary_v`, `requests.requests_v`, `steering.verifier_rate_v` and
