@@ -72,22 +72,13 @@ fn shape(key: &str, value: &serde_json::Value, policy: &ProviderPolicy) -> Optio
     Some(Shape::One(vec![ModelRef::parse(model)]))
 }
 
-fn label(machine: &MachineNow) -> String {
-    let build = machine
-        .build_sha
-        .as_deref()
-        .map(|sha| sha.chars().take(9).collect::<String>())
-        .unwrap_or_else(|| "unknown".to_owned());
-    format!("{} (build {build})", machine.name)
-}
-
 fn unknown_to(models: &[ModelRef], up: &[&MachineNow]) -> Option<Refusal> {
     let mut machines = Vec::new();
     let mut providers = Vec::new();
     for machine in up {
         for model in models {
             if !machine.capabilities().knows(model.provider) {
-                machines.push(label(machine));
+                machines.push(machine.name.clone());
                 providers.push(model.provider.as_str());
             }
         }
@@ -97,8 +88,9 @@ fn unknown_to(models: &[ModelRef], up: &[&MachineNow]) -> Option<Refusal> {
     providers.dedup();
     (!machines.is_empty()).then(|| Refusal {
         reason: format!(
-            "the build of {} does not know the {} provider; deploy a build that does first",
+            "{} {} a build that does not know the {} provider; deploy a newer build there first",
             machines.join(", "),
+            if machines.len() == 1 { "runs" } else { "run" },
             providers.join(", ")
         ),
         machines,
@@ -131,9 +123,17 @@ fn verdict_for(machine: &MachineNow, models: &[ModelRef], chain: bool) -> Verdic
     })
 }
 
-fn unknown_reason(machine: &MachineNow) -> String {
-    let build = machine.build_sha.as_deref().unwrap_or("unknown");
-    format!("unknown (build {build} records no capabilities)")
+fn unknown_reason(machine: &MachineNow, models: &[ModelRef]) -> String {
+    if !machine.caps_known {
+        return "has not reported what it can run".to_owned();
+    }
+    let mut nouns: Vec<String> = models
+        .iter()
+        .flat_map(|model| machine.capabilities().unchecked(model))
+        .map(|capability| capability.noun())
+        .collect();
+    nouns.dedup();
+    format!("has not checked {} yet", nouns.join(" or "))
 }
 
 pub fn check(
@@ -186,7 +186,7 @@ pub fn check(
         .filter_map(|(machine, verdict)| {
             let reason = match verdict {
                 Verdict::Yes => return None,
-                Verdict::Unknown => unknown_reason(machine),
+                Verdict::Unknown => unknown_reason(machine, models),
                 Verdict::No(reason) => reason,
             };
             Some(NotRunOn {

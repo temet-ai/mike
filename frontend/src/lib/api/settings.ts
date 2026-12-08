@@ -38,11 +38,25 @@ export interface NotRunOn {
 	reason: string;
 }
 
-/** "Not used on infra: cli:agy reads false: not logged in", or null when every machine runs it. */
-export function notRunOnText(rows: NotRunOn[] | undefined): string | null {
+/** "mac, infra": the machines a saved value will not be used on, by name. */
+export function notRunOnNames(rows: NotRunOn[] | undefined): string {
+	return (rows ?? []).map((row) => machineLabel(row.name, row.machine_uuid)).join(', ');
+}
+
+/** "mac has not reported what it can run; infra: the agy CLI: not logged in", one clause per machine. */
+export function notRunOnReasons(rows: NotRunOn[] | undefined): string {
+	return (rows ?? [])
+		.map((row) => `${machineLabel(row.name, row.machine_uuid)}: ${row.reason}`)
+		.join('; ');
+}
+
+/**
+ * "Not used on mac: has not reported what it can run", or null when every machine runs it.
+ * `lead` replaces "Not used on", e.g. "Fast: not used on".
+ */
+export function notRunOnText(rows: NotRunOn[] | undefined, lead = 'Not used on'): string | null {
 	if (!rows || rows.length === 0) return null;
-	const parts = rows.map((row) => `${machineLabel(row.name, row.machine_uuid)}: ${row.reason}`);
-	return `Not used on ${parts.join('; ')}`;
+	return `${lead} ${notRunOnReasons(rows)}`;
 }
 
 /**

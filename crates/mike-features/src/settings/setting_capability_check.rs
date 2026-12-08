@@ -74,7 +74,8 @@ fn provider_unknown_to_an_up_build_is_refused_and_names_it() -> anyhow::Result<(
     ) else {
         anyhow::bail!("an up build that does not know agy refuses the write");
     };
-    assert_eq!(refusal.machines, ["infra (build abc123def)"]);
+    assert_eq!(refusal.machines, ["infra"]);
+    assert!(refusal.reason.starts_with("infra runs a build"), "{}", refusal.reason);
     assert!(refusal.reason.contains("agy"), "{}", refusal.reason);
     Ok(())
 }
@@ -115,7 +116,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
     };
     let names: Vec<&str> = not_run_on.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, ["infra"]);
-    assert!(not_run_on[0].reason.contains("cli:agy"), "{}", not_run_on[0].reason);
+    assert!(not_run_on[0].reason.contains("the agy CLI"), "{}", not_run_on[0].reason);
 
     let Ok(not_run_on) = check(
         "decisions.model",
@@ -127,7 +128,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
     };
     let ha = not_run_on.iter().find(|row| row.name == "ha");
     assert!(
-        ha.is_some_and(|row| row.reason.starts_with("unknown (build")),
+        ha.is_some_and(|row| row.reason == "has not reported what it can run"),
         "{not_run_on:?}"
     );
     Ok(())

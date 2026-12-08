@@ -135,6 +135,18 @@ describe('rowView', () => {
 		}
 	});
 
+	it('names the machine that owns a job run elsewhere', () => {
+		const owned = job({
+			scope: 'one_machine',
+			owner_machine_uuid: '3c997988-11ae-42ce-a56f-7338323be562',
+			owner_machine_name: 'infra'
+		});
+		const view = rowView(owned, { ...ctx, machineUuid: 'omit' });
+		expect(view.word).toBe('infra');
+		expect(view.statusTip).toBe('infra runs this job; this one does not.');
+		expect(view.runTip).toBe("infra runs this job. Run it from infra's mike.");
+	});
+
 	it('makes Run now the resolving action on an attention row', () => {
 		expect(rowView(job({ state: 'failing' }), ctx).runVariant).toBe('default');
 		expect(rowView(job(), ctx).runVariant).toBe('outline');

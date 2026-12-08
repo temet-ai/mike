@@ -78,11 +78,16 @@
 								aria-invalid={error[s.key] ? true : undefined}
 								onblur={(e: Event) => save(s, e)}
 							/>
-							{#if error[s.key]}<span class="pmg-error" role="alert">{error[s.key]}</span
-								>{:else}<NotRunOnLine rows={s.not_run_on} />{/if}
+							{#if error[s.key]}<span class="pmg-error" role="alert">{error[s.key]}</span>{/if}
 						</div>
 					{:else}
 						<span></span>
+					{/if}
+				{/each}
+				{#each TIERS as tier (tier.id)}
+					{@const s = cell(provider.id, tier.id)}
+					{#if s && !error[s.key] && s.not_run_on?.length}
+						<NotRunOnLine class="pmg-note" rows={s.not_run_on} lead="{tier.name}: not used on" />
 					{/if}
 				{/each}
 			{/each}
@@ -101,7 +106,11 @@
 		display: grid;
 		grid-template-columns: max-content repeat(3, minmax(0, 1fr));
 		gap: var(--space-3) var(--space-4);
-		align-items: center;
+		align-items: start;
+	}
+	.pmg-grid :global(.pmg-note) {
+		grid-column: 2 / -1;
+		margin: calc(-1 * var(--space-2)) 0 0;
 	}
 	.pmg-head {
 		display: flex;
@@ -120,6 +129,7 @@
 		line-height: 1.4;
 	}
 	.pmg-provider {
+		align-self: center;
 		font-size: var(--text-sm);
 		font-weight: 600;
 		color: var(--text-strong);

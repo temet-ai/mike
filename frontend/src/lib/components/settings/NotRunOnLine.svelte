@@ -10,12 +10,13 @@
 	 */
 	interface Props {
 		rows: NotRunOn[] | undefined;
+		lead?: string;
 		class?: string;
 	}
 
-	const { rows, class: className }: Props = $props();
+	const { rows, lead, class: className }: Props = $props();
 
-	const text = $derived(notRunOnText(rows));
+	const text = $derived(notRunOnText(rows, lead));
 </script>
 
 {#if text !== null}

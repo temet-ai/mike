@@ -12,6 +12,7 @@ import {
 } from '@lucide/svelte';
 import type { ScheduledJob, ScheduledJobGroup } from '$lib/api/scheduledJobs';
 import type { StatusMarkTone } from '$lib/components/ui/status-mark';
+import { machineLabel } from '$lib/format';
 import { lastRunFailed } from '$lib/scheduledJobStatus';
 import { formatRelative, parseIso } from '$lib/time';
 import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
@@ -191,9 +192,23 @@ function statusTip(job: ScheduledJob, status: JobStatus, ctx: RowContext): strin
 			return 'Asked to run; it starts within a few seconds.';
 		case 'off':
 			return 'Turned off. It does not run on its schedule.';
-		case 'elsewhere':
-			return 'Another machine runs this job; this one does not.';
+		case 'elsewhere': {
+			const owner = ownerName(job);
+			return owner
+				? `${owner} runs this job; this one does not.`
+				: 'Another machine runs this job; this one does not.';
+		}
 	}
+}
+
+function ownerName(job: ScheduledJob): string | null {
+	if (!job.owner_machine_name && !job.owner_machine_uuid) return null;
+	return machineLabel(job.owner_machine_name, job.owner_machine_uuid);
+}
+
+function runTip(job: ScheduledJob, status: JobStatus): string {
+	const owner = status === 'elsewhere' ? ownerName(job) : null;
+	return owner ? `${owner} runs this job. Run it from ${owner}'s mike.` : RUN_TIP[status];
 }
 
 const RUN_TIP: Record<JobStatus, string> = {
@@ -235,7 +250,7 @@ export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 	return {
 		status,
 		icon: look.icon,
-		word: look.word,
+		word: status === 'elsewhere' ? (ownerName(job) ?? look.word) : look.word,
 		tone: look.tone,
 		spin: look.spin ?? false,
 		statusTip: statusTip(job, status, ctx),
@@ -243,7 +258,7 @@ export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 		lastRan: lastRanLine(job, status, ctx.now),
 		next: nextLine(job, status, ctx),
 		runDisabled: RUN_BLOCKED.includes(status),
-		runTip: RUN_TIP[status],
+		runTip: runTip(job, status),
 		runVariant: attention ? 'default' : 'outline',
 		laneTone: laneTone(status)
 	};

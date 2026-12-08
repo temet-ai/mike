@@ -86,6 +86,20 @@ impl Capability {
             .find(|capability| capability.as_str() == text)
     }
 
+    pub fn noun(self) -> String {
+        match self {
+            Self::Provider(provider) => format!("the {} provider", provider.as_str()),
+            Self::ClaudeCli => "the claude CLI".to_owned(),
+            Self::CodexCli => "the codex CLI".to_owned(),
+            Self::AgyCli => "the agy CLI".to_owned(),
+            Self::OpenRouterKey => "the OpenRouter key".to_owned(),
+            Self::LocalLlmKey => "the local LLM key".to_owned(),
+            Self::LocalLlmEndpoint => "the local LLM".to_owned(),
+            Self::EmbedderEndpoint => "the embedder".to_owned(),
+            Self::RerankerEndpoint => "the reranker".to_owned(),
+        }
+    }
+
     pub fn for_provider(provider: Provider) -> &'static [Capability] {
         match provider {
             Provider::OpenRouter => &[Self::OpenRouterKey],
@@ -182,15 +196,12 @@ impl Capabilities {
         match self.get(capability) {
             None => Verdict::Unknown,
             Some(state) if state.ok => Verdict::Yes,
-            Some(state) => Verdict::No(format!(
-                "{} reads false{}",
-                capability.as_str(),
-                state
-                    .detail
-                    .as_deref()
-                    .map(|detail| format!(": {detail}"))
-                    .unwrap_or_default()
-            )),
+            Some(state) => Verdict::No(match state.detail.as_deref() {
+                Some(detail) if !detail.trim().is_empty() => {
+                    format!("{}: {}", capability.noun(), detail.trim())
+                }
+                _ => format!("{} is not working", capability.noun()),
+            }),
         }
     }
 
@@ -213,6 +224,14 @@ impl Capabilities {
 
     pub fn can_run_stored(&self, stored: &str) -> Verdict {
         self.can_run(&ModelRef::parse(stored))
+    }
+
+    pub fn unchecked(&self, model: &ModelRef) -> Vec<Capability> {
+        Capability::for_provider(model.provider)
+            .iter()
+            .copied()
+            .filter(|capability| self.get(*capability).is_none())
+            .collect()
     }
 
     pub fn ok_since(&self, capability: Capability) -> Option<DateTime<Utc>> {
