@@ -179,8 +179,14 @@ async fn transitive_chain_reports_same_fleet_size_for_every_member() -> anyhow::
 
     insert_mailbox_message(&pool, b_pk, Some(a_pk)).await?;
     insert_mailbox_message(&pool, c_pk, Some(b_pk)).await?;
+    let seats = mike::store::persistence::PersistHandle::connect(&test_db.database_url).await?;
     for id in [a_id, b_id, c_id] {
         launch_as_fleet_seat(&pool, id).await?;
+        let learned = mike::launch::seat_fact::learn_seat_for_test(&seats, id.parse()?).await?;
+        assert!(
+            learned.fleet_seat,
+            "session {id}: its launch row names a run"
+        );
     }
 
     let client = reqwest::Client::new();

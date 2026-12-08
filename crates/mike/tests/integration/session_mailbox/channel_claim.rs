@@ -45,7 +45,7 @@ async fn claim_is_exactly_once_and_wins_over_in_band_delivery() -> anyhow::Resul
     let envelope = claimed[0].envelope();
     assert!(
         envelope.contains("first message"),
-        "the rendered envelope must carry the body: {envelope}"
+        "the rendered envelope must carry the body"
     );
 
     let reclaimed = handle.fleet().claim_channel_messages(recipient, 10).await?;

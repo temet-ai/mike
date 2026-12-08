@@ -32,15 +32,6 @@ pub struct SessionPlace {
     pub resolution: String,
 }
 
-impl SessionPlace {
-    pub fn request_place(&self) -> RequestPlace {
-        RequestPlace {
-            project_id: self.project_id,
-            location_uuid: self.location_uuid,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionRef {
     Id(i64),
