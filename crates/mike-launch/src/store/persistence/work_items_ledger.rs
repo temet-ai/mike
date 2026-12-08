@@ -38,22 +38,7 @@ async fn fetch_ledger(
         })
         .collect();
     let mut built = ledger::build_ledger(session_uuid, &items, &git_rows);
-    let main_last = sqlx::query_scalar!(
-        "SELECT max(r.created_at)
-           FROM requests.requests r
-           JOIN requests.turn_origins torg ON torg.id = r.turn_origin_id
-          WHERE r.session_id = $1
-            AND r.claude_code_agent_id IS NULL
-            AND torg.code IN ('primary', 'primary_first')",
-        session_db_id,
-    )
-    .fetch_one(pool)
-    .await?;
-    let clock = attention::Clock {
-        now: Utc::now(),
-        main_last_request_at: main_last,
-    };
-    built.attention = attention::assess(&built, &clock);
+    built.attention = attention::assess(&built, Utc::now());
     Ok(built)
 }
 

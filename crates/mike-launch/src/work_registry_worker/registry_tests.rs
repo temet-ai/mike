@@ -49,27 +49,27 @@ async fn add_request(
     Ok(())
 }
 
-async fn orphaned_job(persist: &PersistHandle) -> anyhow::Result<(String, i64)> {
+async fn silent_agent(persist: &PersistHandle) -> anyhow::Result<(String, i64)> {
     let uuid = Uuid::new_v4().to_string();
     let session = persist.launch().ensure_session_exists(&uuid).await?;
-    let launched_at = Utc::now() - Duration::minutes(30);
     let agent = Item {
         kind: "agent",
         task: "a1",
         owner: None,
-        state: "completed",
-        launched_at,
+        state: "running",
+        launched_at: Utc::now() - Duration::minutes(30),
     };
     add_item(persist, session, agent).await?;
-    let job = Item {
-        kind: "bash",
-        task: "j1",
-        owner: Some("a1"),
-        state: "running",
-        launched_at,
-    };
-    add_item(persist, session, job).await?;
     Ok((uuid, session))
+}
+
+async fn mail_to(persist: &PersistHandle, session: i64) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM mailbox.messages WHERE to_session_id = $1",
+    )
+    .bind(session)
+    .fetch_one(persist.pool())
+    .await?)
 }
 
 async fn attention_ids(persist: &PersistHandle, session: i64) -> anyhow::Result<Vec<i64>> {
@@ -102,7 +102,7 @@ async fn step_known_finding_quiet_and_dirty_passes_write_nothing() -> anyhow::Re
         return Ok(());
     };
     let persist = PersistHandle::connect(&db.database_url).await?;
-    let (uuid, session) = orphaned_job(&persist).await?;
+    let (uuid, session) = silent_agent(&persist).await?;
     let mut registry = Registry::default();
 
     registry.step(&persist, everything(), Utc::now()).await?;
@@ -144,7 +144,7 @@ async fn step_deliver_mode_mails_a_finding_once() -> anyhow::Result<()> {
     )
     .execute(persist.pool())
     .await?;
-    let (uuid, session) = orphaned_job(&persist).await?;
+    let (uuid, session) = silent_agent(&persist).await?;
     let mut registry = Registry::default();
 
     registry.step(&persist, everything(), Utc::now()).await?;
@@ -170,6 +170,14 @@ async fn step_deliver_mode_mails_a_finding_once() -> anyhow::Result<()> {
         mailed().await?,
         1,
         "a delivered finding is not mailed again"
+    );
+
+    add_request(&persist, &uuid, Some("a1"), Utc::now() - Duration::minutes(16)).await?;
+    registry.step(&persist, dirty(&uuid), Utc::now()).await?;
+    assert_eq!(
+        mail_to(&persist, session).await?,
+        1,
+        "an agent that went quiet again after the session was told is not raised a second time"
     );
     db.cleanup().await?;
     Ok(())

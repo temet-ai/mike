@@ -8,7 +8,7 @@ use crate::work_items::attention::Attention;
 
 fn attention(subject: &str) -> Attention {
     Attention {
-        kind: "stalled_wait",
+        kind: "agent_silent",
         subject: subject.to_owned(),
         since: Utc::now(),
         message: format!("{subject} has not moved"),
