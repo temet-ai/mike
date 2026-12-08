@@ -8,7 +8,9 @@ fn known(names: &[&str]) -> BTreeSet<String> {
 }
 
 fn wrap_as_hook_context(text: &str) -> Vec<u8> {
-    let content = format!("<system-reminder>\nUserPromptSubmit hook additional context: {text}\n</system-reminder>\nhello");
+    let content = format!(
+        "<system-reminder>\nUserPromptSubmit hook additional context: {text}\n</system-reminder>\nhello"
+    );
     serde_json::to_vec(&serde_json::json!({
         "messages": [{"role": "user", "content": [{"type": "text", "text": content}]}]
     }))
@@ -21,8 +23,8 @@ fn topics(found: &[CarriedTopic]) -> Vec<(String, TopicRoute)> {
 
 #[test]
 fn client_topics_recorded_from_mod_catalog_as_route_mod() {
-    let catalog = format_topic_catalog(&["deploy".into(), "database-migrations".into()])
-        .unwrap_or_default();
+    let catalog =
+        format_topic_catalog(&["deploy".into(), "database-migrations".into()]).unwrap_or_default();
     let body = wrap_as_hook_context(&catalog);
     let found = topics_of(&body, &known(&["deploy", "database-migrations", "other"]));
     assert_eq!(
@@ -36,7 +38,8 @@ fn client_topics_recorded_from_mod_catalog_as_route_mod() {
 
 #[test]
 fn client_topics_recorded_from_tether_lines_as_route_tether() {
-    let lines = "Project memory topic relevant here: deploy.\nProject memory topic relevant here: tests.";
+    let lines =
+        "Project memory topic relevant here: deploy.\nProject memory topic relevant here: tests.";
     let body = wrap_as_hook_context(lines);
     let found = topics_of(&body, &known(&["deploy", "tests"]));
     assert_eq!(
@@ -86,7 +89,10 @@ fn topic_names_with_comma_or_full_stop_match_whole() {
 #[test]
 fn ambiguous_mod_catalog_records_no_topic_for_either_selection() {
     let project = known(&["a", "b", "a, b"]);
-    for selection in [vec!["a".to_owned(), "b".to_owned()], vec!["a, b".to_owned()]] {
+    for selection in [
+        vec!["a".to_owned(), "b".to_owned()],
+        vec!["a, b".to_owned()],
+    ] {
         let catalog = format_topic_catalog(&selection).unwrap_or_default();
         let body = wrap_as_hook_context(&catalog);
         assert!(topics_of(&body, &project).is_empty(), "{selection:?}");

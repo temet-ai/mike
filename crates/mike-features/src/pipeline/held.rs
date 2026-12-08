@@ -1,4 +1,8 @@
+use std::sync::LazyLock;
+
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
+use mike_base::bounded_map::BoundedMap;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -20,6 +24,7 @@ pub async fn begin(ctx: &StageContext<'_>, incoming: &[u8]) {
     if !is_session_own_lane(ctx) {
         return;
     }
+    STARTED.insert(ctx.request_id.as_u64(), Utc::now());
     load(ctx).await;
     held_blocks::begin(ctx.session_id, ctx.request_id.as_u64(), incoming);
 }
@@ -45,7 +50,10 @@ async fn load(ctx: &StageContext<'_>) {
     }
 }
 
-async fn load_current_context(persist: &PersistHandle, session: &str) -> Result<bool, PersistError> {
+async fn load_current_context(
+    persist: &PersistHandle,
+    session: &str,
+) -> Result<bool, PersistError> {
     if current::known(session) {
         return Ok(true);
     }
@@ -77,7 +85,13 @@ pub struct Pending {
     in_flight: u64,
     step: Step,
     bound: bool,
+    started_at: DateTime<Utc>,
 }
+
+const STARTED_CAP: usize = 4096;
+
+static STARTED: LazyLock<BoundedMap<u64, DateTime<Utc>>> =
+    LazyLock::new(|| BoundedMap::new(STARTED_CAP));
 
 enum Step {
     Keep(Observation),
@@ -101,11 +115,13 @@ pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> 
         },
         Observed::NotARequest => Step::Nothing,
     };
+    let started_at = STARTED.remove(&in_flight).unwrap_or_else(Utc::now);
     Some(Pending {
         session: ctx.session_id.to_owned(),
         in_flight,
         step,
         bound: false,
+        started_at,
     })
 }
 
@@ -125,7 +141,7 @@ impl Pending {
         held_blocks::bind(&self.session, self.in_flight, captured);
         let step = std::mem::replace(&mut self.step, Step::Nothing);
         let outcome = outcome_of(&self.session, &step);
-        let sighting = started_sighting(&self.session, &step, outcome, captured);
+        let sighting = started_sighting(&self.session, &step, outcome, (captured, self.started_at));
         let (Some(persist), Ok(session)) = (state.persist().cloned(), self.session.parse::<Uuid>())
         else {
             return outcome;
@@ -167,13 +183,12 @@ fn started_sighting(
     session: &str,
     step: &Step,
     outcome: BindOutcome,
-    captured: u64,
+    (captured, sighted_at): (u64, DateTime<Utc>),
 ) -> Option<ProxySighting> {
     let Step::Keep(observation) = step else {
         return None;
     };
     let summary = observation.summary.filter(|_| outcome.starts_context)?;
-    let sighted_at = chrono::Utc::now();
     current::remember(
         session,
         ContextRow {

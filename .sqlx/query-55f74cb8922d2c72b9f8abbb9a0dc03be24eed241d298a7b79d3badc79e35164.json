@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT count(*) AS \"total!\", count(v.supplied_item_id) AS \"covered!\"\n          FROM memory.supplied_items i\n          LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id\n         WHERE i.supplied_at BETWEEN $1 AND $2\n        ",
+  "query": "\n        SELECT count(*) AS \"total!\", count(v.supplied_item_id) AS \"covered!\"\n          FROM memory.supplied_items i\n          LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id\n         WHERE i.supplied_at BETWEEN $1 AND $2\n           AND i.item_kind <> 'topic'\n        ",
   "describe": {
     "columns": [
       {
@@ -27,5 +27,5 @@
       null
     ]
   },
-  "hash": "475c5534c9da34e24e26e5f2e0a0237bf1f1e6442ab0dc52f10e6f050760a533"
+  "hash": "55f74cb8922d2c72b9f8abbb9a0dc03be24eed241d298a7b79d3badc79e35164"
 }

@@ -87,7 +87,14 @@ struct Compaction {
 async fn one_compaction(fx: &Fixture, b: DateTime<Utc>) -> anyhow::Result<Compaction> {
     let session_id = session(fx.handle.pool(), fx.sentinel, 0).await?;
     let previous_done = at(b, 0, 0);
-    request(fx.handle.pool(), session_id, "primary", None, Some(previous_done)).await?;
+    request(
+        fx.handle.pool(),
+        session_id,
+        "primary",
+        None,
+        Some(previous_done),
+    )
+    .await?;
     let root = request(fx.handle.pool(), session_id, "primary", None, None).await?;
     Ok(Compaction {
         session_id,
@@ -103,7 +110,12 @@ async fn client_compaction_then_proxy_root_is_one_row() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let c = one_compaction(&fx, base()).await?;
     fx.handle
-        .record_context_start(c.session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), c.reported))
+        .record_context_start(
+            c.session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), c.reported),
+        )
         .await?;
     fx.handle
         .record_proxy_compaction(c.session_id, sighting(1, c.root, c.sighted))
@@ -125,10 +137,18 @@ async fn proxy_root_then_client_compaction_is_one_row_marked_client() -> anyhow:
     fx.handle
         .record_proxy_compaction(c.session_id, sighting(1, c.root, c.sighted))
         .await?;
-    assert_eq!(rows(fx.handle.pool(), c.session_id).await?[0].began_at, c.previous_done);
+    assert_eq!(
+        rows(fx.handle.pool(), c.session_id).await?[0].began_at,
+        c.previous_done
+    );
     let current = fx
         .handle
-        .record_context_start(c.session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), c.reported))
+        .record_context_start(
+            c.session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), c.reported),
+        )
         .await?;
     let expected = vec![Row {
         cause: "compacted".into(),
@@ -147,10 +167,20 @@ async fn client_report_resent_with_same_event_id_is_noop() -> anyhow::Result<()>
     let c = one_compaction(&fx, base()).await?;
     let resent = event(Uuid::new_v4(), c.reported);
     fx.handle
-        .record_context_start(c.session_id, ClientCause::Compacted, Reporter::Tether, resent)
+        .record_context_start(
+            c.session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            resent,
+        )
         .await?;
     fx.handle
-        .record_context_start(c.session_id, ClientCause::Compacted, Reporter::Tether, resent)
+        .record_context_start(
+            c.session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            resent,
+        )
         .await?;
     let reports: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM state.session_context_reports WHERE session_id = $1",
@@ -171,7 +201,12 @@ async fn client_report_resent_an_hour_late_still_merges() -> anyhow::Result<()> 
         .record_proxy_compaction(c.session_id, sighting(1, c.root, c.sighted))
         .await?;
     fx.handle
-        .record_context_start(c.session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), c.reported))
+        .record_context_start(
+            c.session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), c.reported),
+        )
         .await?;
     let found = rows(fx.handle.pool(), c.session_id).await?;
     assert_eq!(found.len(), 1);

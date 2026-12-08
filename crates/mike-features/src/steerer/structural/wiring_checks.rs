@@ -151,6 +151,7 @@ pub(super) async fn supply_verdict_coverage(pool: &PgPool, now: DateTime<Utc>) -
           FROM memory.supplied_items i
           LEFT JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = i.id
          WHERE i.supplied_at BETWEEN $1 AND $2
+           AND i.item_kind <> 'topic'
         "#,
         now - Duration::hours(72),
         now - Duration::hours(24)

@@ -66,7 +66,11 @@ async fn whole_resend_starts_no_context() -> anyhow::Result<()> {
 #[tokio::test]
 async fn recreate_starts_no_context() -> anyhow::Result<()> {
     let session = uuid::Uuid::new_v4().to_string();
-    let outcomes = bind_each(&session, &[body(Some("create"), "hi"), body(Some("create"), "hi")]).await?;
+    let outcomes = bind_each(
+        &session,
+        &[body(Some("create"), "hi"), body(Some("create"), "hi")],
+    )
+    .await?;
     assert_eq!(starts(&outcomes), [false, false]);
     Ok(())
 }

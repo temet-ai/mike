@@ -38,6 +38,7 @@ fn restore_after_restart_brings_back_clients_and_held_lessons() {
         lesson_id: 9,
         revision: 3,
         carrier: None,
+        held_at: chrono::Utc::now(),
     }]);
     assert!(holdings.is_client("client"));
     assert!(!holdings.is_client("s1"));
@@ -53,6 +54,7 @@ fn restore_keeps_a_revision_held_since_startup() {
         lesson_id: 9,
         revision: 3,
         carrier: None,
+        held_at: chrono::Utc::now(),
     }]);
     assert!(holdings.holds("s1", 9, 4));
 }

@@ -288,9 +288,9 @@ pub fn classify(evidence: &KindEvidence) -> (SessionKind, KindRule) {
         return found;
     }
     match evidence.probe {
-        Some(ProbeEvidence::Matched { verdict: Some(false) }) => {
-            (below_probe(evidence).0, KindRule::ProbeRejected)
-        }
+        Some(ProbeEvidence::Matched {
+            verdict: Some(false),
+        }) => (below_probe(evidence).0, KindRule::ProbeRejected),
         Some(ProbeEvidence::Matched { .. }) => (SessionKind::Print, KindRule::Probe),
         Some(ProbeEvidence::JevYes) => (SessionKind::Print, KindRule::JevProbe),
         None => below_probe(evidence),

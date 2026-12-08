@@ -1,11 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{PoisonError, RwLock};
 
+use chrono::{DateTime, Utc};
+
 use crate::held_blocks::BlockKey;
+use crate::session_state::current;
 
 #[cfg(test)]
 #[path = "holdings_tests.rs"]
 mod holdings_tests;
+
+#[cfg(test)]
+#[path = "holdings_context_tests.rs"]
+mod holdings_context_tests;
 
 const SESSION_CAPACITY: usize = 16_384;
 
@@ -15,12 +22,20 @@ pub struct SessionHoldings {
     declared: RwLock<HashSet<String>>,
     unreachable: RwLock<HashSet<String>>,
     held: RwLock<HashMap<String, HashMap<i64, Held>>>,
+    topics: RwLock<HashMap<String, HashMap<String, DateTime<Utc>>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Held {
     revision: i32,
     carrier: Option<BlockKey>,
+    held_at: DateTime<Utc>,
+}
+
+impl Held {
+    fn same_placement(&self, revision: i32, carrier: Option<&BlockKey>) -> bool {
+        self.revision == revision && self.carrier.as_ref() == carrier
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +44,24 @@ pub struct HeldRow {
     pub lesson_id: i64,
     pub revision: i32,
     pub carrier: Option<BlockKey>,
+    pub held_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTopicRow {
+    pub session: String,
+    pub topic: String,
+    pub held_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RestoredHoldings {
+    pub lessons: Vec<HeldRow>,
+    pub topics: Vec<HeldTopicRow>,
+}
+
+pub fn in_current_context(session: &str, held_at: DateTime<Utc>) -> bool {
+    current::current(session).is_none_or(|context| context.began_at <= held_at)
 }
 
 impl SessionHoldings {
@@ -78,7 +111,11 @@ impl SessionHoldings {
                 .get(session)
                 .and_then(|lessons| lessons.get(&lesson_id))
             {
-                Some(held) if held.revision == revision => held.carrier.clone(),
+                Some(held)
+                    if held.revision == revision && in_current_context(session, held.held_at) =>
+                {
+                    held.carrier.clone()
+                }
                 _ => return false,
             }
         };
@@ -109,21 +146,55 @@ impl SessionHoldings {
         }
         let mut held = self.held.write().unwrap_or_else(PoisonError::into_inner);
         let entry = held.entry(session.to_owned()).or_default();
+        let now = Utc::now();
         lessons
             .iter()
             .copied()
             .filter(|(id, revision)| {
-                let held = Held {
-                    revision: *revision,
-                    carrier: carrier.clone(),
-                };
-                entry.insert(*id, held.clone()) != Some(held)
+                let kept = entry.get(id).is_some_and(|held| {
+                    held.same_placement(*revision, carrier.as_ref())
+                        && in_current_context(session, held.held_at)
+                });
+                entry.insert(
+                    *id,
+                    Held {
+                        revision: *revision,
+                        carrier: carrier.clone(),
+                        held_at: now,
+                    },
+                );
+                !kept
             })
             .collect()
     }
 
+    pub fn hold_topics(&self, session: &str, topics: &[String]) {
+        if topics.is_empty() {
+            return;
+        }
+        let now = Utc::now();
+        let mut held = self.topics.write().unwrap_or_else(PoisonError::into_inner);
+        let entry = held.entry(session.to_owned()).or_default();
+        for topic in topics {
+            entry.insert(topic.clone(), now);
+        }
+    }
+
+    pub fn holds_topic(&self, session: &str, topic: &str) -> bool {
+        self.topics
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session)
+            .and_then(|topics| topics.get(topic))
+            .is_some_and(|held_at| in_current_context(session, *held_at))
+    }
+
     pub fn forget(&self, session: &str) {
         self.held
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
+        self.topics
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(session);
@@ -136,6 +207,11 @@ impl SessionHoldings {
             .extend(clients);
     }
 
+    pub fn apply_restored(&self, restored: RestoredHoldings) {
+        self.apply_held_rows(restored.lessons);
+        self.apply_topic_rows(restored.topics);
+    }
+
     pub fn apply_held_rows(&self, rows: Vec<HeldRow>) {
         let mut held = self.held.write().unwrap_or_else(PoisonError::into_inner);
         for row in rows {
@@ -145,7 +221,20 @@ impl SessionHoldings {
                 .or_insert(Held {
                     revision: row.revision,
                     carrier: row.carrier,
+                    held_at: row.held_at,
                 });
+        }
+    }
+
+    pub fn apply_topic_rows(&self, rows: Vec<HeldTopicRow>) {
+        let mut held = self.topics.write().unwrap_or_else(PoisonError::into_inner);
+        for row in rows {
+            let at = held
+                .entry(row.session)
+                .or_default()
+                .entry(row.topic)
+                .or_insert(row.held_at);
+            *at = (*at).max(row.held_at);
         }
     }
 }

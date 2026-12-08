@@ -85,7 +85,7 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
     ];
     f.handle
         .lessons()
-        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
     let judge = FakeJudge::new(vec![answer("maybe"), answer("used")]);
     let now = Utc::now() + Duration::hours(1);
@@ -242,7 +242,7 @@ async fn judge_batch_waits_for_the_turn_to_settle() -> anyhow::Result<()> {
     }];
     f.handle
         .lessons()
-        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
     let judge = FakeJudge::new(vec![answer("used")]);
     let pass = judge_batch(&f.handle, &judge, Utc::now()).await;
@@ -275,7 +275,7 @@ async fn judge_batch_refused_item_with_decisions_left_judges_the_rest_and_waits_
     for request in [f.requests[0], f.requests[1]] {
         f.handle
             .lessons()
-            .record_supplied_lessons(request, f.session, &lessons)
+            .record_supplied_lessons(request, f.session, &lessons, Default::default())
             .await?;
     }
     let refused = Err(JudgeError::from(LlmError::RateLimited { limit: 30 }));
@@ -321,7 +321,7 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
     for request in [f.requests[0], f.requests[1]] {
         f.handle
             .lessons()
-            .record_supplied_lessons(request, f.session, &lessons)
+            .record_supplied_lessons(request, f.session, &lessons, Default::default())
             .await?;
     }
     let limited = Err(JudgeError::from(LlmError::RateLimited { limit: 30 }));
@@ -438,7 +438,7 @@ async fn supply_verdict_seeds_from_newest_verdict() -> anyhow::Result<()> {
     }];
     f.handle
         .lessons()
-        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
     let judge = FakeJudge::new(vec![answer("used")]);
     judge_batch(&f.handle, &judge, Utc::now() + Duration::hours(1)).await;

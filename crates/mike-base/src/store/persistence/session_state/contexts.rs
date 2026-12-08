@@ -76,7 +76,10 @@ impl PersistHandle {
         Ok(current)
     }
 
-    pub async fn current_context(&self, session_id: i64) -> Result<Option<ContextRow>, PersistError> {
+    pub async fn current_context(
+        &self,
+        session_id: i64,
+    ) -> Result<Option<ContextRow>, PersistError> {
         let mut conn = self.pool.acquire().await?;
         current_context_in(&mut conn, session_id).await
     }
@@ -103,7 +106,10 @@ impl PersistHandle {
     }
 }
 
-async fn lock_session_contexts(conn: &mut PgConnection, session_id: i64) -> Result<(), PersistError> {
+async fn lock_session_contexts(
+    conn: &mut PgConnection,
+    session_id: i64,
+) -> Result<(), PersistError> {
     sqlx::query!(
         "SELECT pg_advisory_xact_lock(hashtextextended('state.session_contexts', $1)) AS locked",
         session_id,

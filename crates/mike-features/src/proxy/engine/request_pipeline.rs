@@ -44,6 +44,7 @@ pub async fn run_request_pipeline(
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         mut manifest,
         injected_reminders,
         held,
@@ -103,6 +104,7 @@ pub async fn run_request_pipeline(
         firing_rule_ids,
         manifest,
         injected_lesson_ids,
+        injected_topics,
         injected_reminders,
         held,
     })

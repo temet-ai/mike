@@ -41,10 +41,20 @@ async fn sight_both(handle: &PersistHandle, two: &Two) -> anyhow::Result<()> {
 async fn report_reversed(handle: &PersistHandle, two: &Two) -> anyhow::Result<()> {
     let (b, session_id) = (two.b, two.session_id);
     handle
-        .record_context_start(session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), at(b, 5, 30_000)))
+        .record_context_start(
+            session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), at(b, 5, 30_000)),
+        )
         .await?;
     handle
-        .record_context_start(session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), at(b, 1, 30_000)))
+        .record_context_start(
+            session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), at(b, 1, 30_000)),
+        )
         .await?;
     Ok(())
 }
@@ -88,7 +98,12 @@ async fn older_clear_arriving_last_is_not_current() -> anyhow::Result<()> {
     sight_both(&fx.handle, &two).await?;
     let current = fx
         .handle
-        .record_context_start(two.session_id, ClientCause::Cleared, Reporter::Tether, event(Uuid::new_v4(), at(two.b, 1, 0)))
+        .record_context_start(
+            two.session_id,
+            ClientCause::Cleared,
+            Reporter::Tether,
+            event(Uuid::new_v4(), at(two.b, 1, 0)),
+        )
         .await?;
     assert_eq!(
         current.and_then(|row| row.summary_sha256),
@@ -108,7 +123,12 @@ async fn report_after_sighting(fx: &Fixture, late_by_ms: i64) -> anyhow::Result<
         .record_proxy_compaction(session_id, sighting(1, root, at(b, 2, 0)))
         .await?;
     fx.handle
-        .record_context_start(session_id, ClientCause::Compacted, Reporter::Tether, event(Uuid::new_v4(), at(b, 2, late_by_ms)))
+        .record_context_start(
+            session_id,
+            ClientCause::Compacted,
+            Reporter::Tether,
+            event(Uuid::new_v4(), at(b, 2, late_by_ms)),
+        )
         .await?;
     Ok(rows(pool, session_id).await?.len())
 }
@@ -150,7 +170,14 @@ async fn proxy_row_prev_ignores_subagent_request() -> anyhow::Result<()> {
     let session_id = session(pool, fx.sentinel, 0).await?;
     request(pool, session_id, "primary", None, Some(at(b, 0, 0))).await?;
     request(pool, session_id, "subagent", None, Some(at(b, 1, 0))).await?;
-    request(pool, session_id, "primary", Some("agent-1"), Some(at(b, 1, 10_000))).await?;
+    request(
+        pool,
+        session_id,
+        "primary",
+        Some("agent-1"),
+        Some(at(b, 1, 10_000)),
+    )
+    .await?;
     let root = request(pool, session_id, "primary", None, None).await?;
     fx.handle
         .record_proxy_compaction(session_id, sighting(1, root, at(b, 2, 0)))
@@ -166,7 +193,10 @@ async fn proxy_row_without_earlier_request_begins_at_first_seen() -> anyhow::Res
     let session_id = session(pool, fx.sentinel, 0).await?;
     let root = request(pool, session_id, "primary", None, None).await?;
     fx.handle
-        .record_proxy_compaction(session_id, sighting(1, root, base() + Duration::minutes(119)))
+        .record_proxy_compaction(
+            session_id,
+            sighting(1, root, base() + Duration::minutes(119)),
+        )
         .await?;
     let first_seen: chrono::DateTime<chrono::Utc> =
         sqlx::query_scalar("SELECT first_seen FROM sessions.sessions WHERE id = $1")

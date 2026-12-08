@@ -30,6 +30,10 @@ pub struct SupplyCapture<'a> {
     pub original: &'a Bytes,
     pub sent: &'a Bytes,
     pub proxy_lessons: &'a [i64],
+    pub proxy_topics: &'a [String],
+    pub project_id: Option<i64>,
+    pub starts_context: bool,
+    pub continues: bool,
 }
 
 pub struct LessonAttribution<'a> {

@@ -3,6 +3,7 @@ WITH pending AS (
       FROM memory.supplied_items i
      WHERE i.supplied_at >= $2
        AND i.supplied_at < $3
+       AND i.item_kind <> 'topic'
        AND NOT EXISTS (
            SELECT 1 FROM memory.supplied_item_verdicts v WHERE v.supplied_item_id = i.id)
 ),

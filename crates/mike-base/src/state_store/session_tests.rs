@@ -63,7 +63,7 @@ async fn evicted_session_reads_unknown_and_is_primed_again() {
         first,
         SessionRows {
             memos: vec![row(first, MemoKind::Wake, "steerer", serde_json::json!(1))],
-            held: Vec::new(),
+            held: Default::default(),
         },
     );
     let (memos, source) = memos(1, 4, rows);
@@ -193,7 +193,7 @@ async fn stalled_prime_reads_unknown_and_a_put_made_before_the_prime_wins() {
                 "",
                 serde_json::json!("old"),
             )],
-            held: Vec::new(),
+            held: Default::default(),
         },
     );
     let (memos, _) = memos(8, 4, rows);

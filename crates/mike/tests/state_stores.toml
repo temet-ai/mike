@@ -171,6 +171,12 @@ kind = "in_flight"
 reason = "blocks sent and not yet seen in the session's next forwarded request"
 
 [[store]]
+file = "crates/mike-features/src/pipeline/held.rs"
+name = "STARTED"
+kind = "in_flight"
+reason = "when the held stage first saw an in-flight request, so a context it starts begins before that request's stages placed anything"
+
+[[store]]
 file = "crates/mike-base/src/in_flight.rs"
 name = "InFlightRegistry.inner"
 kind = "local"
@@ -181,7 +187,7 @@ file = "crates/mike-base/src/lesson_cache/holdings.rs"
 name = "SessionHoldings"
 kind = "cache_of"
 table = "memory.lesson_holdings"
-reason = "held lessons per session, loaded at boot and by the session prime; the declared and client sets are #631's"
+reason = "held lessons per session, and the recall topics placed in the session's current context (topic rows of memory.supplied_items), loaded at boot and by the session prime; the declared and client sets are #631's"
 owner = "#631"
 
 [[store]]
@@ -1374,8 +1380,16 @@ reason = "hook or seam set once at startup"
 file = "crates/mike-launch/src/launch/seat_fact.rs"
 name = "FACTS"
 kind = "cache_of"
-table = "launch.launches"
-reason = "fleet seat facts per session"
+table = "sessions.sessions"
+reason = "a session's kind and seat role, read from its session row"
+owner = "#626"
+
+[[store]]
+file = "crates/mike-base/src/session_state/current.rs"
+name = "CURRENT"
+kind = "cache_of"
+table = "state.session_contexts"
+reason = "each session's current context, loaded on a miss by the held stage and refilled by every context write"
 owner = "#626"
 
 [[store]]

@@ -75,7 +75,7 @@ fn request(session: Uuid) -> Json<ForPromptRequest> {
         prompt: "how do I run the narrow check".to_owned(),
         held: Vec::new(),
         held_versions: None,
-        refresh: false,
+        _refresh: false,
         cwd: None,
         card: false,
         project_id: None,

@@ -27,6 +27,8 @@ pub mod workspace_register;
 pub mod wright_engineer;
 
 #[cfg(test)]
+mod held_context_db_tests;
+#[cfg(test)]
 mod state_memos;
 #[cfg(test)]
 mod state_prime;

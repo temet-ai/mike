@@ -34,7 +34,10 @@ fn kind_launch_seat_uses_seat_fact_prefix() {
 
 #[test]
 fn kind_template_seat_sets_role() {
-    assert_eq!(SeatRole::of(Some("template-x"), Some(4)), SeatRole::Template);
+    assert_eq!(
+        SeatRole::of(Some("template-x"), Some(4)),
+        SeatRole::Template
+    );
     assert_eq!(SeatRole::of(Some("worker"), Some(4)), SeatRole::Fork);
     assert_eq!(SeatRole::of(Some("worker"), None), SeatRole::Plain);
 }
@@ -95,7 +98,9 @@ fn kind_sdk_entrypoint_is_print() {
 fn kind_path_beats_probe() {
     let e = KindEvidence {
         cwd: Some("/tmp/x".into()),
-        probe: Some(ProbeEvidence::Matched { verdict: Some(false) }),
+        probe: Some(ProbeEvidence::Matched {
+            verdict: Some(false),
+        }),
         ..ev()
     };
     assert_eq!(classify(&e), (SessionKind::Print, KindRule::Path));
@@ -104,7 +109,9 @@ fn kind_path_beats_probe() {
 #[test]
 fn kind_probe_rejected_falls_back_to_lower_evidence() {
     let e = KindEvidence {
-        probe: Some(ProbeEvidence::Matched { verdict: Some(false) }),
+        probe: Some(ProbeEvidence::Matched {
+            verdict: Some(false),
+        }),
         entrypoint: Some(Entrypoint::Cli),
         ..ev()
     };
@@ -127,10 +134,7 @@ fn kind_lane_and_fallbacks_rank_in_order() {
         ..ev()
     };
     assert_eq!(classify(&lane), (SessionKind::Workflow, KindRule::Lane));
-    let flow = KindEvidence {
-        flow: true,
-        ..ev()
-    };
+    let flow = KindEvidence { flow: true, ..ev() };
     assert_eq!(classify(&flow), (SessionKind::Interactive, KindRule::Flow));
     assert_eq!(classify(&ev()), (SessionKind::Unknown, KindRule::None));
     let legacy = KindEvidence {
@@ -138,7 +142,10 @@ fn kind_lane_and_fallbacks_rank_in_order() {
         flow: true,
         ..ev()
     };
-    assert_eq!(classify(&legacy), (SessionKind::Print, KindRule::LegacyClass));
+    assert_eq!(
+        classify(&legacy),
+        (SessionKind::Print, KindRule::LegacyClass)
+    );
 }
 
 #[test]

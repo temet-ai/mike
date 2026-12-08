@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH session AS (\n    SELECT s.id, coalesce(c.began_at, '-infinity'::timestamptz) AS context_began_at\n      FROM sessions.sessions s\n      LEFT JOIN LATERAL state.current_context(s.id) c ON true\n     WHERE s.session_uuid = $5\n)\nINSERT INTO memory.supplied_items\n       (session_id, request_id, item_kind, lesson_id, route, score, chance, item_text)\nSELECT s.id, $1, 'lesson', l.id, u.route, u.score, 1.0, l.text\n  FROM UNNEST($2::bigint[], $3::text[], $4::float8[]) AS u(lesson_id, route, score)\n  JOIN memory.lessons l ON l.id = u.lesson_id\n CROSS JOIN session s\n WHERE NOT EXISTS (\n       SELECT 1 FROM memory.supplied_items seen\n        WHERE seen.session_id = s.id\n          AND seen.lesson_id = l.id\n          AND seen.route = u.route\n          AND (seen.request_id = $1\n               OR (u.route <> 'proxy' AND NOT $6::bool\n                   AND seen.supplied_at >= s.context_began_at)))\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Float8Array",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b71693b0a5c352dafb014e78cbdf94c6e5229aa2e5a2d6d700a0ba6696e2916c"
+}

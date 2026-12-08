@@ -68,6 +68,17 @@ pub fn topics_of(original: &[u8], known_topics: &BTreeSet<String>) -> Vec<Carrie
     found
 }
 
+pub fn proxy_note_topics(injected: &str) -> Vec<String> {
+    let mut topics: Vec<String> = Vec::new();
+    for (start, _) in injected.match_indices(SINGULAR_LINE) {
+        let topic = list_text(&injected[start + SINGULAR_LINE.len()..]);
+        if !topic.is_empty() && !topics.iter().any(|known| known == topic) {
+            topics.push(topic.to_owned());
+        }
+    }
+    topics
+}
+
 fn line_starts(body: &str) -> Vec<(usize, bool)> {
     let mut starts: Vec<(usize, bool)> = body
         .match_indices(SINGULAR_LINE)
@@ -79,12 +90,20 @@ fn line_starts(body: &str) -> Vec<(usize, bool)> {
 }
 
 fn list_text(rest: &str) -> &str {
-    let end = [rest.find("\\n"), rest.find('\n'), rest.find('"'), rest.find('<')]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(rest.len());
-    rest[..end].trim_end().strip_suffix('.').unwrap_or(&rest[..end])
+    let end = [
+        rest.find("\\n"),
+        rest.find('\n'),
+        rest.find('"'),
+        rest.find('<'),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(rest.len());
+    rest[..end]
+        .trim_end()
+        .strip_suffix('.')
+        .unwrap_or(&rest[..end])
 }
 
 fn inside_memory_note(before: &str) -> bool {
