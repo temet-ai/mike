@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::exec::{activity, run_loose};
+use super::exec::{RETRY_PAUSE, activity, run_retrying};
 use super::files::{self, Existing};
 use super::manager::Manager;
 use super::spec::ServiceKind;
@@ -40,9 +40,9 @@ pub(crate) async fn start_proxy() -> bool {
         return false;
     };
     for call in manager.start_calls(kind, &before) {
-        if !run_loose(&SystemRunner, &call)
+        if run_retrying(&SystemRunner, &call, RETRY_PAUSE)
             .await
-            .is_ok_and(|captured| captured.success)
+            .is_err()
         {
             return false;
         }

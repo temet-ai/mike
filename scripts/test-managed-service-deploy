@@ -273,23 +273,48 @@ cat >"$launch_stub/launchctl" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$LAUNCH_LOG"
 case "$1" in
-    print) [[ -f "$LAUNCH_LOADED" ]] || exit 113; echo "pid = 4242" ;;
+    print)
+        [[ -f "$LAUNCH_LOADED" ]] || exit 113
+        echo "pid = 4242"
+        echo "properties = keepalive | runatload | ${LAUNCH_PROPERTIES:-inferred program}" ;;
     bootout) rm -f "$LAUNCH_LOADED" ;;
-    bootstrap) touch "$LAUNCH_LOADED" ;;
+    bootstrap)
+        busy="$(cat "$LAUNCH_BUSY" 2>/dev/null || echo 0)"
+        if (( busy > 0 )); then
+            echo $(( busy - 1 )) >"$LAUNCH_BUSY"
+            echo "Bootstrap failed: 5: Input/output error" >&2
+            exit 5
+        fi
+        touch "$LAUNCH_LOADED" ;;
 esac
 EOF
 chmod +x "$launch_stub/launchctl"
-launch_case() {   # $1 = yes when loaded, $2 = the function to run; prints the verbs it called
-    local log="$scratch/launch.log" loaded="$scratch/launch.loaded"
+launch_case() {   # $1 = yes when loaded, $2 = the function to run, $3 = failed bootstraps before
+                  # one succeeds; prints the verbs it called and the function's exit status
+    local log="$scratch/launch.log" loaded="$scratch/launch.loaded" busy="$scratch/launch.busy" rc
     rm -f "$log" "$loaded"; [[ "$1" == yes ]] && touch "$loaded"
-    ( export PATH="$launch_stub:$PATH" LAUNCH_LOG="$log" LAUNCH_LOADED="$loaded" HOME="$scratch/home" MANAGED_SERVICE_PLATFORM=launchd
-      "$2" proxy ) >/dev/null 2>&1
-    awk '{ printf "%s ", $1 } $1 == "kickstart" { printf "%s ", $2 }' "$log" 2>/dev/null
+    echo "${3:-0}" >"$busy"
+    ( export PATH="$launch_stub:$PATH" LAUNCH_LOG="$log" LAUNCH_LOADED="$loaded" LAUNCH_BUSY="$busy" \
+          HOME="$scratch/home" MANAGED_SERVICE_PLATFORM=launchd MANAGED_SERVICE_BOOTSTRAP_SECONDS=2
+      "$2" proxy ) >/dev/null 2>&1 && rc=0 || rc=1
+    awk '{ printf "%s ", $1 }' "$log" 2>/dev/null
+    echo "rc=${rc}"
 }
-eq "restart kills and restarts a loaded service" "print kickstart -k " "$(launch_case yes managed_service_restart)"
-eq "restart loads a service that stop unloaded" "print bootstrap " "$(launch_case no managed_service_restart)"
-eq "stop unloads a loaded service so launchd does not bring it back" "print bootout " "$(launch_case yes managed_service_stop)"
-eq "stop leaves an unloaded service alone" "print " "$(launch_case no managed_service_stop)"
+eq "restart registers a loaded service again instead of kickstarting it" "print bootout bootstrap rc=0" "$(launch_case yes managed_service_restart)"
+eq "restart loads a service that stop unloaded" "print bootstrap rc=0" "$(launch_case no managed_service_restart)"
+eq "restart retries bootstrap while the old process is still exiting" "print bootout bootstrap bootstrap bootstrap rc=0" "$(launch_case yes managed_service_restart 2)"
+eq "restart fails when bootstrap never succeeds" "rc=1" "$(launch_case yes managed_service_restart 99 | sed 's/.* //')"
+eq "stop unloads a loaded service so launchd does not bring it back" "print bootout rc=0" "$(launch_case yes managed_service_stop)"
+eq "stop leaves an unloaded service alone" "print rc=0" "$(launch_case no managed_service_stop)"
+pins_case() {   # $1 = the job's properties; prints yes when the job pins its program
+    ( export PATH="$launch_stub:$PATH" LAUNCH_LOG=/dev/null LAUNCH_LOADED="$scratch/pins.loaded" \
+          LAUNCH_PROPERTIES="$1" MANAGED_SERVICE_PLATFORM=launchd
+      touch "$LAUNCH_LOADED"
+      managed_service_pins_program forward ) && echo yes || echo no
+}
+eq "a job with a code requirement pins its program" "yes" "$(pins_case "inferred program | managed LWCR | has LWCR")"
+eq "a managed job without a code requirement does not" "no" "$(pins_case "inferred program | managed LWCR")"
+eq "a systemd unit never pins its program" "no" "$(MANAGED_SERVICE_PLATFORM=systemd managed_service_pins_program forward && echo yes || echo no)"
 
 # ── the guard for scripts that bind mike's ports ────────────────────────────────────────────
 guard_case() {   # $1 = yes when the service runs; prints the exit status
@@ -312,14 +337,18 @@ git -C "$repo" init -q; git -C "$repo" config user.email t@t; git -C "$repo" con
 echo one >"$repo/crates/proxy-forward/a"; echo one >"$repo/other"
 git -C "$repo" add .; git -C "$repo" commit -qm one; first="$(git -C "$repo" rev-parse HEAD)"
 echo two >"$repo/other"; git -C "$repo" commit -qam two
-sidecar_case() {   # $1 = recorded commit; prints how often the sidecar restarted
-    ( PROJECT_ROOT="$repo" DEPLOY_DIR="$repo" PREV_BIN=/nonexistent
+sidecar_case() {   # $1 = recorded commit, $2 = yes when launchd pins the job's program;
+                   # prints how often the sidecar restarted
+    ( PROJECT_ROOT="$repo" DEPLOY_DIR="$repo" PREV_BIN=/nonexistent PINNED="${2:-no}"
       printf '%s\n' "$1" >"$repo/service-forward.commit"
       managed_service_pid() { echo 7; }; _wait_for_sidecar() { return 0; }
+      managed_service_pins_program() { [[ "${PINNED}" == yes ]]; }
       managed_service_restart() { echo restarted; }
       sync_service_sidecar ) 2>/dev/null | grep -c restarted
 }
 eq "the sidecar stays up when only other code changed" "0" "$(sidecar_case "$first")"
+eq "the sidecar is registered again when launchd pins its binary, though its code is unchanged" "1" "$(sidecar_case "$first" yes)"
+eq "a pinned sidecar is registered again even when its build is unknown" "1" "$(sidecar_case "not-a-commit" yes)"
 echo two >"$repo/crates/proxy-forward/a"; git -C "$repo" commit -qam three
 eq "the sidecar restarts when its code changed" "1" "$(sidecar_case "$first")"
 eq "the restart is recorded so the next deploy leaves it alone" "$(git -C "$repo" rev-parse HEAD)" "$(cat "$repo/service-forward.commit")"
