@@ -103,6 +103,9 @@ pub mod session_locks;
 pub mod session_machine;
 pub mod session_overview;
 pub mod session_parent;
+#[cfg(test)]
+#[path = "session_state_sql_db_tests.rs"]
+mod session_state_sql_db_tests;
 pub mod session_projects;
 pub mod session_prompt_lane_backfill;
 pub mod session_prompt_repair;

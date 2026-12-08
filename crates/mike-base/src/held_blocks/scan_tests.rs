@@ -123,3 +123,25 @@ fn scan_create_quoting_the_summary_late_in_a_message_is_not_compacted() -> anyho
     assert!(!scanned.compacted);
     Ok(())
 }
+
+#[test]
+fn scan_summary_hash_same_for_resend_and_differs_for_new_summary() -> anyhow::Result<()> {
+    let summary_body = |text: &str, thread: Option<&str>| {
+        let mut value = serde_json::json!({
+            "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}]
+        });
+        if let Some(kind) = thread {
+            value["thread"] = serde_json::json!({"type": kind});
+        }
+        body(value)
+    };
+    let first = "This session is being continued from a previous conversation. Summary one.";
+    let second = "This session is being continued from a previous conversation. Summary two.";
+    let hash = |raw: Vec<u8>| scan(&raw).and_then(|(_, scanned)| scanned.summary);
+    let created = hash(summary_body(first, Some("create")));
+    anyhow::ensure!(created.is_some(), "a create body opening with a summary has a hash");
+    assert_eq!(created, hash(summary_body(first, None)));
+    assert_ne!(created, hash(summary_body(second, Some("create"))));
+    assert_eq!(hash(summary_body(first, Some("continue"))), None);
+    Ok(())
+}

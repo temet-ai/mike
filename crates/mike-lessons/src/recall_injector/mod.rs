@@ -1,5 +1,6 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 mod answer;
+pub mod client_topics;
 #[cfg(test)]
 mod earlier_tests;
 #[cfg(test)]

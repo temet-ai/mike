@@ -39,6 +39,7 @@ pub mod resolvers;
 pub mod runtime;
 pub mod sandbox;
 pub mod search_ranking;
+pub mod session_state;
 pub mod settings;
 pub mod sse;
 pub mod state_store;
