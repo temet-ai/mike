@@ -57,6 +57,15 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
     if let Some(known) = FACTS.get(&key) {
         return known;
     }
+    let read = persist.launch().find_launch_by_session(session).await;
+    learned(key, session, read)
+}
+
+async fn seat_fact_within_budget(persist: &PersistHandle, session: Uuid) -> SeatFact {
+    let key = session.to_string();
+    if let Some(known) = FACTS.get(&key) {
+        return known;
+    }
     let read = tokio::time::timeout(
         MISS_READ_BUDGET,
         persist.launch().find_launch_by_session(session),
@@ -66,6 +75,17 @@ pub async fn seat_fact(persist: &PersistHandle, session: Uuid) -> SeatFact {
         warn_slow_launch_row(session);
         return SeatFact::OUTSIDE_ANY_FLEET;
     };
+    learned(key, session, read)
+}
+
+fn learned(
+    key: String,
+    session: Uuid,
+    read: Result<
+        Option<crate::store::persistence::launch::types::LaunchRow>,
+        crate::store::persistence::PersistError,
+    >,
+) -> SeatFact {
     match read {
         Ok(row) => {
             let fact = fact_of(row.as_ref());
@@ -119,7 +139,7 @@ pub async fn seat_role(state: &BaseState, session_id: &str) -> SeatRole {
     let (Some(persist), Ok(session)) = (state.persist(), session_id.parse::<Uuid>()) else {
         return SeatRole::Plain;
     };
-    seat_fact(persist, session).await.role
+    seat_fact_within_budget(persist, session).await.role
 }
 
 fn remember(key: String, fact: SeatFact) {
@@ -141,6 +161,10 @@ pub fn remember_for_test(session_id: &str, role: SeatRole) {
 pub fn remember_fact_for_test(session: Uuid, fact: SeatFact) {
     remember(session.to_string(), fact);
 }
+
+#[cfg(test)]
+#[path = "seat_fact_db_tests.rs"]
+mod db_tests;
 
 #[cfg(test)]
 mod tests {
