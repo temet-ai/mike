@@ -193,9 +193,13 @@ async fn db_outage_shows_on_both_routes_while_cache_is_stale() -> anyhow::Result
     assert!(matches!(announced, Some(CaptureOutageEvent::Down { .. })));
 
     let back = state_on(&db.database_url).await?;
-    if let Some(persist) = back.persist() {
-        persist.set_host_machine(machine);
+    let Some(back_persist) = back.persist() else {
+        anyhow::bail!("the recovered proxy has persistence");
+    };
+    if back_persist.host_machine().is_none() {
+        back_persist.set_host_machine(machine);
     }
+    let machine = back_persist.host_machine().unwrap_or(machine);
     let recovered = note_reading(OutageReading::Healthy);
     let Some(event) = recovered else {
         anyhow::bail!("recovery is announced");
