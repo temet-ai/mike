@@ -78,7 +78,6 @@
 								aria-invalid={error[s.key] ? true : undefined}
 								onblur={(e: Event) => save(s, e)}
 							/>
-							{#if error[s.key]}<span class="pmg-error" role="alert">{error[s.key]}</span>{/if}
 						</div>
 					{:else}
 						<span></span>
@@ -86,7 +85,9 @@
 				{/each}
 				{#each TIERS as tier (tier.id)}
 					{@const s = cell(provider.id, tier.id)}
-					{#if s && !error[s.key] && s.not_run_on?.length}
+					{#if s && error[s.key]}
+						<p class="pmg-note pmg-error" role="alert">{tier.name}: {error[s.key]}</p>
+					{:else if s && s.not_run_on?.length}
 						<NotRunOnLine class="pmg-note" rows={s.not_run_on} lead="{tier.name}: not used on" />
 					{/if}
 				{/each}
