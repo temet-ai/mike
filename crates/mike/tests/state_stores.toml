@@ -1616,3 +1616,10 @@ file = "crates/proxy-forward/src/connect.rs"
 name = "WARNED"
 kind = "local"
 reason = "hosts already warned about, so a warning is logged once"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/operator_turns/chunks.rs"
+name = "ChunkRoleIds.0"
+kind = "cache_of"
+table = "memory.chunk_roles"
+reason = "chunk role code to id; rows are reference data that is never renamed, so an id read once stays right"
