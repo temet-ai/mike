@@ -3,7 +3,6 @@ use chrono::{TimeZone, Utc};
 use super::records::rollup_window;
 use super::{ROLLUP, Records, WORKER, gated_daily_pass, resolve_eval_settings, thresholds};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::pool_classes::PoolClasses;
 use crate::worker_state::WorkerRecord;
 
 fn detached() -> Records {
@@ -14,9 +13,7 @@ fn detached() -> Records {
 }
 
 fn unreachable_persist() -> anyhow::Result<PersistHandle> {
-    let pool =
-        sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://mike@127.0.0.1:1/closed")?;
-    Ok(PersistHandle::from_pools(PoolClasses::single(pool)))
+    Ok(PersistHandle::unreachable_for_tests()?)
 }
 
 #[tokio::test]
