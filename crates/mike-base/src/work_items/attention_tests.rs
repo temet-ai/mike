@@ -91,13 +91,19 @@ fn agent_that_pushed_and_only_polls_is_flagged_once_per_agent() {
         at: at(10, minute),
         text: "   1111111..2222222  main -> main".into(),
     };
-    let first = assess(&build_ledger("s", &[worker.clone()], &[push(2)]), at(10, 26));
+    let first = assess(
+        &build_ledger("s", &[worker.clone()], &[push(2)]),
+        at(10, 26),
+    );
     let later = assess(
         &build_ledger("s", &[worker], &[push(2), push(12)]),
         at(10, 26),
     );
     assert_eq!(
-        first.iter().map(|a| (a.kind, a.subject.as_str())).collect::<Vec<_>>(),
+        first
+            .iter()
+            .map(|a| (a.kind, a.subject.as_str()))
+            .collect::<Vec<_>>(),
         vec![("landed_polling", "worker")]
     );
     assert_eq!(
