@@ -99,3 +99,38 @@ async fn a_402_off_openrouter_writes_no_credit_and_on_openrouter_holds_until_a_l
     );
     Ok(())
 }
+
+#[tokio::test]
+#[serial_test::serial(llm_provider)]
+async fn a_local_success_after_an_openrouter_402_leaves_credit_out() -> anyhow::Result<()> {
+    forget_for_tests();
+    let unpaid = replying(402).await;
+    let paid_client = client_for(&unpaid)?;
+    let scope = paid_client.credit_scope();
+    let unpaid_result = paid_client
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await;
+    assert!(matches!(unpaid_result, Err(LlmError::Http { status: 402 })));
+
+    let local_server = answering().await;
+    install_endpoint_for_tests(&local_server.uri(), UNSET_KEY_ENV);
+    let _endpoint = EndpointGuard;
+    let local_client = client_for(&local_server)?.with_model("local/gemma-4-12b".to_owned())?;
+    assert_eq!(local_client.credit_scope(), scope);
+    let answered = local_client
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await?;
+    assert_eq!(answered, TestVerdict { label: true });
+    assert!(posts(&local_server).await >= 1, "the local call was made");
+    assert_eq!(
+        local(&scope).map(|seen| seen.credit),
+        Some(Credit::OutOfCredit)
+    );
+
+    let refused = paid_client
+        .verdict::<TestVerdict>("sys", "user", test_schema())
+        .await;
+    assert!(matches!(refused, Err(LlmError::OutOfCredit { .. })));
+    assert_eq!(posts(&unpaid).await, 1);
+    Ok(())
+}

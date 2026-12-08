@@ -34,10 +34,19 @@ async fn frozen_session_keeps_its_version() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn freeze_miss_reads_no_database() -> anyhow::Result<()> {
-    let state = ephemeral_state().await?;
+    let mut state = ephemeral_state().await?;
+    let pool =
+        sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://mike@127.0.0.1:1/closed")?;
+    let persist = crate::store::persistence::PersistHandle::from_pools(
+        crate::store::persistence::pool_classes::PoolClasses::single(pool),
+    );
+    persist.set_host_machine(uuid::Uuid::new_v4());
+    persist.pool().close().await;
+    state.persist = Some(persist);
     state.in_force.set_version_for_tests(9);
+    let session = uuid::Uuid::new_v4().to_string();
     let started = Instant::now();
-    let resolved = state.resolve_session_toggles("never-seen");
+    let resolved = state.resolve_session_toggles(&session);
     assert!(started.elapsed() < Duration::from_millis(50));
     assert_eq!(resolved.version, Some(9));
     Ok(())

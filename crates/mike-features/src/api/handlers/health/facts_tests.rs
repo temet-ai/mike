@@ -59,6 +59,11 @@ fn compute_health_status_counts_only_session_facts() {
         ..healthy()
     };
     assert_eq!(compute_health_status(&local_of(&embedding_off)), "ok");
+    let capture_gap = Probes {
+        capture_gap: true,
+        ..healthy()
+    };
+    assert_eq!(compute_health_status(&local_of(&capture_gap)), "degraded");
 }
 
 #[test]

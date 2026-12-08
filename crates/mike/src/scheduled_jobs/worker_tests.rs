@@ -42,6 +42,16 @@ fn checkout(body: &str) -> anyhow::Result<tempfile::TempDir> {
     Ok(dir)
 }
 
+const MARKS_ITS_RUN: &str = "touch \"$(dirname \"$0\")/ran.marker\"";
+
+fn marker(dir: &tempfile::TempDir) -> PathBuf {
+    let script = dir.path().join(PROMOTE.script);
+    script
+        .parent()
+        .map_or_else(|| dir.path().to_path_buf(), std::path::Path::to_path_buf)
+        .join("ran.marker")
+}
+
 fn worker(job: &'static Job, root: PathBuf, enabled: bool) -> Worker {
     control::update(job.name, |s| {
         *s = Control {
@@ -64,24 +74,30 @@ fn worker(job: &'static Job, root: PathBuf, enabled: bool) -> Worker {
 
 #[tokio::test]
 async fn tick_after_a_run_now_request_runs_the_job_once_as_manual() -> anyhow::Result<()> {
-    let dir = checkout("echo ran by hand")?;
+    let dir = checkout(MARKS_ITS_RUN)?;
     let mut worker = worker(&MANUAL_ONLY, dir.path().to_path_buf(), true);
     worker.restore().await;
     run_now::request_job_run(&MANUAL_ONLY, Utc::now()).map_err(|r| anyhow::anyhow!(r.message))?;
     worker.tick().await;
+    assert!(
+        marker(&dir).exists(),
+        "the requested run ran the job's script"
+    );
+    std::fs::remove_file(marker(&dir))?;
     let after = control::control(MANUAL_ONLY.name);
     assert_eq!(after.run_requested_at, None);
     assert_eq!(after.running_since, None);
     assert!(worker.record.is_none());
     worker.tick().await;
     assert_eq!(control::control(MANUAL_ONLY.name).running_since, None);
+    assert!(!marker(&dir).exists(), "the request ran the job once");
     assert!(worker.schedule.consecutive_failures() == 0);
     Ok(())
 }
 
 #[tokio::test]
 async fn tick_for_a_turned_off_job_drops_the_request_without_running() -> anyhow::Result<()> {
-    let dir = checkout("echo should not run")?;
+    let dir = checkout(MARKS_ITS_RUN)?;
     let mut worker = worker(&TURNED_OFF, dir.path().to_path_buf(), true);
     let in_force = crate::mike_state::InForce::default();
     control::install_in_force(&in_force);
@@ -89,6 +105,10 @@ async fn tick_for_a_turned_off_job_drops_the_request_without_running() -> anyhow
     in_force.set_shared_for_tests(TURNED_OFF.enabled_key, serde_json::json!(false));
     worker.tick().await;
     assert_eq!(control::control(TURNED_OFF.name).run_requested_at, None);
+    assert!(
+        !marker(&dir).exists(),
+        "a turned-off job's script never runs"
+    );
     assert!(!worker.enabled);
     assert!(!control::enabled(&TURNED_OFF));
     Ok(())

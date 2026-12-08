@@ -31,11 +31,11 @@ pub(crate) fn merge(alerts: &Alerts, rows: Vec<CapabilityRow>) -> Vec<Capability
     let mut merged: Vec<CapabilityOut> = rows
         .into_iter()
         .map(|row| match session.iter().find(|fact| fact.id == row.id) {
-            Some(fact) => CapabilityOut {
+            Some(fact) if fact.is_problem() || row.detail.is_empty() => CapabilityOut {
                 row: row_of(fact),
                 affects_sessions: true,
             },
-            None => CapabilityOut {
+            _ => CapabilityOut {
                 row,
                 affects_sessions: false,
             },
@@ -114,5 +114,35 @@ mod tests {
                 .iter()
                 .any(|out| out.row.id == "weasel_intercept" && !out.affects_sessions)
         );
+    }
+
+    #[test]
+    fn merge_keeps_a_computed_row_when_its_session_fact_is_healthy() {
+        let alerts = crate::mike_state::evaluate(
+            &crate::mike_state::MikeState::default(),
+            &crate::mike_state::Local {
+                facts: [fact("llm_credit", CapabilityState::Active, true)]
+                    .into_iter()
+                    .map(|fact| (fact.id, fact))
+                    .collect(),
+            },
+            Utc::now(),
+        );
+        let rows = vec![CapabilityRow {
+            id: "llm_credit",
+            label: "OpenRouter credit",
+            state: CapabilityState::Degraded,
+            detail: "about 2 days left".to_owned(),
+            fix: String::new(),
+        }];
+        let merged = merge(&alerts, rows);
+        let credit = merged.iter().find(|out| out.row.id == "llm_credit");
+        assert!(
+            matches!(credit, Some(out) if out.row.state == CapabilityState::Degraded
+                && out.row.detail == "about 2 days left"
+                && !out.affects_sessions),
+            "the computed credit row is kept and does not count: {credit:?}"
+        );
+        assert_eq!(alerts.status, "ok");
     }
 }
