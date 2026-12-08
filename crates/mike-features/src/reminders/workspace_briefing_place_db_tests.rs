@@ -25,11 +25,9 @@ fn header(path: &str) -> String {
 }
 
 fn enable_briefing(env: &Env) {
-    let mut toggles = (**env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*env.state.in_force.toggles()).clone();
     toggles.workspace_briefing = true;
-    env.state
-        .feature_toggle_overlay
-        .store(std::sync::Arc::new(toggles));
+    env.state.in_force.set_toggles(toggles);
 }
 
 async fn register(
