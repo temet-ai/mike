@@ -90,6 +90,14 @@ eq "jobs default to half the processors" "$half" "$(env -u MIKE_BUILD_JOBS -u BU
 eq "BUILD_GATE_JOBS overrides" "3" "$(BUILD_GATE_JOBS=3 CARGO_BUILD_JOBS=9 heavy_build_jobs)"
 eq "MIKE_BUILD_JOBS (deus) sets the jobs" "2" "$(env -u BUILD_GATE_JOBS MIKE_BUILD_JOBS=2 CARGO_BUILD_JOBS=9 bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
 eq "CARGO_BUILD_JOBS is kept when set" "5" "$(env -u MIKE_BUILD_JOBS -u BUILD_GATE_JOBS CARGO_BUILD_JOBS=5 bash -c "source '$root/scripts/lib/heavy-build.sh'; heavy_build_jobs")"
+meminfo_dir="$(mktemp -d)"
+printf 'MemTotal:       16603136 kB\nMemAvailable:    3836928 kB\n' > "$meminfo_dir/tight"
+printf 'MemTotal:       16603136 kB\nMemAvailable:   13631488 kB\n' > "$meminfo_dir/roomy"
+roomy=4; (( cpus < roomy )) && roomy="$cpus"
+eq "3.7 GiB free (deus beside Minecraft) builds with one job" "1" "$(heavy_build_memory_jobs "$meminfo_dir/tight")"
+eq "13 GiB free builds with one job per 3 GiB, at most one per processor" "$roomy" "$(heavy_build_memory_jobs "$meminfo_dir/roomy")"
+eq "no meminfo builds with one job" "1" "$(heavy_build_memory_jobs "$meminfo_dir/absent")"
+rm -rf "$meminfo_dir"
 for sub in check clippy build test nextest; do
     if heavy_build_is_heavy "$sub"; then ok "$sub runs at low priority"; else bad "$sub runs at low priority"; fi
 done
