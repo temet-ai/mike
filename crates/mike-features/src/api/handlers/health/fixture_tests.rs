@@ -40,7 +40,9 @@ fn normalise(key: Option<&str>, value: &mut Value) {
         Value::Number(_) if key.is_some_and(|key| FIXED_NUMBER.contains(&key)) => {
             *value = Value::from(0);
         }
-        Value::Bool(_) if key == Some("dirty") => *value = Value::Bool(false),
+        Value::Bool(_) if key == Some("dirty") || key == Some("key_configured") => {
+            *value = Value::Bool(false);
+        }
         _ => {}
     }
 }

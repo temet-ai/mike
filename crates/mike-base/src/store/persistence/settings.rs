@@ -33,6 +33,13 @@ const REPO_LOCATION_ON_MACHINE: &str = "SELECT count(named.location_uuid) > 0,
                          AND mine.machine_uuid = $2
                   WHERE named.root_path = $1";
 
+fn setting_cause(key: &str, ids: &[i64]) -> crate::mike_state::ReloadCause {
+    crate::mike_state::ReloadCause::Setting {
+        key: key.to_owned(),
+        ids: ids.to_vec(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoLocation {
     pub known: bool,
@@ -41,13 +48,15 @@ pub struct RepoLocation {
 
 impl PersistHandle {
     pub(crate) async fn reload_own_write(&self) {
+        self.reload_own_setting_write(crate::mike_state::ReloadCause::Reload)
+            .await;
+    }
+
+    async fn reload_own_setting_write(&self, cause: crate::mike_state::ReloadCause) {
         let Some(in_force) = self.in_force() else {
             return;
         };
-        if let Err(error) = in_force
-            .reload(self, crate::mike_state::ReloadCause::Reload)
-            .await
-        {
+        if let Err(error) = in_force.reload(self, cause).await {
             tracing::warn!(error = %error, "settings in force not reloaded after this process's write");
         }
     }
@@ -163,7 +172,7 @@ impl PersistHandle {
             .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.reload_own_write().await;
+            self.reload_own_setting_write(setting_cause(key, &ids)).await;
             Ok(ids)
         })
         .await
@@ -187,7 +196,7 @@ impl PersistHandle {
                 .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
-            self.reload_own_write().await;
+            self.reload_own_setting_write(setting_cause(key, &ids)).await;
             Ok(ids)
         })
         .await
@@ -209,7 +218,7 @@ impl PersistHandle {
                 .await?
                 .rows_affected();
             tx.commit().await?;
-            self.reload_own_write().await;
+            self.reload_own_setting_write(setting_cause(key, &[])).await;
             Ok(deleted > 0)
         })
         .await

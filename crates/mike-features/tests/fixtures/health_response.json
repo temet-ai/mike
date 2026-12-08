@@ -39,7 +39,7 @@
   },
   "llm": {
     "consecutive_failures": 0,
-    "key_configured": true,
+    "key_configured": false,
     "last_failure_at": null,
     "last_failure_status": null
   },
