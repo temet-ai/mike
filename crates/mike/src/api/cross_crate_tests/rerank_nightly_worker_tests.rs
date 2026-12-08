@@ -11,7 +11,6 @@ use uuid::Uuid;
 use crate::api::cross_crate_tests::api_project_knowledge_rerank_tests::seed_project_with_documents;
 use crate::api::rerank_search::harness::Harness;
 use crate::config::SettingsWriteGuard;
-use crate::memory_workers::{self, RERANK_NIGHTLY};
 use crate::rerank_nightly::grade::{GRADER, positions};
 use crate::rerank_nightly::tune::Tuned;
 use crate::rerank_nightly::{
@@ -142,7 +141,13 @@ async fn run_tick_with_tuning_off_grades_nothing() -> anyhow::Result<()> {
     let (project, references) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &[&references[0]], 1).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
 
     assert_eq!(tick, Tick::TuningOff);
     assert_eq!(graded_count(&harness, &events).await?, 0);
@@ -158,9 +163,16 @@ async fn run_tick_outside_the_quiet_window_grades_nothing() -> anyhow::Result<()
     tuning_on(&harness);
     let (project, references) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &[&references[0]], 1).await?;
-    memory_workers::seed(RERANK_NIGHTLY, Some(at(11)));
+    let held = records(&harness).await;
+    held.main.set_last_finished_for_tests(at(11));
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(12)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &held,
+        at(12),
+    )
+    .await;
 
     assert_eq!(tick, Tick::OutsideWindow);
     assert_eq!(graded_count(&harness, &events).await?, 0);
@@ -181,7 +193,13 @@ async fn run_tick_with_the_machine_over_its_load_ceiling_grades_nothing() -> any
     let (project, references) = seeded_documents(&harness).await?;
     let (_, events) = seed_events(&harness, project, &[&references[0]], 1).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
 
     assert_eq!(tick, Tick::Busy);
     assert_eq!(graded_count(&harness, &events).await?, 0);
@@ -203,7 +221,13 @@ async fn run_tick_in_the_quiet_window_grades_the_search_and_records_both_orders(
     );
     let (_, events) = seed_events(&harness, project, &[&references[2]], 1).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
 
     let Tick::Ran(pass) = tick else {
         anyhow::bail!("the tick must run, got {tick:?}");
@@ -320,7 +344,7 @@ async fn grade_synthetic(harness: &Harness, events: &[i64]) -> anyhow::Result<()
 pub(super) async fn with_settings_service(harness: &mut Harness) -> anyhow::Result<()> {
     harness.state.settings_service = Some(
         SettingsService::reconcile_on_startup(
-            harness.state.settings_overlay.clone(),
+            harness.state.in_force.clone(),
             Arc::new(Mutex::new(SettingsWriteGuard)),
             harness.handle.clone(),
         )
@@ -339,8 +363,20 @@ async fn run_tick_with_enough_grades_tunes_once_and_applies_the_kept_value() -> 
     let (_, events) = seed_events(&harness, project, &["turn:t"], 20).await?;
     grade_synthetic(&harness, &events).await?;
 
-    let first = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
-    let second = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let first = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
+    let second = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
 
     let Tick::Ran(Pass {
         tuned: Some(Tuned::Recorded { kept, tried }),
@@ -384,7 +420,13 @@ async fn run_tick_with_too_few_grades_changes_nothing_and_records_the_run() -> a
     let (_, events) = seed_events(&harness, project, &["turn:t"], 3).await?;
     grade_synthetic(&harness, &events).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
 
     assert!(matches!(
         tick,
@@ -400,7 +442,13 @@ async fn run_tick_with_too_few_grades_changes_nothing_and_records_the_run() -> a
     .fetch_all(harness.handle.pool())
     .await?;
     assert_eq!(passes, vec![("too_few_grades".to_owned(), 0)]);
-    let second = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let second = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &records(&harness).await,
+        at(23),
+    )
+    .await;
     assert!(matches!(
         second,
         Tick::Ran(Pass {
@@ -427,4 +475,8 @@ fn positions_are_one_based_and_zero_when_the_reference_is_absent() {
     let used = vec!["c".to_owned(), "z".to_owned(), "a".to_owned()];
 
     assert_eq!(positions(&used, &ordered), vec![3, 0, 1]);
+}
+
+async fn records(harness: &Harness) -> crate::rerank_nightly::Records {
+    crate::rerank_nightly::Records::open(Some(&harness.handle)).await
 }

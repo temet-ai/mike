@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use crate::config::ProxyConfig;
 use crate::feature_toggles::FeatureToggles;
 use crate::settings::SettingsOverlay;
@@ -80,17 +78,17 @@ pub async fn rows_for(fx: &Fixture) -> anyhow::Result<Vec<EvidenceRow>> {
 }
 
 pub fn armed_toggles(state: &AppState, words: &[&str]) {
-    state.feature_toggle_overlay.store(Arc::new(FeatureToggles {
+    state.in_force.set_toggles(FeatureToggles {
         weasel_intercept: true,
         ..FeatureToggles::default()
-    }));
+    });
     let mut overlay = SettingsOverlay::default();
     overlay
         .features
         .update::<crate::features_settings::WeaselOverlay>(|o| {
             o.forbidden_words = words.iter().map(|w| (*w).to_owned()).collect();
         });
-    state.settings_overlay.store(Arc::new(overlay));
+    state.in_force.set_settings(overlay);
 }
 
 pub async fn drain_spawned_writes(state: &AppState) {

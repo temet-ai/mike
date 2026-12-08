@@ -5,7 +5,7 @@ use tracing::warn;
 
 use super::context::EvalInputs;
 use super::verifier_judge::VerifierJudgeContext;
-use crate::settings::SharedSettingsOverlay;
+use crate::mike_state::InForce;
 use crate::steerer::checklist_point::Criterion;
 use crate::steerer::verifier::{build_accumulated_ask, build_session_action_list};
 use crate::store::persistence::memory_ask_ledger::AskLedgerEntryRow;
@@ -104,9 +104,9 @@ impl VerifierInputBudget {
         }
     }
 
-    pub fn for_steerer_kind(settings: &SharedSettingsOverlay, kind: &str) -> Self {
+    pub fn for_steerer_kind(settings: &InForce, kind: &str) -> Self {
         if kind == "verifier" {
-            Self::from_setting(&settings.load().steerer_verifier_input_budget)
+            Self::from_setting(&settings.settings().steerer_verifier_input_budget)
         } else {
             Self::Uncapped
         }

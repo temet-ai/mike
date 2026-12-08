@@ -31,7 +31,10 @@ pub(crate) async fn load(state: &AppState) -> BootLoad {
     crate::state_store::worker::install_worker_source(persist.clone());
     let machine = persist.host_machine();
     let started = Instant::now();
-    let loading = load_rows(persist, machine);
+    let loading = async {
+        load_rows(persist, machine).await;
+        report_freezes(state).await;
+    };
     if tokio::time::timeout(BOOT_LOAD_DEADLINE, loading)
         .await
         .is_err()
@@ -44,6 +47,12 @@ pub(crate) async fn load(state: &AppState) -> BootLoad {
         open_links: crate::llm::link_state::open_links(),
         load_ms,
         machine,
+    }
+}
+
+async fn report_freezes(state: &AppState) {
+    if let Some(loaded) = crate::state::toggle_freeze::boot_load(state, BOOT_LOAD_DEADLINE).await {
+        log_restored("session toggle freezes", loaded);
     }
 }
 

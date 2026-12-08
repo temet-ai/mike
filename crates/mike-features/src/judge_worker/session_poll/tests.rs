@@ -1,3 +1,5 @@
+use arc_swap::ArcSwap;
+
 use super::*;
 
 #[test]

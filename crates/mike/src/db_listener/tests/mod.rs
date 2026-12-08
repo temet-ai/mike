@@ -441,3 +441,6 @@ fn forward_with_no_subscribers_does_not_panic() {
 }
 
 mod run_tests;
+
+#[path = "state_tests.rs"]
+mod state_tests;

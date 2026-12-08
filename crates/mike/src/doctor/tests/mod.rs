@@ -106,6 +106,7 @@ fn healthy() -> Observed {
         launch_backend: "herdr".to_string(),
         code_scan: Some(healthy_code_scan()),
         features: healthy_features(),
+        state: None,
     }
 }
 

@@ -3,7 +3,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
-use arc_swap::ArcSwap;
 use metrics_exporter_prometheus::PrometheusHandle;
 use tokio::sync::{RwLock, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -12,11 +11,9 @@ use uuid::Uuid;
 
 use crate::change_feed::ChangeFeed;
 use crate::config::ProxyConfig;
-use crate::feature_toggles::FeatureToggles;
 use crate::in_flight::InFlightRegistry;
 use crate::llm::LlmUsageSink;
 use crate::llm::key::OpenRouterKeySlot;
-use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
 use crate::store::models::{ProxyEvent, SystemReminder};
 use crate::store::persistence::PersistHandle;
@@ -75,8 +72,7 @@ pub struct BaseState {
     pub persist: Option<PersistHandle>,
     pub in_flight: Arc<InFlightRegistry>,
     pub change_feed: ChangeFeed,
-    pub feature_toggle_overlay: Arc<ArcSwap<FeatureToggles>>,
-    pub settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
+    pub in_force: crate::mike_state::InForce,
     pub llm_usage_sink: Option<Arc<dyn LlmUsageSink>>,
     pub steerer_openrouter_key: OpenRouterKeySlot,
     pub mail_push: Arc<dyn MailPush>,

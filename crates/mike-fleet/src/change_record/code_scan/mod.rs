@@ -10,19 +10,18 @@ mod scan;
 mod tests;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
 use mike_code::RuleSet;
 use tokio_util::sync::CancellationToken;
 
 use self::remind_gate::RemindGate;
 use super::watch::{Git, watched_roots};
 use crate::base_state::BaseState;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 pub use post::Poster;
 pub use project_rules::{ActiveRules, ProjectRules, ProjectRulesStatus, project_rules_status};
@@ -37,6 +36,8 @@ const SETTLE_EVERY: Duration = Duration::from_secs(30);
 /// wrote none: events another process wrote for it are seen within this.
 const PENDING_BACKSTOP: Duration = Duration::from_secs(600);
 
+pub const WORKER: WorkerSpec = WorkerSpec::new("code_scanner", Cadence::Every(TICK));
+
 pub fn spawn_code_scanner(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
         return;
@@ -45,6 +46,7 @@ pub fn spawn_code_scanner(state: &BaseState) {
         Ok(rules) => rules,
         Err(err) => {
             tracing::warn!(error = %err, "code scan: the built-in rules did not load, so no edit is scanned");
+            crate::worker_state::declined(Some(&persist), WORKER, Skip::RulesFailed);
             return;
         }
     };
@@ -56,7 +58,7 @@ pub fn spawn_code_scanner(state: &BaseState) {
     let worker = Worker {
         persist,
         project: ProjectRules::new(rules),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         cursors: HashMap::new(),
         read_at: HashMap::new(),
         settled: None,
@@ -70,7 +72,7 @@ pub fn spawn_code_scanner(state: &BaseState) {
 struct Worker {
     persist: PersistHandle,
     project: ProjectRules,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
+    toggles: InForce,
     cursors: HashMap<String, i64>,
     read_at: HashMap<String, Instant>,
     poster: Poster,
@@ -80,25 +82,34 @@ struct Worker {
 
 impl Worker {
     async fn run(mut self, shutdown: CancellationToken) {
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => return,
                 () = tokio::time::sleep(TICK) => {}
             }
-            self.tick().await;
+            match self.tick().await {
+                Some(scanned) => {
+                    record
+                        .ran(Ran::scheduled(!scanned, DueReason::Scheduled))
+                        .await;
+                }
+                None => record.skipped(Skip::ToggleOff),
+            }
         }
     }
 
-    async fn tick(&mut self) {
-        let current = self.toggles.load();
+    async fn tick(&mut self) -> Option<bool> {
+        let current = self.toggles.toggles();
         if !(current.change_record && current.code_scan) {
             self.cursors.clear();
             self.read_at.clear();
-            return;
+            return None;
         }
         let roots = watched_roots();
+        let mut scanned = false;
         for root in &roots {
-            self.scan_checkout(root).await;
+            scanned |= self.scan_checkout(root).await;
         }
         if current.code_findings {
             self.poster.post(&self.persist, &roots).await;
@@ -107,6 +118,7 @@ impl Worker {
         }
         self.poster.record_delivered(&self.persist).await;
         self.settle(&roots).await;
+        Some(scanned)
     }
 
     async fn settle(&mut self, roots: &[String]) {
@@ -120,7 +132,7 @@ impl Worker {
             self.remind_gate.note_ignored(outcomes.ignored, now);
         }
         log_settled(settled);
-        if self.toggles.load().code_findings {
+        if self.toggles.toggles().code_findings {
             self.remind(roots, now).await;
         }
         self.poster.record_replies(&self.persist).await;
@@ -164,12 +176,12 @@ impl Worker {
         written || stale
     }
 
-    async fn scan_checkout(&mut self, root: &str) {
+    async fn scan_checkout(&mut self, root: &str) -> bool {
         let Some(cursor) = self.cursor(root).await else {
-            return;
+            return false;
         };
         if !self.may_have_pending(root, cursor) {
-            return;
+            return false;
         }
         self.read_at.insert(root.to_string(), Instant::now());
         let pending = match self
@@ -181,11 +193,13 @@ impl Worker {
             Ok(rows) => rows,
             Err(err) => {
                 tracing::warn!(%root, error = %err, "code scan: new changes could not be read");
-                return;
+                return false;
             }
         };
+        let found = !pending.is_empty();
         let last = self.scan_all(root, cursor, pending).await;
         self.cursors.insert(root.to_string(), last);
+        found
     }
 
     async fn scan_all(&mut self, root: &str, cursor: i64, pending: Vec<PendingChange>) -> i64 {

@@ -54,7 +54,7 @@ impl LocalEndpoint {
 
 pub fn local_endpoint() -> LocalEndpoint {
     match SOURCE.load_full() {
-        Some(overlay) => LocalEndpoint::from_overlay(&overlay.load()),
+        Some(in_force) => LocalEndpoint::from_overlay(&in_force.settings()),
         None => LocalEndpoint::default(),
     }
 }
@@ -66,9 +66,10 @@ pub fn install_endpoint_for_tests(url: &str, api_key_env: &str) {
         llm_local_api_key_env: api_key_env.to_owned(),
         ..SettingsOverlay::default()
     };
-    super::install(std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(
+    super::install(crate::mike_state::InForce::new(
+        crate::feature_toggles::FeatureToggles::default(),
         overlay,
-    )));
+    ));
 }
 
 #[cfg(test)]

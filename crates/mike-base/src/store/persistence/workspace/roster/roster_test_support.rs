@@ -2,7 +2,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::workspace::RegisterWorkspaceSession;
 use crate::workspace::RosterScope;
@@ -10,7 +10,7 @@ use crate::workspace::RosterScope;
 pub(super) fn fed(handle: &PersistHandle) -> ChangeFeed {
     let feed = ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(handle),
         rx,

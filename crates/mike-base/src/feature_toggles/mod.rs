@@ -1,3 +1,4 @@
+pub mod freeze;
 pub mod live_gate;
 pub mod meta;
 #[cfg(test)]
@@ -199,6 +200,7 @@ pub struct ResolvedToggles {
     pub workspace_briefing: bool,
     pub repeated_notices: bool,
     pub features: crate::settings::FeatureOverlays,
+    pub version: Option<i64>,
 }
 
 impl ResolvedToggles {
@@ -213,6 +215,14 @@ impl ResolvedToggles {
             workspace_briefing: overlay.workspace_briefing,
             repeated_notices: overlay.repeated_notices,
             features: settings.features.clone(),
+            version: None,
+        }
+    }
+
+    pub fn from_in_force(in_force: &crate::mike_state::SettingsInForce) -> Self {
+        Self {
+            version: in_force.version,
+            ..Self::from_overlay(&in_force.toggles, &in_force.settings)
         }
     }
 }
@@ -346,9 +356,7 @@ pub fn set_toggle_enabled(
     Some(updated)
 }
 
-pub fn build_feature_toggle_overlay(
-    config: &crate::config::ProxyConfig,
-) -> std::sync::Arc<arc_swap::ArcSwap<FeatureToggles>> {
+pub fn boot_feature_toggles(config: &crate::config::ProxyConfig) -> FeatureToggles {
     let mut toggles = FeatureToggles {
         steerer: config.steerer.enabled,
         ..FeatureToggles::default()
@@ -359,5 +367,5 @@ pub fn build_feature_toggle_overlay(
             None => tracing::warn!(key, "boot toggle names no feature toggle"),
         }
     }
-    std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(toggles))
+    toggles
 }

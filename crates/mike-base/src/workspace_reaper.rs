@@ -6,7 +6,11 @@ use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::workspace::ReapCandidate;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 use crate::workspace::boot_id::CURRENT_BOOT_ID;
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("workspace_reaper", Cadence::Every(Duration::from_secs(120)));
 
 pub fn spawn_workspace_reaper(
     persist: Option<PersistHandle>,
@@ -21,6 +25,7 @@ pub fn spawn_workspace_reaper(
     };
     let Some(boot_id) = CURRENT_BOOT_ID.clone() else {
         log_not_spawning_no_boot_id();
+        crate::worker_state::declined(Some(&persist), WORKER, Skip::NoBootId);
         return;
     };
 
@@ -63,6 +68,7 @@ async fn run_reaper_loop(
     shutdown: CancellationToken,
     live_config: std::sync::Arc<crate::config::live::LiveConfig>,
 ) {
+    let record = crate::worker_state::record(Some(&reaper.persist), WORKER).await;
     let mut held = HeldCandidates::default();
     let mut wait = Duration::ZERO;
     loop {
@@ -74,28 +80,50 @@ async fn run_reaper_loop(
                 break;
             }
             _ = tokio::time::sleep(wait) => {
-                tick(&reaper, &mut held).await;
+                recorded_tick(&reaper, &mut held, &record).await;
                 wait = reap_interval(&live_config);
             }
         }
     }
 }
 
-async fn tick(reaper: &Reaper, held: &mut HeldCandidates) {
+async fn recorded_tick(
+    reaper: &Reaper,
+    held: &mut HeldCandidates,
+    record: &crate::worker_state::WorkerRecord,
+) {
+    record.started();
+    match tick(reaper, held).await {
+        Ok(reaped) => {
+            record
+                .ran(Ran::scheduled(!reaped, DueReason::Scheduled))
+                .await
+        }
+        Err(error) => {
+            record
+                .failed(error, Ran::scheduled(false, DueReason::Scheduled))
+                .await;
+        }
+    }
+}
+
+async fn tick(reaper: &Reaper, held: &mut HeldCandidates) -> Result<bool, &'static str> {
     if held.needs_read(&reaper.feed, Instant::now()) {
         let since = reaper.feed.generation();
         match read_candidates(&reaper.persist, &reaper.boot_id).await {
             Some(candidates) => held.replace(candidates, since, Instant::now()),
-            None => return,
+            None => return Err("fetch_reap_candidates failed"),
         }
     }
     let dead = held.dead(is_process_alive);
     if dead.is_empty() {
-        return;
+        return Ok(false);
     }
     if reap_and_log(&reaper.persist, &dead).await {
         held.forget(&dead);
+        return Ok(true);
     }
+    Err("reap_dead_registrations failed")
 }
 
 pub const LAPSE_RECHECK: Duration = Duration::from_secs(3600);

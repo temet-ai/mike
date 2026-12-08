@@ -257,6 +257,22 @@ impl OpenRouterClient {
         limiter.admit_unbilled(self.inner.role, reservation)
     }
 
+    pub(crate) fn admit_credit(&self, provider: Provider) -> Result<(), LlmError> {
+        if provider != Provider::OpenRouter {
+            return Ok(());
+        }
+        let scope = self.credit_scope();
+        if crate::mike_state::credit::admits(&scope) {
+            return Ok(());
+        }
+        Err(LlmError::OutOfCredit { scope })
+    }
+
+    fn admit_paid(&self, provider: Provider) -> Result<(), LlmError> {
+        self.admit_credit(provider)?;
+        self.admit_for(provider)
+    }
+
     pub async fn attempt_verdict<T: DeserializeOwned>(
         &self,
         system: &str,
@@ -271,7 +287,7 @@ impl OpenRouterClient {
                 .attempt_local_verdict(&target.model, system, user, schema, live)
                 .await;
         }
-        self.admit_for(target.provider)?;
+        self.admit_paid(target.provider)?;
 
         match target.provider {
             Provider::Codex => {

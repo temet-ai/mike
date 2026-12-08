@@ -1,10 +1,8 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
 
@@ -14,20 +12,28 @@ use super::{Checkout, Git, Running, WatchConfig, key, start};
 use crate::base_state::BaseState;
 use crate::change_feed::ChangeFeed;
 use crate::change_record::WorkingCheckout;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 const RETRY: Duration = Duration::from_secs(30);
 const TOGGLE_CHECK: Duration = Duration::from_secs(30);
 const MAX_BACKOFF: Duration = Duration::from_secs(600);
 const ROOT_CACHE: usize = 1024;
 
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "change_record_watcher",
+    Cadence::Event {
+        backstop: Some(TOGGLE_CHECK),
+    },
+);
+
 pub fn spawn_change_record_watcher(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
         tracing::info!("change record: no persistence, so no checkout is watched");
         return;
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let feed = state.change_feed.clone();
     let shutdown = state.shutdown();
     state.tracker.spawn(async move {
@@ -70,16 +76,14 @@ impl Supervisor {
         }
     }
 
-    pub async fn supervise(
-        mut self,
-        toggles: Arc<ArcSwap<FeatureToggles>>,
-        shutdown: CancellationToken,
-    ) {
+    pub async fn supervise(mut self, toggles: InForce, shutdown: CancellationToken) {
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         loop {
             let since = self.working.feed().generation();
-            let pause = if toggles.load().change_record {
-                self.step(&shutdown).await
+            let pause = if toggles.toggles().change_record {
+                self.recorded_step(&shutdown, &record).await
             } else {
+                record.skipped(Skip::ToggleOff);
                 self.stop_all();
                 self.working.forget();
                 self.shell.forget();
@@ -96,19 +100,41 @@ impl Supervisor {
         self.stop_all();
     }
 
-    async fn step(&mut self, shutdown: &CancellationToken) -> Option<Duration> {
+    async fn recorded_step(
+        &mut self,
+        shutdown: &CancellationToken,
+        record: &WorkerRecord,
+    ) -> Option<Duration> {
+        let failures = self.failures;
+        let (pause, worked) = self.step(shutdown).await;
+        if self.failures > failures {
+            record
+                .failed(
+                    "working checkouts could not be read",
+                    Ran::scheduled(false, DueReason::Scheduled),
+                )
+                .await;
+        } else {
+            record
+                .ran(Ran::scheduled(!worked, DueReason::Scheduled))
+                .await;
+        }
+        pause
+    }
+
+    async fn step(&mut self, shutdown: &CancellationToken) -> (Option<Duration>, bool) {
         if self.working.due(Utc::now()) {
-            return self.tick(shutdown).await;
+            return (self.tick(shutdown).await, true);
         }
         if !self.working.requested() {
-            return None;
+            return (None, false);
         }
         let wait = self.shell.wait();
         if !wait.is_zero() {
-            return Some(wait);
+            return (Some(wait), false);
         }
         self.read_shell(shutdown).await;
-        None
+        (None, true)
     }
 
     pub async fn read_shell(&mut self, shutdown: &CancellationToken) {

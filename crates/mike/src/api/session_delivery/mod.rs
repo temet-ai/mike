@@ -48,16 +48,17 @@ pub(crate) async fn get_session_delivery(
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let current_toggles = state.feature_toggle_overlay.load();
-    let current_settings = state.settings_overlay.load();
-    let frozen = state
-        .session_toggle_cache
-        .get(&session.to_string())
-        .map(|entry| entry.value().clone());
+    let current_toggles = state.in_force.toggles();
+    let current_settings = state.in_force.settings();
+    let found =
+        crate::state::toggle_freeze::frozen_for_delivery(&state, &session.to_string()).await;
+    let freeze = crate::state::toggle_freeze::report(found.as_ref(), state.in_force.version());
+    let frozen = found.map(|held| held.toggles);
     let inputs = ProfileInputs {
         current_toggles: &current_toggles,
         current_settings: &current_settings,
         frozen: frozen.as_deref(),
+        freeze,
     };
     Ok(Json(assemble::assemble(&rows, &inputs, chrono::Utc::now())))
 }

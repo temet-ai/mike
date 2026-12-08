@@ -79,11 +79,11 @@ fn request_body() -> Bytes {
 
 async fn stages_on() -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.self_identity_reminder = true;
     toggles.workspace_briefing = true;
     toggles.repeated_notices = true;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 

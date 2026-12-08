@@ -126,6 +126,6 @@ fn section_override_and_boot_toggle_go_through_the_feature() {
     config
         .sections
         .update::<ProbeSection>(|probe| probe.enabled = false);
-    let toggles = crate::feature_toggles::build_feature_toggle_overlay(&config);
-    assert!(!toggles.load().harvester);
+    let toggles = crate::feature_toggles::boot_feature_toggles(&config);
+    assert!(!toggles.harvester);
 }

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bytes::Bytes;
 use uuid::Uuid;
 
@@ -53,9 +51,9 @@ pub(super) async fn serve_context(state: &AppState, session: Uuid, id: &str) -> 
 async fn state_with_identity_toggle(on: bool) -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.self_identity_reminder = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 
@@ -144,9 +142,9 @@ async fn prompt_context_with_the_toggle_off_answers_nothing() -> anyhow::Result<
 #[tokio::test]
 async fn prompt_context_with_client_serves_off_keeps_the_stage_in_mike() -> anyhow::Result<()> {
     let state = state_with_identity_toggle(true).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.client_serves_self_identity = false;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     let session = Uuid::new_v4();
     let id = session.to_string();
     assert!(

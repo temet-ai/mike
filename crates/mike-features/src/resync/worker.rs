@@ -7,10 +7,13 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 use crate::config::primary_tcp_unreachable;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::resync::{ResyncEngine, ResyncError, SyncReport};
 use crate::state::AppState;
 use crate::store::persistence::ActiveDbTarget;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec, declined};
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("resync_worker", Cadence::Event { backstop: None });
 
 const WORKER_POOL_MAX_CONNECTIONS: u32 = 4;
 
@@ -77,22 +80,28 @@ fn booted_on_local_fallback(state: &AppState) -> bool {
 
 pub fn spawn_resync_worker(state: &AppState) {
     if !db_resync_config_enabled(state) {
+        declined(state.persist(), WORKER, Skip::DisabledSetting);
         return;
     }
     let Some((source_url, dest_url)) = resync_urls(state) else {
+        declined(state.persist(), WORKER, Skip::NoTarget);
         return;
     };
     if booted_on_local_fallback(state) {
+        declined(state.persist(), WORKER, Skip::LocalFallback);
         return;
     }
 
     let status = state.resync_status.clone();
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let shutdown = state.shutdown();
+    let persist = state.persist().cloned();
 
     state.tracker.spawn(async move {
-        if wait_until_on(&toggles, |t| t.db_resync, &shutdown).await {
-            run(source_url, dest_url, status).await;
+        let record = crate::worker_state::record(persist.as_ref(), WORKER).await;
+        if wait_until_on_recorded(&toggles, |t| t.db_resync, &shutdown, &record).await {
+            record.started();
+            run(source_url, dest_url, status, &record).await;
         }
     });
 }
@@ -154,19 +163,31 @@ fn log_source_unreachable() {
     tracing::debug!("resync_worker: source (local) unreachable — nothing to drain");
 }
 
-async fn run(source_url: String, dest_url: String, status: ResyncStatusHandle) {
+async fn run(
+    source_url: String,
+    dest_url: String,
+    status: ResyncStatusHandle,
+    record: &WorkerRecord,
+) {
     log_drain_starting();
+    let pass = Ran::scheduled(false, DueReason::Scheduled);
 
     if primary_tcp_unreachable(&source_url).await {
         log_source_unreachable();
+        record.ran(Ran::scheduled(true, DueReason::Scheduled)).await;
         return;
     }
 
     let Some((source, dest)) = build_worker_pools(&source_url, &dest_url) else {
+        record.failed("resync pool URL unparseable", pass).await;
         return;
     };
 
     let result = run_once(&source, &dest, &dest_url, &status).await;
+    match &result {
+        Ok(()) => record.ran(pass).await,
+        Err(error) => record.failed(&error.to_string(), pass).await,
+    }
     finish_drain(result, &source, &dest, &status).await;
 
     source.close().await;

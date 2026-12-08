@@ -1,3 +1,4 @@
+mod control;
 mod history;
 mod jobs;
 mod lease;
@@ -5,7 +6,7 @@ mod root;
 mod run_now;
 mod runner;
 mod schedule;
-mod status;
+pub(crate) mod spec;
 mod view;
 
 use std::path::PathBuf;
@@ -17,21 +18,24 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::store::persistence::{PersistError, PersistHandle};
+use crate::store::persistence::PersistHandle;
 
+#[cfg(test)]
+pub(crate) use control::{
+    Control, JobStatus, control as control_of, install_in_force, replace_for_tests,
+};
+pub(crate) use history::snapshot;
 #[cfg(test)]
 pub(crate) use jobs::leased_job_names;
 pub(crate) use jobs::{JOBS, Job};
 pub(crate) use root::{Presence, locate};
 pub(crate) use run_now::{RefusalReason, RunRefusal, request_run};
-pub(crate) use status::snapshot;
-#[cfg(test)]
-pub(crate) use status::{JobStatus, replace_for_tests};
 pub(crate) use view::{JobState, JobView, build_view};
 
+use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord};
+use control::{RunRecord, Trigger};
 use runner::{RunReport, RunResult, run_job, script_dir_missing};
 use schedule::Schedule;
-use status::{RunRecord, Trigger};
 
 #[cfg(test)]
 #[path = "worker_tests.rs"]
@@ -44,6 +48,7 @@ struct Worker {
     root: PathBuf,
     persist: Option<PersistHandle>,
     machine: Option<Uuid>,
+    record: Option<WorkerRecord>,
     shutdown: CancellationToken,
     schedule: Schedule,
     enabled: bool,
@@ -53,26 +58,24 @@ pub(crate) fn spawn_scheduled_jobs(state: &AppState) {
     if let Some(url) = state.config.database_url.clone() {
         runner::share_database_url(url);
     }
+    control::install_in_force(&state.in_force);
     let now = Utc::now();
     for (index, job) in JOBS.iter().enumerate() {
         let located = locate(job);
         if located.root.is_none() {
             log_no_working_directory();
         }
-        let next = Schedule::default().next_run_at(&job.cadence, now);
         let no_scripts = located
             .root
             .as_ref()
             .is_some_and(|root| script_dir_missing(root, job));
         let needs_checkout = located.presence == Presence::NeedsCheckout;
-        status::update(job.name, |s| {
+        control::update(job.name, |s| {
             s.started = true;
             s.process_started_at = Some(now);
-            s.enabled = job.enabled_by_default;
             s.root = located.root.clone();
             s.script_dir_missing = no_scripts && !needs_checkout;
             s.needs_checkout = needs_checkout;
-            s.next_run_at = if needs_checkout { None } else { next };
         });
         if let (Some(root), true) = (&located.root, located.runs_here()) {
             let mut worker = Worker {
@@ -80,6 +83,7 @@ pub(crate) fn spawn_scheduled_jobs(state: &AppState) {
                 root: root.clone(),
                 persist: state.persist().cloned(),
                 machine: None,
+                record: None,
                 shutdown: state.shutdown(),
                 schedule: Schedule::default(),
                 enabled: job.enabled_by_default,
@@ -89,6 +93,13 @@ pub(crate) fn spawn_scheduled_jobs(state: &AppState) {
                 .tracker
                 .spawn(async move { worker.run(first_tick).await });
             log_spawned(job, root);
+        } else {
+            let skip = if no_scripts && !needs_checkout {
+                Skip::ScriptDirMissing
+            } else {
+                Skip::NoCheckout
+            };
+            spec::declined(state.persist(), job, skip);
         }
     }
 }
@@ -105,10 +116,6 @@ fn log_spawned(job: &Job, root: &std::path::Path) {
 
 fn log_no_working_directory() {
     tracing::warn!("scheduled_jobs: no script folder and no working directory — not running");
-}
-
-fn log_setting_unreadable(job: &Job, e: &PersistError) {
-    tracing::debug!(job = job.name, error = %e, "scheduled_jobs: could not read the enabled setting — keeping the last known value");
 }
 
 fn log_run(job: &Job, report: &RunReport, failures: u32, retry_after: Option<DateTime<Utc>>) {
@@ -168,6 +175,7 @@ impl Worker {
     }
 
     async fn restore(&mut self) {
+        self.record = spec::open(self.persist.as_ref(), self.job).await;
         let Some(persist) = &self.persist else {
             return;
         };
@@ -175,42 +183,42 @@ impl Worker {
         let Some(runs) = history::load(persist, self.job, self.machine).await else {
             return;
         };
-        let restored = history::restore(self.job, &runs);
-        self.schedule = restored.schedule;
-        let failures = self.schedule.consecutive_failures();
-        let retry_after = self.schedule.retry_after();
-        let next = self.schedule.next_run_at(&self.job.cadence, Utc::now());
-        status::update(self.job.name, |s| {
-            s.last_started_at = restored.last_run.as_ref().map(|run| run.started_at);
-            s.last_scheduled_started_at = restored.last_scheduled_started_at;
-            s.last_run = restored.last_run.clone();
-            s.consecutive_failures = failures;
-            s.retry_after = retry_after;
-            s.next_run_at = next;
-        });
+        self.schedule = history::restore(self.job, &runs).schedule;
+    }
+
+    fn skipped(&self, skip: Skip) {
+        if let Some(record) = &self.record {
+            record.skipped(skip);
+        }
     }
 
     async fn tick(&mut self) {
-        self.refresh_enabled().await;
+        self.enabled = control::enabled(self.job);
         let no_scripts = self.refresh_script_dir();
         if !self.enabled {
+            self.skipped(Skip::DisabledSetting);
             run_now::drop_request(self.job, "the job is turned off");
             return;
         }
         if no_scripts {
+            self.skipped(Skip::ScriptDirMissing);
             run_now::drop_request(self.job, "the working directory has no scripts folder");
             return;
         }
         let holds = lease::holds(self.persist.as_ref(), self.job, TICK).await;
-        status::update(self.job.name, |s| s.held_elsewhere = !holds);
         if !holds {
+            self.skipped(Skip::LeaseHeldElsewhere);
             run_now::drop_request(self.job, "another machine holds the job's lease");
             return;
         }
         let now = Utc::now();
-        self.publish_next_run(now);
-        if let Some(trigger) = self.trigger_at(now) {
-            self.execute(trigger, now).await;
+        match self.trigger_at(now) {
+            Some(trigger) => self.execute(trigger, now).await,
+            None => {
+                if let Some(record) = &self.record {
+                    record.waiting();
+                }
+            }
         }
     }
 
@@ -226,48 +234,42 @@ impl Worker {
     }
 
     async fn execute(&mut self, trigger: Trigger, started_at: DateTime<Utc>) {
-        let scheduled = trigger == Trigger::Schedule;
-        status::update(self.job.name, |s| {
-            s.running_since = Some(started_at);
-            s.last_started_at = Some(started_at);
-            if scheduled {
-                s.last_scheduled_started_at = Some(started_at);
-            }
-        });
-        let report = tokio::select! {
-            _ = self.shutdown.cancelled() => return,
-            report = run_job(&self.root, self.job) => report,
+        control::update(self.job.name, |s| s.running_since = Some(started_at));
+        if let Some(record) = &self.record {
+            record.started();
+        }
+        let Some(report) = self.run_alive(TICK).await else {
+            return;
         };
-        self.record(report, trigger, started_at).await;
+        self.finish(report, trigger, started_at).await;
     }
 
-    fn publish_next_run(&self, now: DateTime<Utc>) {
-        let next = self.schedule.next_run_at(&self.job.cadence, now);
-        status::update(self.job.name, |s| s.next_run_at = next);
+    async fn run_alive(&self, beat_every: Duration) -> Option<RunReport> {
+        let run = run_job(&self.root, self.job);
+        tokio::pin!(run);
+        let mut beat = interval_at(Instant::now() + beat_every, beat_every);
+        beat.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                _ = self.shutdown.cancelled() => return None,
+                report = &mut run => return Some(report),
+                _ = beat.tick() => {
+                    lease::holds(self.persist.as_ref(), self.job, TICK).await;
+                    if let Some(record) = &self.record {
+                        record.alive();
+                    }
+                }
+            }
+        }
     }
 
     fn refresh_script_dir(&self) -> bool {
         let missing = script_dir_missing(&self.root, self.job);
-        status::update(self.job.name, |s| s.script_dir_missing = missing);
+        control::update(self.job.name, |s| s.script_dir_missing = missing);
         missing
     }
 
-    async fn refresh_enabled(&mut self) {
-        if let Some(persist) = &self.persist {
-            match persist.setting_value(self.job.enabled_key).await {
-                Ok(value) => {
-                    self.enabled = value
-                        .and_then(|v| v.as_bool())
-                        .unwrap_or(self.job.enabled_by_default)
-                }
-                Err(e) => log_setting_unreadable(self.job, &e),
-            }
-        }
-        let enabled = self.enabled;
-        status::update(self.job.name, |s| s.enabled = enabled);
-    }
-
-    async fn record(&mut self, report: RunReport, trigger: Trigger, started_at: DateTime<Utc>) {
+    async fn finish(&mut self, report: RunReport, trigger: Trigger, started_at: DateTime<Utc>) {
         let finished_at = Utc::now();
         let succeeded = report.result.completed();
         if !report.result.waits_for_redeploy() {
@@ -278,7 +280,6 @@ impl Worker {
         }
         let failures = self.schedule.consecutive_failures();
         let retry_after = self.schedule.retry_after();
-        let next = self.schedule.next_run_at(&self.job.cadence, finished_at);
         log_run(self.job, &report, failures, retry_after);
         let record = RunRecord {
             trigger,
@@ -288,13 +289,7 @@ impl Worker {
             result: report.result,
             tail: report.tail,
         };
-        status::update(self.job.name, |s| {
-            s.running_since = None;
-            s.last_run = Some(record.clone());
-            s.consecutive_failures = failures;
-            s.retry_after = retry_after;
-            s.next_run_at = next;
-        });
+        control::update(self.job.name, |s| s.running_since = None);
         if let Some(persist) = &self.persist {
             let outcome = history::Outcome {
                 machine: self.machine,
@@ -304,5 +299,34 @@ impl Worker {
             };
             history::save(persist, self.job, &outcome).await;
         }
+        self.record_finish(&record, succeeded).await;
+    }
+
+    async fn record_finish(&self, run: &RunRecord, succeeded: bool) {
+        let Some(record) = &self.record else {
+            return;
+        };
+        let ran = match run.trigger {
+            Trigger::Schedule => Ran::scheduled(false, DueReason::Scheduled),
+            Trigger::Manual => Ran {
+                empty: false,
+                due: DueReason::Manual,
+                window_start: None,
+                trigger: crate::worker_state::Trigger::Manual,
+            },
+        };
+        if succeeded {
+            record.ran(ran).await;
+        } else {
+            record.failed(&run.result.describe(), ran).await;
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "state_db_tests.rs"]
+mod state_db_tests;
+
+#[cfg(test)]
+#[path = "run_alive_db_tests.rs"]
+mod run_alive_db_tests;

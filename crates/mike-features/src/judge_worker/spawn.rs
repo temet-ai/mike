@@ -2,13 +2,12 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio_util::sync::CancellationToken;
 
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::llm::OpenRouterClient;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
@@ -18,12 +17,14 @@ use super::immediate::ImmediateJudge;
 use super::live_shared::LiveJudgeShared;
 use super::live_tick::{LiveTick, run_live_tick};
 use super::turn_sweep::{JudgeSweepParams, resolve_turn_judge_runtime, run_judge_sweep};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("judge_worker", Cadence::Every(Duration::from_secs(60)))
+        .role(&crate::worker_roles::JUDGE_WORKER);
 
 pub fn spawn_judge_worker(state: &AppState) {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
 
     let Some(persist) = state.persist.clone() else {
         log_not_spawning_no_persistence();
@@ -32,6 +33,7 @@ pub fn spawn_judge_worker(state: &AppState) {
 
     let Some(llm) = state.judge_llm.clone() else {
         log_not_spawning_judge_disabled();
+        crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClient);
         return;
     };
 
@@ -44,8 +46,8 @@ pub fn spawn_judge_worker(state: &AppState) {
     let circuit_breaker_cooldown_max_secs = judge_cfg.circuit_breaker_cooldown_max_secs;
 
     let key_slot = state.steerer_openrouter_key.clone();
-    let toggles = state.feature_toggle_overlay.clone();
-    let settings = state.settings_overlay.clone();
+    let toggles = state.in_force.clone();
+    let settings = state.in_force.clone();
     let shutdown = state.shutdown();
     let live_config = state.live_config.clone();
     let shared = LiveJudgeShared::default();
@@ -105,8 +107,8 @@ struct RunArgs {
     persist: PersistHandle,
     llm: OpenRouterClient,
     key_slot: crate::llm::key::OpenRouterKeySlot,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    settings: Arc<ArcSwap<crate::settings::SettingsOverlay>>,
+    toggles: InForce,
+    settings: InForce,
     judge_cfg: crate::config::steerer::JudgeConfig,
     backoff_base_secs: i64,
     backoff_max_secs: i64,
@@ -122,13 +124,13 @@ struct JudgeTickContext<'a> {
     persist: &'a PersistHandle,
     llm: &'a OpenRouterClient,
     key_slot: &'a crate::llm::key::OpenRouterKeySlot,
-    settings: &'a Arc<ArcSwap<crate::settings::SettingsOverlay>>,
+    settings: &'a InForce,
     judge_cfg: &'a crate::config::steerer::JudgeConfig,
     backoff_base_secs: i64,
     backoff_max_secs: i64,
     shared: &'a LiveJudgeShared,
     live_config: &'a crate::config::live::LiveConfig,
-    toggles: &'a Arc<ArcSwap<FeatureToggles>>,
+    toggles: &'a InForce,
 }
 
 impl JudgeTickContext<'_> {
@@ -176,6 +178,7 @@ async fn run(args: RunArgs) {
         toggles: &toggles,
     };
 
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut wait = Duration::ZERO;
     loop {
         tokio::select! {
@@ -187,7 +190,7 @@ async fn run(args: RunArgs) {
             }
 
             _ = tokio::time::sleep(wait) => {
-                if tick_then_wait_out_defer(&ctx, &toggles, &shutdown, &mut breaker).await.is_break() {
+                if tick_then_wait_out_defer(&ctx, &shutdown, &mut breaker, &record).await.is_break() {
                     return;
                 }
                 wait = ctx.interval();
@@ -209,11 +212,11 @@ fn log_shutdown_signalled() {
 
 async fn tick_then_wait_out_defer(
     ctx: &JudgeTickContext<'_>,
-    toggles: &Arc<ArcSwap<FeatureToggles>>,
     shutdown: &CancellationToken,
     breaker: &mut CircuitBreaker,
+    record: &WorkerRecord,
 ) -> ControlFlow<()> {
-    if !wait_until_on(toggles, |t| t.judge_worker, shutdown).await {
+    if !wait_until_on_recorded(ctx.toggles, |t| t.judge_worker, shutdown, record).await {
         log_shutdown_signalled();
         return ControlFlow::Break(());
     }
@@ -222,9 +225,15 @@ async fn tick_then_wait_out_defer(
         .holds_llm_role(crate::llm::LlmRole::JudgeWorker, ctx.interval())
         .await
     {
+        record.skipped(Skip::LeaseHeldElsewhere);
         return ControlFlow::Continue(());
     }
-    let Some(defer) = run_one_tick(ctx, breaker).await else {
+    record.started();
+    let defer = run_one_tick(ctx, breaker).await;
+    record
+        .ran(Ran::scheduled(false, DueReason::Scheduled))
+        .await;
+    let Some(defer) = defer else {
         return ControlFlow::Continue(());
     };
     if wait_out_defer(shutdown, defer).await {
@@ -246,7 +255,7 @@ async fn run_one_tick(
     ctx: &JudgeTickContext<'_>,
     breaker: &mut CircuitBreaker,
 ) -> Option<Duration> {
-    let live_settings = ctx.settings.load();
+    let live_settings = ctx.settings.settings();
     if live_settings.turn_judge_live_bundle_id > 0 {
         let Some(live_llm) = crate::llm::key::keyed_client(ctx.llm, ctx.key_slot) else {
             log_client_not_built();
@@ -258,7 +267,7 @@ async fn run_one_tick(
             shared: ctx.shared,
             overlay: &live_settings,
             judge_cfg: ctx.judge_cfg,
-            decisions_on: ctx.toggles.load().decisions,
+            decisions_on: ctx.toggles.toggles().decisions,
         };
         return run_live_tick(tick, breaker).await.defer;
     }
@@ -285,7 +294,7 @@ async fn run_one_tick(
         decisions: crate::llm::decisions::point::Decider::for_point(
             &effective_llm,
             ctx.persist,
-            ctx.toggles.load().decisions,
+            ctx.toggles.toggles().decisions,
             &live_settings,
             crate::analysis::judge::jev::POINT,
         ),

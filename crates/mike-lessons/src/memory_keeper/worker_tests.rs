@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{
     BUSY_BACKSTOP, BUSY_SOURCES, BUSY_SOURCES_CURRENT, Keeper, LEASE_ROLE, TICK, TickOutcome,
 };
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
@@ -293,7 +293,7 @@ fn fed(persist: &PersistHandle) -> Fed {
     let feed = ChangeFeed::new();
     let (events, rx) = broadcast::channel(16);
     let shutdown = CancellationToken::new();
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(persist),
         rx,

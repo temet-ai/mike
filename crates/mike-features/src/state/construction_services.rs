@@ -5,12 +5,11 @@ use tokio::sync::Mutex;
 use tokio_util::task::TaskTracker;
 
 use crate::eval::bundles::{BundlePublisher, BundleResolver, BundleStaticInputs};
-use crate::feature_toggles::FeatureToggles;
 use crate::feature_toggles::service::FeatureToggleService;
 use crate::filter::FilterConfig;
 use crate::filter::service::FilterService;
 use crate::llm::LlmUsageSink;
-use crate::settings::SettingsOverlay;
+use crate::mike_state::InForce;
 use crate::settings::service::SettingsService;
 use crate::steerer::registry::SteererRegistry;
 use crate::steerer::service::SteeringService;
@@ -108,7 +107,7 @@ pub type SeededConfig = (
 
 fn bundle_publisher(
     persist: Option<&PersistHandle>,
-    settings_overlay: &Arc<ArcSwap<SettingsOverlay>>,
+    in_force: &InForce,
     steerer_registry: &Arc<ArcSwap<SteererRegistry>>,
     config: &ProxyConfig,
     write_lock: &Arc<Mutex<SettingsWriteGuard>>,
@@ -125,28 +124,21 @@ fn bundle_publisher(
     let resolver = BundleResolver::new(handle.clone(), inputs, steerer_registry.clone());
     Some(Arc::new(BundlePublisher::new(
         resolver,
-        settings_overlay.clone(),
+        in_force.clone(),
         write_lock.clone(),
     )))
 }
 
 pub async fn seed_config(
     persist: Option<&PersistHandle>,
-    settings_overlay: &Arc<ArcSwap<SettingsOverlay>>,
+    in_force: &InForce,
     config: &ProxyConfig,
 ) -> SeededConfig {
     let steerer_registry = Arc::new(ArcSwap::from_pointee(SteererRegistry::default()));
     let write_lock = Arc::new(Mutex::new(SettingsWriteGuard));
-    let publisher = bundle_publisher(
-        persist,
-        settings_overlay,
-        &steerer_registry,
-        config,
-        &write_lock,
-    );
+    let publisher = bundle_publisher(persist, in_force, &steerer_registry, config, &write_lock);
     let steerer_service = seed_steerer_service(persist, &steerer_registry, publisher.clone()).await;
-    let settings_service =
-        seed_settings_service(persist, settings_overlay, write_lock, publisher).await;
+    let settings_service = seed_settings_service(persist, in_force, write_lock, publisher).await;
     (steerer_registry, steerer_service, settings_service)
 }
 
@@ -173,16 +165,13 @@ async fn seed_steerer_service(
 
 pub async fn seed_feature_toggle_service(
     persist: Option<&PersistHandle>,
-    feature_toggle_overlay: &Arc<ArcSwap<FeatureToggles>>,
+    in_force: &InForce,
 ) -> Option<Arc<FeatureToggleService>> {
     let handle = persist?;
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
-    let result = FeatureToggleService::reconcile_on_startup(
-        feature_toggle_overlay.clone(),
-        write_lock,
-        handle.clone(),
-    )
-    .await;
+    let result =
+        FeatureToggleService::reconcile_on_startup(in_force.clone(), write_lock, handle.clone())
+            .await;
     log_seed_outcome(
         result,
         "feature toggles seeded from config.feature_toggles",
@@ -192,13 +181,13 @@ pub async fn seed_feature_toggle_service(
 
 async fn seed_settings_service(
     persist: Option<&PersistHandle>,
-    settings_overlay: &Arc<ArcSwap<SettingsOverlay>>,
+    in_force: &InForce,
     write_lock: Arc<Mutex<SettingsWriteGuard>>,
     publisher: Option<Arc<BundlePublisher>>,
 ) -> Option<Arc<SettingsService>> {
     let handle = persist?;
     let result = SettingsService::reconcile_on_startup_with_bundles(
-        settings_overlay.clone(),
+        in_force.clone(),
         write_lock,
         handle.clone(),
         publisher,

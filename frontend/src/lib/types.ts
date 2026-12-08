@@ -19,9 +19,24 @@ export interface CaptureGapHealth {
 	reading_age_secs: number | null;
 }
 
+/** How one of this machine's workers stands, from its own record. */
+export type WorkerRecordStatus = 'running' | 'idle' | 'off' | 'declined' | 'failing';
+
+/** One of this machine's worker records, as /api/health's state section carries it. */
+export interface HealthWorkerRecord {
+	worker: string;
+	role: string | null;
+	status: WorkerRecordStatus;
+	/** The skip reason when it declined or is off, e.g. no_checkout or disabled_setting. */
+	reason: string | null;
+	last_finished_at: string | null;
+}
+
 export interface HealthResponse {
 	status: 'ok' | 'degraded';
 	capture_gap?: CaptureGapHealth;
+	/** Absent from a proxy older than the state section; only the fields the SPA reads are typed. */
+	state?: { workers?: HealthWorkerRecord[] };
 }
 
 export interface RequestSummary {

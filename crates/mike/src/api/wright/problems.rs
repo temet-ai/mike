@@ -87,7 +87,7 @@ async fn problem_filter(
 }
 
 fn watch_enabled(state: &AppState) -> bool {
-    state.feature_toggle_overlay.load().wright
+    state.in_force.toggles().wright
 }
 
 pub(crate) async fn list_problems(

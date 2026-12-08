@@ -13,26 +13,27 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio_util::sync::CancellationToken;
 
 use crate::analysis::EmbeddingService;
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::features_settings::sections::session_judge::SessionJudgeConfig;
 use crate::llm::{LlmRole, OpenRouterClient};
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 use cycle::{SessionPollDeps, run_poll};
 use digest::SESSION_JUDGE_SYSTEM_PROMPT;
 
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("session_judge", Cadence::Every(Duration::from_secs(120)))
+        .role(&crate::worker_roles::SESSION_JUDGE);
+
 pub fn spawn_session_judge_worker(state: &AppState) {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
 
     let Some(persist) = state.persist.clone() else {
         log_not_spawning_no_persistence();
@@ -50,19 +51,18 @@ pub fn spawn_session_judge_worker(state: &AppState) {
         Ok(client) => client,
         Err(e) => {
             log_client_build_failed(&e);
+            crate::worker_state::declined(Some(&persist), WORKER, Skip::NoClient);
             return;
         }
     };
     let llm = llm
         .with_attribution(LlmRole::SessionJudge, state.llm_usage_sink.as_ref())
-        .with_live_settings(crate::settings::session_judge_live_source(
-            &state.settings_overlay,
-        ));
+        .with_live_settings(crate::settings::session_judge_live_source(&state.in_force));
 
     let key_slot = state.steerer_openrouter_key.clone();
     let embedding = state.embedding_service();
-    let toggles = state.feature_toggle_overlay.clone();
-    let settings = state.settings_overlay.clone();
+    let toggles = state.in_force.clone();
+    let settings = state.in_force.clone();
     let shutdown = state.shutdown();
     let live_config = state.live_config.clone();
 
@@ -101,8 +101,8 @@ struct SessionJudgeWorkerDeps {
     llm: OpenRouterClient,
     embedding: EmbeddingService,
     key_slot: crate::llm::key::OpenRouterKeySlot,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    settings: Arc<ArcSwap<crate::settings::SettingsOverlay>>,
+    toggles: InForce,
+    settings: InForce,
     live_config: Arc<crate::config::live::LiveConfig>,
     v3_configs: crate::judge_worker::session_end::live::ConfigMemo,
     shutdown: CancellationToken,
@@ -113,15 +113,22 @@ impl SessionJudgeWorkerDeps {
         self.live_config.load().sections.get::<SessionJudgeConfig>()
     }
 
-    async fn poll_once(&self, config: &SessionJudgeConfig, breaker: &mut CircuitBreaker) {
+    async fn poll_once(
+        &self,
+        config: &SessionJudgeConfig,
+        breaker: &mut CircuitBreaker,
+        record: &WorkerRecord,
+    ) {
         let poll = Duration::from_secs(config.poll_interval_secs.max(1));
         if !self
             .persist
             .holds_llm_role(LlmRole::SessionJudge, poll)
             .await
         {
+            record.skipped(Skip::LeaseHeldElsewhere);
             return;
         }
+        record.started();
         let llm = self
             .llm
             .with_timeout(Duration::from_secs(config.request_timeout_secs));
@@ -135,8 +142,11 @@ impl SessionJudgeWorkerDeps {
             settings: &self.settings,
             v3_configs: &self.v3_configs,
         };
-        let runtime = resolve_session_judge_runtime(&self.settings.load(), config);
+        let runtime = resolve_session_judge_runtime(&self.settings.settings(), config);
         run_poll(&poll_deps, &runtime, breaker).await;
+        record
+            .ran(Ran::scheduled(false, DueReason::Scheduled))
+            .await;
     }
 }
 
@@ -150,6 +160,7 @@ async fn run_session_loop(deps: SessionJudgeWorkerDeps) {
         Duration::from_secs(boot.circuit_breaker_cooldown_max_secs),
     );
 
+    let record = crate::worker_state::record(Some(&deps.persist), WORKER).await;
     let mut wait = Duration::ZERO;
     loop {
         tokio::select! {
@@ -163,11 +174,11 @@ async fn run_session_loop(deps: SessionJudgeWorkerDeps) {
             _ = tokio::time::sleep(wait) => {
                 let config = deps.config();
                 wait = Duration::from_secs(config.poll_interval_secs.max(1));
-                if !wait_until_on(&deps.toggles, |t| t.session_judge, &deps.shutdown).await {
+                if !wait_until_on_recorded(&deps.toggles, |t| t.session_judge, &deps.shutdown, &record).await {
                     log_shutdown_signalled();
                     return;
                 }
-                deps.poll_once(&config, &mut breaker).await;
+                deps.poll_once(&config, &mut breaker, &record).await;
             }
         }
     }
@@ -254,10 +265,7 @@ pub fn resolve_session_judge_runtime(
 
 #[cfg(any(test, feature = "test-seams"))]
 pub async fn run_session_judge_once(state: &AppState) -> anyhow::Result<()> {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
     let Some(persist) = state.persist.clone() else {
         return Ok(());
     };
@@ -271,10 +279,8 @@ pub async fn run_session_judge_once(state: &AppState) -> anyhow::Result<()> {
     )?;
     let llm = llm
         .with_attribution(LlmRole::SessionJudge, state.llm_usage_sink.as_ref())
-        .with_live_settings(crate::settings::session_judge_live_source(
-            &state.settings_overlay,
-        ));
-    let runtime = resolve_session_judge_runtime(&state.settings_overlay.load(), &config);
+        .with_live_settings(crate::settings::session_judge_live_source(&state.in_force));
+    let runtime = resolve_session_judge_runtime(&state.in_force.settings(), &config);
     let mut breaker = CircuitBreaker::new(
         config.circuit_breaker_threshold,
         Duration::from_secs(config.circuit_breaker_cooldown_base_secs),
@@ -286,8 +292,8 @@ pub async fn run_session_judge_once(state: &AppState) -> anyhow::Result<()> {
         embedding: &embedding,
         key_slot: &state.steerer_openrouter_key,
         config: &config,
-        toggles: &state.feature_toggle_overlay,
-        settings: &state.settings_overlay,
+        toggles: &state.in_force,
+        settings: &state.in_force,
         v3_configs: &Default::default(),
     };
     run_poll(&deps, &runtime, &mut breaker).await;

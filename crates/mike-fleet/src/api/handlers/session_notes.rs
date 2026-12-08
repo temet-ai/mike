@@ -268,7 +268,7 @@ fn record_note_in_change_record(
     session_uuid: uuid::Uuid,
     row: &crate::store::persistence::session_notes::SessionNoteRow,
 ) {
-    let enabled = state.feature_toggle_overlay.load().change_record;
+    let enabled = state.in_force.toggles().change_record;
     crate::change_record::writers::spawn_note_event(
         &state.tracker(),
         handle.clone(),

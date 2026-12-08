@@ -48,7 +48,6 @@ fn health_slow_window_degrades_then_recovers_when_it_slides_out() -> anyhow::Res
 
     let slow = next_report(&mut monitor, snapshot(300, 600, 600.0 * 80.0)?)?;
     assert_eq!(slow.status, ReportStatus::Degraded);
-    assert_eq!(apply_alarm("ok", Some(&slow)), "degraded");
     let row = capability_row(true, Some(&slow));
     assert_eq!(row.id, "db_cost");
     assert_eq!(row.state, CapabilityState::Degraded);
@@ -60,19 +59,9 @@ fn health_slow_window_degrades_then_recovers_when_it_slides_out() -> anyhow::Res
     next_report(&mut monitor, snapshot(600, 1200, 600.0 * 80.0 + 600.0)?)?;
     let healed = next_report(&mut monitor, snapshot(900, 1800, 600.0 * 80.0 + 1200.0)?)?;
     assert_eq!(healed.status, ReportStatus::Ok, "{}", healed.detail);
-    assert_eq!(apply_alarm("ok", Some(&healed)), "ok");
     let row = capability_row(true, Some(&healed));
     assert_eq!(row.state, CapabilityState::Active);
     assert!(row.fix.is_empty());
-    Ok(())
-}
-
-#[test]
-fn apply_alarm_never_clears_another_subsystems_degrade() -> anyhow::Result<()> {
-    let config = DbCostConfig::default();
-    let warming = report::warming_up(at(0)?, &config);
-    assert_eq!(apply_alarm("degraded", Some(&warming)), "degraded");
-    assert_eq!(apply_alarm("ok", None), "ok");
     Ok(())
 }
 

@@ -131,11 +131,9 @@ async fn rejudge_run_rejudges_the_window_and_finishes() -> anyhow::Result<()> {
     sqlx::query("INSERT INTO config.settings (key, value) VALUES ('turn_judge.live_window_days', '1'::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")
         .execute(&p.pool)
         .await?;
-    p.state.settings_overlay.rcu(|overlay| {
-        let mut next = (**overlay).clone();
-        next.turn_judge_live_window_days = 1;
-        next
-    });
+    p.state
+        .in_force
+        .update_settings(|settings| settings.turn_judge_live_window_days = 1);
     sqlx::query(
         "UPDATE memory.operator_turns SET closed_at = now() - interval '3 days' WHERE id = ANY($1)",
     )

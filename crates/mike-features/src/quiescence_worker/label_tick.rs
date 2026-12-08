@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::config::steerer::SteererConfig;
 use crate::llm::key::OpenRouterKeySlot;
 use crate::llm::{LlmRole, LlmUsageSink, OpenRouterClient};
-use crate::settings::SharedSettingsOverlay;
+use crate::mike_state::InForce;
 use crate::steerer::guard::label::{LabelPass, run_pass};
 use crate::steerer::guard::label_prod::ProdAnswers;
 use crate::steerer::prod_point;
@@ -24,11 +24,11 @@ fn eval_client(ctx: &SweepContext<'_>) -> Option<OpenRouterClient> {
 
 fn labeller_client(
     config: &SteererConfig,
-    settings: &SharedSettingsOverlay,
+    settings: &InForce,
     usage_sink: Option<&Arc<dyn LlmUsageSink>>,
     key_slot: &OpenRouterKeySlot,
 ) -> Option<OpenRouterClient> {
-    let model = settings.load().live_steerer_model(&config.model);
+    let model = settings.settings().live_steerer_model(&config.model);
     let base = OpenRouterClient::new(
         String::new(),
         model,
@@ -60,16 +60,30 @@ async fn run_reply_labels(ctx: &SweepContext<'_>, llm: &OpenRouterClient) {
 pub async fn run_label_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
     let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * LABEL_EVERY_TICKS);
     if !ctx.persist.holds_llm_role(LlmRole::Eval, every).await {
+        ctx.records
+            .labels
+            .skipped(crate::worker_state::Skip::LeaseHeldElsewhere);
         return;
     }
     let Some(llm) = eval_client(ctx) else {
         log_no_key();
+        ctx.records
+            .labels
+            .skipped(crate::worker_state::Skip::NoClient);
         return;
     };
+    ctx.records.labels.started();
     if toggle_on {
         run_guard_labels(ctx, &llm).await;
     }
     run_reply_labels(ctx, &llm).await;
+    ctx.records
+        .labels
+        .ran(crate::worker_state::Ran::scheduled(
+            false,
+            crate::worker_state::DueReason::Scheduled,
+        ))
+        .await;
 }
 
 fn log_no_key() {
@@ -89,11 +103,14 @@ mod tests {
         Arc::new(ArcSwap::from_pointee(None))
     }
 
-    fn settings_with_steerer_model(model: Option<&str>) -> SharedSettingsOverlay {
-        Arc::new(ArcSwap::from_pointee(SettingsOverlay {
-            steerer_model: model.map(str::to_owned),
-            ..SettingsOverlay::default()
-        }))
+    fn settings_with_steerer_model(model: Option<&str>) -> InForce {
+        InForce::new(
+            crate::feature_toggles::FeatureToggles::default(),
+            SettingsOverlay {
+                steerer_model: model.map(str::to_owned),
+                ..SettingsOverlay::default()
+            },
+        )
     }
 
     fn config_on(model: &str) -> SteererConfig {

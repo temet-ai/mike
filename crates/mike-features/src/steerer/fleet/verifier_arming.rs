@@ -171,8 +171,8 @@ fn criteria_source_decider(ctx: &FleetCtx, ph: &PersistHandle) -> Option<Decider
     Decider::for_point(
         &keyed,
         ph,
-        ctx.toggles.load().decisions,
-        &ctx.settings.load(),
+        ctx.toggles.toggles().decisions,
+        &ctx.settings.settings(),
         criteria_source_point::POINT,
     )
     .map(Decider::inline)

@@ -3,7 +3,6 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -13,10 +12,11 @@ use super::job::{self, Processed};
 use super::steer_apply::Steers;
 use super::{Conversation, notice, steering, token};
 use crate::change_feed::ChangeFeed;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_CONVERSATION;
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
@@ -24,6 +24,14 @@ pub(crate) const IDLE_POLL: Duration = Duration::from_secs(5);
 const BACKSTOP: Duration = Duration::from_secs(600);
 const MIN_WAIT: Duration = Duration::from_secs(1);
 const WATCHED: [RowChangedTable; 1] = [RowChangedTable::WrightReplyJobs];
+const WAITING_BEAT: Duration = Duration::from_secs(60);
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "wright_conversation",
+    Cadence::Event {
+        backstop: Some(BACKSTOP),
+    },
+)
+.role(LEASE_ROLE);
 
 static WAKE: LazyLock<Notify> = LazyLock::new(Notify::new);
 
@@ -69,7 +77,7 @@ pub fn spawn_conversation_worker(state: &AppState) {
         engine: Arc::new(EngineerAnswers::for_state(state)),
         persist,
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let feed = state.change_feed.clone();
     state
         .tracker
@@ -103,22 +111,36 @@ pub(crate) enum Next {
     Until(Option<DateTime<Utc>>),
 }
 
-async fn step(convo: &Conversation) -> Next {
-    if !convo.engine.available().await
-        || !convo.persist.holds_worker_role(LEASE_ROLE, IDLE_POLL).await
-    {
+async fn step(convo: &Conversation, record: &WorkerRecord) -> Next {
+    if !convo.engine.available().await {
+        record.skipped(Skip::CannotServe);
         return waiting_elsewhere(convo).await;
     }
+    if !convo.persist.holds_worker_role(LEASE_ROLE, IDLE_POLL).await {
+        record.skipped(Skip::LeaseHeldElsewhere);
+        return waiting_elsewhere(convo).await;
+    }
+    record.started();
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
     match tick(convo).await {
         Ok(Tick {
             processed: Processed::Idle,
-            ..
-        }) => match convo.persist.web().wright_reply_next_due().await {
-            Ok(due) => Next::Until(due),
-            Err(e) => failed(&e),
-        },
-        Ok(_) => Next::Now,
-        Err(e) => failed(&e),
+            steers_applied,
+        }) => {
+            record.ran(ran(steers_applied == 0)).await;
+            match convo.persist.web().wright_reply_next_due().await {
+                Ok(due) => Next::Until(due),
+                Err(e) => failed(&e),
+            }
+        }
+        Ok(_) => {
+            record.ran(ran(false)).await;
+            Next::Now
+        }
+        Err(e) => {
+            record.failed(&e.to_string(), ran(false)).await;
+            failed(&e)
+        }
     }
 }
 
@@ -148,24 +170,47 @@ pub(crate) fn idle_wait(next: Next, fed: bool, now: DateTime<Utc>) -> Duration {
     if fed { wait } else { wait.min(IDLE_POLL) }
 }
 
-async fn run(
-    convo: Conversation,
-    feed: ChangeFeed,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run(convo: Conversation, feed: ChangeFeed, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&convo.persist), WORKER).await;
     loop {
         let since = feed.generation();
-        let wait = if toggles.load().wright {
-            idle_wait(step(&convo).await, feed.is_fed(), Utc::now())
+        let wait = if toggles.toggles().wright {
+            idle_wait(step(&convo, &record).await, feed.is_fed(), Utc::now())
         } else {
+            record.skipped(Skip::ToggleOff);
             TOGGLE_POLL
         };
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled() => return,
-            () = WAKE.notified() => {}
-            _ = feed.wait_for_change(&WATCHED, since, wait) => {}
+        let woken = Woken {
+            feed: &feed,
+            since,
+            shutdown: &shutdown,
+            record: &record,
+        };
+        if !woken.wait(wait).await {
+            return;
+        }
+    }
+}
+
+struct Woken<'a> {
+    feed: &'a ChangeFeed,
+    since: crate::change_feed::Generation,
+    shutdown: &'a CancellationToken,
+    record: &'a WorkerRecord,
+}
+
+impl Woken<'_> {
+    async fn wait(&self, wait: Duration) -> bool {
+        let until = tokio::time::Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(tokio::time::Instant::now());
+            tokio::select! {
+                biased;
+                () = self.shutdown.cancelled() => return false,
+                () = WAKE.notified() => return true,
+                _ = self.feed.wait_for_change(&WATCHED, self.since, left) => return true,
+                () = tokio::time::sleep(WAITING_BEAT) => self.record.waiting(),
+            }
         }
     }
 }

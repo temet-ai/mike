@@ -37,3 +37,6 @@ pub mod steerer;
 pub mod store;
 pub mod weasel_intercept;
 pub mod workspace;
+
+#[cfg(test)]
+mod worker_records_tests;

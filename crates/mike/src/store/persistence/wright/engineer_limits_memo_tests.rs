@@ -5,14 +5,14 @@ use sqlx::postgres::PgListener;
 
 use super::LimitsPatch;
 use super::followups_tests::Env;
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 
 fn fed(handle: &PersistHandle) -> ChangeFeed {
     let feed = ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         Some(handle),
         rx,

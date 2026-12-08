@@ -35,7 +35,7 @@ pub async fn build_runner<'a>(
     Ok(Runner {
         backend,
         ledger: Ledger::new(state.persist().cloned())
-            .with_mail_briefs(state.feature_toggle_overlay.load().launch_brief)
+            .with_mail_briefs(state.in_force.toggles().launch_brief)
             .with_queue(super::queue::LocalQueue::default_dir()),
         config: launch,
         proxy: resolve_proxy_env(launch, cwd.as_deref()),

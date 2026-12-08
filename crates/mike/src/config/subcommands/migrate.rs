@@ -22,6 +22,7 @@ pub(super) async fn migrate_check(cli: CliOverrides) -> Result<()> {
     .await
     .context("migrate-check: could not connect to the target database")?;
     let assessment = migrations::assess(&pool).await;
+    super::migrate_builds::print_machine_builds(&pool).await;
     pool.close().await;
     let assessment = assessment.context("migrate-check: assessment query failed")?;
 

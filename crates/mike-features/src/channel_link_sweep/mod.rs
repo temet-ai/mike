@@ -9,9 +9,15 @@ use tokio::time::{Instant, MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 
 use crate::channel_link_settings::ChannelLinkSweepConfig;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec};
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "channel_link_sweep",
+    Cadence::Every(Duration::from_secs(60)),
+);
 
 const CANDIDATE_WINDOW_MINUTES: i64 = 120;
 const CANDIDATE_BACKSTOP: Duration = Duration::from_secs(600);
@@ -23,7 +29,7 @@ pub fn spawn_channel_link_sweep(state: &AppState) {
     };
 
     let cfg = state.config().sections.get::<ChannelLinkSweepConfig>();
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let shutdown = state.shutdown();
     let tracker = state.tracker.clone();
 
@@ -49,13 +55,14 @@ fn log_not_spawning_no_persistence() {
 async fn run(
     persist: PersistHandle,
     cfg: ChannelLinkSweepConfig,
-    toggles: std::sync::Arc<arc_swap::ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    toggles: crate::mike_state::InForce,
     shutdown: CancellationToken,
 ) {
     let mut ticker = interval(Duration::from_secs(cfg.interval_secs));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut queried_at: Option<Instant> = None;
     let mut scanned = std::collections::HashSet::new();
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
 
     loop {
         tokio::select! {
@@ -67,10 +74,11 @@ async fn run(
             }
 
             _ = ticker.tick() => {
-                if !wait_until_on(&toggles, |t| t.channel_link_sweep, &shutdown).await {
+                if !wait_until_on_recorded(&toggles, |t| t.channel_link_sweep, &shutdown, &record).await {
                     log_shutdown_signalled();
                     return;
                 }
+                record.started();
                 let query = candidates_may_be_new(&persist, queried_at);
                 if query {
                     queried_at = Some(Instant::now());
@@ -83,6 +91,7 @@ async fn run(
                     &mut scanned,
                 )
                 .await;
+                record.ran(Ran::scheduled(false, DueReason::Scheduled)).await;
             }
         }
     }

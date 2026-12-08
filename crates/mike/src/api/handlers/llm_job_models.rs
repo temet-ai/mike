@@ -24,7 +24,7 @@ fn job(job: &'static str, model: &str) -> JobModel {
 }
 
 pub(crate) fn steerer_job_models(state: &AppState) -> Vec<JobModel> {
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let policy = &overlay.llm_provider;
     let default = overlay.live_steerer_model(&state.config().steerer.model);
     let registry = state.steerer_registry.load();
@@ -68,7 +68,7 @@ pub(crate) async fn enabled_job_models(
     state: &AppState,
     toggles: &FeatureToggles,
 ) -> Vec<JobModel> {
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let policy = &overlay.llm_provider;
     let mut models = Vec::new();
     if toggles.steerer {
@@ -117,7 +117,7 @@ pub(crate) async fn enabled_job_models(
 }
 
 pub(crate) fn configured_model_refs(state: &AppState) -> Vec<ModelRef> {
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let relations = state
         .config()
         .sections

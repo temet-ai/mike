@@ -49,7 +49,7 @@ fn fed_owners() -> anyhow::Result<(super::Owners, crate::change_feed::ChangeFeed
     );
     let feed = crate::change_feed::ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    crate::change_feed::spawn_change_feed(
+    crate::change_feed::spawn_change_feed_for_tests(
         &feed,
         Some(&persist),
         rx,

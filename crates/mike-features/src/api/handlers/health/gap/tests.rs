@@ -143,13 +143,6 @@ fn health_without_a_reading_is_quiet_and_says_it_has_no_reading() {
 }
 
 #[test]
-fn alarm_degrades_an_ok_status_and_no_alarm_leaves_it() {
-    assert_eq!(apply_gap_alarm("ok", true), "degraded");
-    assert_eq!(apply_gap_alarm("ok", false), "ok");
-    assert_eq!(apply_gap_alarm("degraded", false), "degraded");
-}
-
-#[test]
 fn a_stale_reading_stops_alarming_once_its_sidecar_requests_are_no_longer_recent() {
     let reading = Stored {
         value: vec![session("stalled", 0, Some(100), Some(990))],

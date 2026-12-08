@@ -27,7 +27,7 @@ pub struct JudgeDeps<'a> {
     pub llm: &'a OpenRouterClient,
     pub key_slot: &'a crate::llm::key::OpenRouterKeySlot,
     pub config: &'a SteererConfig,
-    pub settings: &'a crate::settings::SharedSettingsOverlay,
+    pub settings: &'a crate::mike_state::InForce,
 }
 
 pub struct JudgeTurnCloseNowOutcome {
@@ -46,9 +46,7 @@ pub fn turn_close_fleet_ctx(deps: &JudgeDeps<'_>) -> FleetCtx {
         steerer_registry: Arc::new(ArcSwap::from_pointee(SteererRegistry::default())),
         llm: deps.llm.clone(),
         key_slot: deps.key_slot.clone(),
-        toggles: Arc::new(ArcSwap::from_pointee(
-            crate::feature_toggles::FeatureToggles::default(),
-        )),
+        toggles: crate::mike_state::InForce::default(),
         config: deps.config.clone(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),

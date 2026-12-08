@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::RemindersOutcome;
 use super::git_read_hint::{
     GitReadHintStage, hand_over, hint_reminder, is_git_read_command, last_turn_read_git,
@@ -144,9 +142,9 @@ fn no_hint_after_a_state_changing_git_command() {
 async fn enabled_with_change_record(on: bool) -> anyhow::Result<bool> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     let resolved: ResolvedToggles = (*state.resolve_session_toggles("hint-test")).clone();
     let filter_cfg = FilterConfig::default();
     let snapshot = LessonSnapshot::default();
@@ -176,10 +174,10 @@ async fn stage_runs_on_a_tool_loop_request_only_with_change_record_on() -> anyho
 async fn state_with(change_record: bool, served: bool) -> anyhow::Result<crate::state::AppState> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record = change_record;
     toggles.client_serves_git_read_hint = served;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 

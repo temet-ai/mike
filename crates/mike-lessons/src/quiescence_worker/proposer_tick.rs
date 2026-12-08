@@ -1,20 +1,28 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Utc;
 use serde_json::Value;
 
 use crate::config::steerer::SteererConfig;
 use crate::lesson_proposer::{self, ProposerDeps, ProposerSettings};
 use crate::llm::key::OpenRouterKeySlot;
 use crate::llm::{LlmRole, LlmUsageSink, OpenRouterClient};
-use crate::memory_workers::{self, LESSON_PROPOSER, Skip};
+use crate::memory_workers::{LESSON_PROPOSER, Skip};
 use crate::semantic::SemanticConfig;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec, find_or_open};
 
 use super::sweep::SweepContext;
 
 pub const PROPOSER_EVERY_TICKS: u64 = 5;
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    LESSON_PROPOSER,
+    Cadence::Every(Duration::from_secs(
+        super::SWEEP_INTERVAL.as_secs() * PROPOSER_EVERY_TICKS,
+    )),
+)
+.role(&crate::worker_roles::LESSON_PROPOSER);
 
 pub fn is_proposer_tick(tick: u64) -> bool {
     tick > 0 && tick.is_multiple_of(PROPOSER_EVERY_TICKS)
@@ -58,10 +66,17 @@ pub async fn semantic_config(persist: &PersistHandle) -> SemanticConfig {
 }
 
 pub async fn run_proposer_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
-    let now = Utc::now();
+    let record = find_or_open(Some(ctx.persist), WORKER).await;
     match proposer_pass(ctx, toggle_on).await {
-        Ok(counts) => memory_workers::record_ran(LESSON_PROPOSER, Utc::now(), &counts),
-        Err(reason) => memory_workers::record_skip(LESSON_PROPOSER, now, reason),
+        Ok(counts) => {
+            let empty = counts
+                .as_object()
+                .is_none_or(|map| map.values().all(|v| v == 0));
+            record
+                .ran(Ran::scheduled(empty, DueReason::Scheduled))
+                .await;
+        }
+        Err(reason) => record.skipped(reason.recorded()),
     }
 }
 
@@ -92,7 +107,7 @@ async fn proposer_pass(ctx: &SweepContext<'_>, toggle_on: bool) -> Result<Value,
         settings: &settings,
         decisions: Some(&env),
     };
-    memory_workers::mark_running(LESSON_PROPOSER, Utc::now());
+    find_or_open(Some(ctx.persist), WORKER).await.started();
     let pass = lesson_proposer::full_pass::run_full_pass(&deps).await;
     Ok(pass.counts())
 }

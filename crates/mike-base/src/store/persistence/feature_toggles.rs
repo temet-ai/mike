@@ -35,6 +35,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.reload_own_write().await;
 
             Ok(())
         })
@@ -64,6 +65,7 @@ impl PersistHandle {
             .await?;
             let ids = super::change_log::own_change_ids(&mut tx).await?;
             tx.commit().await?;
+            self.reload_own_write().await;
             Ok(ids)
         })
         .await

@@ -64,7 +64,7 @@ async fn build_user_message(
 }
 
 fn note_limits(window: &EvalWindow<'_>) -> NoteLimits {
-    NoteLimits::from_settings(&window.ctx.settings.load())
+    NoteLimits::from_settings(&window.ctx.settings.settings())
 }
 
 async fn window_session_block(window: &EvalWindow<'_>, state: &mut WindowState<'_>) -> String {

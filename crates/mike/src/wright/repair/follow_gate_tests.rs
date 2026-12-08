@@ -3,13 +3,13 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{FOLLOW_BACKSTOP, FollowGate, TickReport};
-use crate::change_feed::{ChangeFeed, spawn_change_feed};
+use crate::change_feed::{ChangeFeed, spawn_change_feed_for_tests};
 use crate::store::models::RowChangedTable;
 
 fn fed() -> ChangeFeed {
     let feed = ChangeFeed::new();
     let (_tx, rx) = tokio::sync::broadcast::channel(4);
-    spawn_change_feed(
+    spawn_change_feed_for_tests(
         &feed,
         None,
         rx,

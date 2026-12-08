@@ -158,12 +158,12 @@ async fn investigate_second_start_is_busy_and_daily_limit_refuses() -> anyhow::R
     .await?;
     expire(&rig.ctx.persist, answer.investigation_id).await?;
     wait(answer).await;
-    rig.ctx.toggles.store(std::sync::Arc::new(
-        crate::feature_toggles::FeatureToggles {
+    rig.ctx
+        .toggles
+        .set_toggles(crate::feature_toggles::FeatureToggles {
             wright: false,
             ..crate::feature_toggles::FeatureToggles::default()
-        },
-    ));
+        });
     assert!(matches!(
         start_run(&rig.ctx, request()).await,
         Err(StartRefused::Disabled)

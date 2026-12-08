@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
+use super::control::{self, Control};
 use super::jobs::{JOBS, Job, KIT_REVIEWS, PROMOTE};
 use super::schedule::Cadence;
-use super::status::{self, JobStatus, Trigger};
 use super::{Schedule, Worker, run_now};
 
 const NEVER_OPEN: Cadence = Cadence {
@@ -42,13 +42,22 @@ fn checkout(body: &str) -> anyhow::Result<tempfile::TempDir> {
     Ok(dir)
 }
 
+const MARKS_ITS_RUN: &str = "touch \"$(dirname \"$0\")/ran.marker\"";
+
+fn marker(dir: &tempfile::TempDir) -> PathBuf {
+    let script = dir.path().join(PROMOTE.script);
+    script
+        .parent()
+        .map_or_else(|| dir.path().to_path_buf(), std::path::Path::to_path_buf)
+        .join("ran.marker")
+}
+
 fn worker(job: &'static Job, root: PathBuf, enabled: bool) -> Worker {
-    status::update(job.name, |s| {
-        *s = JobStatus {
+    control::update(job.name, |s| {
+        *s = Control {
             started: true,
-            enabled,
             root: Some(root.clone()),
-            ..JobStatus::default()
+            ..Control::default()
         };
     });
     Worker {
@@ -56,6 +65,7 @@ fn worker(job: &'static Job, root: PathBuf, enabled: bool) -> Worker {
         root,
         persist: None,
         machine: None,
+        record: None,
         shutdown: CancellationToken::new(),
         schedule: Schedule::default(),
         enabled,
@@ -64,36 +74,43 @@ fn worker(job: &'static Job, root: PathBuf, enabled: bool) -> Worker {
 
 #[tokio::test]
 async fn tick_after_a_run_now_request_runs_the_job_once_as_manual() -> anyhow::Result<()> {
-    let dir = checkout("echo ran by hand")?;
+    let dir = checkout(MARKS_ITS_RUN)?;
     let mut worker = worker(&MANUAL_ONLY, dir.path().to_path_buf(), true);
+    worker.restore().await;
     run_now::request_job_run(&MANUAL_ONLY, Utc::now()).map_err(|r| anyhow::anyhow!(r.message))?;
     worker.tick().await;
-    let after = status::snapshot(MANUAL_ONLY.name);
-    let Some(run) = after.last_run.clone() else {
-        anyhow::bail!("the requested run was not recorded: {after:?}");
-    };
-    assert_eq!(run.trigger, Trigger::Manual);
-    assert_eq!(run.tail, vec!["ran by hand".to_owned()]);
+    assert!(
+        marker(&dir).exists(),
+        "the requested run ran the job's script"
+    );
+    std::fs::remove_file(marker(&dir))?;
+    let after = control::control(MANUAL_ONLY.name);
     assert_eq!(after.run_requested_at, None);
     assert_eq!(after.running_since, None);
-    assert_eq!(after.last_scheduled_started_at, None);
-    assert_eq!(after.last_started_at, Some(run.started_at));
+    assert!(worker.record.is_none());
     worker.tick().await;
-    assert_eq!(status::snapshot(MANUAL_ONLY.name).last_run, Some(run));
+    assert_eq!(control::control(MANUAL_ONLY.name).running_since, None);
+    assert!(!marker(&dir).exists(), "the request ran the job once");
+    assert!(worker.schedule.consecutive_failures() == 0);
     Ok(())
 }
 
 #[tokio::test]
 async fn tick_for_a_turned_off_job_drops_the_request_without_running() -> anyhow::Result<()> {
-    let dir = checkout("echo should not run")?;
+    let dir = checkout(MARKS_ITS_RUN)?;
     let mut worker = worker(&TURNED_OFF, dir.path().to_path_buf(), true);
+    let in_force = crate::mike_state::InForce::default();
+    control::install_in_force(&in_force);
     run_now::request_job_run(&TURNED_OFF, Utc::now()).map_err(|r| anyhow::anyhow!(r.message))?;
-    worker.enabled = false;
+    in_force.set_shared_for_tests(TURNED_OFF.enabled_key, serde_json::json!(false));
     worker.tick().await;
-    let after = status::snapshot(TURNED_OFF.name);
-    assert_eq!(after.run_requested_at, None);
-    assert_eq!(after.last_run, None);
-    assert!(!after.enabled);
+    assert_eq!(control::control(TURNED_OFF.name).run_requested_at, None);
+    assert!(
+        !marker(&dir).exists(),
+        "a turned-off job's script never runs"
+    );
+    assert!(!worker.enabled);
+    assert!(!control::enabled(&TURNED_OFF));
     Ok(())
 }
 
@@ -103,11 +120,10 @@ async fn tick_without_a_scripts_folder_drops_the_request_without_running() -> an
     let mut worker = worker(&NO_SCRIPTS, dir.path().to_path_buf(), true);
     run_now::request_job_run(&NO_SCRIPTS, Utc::now()).map_err(|r| anyhow::anyhow!(r.message))?;
     worker.tick().await;
-    let after = status::snapshot(NO_SCRIPTS.name);
+    let after = control::control(NO_SCRIPTS.name);
     assert!(after.script_dir_missing);
     assert_eq!(after.run_requested_at, None);
-    assert_eq!(after.last_run, None);
-    assert_eq!(after.last_started_at, None);
+    assert_eq!(after.running_since, None);
     Ok(())
 }
 

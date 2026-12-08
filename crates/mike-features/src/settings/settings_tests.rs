@@ -29,7 +29,7 @@ fn settings_meta_enum_variants_non_empty() {
 }
 
 #[test]
-fn settings_overlay_defaults_match_toggle_off_by_default_contract() {
+fn settings_defaults_match_toggle_off_by_default_contract() {
     let features = SettingsOverlay::default().features;
     assert!(
         !features.get::<RemindersOverlay>().inject_lessons,
@@ -142,10 +142,10 @@ async fn machine_settings_service(
     url: &str,
 ) -> anyhow::Result<std::sync::Arc<service::SettingsService>> {
     let handle = crate::store::persistence::PersistHandle::connect(url).await?;
-    let overlay = std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(SettingsOverlay::default()));
+    let in_force = crate::mike_state::InForce::default();
     let write_lock =
         std::sync::Arc::new(tokio::sync::Mutex::new(crate::config::SettingsWriteGuard));
-    service::SettingsService::reconcile_on_startup(overlay, write_lock, handle).await
+    service::SettingsService::reconcile_on_startup(in_force, write_lock, handle).await
 }
 
 #[tokio::test]

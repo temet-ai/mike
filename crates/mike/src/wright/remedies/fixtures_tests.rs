@@ -11,7 +11,6 @@ use super::Owners;
 use crate::config::{FilterWriteGuard, SettingsWriteGuard};
 use crate::filter::FilterConfig;
 use crate::filter::service::{FilterRuleCreateInput, FilterService};
-use crate::settings::SettingsOverlay;
 use crate::settings::service::SettingsService;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
@@ -35,9 +34,8 @@ pub(super) struct Env {
 
 pub(super) async fn owners_for(url: &str) -> anyhow::Result<Owners> {
     let persist = PersistHandle::connect(url).await?;
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
     let settings = SettingsService::reconcile_on_startup(
-        overlay,
+        crate::mike_state::InForce::default(),
         Arc::new(Mutex::new(SettingsWriteGuard)),
         persist.clone(),
     )

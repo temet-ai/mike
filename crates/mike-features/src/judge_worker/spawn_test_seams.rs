@@ -22,10 +22,7 @@ pub async fn run_judge_once_with_breaker(
     state: &AppState,
     breaker: &mut CircuitBreaker,
 ) -> anyhow::Result<usize> {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
     let Some(persist) = state.persist.clone() else {
         return Ok(0);
     };
@@ -33,7 +30,7 @@ pub async fn run_judge_once_with_breaker(
         return Ok(0);
     };
     let judge_cfg = state.config().steerer.judge.clone();
-    let live_settings = state.settings_overlay.load();
+    let live_settings = state.in_force.settings();
     let runtime =
         resolve_turn_judge_runtime(&live_settings, &judge_cfg, &state.config().steerer.model);
     let Some(effective_llm) =
@@ -56,7 +53,7 @@ pub async fn run_judge_once_with_breaker(
         decisions: crate::llm::decisions::point::Decider::for_point(
             &effective_llm,
             &persist,
-            state.feature_toggle_overlay.load().decisions,
+            state.in_force.toggles().decisions,
             &live_settings,
             crate::analysis::judge::jev::POINT,
         ),
@@ -87,10 +84,7 @@ pub async fn run_judge_sweeps_and_report_breaker_tripped(
 }
 
 pub async fn run_live_judge_once(state: &AppState) -> anyhow::Result<(usize, usize)> {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
     let (Some(persist), Some(llm)) = (state.persist.clone(), state.judge_llm.clone()) else {
         return Ok((0, 0));
     };
@@ -104,7 +98,7 @@ pub async fn run_live_judge_once(state: &AppState) -> anyhow::Result<(usize, usi
         Duration::from_secs(judge_cfg.circuit_breaker_cooldown_base_secs),
         Duration::from_secs(judge_cfg.circuit_breaker_cooldown_max_secs),
     );
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let shared = LiveJudgeShared::default();
     let tick = LiveTick {
         persist: &persist,
@@ -112,7 +106,7 @@ pub async fn run_live_judge_once(state: &AppState) -> anyhow::Result<(usize, usi
         shared: &shared,
         overlay: &overlay,
         judge_cfg: &judge_cfg,
-        decisions_on: state.feature_toggle_overlay.load().decisions,
+        decisions_on: state.in_force.toggles().decisions,
     };
     let LiveTickReport {
         promoted, rejudged, ..
@@ -138,10 +132,7 @@ pub async fn run_immediate_once(
     session_uuid: &str,
     human_prompt: &str,
 ) -> anyhow::Result<usize> {
-    crate::llm::limiter::install_runtime(
-        state.settings_overlay.clone(),
-        state.llm_usage_sink.clone(),
-    );
+    crate::llm::limiter::install_runtime(state.in_force.clone(), state.llm_usage_sink.clone());
     let (Some(persist), Some(llm)) = (state.persist.clone(), state.judge_llm.clone()) else {
         return Ok(0);
     };
@@ -150,8 +141,8 @@ pub async fn run_immediate_once(
         persist,
         llm,
         key_slot: state.steerer_openrouter_key.clone(),
-        toggles: state.feature_toggle_overlay.clone(),
-        settings: state.settings_overlay.clone(),
+        toggles: state.in_force.clone(),
+        settings: state.in_force.clone(),
         shared: LiveJudgeShared::default(),
         judge_cfg: judge_cfg.clone(),
         shutdown: state.shutdown(),

@@ -50,7 +50,7 @@ async fn insert(
                 + chrono::Duration::minutes(window.ctx.config.payload_ttl_minutes),
             verdict_json: Some(verdict_json),
             operator_turn_id: Some(scope.operator_turn_id),
-            bundle_id: window.ctx.settings.load().bundles.steerer(steerer.id),
+            bundle_id: window.ctx.settings.settings().bundles.steerer(steerer.id),
             delivery_channel: plan.channel(),
             addressed_to: Some("session"),
             deliver_after: plan.deliver_after(),

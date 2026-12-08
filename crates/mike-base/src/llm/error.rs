@@ -47,6 +47,11 @@ pub enum LlmError {
         provider: &'static str,
         missing: String,
     },
+
+    #[error(
+        "OpenRouter key {scope} is out of credit (HTTP 402 within the last 15 minutes); no paid OpenRouter call until a top-up or a later success clears it"
+    )]
+    OutOfCredit { scope: String },
 }
 
 impl LlmError {
@@ -58,6 +63,7 @@ impl LlmError {
                 | LlmError::SpendCeilingExceeded { .. }
                 | LlmError::ProviderUnavailable { .. }
                 | LlmError::UsageLimited { .. }
+                | LlmError::OutOfCredit { .. }
         )
     }
 

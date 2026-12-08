@@ -4,13 +4,14 @@ use arc_swap::ArcSwapOption;
 
 pub mod budget;
 pub mod health;
+pub mod load_row;
 pub mod read;
 pub mod report;
 pub mod snapshot;
 pub mod worker;
 
 pub use report::DbCostReport;
-pub use worker::spawn_db_cost_monitor;
+pub use worker::{WORKER, spawn_db_cost_monitor};
 
 static REPORT: ArcSwapOption<DbCostReport> = ArcSwapOption::const_empty();
 

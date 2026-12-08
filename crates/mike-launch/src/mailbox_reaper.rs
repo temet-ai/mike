@@ -8,6 +8,7 @@ use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::proxy_event::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::gone_closure::GoneSweep;
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec};
 
 const REAP_INTERVAL: Duration = Duration::from_secs(300);
 const CHANGE_WAIT: Duration = Duration::from_secs(3600);
@@ -18,6 +19,8 @@ const MAIL: [RowChangedTable; 1] = [RowChangedTable::MailboxMessages];
 /// close: a registration released on another machine is caught within this.
 const GONE_BACKSTOP: Duration = Duration::from_secs(600);
 const GONE_WATCHED: [RowChangedTable; 1] = [RowChangedTable::LaunchLaunches];
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("mailbox_reaper", Cadence::Every(REAP_INTERVAL));
 
 /// Decides whether a reaper tick sweeps for gone launches. A launch closes when
 /// its registration is released, or when time passes with its session quiet; the
@@ -70,14 +73,15 @@ pub async fn close_gone_launches(persist: &PersistHandle) -> Option<GoneSweep> {
     }
 }
 
-async fn sweep_if_due(persist: &PersistHandle, feed: &ChangeFeed, gate: &mut GoneGate) {
+async fn sweep_if_due(persist: &PersistHandle, feed: &ChangeFeed, gate: &mut GoneGate) -> bool {
     if !gate.should_sweep(persist, feed, chrono::Utc::now()) {
-        return;
+        return false;
     }
     let since = feed.generation();
     if let Some(sweep) = close_gone_launches(persist).await {
         gate.swept(since, sweep.next_due);
     }
+    true
 }
 
 fn log_closed(closed: u64) {
@@ -102,6 +106,7 @@ pub fn spawn_mailbox_reaper(state: &BaseState) {
     let feed = state.change_feed.clone();
 
     tracker.spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut gone = GoneGate::default();
         let mut ticker = interval(REAP_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -116,11 +121,15 @@ pub fn spawn_mailbox_reaper(state: &BaseState) {
                 }
                 () = due.next_change(&feed) => {}
                 _ = ticker.tick() => {
-                    sweep_if_due(&persist, &feed, &mut gone).await;
-                    if due.is_due(&feed, chrono::Utc::now()) {
+                    record.started();
+                    let swept_gone = sweep_if_due(&persist, &feed, &mut gone).await;
+                    let mail_due = due.is_due(&feed, chrono::Utc::now());
+                    if mail_due {
                         due.checked(&feed);
                         sweep_mail(&state, &persist, &mut due).await;
                     }
+                    let empty = !swept_gone && !mail_due;
+                    record.ran(Ran::scheduled(empty, DueReason::Scheduled)).await;
                 }
             }
         }

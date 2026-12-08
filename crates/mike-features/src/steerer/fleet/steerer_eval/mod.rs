@@ -143,7 +143,7 @@ async fn dispatch_rows(window: &EvalWindow<'_>, steerer: &Steerer) -> Vec<uuid::
         return Vec::new();
     };
     let questions = vec![window.eval_inputs.question.clone()];
-    let bundle_id = window.ctx.settings.load().bundles.steerer(steerer.id);
+    let bundle_id = window.ctx.settings.settings().bundles.steerer(steerer.id);
     recorder.dispatch(steerer, &questions, bundle_id).await
 }
 
@@ -288,7 +288,7 @@ async fn build_recorder<'a>(
     Some(Recorder {
         persist,
         scope,
-        retain_pass_verdicts: ctx.settings.load().steerer_retain_pass_verdicts,
+        retain_pass_verdicts: ctx.settings.settings().steerer_retain_pass_verdicts,
     })
 }
 

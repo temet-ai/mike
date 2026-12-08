@@ -195,10 +195,10 @@ impl CallLimiter {
 
     pub fn install_runtime(
         &self,
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
+        in_force: crate::mike_state::InForce,
         sink: Option<Arc<dyn LlmUsageSink>>,
     ) {
-        self.source.store(Arc::new(LimitSource::Overlay(overlay)));
+        self.source.store(Arc::new(LimitSource::InForce(in_force)));
         self.set_spend_source(sink);
     }
 
@@ -452,11 +452,8 @@ impl LlmUsageSink for DecisionSpend {
     }
 }
 
-pub fn install_runtime(
-    overlay: Arc<ArcSwap<SettingsOverlay>>,
-    sink: Option<Arc<dyn LlmUsageSink>>,
-) {
-    global_limiter().install_runtime(overlay, sink);
+pub fn install_runtime(in_force: crate::mike_state::InForce, sink: Option<Arc<dyn LlmUsageSink>>) {
+    global_limiter().install_runtime(in_force, sink);
 }
 
 #[cfg(any(test, feature = "test-seams"))]

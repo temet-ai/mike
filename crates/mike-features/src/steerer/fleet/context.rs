@@ -25,12 +25,12 @@ pub struct FleetArgs {
     pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,
     pub llm: OpenRouterClient,
     pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: crate::mike_state::InForce,
     pub config: SteererConfig,
     pub shutdown: CancellationToken,
     pub remote_control_streams: crate::proxy::remote_control::ReplyStreams,
     pub injection_gate: Arc<crate::injection::InjectionGate>,
-    pub settings: crate::settings::SharedSettingsOverlay,
+    pub settings: crate::mike_state::InForce,
     pub live_config: Option<Arc<crate::config::live::LiveConfig>>,
 }
 
@@ -41,12 +41,12 @@ pub struct FleetCtx {
     pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,
     pub llm: OpenRouterClient,
     pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: crate::mike_state::InForce,
     pub config: SteererConfig,
     pub shutdown: CancellationToken,
     pub remote_control_streams: crate::proxy::remote_control::ReplyStreams,
     pub injection_gate: Arc<crate::injection::InjectionGate>,
-    pub settings: crate::settings::SharedSettingsOverlay,
+    pub settings: crate::mike_state::InForce,
 }
 
 impl FleetCtx {

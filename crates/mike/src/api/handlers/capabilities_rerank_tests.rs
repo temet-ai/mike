@@ -10,6 +10,7 @@ async fn rerank_row(state: &AppState) -> anyhow::Result<CapabilityRow> {
         .capabilities
         .into_iter()
         .find(|row| row.id == "rerank")
+        .map(|out| out.row)
         .ok_or_else(|| anyhow::anyhow!("capabilities response must carry a rerank row"))
 }
 

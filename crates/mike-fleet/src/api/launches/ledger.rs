@@ -42,7 +42,7 @@ fn done(result: Result<(), PersistError>) -> Response {
 }
 
 pub async fn hello(State(state): State<BaseState>) -> Json<LedgerHello> {
-    let launch_brief = state.feature_toggle_overlay.load().launch_brief;
+    let launch_brief = state.in_force.toggles().launch_brief;
     let (database, settings) = match state.persist() {
         Some(handle) => (
             true,

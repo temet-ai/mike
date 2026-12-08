@@ -1,17 +1,16 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::change_feed::{ChangeFeed, Generation};
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec, find_or_open};
 
 pub(crate) mod already_fixed;
 pub(crate) mod attempt;
@@ -112,6 +111,7 @@ const TOGGLE_POLL: Duration = Duration::from_secs(15);
 const FOLLOW_BACKSTOP: Duration = Duration::from_secs(10 * 60);
 const BACKOFF_FIRST: Duration = Duration::from_secs(5 * 60);
 const BACKOFF_MAX: Duration = Duration::from_secs(4 * 60 * 60);
+pub const WORKER: WorkerSpec = WorkerSpec::new("wright_repair", Cadence::Every(TICK));
 
 pub(crate) struct RepairContext<R, E, B> {
     pub(crate) persist: PersistHandle,
@@ -184,8 +184,47 @@ where
     E: RepairEngineer,
     B: LiveBuild,
 {
+    let record = find_or_open(Some(&ctx.persist), WORKER).await;
+    let fix_host = match is_fix_host(ctx).await {
+        Ok(fix_host) => fix_host,
+        Err(e) => return Err(failed(&record, e).await),
+    };
+    if fix_host {
+        record.started();
+    }
+    match tick_work(ctx, fix_host, claims_open, follow_due).await {
+        Ok(report) if fix_host => {
+            let ran = Ran::scheduled(report == TickReport::default(), DueReason::Scheduled);
+            record.ran(ran).await;
+            Ok(report)
+        }
+        Ok(report) => {
+            record.skipped(Skip::NotFixHost);
+            Ok(report)
+        }
+        Err(e) => Err(failed(&record, e).await),
+    }
+}
+
+async fn failed(record: &WorkerRecord, error: PersistError) -> PersistError {
+    let ran = Ran::scheduled(false, DueReason::Scheduled);
+    record.failed(&error.to_string(), ran).await;
+    error
+}
+
+async fn tick_work<R, E, B>(
+    ctx: &RepairContext<R, E, B>,
+    fix_host: bool,
+    claims_open: bool,
+    follow_due: bool,
+) -> Result<TickReport, PersistError>
+where
+    R: CommandRunner,
+    E: RepairEngineer,
+    B: LiveBuild,
+{
     let mut report = TickReport::default();
-    if is_fix_host(ctx).await? {
+    if fix_host {
         host_work(ctx, claims_open, &mut report).await?;
     }
     if follow_due || report.attempted.is_some() || !report.batches.is_empty() {
@@ -323,12 +362,12 @@ struct Worker {
 }
 
 impl Worker {
-    async fn iteration(&mut self) {
+    async fn iteration(&mut self, record: &WorkerRecord) {
         if self.ctx.is_none() {
             self.ctx = live_context(&self.persist, &mut self.engineer, &self.shutdown).await;
         }
         let Some(ctx) = self.ctx.as_ref() else {
-            return;
+            return record.skipped(Skip::NoCheckout);
         };
         if !self.recovered {
             self.recovered = recovered(ctx).await;
@@ -402,16 +441,14 @@ fn log_tick(report: &TickReport) {
     }
 }
 
-async fn run(
-    mut worker: Worker,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run(mut worker: Worker, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&worker.persist), WORKER).await;
     loop {
-        let pause = if toggles.load().wright {
-            worker.iteration().await;
+        let pause = if toggles.toggles().wright {
+            worker.iteration(&record).await;
             TICK
         } else {
+            record.skipped(Skip::ToggleOff);
             TOGGLE_POLL
         };
         tokio::select! {
@@ -435,7 +472,7 @@ pub fn spawn_wright_repair_worker(state: &AppState) {
         backoff: Backoff::new(),
         gate: FollowGate::default(),
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     state.tracker.spawn(run(worker, toggles, state.shutdown()));
     tracing::info!(
         tick_secs = TICK.as_secs(),

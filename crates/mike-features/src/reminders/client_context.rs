@@ -85,8 +85,8 @@ async fn gather(
     let toggles = state.resolve_session_toggles(session_id);
     let serves = |key| crate::state::client_serves(state, key);
     let wants_briefing = toggles.workspace_briefing && serves("client_serves_workspace_briefing");
-    let wants_tail = state.feature_toggle_overlay.load().change_record_tail
-        && serves("client_serves_change_record_tail");
+    let wants_tail =
+        state.in_force.toggles().change_record_tail && serves("client_serves_change_record_tail");
     let wants_findings = toggles.reminders && serves("client_serves_reminders");
     let (state, id, project) = (
         state.clone(),

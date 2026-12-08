@@ -13,6 +13,7 @@ use crate::base_state::BaseState;
 use crate::change_feed::{ChangeFeed, Generation};
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
 const IDLE_BACKSTOP: Duration = Duration::from_secs(120);
@@ -24,6 +25,13 @@ const UNBOUND_WATCHED: [RowChangedTable; 1] = [RowChangedTable::RuntimeThreads];
 const MIRROR_BATCH: i64 = 200;
 const DELIVER_BATCH: i64 = 100;
 
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "mail_outbox",
+    Cadence::Event {
+        backstop: Some(IDLE_BACKSTOP),
+    },
+);
+
 pub fn spawn_mail_outbox(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
         tracing::debug!("mail_outbox: no persistence, not spawning");
@@ -32,11 +40,17 @@ pub fn spawn_mail_outbox(state: &BaseState) {
     let shutdown = state.shutdown();
     let feed = state.change_feed.clone();
     state.tracker.spawn(async move {
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut bindings = Bindings::default();
         let mut backlog = Backlog::default();
         loop {
             let since = feed.generation();
+            record.started();
             let wait = pass(&persist, &feed, &mut bindings, &mut backlog, since).await;
+            let empty = matches!(wait, Wait::Change(_));
+            record
+                .ran(Ran::scheduled(empty, DueReason::Scheduled))
+                .await;
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,

@@ -227,7 +227,7 @@ pub async fn patch_fleet(
                 .transition_fleet_state(&saved.row, STATE_READY, None, None)
                 .await?
                 .ok_or_else(|| DefinitionError::Changed(saved.row.slug.clone()))?;
-            if state.feature_toggle_overlay.load().fleet_auto_start {
+            if state.in_force.toggles().fleet_auto_start {
                 launch(&state, persist, &ready).await?;
             }
         }

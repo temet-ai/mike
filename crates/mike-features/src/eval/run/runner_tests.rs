@@ -149,14 +149,15 @@ async fn request(handle: &PersistHandle) -> anyhow::Result<StartRequest> {
 }
 
 fn allow_every_judge_call() {
-    let overlay = std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(
+    let in_force = crate::mike_state::InForce::new(
+        crate::feature_toggles::FeatureToggles::default(),
         crate::settings::SettingsOverlay {
             llm_ceiling_max_calls: 1000,
             llm_rate_limit_per_minute: 1000,
             ..crate::settings::SettingsOverlay::default()
         },
-    ));
-    crate::llm::limiter::install_runtime(overlay, None);
+    );
+    crate::llm::limiter::install_runtime(in_force, None);
     crate::llm::limiter::reset_global_for_tests();
 }
 

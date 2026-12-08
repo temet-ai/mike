@@ -9,6 +9,7 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::{
     PersistError, PersistHandle, project_knowledge::KnowledgeEmbeddingSource,
 };
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -317,11 +318,20 @@ fn log_rekeyed(rows: u64) {
     }
 }
 
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "knowledge_embedding",
+    Cadence::Every(Duration::from_secs(
+        crate::knowledge_settings::meta_knowledge_embedding::DEFAULT_INTERVAL_SECS,
+    )),
+)
+.role(LEASE_ROLE);
+
 pub async fn run(
     persist: PersistHandle,
     service: EmbeddingService,
     shutdown: tokio_util::sync::CancellationToken,
 ) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     rekey_at_start(&persist, &service).await;
     let mut breaker = CircuitBreaker::new(3, Duration::from_secs(30), Duration::from_secs(300));
     let mut upkeep = SweepUpkeep::default();
@@ -332,21 +342,43 @@ pub async fn run(
             _ = shutdown.cancelled() => return,
             _ = tokio::time::sleep(wait) => {
                 wait = KnowledgeSweepSettings::load(&persist).await.interval;
-                sweep_logging_errors(&persist, &service, &mut breaker, &mut upkeep, wait).await;
+                let sweep = SweepCtx { persist: &persist, service: &service, record: &record };
+                sweep_logging_errors(&sweep, &mut breaker, &mut upkeep, wait).await;
             }
         }
     }
 }
 
+struct SweepCtx<'a> {
+    persist: &'a PersistHandle,
+    service: &'a EmbeddingService,
+    record: &'a WorkerRecord,
+}
+
 async fn sweep_logging_errors(
-    persist: &PersistHandle,
-    service: &EmbeddingService,
+    ctx: &SweepCtx<'_>,
     breaker: &mut CircuitBreaker,
     upkeep: &mut SweepUpkeep,
     lease_interval: Duration,
 ) {
-    if let Err(error) = lead_sweep(persist, service, breaker, upkeep, lease_interval).await {
-        tracing::warn!(%error, "knowledge embedding sweep failed");
+    let ran = Ran::scheduled(false, DueReason::Scheduled);
+    match lead_sweep(ctx.persist, ctx.service, breaker, upkeep, lease_interval).await {
+        Ok(true) => ctx.record.ran(ran).await,
+        Ok(false) => ctx.record.skipped(stand_down_reason(ctx.service, breaker)),
+        Err(error) => {
+            tracing::warn!(%error, "knowledge embedding sweep failed");
+            ctx.record.failed(&error.to_string(), ran).await;
+        }
+    }
+}
+
+fn stand_down_reason(service: &EmbeddingService, breaker: &CircuitBreaker) -> Skip {
+    if !service.is_available() {
+        Skip::CannotServe
+    } else if breaker.should_skip(Instant::now()) {
+        Skip::BreakerOpen
+    } else {
+        Skip::LeaseHeldElsewhere
     }
 }
 

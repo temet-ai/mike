@@ -13,6 +13,11 @@ use super::inject::{PushDeps, push_source, try_push_reminder};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10);
 
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "repush_sweep",
+    crate::worker_state::Cadence::Every(SWEEP_INTERVAL),
+);
+
 pub fn spawn_repush_sweep(state: &AppState) {
     if state.persist().is_none() {
         log_not_spawning_no_persistence();
@@ -46,11 +51,19 @@ async fn run(deps: PushDeps, shutdown: CancellationToken) {
     let mut ticker = interval(SWEEP_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut unreachable = Unreachable::default();
+    let record = crate::worker_state::record(deps.persist.as_ref(), WORKER).await;
     loop {
         tokio::select! {
             () = shutdown.cancelled() => return,
             _ = ticker.tick() => {
-                sweep_once(&deps, &mut unreachable).await;
+                record.started();
+                let pushed = sweep_once(&deps, &mut unreachable).await;
+                record
+                    .ran(crate::worker_state::Ran::scheduled(
+                        pushed == 0,
+                        crate::worker_state::DueReason::Scheduled,
+                    ))
+                    .await;
             }
         }
     }

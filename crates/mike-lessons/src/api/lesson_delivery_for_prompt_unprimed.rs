@@ -36,10 +36,10 @@ impl MemoSource for Answers {
 
 async fn lessons_on() -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.mod_lesson_delivery = true;
     toggles.recall_injector = true;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     state.lesson_cache.store(Arc::new(
         crate::lesson_cache::LessonSnapshot::from_topic_fixtures(
             PROJECT_ID,
@@ -59,12 +59,12 @@ async fn lessons_on() -> anyhow::Result<AppState> {
     ));
     crate::features_settings::register();
     state
-        .settings_overlay
-        .store(Arc::new(crate::settings::apply_db_rows_to_overlay(
+        .in_force
+        .set_settings(crate::settings::apply_db_rows_to_overlay(
             [("reminders.inject_lessons".to_owned(), json!(true))]
                 .into_iter()
                 .collect(),
-        )));
+        ));
     Ok(state)
 }
 
