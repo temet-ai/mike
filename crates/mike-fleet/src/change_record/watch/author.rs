@@ -344,7 +344,7 @@ async fn named_from(
         return Ok(who);
     }
     let paths = (git.root(), change.relative_path, change.absolute_path);
-    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell).await? {
+    if let Some(who) = super::author_named::named_shell(persist, paths, change.shell, runs).await? {
         return Ok(who);
     }
     let naming: Vec<ToolCallNaming> = calls
@@ -433,41 +433,6 @@ async fn proven_late_by_content(
     let after = blob_text(git, change.after_sha).await?;
     let before = blob_text(git, change.before_sha).await;
     proven_late(calls, at, before.as_deref(), &after)
-}
-
-pub async fn of_shell(
-    persist: &PersistHandle,
-    checkout: &str,
-    shell: Window,
-) -> Result<Authorship, PersistError> {
-    of_shell_with(persist, checkout, shell, None).await
-}
-
-pub async fn of_shell_with(
-    persist: &PersistHandle,
-    checkout: &str,
-    shell: Window,
-    decider: Option<&Decider>,
-) -> Result<Authorship, PersistError> {
-    let runs = persist
-        .fleet()
-        .shell_commands_running(checkout, shell.from, shell.to)
-        .await?;
-    let who = from_shell_runs(&runs);
-    let (Some(decider), Authorship::Unknown { candidates }) = (decider, &who) else {
-        return Ok(who);
-    };
-    if candidates.len() < 2 {
-        return Ok(who);
-    }
-    let facts = Facts {
-        path: checkout,
-        calls: &[],
-        runs: &runs,
-        after: None,
-        changed: shell,
-    };
-    Ok(resolve(decider, candidates, &facts).await.unwrap_or(who))
 }
 
 pub async fn of_seat(

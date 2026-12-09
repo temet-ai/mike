@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fixSegments } from './fixLinks';
+import { fixSegments, shortFix } from './fixLinks';
 
 describe('fixSegments', () => {
 	it('turns an external URL into a link and keeps the sentence full stop as text', () => {
@@ -32,5 +32,20 @@ describe('fixSegments', () => {
 
 	it('does not treat a slash inside a word as a path', () => {
 		expect(fixSegments('read/write access')).toEqual([{ kind: 'text', text: 'read/write access' }]);
+	});
+});
+
+describe('fixSegments and disk paths', () => {
+	it('leaves a path on the disk as text', () => {
+		expect(fixSegments('Run it in /mnt/data/projects/temet and see /settings/workers')).toEqual([
+			{ kind: 'text', text: 'Run it in /mnt/data/projects/temet and see ' },
+			{ kind: 'link', text: '/settings/workers', href: '/settings/workers', external: false }
+		]);
+	});
+});
+
+describe('shortFix', () => {
+	it('keeps the first sentence and drops a trailing by-hand clause', () => {
+		expect(shortFix('Open the log by hand. Then read it.')).toBe('Open the log');
 	});
 });

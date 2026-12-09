@@ -2,7 +2,13 @@
 	import type { WrightAction, WrightRemedy } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import type { BadgeVariant } from '$lib/components/shared/Badge.variants';
-	import { dayAndTime, fixVerdict, humanise, problemTitle, remedyTitle } from '$lib/wright/present';
+	import {
+		dayAndTimeInline,
+		fixVerdict,
+		humanise,
+		problemTitle,
+		remedyTitle
+	} from '$lib/wright/present';
 
 	interface Props {
 		remedy: WrightRemedy;
@@ -25,15 +31,15 @@
 <li class="fix" id="fix-{remedy.name}" data-slot="wright-fix-row">
 	<div class="fix__head">
 		<p class="fix__title">{remedyTitle(remedy.name)}</p>
-		<span class="fix__badge"
-			><Badge variant={TONE[verdict.tone] ?? 'chip-muted'}>{verdict.label}</Badge></span
-		>
+		<span class="fix__badge">
+			<Badge variant={TONE[verdict.tone] ?? 'chip-muted'}>{verdict.label}</Badge>
+		</span>
 	</div>
 	<p class="fix__text">{verdict.line}</p>
 	<p class="fix__meta">
 		{humanise(remedy.kind)} · answers "{problemTitle(remedy.check_name)}" · {remedy.actions_today} of
 		{remedy.daily_limit} today, up to {remedy.max_resources} at a time
-		{#if remedy.paused_at}· paused {dayAndTime(remedy.paused_at)}{/if}
+		{#if remedy.paused_at}· paused {dayAndTimeInline(remedy.paused_at)}{/if}
 	</p>
 </li>
 

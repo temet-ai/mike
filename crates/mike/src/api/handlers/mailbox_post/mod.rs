@@ -1,12 +1,17 @@
 use super::*;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
 mod audit;
 mod hold;
 mod legacy_send;
+mod read_wait;
 mod threaded_send;
 mod validation;
+mod writer;
+
+pub(crate) use read_wait::reads_after_sends;
 
 use audit::record_failed_send;
 use validation::validate_send_request;
@@ -17,6 +22,7 @@ struct SendContext<'a> {
     message_uuid: uuid::Uuid,
     liveness: Option<crate::workspace::Liveness>,
     body: &'a PostSessionMessageBody,
+    queued: &'a (dyn Fn() + Send + Sync),
 }
 
 pub(crate) async fn post_session_message(
@@ -47,8 +53,7 @@ pub(crate) async fn post_session_message(
         resolve_mailbox_recipient(handle, &to_session_id).await?
     };
 
-    let parsed = validated_and_linked(&state, handle, to_session_uuid, &body).await?;
-
+    let parsed = validate_send_request(handle, to_session_uuid, &body).await?;
     refuse_closed_fleet_seat(handle, parsed.from_session_uuid, to_session_uuid, true).await?;
 
     let liveness = liveness_for_gate(handle, to_session_uuid).await;
@@ -71,19 +76,49 @@ pub(crate) async fn post_session_message(
         ));
     }
 
+    writer::accept(
+        &state,
+        handle,
+        writer::Job {
+            to_session_uuid,
+            message_uuid: uuid::Uuid::new_v4(),
+            liveness,
+            parsed,
+            body,
+        },
+    )
+    .await
+}
+
+async fn deliver_send(
+    state: &AppState,
+    handle: &crate::store::persistence::PersistHandle,
+    job: &writer::Job,
+    queued: &(dyn Fn() + Send + Sync),
+) -> Result<Response, Response> {
+    let writer::Job {
+        to_session_uuid,
+        message_uuid,
+        liveness,
+        parsed,
+        body,
+    } = job;
+    let (to_session_uuid, liveness) = (*to_session_uuid, *liveness);
     let ctx = SendContext {
         to_session_uuid,
         from_session_uuid: parsed.from_session_uuid,
-        message_uuid: uuid::Uuid::new_v4(),
+        message_uuid: *message_uuid,
         liveness,
-        body: &body,
+        body,
+        queued,
     };
 
     let facts = mail_facts(&ctx);
+    let reply = unthreaded_reply(parsed, &ctx);
     let sent = if parsed.threading_requested {
         threaded_send::send(
             handle,
-            &state,
+            state,
             ctx,
             threaded_send::ThreadingParams {
                 thread_id_param: parsed.thread_id_param,
@@ -95,49 +130,66 @@ pub(crate) async fn post_session_message(
         )
         .await
     } else {
-        legacy_send::send(handle, &state, ctx).await
+        legacy_send::send(handle, state, ctx).await
     };
     if sent.is_ok() {
+        if let Some(reply) = reply {
+            spawn_reply_link(state, handle, reply);
+        }
         crate::change_record::writers::spawn_mail_event(
             &state.tracker(),
             handle.clone(),
-            state.feature_toggle_overlay.load().change_record,
+            state.in_force.toggles().change_record,
             facts,
         );
     }
     sent
 }
 
-async fn validated_and_linked(
-    state: &AppState,
-    handle: &crate::store::persistence::PersistHandle,
+struct UnthreadedReply {
+    message: uuid::Uuid,
+    from: uuid::Uuid,
     to: uuid::Uuid,
-    body: &PostSessionMessageBody,
-) -> Result<validation::ParsedSend, Response> {
-    let mut parsed = validate_send_request(handle, to, body).await?;
-    link_unthreaded_reply(state, &mut parsed, to, body).await;
-    Ok(parsed)
+    body: String,
 }
 
-async fn link_unthreaded_reply(
+fn unthreaded_reply(
+    parsed: &validation::ParsedSend,
+    ctx: &SendContext<'_>,
+) -> Option<UnthreadedReply> {
+    if parsed.threading_requested {
+        return None;
+    }
+    Some(UnthreadedReply {
+        message: ctx.message_uuid,
+        from: parsed.from_session_uuid?,
+        to: ctx.to_session_uuid,
+        body: ctx.body.message.clone(),
+    })
+}
+
+fn spawn_reply_link(
     state: &AppState,
-    parsed: &mut validation::ParsedSend,
-    to: uuid::Uuid,
-    body: &PostSessionMessageBody,
+    handle: &crate::store::persistence::PersistHandle,
+    reply: UnthreadedReply,
 ) {
-    if parsed.in_reply_to_param.is_some() || parsed.thread_id_param.is_some() {
-        return;
-    }
-    let Some(from) = parsed.from_session_uuid else {
-        return;
-    };
-    let target =
-        crate::api::mail_reply_link::reply_target_on_send(&state.base, from, to, &body.message)
-            .await;
-    if let Some(id) = target {
-        parsed.in_reply_to_param = Some(id);
-        parsed.threading_requested = true;
-    }
+    let base = state.base.clone();
+    let handle = handle.clone();
+    state.tracker().spawn(async move {
+        let Some(parent) =
+            crate::api::mail_reply_link::reply_target_on_send(&base, reply.from, reply.to, &reply.body)
+                .await
+        else {
+            return;
+        };
+        if let Err(e) = handle
+            .launch()
+            .attach_reply(reply.message, parent, reply.to, reply.from)
+            .await
+        {
+            tracing::warn!(error = %e, message_uuid = %reply.message, "post_session_message: linking the reply to its parent failed");
+        }
+    });
 }
 
 async fn refuse_closed_fleet_seat(

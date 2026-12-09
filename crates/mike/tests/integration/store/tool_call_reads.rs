@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::steerer_repo::SteererPersist as _;
 use mike::store::test_support::TestDb;
 
@@ -8,7 +7,7 @@ async fn request_exists_true_for_seeded_false_for_missing() -> anyhow::Result<()
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     assert!(
         !handle.steerer().request_exists(999_999_999_999).await?,

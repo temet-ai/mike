@@ -48,11 +48,10 @@ impl PersistHandle {
             let offset = filter.offset.max(0);
             let mut query: QueryBuilder<Postgres> = QueryBuilder::new(TURN_SELECT_BASE);
             query.push(" JOIN projects.projects p ON p.id = t.project_id WHERE true");
-            if let Some(project_path) = filter.project_path.as_deref() {
+            if let Some(project_id) = self.project_filter(filter.project_path.as_deref()).await? {
                 query
-                    .push(" AND p.project_path ILIKE '%' || ")
-                    .push_bind(project_path)
-                    .push(" || '%'");
+                    .push(" AND COALESCE(p.merged_into_id, p.id) = ")
+                    .push_bind(project_id);
             }
             if let Some(session_db_id) = filter.session_db_id {
                 query.push(" AND t.session_id = ").push_bind(session_db_id);

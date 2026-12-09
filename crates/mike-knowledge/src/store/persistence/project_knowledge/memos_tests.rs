@@ -4,9 +4,11 @@ use std::time::Duration;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::memos::{COVERAGE_LIFETIME, NEAREST_FIRST_LIFETIME, NO_PROJECT_LIFETIME};
+use super::memos::{
+    COVERAGE_LIFETIME, KIND_HEALTH_LIFETIME, NEAREST_FIRST_LIFETIME, NO_PROJECT_LIFETIME,
+};
 use super::{KnowledgeEmbeddingSource, ModelKeys};
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 use crate::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH};
 
 struct Fixture {
@@ -18,7 +20,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Fixture { db, handle })
 }
 
@@ -230,7 +232,7 @@ async fn knowledge_nearest_first_after_its_lifetime_runs_the_count_again() -> an
 #[tokio::test]
 async fn no_project_knowledge_project_is_looked_up_once_while_it_exists() -> anyhow::Result<()> {
     let fx = fixture().await?;
-    let wanted = seed_project(fx.handle.pool(), SENTINEL_PROJECT_PATH).await?;
+    let wanted = fx.handle.sentinel_project_id().await?;
 
     let first = fx.handle.knowledge().no_project_knowledge_project().await?;
     let second = fx.handle.knowledge().no_project_knowledge_project().await?;
@@ -257,6 +259,10 @@ async fn no_project_knowledge_project_is_looked_up_once_while_it_exists() -> any
 #[tokio::test]
 async fn no_project_knowledge_project_that_is_missing_is_not_remembered() -> anyhow::Result<()> {
     let fx = fixture().await?;
+    sqlx::query("DELETE FROM projects.projects WHERE project_path = $1")
+        .bind(SENTINEL_PROJECT_PATH)
+        .execute(fx.handle.pool())
+        .await?;
 
     assert!(
         fx.handle
@@ -277,5 +283,22 @@ async fn no_project_knowledge_project_that_is_missing_is_not_remembered() -> any
         fx.handle.knowledge().knowledge_memos().counts_fetched().2,
         2
     );
+    fx.db.cleanup().await
+}
+
+#[tokio::test]
+async fn knowledge_kinds_for_health_inside_the_lifetime_reads_once_then_again_after_it()
+-> anyhow::Result<()> {
+    let fx = fixture().await?;
+    let memos = fx.handle.knowledge().knowledge_memos();
+
+    let first = fx.handle.knowledge().knowledge_kinds_for_health().await?;
+    let second = fx.handle.knowledge().knowledge_kinds_for_health().await?;
+    assert_eq!(first.len(), second.len());
+    assert_eq!(memos.kind_health.fetched(), 1);
+
+    memos.kind_health.advance(KIND_HEALTH_LIFETIME);
+    fx.handle.knowledge().knowledge_kinds_for_health().await?;
+    assert_eq!(memos.kind_health.fetched(), 2);
     fx.db.cleanup().await
 }

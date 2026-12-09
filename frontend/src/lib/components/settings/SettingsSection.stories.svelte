@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { resolve } from '$app/paths';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect } from 'storybook/test';
 	import SettingsSection from './SettingsSection.svelte';
@@ -57,9 +58,9 @@
 		await expect(heading?.querySelector('a')?.getAttribute('href')).toBe('#session-features');
 		await expect(body!.getAttribute('aria-labelledby')).toBe(heading!.id);
 
-		await expect(canvasElement.querySelector('.cfg-sec-badge--session')?.textContent).toContain(
-			'Applies to new sessions'
-		);
+		await expect(
+			canvasElement.querySelector('.cfg-sec-head [data-slot="applies-tag"]')?.textContent
+		).toContain('Applies to new sessions');
 		const lede = canvasElement.querySelector('.cfg-sec-desc');
 		await expect(body!.contains(lede), 'the lede lives inside the card').toBe(true);
 	}}
@@ -78,11 +79,11 @@
 					frozen setting.
 				{/snippet}
 				{#snippet action()}
-					<a href="/settings/steering" style="font-size:11px; color:var(--text-3);">
+					<a href={resolve('/settings/steering')} style="font-size:11px; color:var(--text-3);">
 						Steering settings
 					</a>
 				{/snippet}
-				{#each ['reminders', 'recall_injector', 'file_read_compression'] as row (row)}
+				{#each ['reminders', 'recall_injector', 'agent_lessons'] as row (row)}
 					<div
 						style="padding:16px 20px; border-bottom:1px solid var(--border-subtle); font-size:13px; color:var(--text-1);"
 					>

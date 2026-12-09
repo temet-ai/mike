@@ -1,9 +1,13 @@
 <script lang="ts">
+	import type { ResolvedPathname } from '$app/types';
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { getContext, onMount, untrack, type Component } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { goto } from '$app/navigation';
 	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName, sessionWhere } from '$lib/sessionName';
 	import SessionOverview from '$lib/components/shell/SessionOverview.svelte';
 	import SessionTimeline from '$lib/components/shell/SessionTimeline.svelte';
 	import RequestDrawer from '$lib/components/shell/RequestDrawer.svelte';
@@ -22,6 +26,11 @@
 	import { getSessionHead, getSessionValidationStatus } from '$lib/api';
 	import type { SessionValidationStatusDto } from '$lib/api';
 	import { createSessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
+	import { buildAgentRequestIndex } from '$lib/session-flow/agentRequestIndex';
+	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
+	import { flowNowMs } from '$lib/session-flow/agentDetail';
+	import { sessionRunStateAt } from '$lib/session-flow/sessionRunState';
 	import type { SessionFlowStore } from '$lib/session-flow/sessionFlowStore.svelte';
 	import { createFlowPlayback } from '$lib/session-flow/playback.svelte';
 	import { deriveSessionActivity } from '$lib/sessionActivity';
@@ -49,11 +58,52 @@
 
 	let pageScrollEl = $state<HTMLElement | undefined>(undefined);
 
+	// The id appears once, in the subtitle: with no title, folder or project to name the session the
+	// heading says so instead of repeating the id.
+	const sessionLoaded = $derived(detailStore.detail?.summary != null);
+	const sessionName = $derived(
+		sessionDisplayName({
+			id: page.params.sessionId ?? '',
+			title: detailStore.detail?.summary?.title,
+			cwd: detailStore.detail?.summary?.cwd,
+			project: detailStore.detail?.summary?.project,
+			originating_operator_prompt: detailStore.detail?.summary?.originating_operator_prompt
+		})
+	);
 	const sessionTitle = $derived(
-		detailStore.detail?.summary?.title || `Session ${shortSessionId(page.params.sessionId ?? '')}`
+		sessionName === shortSessionId(page.params.sessionId ?? '')
+			? sessionLoaded
+				? 'Untitled session'
+				: 'Loading session'
+			: sessionName
 	);
 
 	const sessionId = $derived(page.params.sessionId ?? '');
+	/** Which agent made each request, from the flow's agent ids; the timeline files agent calls by it. */
+	const agentLookup = $derived(
+		flowStore.dataset.sessionId === sessionId && flowStore.dataset.activities.size > 0
+			? buildAgentRequestIndex(flowStore.dataset)
+			: null
+	);
+	/** How each agent's work ended, read once and shared by the board, the agent pane and the run state. */
+	const agentStatus = createAgentStatusEvidence();
+	const flowReady = $derived(
+		flowStore.dataset.sessionId === sessionId && flowStore.dataset.activities.size > 0
+	);
+	$effect(() => {
+		const dataset = flowStore.dataset;
+		if (dataset.sessionId === sessionId) agentStatus.sync(dataset, buildAgentIdentities(dataset));
+	});
+	/** The session's own requests in flight and its running agents, now: one result for every panel. */
+	const runState = $derived(
+		flowReady
+			? sessionRunStateAt(
+					flowStore.dataset,
+					agentStatus.evidence,
+					flowNowMs(now, flowStore.dataset.observationFrontierMs, now)
+				)
+			: null
+	);
 	const summary = $derived(detailStore.detail?.summary ?? null);
 	let flowLiveDecided = $state(false);
 	$effect(() => {
@@ -71,6 +121,9 @@
 	);
 	const pinned = $derived(listEntry?.pinned === true || summary?.pinned === true);
 	const project = $derived(listEntry?.project ?? summary?.project ?? null);
+	const projectUuid = $derived(listEntry?.project_uuid ?? summary?.project_uuid ?? null);
+	/** Where the session ran: its own folder, which may sit below the project. */
+	const where = $derived(sessionWhere({ cwd: summary?.cwd ?? listEntry?.cwd, project }));
 	const commsHref = $derived(
 		resolve(`sessions/${encodeURIComponent(sessionId)}/comms` as `sessions/${string}/comms`)
 	);
@@ -311,14 +364,15 @@
 
 	function flowUrlWith(
 		overrides: Partial<Record<'flowActor' | 'flowActivity' | 'flowAt', string | null>>
-	): string {
+	): ResolvedPathname {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- throwaway value built and read in one expression; not state
 		const params = new URLSearchParams(page.url.search);
 		for (const [key, value] of Object.entries(overrides)) {
 			if (value === null) params.delete(key);
 			else if (value !== undefined) params.set(key, value);
 		}
 		const query = params.toString();
-		return query ? `${page.url.pathname}?${query}` : page.url.pathname;
+		return resolvedPathWithSearch(page.url.pathname, query ? `?${query}` : '');
 	}
 
 	function syncFlowUrl(
@@ -326,7 +380,6 @@
 	): void {
 		const target = flowUrlWith(overrides);
 		if (target === page.url.pathname + page.url.search) return;
-		// eslint-disable-next-line svelte/no-navigation-without-resolve -- rewriting the current page's own already-resolved pathname + a modified query string, matching RequestDrawer's identical `?drawer=` sync
 		void goto(target, { replace: true, reset: false });
 	}
 
@@ -365,10 +418,11 @@
 	}
 
 	function handleFlowCollapse(id: string): void {
-		const next = new Set(flowCollapsedIds);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
-		flowCollapsedIds = next;
+		flowCollapsedIds = new Set(
+			flowCollapsedIds.has(id)
+				? [...flowCollapsedIds].filter((v) => v !== id)
+				: [...flowCollapsedIds, id]
+		);
 	}
 
 	function handleFlowBrush(range: FlowBounds | null): void {
@@ -412,13 +466,20 @@
 		</span>
 		<div class="session-header__titles">
 			<div class="session-title-row">
-				<h2 class="session-title">{sessionTitle}</h2>
+				<h2 class="session-title" title={sessionTitle}>{sessionTitle}</h2>
 			</div>
 			<span class="session-subtitle">
-				{#if project}<a
-						href={resolve(`projects/${encodeURIComponent(project)}`)}
-						class="session-subtitle__project">{project}</a
-					><span class="session-subtitle__sep" aria-hidden="true">·</span>{/if}
+				{#if where}{#if project}<a
+							href={resolve(projectHref(projectUuid, project))}
+							class="session-subtitle__project"
+						>
+							{where}
+						</a>{:else}<span class="session-subtitle__project">{where}</span>{/if}<span
+						class="session-subtitle__sep"
+						aria-hidden="true"
+					>
+						·
+					</span>{/if}
 				{shortSessionId(sessionId)}
 				<CopyIconButton
 					getText={() => sessionId || null}
@@ -444,6 +505,7 @@
 	</header>
 	<SessionOverview
 		{now}
+		{runState}
 		{promptKindCounts}
 		validation={validationState}
 		validationSince={validationStatusDto?.dispatched_at ?? null}
@@ -458,13 +520,13 @@
 				availability={flowStore.availability}
 				loading={flowStore.loading}
 				error={flowStore.error}
-				stale={flowStore.stale}
-				staleReasons={flowStore.staleReasons}
+				partial={flowStore.partial}
+				{agentStatus}
 				followId={flowFollowId}
 				collapsedIds={flowCollapsedIds}
 				brush={flowBrush}
 				overlay={flowStore.overlay}
-				title={summary?.title ?? null}
+				title={sessionTitle}
 				onSelect={handleFlowSelect}
 				onSeek={handleFlowSeek}
 				onFollow={handleFlowFollow}
@@ -491,9 +553,9 @@
 				<span class="requests-filter-backing">
 					<span class="requests-filter" data-augmented-ui="tl-clip br-clip border">
 						<span class="requests-filter__label">{flowRequestFilter.label}</span>
-						<span class="requests-filter__count"
-							>{flowRequestFilter.requestIds.size} of {totalRequestCount}</span
-						>
+						<span class="requests-filter__count">
+							{flowRequestFilter.requestIds.size} of {totalRequestCount}
+						</span>
 						<button
 							type="button"
 							class="requests-filter__clear"
@@ -512,6 +574,8 @@
 			scrollContainer={pageScrollEl}
 			onRequestActivate={handleRequestActivate}
 			requestIdFilter={flowRequestFilter?.requestIds ?? null}
+			{agentLookup}
+			{runState}
 		/>
 	</div>
 
@@ -588,7 +652,10 @@
 		letter-spacing: -0.01em;
 		color: var(--text-1);
 		min-width: 0;
-		overflow-wrap: anywhere;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.session-subtitle__project {
@@ -618,7 +685,7 @@
 		min-width: 0;
 		gap: 4px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -659,6 +726,7 @@
 
 	.requests-card__head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-3, 12px);
 		margin: 0 0 var(--space-3, 12px);
@@ -667,7 +735,7 @@
 	.requests-card__hd {
 		margin: 0;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -687,11 +755,15 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
-		height: 22px;
-		padding: 0 4px 0 8px;
+		min-height: 22px;
+		padding: 2px 4px 2px 8px;
 		background: var(--data-teal-bg);
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
+	}
+	.requests-filter__label,
+	.requests-filter__count {
+		white-space: nowrap;
 	}
 	.requests-filter__label {
 		color: var(--data-teal-fg);
@@ -702,6 +774,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.requests-filter__clear {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -711,6 +784,12 @@
 		background: transparent;
 		color: var(--text-2);
 		cursor: pointer;
+	}
+	/* A 32px hit area around the 18px button. */
+	.requests-filter__clear::after {
+		content: '';
+		position: absolute;
+		inset: -7px;
 	}
 	.requests-filter__clear:hover {
 		color: var(--text-strong);
@@ -731,7 +810,7 @@
 
 	.flow-loading-hint {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}

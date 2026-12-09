@@ -1,9 +1,46 @@
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
+use crate::store::persistence::feed_memo::{Memo, Scope};
 
 use super::types::MailboxMessageRow;
 
+struct NothingUnqueuedMemo(Memo<()>);
+
+impl Default for NothingUnqueuedMemo {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: &[],
+            per_session: &[
+                RowChangedTable::MailboxMessages,
+                RowChangedTable::LaunchLaunches,
+            ],
+        }))
+    }
+}
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn fetch_mail_for_drain(
+        self,
+        to_session_uuid: uuid::Uuid,
+        limit: i64,
+    ) -> Result<Vec<MailboxMessageRow>, PersistError> {
+        let nothing = self.memo::<NothingUnqueuedMemo>();
+        let memo = self.feed_memos.bound(&nothing.0);
+        if memo
+            .as_ref()
+            .is_some_and(|memo| memo.get(to_session_uuid).is_some())
+        {
+            return Ok(Vec::new());
+        }
+        let ticket = memo.as_ref().map(|memo| memo.ticket());
+        let rows = self.read_mail_for_drain(to_session_uuid, limit).await?;
+        if let (Some(memo), Some(ticket), true) = (memo, ticket, rows.is_empty()) {
+            memo.remember(to_session_uuid, ticket, ());
+        }
+        Ok(rows)
+    }
+
+    async fn read_mail_for_drain(
         self,
         to_session_uuid: uuid::Uuid,
         limit: i64,
@@ -60,3 +97,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "unqueued_memo_tests.rs"]
+mod memo_tests;

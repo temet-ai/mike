@@ -1,6 +1,5 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use std::process::Command;
-use std::sync::Arc;
 
 use bytes::Bytes;
 
@@ -15,7 +14,7 @@ use crate::reminders::RemindersOutcome;
 use crate::reminders::change_record_tail::{
     ChangeRecordTailStage, TAIL_HEADING, tail_reminder, tail_reminder_text,
 };
-use crate::reminders::client_context::prompt_context;
+use crate::reminders::client_context::prompt_context_within;
 use crate::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 use crate::store::models::RequestId;
 use crate::store::persistence::change_record::test_seed::{self, Fixture};
@@ -33,9 +32,9 @@ async fn state_with_tail(on: bool) -> anyhow::Result<crate::state::AppState> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record_tail = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 
@@ -51,7 +50,8 @@ async fn enabled_for(on: bool, origin: TurnOrigin, is_tool_loop: bool) -> anyhow
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: "tail-test",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop,
         subagent_persona: None,
     });
@@ -172,7 +172,9 @@ async fn tail_reminder_names_what_others_changed_once_and_then_nothing() -> anyh
     else {
         anyhow::bail!("expected the reminder after another seat's change");
     };
-    assert!(reminder_text.starts_with(&format!("<system-reminder>\n{TAIL_HEADING}\n- ")));
+    assert!(reminder_text.starts_with(&format!(
+        "<system-reminder source=\"proxy-change-record-tail\">\n{TAIL_HEADING}\n- "
+    )));
     assert!(reminder_text.contains("src/second.rs"), "{reminder_text}");
     assert!(!reminder_text.contains("src/first.rs"), "{reminder_text}");
     let sent = String::from_utf8(body)?;
@@ -203,7 +205,7 @@ fn tail_reminder_text_lists_each_line_under_the_heading() {
     let text = tail_reminder_text(&["a edited x".to_owned(), "b wrote y".to_owned()]);
     assert_eq!(
         text,
-        "<system-reminder>\nWhat others changed since you last looked:\n- a edited x\n- b wrote y\n</system-reminder>"
+        "<system-reminder source=\"proxy-change-record-tail\">\nWhat others changed since you last looked:\n- a edited x\n- b wrote y\n</system-reminder>"
     );
 }
 
@@ -224,11 +226,16 @@ async fn state_on_db(seat: &Seat, on: bool) -> anyhow::Result<crate::state::AppS
     crate::launch::cli::fleet_settings::install();
     let state = crate::state::AppState::new(config).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record_tail = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
+
+/// `prompt_context` gives each gathered part 200 ms of wall clock and drops a part that
+/// misses it, so on a busy machine the tail comes back absent. This test is about the
+/// cursor, not the deadline, so it gives the gather a budget no database read reaches.
+const UNBOUNDED: std::time::Duration = std::time::Duration::from_secs(3600);
 
 #[tokio::test]
 async fn context_tail_advances_the_cursor_once_and_the_stage_stands_aside() -> anyhow::Result<()> {
@@ -239,10 +246,11 @@ async fn context_tail_advances_the_cursor_once_and_the_stage_stands_aside() -> a
     let me = seat.me.to_string();
     seat.i_edit("src/ctx.rs").await?;
     seat.other_edits("src/ctx.rs").await?;
-    prompt_context(&state, seat.me, &me, &seat.checkout).await;
+    crate::reminders::client_context::declare_context_client(&state, &me, std::iter::empty());
+    prompt_context_within(&state, seat.me, &me, &seat.checkout, UNBOUNDED).await;
 
     seat.other_edits("src/ctx.rs").await?;
-    let blocks = prompt_context(&state, seat.me, &me, &seat.checkout).await;
+    let blocks = prompt_context_within(&state, seat.me, &me, &seat.checkout, UNBOUNDED).await;
     let [block] = blocks.as_slice() else {
         anyhow::bail!("expected exactly the tail block: {blocks:?}");
     };
@@ -264,7 +272,8 @@ async fn context_tail_advances_the_cursor_once_and_the_stage_stands_aside() -> a
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: &me,
-        project_path: &seat.checkout,
+        cwd: &seat.checkout,
+        project_id: Some(seat.project),
         is_tool_loop: false,
         subagent_persona: None,
     });

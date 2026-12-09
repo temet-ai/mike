@@ -133,7 +133,6 @@
 			turn: TURN,
 			eventTurn: EVENT_TURN,
 			index: 2,
-			isFirst: false,
 			toolCalls: TOOL_CALLS,
 			ledgerUnavailable: false,
 			live: false,
@@ -167,7 +166,28 @@
 		}
 	]}
 	play={async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
+		const wide = canvasElement.querySelector<HTMLElement>('[data-frame="wide"]')!;
+		const narrow = canvasElement.querySelector<HTMLElement>('[data-frame="narrow"]')!;
+		const canvas = within(wide);
+
+		// Narrow frame: the prompt keeps the whole first row, nothing overflows the card,
+		// and the neutral turn marks neither an outcome word nor a verdict-history link.
+		const narrowCard = narrow.querySelector<HTMLElement>('[data-slot="turn-card"]')!;
+		const preview = narrow.querySelector<HTMLElement>('.tc-prompt-preview')!;
+		await expect(preview.getBoundingClientRect().width).toBeGreaterThan(0);
+		const cardRight = narrowCard.getBoundingClientRect().right;
+		for (const el of Array.from(narrowCard.querySelectorAll<HTMLElement>('.tc-header *'))) {
+			await expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(cardRight + 1);
+		}
+		await expect(within(narrow).queryByText(/verdict history/i)).not.toBeInTheDocument();
+		await expect(within(narrow).queryByText(/in review/i)).not.toBeInTheDocument();
+		// On a narrow card a closed turn gives view request no slot at all; an open one shows it.
+		const viewRequest = within(narrow).getByText('view request').closest('button')!;
+		await expect(getComputedStyle(viewRequest).display).toBe('none');
+		const wideViewRequest = within(wide).getAllByRole('button', { name: 'view request' })[0]!;
+		await expect(getComputedStyle(wideViewRequest).visibility).toBe('visible');
+		// No outcome word is repeated beside a reaction chip with the same word.
+		await expect(within(narrow).queryByText(/^unknown$/i)).not.toBeInTheDocument();
 
 		await expect(canvas.getByText('Tools')).toBeInTheDocument();
 		await expect(canvas.getByText('Reply')).toBeInTheDocument();
@@ -195,8 +215,7 @@
 		await userEvent.click(canvas.getByTitle(/requests #6/i));
 		await expect(args.onJumpSelf).toHaveBeenCalled();
 
-		await expect(canvas.getByText('TEAMMATE MSG')).toBeInTheDocument();
-		await expect(canvas.getByText('phase-a-reducer')).toBeInTheDocument();
+		await expect(canvas.getByText('From phase-a-reducer')).toBeInTheDocument();
 		await expect(canvas.queryByText(/Injected prompt/i)).not.toBeInTheDocument();
 
 		const eventRoot = canvasElement.querySelector('[data-slot="session-event-row"]');
@@ -215,15 +234,23 @@
 		const eventToggle = canvas.getByRole('button', { name: /expand teammate-message event/i });
 		await userEvent.click(eventToggle);
 		await expect(canvas.getByText(/Injected prompt/i)).toBeInTheDocument();
-		await expect(canvas.getByText('Result')).toBeInTheDocument();
+		await expect(eventRoot?.querySelector('.ser-result-tag')?.textContent?.trim()).toBe('Reply');
 		await expect(canvas.getByText('Tools')).toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /collapse teammate-message event/i }));
 		await expect(canvas.queryByText(/Injected prompt/i)).not.toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}
-		<div style="width: 720px; background: var(--surface-bg); padding: 12px;">
+		<div style="width: 720px; background: var(--surface-bg); padding: 12px;" data-frame="wide">
 			<TurnCardHarness {...args} />
+		</div>
+		<div style="width: 22.5rem; background: var(--surface-bg); padding: 12px;" data-frame="narrow">
+			<TurnCardHarness
+				{...args}
+				turn={{ ...args.turn, turn_id: 4, outcome: 'unknown' }}
+				eventTurn={null}
+				forcedOpen={false}
+			/>
 		</div>
 	{/snippet}
 </Story>

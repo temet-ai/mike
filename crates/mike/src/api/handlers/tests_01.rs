@@ -130,6 +130,7 @@ pub(crate) fn sample_request() -> InterceptedRequest {
         agent_instance_id: None,
         claude_code_agent_id: None,
         thread: None,
+        capture_writes: Default::default(),
     }
 }
 
@@ -246,7 +247,6 @@ pub(crate) async fn get_request_transformation_manifest_pointer_projects_full_su
         Path(13),
         Query(BodyPointerParams {
             pointer: Some("/schema_version".to_string()),
-            ..BodyPointerParams::default()
         }),
     )
     .await

@@ -102,15 +102,21 @@
 	});
 </script>
 
-<SectionCard title="Timeline" collapsible sectionKey="flow-timeline" bordered={false}>
+<SectionCard
+	title="Timeline"
+	collapsible
+	sectionKey="flow-timeline"
+	bordered={false}
+	titleTooltip="Recorded moments: selecting a marker moves the whole instrument and pauses. Mike marks are timestamps; recent highlights cover the last 8 recorded seconds."
+>
 	{#snippet headerActions()}
 		<span class="flow-player-band__meta">{headerMeta}</span>
 		{#if zoomed}
 			<Button variant="outline" size="sm" onclick={() => onResetZoom?.()}>Full range</Button>
 		{:else if brush}
-			<Button variant="outline" size="sm" onclick={() => onZoomToBrush?.()}
-				>Zoom to selection</Button
-			>
+			<Button variant="outline" size="sm" onclick={() => onZoomToBrush?.()}>
+				Zoom to selection
+			</Button>
 		{/if}
 		{#if brush}
 			<Button variant="outline" size="sm" onclick={() => onBrush(null)}>Clear selection</Button>
@@ -144,22 +150,16 @@
 			{onSeek}
 			{onBrush}
 		/>
-		<p class="flow-player-band__caption">
-			RECORDED MOMENTS · SELECTING A MARKER MOVES THE WHOLE INSTRUMENT AND PAUSES
-		</p>
 		<FlowMarkers {markers} width={trackWidth} {atMs} bind:hovered={hoveredMarkerId} {onSeek} />
 	{:else}
 		<p class="flow-player-band__empty">No loaded activity yet.</p>
 	{/if}
-	<p class="flow-player-band__footer">
-		MIKE MARKS ARE TIMESTAMPS · RECENT HIGHLIGHTS LAST 8 RECORDED SECONDS
-	</p>
 </SectionCard>
 
 <style>
 	.flow-player-band__meta {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}
@@ -169,7 +169,7 @@
 		padding-left: 88px;
 		padding-right: 8px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		margin-top: var(--space-3);
 	}
@@ -177,13 +177,6 @@
 		padding-left: 88px;
 		padding-right: 8px;
 		margin-top: var(--space-1);
-	}
-	.flow-player-band__caption,
-	.flow-player-band__footer {
-		font-family: var(--font-mono);
-		font-size: 10px;
-		color: var(--text-3);
-		margin-top: var(--space-2);
 	}
 	.flow-player-band__empty {
 		color: var(--text-2);

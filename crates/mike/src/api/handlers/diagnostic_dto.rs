@@ -53,6 +53,7 @@ pub(crate) struct FindingRequestRef {
     pub(crate) status: String,
     pub(crate) path: String,
     pub(crate) project: Option<String>,
+    pub(crate) project_uuid: Option<uuid::Uuid>,
     pub(crate) human_prompt: String,
     pub(crate) created_at: String,
 }
@@ -88,6 +89,7 @@ impl From<&FindingView> for FindingDto {
                 status: view.request.status.clone(),
                 path: view.request.path.clone(),
                 project: view.request.project.clone(),
+                project_uuid: view.request.project_uuid,
                 human_prompt: view.request.human_prompt.clone(),
                 created_at: view.request.created_at.to_rfc3339(),
             },

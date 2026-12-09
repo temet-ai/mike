@@ -2,7 +2,6 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::arm::{KEEPER_CONTROL_PERCENT, KeeperArm, arm_for};
 use super::block::{Block, render};
 use super::pick::decide;
 use super::resolve::{Resolution, ResolveInput, SessionFacts, ThreadFacts, resolve};
@@ -29,7 +28,7 @@ impl Carrier {
 #[derive(Debug, Clone)]
 pub struct SupplyRequest<'a> {
     pub session: Uuid,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub prompt: Option<&'a str>,
     pub cwd: Option<&'a str>,
     pub branch: Option<&'a str>,
@@ -45,7 +44,6 @@ pub struct SupplyRecord {
     pub thread_id: Option<i64>,
     pub content_hash: Option<String>,
     pub carrier: Carrier,
-    pub arm: KeeperArm,
     pub resolution: &'static str,
     pub signals: Value,
     pub block_hash: Option<String>,
@@ -73,7 +71,7 @@ fn plan<'a>(
     snapshot: &'a KeeperSnapshot,
     request: &SupplyRequest<'_>,
 ) -> Option<(&'a ProjectThreads, Vec<ThreadFacts>)> {
-    let project = snapshot.project_for(request.project_path)?;
+    let project = snapshot.projects.get(&request.project_id?)?.as_ref();
     let threads = project.facts();
     (!threads.is_empty()).then_some((project, threads))
 }
@@ -122,10 +120,7 @@ fn finish(
     resolution: Resolution,
     decision_record_id: Option<i64>,
 ) -> Supply {
-    let arm = arm_for(&request.session.to_string());
-    let block = (arm == KeeperArm::Keeper)
-        .then(|| render(project, &resolution))
-        .flatten();
+    let block = render(project, &resolution);
     let record = SupplyRecord {
         session: request.session,
         thread_slug: single_slug(&resolution),
@@ -135,13 +130,12 @@ fn finish(
             .and_then(|slug| project.entry(&slug).map(|entry| entry.content_hash.clone()))
             .or_else(|| block.as_ref().map(|b| b.hash.clone())),
         carrier: request.carrier,
-        arm,
         resolution: resolution_name(&resolution),
         signals: signals_json(&resolution, decision_record_id),
         block_hash: block.as_ref().map(|b| b.hash.clone()),
         card_text: block.as_ref().map(|b| b.text.clone()),
         score: best_score(&resolution),
-        chance: keeper_chance(),
+        chance: 1.0,
     };
     Supply {
         block,
@@ -154,10 +148,6 @@ fn single_slug(resolution: &Resolution) -> Option<String> {
         Resolution::One(pick) => Some(pick.slug.clone()),
         Resolution::Several(_) | Resolution::None => None,
     }
-}
-
-pub fn keeper_chance() -> f64 {
-    f64::from(100 - KEEPER_CONTROL_PERCENT) / 100.0
 }
 
 fn best_score(resolution: &Resolution) -> Option<f64> {

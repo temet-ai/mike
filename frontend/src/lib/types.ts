@@ -19,9 +19,24 @@ export interface CaptureGapHealth {
 	reading_age_secs: number | null;
 }
 
+/** How one of this machine's workers stands, from its own record. */
+export type WorkerRecordStatus = 'running' | 'idle' | 'off' | 'declined' | 'failing';
+
+/** One of this machine's worker records, as /api/health's state section carries it. */
+export interface HealthWorkerRecord {
+	worker: string;
+	role: string | null;
+	status: WorkerRecordStatus;
+	/** The skip reason when it declined or is off, e.g. no_checkout or disabled_setting. */
+	reason: string | null;
+	last_finished_at: string | null;
+}
+
 export interface HealthResponse {
 	status: 'ok' | 'degraded';
 	capture_gap?: CaptureGapHealth;
+	/** Absent from a proxy older than the state section; only the fields the SPA reads are typed. */
+	state?: { workers?: HealthWorkerRecord[] };
 }
 
 export interface RequestSummary {
@@ -42,6 +57,8 @@ export interface RequestSummary {
 	turn_origin?: TurnOrigin;
 	subagent_persona?: string | null;
 	agent_instance_id?: number | null;
+	/** The session request that dispatched the agent this request belongs to. */
+	dispatch_request_id?: number | null;
 	response_tool_count: number;
 	response_tools_used: string[];
 	tool_names: string[];
@@ -84,6 +101,7 @@ export interface FindingRequestRef {
 	status: string;
 	path: string;
 	project: string | null;
+	project_uuid?: string | null;
 	human_prompt: string;
 	created_at: string;
 }
@@ -244,6 +262,7 @@ export interface SessionSummary {
 	id: string;
 	project: string | null;
 	project_id: number | null;
+	project_uuid?: string | null;
 	cwd: string | null;
 	project_resolution: 'unresolved' | 'git' | 'operator';
 	first_seen: string;
@@ -258,6 +277,12 @@ export interface SessionSummary {
 	narrative_overview?: string | null;
 	narrative_overview_generated_at?: string | null;
 	pending_inbox_count?: number;
+	/** What the session is (interactive, print, fleet_seat, …), from the stored kind. */
+	kind?: string | null;
+	/** Where the session is in its life, from the server: active, open, idle or ended. */
+	lifecycle?: 'active' | 'open' | 'idle' | 'ended' | null;
+	ended_at?: string | null;
+	ended_reason?: string | null;
 }
 
 export interface SessionProjectAssignmentResponse {
@@ -315,6 +340,7 @@ export interface SessionDetail {
 	summary: SessionSummary;
 	requests: RequestSummary[];
 	observation?: RuntimeSessionObservation | null;
+	captures_available?: boolean;
 	runtime_items?: RuntimeItemPage | null;
 	quality?: SessionQuality | null;
 	model_breakdown?: ModelBreakdownEntry[];
@@ -369,6 +395,30 @@ export interface RuntimeItemPage {
 	has_more: boolean;
 }
 
+export interface RuntimeCaptureExchange {
+	id: string;
+	session_uuid: string | null;
+	provider_thread_id: string | null;
+	created_at: string;
+	metadata: Record<string, unknown>;
+	request_document_id: number;
+	sent_document_id: number;
+	response_document_id: number | null;
+	status: 'pending' | 'complete' | 'error' | 'aborted' | 'refused';
+}
+
+export interface RuntimeCapturePage {
+	exchanges: RuntimeCaptureExchange[];
+	next_offset: number;
+}
+
+export type RuntimeCaptureDirection = 'request' | 'sent' | 'response';
+
+export interface RuntimeCaptureBody {
+	bytes: ArrayBuffer;
+	complete: boolean;
+}
+
 export interface SessionHead {
 	session_id: string;
 	last_status?: string;
@@ -376,6 +426,10 @@ export interface SessionHead {
 	newest_request_number?: number;
 	originating_operator_prompt?: string;
 	prompt_kind_counts: Record<string, number>;
+	kind?: string | null;
+	lifecycle?: 'active' | 'open' | 'idle' | 'ended' | null;
+	ended_at?: string | null;
+	ended_reason?: string | null;
 }
 
 export interface BodyPayload {
@@ -1133,7 +1187,30 @@ export type RowChangedTable =
 	| 'llm_calls'
 	| 'session_embeddings'
 	| 'launch_launches'
-	| 'launch_fleets';
+	| 'launch_fleets'
+	| 'lessons'
+	| 'rejudge_runs'
+	| 'guard_thresholds'
+	| 'wright_reply_jobs'
+	| 'runtime_threads'
+	| 'steerers'
+	| 'dossier_directives'
+	| 'semantic_anchors'
+	| 'correction_qualifications'
+	| 'session_embedding_sources'
+	| 'workspace_questions'
+	| 'wright_repairs'
+	| 'wright_followups'
+	| 'steering_enrolments'
+	| 'change_generations'
+	| 'wright_check_runs'
+	| 'wright_problems'
+	| 'judge_queue'
+	| 'semantic_turn_sources'
+	| 'thread_card_busy_sources'
+	| 'session_goals'
+	| 'locations'
+	| 'checkout_edits';
 
 export type RowChangedOp = 'INSERT' | 'UPDATE' | 'DELETE';
 
@@ -1243,6 +1320,9 @@ export interface ToolUseDto {
 	input: unknown;
 	file_path: string | null;
 	ord: number;
+	/** Set on a call made by a sub-agent: the agent instance whose request carried it. */
+	agent_instance_id?: number | null;
+	agent_name?: string | null;
 	result?: {
 		tool_use_id: string;
 		request_id?: number;
@@ -1412,6 +1492,7 @@ export interface ToolUsesFeedRow {
 	request_id: number;
 	session_id: string;
 	project: string | null;
+	project_uuid?: string | null;
 	tool_name: string;
 	created_at: string;
 	ord: number;

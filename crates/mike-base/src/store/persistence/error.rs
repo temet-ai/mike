@@ -50,6 +50,27 @@ pub enum PersistError {
 
     #[error("operator turn {0} does not exist")]
     TurnNotFound(i64),
+
+    #[error("request {0} has no row in requests.requests")]
+    RequestNotFound(i64),
+
+    #[error("{0}")]
+    UnknownProject(String),
+
+    #[error("machine {0} has not joined mike; start mike there")]
+    MachineNotJoined(uuid::Uuid),
+
+    #[error("boot {0} has no row in state.boots")]
+    BootNotFound(i64),
+
+    #[error("this mike has not joined its machine, so it cannot admit session {0}")]
+    HostMachineNotJoined(uuid::Uuid),
+
+    #[error("session {0} is not a valid session id")]
+    InvalidSessionId(String),
+
+    #[error("session {0} has no row in sessions.sessions")]
+    SessionNotFound(String),
 }
 
 #[cfg(test)]

@@ -65,6 +65,7 @@ export interface ProjectGraphNode {
 
 export interface SiblingProject {
 	project_id: number;
+	project_uuid?: string | null;
 	project_path: string;
 	similarity: number;
 }
@@ -98,7 +99,9 @@ async function fetchGraphJson<T>(path: string): Promise<T> {
 			if (errBody && typeof errBody.error === 'string' && errBody.error.length > 0) {
 				message = errBody.error;
 			}
-		} catch {}
+		} catch {
+			// The error response has no JSON body; keep the message built from the status.
+		}
 		throw new ApiError(message, res.status, path);
 	}
 	return (await res.json()) as T;

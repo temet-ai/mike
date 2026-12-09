@@ -253,6 +253,7 @@ pub(crate) fn sample_finding_view() -> crate::store::FindingView {
             status: "Complete".to_string(),
             path: "/v1/messages".to_string(),
             project: Some("ai/tools/proxy".to_string()),
+            project_uuid: None,
             human_prompt: "Do the thing".to_string(),
             created_at: fixed_time(2026, 4, 11, 12, 0),
         },
@@ -322,6 +323,7 @@ pub(crate) fn finding_dto_serializes_with_expected_keys() -> anyhow::Result<()> 
         "status",
         "path",
         "project",
+        "project_uuid",
         "human_prompt",
         "created_at",
     ]

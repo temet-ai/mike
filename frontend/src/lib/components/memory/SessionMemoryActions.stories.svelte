@@ -5,6 +5,12 @@
 	import type { ConsolidationAction } from '$lib/api/memoryDecisions';
 	import type { LessonDto } from '$lib/types';
 
+	/** The rendered text of a lesson: its backticks become code spans, so the raw string no longer appears. */
+	function lessonText(text: string) {
+		const plain = text.replaceAll('`', '');
+		return (_: string, el: Element | null) => el?.tagName === 'P' && el.textContent === plain;
+	}
+
 	const { Story } = defineMeta({
 		title: 'Memory/SessionMemoryActions',
 		component: SessionMemoryActions,
@@ -121,11 +127,20 @@
 	}
 </script>
 
+<script lang="ts">
+	import { setContext } from 'svelte';
+	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
+	import { createCollapseStore } from '$lib/stores/collapseState.svelte';
+
+	setContext(COLLAPSE_STORE_KEY, createCollapseStore());
+</script>
+
 <Story
 	name="Default"
 	args={{ sessionId: SESSION_ID }}
 	loaders={[
 		async () => {
+			localStorage.clear();
 			stubFetch();
 			return {};
 		}
@@ -133,12 +148,14 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(canvas.queryByText(ACTIONS[0]!.lesson_text)).not.toBeInTheDocument();
+		await expect(canvas.queryByText(lessonText(ACTIONS[0]!.lesson_text))).not.toBeInTheDocument();
 
-		await userEvent.click(canvas.getByRole('button', { name: /memory actions/i }));
-		await waitFor(() => expect(canvas.getByText(ACTIONS[0]!.lesson_text)).toBeInTheDocument());
-		await expect(canvas.getByText(ACTIONS[1]!.lesson_text)).toBeInTheDocument();
-		await expect(canvas.getByText('2')).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: /^memory actions/i }));
+		await waitFor(() =>
+			expect(canvas.getByText(lessonText(ACTIONS[0]!.lesson_text))).toBeInTheDocument()
+		);
+		await expect(canvas.getByText(lessonText(ACTIONS[1]!.lesson_text))).toBeInTheDocument();
+		await expect(canvas.getByText('2 actions')).toBeInTheDocument();
 
 		const restoreButton = canvas.getByRole('button', { name: /restore this lesson/i });
 		await userEvent.click(restoreButton);
@@ -159,6 +176,7 @@
 	args={{ sessionId: SESSION_ID }}
 	loaders={[
 		async () => {
+			localStorage.clear();
 			calls = 0;
 			globalThis.fetch = (async () => {
 				calls += 1;
@@ -169,7 +187,7 @@
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole('button', { name: /memory actions/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^memory actions/i }));
 
 		await waitFor(() =>
 			expect(canvas.getByText("Couldn't load memory actions")).toBeInTheDocument()

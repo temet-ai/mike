@@ -4,7 +4,6 @@ use super::rules::{find_artifact_reference, find_resolution_supersession};
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
 use super::{KIND_SUPERSEDES, LessonRelationsError, RelationJudge, STATUS_PROPOSED};
 use crate::llm::LlmError;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lesson_relations::CandidateLessonPair;
 
 #[test]
@@ -254,7 +253,7 @@ async fn detector_decides_29_supersedes_20_from_evidence() -> anyhow::Result<()>
     let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (judge, pair) = lesson_29_supersedes_20_fixture(0.1052);
 
     let Some(detected) = detect_one_pair(&persist, &judge, &pair, true).await? else {
@@ -283,7 +282,7 @@ async fn direction_is_unchanged_when_candidate_distance_is_not_the_real_measured
     let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (judge, pair) = lesson_29_supersedes_20_fixture(0.42);
 
     let Some(detected) = detect_one_pair(&persist, &judge, &pair, true).await? else {

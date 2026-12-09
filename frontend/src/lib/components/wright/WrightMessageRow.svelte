@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { WrightMessage } from '$lib/api/wright';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import CommsAvatar from '$lib/comms/CommsAvatar.svelte';
 	import type { UndoStatus } from '$lib/wright/store.svelte';
 	import { clockTime, messageLinks } from '$lib/wright/present';
@@ -20,7 +21,6 @@
 	const { message, undo, undoDisabledReason = null, onUndoSteer }: Props = $props();
 
 	const wright = $derived(message.author === 'wright');
-	const paragraphs = $derived(message.body.split(/\n{2,}/).filter((p) => p.length > 0));
 	const ICON: Record<string, Component> = { problem: CircleAlert, action: Wrench, fix: Wrench };
 	const chips = $derived<LinkChip[]>(
 		messageLinks(message).map((link) => ({
@@ -52,9 +52,7 @@
 			<span class="msg__sender">{wright ? 'Wright' : 'You'}</span>
 			<span class="msg__time">{clockTime(message.created_at)}</span>
 		</div>
-		{#each paragraphs as para, i (i)}
-			<p class="msg__p">{para}</p>
-		{/each}
+		<div class="msg__p"><MarkdownText text={message.body} /></div>
 		{#if message.steer}
 			<WrightChangeCard
 				change={message.steer.change}
@@ -122,7 +120,6 @@
 		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--text-1);
-		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 </style>

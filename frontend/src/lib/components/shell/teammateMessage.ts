@@ -44,3 +44,23 @@ export function teammateMessagePreview(messages: TeammateMessage[]): string {
 	const suffix = rest.length > 0 ? ` (+${rest.length} more)` : '';
 	return `${first.teammateId}: ${body.length > 0 ? body : '(empty message)'}${suffix}`;
 }
+
+const CROSS_SESSION_RE = /<cross-session-message\b([^>]*)>([\s\S]*?)<\/cross-session-message>/g;
+
+/**
+ * Messages another session (or mike) pushed into this one: the `<cross-session-message>` envelopes
+ * and Claude Code's `<teammate-message>` ones, with who sent each.
+ */
+export function parseIncomingMessages(userPrompt: string): Array<{ from: string; text: string }> {
+	const out: Array<{ from: string; text: string }> = [];
+	for (const m of userPrompt.matchAll(CROSS_SESSION_RE)) {
+		const attrs = parseAttrs(m[1] ?? '');
+		out.push({
+			from: attrs['from-name'] ?? attrs['from'] ?? 'another session',
+			text: (m[2] ?? '').trim()
+		});
+	}
+	for (const message of parseTeammateMessages(userPrompt))
+		out.push({ from: message.teammateId, text: message.text });
+	return out;
+}

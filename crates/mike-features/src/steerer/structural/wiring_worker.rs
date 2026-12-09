@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use chrono::Utc;
-use tokio::time::{MissedTickBehavior, interval};
+use chrono::{DateTime, Utc};
 
 use super::wiring::{PassOutcome, mark_pass, run_checks};
 use super::wiring_store::{Tally, apply};
@@ -9,9 +8,13 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 const FIRST_PASS_DELAY: Duration = Duration::from_secs(300);
 const PASS_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const SHORTEST_WAIT: Duration = Duration::from_secs(1);
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("wiring_liveness", Cadence::Every(PASS_INTERVAL));
 
 pub fn spawn_wiring_liveness(
     persist: Option<PersistHandle>,
@@ -23,18 +26,23 @@ pub fn spawn_wiring_liveness(
         return;
     };
     tracker.spawn(async move {
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled() => return,
-            () = tokio::time::sleep(FIRST_PASS_DELAY) => {}
-        }
-        let mut ticker = interval(PASS_INTERVAL);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         loop {
+            let wait = match record.due(Utc::now()).await {
+                Some(DueReason::FirstEver) => FIRST_PASS_DELAY,
+                Some(due) => {
+                    recorded_pass(&persist, &record, due).await;
+                    wait_until_due(&record, Utc::now())
+                }
+                None => wait_until_due(&record, Utc::now()),
+            };
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
-                _ = ticker.tick() => run_pass(&persist).await,
+                () = tokio::time::sleep(wait) => {}
+            }
+            if record.last_finished().is_none() {
+                recorded_pass(&persist, &record, DueReason::FirstEver).await;
             }
         }
     });
@@ -42,6 +50,21 @@ pub fn spawn_wiring_liveness(
         interval_secs = PASS_INTERVAL.as_secs(),
         "wiring_liveness: worker spawned"
     );
+}
+
+async fn recorded_pass(persist: &PersistHandle, record: &WorkerRecord, due: DueReason) {
+    record.started();
+    run_pass(persist).await;
+    record.ran(Ran::scheduled(false, due)).await;
+}
+
+fn wait_until_due(record: &WorkerRecord, now: DateTime<Utc>) -> Duration {
+    let every = chrono::Duration::from_std(PASS_INTERVAL).unwrap_or(chrono::Duration::MAX);
+    record
+        .last_finished()
+        .and_then(|at| (at + every - now).to_std().ok())
+        .unwrap_or(SHORTEST_WAIT)
+        .max(SHORTEST_WAIT)
 }
 
 pub async fn run_pass(persist: &PersistHandle) {

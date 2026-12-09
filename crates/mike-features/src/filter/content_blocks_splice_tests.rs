@@ -23,7 +23,7 @@ fn rewrite_leaves_untouched_top_level_fields_byte_identical() -> anyhow::Result<
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is present and the rule is enabled");
     };
 
@@ -53,7 +53,7 @@ fn rewrite_leaves_untouched_top_level_fields_byte_identical() -> anyhow::Result<
 }
 
 #[test]
-fn envelope_patch_captures_a_system_only_rewrite_alongside_a_tools_array() -> anyhow::Result<()> {
+fn sent_content_captures_a_system_only_rewrite_alongside_a_tools_array() -> anyhow::Result<()> {
     let raw: &[u8] = br#"{"model":"m","system":[{"type":"text","text":"preamble. anchor phrase here. more text follows."}],"tools":[{"name":"Bash","description":"runs a shell command","input_schema":{"type":"object"}}],"messages":[{"role":"user","content":"hi"}]}"#;
     let c = cfg(vec![rule(
         "append",
@@ -63,26 +63,17 @@ fn envelope_patch_captures_a_system_only_rewrite_alongside_a_tools_array() -> an
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is present and the rule is enabled");
     };
 
-    let patch = crate::store::persistence::messages::compute_envelope_patch(raw, &new_body)
-        .map_err(|e| anyhow::anyhow!("compute_envelope_patch failed: {e}"))?
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "compute_envelope_patch returned None — the filter's system[] rewrite \
-                 was not captured for request_sent reconstruction (issue #166)"
-            )
-        })?;
-
-    let mut reconstructed = raw[..patch.start as usize].to_vec();
-    reconstructed.extend_from_slice(&patch.bytes);
-    reconstructed.extend_from_slice(&raw[patch.end as usize..]);
+    let rebuilt =
+        crate::store::persistence::sent_content::sent_round_trip_in_memory(raw, &new_body)
+            .map_err(|e| anyhow::anyhow!("the sent body did not rebuild: {e}"))?;
     assert_eq!(
-        reconstructed, new_body,
-        "request_body + the captured envelope patch must reconstruct exactly \
-         what the filter forwarded upstream"
+        serde_json::from_slice::<serde_json::Value>(&rebuilt)?,
+        serde_json::from_slice::<serde_json::Value>(&new_body)?,
+        "the stored sent content must rebuild what the filter forwarded upstream"
     );
     Ok(())
 }
@@ -115,7 +106,7 @@ fn issue_166_rule_71_anchor_in_the_identity_block_never_fires() -> anyhow::Resul
         Some("\n\n# Communicating with the user\n..."),
     )]);
 
-    match transform_body(&body, &c, "") {
+    match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote {
             firing_rule_ids, ..
@@ -142,7 +133,7 @@ fn rewrite_keeps_unmatched_system_blocks_byte_identical_with_their_key_order() -
         Some(" EXTRA"),
     )]);
 
-    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw.as_bytes(), &c, "") else {
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw.as_bytes(), &c, None) else {
         anyhow::bail!("expected Rewrote — the anchor is in system[1]");
     };
 

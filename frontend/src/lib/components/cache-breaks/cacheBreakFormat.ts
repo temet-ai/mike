@@ -4,7 +4,9 @@ import type {
 	CacheBreakGroup,
 	CacheBreakLocation
 } from '$lib/api/cacheBreaks';
-import { formatDuration, formatCompactCount } from '$lib/time';
+import { formatTimeSpent } from '$lib/time';
+import { stageLabel } from '$lib/settings/stageLabel';
+import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 
 export const COLUMN_TOOLTIPS = {
 	kind: 'A break rewrote cache the request should have read. An expiry resumed after the cache had lapsed.',
@@ -34,11 +36,11 @@ export function locationLabel(location: string | null): string {
 }
 
 export function formatTokens(tokens: number): string {
-	return formatCompactCount(tokens);
+	return tokens.toLocaleString('en-US');
 }
 
 export function formatGap(seconds: number): string {
-	return formatDuration(seconds * 1_000);
+	return formatTimeSpent(seconds);
 }
 
 export function plural(count: number, noun: string): string {
@@ -51,7 +53,7 @@ type Causal = Pick<CacheBreak, 'cause' | 'stage' | 'location' | 'woken_by'>;
 export function causeLabel(item: Causal): string {
 	switch (item.cause) {
 		case 'mike':
-			return item.stage ?? 'mike';
+			return item.stage ? stageLabel(item.stage) : 'mike';
 		case 'client':
 			return 'Claude Code';
 		case 'expired':
@@ -97,18 +99,85 @@ function list(values: string[] | undefined): string[] {
 }
 
 /** Short facts the scanner found about one break, for the line under its cause. */
-export function detailNotes(detail: CacheBreakDetail | null | undefined): string[] {
+const FILTER_STATES: Record<string, string> = {
+	filter_rule_matched: 'rules matched',
+	filter_replay_applied: 'edits replayed'
+};
+
+function filterState(code: string): string {
+	return FILTER_STATES[code] ?? code.replaceAll('_', ' ');
+}
+
+function filterChange(from: string | null | undefined, to: string | null | undefined): string {
+	if (from && to) return `${filterState(from)} → ${filterState(to)}`;
+	if (to) return filterState(to);
+	if (from) return `${filterState(from)} removed`;
+	return 'changed';
+}
+
+/** Where in the conversation the change starts. The first message is the usual case and says nothing. */
+function messageNote(index: number): string | null {
+	return index === 0 ? null : `from message ${index + 1}`;
+}
+
+/** The other stages that touched the request; the one named as the cause is already the cause line. */
+function otherStages(detail: CacheBreakDetail, causeStage: string | null | undefined): string[] {
+	const cause = causeStage ? stageLabel(causeStage) : null;
+	return list(detail.applied_stages)
+		.map(stageLabel)
+		.filter((label) => label !== cause);
+}
+
+export function detailNotes(
+	detail: CacheBreakDetail | null | undefined,
+	causeStage?: string | null
+): string[] {
 	if (!detail) return [];
 	const notes: string[] = [];
-	const added = list(detail.tools_added);
-	const removed = list(detail.tools_removed);
+	const added = list(detail.tools_added).map(toolDisplayName);
+	const removed = list(detail.tools_removed).map(toolDisplayName);
 	if (added.length > 0) notes.push(`tools added: ${added.join(', ')}`);
 	if (removed.length > 0) notes.push(`tools removed: ${removed.join(', ')}`);
 	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
-		notes.push(`filter ${detail.filter_from ?? '—'} → ${detail.filter_to ?? '—'}`);
+		notes.push(`filter ${filterChange(detail.filter_from, detail.filter_to)}`);
 	}
-	const stages = list(detail.applied_stages);
-	if (stages.length > 0) notes.push(`stages applied: ${stages.join(', ')}`);
-	if (typeof detail.message === 'number') notes.push(`message ${detail.message}`);
+	const stages = otherStages(detail, causeStage);
+	if (stages.length > 0) notes.push(`also applied: ${stages.join(', ')}`);
+	if (typeof detail.message === 'number') {
+		const line = messageNote(detail.message);
+		if (line) notes.push(line);
+	}
 	return notes;
+}
+
+/** One fact under a cause: a lead-in and the names it lists, each of which stays whole on a line. */
+export interface DetailNotePart {
+	lead: string;
+	items: string[];
+}
+
+/** The same facts as `detailNotes`, with each tool, stage or value kept as its own item. */
+export function detailNoteParts(
+	detail: CacheBreakDetail | null | undefined,
+	causeStage?: string | null
+): DetailNotePart[] {
+	if (!detail) return [];
+	const parts: DetailNotePart[] = [];
+	const added = list(detail.tools_added).map(toolDisplayName);
+	const removed = list(detail.tools_removed).map(toolDisplayName);
+	if (added.length > 0) parts.push({ lead: 'tools added:', items: added });
+	if (removed.length > 0) parts.push({ lead: 'tools removed:', items: removed });
+	if (detail.filter_from !== undefined || detail.filter_to !== undefined) {
+		parts.push({
+			lead: 'filter',
+			items: [filterChange(detail.filter_from, detail.filter_to)]
+		});
+	}
+	const stages = otherStages(detail, causeStage);
+	if (stages.length > 0) parts.push({ lead: 'also applied:', items: stages });
+	if (typeof detail.message === 'number') {
+		const line = messageNote(detail.message);
+		if (line) parts.push({ lead: line, items: [] });
+	}
+	return parts;
 }

@@ -172,29 +172,28 @@
 		<span class="pulse-dot" aria-hidden="true"></span>
 		ONLINE
 	</span>
-	<span class="pulse-item"
-		>UP <b class="pulse-value">{uptimeSeconds !== null ? formatUptime(uptimeSeconds) : '—'}</b
-		></span
-	>
-	<span class="pulse-item"
-		>REQ <b class="pulse-value">{requestCount !== null ? formatCount(requestCount) : '—'}</b></span
-	>
-	<span class="pulse-item"
-		>STORED
-		<b class="pulse-value">{formatCount(sessionsStored)}{hasMoreSessions ? '+' : ''}</b></span
-	>
-	<span class="pulse-item"
-		>STREAMS
-		<b class="pulse-value" class:pulse-value--warn={(activeStreams ?? 0) > 0}
-			>{activeStreams !== null ? formatCount(activeStreams) : '—'}</b
-		></span
-	>
+	<span class="pulse-item">
+		UP <b class="pulse-value">{uptimeSeconds !== null ? formatUptime(uptimeSeconds) : '—'}</b>
+	</span>
+	<span class="pulse-item">
+		REQ <b class="pulse-value">{requestCount !== null ? formatCount(requestCount) : '—'}</b>
+	</span>
+	<span class="pulse-item">
+		STORED
+		<b class="pulse-value">{formatCount(sessionsStored)}{hasMoreSessions ? '+' : ''}</b>
+	</span>
+	<span class="pulse-item">
+		STREAMS
+		<b class="pulse-value" class:pulse-value--warn={(activeStreams ?? 0) > 0}>
+			{activeStreams !== null ? formatCount(activeStreams) : '—'}
+		</b>
+	</span>
 	<div class="pulse-trace" bind:this={containerEl}>
 		<canvas bind:this={canvasEl} aria-hidden="true"></canvas>
 	</div>
-	<span class="pulse-tail"
-		>{formatCount(activeSessionsCount)} active session{activeSessionsCount === 1 ? '' : 's'} &rarr;</span
-	>
+	<span class="pulse-tail">
+		{formatCount(activeSessionsCount)} active session{activeSessionsCount === 1 ? '' : 's'} &rarr;
+	</span>
 </a>
 
 <style>

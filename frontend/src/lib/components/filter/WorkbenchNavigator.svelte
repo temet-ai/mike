@@ -76,12 +76,11 @@
 
 	const otherModels = $derived.by((): OtherModelRow[] => {
 		if (catalogueClass === undefined) return [];
-		const seen = new Set<string>();
-		for (const v of catalogueClass.versions) {
-			for (const m of v.models) {
-				if (m.model !== null && m.model !== model) seen.add(m.model);
-			}
-		}
+		const seen = new Set<string>(
+			catalogueClass.versions.flatMap((v) =>
+				v.models.flatMap((m) => (m.model !== null && m.model !== model ? [m.model] : []))
+			)
+		);
 		const rows: OtherModelRow[] = [];
 		for (const otherModel of seen) {
 			const current = extractModelReleases(catalogueClass.versions, otherModel)[0];
@@ -141,7 +140,7 @@
 			</button>
 		</h2>
 	</header>
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard-focusable scroll region (axe scrollable-region-focusable); carries role=region + aria-label -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard-focusable scroll region [axe scrollable-region-focusable]; carries role=region + aria-label) -->
 	<div
 		class="wb-pane-scroll wbn-scroll"
 		role="region"
@@ -279,8 +278,10 @@
 					href={backHref === '/'
 						? resolve('/')
 						: resolve(backHref.slice(1) as `sessions/${string}/requests/${number}`)}
-					class="wbn-request-link">open request</a
+					class="wbn-request-link"
 				>
+					open request
+				</a>
 			</p>
 		</section>
 	</div>
@@ -314,7 +315,7 @@
 	.wb-pane-label {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -362,7 +363,7 @@
 		margin: 0;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -394,7 +395,7 @@
 		background: transparent;
 		border: none;
 		color: var(--text-2);
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		text-align: left;
 		cursor: pointer;
 		transition: color 120ms ease;
@@ -427,7 +428,7 @@
 		align-items: center;
 		flex-shrink: 0;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -452,7 +453,7 @@
 
 	.wbn-retry-btn {
 		padding: 3px 10px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: transparent;
 		border: 1px dashed var(--border-default);
@@ -472,7 +473,6 @@
 		flex-direction: column;
 		gap: 2px;
 		padding: 4px 6px;
-		border-left: 2px solid var(--border-subtle);
 		text-decoration: none;
 		transition:
 			color 120ms ease,
@@ -488,7 +488,7 @@
 		align-items: center;
 		align-self: flex-start;
 		padding: 1px 6px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		border-radius: 3px;
@@ -508,12 +508,11 @@
 	}
 
 	.wbn-version-row__meta {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.wbn-version-row--selected {
-		border-left-color: var(--funk-cyan-border);
 		background: linear-gradient(0deg, var(--funk-cyan-dim), var(--funk-cyan-dim)), var(--surface-2);
 	}
 	.wbn-version-row--selected .wbn-version-row__version {
@@ -527,7 +526,7 @@
 		gap: 5px;
 		align-self: flex-start;
 		padding: 2px 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: transparent;
 		border: none;
@@ -548,7 +547,7 @@
 		justify-content: space-between;
 		gap: 6px;
 		padding: 3px 6px;
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		text-decoration: none;
 		border-radius: 4px;

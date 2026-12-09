@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 use dashmap::DashMap;
 use serde_json::Value;
 
-use super::{ModelKeys, ProjectIdentity};
+use super::{KnowledgeKindRow, KnowledgeStateCounts, ModelKeys, ProjectIdentity};
 use crate::store::persistence::{PersistError, SENTINEL_PROJECT_PATH};
 
 pub const COVERAGE_LIFETIME: Duration = Duration::from_secs(60);
+pub const KIND_HEALTH_LIFETIME: Duration = Duration::from_secs(5 * 60);
 pub const NEAREST_FIRST_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const NO_PROJECT_LIFETIME: Duration = Duration::from_secs(10 * 60);
+pub const STATE_COUNTS_LIFETIME: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug)]
 pub struct Remembered<K: Eq + Hash, V> {
@@ -89,6 +91,8 @@ pub struct KnowledgeMemos {
     pub nearest_first: Remembered<ModelKey, bool>,
     pub coverage: Remembered<ModelKey, Value>,
     pub no_project: Remembered<(), ProjectIdentity>,
+    pub kind_health: Remembered<(), Vec<KnowledgeKindRow>>,
+    pub state_counts: Remembered<ModelKeys, KnowledgeStateCounts>,
 }
 
 impl Default for KnowledgeMemos {
@@ -97,6 +101,8 @@ impl Default for KnowledgeMemos {
             nearest_first: Remembered::new(NEAREST_FIRST_LIFETIME),
             coverage: Remembered::new(COVERAGE_LIFETIME),
             no_project: Remembered::new(NO_PROJECT_LIFETIME),
+            kind_health: Remembered::new(KIND_HEALTH_LIFETIME),
+            state_counts: Remembered::new(STATE_COUNTS_LIFETIME),
         }
     }
 }
@@ -115,8 +121,27 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             .await
     }
 
+    pub async fn knowledge_kinds_for_health(self) -> Result<Vec<KnowledgeKindRow>, PersistError> {
+        self.knowledge_memos()
+            .kind_health
+            .get_or_fetch((), || self.list_knowledge_kinds())
+            .await
+    }
+
+    pub async fn remembered_knowledge_state_counts(
+        self,
+        keys: &ModelKeys,
+    ) -> Result<KnowledgeStateCounts, PersistError> {
+        self.knowledge_memos()
+            .state_counts
+            .get_or_fetch(keys.clone(), || self.knowledge_embedding_state_counts(keys))
+            .await
+    }
+
     pub fn forget_knowledge_coverage(self) {
-        self.knowledge_memos().coverage.clear();
+        let memos = self.knowledge_memos();
+        memos.coverage.clear();
+        memos.state_counts.clear();
     }
 
     pub async fn no_project_knowledge_project(
@@ -128,10 +153,12 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             return Ok(Some(found));
         }
         memo.note_fetch();
-        let found = crate::metrics::time_db(
-            "knowledge_no_project_lookup",
-            self.lookup_project(SENTINEL_PROJECT_PATH),
-        )
+        let found = crate::metrics::time_db("knowledge_no_project_lookup", async {
+            match self.project_by_display_key(SENTINEL_PROJECT_PATH).await? {
+                Some(id) => self.project_identity(id).await,
+                None => Ok(None),
+            }
+        })
         .await?;
         if let Some(found) = &found {
             memo.put((), found.clone());
@@ -159,5 +186,11 @@ impl KnowledgeMemos {
         self.nearest_first.advance(by);
         self.coverage.advance(by);
         self.no_project.advance(by);
+        self.state_counts.advance(by);
+    }
+
+    #[cfg(test)]
+    pub fn state_counts_fetched(&self) -> usize {
+        self.state_counts.fetched()
     }
 }

@@ -29,6 +29,7 @@ fn loopback_service() -> EmbeddingService {
         url: LOOPBACK.into(),
         model: MODEL.into(),
         chunk_max_chars: 1024,
+        allow_remote: false,
     })
 }
 
@@ -39,7 +40,7 @@ async fn fresh_db() -> anyhow::Result<(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok((db, handle))
 }
 
@@ -162,6 +163,7 @@ async fn rekey_with_unversioned_v2_rows_leaves_them_for_the_worker_to_redo() -> 
         url: LOOPBACK.into(),
         model: "embeddinggemma".into(),
         chunk_max_chars: 1024,
+        allow_remote: false,
     });
     let old_key = unversioned_v2_key("embeddinggemma", 1024);
     assert_ne!(old_key, model_key(&service));
@@ -182,7 +184,7 @@ fn disabled(service: &EmbeddingService) -> EmbeddingService {
 async fn machine_handle(url: &str) -> anyhow::Result<PersistHandle> {
     Ok(PersistHandle::connect(url)
         .await?
-        .with_llm_machine(Uuid::new_v4()))
+        .as_machine(Uuid::new_v4()))
 }
 
 #[tokio::test]
@@ -218,7 +220,7 @@ async fn sweep_runs_only_on_the_machine_holding_the_lease() -> anyhow::Result<()
     sqlx::query(
         "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = $1",
     )
-    .bind(LEASE_ROLE)
+    .bind(LEASE_ROLE.name)
     .execute(seed.pool())
     .await?;
     let takeover = machine_handle(&db.database_url).await?;

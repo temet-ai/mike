@@ -2,6 +2,8 @@
 # test-cargo-target-sweep — checks scripts/cargo-target-sweep against a temporary
 # build directory, never a real one.
 set -u
+# These checks are about build folders; scripts/test-leftover-sweep covers the leftover step.
+export CARGO_SWEEP_LEFTOVERS=0
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP="$script_dir/cargo-target-sweep"
@@ -159,6 +161,38 @@ code=$?
 (( code != 0 )) && grep -q "under the 1000000GB floor" <<< "$out" && chk pass "a volume under the floor fails the run and says so" || chk fail "a volume under the floor fails the run and says so ($code: $out)"
 rm -rf "$roots"
 
+echo "cargo-target-sweep --floor — a folder's own builds go, a build folder nested in it stays"
+t="$(mktemp -d)"
+mkdir -p "$t/debug/deps" "$t/mbx-deploy/release/deps" "$t/fleet/debug/deps"
+touch "$t/CACHEDIR.TAG" "$t/mbx-deploy/.rustc_info.json" "$t/fleet/CACHEDIR.TAG" "$t/debug/.cargo-lock"
+head -c 1048576 /dev/zero > "$t/debug/deps/libmike-0123456789abcdef.rlib"
+head -c 1048576 /dev/zero > "$t/mbx-deploy/release/deps/libmike-0123456789abcdef.rlib"
+head -c 1048576 /dev/zero > "$t/fleet/debug/deps/libmike-0123456789abcdef.rlib"
+out="$("$SWEEP" --floor "$t")"
+[[ ! -e "$t/debug/deps" && -f "$t/debug/.cargo-lock" ]] && chk pass "its own profile is emptied, lock file kept" || chk fail "its own profile is emptied, lock file kept ($out)"
+[[ -f "$t/mbx-deploy/release/deps/libmike-0123456789abcdef.rlib" ]] && chk pass "a nested mbx folder keeps its builds" || chk fail "a nested mbx folder keeps its builds"
+[[ -f "$t/fleet/debug/deps/libmike-0123456789abcdef.rlib" ]] && chk pass "a nested build folder keeps its builds" || chk fail "a nested build folder keeps its builds"
+grep -q "under the free-space floor" <<< "$out" && chk pass "the log says why" || chk fail "the log says why ($out)"
+rm -rf "$t"
+
+echo "cargo-sweep-all — under the floor, idle build folders are emptied largest first, warm ones never"
+roots="$(mktemp -d)"
+mkdir -p "$roots/big/target/debug" "$roots/small/target/debug" "$roots/big/target/mbx-deploy/release"
+touch "$roots/big/target/CACHEDIR.TAG" "$roots/small/target/CACHEDIR.TAG" "$roots/big/target/mbx-deploy/CACHEDIR.TAG"
+head -c 3145728 /dev/zero > "$roots/big/target/debug/blob"
+head -c 1048576 /dev/zero > "$roots/small/target/debug/blob"
+stub="$roots/stub"
+printf '#!/usr/bin/env bash\n[[ "$1" == --floor ]] && printf "%%s\\n" "$2" >> "%s/floored"\nexit 0\n' "$roots" > "$stub" && chmod +x "$stub"
+out="$(HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT="$stub" CARGO_SWEEP_FLOOR_GB=1000000 "$script_dir/cargo-sweep-all")"
+floored="$(cat "$roots/floored" 2>/dev/null)"
+[[ "$(head -1 <<< "$floored")" == "$(cd "$roots/big/target" && pwd -P)" ]] && grep -qx "$(cd "$roots/small/target" && pwd -P)" <<< "$floored" \
+  && chk pass "every idle build folder is emptied, the largest first" || chk fail "every idle build folder is emptied, the largest first ($floored)"
+grep -q "mbx-deploy" <<< "$floored" && chk fail "a warm deploy folder is not emptied" || chk pass "a warm deploy folder is not emptied"
+rm -f "$roots/floored"
+out="$(HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT="$stub" CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all")"
+[[ ! -s "$roots/floored" ]] && chk pass "over the floor, nothing is emptied" || chk fail "over the floor, nothing is emptied"
+rm -rf "$roots"
+
 echo "cargo-sweep-all — build output whose owner is finished or gone is swept without unlinking Cargo locks"
 roots="$(mktemp -d)"
 g() { git -c user.name=t -c user.email=t@t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
@@ -207,6 +241,26 @@ grep -qx "$(real "$roots/cache/fresh-target")" <<< "$emptied" && chk fail "a rec
 [[ -d "$home/.cargo/build/proj/bb/live" ]] && grep -qx "$home/.cargo/build/proj/bb/live" <<< "$args" && chk pass "a cargo build-dir whose checkout exists is kept and swept" || chk fail "a cargo build-dir whose checkout exists is kept and swept"
 grep -qx "$home/.cargo/build/proj/cc/nomarker" <<< "$args" && grep -qx -- "--remove-idle" <<< "$args" && chk pass "a cargo build-dir with no .checkout is swept with idle removal" || chk fail "a cargo build-dir with no .checkout is swept with idle removal"
 grep -q "dd/empty" <<< "$args" && chk fail "a hash folder with no cargo output is left alone" || chk pass "a hash folder with no cargo output is left alone"
+rm -rf "$roots"
+
+echo "cargo-sweep-all — the sweep's own .guard folder does not keep a build folder warm, and a target only cx built in is found"
+roots="$(mktemp -d)"
+repo="$roots/proj"
+mkdir -p "$repo" && g -C "$repo" init && g -C "$repo" commit --allow-empty -m one
+g -C "$repo" worktree add --detach "$roots/proj-guarded"
+g -C "$repo" worktree add --detach "$roots/proj-cx"
+touch "$roots/proj-guarded/Cargo.toml" "$roots/proj-cx/Cargo.toml"
+mkdir -p "$roots/proj-guarded/target/debug" "$roots/proj-cx/target/mbx-1234abcd-5ef/debug"
+touch "$roots/proj-guarded/target/.rustc_info.json" "$roots/proj-cx/target/mbx-1234abcd-5ef/.rustc_info.json"
+find "$roots/proj-guarded/target" "$roots/proj-cx/target" -exec touch -t 202001010000 {} +
+mkdir -p "$roots/proj-guarded/target/.guard" "$roots/proj-cx/target/mbx-1234abcd-5ef/.guard"
+: > "$roots/proj-guarded/target/.guard/sweeping"
+stub="$roots/stub"
+printf '#!/usr/bin/env bash\n[[ "$1" == --empty ]] && printf "%%s\\n" "$@" >> "%s/emptied"\nexit 0\n' "$roots" > "$stub" && chmod +x "$stub"
+HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT="$stub" CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" >/dev/null
+emptied="$(cat "$roots/emptied" 2>/dev/null)"
+grep -qx "$(real "$roots/proj-guarded/target")" <<< "$emptied" && chk pass "an idle detached checkout is emptied though the sweep wrote its .guard today" || chk fail "an idle detached checkout is emptied though the sweep wrote its .guard today"
+grep -qx "$(real "$roots/proj-cx/target")/mbx-1234abcd-5ef" <<< "$emptied" && chk pass "an idle mbx folder in a target with no marker of its own is emptied" || chk fail "an idle mbx folder in a target with no marker of its own is emptied"
 rm -rf "$roots"
 
 echo "cargo-sweep-all — with no roots given, every project beside this checkout is searched, and --dry-run deletes nothing"
@@ -296,6 +350,28 @@ if [[ "$(uname -s)" == Darwin ]]; then
   rm -rf "$t"
 fi
 
+echo "cargo-target-sweep — units in build/<package>/<hash> are swept, the newest of each kind kept"
+t="$(mktemp -d)"
+touch_unit() {
+  mkdir -p "$t/debug/build/mike/$1/fingerprint" "$t/debug/build/mike/$1/out"
+  touch -t "$3" "$t/debug/build/mike/$1/fingerprint/$2.json"
+}
+mkdir -p "$t/debug"; touch "$t/debug/.cargo-build-lock"
+touch_unit 0123456789abcdef lib-mike 202001010000
+touch_unit fedcba9876543210 lib-mike 202601010000
+touch_unit 00112233aabbccdd test-lib-mike 202001010000
+mkdir -p "$t/debug/build/unicode-segmentation" "$t/debug/build/unicode-foldablexyz"
+touch -t 202001010000 "$t/debug/build/unicode-segmentation"
+"$SWEEP" --cap 40 --age 3 "$t" >/dev/null
+[[ ! -d "$t/debug/build/mike/0123456789abcdef" ]] && chk pass "the older unit of a kind goes" || chk fail "the older unit of a kind goes"
+[[ -d "$t/debug/build/mike/fedcba9876543210" && -d "$t/debug/build/mike/00112233aabbccdd" ]] \
+  && chk pass "the newest unit of each kind is kept" || chk fail "the newest unit of each kind is kept"
+[[ -d "$t/debug/build/unicode-segmentation" ]] && chk pass "a package name that looks like an incremental id is kept" || chk fail "a package name that looks like an incremental id is kept"
+"$SWEEP" --empty "$t" >/dev/null
+[[ ! -d "$t/debug/build" && -f "$t/debug/.cargo-build-lock" ]] \
+  && chk pass "a finished checkout's units go and its lock stays" || chk fail "a finished checkout's units go and its lock stays"
+rm -rf "$t"
+
 echo "cargo-sweep-all — deeply nested worktrees are discovered"
 roots="$(mktemp -d)"
 deep="$roots/a/b/c/d/e/f/g/h/project/.claude/worktrees/active/target"
@@ -309,7 +385,7 @@ echo "cargo-sweep-all — an idle session mbx folder is emptied, an active one i
 roots="$(mktemp -d)"
 proj="$roots/project"
 mkdir -p "$proj/target/debug" "$proj/target/mbx-old/debug/deps" "$proj/target/mbx-new/debug/deps"
-touch "$proj/Cargo.toml" "$proj/target/CACHEDIR.TAG" "$proj/target/mbx-old/CACHEDIR.TAG" "$proj/target/mbx-new/CACHEDIR.TAG"
+touch "$proj/Cargo.toml" "$proj/target/CACHEDIR.TAG" "$proj/target/mbx-old/.rustc_info.json" "$proj/target/mbx-new/.rustc_info.json"
 find "$proj/target/mbx-old" -exec touch -t 202001010000 {} +
 out="$(HOME="$roots/nohome" CARGO_SWEEP_ROOTS="$roots" CARGO_SWEEP_SCRIPT=/bin/echo CARGO_SWEEP_FLOOR_GB=0 "$script_dir/cargo-sweep-all" --dry-run)"
 grep -q "mbx-old: would empty, its session's mbx build folder" <<< "$out" \

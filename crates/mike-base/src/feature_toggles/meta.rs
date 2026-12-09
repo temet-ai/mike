@@ -19,11 +19,6 @@ const fn client_serves(key: &'static str) -> ToggleMeta {
 
 pub static TOGGLE_META: &[ToggleMeta] = &[
     ToggleMeta {
-        key: "codex_diagnostic_capture",
-        scope: ToggleScope::Global,
-        applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
         key: "agent_lessons",
         scope: ToggleScope::Session,
         applies: ToggleApplies::NewSessions,
@@ -49,7 +44,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
     client_serves("client_serves_mail"),
     client_serves("client_serves_memory_keeper"),
     client_serves("client_serves_prompt_shaping"),
-    client_serves("client_serves_proxy_tools"),
     client_serves("client_serves_recall"),
     client_serves("client_serves_reminders"),
     client_serves("client_serves_self_identity"),
@@ -57,11 +51,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
     client_serves("client_serves_workspace_briefing"),
     ToggleMeta {
         key: "code_findings",
-        scope: ToggleScope::Global,
-        applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "code_findings_push",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
     },
@@ -74,11 +63,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         key: "conditions",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "context_focus_question",
-        scope: ToggleScope::Session,
-        applies: ToggleApplies::NewSessions,
     },
     ToggleMeta {
         key: "db_resync",
@@ -99,11 +83,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         key: "dossier_builder",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "file_read_compression",
-        scope: ToggleScope::Session,
-        applies: ToggleApplies::NewSessions,
     },
     ToggleMeta {
         key: "fleet_auto_start",
@@ -161,11 +140,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         applies: ToggleApplies::Immediate,
     },
     ToggleMeta {
-        key: "proxy_tools",
-        scope: ToggleScope::Session,
-        applies: ToggleApplies::NewSessions,
-    },
-    ToggleMeta {
         key: "recall_injector",
         scope: ToggleScope::Session,
         applies: ToggleApplies::NewSessions,
@@ -206,11 +180,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         applies: ToggleApplies::NewSessions,
     },
     ToggleMeta {
-        key: "session_end_shadow",
-        scope: ToggleScope::Global,
-        applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
         key: "session_judge",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
@@ -219,11 +188,6 @@ pub static TOGGLE_META: &[ToggleMeta] = &[
         key: "side_calls",
         scope: ToggleScope::Global,
         applies: ToggleApplies::Immediate,
-    },
-    ToggleMeta {
-        key: "shell_output_compression",
-        scope: ToggleScope::Session,
-        applies: ToggleApplies::NewSessions,
     },
     ToggleMeta {
         key: "steerer",

@@ -1,20 +1,20 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio_util::sync::CancellationToken;
 
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::wright::FollowupLimits;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 pub(crate) mod body;
 pub(crate) mod context;
 pub(crate) mod file;
 pub(crate) mod follow;
 pub(crate) mod handoff;
+pub(crate) mod landed;
 pub(crate) mod prompt;
 pub(crate) mod quiet;
 pub(crate) mod recurring;
@@ -31,15 +31,19 @@ mod follow_tests;
 #[cfg(test)]
 mod handoff_tests;
 #[cfg(test)]
+mod landed_tests;
+#[cfg(test)]
 mod parse_tests;
 
 use context::{FollowupContext, Here, gh_ready};
 use runner::{ProcessRunner, StepError};
 use sessions::LedgerSessions;
 
-const LEASE_ROLE: &str = "wright_followups";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_FOLLOWUPS;
 const TICK: Duration = Duration::from_secs(60);
 const TOGGLE_POLL: Duration = Duration::from_secs(15);
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("wright_followups", Cadence::Every(TICK)).role(LEASE_ROLE);
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FollowupError {
@@ -90,40 +94,45 @@ impl Worker {
             });
         }
         match &self.ctx {
-            Some(ctx) => ctx.here.unreachable(&limits.fixers).map_or(Ok(()), Err),
+            Some(ctx) => ctx
+                .here
+                .unreachable(&limits.fixers, &limits.fix_host)
+                .map_or(Ok(()), Err),
             None => Err("the follow-up context was not built".to_owned()),
         }
     }
 
-    async fn iteration(&mut self) {
+    async fn iteration(&mut self, record: &WorkerRecord) {
         let Some(limits) = self.limits().await else {
             return;
         };
         if let Err(reason) = self.ready(&limits).await {
             note_unavailable(&mut self.last_unavailable, reason);
-            return;
+            return record.skipped(Skip::CannotServe);
         }
         self.last_unavailable = None;
         let Some(ctx) = self.ctx.as_ref() else {
             return;
         };
         if !self.persist.holds_worker_role(LEASE_ROLE, TICK).await {
-            return;
+            return record.skipped(Skip::LeaseHeldElsewhere);
         }
-        tick::log_tick(&tick::tick(ctx, &limits).await);
+        record.started();
+        let report = tick::tick(ctx, &limits).await;
+        tick::log_tick(&report);
+        let ran = Ran::scheduled(!tick::changed(&report), DueReason::Scheduled);
+        record.ran(ran).await;
     }
 }
 
-async fn run(
-    mut worker: Worker,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run(mut worker: Worker, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&worker.persist), WORKER).await;
     loop {
-        let pause = if toggles.load().wright {
-            worker.iteration().await;
+        let pause = if toggles.toggles().wright {
+            worker.iteration(&record).await;
             TICK
         } else {
+            record.skipped(Skip::ToggleOff);
             TOGGLE_POLL
         };
         tokio::select! {
@@ -143,7 +152,7 @@ pub fn spawn_followups_worker(state: &AppState) {
         ctx: None,
         last_unavailable: None,
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     state.tracker.spawn(run(worker, toggles, state.shutdown()));
     tracing::info!(
         tick_secs = TICK.as_secs(),

@@ -102,7 +102,6 @@ async fn environment(persist: &PersistHandle) -> Result<Environment> {
         home: home_dir()?,
         root,
         machine_uuid: identity.machine_uuid,
-        machine_name: identity.machine_name,
     })
 }
 

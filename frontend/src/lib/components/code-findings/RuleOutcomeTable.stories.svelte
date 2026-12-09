@@ -31,7 +31,7 @@
 			canvasElement.querySelector('[data-rule="rust-no-comments"]') as HTMLElement
 		).getAllByRole('cell');
 		await expect(rustNoComments[9]).toHaveTextContent('67%');
-		await expect(rustNoComments[10]).toHaveTextContent('1m 35s');
+		await expect(rustNoComments[10]).toHaveTextContent('1 min 35 s');
 		const all = within(
 			canvasElement.querySelector('[data-rule="all"]') as HTMLElement
 		).getAllByRole('cell');

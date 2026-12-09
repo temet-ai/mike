@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { X, Plus } from '@lucide/svelte';
-	import { untrack } from 'svelte';
 
 	interface Props {
 		items: string[];
@@ -11,11 +10,7 @@
 
 	let { items = [], maxLen, disabled = false, onSave }: Props = $props();
 
-	let localItems = $state<string[]>(untrack(() => [...items]));
-
-	$effect(() => {
-		localItems = [...items];
-	});
+	let localItems = $derived<string[]>([...items]);
 
 	function commit(): void {
 		const nonEmpty = localItems.filter((s) => s.length > 0);
@@ -129,7 +124,7 @@
 		color: var(--text-1);
 		border-radius: 4px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		transition: border-color 100ms ease-out;
 	}
 
@@ -181,7 +176,7 @@
 	.cfg-list-empty {
 		margin: 0;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}
@@ -206,7 +201,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition:
 			color 100ms ease-out,

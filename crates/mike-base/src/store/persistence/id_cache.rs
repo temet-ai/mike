@@ -7,14 +7,6 @@ use dashmap::DashMap;
 use uuid::Uuid;
 
 const SESSION_CAPACITY: usize = 50_000;
-const PROJECT_CAPACITY: usize = 4_096;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedProject {
-    pub id: i64,
-    pub path: String,
-    pub via_suffix: bool,
-}
 
 #[derive(Debug)]
 struct Bounded<K: Eq + Hash, V> {
@@ -58,7 +50,6 @@ impl<K: Eq + Hash, V: Clone> Bounded<K, V> {
 struct Maps {
     sessions: Bounded<Uuid, i64>,
     session_epoch: AtomicU64,
-    projects: Bounded<String, CachedProject>,
 }
 
 #[derive(Debug, Clone)]
@@ -68,17 +59,16 @@ pub struct IdCache {
 
 impl Default for IdCache {
     fn default() -> Self {
-        Self::with_capacity(SESSION_CAPACITY, PROJECT_CAPACITY)
+        Self::with_capacity(SESSION_CAPACITY)
     }
 }
 
 impl IdCache {
-    fn with_capacity(sessions: usize, projects: usize) -> Self {
+    fn with_capacity(sessions: usize) -> Self {
         Self {
             maps: Arc::new(Maps {
                 sessions: Bounded::new(sessions),
                 session_epoch: AtomicU64::new(0),
-                projects: Bounded::new(projects),
             }),
         }
     }
@@ -101,18 +91,6 @@ impl IdCache {
     pub fn forget_sessions(&self) {
         self.maps.session_epoch.fetch_add(1, Ordering::AcqRel);
         self.maps.sessions.clear();
-    }
-
-    pub fn project(&self, path: &str) -> Option<CachedProject> {
-        self.maps.projects.get(path)
-    }
-
-    pub fn remember_project(&self, path: &str, project: CachedProject) {
-        self.maps.projects.insert(path.to_owned(), project);
-    }
-
-    pub fn forget_projects(&self) {
-        self.maps.projects.clear();
     }
 }
 

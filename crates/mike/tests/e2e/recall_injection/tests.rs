@@ -1,6 +1,8 @@
 use crate::test_db;
 
-use super::db::{insert_lesson_with_topic, insert_project, project_id_for_path};
+use super::db::{
+    insert_lesson_with_topic, insert_project, locate_project_at, project_id_of_location,
+};
 use super::fixtures::{body_with_recall_tag, ok_response, send_request};
 use super::harness::{boot_proxy_recall_off, boot_proxy_recall_on};
 
@@ -37,17 +39,18 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     .execute(&pool)
     .await?;
 
-    let (_state, proxy_url, shutdown) = boot_proxy_recall_on(&mock.uri(), &db.database_url).await?;
+    let (state, proxy_url, shutdown) = boot_proxy_recall_on(&mock.uri(), &db.database_url).await?;
     let client = reqwest::Client::new();
 
     let working_dir = "/Users/tester/projects/recall-e2e";
     let lesson_text = "ALWAYS use make targets, never raw cargo nextest in this repo";
 
     let project_id = insert_project(&pool, working_dir).await?;
+    locate_project_at(&state, project_id, working_dir).await?;
     assert_eq!(
-        project_id_for_path(&pool, working_dir).await?,
+        project_id_of_location(&state, working_dir).await?,
         Some(project_id),
-        "the seeded lesson's project must be reachable by the path recall keys on"
+        "the seeded lesson's project must be reachable through the location recall keys on"
     );
 
     insert_lesson_with_topic(&pool, project_id, "warning", lesson_text, "make-targets").await?;
@@ -90,7 +93,7 @@ async fn recall_injection_end_to_end() -> anyhow::Result<()> {
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        block_text.contains("<system-reminder>"),
+        block_text.contains("<system-reminder source=\"proxy-recall\">"),
         "forwarded body must carry <system-reminder> block; got: {block_text}"
     );
     assert!(
@@ -136,13 +139,13 @@ async fn recall_injection_disabled_forwards_body_unchanged() -> anyhow::Result<(
     .execute(&pool)
     .await?;
 
-    let (_state, proxy_url, shutdown) =
-        boot_proxy_recall_off(&mock.uri(), &db.database_url).await?;
+    let (state, proxy_url, shutdown) = boot_proxy_recall_off(&mock.uri(), &db.database_url).await?;
     let client = reqwest::Client::new();
 
     let working_dir = "/Users/tester/projects/recall-disabled";
 
     let project_id = insert_project(&pool, working_dir).await?;
+    locate_project_at(&state, project_id, working_dir).await?;
     insert_lesson_with_topic(
         &pool,
         project_id,
@@ -183,7 +186,7 @@ async fn recall_injection_disabled_forwards_body_unchanged() -> anyhow::Result<(
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        !block_text.contains("<system-reminder>"),
+        !block_text.contains("<system-reminder"),
         "disabled recall injector must NOT append a system-reminder; got: {block_text}"
     );
     assert!(
@@ -218,12 +221,13 @@ async fn recall_injection_no_matching_lesson_forwards_unchanged() -> anyhow::Res
         .connect(&db.database_url)
         .await?;
 
-    let (_state, proxy_url, shutdown) = boot_proxy_recall_on(&mock.uri(), &db.database_url).await?;
+    let (state, proxy_url, shutdown) = boot_proxy_recall_on(&mock.uri(), &db.database_url).await?;
     let client = reqwest::Client::new();
 
     let working_dir = "/Users/tester/projects/recall-no-match";
 
-    insert_project(&pool, working_dir).await?;
+    let project_id = insert_project(&pool, working_dir).await?;
+    locate_project_at(&state, project_id, working_dir).await?;
 
     let session_id = uuid::Uuid::new_v4().to_string();
     let body = body_with_recall_tag(working_dir, "ghost-topic", "no match expected");
@@ -252,7 +256,7 @@ async fn recall_injection_no_matching_lesson_forwards_unchanged() -> anyhow::Res
     let block_text = last_block["text"].as_str().unwrap_or("");
 
     assert!(
-        !block_text.contains("<system-reminder>"),
+        !block_text.contains("<system-reminder"),
         "no matching lesson must not produce a system-reminder; got: {block_text}"
     );
 

@@ -146,6 +146,10 @@ impl Manager {
         }
     }
 
+    fn register_again(&self, kind: ServiceKind) -> Vec<Call> {
+        vec![self.bootout(kind), self.bootstrap(kind)]
+    }
+
     fn launchd_install_calls(
         &self,
         kind: ServiceKind,
@@ -154,24 +158,14 @@ impl Manager {
     ) -> Vec<Call> {
         match (before.is_loaded(), file_changed, before.is_running()) {
             (false, _, _) => vec![self.bootstrap(kind)],
-            (true, true, _) => vec![self.bootout(kind), self.bootstrap(kind)],
             (true, false, true) => Vec::new(),
-            (true, false, false) => vec![self.kickstart(kind, false)],
-        }
-    }
-
-    fn kickstart(&self, kind: ServiceKind, kill_first: bool) -> Call {
-        let target = self.target(kind);
-        if kill_first {
-            Call::new("launchctl", &["kickstart", "-k", &target])
-        } else {
-            Call::new("launchctl", &["kickstart", &target])
+            (true, _, _) => self.register_again(kind),
         }
     }
 
     pub(crate) fn restart_calls(&self, kind: ServiceKind, before: &Activity) -> Vec<Call> {
         match self.platform {
-            Platform::Launchd if before.is_loaded() => vec![self.kickstart(kind, true)],
+            Platform::Launchd if before.is_loaded() => self.register_again(kind),
             Platform::Launchd => vec![self.bootstrap(kind)],
             Platform::Systemd => vec![Self::systemctl(&["restart", kind.systemd_unit()])],
         }
@@ -179,7 +173,8 @@ impl Manager {
 
     pub(crate) fn start_calls(&self, kind: ServiceKind, before: &Activity) -> Vec<Call> {
         match self.platform {
-            Platform::Launchd if before.is_loaded() => vec![self.kickstart(kind, false)],
+            Platform::Launchd if before.is_running() => Vec::new(),
+            Platform::Launchd if before.is_loaded() => self.register_again(kind),
             Platform::Launchd => vec![self.bootstrap(kind)],
             Platform::Systemd => {
                 vec![Self::systemctl(&[

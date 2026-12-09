@@ -129,9 +129,9 @@
 							<span class="wpp-row__name">{projectDisplayName(project)}</span>
 							<span class="wpp-row__path">{project.project_path}</span>
 							{#if project.session_count !== undefined}
-								<span class="wpp-row__count"
-									>{project.session_count} session{project.session_count === 1 ? '' : 's'}</span
-								>
+								<span class="wpp-row__count">
+									{project.session_count} session{project.session_count === 1 ? '' : 's'}
+								</span>
 							{/if}
 						</button>
 					{/each}
@@ -149,7 +149,7 @@
 		gap: 5px;
 		height: 28px;
 		padding: 0 8px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		cursor: pointer;
 		background: transparent;
@@ -189,7 +189,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.wpp-search:focus-visible {
 		outline: none;
@@ -221,7 +221,7 @@
 		border: none;
 		cursor: pointer;
 		font: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-align: left;
 		color: var(--text-1);
 	}
@@ -254,7 +254,7 @@
 	.wpp-row__count {
 		flex-shrink: 0;
 		color: var(--text-3);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 	.wpp-row--selected .wpp-row__count {
 		color: inherit;
@@ -262,7 +262,7 @@
 	.wpp-row__badge {
 		margin-left: auto;
 		flex-shrink: 0;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--funk-cyan);
@@ -271,7 +271,7 @@
 	.wpp-status {
 		margin: 0;
 		padding: 14px 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -280,14 +280,14 @@
 		align-items: center;
 		gap: 8px;
 		padding: 14px 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.wpp-error {
 		margin: 0;
 		padding: 12px 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 </style>

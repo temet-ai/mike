@@ -211,16 +211,12 @@ fn make_fleet_ctx(store: Arc<RwLock<RequestStore>>, llm: OpenRouterClient) -> Fl
         key_slot: Arc::new(ArcSwap::from_pointee(Some(secrecy::SecretString::new(
             "sk-test".to_string().into(),
         )))),
-        toggles: Arc::new(ArcSwap::from_pointee(
-            crate::feature_toggles::FeatureToggles::default(),
-        )),
+        toggles: crate::mike_state::InForce::default(),
         config: SteererConfig::default(),
         shutdown: CancellationToken::new(),
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate::default()),
-        settings: Arc::new(arc_swap::ArcSwap::from_pointee(
-            crate::settings::SettingsOverlay::default(),
-        )),
+        injection_gate: Arc::new(crate::injection::InjectionGate),
+        settings: crate::mike_state::InForce::default(),
     }
 }
 

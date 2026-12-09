@@ -103,6 +103,8 @@ async fn tagged_notes_are_project_scoped_and_do_not_inherit_unrelated_authority(
     let Some(f) = fixture().await? else {
         return Ok(());
     };
+    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let other_project = seed_project(f.handle.pool(), "/tmp/fleet-b").await?;
     let run = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run).await?;
     let fleet = f
@@ -115,8 +117,6 @@ async fn tagged_notes_are_project_scoped_and_do_not_inherit_unrelated_authority(
         "acceptance-obligation".to_owned(),
         format!("fleet:{}", fleet.fleet_uuid),
     ];
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
-    let other_project = seed_project(f.handle.pool(), "/tmp/fleet-b").await?;
     let same_project = Uuid::new_v4();
     let different_project = Uuid::new_v4();
     seed_session(f.handle.pool(), project, same_project).await?;

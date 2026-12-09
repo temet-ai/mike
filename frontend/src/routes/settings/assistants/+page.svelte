@@ -275,16 +275,17 @@
 				class:st-env-dot--warn={anthropicAccessLabel !== null && !anthropicAccessOk}
 				aria-hidden="true"
 			></span>
-			<span class="st-env-label"
-				>{selectedProvider === 'codex' ? 'Codex' : 'Anthropic'} access for the prompt assistant: {#if anthropicAccessLabel === null}<span
-						class="st-env-pending">checking</span
-					>{:else if anthropicAccessOk}<span class="st-env-ok">{anthropicAccessLabel}</span
-					>{:else}<span class="st-env-warn">{anthropicAccessLabel}</span>{/if}
-				— <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolve()'d route with a static in-page anchor appended; the rule only recognizes a bare resolve() call as an href expression -->
-				<a href={resolve('/settings/integrations') + `#${selectedProvider}`}
-					>change in Integrations</a
-				></span
-			>
+			<span class="st-env-label">
+				{selectedProvider === 'codex' ? 'Codex' : 'Anthropic'} access for the prompt assistant: {#if anthropicAccessLabel === null}<span
+						class="st-env-pending"
+					>
+						checking
+					</span>{:else if anthropicAccessOk}<span class="st-env-ok">
+						{anthropicAccessLabel}
+					</span>{:else}<span class="st-env-warn">{anthropicAccessLabel}</span>{/if}
+				—
+				<a href={resolve(`/settings/integrations#${selectedProvider}`)}>change in Integrations</a>
+			</span>
 		</div>
 		{#if healthError !== null}
 			<p class="st-env-note st-env-note--error">Could not reach the assistant: {healthError}</p>
@@ -298,6 +299,7 @@
 		label="Prompt assistant — rewords prompts in the filter workbench"
 		description="The chat under Your edits in the filter workbench. Turning it off hides the chat; your edits stay."
 		applies={appliesFor('prompt_assistant')}
+		rowsApply="next_message"
 		enabled={featureEnabled('prompt_assistant')}
 		onToggle={(v) => void handleFeatureToggle('prompt_assistant', v)}
 		error={rowError['prompt_assistant'] ?? null}
@@ -340,6 +342,7 @@
 			{#if s}
 				<SettingRow
 					setting={s}
+					baseApplies="next_message"
 					loading={settingRowLoading[key] ?? false}
 					error={settingRowError[key] ?? null}
 					onSave={(k, v) => void handleSettingSave(k, v)}
@@ -395,7 +398,7 @@
 		background: var(--status-warning-fg);
 	}
 	.st-env-label {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		flex: 1 1 auto;
 		min-width: 0;
@@ -419,7 +422,7 @@
 	}
 	.st-env-note {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-env-note--error {
@@ -427,7 +430,7 @@
 	}
 	.st-subsec-head {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -438,7 +441,7 @@
 
 	.st-running-on {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.st-running-on strong {

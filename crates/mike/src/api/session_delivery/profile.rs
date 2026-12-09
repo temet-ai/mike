@@ -11,7 +11,7 @@ use crate::store::persistence::session_delivery::{
     DeliveryAgentRow, DeliveryModelRow, DeliverySessionRow, DeliveryToggleChangeRow,
 };
 
-pub(super) const DELIVERY_TOGGLES: [&str; 13] = [
+pub(super) const DELIVERY_TOGGLES: [&str; 12] = [
     "reminders",
     "recall_injector",
     "agent_lessons",
@@ -19,7 +19,6 @@ pub(super) const DELIVERY_TOGGLES: [&str; 13] = [
     "self_identity_reminder",
     "workspace_briefing",
     "repeated_notices",
-    "proxy_tools",
     "steerer",
     "launch_brief",
     "change_record_tail",
@@ -31,6 +30,7 @@ pub(super) struct ProfileInputs<'a> {
     pub(super) current_toggles: &'a FeatureToggles,
     pub(super) current_settings: &'a SettingsOverlay,
     pub(super) frozen: Option<&'a ResolvedToggles>,
+    pub(super) freeze: crate::state::toggle_freeze::FreezeReport,
 }
 
 pub(super) struct ProfileRows<'a> {
@@ -48,7 +48,8 @@ fn frozen_value(frozen: &ResolvedToggles, key: &str) -> Option<bool> {
         "self_identity_reminder" => Some(frozen.self_identity_reminder),
         "workspace_briefing" => Some(frozen.workspace_briefing),
         "repeated_notices" => Some(frozen.repeated_notices),
-        "proxy_tools" => Some(frozen.proxy_tools),
+        "weasel_intercept" => Some(frozen.weasel_intercept),
+        "workspace_capture_registration" => Some(frozen.workspace_capture_registration),
         _ => None,
     }
 }
@@ -75,6 +76,7 @@ fn toggle_dto(
         basis,
         enabled_now,
         changed_since_session_start: first_change.is_some(),
+        differs: enabled.is_some_and(|value| value != enabled_now),
     })
 }
 

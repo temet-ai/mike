@@ -5,14 +5,19 @@
 	let {
 		children,
 		naturalWidth = 0,
-		naturalHeight = 0
+		naturalHeight = 0,
+		focusRequest = null
 	}: {
 		children: Snippet;
 		naturalWidth?: number;
 		naturalHeight?: number;
+		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
 	} = $props();
 
-	const MIN_ZOOM = 0.4;
+	// The board's labels and chips are drawn at their natural size with text raised to a 9px on-screen
+	// floor. Below this zoom the raised text outgrows its nodes and columns (labels collide, names spill),
+	// so neither fit nor the zoom buttons go lower: a board that does not fit scrolls instead.
+	const MIN_ZOOM = 0.55;
 	const MAX_ZOOM = 2;
 	const ZOOM_STEP = 0.15;
 	const MAX_FIT_HEIGHT_VH = 78;
@@ -76,26 +81,69 @@
 		if (naturalW <= 0 || frameW <= 0 || naturalH <= 0) return 1;
 		const widthScale = frameW / naturalW;
 		const heightScale = maxHeightPx > 0 ? maxHeightPx / naturalH : widthScale;
-		return Math.min(widthScale, heightScale, 1);
+		return Math.max(MIN_ZOOM, Math.min(widthScale, heightScale, 1));
 	});
+	// A board too tall to fit at the minimum zoom shows in full height and the page scrolls past it.
+	const fitTallerThanView = $derived(
+		naturalH > 0 && frameW > 0 && naturalH * fitScale > maxHeightPx && fitScale === MIN_ZOOM
+	);
 
 	let userZoom = $state<number | null>(null);
+	// A phone-width frame would fit the 1480px board at about a quarter scale, where the chip text is
+	// unreadable, so it shows the board at 1:1 and pans sideways. This is computed, not latched: widen
+	// the window and the board fits again. Fit stays one tap away.
+	const NARROW_FRAME_PX = 700;
+	const narrow = $derived(frameW > 0 && frameW < NARROW_FRAME_PX);
+	let fitForced = $state(false);
 	let panX = $state(0);
 	let panY = $state(0);
 
-	const isFit = $derived(userZoom === null);
-	const zoom = $derived(userZoom ?? fitScale);
+	const isFit = $derived(userZoom === null && (fitForced || !narrow));
+	const zoom = $derived(userZoom ?? (isFit ? fitScale : 1));
 	const zoomLabel = $derived(isFit ? 'Fit' : `${Math.round(zoom * 100)}%`);
+	// The board is drawn at its natural size and scaled to fit, so text sized max(Npx, var(--text-floor))
+	// would shrink with it. Raising the floor by the inverse scale keeps every label at least 9px on screen.
+	const MIN_SCREEN_TEXT_PX = 9;
+	const textFloorPx = $derived(round2(MIN_SCREEN_TEXT_PX / Math.min(zoom, 1)));
 	const fitOffsetX = $derived(isFit ? Math.max(0, (frameW - naturalW * zoom) / 2) : 0);
-	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(maxHeightPx)));
+	const heightCapPx = $derived(isFit && fitTallerThanView ? Infinity : maxHeightPx);
+	const frameHeightPx = $derived(Math.min(Math.round(naturalH * zoom), Math.round(heightCapPx)));
 
 	function clampPan(nextX: number, nextY: number, atZoom: number): { x: number; y: number } {
 		const contentW = naturalW * atZoom;
-		const contentH = Math.min(naturalH * atZoom, maxHeightPx);
+		const contentH = Math.min(naturalH * atZoom, heightCapPx);
 		const minX = Math.min(0, frameW - contentW);
 		const minY = Math.min(0, frameEl!.clientHeight - contentH);
 		return { x: clamp(nextX, minX, 0), y: clamp(nextY, minY, 0) };
 	}
+
+	$effect(() => {
+		if (isFit) {
+			panX = 0;
+			panY = 0;
+		}
+	});
+
+	let lastFocusN = 0;
+	$effect(() => {
+		const req = focusRequest;
+		if (!req || req.n === lastFocusN || !frameEl || isFit) return;
+		lastFocusN = req.n;
+		const margin = 12;
+		let x = panX;
+		let y = panY;
+		const left = req.x * zoom + x;
+		const right = (req.x + req.w) * zoom + x;
+		if (left < margin) x += margin - left;
+		else if (right > frameW - margin) x -= right - (frameW - margin);
+		const top = req.y * zoom + y;
+		const bottom = (req.y + req.h) * zoom + y;
+		if (top < margin) y += margin - top;
+		else if (bottom > frameEl.clientHeight - margin) y -= bottom - (frameEl.clientHeight - margin);
+		const clamped = clampPan(x, y, zoom);
+		panX = clamped.x;
+		panY = clamped.y;
+	});
 
 	function setZoom(next: number): void {
 		userZoom = round2(clamp(next, MIN_ZOOM, MAX_ZOOM));
@@ -114,6 +162,7 @@
 	}
 	function zoomFit(): void {
 		userZoom = null;
+		fitForced = true;
 		panX = 0;
 		panY = 0;
 	}
@@ -184,12 +233,13 @@
 </script>
 
 <div class="fbv" data-design="funk">
-	<!-- svelte-ignore a11y_no_static_element_interactions -- pan/zoom viewport, not a semantic control; every reachable action (node select, zoom buttons) has its own focusable/interactive element -->
+	<!-- svelte-ignore a11y_no_static_element_interactions (pan/zoom viewport, not a semantic control; every reachable action [node select, zoom buttons] has its own focusable/interactive element) -->
 	<div
 		class="fbv-frame"
 		bind:this={frameEl}
 		style="height: {frameHeightPx}px;"
 		data-dragging={dragging || undefined}
+		data-narrow={narrow || undefined}
 		onwheel={handleWheel}
 		onpointerdown={handlePointerDown}
 		onpointermove={handlePointerMove}
@@ -200,7 +250,7 @@
 		<div
 			class="fbv-inner"
 			style="transform: translate({panX +
-				fitOffsetX}px, {panY}px) scale({zoom}); transform-origin: 0 0;"
+				fitOffsetX}px, {panY}px) scale({zoom}); transform-origin: 0 0; --text-floor: {textFloorPx}px;"
 		>
 			<div class="fbv-measure" bind:this={measureEl}>
 				{@render children()}
@@ -242,6 +292,9 @@
 		overflow: hidden;
 		background: var(--surface-card);
 		touch-action: none;
+	}
+	.fbv-frame[data-narrow] {
+		touch-action: pan-y;
 	}
 	.fbv-frame[data-dragging] {
 		cursor: grabbing;
@@ -286,7 +339,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;

@@ -38,8 +38,9 @@
 				<Tabs.Trigger value="pending" disabled>Pending</Tabs.Trigger>
 			</Tabs.List>
 			<Tabs.Content value="active" class="pt-4 text-[var(--text-1)]">Active tab body</Tabs.Content>
-			<Tabs.Content value="pending" class="pt-4 text-[var(--text-1)]">Pending tab body</Tabs.Content
-			>
+			<Tabs.Content value="pending" class="pt-4 text-[var(--text-1)]">
+				Pending tab body
+			</Tabs.Content>
 		</Tabs.Root>
 	{/snippet}
 </Story>

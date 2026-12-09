@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import type { CodexIntegrationStatus, CodexRateLimitWindow } from '$lib/api/integrations';
 
 	interface Props {
@@ -20,7 +21,7 @@
 	}
 	function resetLabel(window: CodexRateLimitWindow | null | undefined): string {
 		if (!window?.resetsAt) return '';
-		return `Resets ${new Date(window.resetsAt * 1000).toLocaleString()}`;
+		return `Resets ${formatSastStamp(new Date(window.resetsAt * 1000).toISOString())}`;
 	}
 </script>
 
@@ -37,8 +38,10 @@
 	{:else if error}
 		<div class="error" role="alert">
 			<span>Could not load Codex usage: {error}</span>{#if onRetry}<button
-					onclick={() => onRetry?.()}>Retry</button
-				>{/if}
+					onclick={() => onRetry?.()}
+				>
+					Retry
+				</button>{/if}
 		</div>
 	{:else if status === null}
 		<p class="message" aria-busy="true">Loading Codex account…</p>
@@ -49,25 +52,26 @@
 	{:else}
 		<div class="account">
 			<div>
-				<span class="eyebrow">Account</span><strong>{status.email ?? 'ChatGPT account'}</strong
-				><small>{status.plan_type ?? status.account_type ?? 'ChatGPT'}</small>
+				<span class="eyebrow">Account</span><strong>
+					{status.email ?? 'ChatGPT account'}
+				</strong><small>{status.plan_type ?? status.account_type ?? 'ChatGPT'}</small>
 			</div>
 			<div>
-				<span class="eyebrow">5-hour window</span><strong
-					>{windowLabel(status.rate_limits?.rateLimits?.primary)}</strong
-				><small>{resetLabel(status.rate_limits?.rateLimits?.primary)}</small>
+				<span class="eyebrow">5-hour window</span><strong>
+					{windowLabel(status.rate_limits?.rateLimits?.primary)}
+				</strong><small>{resetLabel(status.rate_limits?.rateLimits?.primary)}</small>
 			</div>
 			<div>
-				<span class="eyebrow">Weekly window</span><strong
-					>{windowLabel(status.rate_limits?.rateLimits?.secondary)}</strong
-				><small>{resetLabel(status.rate_limits?.rateLimits?.secondary)}</small>
+				<span class="eyebrow">Weekly window</span><strong>
+					{windowLabel(status.rate_limits?.rateLimits?.secondary)}
+				</strong><small>{resetLabel(status.rate_limits?.rateLimits?.secondary)}</small>
 			</div>
 			<div>
-				<span class="eyebrow">Lifetime tokens</span><strong
-					>{status.usage?.summary?.lifetimeTokens == null
+				<span class="eyebrow">Lifetime tokens</span><strong>
+					{status.usage?.summary?.lifetimeTokens == null
 						? '—'
-						: compact.format(status.usage.summary.lifetimeTokens)}</strong
-				><small>Codex activity</small>
+						: compact.format(status.usage.summary.lifetimeTokens)}
+				</strong><small>Codex activity</small>
 			</div>
 		</div>
 		{#if status.error}<p class="warning">
@@ -98,14 +102,14 @@
 	.warning {
 		margin: 6px 0 0;
 		color: var(--text-2);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 	.provider-badge {
 		padding: 4px 8px;
 		color: var(--status-success-fg);
 		border: 1px solid var(--status-success-border);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -127,7 +131,7 @@
 	}
 	.eyebrow {
 		color: var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -140,7 +144,7 @@
 	}
 	small {
 		color: var(--text-3);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 	.error {
 		display: flex;
@@ -149,7 +153,7 @@
 		gap: 14px;
 		margin-top: 16px;
 		color: var(--status-danger-fg);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.error button {
 		border: 1px solid var(--border-subtle);

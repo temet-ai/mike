@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
-use super::skill_drafts::{Fixture, draft, fixture};
+use super::skill_drafts::{CHECKOUT, Fixture, draft, fixture};
 
 pub(super) const FOLDER: &str = "database-migrations";
 const MARKER: &str = "<!-- mike-learning-generated:v1 -->";
@@ -83,7 +83,7 @@ impl Respond for Scripted {
         let patched_listed = user
             .lines()
             .any(|l| l.starts_with(&format!("- {FOLDER}: ")) && l.contains("Patched"));
-        if !user.contains("belong to the project at /tmp/skill-drafts") {
+        if !user.contains(&format!("belong to the project at {CHECKOUT}")) {
             return ResponseTemplate::new(400);
         }
         let content = if system.contains("followed by numbered messages") {
@@ -127,7 +127,7 @@ pub(super) async fn insert_evaluable(fx: &Fixture) -> anyhow::Result<i64> {
         .await?;
     let target = DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: FOLDER.to_owned(),
         topic: FOLDER.to_owned(),
         agent_id: None,
@@ -160,7 +160,7 @@ pub(super) async fn insert_evaluable(fx: &Fixture) -> anyhow::Result<i64> {
 async fn sibling(fx: &Fixture) -> anyhow::Result<()> {
     let target = DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: "ui-design".to_owned(),
         topic: "ui-design".to_owned(),
         agent_id: None,
@@ -257,7 +257,7 @@ async fn an_approved_draft_that_triggers_is_accepted_in_three_calls() -> anyhow:
     assert_eq!(eval["calls"], 3);
     assert_eq!(eval["models"], json!(["test/model"]));
     assert_eq!(eval["siblings"][0]["folder"], "ui-design");
-    assert_eq!(eval["workspace"]["path"], "/tmp/skill-drafts");
+    assert_eq!(eval["workspace"]["path"], CHECKOUT);
     assert_eq!(eval["evaluator_version"], EVALUATOR_VERSION);
     assert_eq!(eval["verdict"]["accepted"], true);
     assert!(eval.get("usefulness").is_none());

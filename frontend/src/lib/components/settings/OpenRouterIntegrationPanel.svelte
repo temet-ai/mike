@@ -117,13 +117,12 @@
 	<div class="ori-card" data-augmented-ui="tl-clip br-clip border">
 		<div class="ori-card-header">
 			<h2 class="ori-title" id="ori-title">OpenRouter</h2>
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external OpenRouter dashboard URL, not an app route -->
 			<a
 				class="ori-topup"
 				data-augmented-ui="tr-clip bl-clip border"
 				href="https://openrouter.ai/settings/credits"
 				target="_blank"
-				rel="noopener noreferrer"
+				rel="external noopener noreferrer"
 			>
 				Top up credits
 				<ExternalLink size={11} aria-hidden="true" />
@@ -172,14 +171,16 @@
 				<div class="ori-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="ori-error-msg">Could not load OpenRouter usage: {usageError}</p>
 					{#if onRetryUsage}
-						<span class="ori-retry-backing"
-							><button
+						<span class="ori-retry-backing">
+							<button
 								type="button"
 								class="ori-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetryUsage?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetryUsage?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if usage === null}
@@ -190,9 +191,9 @@
 						No OpenRouter key configured yet. Steering runs without a spend account until one is
 						set.
 					</p>
-					<a href={resolve('/settings/steering')} class="ori-empty-link"
-						>Set it up in Steering settings</a
-					>
+					<a href={resolve('/settings/steering')} class="ori-empty-link">
+						Set it up in Steering settings
+					</a>
 				</div>
 			{:else if usage.credits_unavailable}
 				<div class="ori-stats" data-testid="openrouter-usage-stats">
@@ -211,9 +212,9 @@
 					<div class="ori-headline">
 						<span class="ori-headline-label">Credits remaining</span>
 						<span class="ori-headline-value">{formatUsd(usage.credits_remaining)}</span>
-						<span class="ori-headline-sub"
-							>of {formatUsd(usage.credits_total)} total · {formatUsd(usage.credits_used)} used</span
-						>
+						<span class="ori-headline-sub">
+							of {formatUsd(usage.credits_total)} total · {formatUsd(usage.credits_used)} used
+						</span>
 					</div>
 					<div class="ori-tiles">
 						{#each supportingStats as tile (tile.label)}
@@ -225,9 +226,9 @@
 						{/each}
 					</div>
 					<div class="ori-meta">
-						{#if usage.label}<span class="ori-meta-item"
-								>Key <code class="ori-key">{usage.label}</code></span
-							>{/if}
+						{#if usage.label}<span class="ori-meta-item">
+								Key <code class="ori-key">{usage.label}</code>
+							</span>{/if}
 						{#if usage.is_free_tier}<span class="ori-badge ori-badge--free">Free tier</span>{/if}
 					</div>
 				</div>
@@ -246,14 +247,16 @@
 				<div class="ori-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="ori-error-msg">Could not load steerer models: {steerersError}</p>
 					{#if onRetrySteerers}
-						<span class="ori-retry-backing"
-							><button
+						<span class="ori-retry-backing">
+							<button
 								type="button"
 								class="ori-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetrySteerers?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetrySteerers?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if steerers === null}
@@ -273,8 +276,8 @@
 								{#each group.consumers as consumer, i (consumer.display_name + '-' + i)}
 									<span class="ori-model-chip" class:ori-model-chip--disabled={!consumer.enabled}>
 										{consumer.display_name}{#if !consumer.enabled}<span class="ori-model-chip-off">
-												(disabled)</span
-											>{/if}
+												(disabled)
+											</span>{/if}
 									</span>
 								{/each}
 							</div>
@@ -340,7 +343,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-decoration: none;
 		transition: color 100ms ease-out;
@@ -356,7 +359,7 @@
 	.ori-desc {
 		margin: 6px 0 0;
 		padding: 0 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -368,7 +371,7 @@
 		padding: 14px 16px;
 	}
 	.ori-keyform-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ori-keyform-row {
@@ -384,7 +387,7 @@
 		color: var(--text-1);
 		border-radius: 4px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		transition: border-color 100ms ease-out;
 	}
 	.ori-keyform-input:hover:not(:disabled) {
@@ -412,7 +415,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		cursor: pointer;
 		transition: color 100ms ease-out;
@@ -431,7 +434,7 @@
 	.ori-keyform-result {
 		margin: 0;
 		min-height: 15px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-3);
 		overflow-wrap: break-word;
@@ -450,7 +453,7 @@
 	}
 	.ori-plain-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -497,7 +500,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -521,7 +524,7 @@
 		word-break: break-word;
 	}
 	.ori-empty-link {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: underline;
 		text-underline-offset: 2px;
@@ -556,7 +559,7 @@
 		gap: 2px;
 	}
 	.ori-headline-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -570,7 +573,7 @@
 		letter-spacing: -0.01em;
 	}
 	.ori-headline-sub {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -588,7 +591,7 @@
 		min-width: 0;
 	}
 	.ori-tile-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -600,7 +603,7 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.ori-tile-hint {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		overflow-wrap: break-word;
 		word-break: break-word;
@@ -615,7 +618,7 @@
 		border-top: 1px solid var(--border-subtle);
 	}
 	.ori-meta-item {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		display: inline-flex;
 		align-items: center;
@@ -623,7 +626,7 @@
 	}
 	.ori-key {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -636,7 +639,7 @@
 		align-items: center;
 		padding: 2px 7px;
 		border-radius: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -656,7 +659,7 @@
 	}
 	.ori-models-title {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -665,7 +668,7 @@
 	}
 	.ori-models-desc {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -689,7 +692,7 @@
 	}
 	.ori-model-id {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);
@@ -717,7 +720,7 @@
 		align-items: center;
 		padding: 2px 8px;
 		border-radius: 4px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-subtle);

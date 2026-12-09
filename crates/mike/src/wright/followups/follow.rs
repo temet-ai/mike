@@ -194,7 +194,7 @@ where
     let session = row.fixer_session.ok_or_else(|| missing("fixer session"))?;
     let since = row.handed_off_at.unwrap_or(row.updated_at);
     let Some(why) = ctx.sessions.ended(session, since).await? else {
-        return Ok(Followed::Working);
+        return Ok(live_fixer(ctx, limits, row).await);
     };
     if let Some(sha) = batch_fixer_commit(ctx, limits, row).await? {
         return Ok(Followed::Batched(sha));
@@ -204,6 +204,20 @@ where
         .await?
         .ok_or_else(|| missing("hand-off to return"))?;
     Ok(Followed::Returned { state, why })
+}
+
+async fn live_fixer<R, S>(
+    ctx: &FollowupContext<R, S>,
+    limits: &FollowupLimits,
+    row: &FollowupRow,
+) -> Followed
+where
+    R: CommandRunner,
+{
+    match batch_fixer_commit(ctx, limits, row).await {
+        Ok(Some(sha)) => Followed::Batched(sha),
+        Ok(None) | Err(_) => Followed::Working,
+    }
 }
 
 pub(crate) fn find_trailer_commit(stdout: &str, followup: i64) -> Option<String> {
@@ -222,7 +236,7 @@ async fn batch_log<R, S>(
 where
     R: CommandRunner,
 {
-    let machine = row.fixer_machine.as_deref().unwrap_or_default();
+    let machine = row.fixer_machine_name.as_deref().unwrap_or_default();
     let target = ctx
         .here
         .targets(&limits.fixers)

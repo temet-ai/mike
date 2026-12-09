@@ -161,7 +161,7 @@ async fn fixture_with_lesson(
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Floor", Uuid::new_v4())

@@ -278,8 +278,7 @@ pub async fn promote(
         }
     };
     let install_report = if apply {
-        let machine = (environment.machine_uuid, environment.machine_name.as_str());
-        Some(report_installs(persist, machine, &ledger).await)
+        Some(report_installs(persist, environment.machine_uuid, &ledger).await)
     } else {
         None
     };

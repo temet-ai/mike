@@ -20,16 +20,16 @@
 </script>
 
 <Story name="Tools row">
-	{#snippet template(args)}
+	{#snippet template()}
 		<div class="p-6 bg-[var(--surface-bg)] max-w-[600px]">
 			<ReminderRow>
 				<span class="inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--text-1)]">
 					<Zap size={12} aria-hidden="true" class="text-[var(--text-3)]" />
 					<Tag variant="group">Tools</Tag>
 					<span class="text-[var(--text-2)]">Available tool schemas</span>
-					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums"
-						>3 blocks · ~142 tokens</span
-					>
+					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums">
+						3 blocks · ~142 tokens
+					</span>
 				</span>
 			</ReminderRow>
 		</div>
@@ -37,16 +37,16 @@
 </Story>
 
 <Story name="Skills row">
-	{#snippet template(args)}
+	{#snippet template()}
 		<div class="p-6 bg-[var(--surface-bg)] max-w-[600px]">
 			<ReminderRow>
 				<span class="inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--text-1)]">
 					<BookOpen size={12} aria-hidden="true" class="text-[var(--text-3)]" />
 					<Tag variant="group">Skills</Tag>
 					<span class="text-[var(--text-2)]">Available skills</span>
-					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums"
-						>1 block · ~891 tokens</span
-					>
+					<span class="ml-auto text-[0.75rem] text-[var(--text-3)] tabular-nums">
+						1 block · ~891 tokens
+					</span>
 				</span>
 			</ReminderRow>
 		</div>
@@ -54,7 +54,7 @@
 </Story>
 
 <Story name="Generic leaf row">
-	{#snippet template(args)}
+	{#snippet template()}
 		<div class="p-6 bg-[var(--surface-bg)] max-w-[600px]">
 			<ReminderRow>
 				<span class="inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--text-1)]">

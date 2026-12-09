@@ -8,7 +8,6 @@ mod tests;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use dashmap::DashMap;
 use serde_json::json;
 
 pub use compose::{PROBE_AT, Verdict, compose};
@@ -26,16 +25,19 @@ const MAX_REMEMBERED: usize = 20_000;
 const MAX_LOOKUPS: usize = 4;
 const REUSE_FOR: Duration = Duration::from_secs(7 * 24 * 3600);
 
-static VERDICTS: LazyLock<DashMap<i64, bool>> = LazyLock::new(DashMap::new);
+static VERDICTS: LazyLock<crate::bounded_map::BoundedMap<i64, bool>> =
+    LazyLock::new(|| crate::bounded_map::BoundedMap::new(MAX_REMEMBERED));
 
 pub fn verdict(session_id: i64) -> Option<bool> {
-    VERDICTS.get(&session_id).map(|v| *v)
+    VERDICTS.get(&session_id)
+}
+
+#[cfg(any(test, feature = "test-seams"))]
+pub fn remember_verdict_for_test(session_id: i64, is_probe: bool) {
+    VERDICTS.insert(session_id, is_probe);
 }
 
 fn remember(found: &[Verdict]) {
-    if VERDICTS.len() > MAX_REMEMBERED {
-        VERDICTS.clear();
-    }
     for v in found {
         VERDICTS.insert(v.session_id, v.is_probe);
     }
@@ -44,7 +46,7 @@ fn remember(found: &[Verdict]) {
 fn pending(candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates
         .into_iter()
-        .filter(|c| !VERDICTS.contains_key(&c.session_id))
+        .filter(|c| !VERDICTS.contains(&c.session_id))
         .take(GROUP * MAX_CALLS * MAX_LOOKUPS)
         .collect()
 }

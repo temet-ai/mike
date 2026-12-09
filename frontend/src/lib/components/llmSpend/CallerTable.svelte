@@ -174,32 +174,31 @@
 							<tr class="ct-row" class:ct-row--failing={(member?.failed_count ?? 0) > 0}>
 								<td class="ct-td ct-td--label">
 									{#if href}
-										<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is one of several dynamically-built internal route shapes (steerer id, workers, judge-disagreements runs) from callerHref(); no single resolve() overload covers all of them -->
 										<a class="ct-caller-link" {href}>{member?.label}</a>
 									{:else}
 										<span class="ct-caller-plain">{member?.label}</span>
 									{/if}
 								</td>
-								<td class="ct-td ct-td--num"
-									>{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}</td
-								>
+								<td class="ct-td ct-td--num">
+									{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}
+								</td>
 								<td class="ct-td ct-td--num">{formatShare(group.cost_usd)}</td>
-								<td class="ct-td ct-td--num"
-									>{callsLabel(group.call_count, group.subscription_call_count)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{perCallLabel(
+								<td class="ct-td ct-td--num">
+									{callsLabel(group.call_count, group.subscription_call_count)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{perCallLabel(
 										group.avg_cost_per_call,
 										group.call_count,
 										group.subscription_call_count
-									)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{Math.round(group.avg_prompt_tokens).toLocaleString()}</td
-								>
-								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}
-									>{group.failed_count.toLocaleString()}</td
-								>
+									)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{Math.round(group.avg_prompt_tokens).toLocaleString()}
+								</td>
+								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}>
+									{group.failed_count.toLocaleString()}
+								</td>
 							</tr>
 						{:else}
 							{@const expanded = isExpanded(group)}
@@ -218,26 +217,26 @@
 										<span class="ct-group-label">{group.groupLabel}</span>
 									{/if}
 								</td>
-								<td class="ct-td ct-td--num"
-									>{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}</td
-								>
+								<td class="ct-td ct-td--num">
+									{costLabel(group.cost_usd, group.call_count, group.subscription_call_count)}
+								</td>
 								<td class="ct-td ct-td--num">{formatShare(group.cost_usd)}</td>
-								<td class="ct-td ct-td--num"
-									>{callsLabel(group.call_count, group.subscription_call_count)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{perCallLabel(
+								<td class="ct-td ct-td--num">
+									{callsLabel(group.call_count, group.subscription_call_count)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{perCallLabel(
 										group.avg_cost_per_call,
 										group.call_count,
 										group.subscription_call_count
-									)}</td
-								>
-								<td class="ct-td ct-td--num"
-									>{Math.round(group.avg_prompt_tokens).toLocaleString()}</td
-								>
-								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}
-									>{group.failed_count.toLocaleString()}</td
-								>
+									)}
+								</td>
+								<td class="ct-td ct-td--num">
+									{Math.round(group.avg_prompt_tokens).toLocaleString()}
+								</td>
+								<td class="ct-td ct-td--num" class:ct-td--danger={group.failed_count > 0}>
+									{group.failed_count.toLocaleString()}
+								</td>
 							</tr>
 							{#if expanded}
 								{#each group.members as member (member.key)}
@@ -245,36 +244,35 @@
 									<tr class="ct-row ct-row--member" class:ct-row--failing={member.failed_count > 0}>
 										<td class="ct-td ct-td--label ct-td--indent">
 											{#if href}
-												<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is one of several dynamically-built internal route shapes from callerHref(); no single resolve() overload covers all of them -->
 												<a class="ct-caller-link" {href}>{memberDisplayLabel(member)}</a>
 											{:else}
 												<span class="ct-caller-plain">{memberDisplayLabel(member)}</span>
 											{/if}
 										</td>
-										<td class="ct-td ct-td--num"
-											>{costLabel(
+										<td class="ct-td ct-td--num">
+											{costLabel(
 												member.cost_usd,
 												member.call_count,
 												member.subscription_call_count
-											)}</td
-										>
+											)}
+										</td>
 										<td class="ct-td ct-td--num">{formatShare(member.cost_usd)}</td>
-										<td class="ct-td ct-td--num"
-											>{callsLabel(member.call_count, member.subscription_call_count)}</td
-										>
-										<td class="ct-td ct-td--num"
-											>{perCallLabel(
+										<td class="ct-td ct-td--num">
+											{callsLabel(member.call_count, member.subscription_call_count)}
+										</td>
+										<td class="ct-td ct-td--num">
+											{perCallLabel(
 												member.avg_cost_per_call,
 												member.call_count,
 												member.subscription_call_count
-											)}</td
-										>
-										<td class="ct-td ct-td--num"
-											>{Math.round(member.avg_prompt_tokens).toLocaleString()}</td
-										>
-										<td class="ct-td ct-td--num" class:ct-td--danger={member.failed_count > 0}
-											>{member.failed_count.toLocaleString()}</td
-										>
+											)}
+										</td>
+										<td class="ct-td ct-td--num">
+											{Math.round(member.avg_prompt_tokens).toLocaleString()}
+										</td>
+										<td class="ct-td ct-td--num" class:ct-td--danger={member.failed_count > 0}>
+											{member.failed_count.toLocaleString()}
+										</td>
 									</tr>
 								{/each}
 							{/if}
@@ -312,13 +310,13 @@
 		height: 13px;
 		border-radius: 50%;
 		border: 1px solid var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: help;
 	}
 	.ct-empty {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ct-table-wrap {
@@ -329,12 +327,12 @@
 	.ct-table {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.ct-th {
 		padding: 8px 10px;
 		text-align: left;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;

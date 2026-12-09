@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { Switch } from '$lib/components/ui/switch';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	interface Props {
 		name: string;
 		label: string;
 		description: string;
+		/** Restart and roadmap notes: shown in the info tooltip, not as a line of the row. */
+		hint?: string;
 		enabled?: boolean;
 		loading?: boolean;
 		disabled?: boolean;
@@ -15,6 +18,7 @@
 		name,
 		label,
 		description,
+		hint,
 		enabled = true,
 		loading = false,
 		disabled = false,
@@ -47,28 +51,19 @@
 	class:cfg-toggle-row--error={error !== null}
 	role={error !== null ? 'alert' : undefined}
 >
-	<Switch
-		bind:checked={() => enabled, () => handleClick()}
-		aria-label="{name}: {description}"
-		aria-describedby={error !== null ? errorId : undefined}
-		disabled={loading || disabled}
-	/>
-
 	<div class="cfg-toggle-body">
 		<div class="cfg-toggle-label-row">
 			<span class="cfg-toggle-name" class:cfg-toggle-name--off={!enabled}>{label}</span>
-			<span
-				class="cfg-toggle-state"
-				class:cfg-toggle-state--on={enabled}
-				class:cfg-toggle-state--off={!enabled}
-			>
-				{enabled ? 'ON' : 'OFF'}
-			</span>
+			{#if hint}
+				<TitleHint text={hint} label="About {label}" size={13} />
+			{/if}
 		</div>
 
-		<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>
-			{description}
-		</p>
+		{#if description !== ''}
+			<p class="cfg-toggle-desc" class:cfg-toggle-desc--off={!enabled}>
+				{description}
+			</p>
+		{/if}
 
 		<p
 			class="cfg-save-status"
@@ -91,10 +86,20 @@
 			</p>
 		{/if}
 	</div>
+
+	<div class="cfg-toggle-control">
+		<Switch
+			bind:checked={() => enabled, () => handleClick()}
+			aria-label="{name}: {description}"
+			aria-describedby={error !== null ? errorId : undefined}
+			disabled={loading || disabled}
+		/>
+	</div>
 </div>
 
 <style>
 	.cfg-toggle-row {
+		position: relative;
 		display: flex;
 		align-items: flex-start;
 		gap: 16px;
@@ -124,7 +129,13 @@
 
 	.cfg-toggle-row--error {
 		background: var(--status-danger-bg);
-		box-shadow: inset 2px 0 0 0 var(--status-danger-border);
+	}
+
+	.cfg-toggle-control {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		padding-top: 2px;
 	}
 
 	.cfg-toggle-body {
@@ -137,7 +148,8 @@
 
 	.cfg-toggle-label-row {
 		display: flex;
-		align-items: center;
+		flex-wrap: wrap;
+		align-items: baseline;
 		gap: 8px;
 	}
 
@@ -146,34 +158,18 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--text-strong);
-		flex-shrink: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.cfg-toggle-name--off {
 		color: var(--text-2);
 	}
 
-	.cfg-toggle-state {
-		font-family: inherit;
-		font-size: 10px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		flex-shrink: 0;
-	}
-
-	.cfg-toggle-state--on {
-		color: var(--status-success-fg);
-	}
-
-	.cfg-toggle-state--off {
-		color: var(--text-3);
-	}
-
 	.cfg-toggle-desc {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 		overflow-wrap: break-word;
@@ -187,15 +183,18 @@
 	.cfg-toggle-error {
 		margin: 6px 0 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
 		word-break: break-word;
 	}
 
+	/* Sits in the row's bottom padding, so a save never adds a line or moves the description. */
 	.cfg-save-status {
-		min-height: 1.55em;
+		position: absolute;
+		right: 20px;
+		bottom: 2px;
 		margin: 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);

@@ -12,8 +12,11 @@ import {
 } from '@lucide/svelte';
 import type { ScheduledJob, ScheduledJobGroup } from '$lib/api/scheduledJobs';
 import type { StatusMarkTone } from '$lib/components/ui/status-mark';
+import { machineLabel } from '$lib/format';
+import { lastRunFailed } from '$lib/scheduledJobStatus';
 import { formatRelative, parseIso } from '$lib/time';
-import { localClock, windowStart, zonedParts } from './jobClock';
+import { isHealthy, roleMark, workerMark, type WorkerMark } from '$lib/workerStatus';
+import { localClock, windowStart, zoneName, zonedParts } from './jobClock';
 
 export type JobStatus =
 	| 'unavailable'
@@ -64,6 +67,11 @@ export interface RowView {
 	runTip: string;
 	runVariant: 'default' | 'outline';
 	laneTone: LaneTone;
+	/**
+	 * How the job's worker stands when that needs a look: its role's status, or this machine's record for
+	 * an unleased job. Null when the worker is healthy (its words join statusTip instead) or unknown.
+	 */
+	worker: WorkerMark | null;
 }
 
 export interface RowContext {
@@ -134,7 +142,7 @@ export function jobStatus(
 	if (isRunning(job)) return 'running';
 	if (ctx.queued || job.run_requested_at !== null) return 'queued';
 	if (!job.enabled || job.state === 'off') return 'off';
-	if (job.state === 'failing') return 'failing';
+	if (lastRunFailed(job)) return 'failing';
 	if (job.state === 'overdue' && !ranSinceDue(job)) return 'overdue';
 	if (job.state === 'never_run') return 'never_run';
 	return 'ok';
@@ -144,12 +152,7 @@ function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string 
 	const running = status === 'running';
 	const startedIso = running ? (job.running_since ?? job.last_started_at) : job.last_started_at;
 	if (!parseIso(startedIso)) return status === 'elsewhere' ? '—' : 'never ran';
-	const by =
-		job.last_trigger === 'manual'
-			? ' · by hand'
-			: job.last_trigger === 'schedule'
-				? ' · on schedule'
-				: '';
+	const by = job.last_trigger !== 'manual' ? '' : running ? ' · by hand' : ' · started by hand';
 	// A run stamped later than now (clock skew, a stale clock) reads as just now, never "in 2h".
 	const startedMs = parseIso(startedIso)?.getTime() ?? now;
 	const when = startedMs > now ? 'just now' : relativeTime(startedIso, now);
@@ -158,7 +161,7 @@ function lastRanLine(job: ScheduledJob, status: JobStatus, now: number): string 
 
 function nextLine(job: ScheduledJob, status: JobStatus, ctx: RowContext): string {
 	if (status === 'unavailable') return 'no scripts folder here';
-	if (status === 'elsewhere') return 'runs on another machine';
+	if (status === 'elsewhere') return '';
 	if (status === 'off') return 'not scheduled';
 	const next = parseIso(job.next_run_at);
 	const due = next !== null && next.getTime() - ctx.now <= 999;
@@ -188,16 +191,30 @@ function statusTip(job: ScheduledJob, status: JobStatus, ctx: RowContext): strin
 		case 'running': {
 			const since = parseIso(job.running_since ?? job.last_started_at);
 			return since
-				? `Running since ${localClock(since.getTime(), ctx.timeZone)} local.`
+				? `Running since ${localClock(since.getTime(), ctx.timeZone)} ${zoneName(ctx.timeZone, ctx.now)}.`
 				: 'Running now.';
 		}
 		case 'queued':
 			return 'Asked to run; it starts within a few seconds.';
 		case 'off':
 			return 'Turned off. It does not run on its schedule.';
-		case 'elsewhere':
-			return 'Another machine runs this job; this one does not.';
+		case 'elsewhere': {
+			const owner = ownerName(job);
+			return owner
+				? `${owner} runs this job; this one does not.`
+				: 'Another machine runs this job; this one does not.';
+		}
 	}
+}
+
+function ownerName(job: ScheduledJob): string | null {
+	if (!job.owner_machine_name && !job.owner_machine_uuid) return null;
+	return machineLabel(job.owner_machine_name, job.owner_machine_uuid);
+}
+
+function runTip(job: ScheduledJob, status: JobStatus): string {
+	const owner = status === 'elsewhere' ? ownerName(job) : null;
+	return owner ? `${owner} runs this job. Run it from ${owner}'s mike.` : RUN_TIP[status];
 }
 
 const RUN_TIP: Record<JobStatus, string> = {
@@ -231,25 +248,43 @@ function laneTone(status: JobStatus): LaneTone {
 	}
 }
 
+/** A leased job's role status, or an unleased job's worker status on this machine. */
+function jobWorkerMark(job: ScheduledJob): WorkerMark | null {
+	return job.role_status !== null
+		? roleMark(job.role_status)
+		: workerMark(job.worker_status, job.worker_status_reason);
+}
+
+/** The worker mark a row shows, or null; an off worker under a job that is itself off adds nothing. */
+function rowWorker(mark: WorkerMark | null, status: JobStatus): WorkerMark | null {
+	if (mark === null || isHealthy(mark)) return null;
+	if (mark.status === 'off') return status === 'off' ? null : { ...mark, word: 'worker off' };
+	return mark;
+}
+
 /** Everything a row shows, derived once so its words never disagree. */
 export function rowView(job: ScheduledJob, ctx: RowContext): RowView {
 	const status = jobStatus(job, ctx);
 	const look = STATUS_LOOK[status];
 	const attention = ATTENTION.includes(status);
+	const mark = jobWorkerMark(job);
+	const worker = rowWorker(mark, status);
+	const workerTip = mark !== null && isHealthy(mark) ? ` ${mark.tip}` : '';
 	return {
 		status,
 		icon: look.icon,
-		word: look.word,
+		word: status === 'elsewhere' ? (ownerName(job) ?? look.word) : look.word,
 		tone: look.tone,
 		spin: look.spin ?? false,
-		statusTip: statusTip(job, status, ctx),
+		statusTip: `${statusTip(job, status, ctx)}${workerTip}`,
 		attention,
 		lastRan: lastRanLine(job, status, ctx.now),
 		next: nextLine(job, status, ctx),
 		runDisabled: RUN_BLOCKED.includes(status),
-		runTip: RUN_TIP[status],
+		runTip: runTip(job, status),
 		runVariant: attention ? 'default' : 'outline',
-		laneTone: laneTone(status)
+		laneTone: laneTone(status),
+		worker
 	};
 }
 
@@ -291,4 +326,34 @@ export function groupJobs(jobs: readonly ScheduledJob[]): JobGroup[] {
 				.sort(compareJobs)
 		}))
 		.filter((group) => group.jobs.length > 0);
+}
+
+/**
+ * The cause the server names for a run that did not happen, as one fix line: "this machine's mike binary and
+ * the database schema differ; redeploy this machine (...)" becomes "Fix: redeploy this machine; its mike
+ * binary and the database schema differ". Null when the detail names no cause.
+ */
+export function namedCauseFix(job: Pick<ScheduledJob, 'detail'>): string | null {
+	const found = /did not run because ([^;]+); ([^(;]+?) \(/.exec(job.detail ?? '');
+	if (found === null) return null;
+	const reason = (found[1] ?? '').trim().replace(/^this machine's /, 'its ');
+	return `Fix: ${(found[2] ?? '').trim()}; ${reason}`;
+}
+
+/**
+ * How many alarms a run that raised alarms and still wrote its report left open: the output lines that
+ * point at the Workers settings page. Null when the run raised none.
+ */
+export function openAlarmCount(
+	job: Pick<ScheduledJob, 'detail' | 'last_output_tail'>
+): number | null {
+	if (!/raised an alarm/.test(job.detail ?? '')) return null;
+	const lines = (job.last_output_tail ?? '').split('\n');
+	const count = lines.filter((l) => l.includes('see /settings/workers')).length;
+	return count > 0 ? count : null;
+}
+
+/** The server's how-to names "the detail", which a row no longer shows; its alarm lines are in Output. */
+export function fixText(fix: string): string {
+	return fix.replace(/\bin the detail\b/g, 'in Output');
 }

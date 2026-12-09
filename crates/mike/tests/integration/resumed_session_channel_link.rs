@@ -55,7 +55,7 @@ async fn resumed_session_links_the_new_channel_and_the_push_lookup_finds_it() ->
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session = Uuid::new_v4();
     let (old_id, new_id) = (format!("OLD{}", suffix()), format!("NEW{}", suffix()));
@@ -100,7 +100,7 @@ async fn resumed_session_second_resume_links_the_third_channel() -> anyhow::Resu
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session = Uuid::new_v4();
     let (first, second) = (format!("ONE{}", suffix()), format!("TWO{}", suffix()));
@@ -137,7 +137,7 @@ async fn resumed_session_does_not_link_a_channel_named_only_in_a_tool_result() -
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session = Uuid::new_v4();
     let (own_id, foreign_id) = (format!("OWN{}", suffix()), format!("FOREIGN{}", suffix()));
@@ -168,7 +168,7 @@ async fn resumed_session_leaves_a_channel_linked_to_another_session_alone() -> a
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let (session, other) = (Uuid::new_v4(), Uuid::new_v4());
     let taken_id = format!("TAKEN{}", suffix());
@@ -200,7 +200,7 @@ async fn resumed_session_links_a_reminder_appended_to_a_tool_result_but_not_its_
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session = Uuid::new_v4();
     let (own_id, trailer_id) = (format!("OWN{}", suffix()), format!("TRAILER{}", suffix()));
@@ -241,7 +241,7 @@ async fn resumed_session_does_not_link_another_sessions_reminder_printed_mid_out
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let session = Uuid::new_v4();
     let foreign_id = format!("FOREIGN{}", suffix());

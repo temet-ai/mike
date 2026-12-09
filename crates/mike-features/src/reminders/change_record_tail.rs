@@ -9,7 +9,7 @@ use crate::wire::manifest::AppliedStage;
 
 use super::seat_role::{SeatRole, seat_role};
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
-use super::{RemindersOutcome, try_append_reminder};
+use super::{AppendTarget, RemindersOutcome, try_append_reminder};
 
 pub const TAIL_HEADING: &str = "What others changed since you last looked:";
 
@@ -22,14 +22,15 @@ const CHANGE_RECORD_TAIL_CODES: StageManifestCodes = StageManifestCodes {
 };
 
 pub fn tail_reminder_text(lines: &[String]) -> String {
-    let mut text = format!("<system-reminder>\n{TAIL_HEADING}\n");
+    let mut text = TAIL_HEADING.to_owned();
     for line in lines {
-        text.push_str("- ");
+        text.push_str("\n- ");
         text.push_str(line);
-        text.push('\n');
     }
-    text.push_str("</system-reminder>");
-    text
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::ChangeRecordTail,
+        &text,
+    )
 }
 
 pub async fn tail_reminder(
@@ -41,13 +42,17 @@ pub async fn tail_reminder(
     let Some(lines) = session_tail_lines(persist, session).await else {
         return RemindersOutcome::Unchanged;
     };
+    let session_id = session.to_string();
     try_append_reminder(
-        body_bytes,
+        AppendTarget {
+            session_id: &session_id,
+            body_bytes,
+            request_id,
+        },
         ReminderSource::Diagnostic,
         tail_reminder_text(&lines),
         Vec::new(),
         0,
-        request_id,
     )
 }
 
@@ -60,13 +65,17 @@ impl RequestStage for ChangeRecordTailStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        ctx.state.feature_toggle_overlay.load().change_record_tail
+        ctx.state.in_force.toggles().change_record_tail
             && is_session_own_lane(ctx)
             && !ctx.is_tool_loop
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if ctx.state.change_record_tail_served.contains(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::CHANGE_RECORD_TAIL,
+        ) {
             body.record_unchanged(
                 "change_record_tail",
                 "change_record_tail",

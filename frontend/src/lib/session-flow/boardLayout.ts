@@ -2,11 +2,13 @@ import { PITCH, type ChipRect, type NodeKind, type NodeState } from '$lib/board/
 import type { BoardInput, GridLayout, StripLayout } from '$lib/board/router';
 import type { IconKey } from '$lib/components/shared/board/icons';
 import type { ColumnControl, ColumnState } from '$lib/components/shared/board/BoardColumn.svelte';
-import { activitiesOfActor } from './actorActivities';
 import { bornAtMs } from './born';
 import {
 	buildAgentIdentities,
 	buildGroups,
+	agentCountSummary,
+	dispatchesLoaded,
+	toolsLoaded,
 	toolFamilyOf,
 	type FlowAgentIdentity
 } from './grouping';
@@ -14,25 +16,64 @@ import { rolesOf, type FlowRole } from './roles';
 import { chipFor, type MikeChip } from './serviceRoles';
 import { RECENT_EVENT_WINDOW_MS } from './traceModel';
 import { buildCounts } from './counts';
+import {
+	agentStatusAt,
+	openRequestIsLive,
+	type AgentLiveStatus,
+	type AgentStatusEvidence
+} from './agentDetail';
+import { formatLocalClock } from '$lib/time';
+import { shortSessionId } from '$lib/format';
 import { isMessageDelivery } from './messagePhases';
+import { sessionRunStateAt } from './sessionRunState';
 import type { FlowActivity, FlowDataset } from './types';
 
-const STRIP_X = 926;
-const STRIP_W = 230;
-const OUT_X = 1180;
-const OUT_W = 176;
+/**
+ * Service nodes: wide enough for a name and a state such as "CAPTURE" over "RESPONSE" on two lines
+ * when the on-screen text floor lifts the type to 13px on a tall board.
+ */
+const SVC_W = 150;
+/** Tall enough for the name and status lines at that floor, with the text inside the border. */
+const SVC_H = 44;
 const S_X = 40;
-const S_W = 216;
-const A_X = 264;
-const A_W = 574;
+const S_W = 300;
+const A_X = S_X + S_W + 8;
+/** Three agent columns of CW with a gutter, and the margins the connectors run in. */
+const A_W = 888;
+/** Where the mike column starts: after the agents column and the gutter the traces run in. */
+const STRIP_X = A_X + A_W + 88;
+/** Two service columns of SVC_W with a gap and a margin on each side for the spines. */
+const STRIP_W = 348;
+const OUT_X = STRIP_X + STRIP_W + 24;
+/** The outside column's caption wraps its count under the label when the two do not fit. */
+const OUT_W = 256;
+/** The board's natural width: the outside column and a margin. */
+export const BOARD_W = OUT_X + OUT_W + 16;
 const AX0 = A_X + 28;
 const AY0 = 100;
 const COLS = 3;
-const PITCH_X = 192;
-const PITCH_Y = 66;
-const CW = 150;
-const CH = 40;
+const PITCH_X = 288;
+const PITCH_Y = 70;
+/** Wide enough for "frontend-developer" and "#10 · DONE 22:14:30" at the on-screen text floor. */
+const CW = 272;
+/** The session column's nodes: wide enough for "IDLE · 3 AGENTS RUNNING" inside the border. */
+const S_NODE_X = 48;
+const S_NODE_W = 288;
+const CH = 58;
+/** Tool chips hold a name and a state that may wrap to two lines. */
+const TOOL_W = 240;
+const TOOL_H = 52;
+const TOOL_PITCH_X = 288;
+const TOOL_ROW_Y = 60;
 const TERM_HEAD_Y = 306;
+const MIN_AGENT_ROWS = 3;
+/** Space under a column's lowest content, and the height of its header and of a section label. */
+const FOOT_PAD = 20;
+const COLUMN_HEAD_H = 20;
+const SECTION_LABEL_H = 18;
+/** Space between a group label and the first node under it. */
+const SECTION_GAP = 8;
+const BACKGROUND_HEAD_Y = 364;
 
 const REQUEST_VISUAL = ['r_capture', 'filters', 'composer', 'inject', 'compress'] as const;
 const RESPONSE_VISUAL = ['s_capture', 'intercept', 'analyzers', 'extract', 'persist'] as const;
@@ -68,9 +109,13 @@ export interface ColumnSpec {
 	readonly x: number;
 	readonly w: number;
 	readonly count?: number;
+	/** What the count leaves out, said beside it. */
+	readonly note?: string;
 	readonly summary?: string;
 	readonly state?: ColumnState;
 	readonly control?: ColumnControl;
+	/** Where the column's frame ends: its lowest chip or section label plus the foot pad. */
+	readonly bottom: number;
 }
 
 export interface SectionSpec {
@@ -78,6 +123,8 @@ export interface SectionSpec {
 	readonly columnKey: string;
 	readonly label: string;
 	readonly y: number;
+	/** Pixels the label starts past the column's padding, to clear connectors running down beside it. */
+	readonly inset?: number;
 	readonly count?: number;
 	readonly summary?: string;
 	readonly state?: ColumnState;
@@ -91,6 +138,12 @@ export interface BoardLayoutOpts {
 	readonly calls: ReadonlyArray<readonly [string, string]>;
 	readonly events: ReadonlyArray<readonly [string, string]>;
 	readonly mikeOut: ReadonlyArray<readonly [string, string]>;
+	/** How each agent's work ended, by identity key; the same evidence the agent pane reads. */
+	readonly agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
+	/** What the session is called everywhere (sessionDisplayName); the session node reads "Session <id>" without it. */
+	readonly sessionName?: string | null;
+	/** The wall clock when the board shows the live edge; `atMs` when it replays the past. */
+	readonly nowMs?: number;
 }
 
 export interface BoardLayoutResult {
@@ -255,64 +308,55 @@ export function deriveConnections(
 	};
 }
 
-function pad2(n: number): string {
-	return String(n).padStart(2, '0');
-}
-function formatDone(ms: number): string {
-	const d = new Date(ms);
-	return `DONE ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
-}
 function capitalize(word: string): string {
 	return word.length ? word[0]!.toUpperCase() + word.slice(1) : word;
 }
 
-interface RequestEvidence {
-	open: number;
-	error: FlowActivity | null;
-	lastClosedMs: number | null;
-}
-
-function requestEvidence(
-	dataset: FlowDataset,
-	actorIds: readonly string[],
-	atMs: number
-): RequestEvidence {
-	let open = 0;
-	let error: FlowActivity | null = null;
-	let lastClosedMs: number | null = null;
-	for (const actorId of actorIds)
-		for (const activity of activitiesOfActor(dataset, actorId)) {
-			if (activity.kind !== 'requests' || activity.time_semantics !== 'capture_interval') continue;
-			if (activity.atMs === null || activity.atMs > atMs) continue;
-			const closed = activity.endedAtMs !== null && activity.endedAtMs <= atMs;
-			if (!closed) {
-				open += 1;
-				continue;
-			}
-			if (activity.outcome === 'error' && (error === null || activity.atMs < error.atMs!))
-				error = activity;
-			if (lastClosedMs === null || activity.endedAtMs! > lastClosedMs)
-				lastClosedMs = activity.endedAtMs!;
-		}
-	return { open, error, lastClosedMs };
+/** A running time on a chip: minutes and hours only, so the line fits beside the agent's number. */
+function runningSub(ms: number | null): string {
+	const minutes = ms === null ? 0 : Math.floor(ms / 60_000);
+	if (minutes < 1) return 'RUNNING';
+	if (minutes < 60) return `RUNNING ${minutes}M`;
+	return `RUNNING ${Math.floor(minutes / 60)}H ${minutes % 60}M`;
 }
 
 function agentChipContent(
 	dataset: FlowDataset,
 	identity: FlowAgentIdentity,
-	atMs: number
-): { sub: string; state: NodeState } {
-	if (identity.pending) return { sub: 'NOT RESOLVED', state: 'pending' };
-	const evidence = requestEvidence(dataset, identity.actorIds, atMs);
-	if (evidence.open > 0) return { sub: `${evidence.open} IN FLIGHT`, state: 'busy' };
-	if (evidence.error) {
-		const status = evidence.error.metadata.status_code;
-		return { sub: status === null ? 'ERR' : `ERR ${status}`, state: 'error' };
+	atMs: number,
+	evidence: AgentStatusEvidence | undefined,
+	nowMs: number
+): { sub: string; state: NodeState; status: AgentLiveStatus } {
+	const view = agentStatusAt(dataset, identity, evidence, atMs, nowMs);
+	switch (view.status) {
+		case 'not_matched':
+			return { sub: 'NOT RESOLVED', state: 'pending', status: view.status };
+		case 'active':
+			return {
+				sub: runningSub(view.startMs === null ? null : nowMs - view.startMs),
+				state: 'busy',
+				status: view.status
+			};
+		case 'failed':
+			return {
+				sub: view.errorStatusCode === null ? 'FAILED' : `ERR ${view.errorStatusCode}`,
+				state: 'error',
+				status: view.status
+			};
+		case 'finished': {
+			const recent = view.endMs !== null && atMs - view.endMs <= RECENT_EVENT_WINDOW_MS;
+			return {
+				sub: view.endMs === null ? 'DONE' : `DONE ${formatLocalClock(view.endMs)}`,
+				state: recent ? 'recent' : 'quiet',
+				status: view.status
+			};
+		}
+		case 'stalled':
+			return { sub: 'NO ANSWER', state: 'quiet', status: view.status };
+		default:
+			// No label on the node while the results load: the column head says so once.
+			return { sub: '', state: 'quiet', status: view.status };
 	}
-	if (evidence.lastClosedMs !== null && atMs - evidence.lastClosedMs <= RECENT_EVENT_WINDOW_MS) {
-		return { sub: formatDone(evidence.lastClosedMs), state: 'recent' };
-	}
-	return { sub: 'IDLE', state: 'quiet' };
 }
 
 function chipFiredRecently(dataset: FlowDataset, atMs: number, target: MikeChip): boolean {
@@ -419,7 +463,7 @@ function toolFamilyForCounts(
 
 export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): BoardLayoutResult {
 	const maps = buildActorKeyMaps(dataset);
-	const { roles, agentIdentities, coordinatorId, peerId } = maps;
+	const { roles, agentIdentities, peerId } = maps;
 	const { atMs, collapsed, stageW } = opts;
 	const counts = buildCounts(dataset, atMs);
 	const chips: LayoutChip[] = [];
@@ -441,7 +485,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'model',
 		x: OUT_X,
-		y: 44,
+		y: 80,
 		w: OUT_W,
 		h: 48,
 		name: 'Anthropic',
@@ -455,7 +499,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'router',
 		x: OUT_X,
-		y: 172,
+		y: 208,
 		w: OUT_W,
 		h: 48,
 		name: 'OpenRouter',
@@ -468,7 +512,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'embed',
 		x: OUT_X,
-		y: 300,
+		y: 336,
 		w: OUT_W,
 		h: 48,
 		name: 'Ollama',
@@ -481,7 +525,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		kind: 'outside',
 		icon: 'internet',
 		x: OUT_X,
-		y: 428,
+		y: 464,
 		w: OUT_W,
 		h: 48,
 		name: 'Internet',
@@ -490,8 +534,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	});
 
 	const REQ_X = STRIP_X + 22;
-	const RES_X = STRIP_X + 120;
-	const BG_X = STRIP_X + 71;
+	const RES_X = REQ_X + SVC_W + 8;
+	/** The background nodes start at the same left edge as the request column above them. */
+	const BG_X = REQ_X;
 	REQUEST_VISUAL.forEach((key, i) => {
 		const content = serviceChipContent(
 			dataset,
@@ -506,8 +551,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: serviceIcon(key),
 			x: REQ_X,
 			y: 100 + i * 52,
-			w: 92,
-			h: 28,
+			w: SVC_W,
+			h: SVC_H,
 			name: SERVICE_NAME[key],
 			...content
 		});
@@ -526,8 +571,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: serviceIcon(key),
 			x: RES_X,
 			y: 100 + i * 52,
-			w: 92,
-			h: 28,
+			w: SVC_W,
+			h: SVC_H,
 			name: SERVICE_NAME[key],
 			...content
 		});
@@ -545,28 +590,26 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			kind: 'service',
 			icon: serviceIcon(key),
 			x: BG_X,
-			y: 380 + i * 48,
-			w: 92,
-			h: 28,
+			y: BACKGROUND_HEAD_Y + SECTION_LABEL_H + SECTION_GAP + i * 52,
+			w: SVC_W,
+			h: SVC_H,
 			name: SERVICE_NAME[key],
 			...content
 		});
 	});
 
-	const coordEvidence = coordinatorId
-		? requestEvidence(dataset, [coordinatorId], atMs)
-		: { open: 0 };
+	const runState = sessionRunStateAt(dataset, opts.agentEvidence, atMs, opts.nowMs ?? atMs);
 	push({
 		key: 'coord',
 		kind: 'session',
 		icon: 'session',
-		x: 56,
+		x: S_NODE_X,
 		y: 100,
-		w: 184,
-		h: 56,
-		name: coordinatorId ? `Session ${coordinatorId.slice(-8)}` : 'Session',
-		sub: coordEvidence.open > 0 ? `${coordEvidence.open} IN FLIGHT` : 'IDLE',
-		state: coordEvidence.open > 0 ? 'busy' : 'quiet'
+		w: S_NODE_W,
+		h: 68,
+		name: opts.sessionName || `Session ${shortSessionId(dataset.sessionId)}`,
+		sub: runState.label.toUpperCase(),
+		state: runState.kind === 'idle' ? 'quiet' : 'busy'
 	});
 	const peerRecent = peerId !== null && peerSentRecently(dataset, peerId, atMs);
 	const peerSince =
@@ -576,9 +619,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'peer',
 			kind: 'peer',
 			icon: 'peer',
-			x: 56,
-			y: 172,
-			w: 184,
+			x: S_NODE_X,
+			y: 180,
+			w: S_NODE_W,
 			h: 48,
 			name: `Peer ${peerId.slice(-8)}`,
 			sub: peerRecent ? 'RECENT' : 'IDLE',
@@ -595,9 +638,9 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'side',
 			kind: 'group',
 			icon: 'group',
-			x: 56,
-			y: 236,
-			w: 184,
+			x: S_NODE_X,
+			y: 244,
+			w: S_NODE_W,
 			h: 48,
 			name: 'Sidecars',
 			sub: `${sideTotal} · ${sideGroup.memberIds.length} CLASSES`,
@@ -608,28 +651,35 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		key: 'term',
 		kind: 'terminal',
 		icon: 'terminal',
-		x: 56,
-		y: TERM_HEAD_Y + 18,
-		w: 184,
-		h: 36,
+		x: S_NODE_X,
+		y: TERM_HEAD_Y + SECTION_LABEL_H + SECTION_GAP,
+		w: S_NODE_W,
+		h: 48,
 		name: 'Terminal · claude',
 		sub: 'OPERATOR',
 		state: 'plain'
 	});
 
-	const rows = Math.max(8, Math.ceil(agentIdentities.length / COLS));
+	// Three rows are reserved (nine agents join without moving anything); the tools section follows the
+	// agents' own last row from there, not a block of eight.
+	const rows = Math.max(MIN_AGENT_ROWS, Math.ceil(agentIdentities.length / COLS));
 	const agentSince = agentIdentities.map((identity) => bornOf(identity));
 	const bornAgents = agentIdentities.filter((_identity, i) => bornBy(agentSince[i]!));
-	let busyAgents = 0;
-	let errorAgents = 0;
-	let idleAgents = 0;
+	const nowMs = opts.nowMs ?? atMs;
+	const chipOf = (identity: FlowAgentIdentity): ReturnType<typeof agentChipContent> =>
+		agentChipContent(dataset, identity, atMs, opts.agentEvidence?.get(identity.key), nowMs);
+	let runningAgents = 0;
+	let failedAgents = 0;
+	let doneAgents = 0;
+	let checkingAgents = 0;
+	const tally = (status: AgentLiveStatus): void => {
+		if (status === 'checking') checkingAgents += 1;
+		else if (status === 'active') runningAgents += 1;
+		else if (status === 'failed') failedAgents += 1;
+		else if (status === 'finished') doneAgents += 1;
+	};
 	if (collapsed) {
-		bornAgents.forEach((identity) => {
-			const { state } = agentChipContent(dataset, identity, atMs);
-			if (state === 'busy') busyAgents += 1;
-			else if (state === 'error') errorAgents += 1;
-			else idleAgents += 1;
-		});
+		bornAgents.forEach((identity) => tally(chipOf(identity).status));
 		const firstBorn = agentSince.reduce<number | null>(
 			(min, born) => (born !== null && (min === null || born < min) ? born : min),
 			null
@@ -638,26 +688,29 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			key: 'agents',
 			kind: 'group',
 			icon: 'agent',
-			x: 280,
+			x: A_X + 16,
 			y: AY0,
-			w: 542,
+			w: A_W - 32,
 			h: 40,
 			name: 'Agents',
-			sub: `${bornAgents.length} OF ${agentIdentities.length} · ${busyAgents} IN FLIGHT · ${errorAgents} ERROR · ${idleAgents} IDLE`,
-			state: busyAgents > 0 ? 'busy' : 'quiet',
+			sub: [
+				`${runningAgents} RUNNING`,
+				doneAgents > 0 ? `${doneAgents} DONE` : null,
+				failedAgents > 0 ? `${failedAgents} FAILED` : null
+			]
+				.filter((part) => part !== null)
+				.join(' · '),
+			state: runningAgents > 0 ? 'busy' : 'quiet',
 			since: firstBorn ?? Number.POSITIVE_INFINITY
 		});
 	} else {
 		agentIdentities.forEach((identity, i) => {
 			const c = i % COLS;
 			const r = Math.floor(i / COLS);
-			const { sub, state } = agentChipContent(dataset, identity, atMs);
+			const { sub, state, status } = chipOf(identity);
+			const numbered = /^(.*) · (\d+)$/.exec(identity.label);
 			const since = agentSince[i]!;
-			if (bornBy(since)) {
-				if (state === 'busy') busyAgents += 1;
-				else if (state === 'error') errorAgents += 1;
-				else idleAgents += 1;
-			}
+			if (bornBy(since)) tally(status);
 			push({
 				key: `w${i}`,
 				kind: 'agent',
@@ -666,8 +719,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 				y: AY0 + r * PITCH_Y,
 				w: CW,
 				h: CH,
-				name: identity.label,
-				sub,
+				name: numbered ? numbered[1]! : identity.label,
+				sub: numbered ? (sub === '' ? `#${numbered[2]}` : `#${numbered[2]} · ${sub}`) : sub,
 				state,
 				since: since ?? Number.POSITIVE_INFINITY
 			});
@@ -675,7 +728,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 	}
 	const gridBottom = collapsed ? AY0 + 40 : AY0 + (rows - 1) * PITCH_Y + CH;
 	const toolHeadY = gridBottom + 22;
-	const bandY0 = toolHeadY + 16;
+	/** The connector lanes start 24px below the section label, so no line runs through its text. */
+	const bandY0 = toolHeadY + 24;
 	const toolsY = bandY0 + 8 * PITCH + 10;
 
 	const server = otherMcpServer(dataset, roles);
@@ -705,8 +759,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			icon: TOOL_ICON[key],
 			x,
 			y,
-			w: 160,
-			h: 40,
+			w: TOOL_W,
+			h: TOOL_H,
 			name,
 			sub: n > 0 ? `${n} IN FLIGHT` : TOOL_IDLE_SUB[key],
 			state: n > 0 ? 'busy' : 'quiet',
@@ -714,14 +768,19 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		});
 	};
 	toolChip('shell', AX0 - 12, toolsY, 'Shell');
-	toolChip('files', AX0 - 12 + 176, toolsY, 'Files');
-	toolChip('browser', AX0 - 12 + 352, toolsY, 'Browser');
-	toolChip('mike', AX0 - 12 + 88, toolsY + 52, 'Mike MCP');
-	toolChip('xmcp', AX0 - 12 + 264, toolsY + 52, server ? `${capitalize(server)} MCP` : 'Other MCP');
+	toolChip('files', AX0 - 12 + TOOL_PITCH_X, toolsY, 'Files');
+	toolChip('browser', AX0 - 12 + 2 * TOOL_PITCH_X, toolsY, 'Browser');
+	toolChip('mike', AX0 - 12 + TOOL_PITCH_X / 2, toolsY + TOOL_ROW_Y, 'Mike MCP');
+	toolChip(
+		'xmcp',
+		AX0 - 12 + 1.5 * TOOL_PITCH_X,
+		toolsY + TOOL_ROW_Y,
+		server ? `${capitalize(server)} MCP` : 'Other MCP'
+	);
 
 	const upkeepChip = chips.find((c) => c.key === 'upkeep')!;
-	const footY = Math.max(toolsY + 52 + 40 + 18, upkeepChip.y + upkeepChip.h + 12);
-	const H = Math.max(footY + 20, 640);
+	const footY = Math.max(toolsY + TOOL_ROW_Y + TOOL_H + 18, upkeepChip.y + upkeepChip.h + 12);
+	const H = Math.max(footY + FOOT_PAD, 640);
 
 	const selectedActorId = opts.selected;
 	const selectedKey =
@@ -744,7 +803,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		x: STRIP_X,
 		w: STRIP_W,
 		spineReq: STRIP_X + 10,
-		spineRes: STRIP_X + 117,
+		spineRes: STRIP_X + 22 + SVC_W + 4,
 		spineReqR: STRIP_X + STRIP_W - 8,
 		spineResR: STRIP_X + STRIP_W - 11,
 		spineEvt: STRIP_X + 4,
@@ -797,7 +856,8 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		footY
 	};
 
-	const columns: ColumnSpec[] = [
+	const agentCounts = agentCountSummary(bornAgents, dispatchesLoaded(dataset));
+	const columnDefs: Array<Omit<ColumnSpec, 'bottom'>> = [
 		{
 			key: 'session',
 			label: 'SESSION',
@@ -807,20 +867,24 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 				1 +
 				(peerSince !== null && peerSince <= atMs ? 1 : 0) +
 				(sideSince !== null && sideSince <= atMs ? 1 : 0),
-			summary: coordEvidence.open > 0 ? `${coordEvidence.open} IN FLIGHT` : undefined,
-			state: coordEvidence.open > 0 ? 'busy' : 'quiet'
+			summary: runState.ownOpen > 0 ? `${runState.ownOpen} IN FLIGHT` : undefined,
+			state: runState.kind === 'idle' ? 'quiet' : 'busy'
 		},
 		{
 			key: 'agents',
-			label: 'AGENTS',
+			label: agentCounts.label,
 			x: A_X,
 			w: A_W,
-			count: bornAgents.length,
+			count: agentCounts.count,
+			note:
+				[agentCounts.note, checkingAgents > 0 ? '· CHECKING RESULTS' : null]
+					.filter((part) => part !== null && part !== undefined)
+					.join(' ') || undefined,
 			summary:
-				busyAgents > 0
-					? `${busyAgents} IN FLIGHT${errorAgents > 0 ? ` · ${errorAgents} ERROR` : ''}`
+				runningAgents > 0
+					? `${runningAgents} RUNNING${failedAgents > 0 ? ` · ${failedAgents} FAILED` : ''}`
 					: undefined,
-			state: busyAgents > 0 ? 'busy' : 'quiet',
+			state: runningAgents > 0 ? 'busy' : 'quiet',
 			control: agentIdentities.length === 0 ? 'none' : collapsed ? 'expand' : 'collapse'
 		},
 		{ key: 'strip', label: 'MIKE · PROXY · THE BOUNDARY', x: STRIP_X, w: STRIP_W },
@@ -830,6 +894,7 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 		(sum, k) => sum + toolOpen(k),
 		0
 	);
+	const toolsAreLoaded = toolsLoaded(dataset);
 	const sections: SectionSpec[] = [
 		{ key: 'terminal', columnKey: 'session', label: 'TERMINAL', y: TERM_HEAD_Y },
 		{
@@ -837,12 +902,29 @@ export function buildBoardLayout(dataset: FlowDataset, opts: BoardLayoutOpts): B
 			columnKey: 'agents',
 			label: 'TOOLS · COMPUTER USE · MCP SERVERS',
 			y: toolHeadY,
-			count: toolsShown,
-			summary: totalToolsOpen > 0 ? `${totalToolsOpen} IN FLIGHT` : undefined,
-			state: totalToolsOpen > 0 ? 'busy' : 'quiet'
+			inset: 14,
+			count: toolsAreLoaded ? toolsShown : undefined,
+			summary: !toolsAreLoaded
+				? 'NOT LOADED'
+				: totalToolsOpen > 0
+					? `${totalToolsOpen} IN FLIGHT`
+					: undefined,
+			state: toolsAreLoaded && totalToolsOpen > 0 ? 'busy' : 'quiet'
 		},
-		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: 364 }
+		{ key: 'background', columnKey: 'strip', label: 'BACKGROUND · SCHEDULED', y: BACKGROUND_HEAD_Y }
 	];
+
+	const columns: ColumnSpec[] = columnDefs.map((column) => {
+		const inColumn = (x: number): boolean => x >= column.x && x < column.x + column.w;
+		let lowest = COLUMN_HEAD_H;
+		for (const chip of chipsWithSelection) {
+			if (inColumn(chip.x)) lowest = Math.max(lowest, chip.y + chip.h);
+		}
+		for (const section of sections) {
+			if (section.columnKey === column.key) lowest = Math.max(lowest, section.y + SECTION_LABEL_H);
+		}
+		return { ...column, bottom: Math.min(H, lowest + FOOT_PAD) };
+	});
 
 	return {
 		input,
@@ -861,7 +943,7 @@ function anyOpenCaptureCount(dataset: FlowDataset, atMs: number): number {
 		if (activity.kind !== 'requests' || activity.time_semantics !== 'capture_interval') continue;
 		if (activity.atMs === null || activity.atMs > atMs) continue;
 		const closed = activity.endedAtMs !== null && activity.endedAtMs <= atMs;
-		if (!closed) open += 1;
+		if (!closed && openRequestIsLive(activity.atMs, atMs)) open += 1;
 	}
 	return open;
 }

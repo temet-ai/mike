@@ -80,8 +80,10 @@
 					type="button"
 					class="self-start text-micro text-[var(--text-faint)] hover:text-[var(--text-strong)]"
 					aria-expanded={expanded[c.id] ?? false}
-					onclick={() => (expanded[c.id] = !(expanded[c.id] ?? false))}>Every member</button
+					onclick={() => (expanded[c.id] = !(expanded[c.id] ?? false))}
 				>
+					Every member
+				</button>
 				{#if expanded[c.id]}
 					<ol class="flex flex-col gap-2">
 						{#each entry.members as m (m.item_id)}
@@ -107,18 +109,18 @@
 						aria-label={`Description for candidate ${c.id}`}
 						bind:value={description[c.id]}
 					/>
-					<button type="button" class="text-micro font-semibold" onclick={() => void name(c.id)}
-						>Name</button
-					>
+					<button type="button" class="text-micro font-semibold" onclick={() => void name(c.id)}>
+						Name
+					</button>
 					<input
 						class="border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-1 text-micro"
 						placeholder="Why not"
 						aria-label={`Dismissal note for candidate ${c.id}`}
 						bind:value={note[c.id]}
 					/>
-					<button type="button" class="text-micro" onclick={() => void dismiss(c.id)}
-						>Dismiss</button
-					>
+					<button type="button" class="text-micro" onclick={() => void dismiss(c.id)}>
+						Dismiss
+					</button>
 				</div>
 				{#if rowError[c.id]}
 					<p class="text-micro text-[var(--text-3)]" role="alert">{rowError[c.id]}</p>

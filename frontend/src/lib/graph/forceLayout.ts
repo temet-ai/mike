@@ -116,6 +116,7 @@ function resolveRectCollisions(nodes: readonly SimNode[]): boolean {
 			const aPinned = a.fx != null && a.fy != null;
 			const bPinned = b.fx != null && b.fy != null;
 			if (aPinned && bPinned) {
+				// Both are pinned: neither moves.
 			} else if (aPinned) {
 				b.x = (b.x ?? 0) + pushX;
 				b.y = (b.y ?? 0) + pushY;
@@ -321,4 +322,39 @@ export function createLayoutSimulation(
 			built.simulation.alphaTarget(0);
 		}
 	};
+}
+
+const RING_MARGIN = 12;
+
+/**
+ * Spreads the neighbours round the centre on an ellipse that fills the whole width and height,
+ * then pushes apart any boxes that still touch. Used where the graph is a wide, short strip.
+ */
+export function layoutRing(
+	nodes: readonly LayoutNode[],
+	width: number,
+	height: number,
+	centreId?: string | null
+): NodePosition[] {
+	if (nodes.length === 0) return [];
+	const sized = nodes.map((n) => ({ id: n.id, ...sizeOf(n) }));
+	const cx = width / 2;
+	const cy = height / 2;
+	const maxW = Math.max(...sized.map((s) => s.width));
+	const maxH = Math.max(...sized.map((s) => s.height));
+	const rx = Math.max(0, width / 2 - maxW / 2 - RING_MARGIN);
+	const ry = Math.max(0, height / 2 - maxH / 2 - RING_MARGIN);
+	const ringCount = sized.filter((s) => s.id !== centreId).length;
+	let slot = 0;
+	const simNodes: SimNode[] = sized.map((s) => {
+		if (s.id === centreId) {
+			return { ...s, x: cx, y: cy, fx: cx, fy: cy };
+		}
+		const angle = (2 * Math.PI * (slot++ + 0.5)) / ringCount - Math.PI / 2;
+		return { ...s, x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry };
+	});
+	for (let sweep = 0; sweep < COLLISION_SWEEPS; sweep++) {
+		if (!resolveRectCollisions(simNodes)) break;
+	}
+	return snapshot(simNodes);
 }

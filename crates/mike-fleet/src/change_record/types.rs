@@ -66,6 +66,12 @@ pub struct NewChangeEvent {
     pub after_sha: Option<String>,
 }
 
+impl NewChangeEvent {
+    pub fn scanned_by_code_scan(&self) -> bool {
+        matches!(self.kind, ChangeKind::Edit | ChangeKind::ShellChange) && self.paths.len() == 1
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangeEvent {
     pub id: i64,
@@ -123,10 +129,12 @@ pub struct ToolCallNaming {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShellRun {
     pub session_id: i64,
+    pub tool_use_id: i64,
     pub started: DateTime<Utc>,
     pub finished: Option<DateTime<Utc>>,
     pub names_checkout: bool,
     pub command: Option<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -137,10 +145,21 @@ pub struct OpenChange {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ShellCommand {
+    pub id: i64,
+    pub command: String,
+    pub cwd: String,
+    pub project_id: i64,
+    pub session: uuid::Uuid,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkingCheckout {
     pub checkout: String,
     pub project_id: i64,
     pub newest_request_at: DateTime<Utc>,
+    pub sessions: Vec<uuid::Uuid>,
 }
 
 pub use crate::store::persistence::change_record::identity::SessionIdentity;

@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_context_reports (session_id, event_id, cause, at, reporter)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (session_id, event_id) DO NOTHING\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_context_reports",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d99af46a1b9036712d0ed600c4959a4f7326e25d5edae915765ca6296f37d5ab"
+}

@@ -9,7 +9,7 @@ use super::skill_drafts::{Fixture, draft, fixture};
 fn target_for(fx: &Fixture, folder: &str, watermark: i64) -> DraftTarget {
     DraftTarget {
         project_id: fx.project_id,
-        project_path: "/tmp/skill-drafts".to_owned(),
+        project_name: "skill-drafts".to_owned(),
         folder: folder.to_owned(),
         topic: folder.to_owned(),
         agent_id: None,

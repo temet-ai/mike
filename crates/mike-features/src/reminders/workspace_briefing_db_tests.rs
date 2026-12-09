@@ -18,14 +18,14 @@ use crate::store::persistence::workspace::{RegisterWorkspaceSession, WorkspaceRo
 use crate::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH};
 use crate::workspace::RosterScope;
 
-struct Env {
-    db: TestDbHandle,
-    state: AppState,
-    persist: PersistHandle,
+pub(crate) struct Env {
+    pub(crate) db: TestDbHandle,
+    pub(crate) state: AppState,
+    pub(crate) persist: PersistHandle,
 }
 
 impl Env {
-    async fn boot() -> anyhow::Result<Option<Self>> {
+    pub(crate) async fn boot() -> anyhow::Result<Option<Self>> {
         let Some(db) = acquire_ephemeral_db().await? else {
             return Ok(None);
         };
@@ -51,7 +51,25 @@ impl Env {
         Ok(Some(Self { db, state, persist }))
     }
 
-    async fn cleanup(self) -> anyhow::Result<()> {
+    pub(crate) async fn located_root(&self, label: &str) -> anyhow::Result<String> {
+        let machine = self
+            .persist
+            .host_machine()
+            .ok_or_else(|| anyhow::anyhow!("the proxy state must record its host machine"))?;
+        let root = format!("/srv/{label}-{}", Uuid::new_v4());
+        let project = self
+            .persist
+            .define_knowledge_project(&root, Uuid::new_v4())
+            .await?;
+        let added = self
+            .persist
+            .add_location(project.id, machine, &root)
+            .await?;
+        anyhow::ensure!(added.location().is_some(), "{root}: {added:?}");
+        Ok(root)
+    }
+
+    pub(crate) async fn cleanup(self) -> anyhow::Result<()> {
         self.state.shutdown().cancel();
         self.db.cleanup().await
     }
@@ -62,8 +80,20 @@ async fn roster_rows_for_session(
     project_path: &str,
     session_uuid: Uuid,
 ) -> anyhow::Result<Vec<WorkspaceRosterRow>> {
-    let Some(project_id) = persist.find_project_id_by_path(project_path).await? else {
-        return Ok(Vec::new());
+    let project_id = match persist
+        .select_project_id(project_path, persist.host_machine())
+        .await
+    {
+        Ok(id) => id,
+        Err(selection)
+            if !matches!(
+                selection,
+                crate::store::persistence::project_state::Selection::Db(_)
+            ) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(selection) => return Err(selection.into()),
     };
     let roster = persist
         .proxy()
@@ -84,7 +114,7 @@ fn user_turn_body() -> anyhow::Result<Vec<u8>> {
     }))?)
 }
 
-async fn apply_stage(
+pub(crate) async fn apply_stage(
     state: &AppState,
     session_id: &str,
     project_path: &str,
@@ -109,7 +139,8 @@ async fn apply_stage_to(
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id,
-        project_path,
+        cwd: project_path,
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -166,7 +197,7 @@ async fn briefing_names_a_peer_registered_on_the_same_project() -> anyhow::Resul
         return Ok(());
     };
 
-    let project_path = format!("/tmp/workspace-briefing-peer-test-{}", Uuid::new_v4());
+    let project_path = env.located_root("workspace-briefing-peer-test").await?;
     let peer_uuid = Uuid::new_v4();
     env.persist
         .register_workspace_session(RegisterWorkspaceSession {
@@ -215,11 +246,9 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
     let Some(env) = Env::boot().await? else {
         return Ok(());
     };
-    let mut toggles = (**env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*env.state.in_force.toggles()).clone();
     toggles.workspace_briefing = true;
-    env.state
-        .feature_toggle_overlay
-        .store(std::sync::Arc::new(toggles));
+    env.state.in_force.set_toggles(toggles);
 
     let project_path = format!("/tmp/workspace-briefing-context-test-{}", Uuid::new_v4());
     let session_uuid = Uuid::new_v4();
@@ -236,7 +265,8 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
     let (briefing, _) = super::render_workspace_briefing(&env.state, &session_id, &project_path)
         .await
         .map_err(|_| anyhow::anyhow!("the briefing must render for a fresh session"))?;
-    let expected = crate::reminders::client_context::briefing_blocks(&briefing);
+    let expected =
+        crate::reminders::client_context::briefing_blocks(&Uuid::new_v4().to_string(), &briefing);
     assert_eq!(blocks, expected);
     let stage_text = expected
         .iter()
@@ -263,6 +293,93 @@ async fn context_briefing_equals_the_stage_text_and_the_stage_stands_aside() -> 
         "a session that never asked for its context is still briefed by the proxy"
     );
 
+    env.cleanup().await
+}
+
+async fn register_peer(
+    persist: &PersistHandle,
+    project_path: &str,
+    goal: &str,
+) -> anyhow::Result<Uuid> {
+    let peer_uuid = Uuid::new_v4();
+    persist
+        .register_workspace_session(RegisterWorkspaceSession {
+            session_uuid: peer_uuid,
+            project_path: Some(project_path),
+            cwd: project_path,
+            worktree: None,
+            registered_via: "rest",
+            intent: Some((goal, "")),
+            role: None,
+            name: None,
+            instructions: None,
+            pid: None,
+        })
+        .await?;
+    Ok(peer_uuid)
+}
+
+#[tokio::test]
+async fn stage_after_a_peer_joins_injects_only_that_peer_then_nothing() -> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let project_path = env.located_root("workspace-briefing-join-test").await?;
+    let first_peer = register_peer(&env.persist, &project_path, "first peer goal").await?;
+    let session_id = register_peer(&env.persist, &project_path, "own goal")
+        .await?
+        .to_string();
+    let first = apply_stage(&env.state, &session_id, &project_path).await?;
+    assert!(first.filter_applied());
+
+    let joined = register_peer(&env.persist, &project_path, "joined peer goal").await?;
+    let second = apply_stage(&env.state, &session_id, &project_path).await?;
+    assert!(second.filter_applied(), "a joined peer must be delivered");
+    let text = String::from_utf8_lossy(second.body()).to_string();
+    assert!(
+        text.contains("Workspace roster changes since your last roster"),
+        "{text}"
+    );
+    assert!(text.contains(&joined.to_string()), "{text}");
+    assert!(!text.contains(&first_peer.to_string()), "{text}");
+    assert!(!text.contains("Workspace roster — project"), "{text}");
+
+    let third = apply_stage(&env.state, &session_id, &project_path).await?;
+    let manifest = third.into_parts().manifest.finish("orig".to_string());
+    assert_eq!(
+        manifest.stages[0].reason_code,
+        "workspace_briefing_already_delivered"
+    );
+    env.cleanup().await
+}
+
+#[tokio::test]
+async fn stage_sends_the_full_roster_when_the_client_roster_never_arrived() -> anyhow::Result<()> {
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let mut toggles = (*env.state.in_force.toggles()).clone();
+    toggles.workspace_briefing = true;
+    env.state.in_force.set_toggles(toggles);
+    let project_path = env.located_root("workspace-briefing-missed-test").await?;
+    let session_uuid = register_peer(&env.persist, &project_path, "own goal").await?;
+    let session_id = session_uuid.to_string();
+    let blocks = crate::reminders::client_context::prompt_context_within(
+        &env.state,
+        session_uuid,
+        &session_id,
+        &project_path,
+        Duration::from_secs(30),
+    )
+    .await;
+    assert!(blocks.iter().any(|b| b.stage == "workspace_briefing"));
+
+    let arrived = user_turn_body()?;
+    crate::held_blocks::begin(&session_id, 7, &arrived);
+    let body = apply_stage_to(&env.state, &session_id, &project_path, arrived).await?;
+    assert!(body.filter_applied());
+    let text = String::from_utf8_lossy(body.body()).to_string();
+    assert!(text.contains("Workspace roster — project"), "{text}");
     env.cleanup().await
 }
 

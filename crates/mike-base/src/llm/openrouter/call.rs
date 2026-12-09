@@ -247,6 +247,32 @@ impl OpenRouterClient {
         Some(err)
     }
 
+    fn admit_for(&self, provider: Provider) -> Result<(), LlmError> {
+        let limiter = &self.inner.limiter;
+        let reservation = self.inner.reservation.as_ref();
+        if provider.needs_openrouter_key() {
+            self.require_api_key()?;
+            return limiter.admit(self.inner.role, reservation);
+        }
+        limiter.admit_unbilled(self.inner.role, reservation)
+    }
+
+    pub(crate) fn admit_credit(&self, provider: Provider) -> Result<(), LlmError> {
+        if provider != Provider::OpenRouter {
+            return Ok(());
+        }
+        let scope = self.credit_scope();
+        if crate::mike_state::credit::admits(&scope) {
+            return Ok(());
+        }
+        Err(LlmError::OutOfCredit { scope })
+    }
+
+    fn admit_paid(&self, provider: Provider) -> Result<(), LlmError> {
+        self.admit_credit(provider)?;
+        self.admit_for(provider)
+    }
+
     pub async fn attempt_verdict<T: DeserializeOwned>(
         &self,
         system: &str,
@@ -261,12 +287,7 @@ impl OpenRouterClient {
                 .attempt_local_verdict(&target.model, system, user, schema, live)
                 .await;
         }
-        if target.provider.needs_openrouter_key() {
-            self.require_api_key()?;
-        }
-        self.inner
-            .limiter
-            .admit(self.inner.role, self.inner.reservation.as_ref())?;
+        self.admit_paid(target.provider)?;
 
         match target.provider {
             Provider::Codex => {
@@ -277,6 +298,11 @@ impl OpenRouterClient {
             Provider::Claude => {
                 return self
                     .attempt_claude_verdict(&target.model, system, user, schema, live)
+                    .await;
+            }
+            Provider::Agy => {
+                return self
+                    .attempt_agy_verdict(&target.model, system, user, schema)
                     .await;
             }
             Provider::OpenRouter | Provider::Local => {}

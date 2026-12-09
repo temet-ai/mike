@@ -46,7 +46,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         let session_id = uuid::Uuid::new_v4().to_string();
         let t1 = chrono::Utc::now();
@@ -63,6 +63,8 @@ mod tests {
         .await?;
 
         let session_uuid = uuid::Uuid::parse_str(&session_id)?;
+
+        test_util::seed_project(&handle.pool, "bar-project").await?;
         handle
             .assign_session_project(session_uuid, "bar-project")
             .await
@@ -139,7 +141,7 @@ mod tests {
         let known_diag = sample_diagnostic("pragmatic shortcut");
 
         {
-            let handle1 = PersistHandle::connect(&db.database_url).await?;
+            let handle1 = db.persist().await?;
 
             let mut primary = crate::store::tests::make_test_request(
                 Some(crate::store::models::RequestId::from_raw(50_001)),
@@ -178,13 +180,15 @@ mod tests {
             handle1.snapshot_request(&sidecar).await?;
 
             let session_uuid = uuid::Uuid::parse_str(&session_id)?;
+
+            test_util::seed_project(&handle1.pool, "roundtrip-proj").await?;
             handle1
                 .assign_session_project(session_uuid, "roundtrip-proj")
                 .await
                 .map_err(|e| anyhow::anyhow!("assign_session_project failed: {e:?}"))?;
         }
 
-        let handle2 = PersistHandle::connect(&db.database_url).await?;
+        let handle2 = db.persist().await?;
 
         let session_db_id = handle2
             .resolve_session_db_id(&session_id)

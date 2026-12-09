@@ -42,7 +42,7 @@ async fn acceptance_criteria_versioning_and_provenance_lifecycle() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -137,7 +137,7 @@ async fn acceptance_criteria_refuses_unbacked_provenance_and_stores_empty_author
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -223,7 +223,7 @@ async fn ask_seen_tracks_the_newest_ask_past_the_fetch_cap() -> anyhow::Result<(
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)
@@ -301,7 +301,7 @@ async fn ask_seen_reports_the_newest_map_and_an_unrecorded_newest_ask_as_none() 
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

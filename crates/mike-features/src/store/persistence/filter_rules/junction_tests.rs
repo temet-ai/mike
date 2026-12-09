@@ -1,6 +1,5 @@
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::request_write::IdMode;
 use crate::store::persistence::test_support as test_util;
 
@@ -11,7 +10,7 @@ async fn insert_request_initial_writes_firing_rule_junction_rows() -> anyhow::Re
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let rule_first = FilterRule {
         id: 0,
@@ -27,6 +26,8 @@ async fn insert_request_initial_writes_firing_rule_junction_rows() -> anyhow::Re
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -44,6 +45,8 @@ async fn insert_request_initial_writes_firing_rule_junction_rows() -> anyhow::Re
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };

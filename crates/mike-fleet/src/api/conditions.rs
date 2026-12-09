@@ -10,11 +10,10 @@ use uuid::Uuid;
 use crate::base_state::BaseState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::conditions::{
-    ConditionError, ConditionFilter, ConditionRow, NewCondition,
+    ConditionError, ConditionFilter, ListedCondition, NewCondition,
 };
 use crate::store::persistence::fleet_repo::FleetPersist as _;
-use crate::store::persistence::launch_repo::LaunchPersist as _;
-use crate::store::persistence::work_threads::WorkThreadError;
+use crate::store::persistence::project_state::Selection;
 use crate::web_base::{persist_error_response, persist_unavailable_response};
 
 const DEFAULT_CHECK_EVERY_SECS: i32 = 300;
@@ -190,15 +189,13 @@ async fn resolve_project(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        return match persist.launch().resolve_work_thread_project(selector).await {
-            Ok(Some(project)) => Ok(Some(project.id)),
-            Ok(None) => Err(invalid(format!(
-                "no project matches `{selector}`; list_projects shows the known ones"
-            ))),
-            Err(WorkThreadError::Invalid(message) | WorkThreadError::NotFound(message)) => {
-                Err(invalid(message))
-            }
-            Err(WorkThreadError::Persist(error)) => Err(ConditionError::Persist(error)),
+        return match persist
+            .select_project_id(selector, persist.host_machine())
+            .await
+        {
+            Ok(id) => Ok(Some(id)),
+            Err(Selection::Db(error)) => Err(ConditionError::Persist(error)),
+            Err(other) => Err(invalid(other.to_string())),
         };
     }
     let Some(session) = optional_uuid("session_id", req.session_id.as_deref())? else {
@@ -215,7 +212,7 @@ pub async fn post_condition(
     let Some(persist) = state.persist() else {
         return persist_unavailable_response();
     };
-    let Some(machine_uuid) = state.resolve_host_machine_uuid().await else {
+    let Some(machine_uuid) = persist.host_machine() else {
         return error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "no_machine_identity",
@@ -236,7 +233,10 @@ pub async fn post_condition(
         Err(error) => return condition_error_response(error),
     };
     match persist.fleet().insert_condition(&new).await {
-        Ok(row) => (StatusCode::CREATED, Json(row)).into_response(),
+        Ok(row) => {
+            crate::conditions::worker::armed();
+            (StatusCode::CREATED, Json(row)).into_response()
+        }
         Err(error) => condition_error_response(error),
     }
 }
@@ -256,7 +256,7 @@ pub struct ListConditionsQuery {
 pub async fn list_conditions(
     State(state): State<BaseState>,
     Query(query): Query<ListConditionsQuery>,
-) -> Result<Json<Vec<ConditionRow>>, Response> {
+) -> Result<Json<Vec<ListedCondition>>, Response> {
     let Some(persist) = state.persist() else {
         return Err(persist_unavailable_response());
     };

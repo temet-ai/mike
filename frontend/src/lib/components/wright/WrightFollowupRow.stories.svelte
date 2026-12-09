@@ -21,7 +21,8 @@
 		state: 'handed_off',
 		attempts: 2,
 		fixer_session: SESSION,
-		fixer_machine: 'omit',
+		fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+		fixer_machine_name: 'omit',
 		handed_off_at: ago(45)
 	});
 	const STUCK = { ...BEING_FIXED, state: 'stuck' as const, attempts: 3 };
@@ -32,7 +33,8 @@
 		issue_number: null,
 		issue_url: null,
 		fixer_session: SESSION,
-		fixer_machine: 'omit'
+		fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+		fixer_machine_name: null
 	});
 	const LONG_TITLE = followupFixture({
 		id: 33,
@@ -162,7 +164,7 @@
 		const open = canvas.getByRole('link', { name: /Open issue #277/ });
 		await expect(open).toHaveAttribute('href', 'https://github.com/temet-ai/mike/issues/277');
 		await expect(open).toHaveAttribute('target', '_blank');
-		await expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+		await expect(open).toHaveAttribute('rel', 'external noopener noreferrer');
 	}}
 >
 	{#snippet template()}
@@ -260,6 +262,23 @@
 	{#snippet template()}
 		<ul class="edge" style={frame}>
 			<WrightFollowupRow followup={LONG_BODY} {limits} />
+		</ul>
+	{/snippet}
+</Story>
+
+<Story
+	name="State named by the list"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.queryByText('Not filed')).toBeNull();
+		await expect(canvas.queryByText('No issue yet.')).toBeNull();
+		await expect(canvas.getByText('Stuck')).toBeVisible();
+	}}
+>
+	{#snippet template()}
+		<ul class="edge" style={frame}>
+			<WrightFollowupRow followup={byState('open')} {limits} unmarkedState="open" />
+			<WrightFollowupRow followup={STUCK} {limits} unmarkedState="open" />
 		</ul>
 	{/snippet}
 </Story>

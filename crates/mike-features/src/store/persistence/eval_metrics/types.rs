@@ -78,7 +78,7 @@ pub struct RatesFilter {
     pub label_split: Option<String>,
     pub label_source: Option<String>,
     pub scope: Option<String>,
-    pub project: Option<String>,
+    pub project_id: Option<i64>,
     pub window_days: Option<i32>,
     pub steerer_id: Option<i64>,
     pub question: Option<String>,

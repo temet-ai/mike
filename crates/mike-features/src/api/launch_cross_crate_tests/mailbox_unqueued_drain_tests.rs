@@ -1,4 +1,3 @@
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::NewLaunch;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
@@ -27,7 +26,7 @@ async fn mail_written_only_to_the_database_is_injected_on_the_next_primary_turn_
     let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

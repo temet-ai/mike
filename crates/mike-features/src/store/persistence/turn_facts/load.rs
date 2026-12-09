@@ -28,6 +28,10 @@ pub struct SessionRecord {
     pub agent_id_requests: i64,
     pub workflow_agent_requests: i64,
     pub launches: serde_json::Value,
+    pub cwd: Option<String>,
+    pub flow: bool,
+    pub kind: Option<String>,
+    pub kind_rule: Option<String>,
 }
 
 impl crate::store::persistence::dossier_repo::DossierDb<'_> {

@@ -24,6 +24,9 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::session_state::kind::{KindRule, legacy_kind};
+use crate::store::persistence::session_state::StoredKind;
+use crate::store::persistence::steering_facts::session_kind::SessionKindRow;
 use crate::store::persistence::steering_facts::{
     BackingRow, CallRow, FactKey, StaleFilter, SteeringFactsWrite,
 };
@@ -31,7 +34,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use observation::{CallFact, Observation, observe};
 use wait_backing::{BackingRef, REGISTRY_PARSES_SCHEDULED_LAUNCHES, WaitBacking, decide};
 
-pub const STEERING_FACTS_VERSION: i16 = 1;
+pub const STEERING_FACTS_VERSION: i16 = 2;
 const BATCH: i64 = 500;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -44,7 +47,37 @@ pub struct ClassFact {
     pub template_id: Option<i64>,
     pub fork: bool,
     pub role: Option<String>,
-    pub later_genuine_turn_id: Option<i64>,
+}
+
+impl ClassFact {
+    fn class_and_rule(row: &SessionKindRow) -> Option<(&'static str, &'static str)> {
+        let stored = StoredKind::of(row.kind.as_deref(), row.kind_rule.as_deref());
+        if let Some(stored) = stored.filter(|s| s.rule != KindRule::None) {
+            return Some((stored.kind.class_code(), stored.rule.as_str()));
+        }
+        if let Some(kind) = row.legacy_class.as_deref().and_then(legacy_kind) {
+            return Some((kind.class_code(), KindRule::LegacyClass.as_str()));
+        }
+        stored.map(|s| (s.kind.class_code(), s.rule.as_str()))
+    }
+
+    pub fn of(row: SessionKindRow) -> Option<Self> {
+        let (class, rule) = Self::class_and_rule(&row)?;
+        Some(ClassFact {
+            class,
+            rule,
+            launch_id: row.launch_id,
+            run_id: row.run_id,
+            seat: row.seat,
+            template_id: row.template_id,
+            fork: row.fork,
+            role: row.role,
+        })
+    }
+
+    pub fn is_seat(&self) -> bool {
+        matches!(self.class, "fleet_seat" | "template")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,21 +165,6 @@ pub async fn compute(
         .collect())
 }
 
-fn class_fact(result: crate::dossier::build::session_class::ClassResult) -> ClassFact {
-    let e = result.evidence;
-    ClassFact {
-        class: result.class.code(),
-        rule: result.rule,
-        launch_id: e.launch_id,
-        run_id: e.run_id,
-        seat: e.seat,
-        template_id: e.template_id,
-        fork: e.fork,
-        role: e.role,
-        later_genuine_turn_id: e.later_genuine_turn_id,
-    }
-}
-
 impl SteeringFacts {
     pub async fn as_of(
         persist: &PersistHandle,
@@ -161,13 +179,16 @@ impl SteeringFacts {
         };
         let mut computed = compute(persist, &[key]).await?;
         let facts = computed.pop();
-        let class =
-            crate::dossier::build::classify_session_as_of(persist, session_db_id, as_of).await?;
+        let class = persist
+            .dossier()
+            .session_kind_row(session_db_id)
+            .await?
+            .and_then(ClassFact::of);
         Ok(Self {
             wait_backing: facts.as_ref().map_or(WaitBacking::None, |f| f.wait_backing),
             wait_backing_refs: facts.as_ref().map(|f| f.refs.clone()).unwrap_or_default(),
             observation: facts.map(|f| f.observation).unwrap_or_default(),
-            session_class: class.map(class_fact),
+            session_class: class,
             as_of,
             version: STEERING_FACTS_VERSION,
         })

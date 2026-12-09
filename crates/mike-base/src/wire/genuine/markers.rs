@@ -20,7 +20,6 @@ pub const MID_TURN_NOTICE: &str =
     "This is how Claude Code surfaces messages the user sends mid-turn";
 pub const MID_TURN_NOTICE_END: &str = "Address the message above as you continue this turn";
 
-pub const PROXY_TOOL_RESULT: &str = "proxy tool result for '";
 pub const WEASEL_CORRECTION: &str = "weasel correction for '";
 
 pub const WORKFLOW_SUBAGENT_MARKERS: [&str; 2] = [
@@ -29,3 +28,7 @@ pub const WORKFLOW_SUBAGENT_MARKERS: [&str; 2] = [
 ];
 
 pub const WORKFLOW_HARNESS_USER_PREFIX: &str = "[Workflow harness —";
+
+pub const AGENT_LABEL_TASK_PREFIX: &str = "<task>";
+
+pub const AGENT_LABEL_INSTRUCTION: &str = "Describe the agent's most recent action";

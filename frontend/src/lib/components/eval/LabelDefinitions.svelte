@@ -18,9 +18,9 @@ definitions are readable without opening the judge's instructions.
 
 <div class="ld" data-testid="label-definitions">
 	<button type="button" class="ld-toggle" aria-expanded={shown} onclick={() => (shown = !shown)}>
-		<DisclosureMarker open={shown} size={10} /><span
-			>What each label means, and the rules the AI labellers followed</span
-		>
+		<DisclosureMarker open={shown} size={10} /><span>
+			What each label means, and the rules the AI labellers followed
+		</span>
 	</button>
 	{#if shown}
 		<div class="ld-body">

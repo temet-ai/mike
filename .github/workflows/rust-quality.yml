@@ -3,7 +3,9 @@ name: Rust quality
 # Lint and the fast tests run on every Rust push, side by side. The DB-backed
 # integration tests run on pull requests, each night, on a release tag, on
 # request, and on a commit that reached main without a pull request, which also
-# fails the `direct` job. Local checks are in scripts/pre-push-check.
+# fails the `direct` job. On a pull request the fast job also runs the wiring
+# check on what the pull request adds: a new pub fn with no caller fails it, and
+# the other kinds are listed. scripts/nightly-tests counts the whole tree.
 on:
   pull_request:
     paths:
@@ -65,18 +67,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - uses: ./.github/actions/rust-setup
+      - id: setup
+        uses: ./.github/actions/rust-setup
 
+      # Each check runs even when one before it failed, so one round shows every failure.
       - name: cargo fmt --check
         run: cargo fmt --check
 
       - name: Rust lint-policy self-test
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./scripts/test-rust-lint-policy
 
       - name: Rust size and complexity lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./scripts/lint-rust
 
+      # A new advisory is not a pull request's fault: on a pull request cargo deny runs only
+      # when it changes Cargo.lock or deny.toml. Every push to main and the nightly run check it.
+      - name: Did the pull request change Cargo.lock or deny.toml?
+        id: lockfile
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qxE 'Cargo\.lock|deny\.toml'; then
+            echo changed=true
+          else
+            echo changed=false
+          fi >> "$GITHUB_OUTPUT"
+
       - name: cargo deny check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name != 'pull_request' || steps.lockfile.outputs.changed == 'true') }}
         run: cargo deny check
 
   fast:
@@ -92,6 +114,15 @@ jobs:
         run: |
           scripts/check-test-tiers
           cargo nextest run --all
+
+      - name: Wiring check on what the pull request adds
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          cargo build -p mike --bin mike
+          target/debug/mike structural wiring --range "$BASE_SHA..HEAD" --fail-on pub_fn_no_caller
 
   direct:
     name: Landed through a pull request
@@ -138,11 +169,11 @@ jobs:
 
       - name: Start PostgreSQL 19 with pgvector
         run: |
-          docker build -t mike/postgres-pgvector:19rc1-0.8.7 -f scripts/capture-db/Dockerfile.pg19 scripts/capture-db
+          docker build -t mike/postgres-pgvector:19.0-0.8.7 -f scripts/capture-db/Dockerfile.pg19 scripts/capture-db
           docker run --detach --name mike-ci-pg --publish 127.0.0.1:5432:5432 \
             --env POSTGRES_PASSWORD=postgres --env POSTGRES_USER=postgres \
             --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30 \
-            mike/postgres-pgvector:19rc1-0.8.7
+            mike/postgres-pgvector:19.0-0.8.7
           for attempt in $(seq 1 60); do
             [ "$(docker inspect --format '{{.State.Health.Status}}' mike-ci-pg)" = healthy ] && exit 0
             sleep 2
@@ -159,6 +190,7 @@ jobs:
           docker exec mike-ci-pg psql -U postgres -d claude_proxy_ci -c "CREATE EXTENSION pg_stat_statements;"
 
       - name: Run migrations for sqlx prepare check
+        id: migrations
         run: cargo sqlx migrate run --source crates/mike-base/src/store/persistence/migrations
 
       - name: cargo nextest (DB tier, this shard)
@@ -167,5 +199,5 @@ jobs:
           cargo nextest run --all --profile db --partition count:${{ matrix.shard }}/3
 
       - name: cargo sqlx prepare --check
-        if: matrix.shard == 1
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.migrations.outcome == 'success' }}
         run: cargo sqlx prepare --workspace --check -- --all-targets

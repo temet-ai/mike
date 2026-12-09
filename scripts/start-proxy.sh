@@ -113,6 +113,10 @@ export MIKE_SPA_ENABLED=0
 if ! command -v cargo >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/cargo" ]]; then
     export PATH="${HOME}/.cargo/bin:${PATH}"
 fi
+# Install the pinned Rust toolchain before the first cargo call.
+# shellcheck source=lib/rust-toolchain.sh
+source "${SCRIPT_DIR}/lib/rust-toolchain.sh"
+ensure_pinned_rust_toolchain "${PROJECT_ROOT}" || exit 1
 
 # Release by default: a debug proxy spends most of its CPU on debug-only checks
 # while hashing and serialising multi-megabyte request bodies.
@@ -348,6 +352,10 @@ fi
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/lib/preflight-toolchain.sh"
 ensure_build_toolchain
+# Every build below is a deploy build of the machine-wide build gate: it never waits behind
+# sessions' builds (scripts/lib/heavy-build.sh).
+# shellcheck source=lib/heavy-build.sh
+source "${SCRIPT_DIR}/lib/heavy-build.sh"
 
 # ── Step 1: mike-mcp — build always, install only when the binary changed ───
 # make install release-builds mike-mcp and copies it to ~/.local/bin, which
@@ -357,12 +365,12 @@ ensure_build_toolchain
 # old proxy is still serving.
 echo "==> Checking mike-mcp (MCP bridge)"
 MCP_TARGET_DIR="${CARGO_TARGET_DIR:-${PROJECT_ROOT}/target}"
-CARGO_TARGET_DIR="${MCP_TARGET_DIR}" cargo build --release --bin mike-mcp --quiet
+CARGO_TARGET_DIR="${MCP_TARGET_DIR}" heavy_build_run deploy cargo build --release --bin mike-mcp --quiet
 MCP_BUILT="${MCP_TARGET_DIR}/release/mike-mcp"
 MCP_INSTALLED="${INSTALL_DIR:-${HOME}/.local/bin}/mike-mcp"
 if [[ "${FORCE}" == "true" ]] || bins_differ "${MCP_BUILT}" "${MCP_INSTALLED}"; then
     echo "==> mike-mcp changed — installing to ${MCP_INSTALLED} (restart Claude Code to pick it up)"
-    make install
+    BUILD_GATE_CLASS=deploy make install
 else
     echo "==> mike-mcp unchanged — skipping install (no Claude Code restart needed)"
 fi
@@ -382,6 +390,20 @@ else
     [[ "${FORCE}" == "true" ]] && FORCE_FLAG="--force"
     echo "==> deploy-proxy.sh --${BUILD_PROFILE} ${FORCE_FLAG:-}"
     "${SCRIPT_DIR}/deploy-proxy.sh" "--${BUILD_PROFILE}" ${FORCE_FLAG:+"${FORCE_FLAG}"}
+fi
+
+# ── Step 2b: confirm this machine's state shows the live build (#628) ───────
+# deploy-proxy.sh waits after a cutover; this also covers its no-cutover path (the live
+# binary was already this build), where nothing else confirms the machine is up on it.
+# shellcheck source=lib/machine-wait.sh
+source "${SCRIPT_DIR}/lib/machine-wait.sh"
+# The commit deploy-proxy.sh recorded as live, not HEAD now: a commit made during the build
+# is not what runs.
+LIVE_COMMIT="$(cat "${DEPLOY_DIR}/mike.deployed.commit" 2>/dev/null || true)"
+LIVE_COMMIT="${LIVE_COMMIT:-$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)}"
+if ! mike_machine_wait_or_fail "${DEPLOY_DIR}/mike.deployed" "${LIVE_COMMIT}" --self 180; then
+    echo "==> start-proxy: this machine's state does not show the live build — deploy FAILED." >&2
+    exit 1
 fi
 
 # ── Step 3: resolve ports from the deployed binary ───────────────────────────

@@ -1,11 +1,12 @@
 use crate::store::persistence::lessons::LessonRow;
+use crate::wire::system_reminder::{Producer, block};
 
 pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<String> {
     if rows.is_empty() {
         return None;
     }
 
-    let mut out = String::from("<system-reminder>\nRecalled project memory:");
+    let mut out = String::new();
 
     let requested_topics: std::collections::HashSet<&str> =
         topics.iter().map(|s| s.as_str()).collect();
@@ -25,13 +26,14 @@ pub fn format_recall_reminder(topics: &[String], rows: &[LessonRow]) -> Option<S
         }
     }
 
-    out.push_str("\n</system-reminder>");
-
-    if out == "<system-reminder>\nRecalled project memory:\n</system-reminder>" {
+    if out.is_empty() {
         return None;
     }
 
-    Some(out)
+    Some(block(
+        Producer::Recall,
+        &format!("Recalled project memory:{out}"),
+    ))
 }
 
 pub const MEMORY_TAG_GRAMMAR: &str = "Write <mem:recall topic=\"X\"/> in the last reply of a turn and topic X's stored text is added to your next turn; a topic made into a skill is also in this session's skill catalog. To record a rule for later sessions without a tool call, write <mem:update topic=\"X\" kind=\"correction|convention|warning|preference\">the rule</mem:update> in the last reply of a turn; it is stored as a lesson on topic X. Both are read only from that reply: text before a tool call does not carry them.";
@@ -54,18 +56,26 @@ pub fn memory_note(topics: &[String], explain: bool) -> Option<String> {
     if explain {
         lines.push(MEMORY_TAG_GRAMMAR.to_owned());
     }
-    (!lines.is_empty()).then(|| {
-        format!(
-            "<system-reminder>\n{}\n</system-reminder>",
-            lines.join("\n")
-        )
-    })
+    (!lines.is_empty()).then(|| block(Producer::MemoryNote, &lines.join("\n")))
 }
 
 pub fn memory_note_for(session: &str, topics: &[String]) -> Option<String> {
-    let fresh = crate::explained::new_topics(session, topics);
-    let explain = crate::explained::first_time(session, crate::explained::MEMORY_TAGS);
-    memory_note(&fresh, explain)
+    let mut notes: Vec<String> = topics
+        .iter()
+        .map(|topic| {
+            block(
+                Producer::MemoryNote,
+                &format!("Project memory topic relevant here: {topic}."),
+            )
+        })
+        .chain(std::iter::once(block(
+            Producer::MemoryNote,
+            MEMORY_TAG_GRAMMAR,
+        )))
+        .filter(|note| crate::held_blocks::holds_text(session, note) != Some(true))
+        .collect();
+    notes.dedup();
+    (!notes.is_empty()).then(|| notes.join("\n"))
 }
 
 #[cfg(test)]
@@ -108,7 +118,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("format_recall_reminder returned None"))?;
         assert!(result.contains("Use :6666"));
         assert!(result.contains("Export MIKE_TEST_ADMIN_URL"));
-        assert!(result.starts_with("<system-reminder>"));
+        assert!(result.starts_with("<system-reminder source=\"proxy-recall\">"));
         assert!(result.ends_with("</system-reminder>"));
         assert!(result.contains("Use :6666, not the old bootstrap default :5440"));
         Ok(())
@@ -161,16 +171,19 @@ mod tests {
     }
 
     #[test]
-    fn memory_note_for_explains_the_tags_once_and_names_only_new_topics() {
+    fn memory_note_for_leaves_out_the_notes_the_session_holds() {
+        let session = uuid::Uuid::new_v4().to_string();
         let topics = |t: &[&str]| t.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let first = memory_note_for("memory-note-once", &topics(&["a"])).unwrap_or_default();
+        let first = memory_note_for(&session, &topics(&["a"])).unwrap_or_default();
         assert!(first.contains("relevant here: a."));
         assert!(first.contains(MEMORY_TAG_GRAMMAR));
-        let second = memory_note_for("memory-note-once", &topics(&["a", "b"])).unwrap_or_default();
+        crate::held_blocks::note_sent(&session, &first);
+        let second = memory_note_for(&session, &topics(&["a", "b"])).unwrap_or_default();
         assert_eq!(
             second,
-            "<system-reminder>\nProject memory topics relevant here: b.\n</system-reminder>"
+            "<system-reminder source=\"proxy-memory-note\">\nProject memory topic relevant here: b.\n</system-reminder>"
         );
-        assert!(memory_note_for("memory-note-once", &topics(&["b"])).is_none());
+        crate::held_blocks::note_sent(&session, &second);
+        assert!(memory_note_for(&session, &topics(&["b"])).is_none());
     }
 }

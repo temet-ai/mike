@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
 	import { untrack } from 'svelte';
 	import type { Component } from 'svelte';
 	import {
@@ -13,6 +14,8 @@
 	} from '@lucide/svelte';
 	import CopyIconButton from '$lib/components/shared/CopyIconButton.svelte';
 	import FlowPromptModal from './FlowPromptModal.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { loadSessionToolUses } from '$lib/stores/cache/sessionToolUses.svelte';
 	import { getAccumulatedText } from '$lib/api';
 	import {
@@ -30,15 +33,21 @@
 	import {
 		agentCostUsd,
 		agentModels,
-		agentRequestSpan,
+		agentStatusAt,
+		flowNowMs,
+		dispatchResultIsAnswer,
+		resultContentText,
 		toolCallCountsByName,
-		type AgentLiveStatus
+		type AgentLiveStatus,
+		type AgentStatusEvidence
 	} from '$lib/session-flow/agentDetail';
 	import { activitiesOfActor } from '$lib/session-flow/actorActivities';
+	import { sessionRunStateAt } from '$lib/session-flow/sessionRunState';
 	import { fetchRequestDetails } from '$lib/session-flow/agentUsageFetch';
 	import { rolesOf, identityOf, nodeKindOf, type FlowRole } from '$lib/session-flow/roles';
-	import { formatClockAbsolute, formatCount, formatDuration } from '$lib/time';
+	import { formatClockAbsolute, formatCount, formatDuration, formatLocalClock } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
+	import { isSidecarOrigin } from '$lib/turn-origins';
 	import type { ToolUseDto } from '$lib/types';
 	import type { FlowDataset, FlowSelection } from '$lib/session-flow/types';
 	import type { IdentityFamily, NodeKind } from '$lib/board/types';
@@ -50,9 +59,12 @@
 		followId = null,
 		onSelect,
 		onFollow,
-		onOpenDrawer
+		onOpenDrawer,
+		agentEvidence
 	}: {
 		dataset: FlowDataset;
+		/** How each agent's work ended, by identity key; the board's chips read the same. */
+		agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
 		selection: FlowSelection;
 		title?: string | null;
 		followId?: string | null;
@@ -90,11 +102,13 @@
 	};
 
 	const STATUS_LABEL: Readonly<Record<AgentLiveStatus, string>> = {
-		active: 'Active',
+		active: 'Running',
 		finished: 'Finished',
 		idle: 'Idle',
+		stalled: 'No answer',
 		failed: 'Failed',
-		not_matched: 'Not matched'
+		not_matched: 'Not matched',
+		checking: 'Checking'
 	};
 
 	const roles = $derived(rolesOf(dataset.actors.values(), dataset.sessionId));
@@ -174,7 +188,6 @@
 		return [];
 	});
 	const models = $derived(agentModels(dataset, relevantActorIds));
-	const span = $derived(agentRequestSpan(dataset, relevantActorIds));
 	const requestIds = $derived(requestIdsForActorIds(dataset, relevantActorIds));
 	const costUsd = $derived(agentCostUsd(dataset, relevantActorIds));
 
@@ -256,29 +269,6 @@
 		return (input as Record<string, unknown>)[key] === true;
 	}
 
-	const ASYNC_LAUNCH_PREFIX = 'Async agent launched';
-
-	function extractTextBlocks(content: unknown): string | null {
-		if (content === undefined || content === null) return null;
-		if (typeof content === 'string') return content;
-		if (Array.isArray(content)) {
-			const texts: string[] = [];
-			for (const block of content) {
-				if (block && typeof block === 'object') {
-					const text = (block as Record<string, unknown>).text;
-					if (typeof text === 'string') texts.push(text);
-				}
-			}
-			return texts.length > 0 ? texts.join('\n\n') : null;
-		}
-		return null;
-	}
-
-	function isAsyncLaunchNotice(text: string | null, runInBackground: boolean): boolean {
-		if (runInBackground) return true;
-		return text !== null && text.trimStart().startsWith(ASYNC_LAUNCH_PREFIX);
-	}
-
 	interface UsageInfo {
 		status: 'idle' | 'loading' | 'loaded' | 'error';
 		input: number;
@@ -288,6 +278,9 @@
 		lastRequestId: number | null;
 		lastAccumulatedText: string | null;
 		lastHumanPrompt: string | null;
+		/** The newest request that ended its turn (stop_reason end_turn): the agent's real answer. */
+		answerRequestId: number | null;
+		answerText: string | null;
 	}
 	const USAGE_IDLE: UsageInfo = {
 		status: 'idle',
@@ -297,7 +290,9 @@
 		cacheRead: 0,
 		lastRequestId: null,
 		lastAccumulatedText: null,
-		lastHumanPrompt: null
+		lastHumanPrompt: null,
+		answerRequestId: null,
+		answerText: null
 	};
 
 	let usageInfo = $state<UsageInfo>(USAGE_IDLE);
@@ -331,6 +326,7 @@
 					let lastAccumulatedText: string | null = null;
 					let lastHumanPrompt: string | null = null;
 					let answerRequestId: number | null = null;
+					let answerText: string | null = null;
 					for (const detail of details) {
 						const usage = detail.token_usage;
 						if (usage) {
@@ -346,9 +342,12 @@
 						}
 						if (
 							detail.stop_reason === 'end_turn' &&
+							!isSidecarOrigin(detail.turn_origin) &&
 							(answerRequestId === null || detail.id > answerRequestId)
-						)
+						) {
 							answerRequestId = detail.id;
+							answerText = detail.accumulated_text ?? null;
+						}
 					}
 					usageInfo = {
 						status: 'loaded',
@@ -358,8 +357,19 @@
 						cacheRead,
 						lastRequestId,
 						lastAccumulatedText,
-						lastHumanPrompt
+						lastHumanPrompt,
+						answerRequestId,
+						answerText
 					};
+					if (answerRequestId !== null && answerText === null) {
+						const wanted = answerRequestId;
+						getAccumulatedText(wanted)
+							.then((text) => {
+								if (usageKey !== key || usageInfo.status !== 'loaded' || !text) return;
+								usageInfo = { ...usageInfo, answerText: text };
+							})
+							.catch(() => {});
+					}
 					const answerId = answerRequestId ?? lastRequestId;
 					if (lastAccumulatedText === null && answerId !== null) {
 						getAccumulatedText(answerId)
@@ -407,29 +417,58 @@
 		return best;
 	});
 
-	const liveStatus = $derived.by((): AgentLiveStatus | null => {
-		if (!selectedIdentity) return null;
-		if (selectedIdentity.pending) return 'not_matched';
-		if (dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result?.is_error)
-			return 'failed';
-		if (span.open) return 'active';
-		if (dispatchInfo.status === 'loaded' && dispatchInfo.resultRow?.result) return 'finished';
-		return 'idle';
+	/** A tick so a running agent's time moves while its pane is open. */
+	let nowTick = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (nowTick = Date.now()), 15_000);
+		return () => clearInterval(timer);
 	});
 
+	/** The pane describes the agent now; with no server clock (a replayed capture) its last event stands in. */
+	const paneNowMs = $derived.by((): number => {
+		const frontier = dataset.observationFrontierMs;
+		const edge = Math.max(frontier ?? 0, dataset.bounds?.endMs ?? 0);
+		return frontier === null ? edge || nowTick : flowNowMs(edge, frontier, nowTick);
+	});
+	const statusView = $derived(
+		selectedIdentity
+			? agentStatusAt(
+					dataset,
+					selectedIdentity,
+					agentEvidence?.get(selectedIdentity.key),
+					paneNowMs,
+					paneNowMs
+				)
+			: null
+	);
+	const liveStatus = $derived(statusView?.status ?? null);
+
 	function clockOf(ms: number): string {
-		const d = new Date(ms);
-		return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+		return formatLocalClock(ms);
 	}
-	function statusNoteFor(status: AgentLiveStatus | null): string {
-		if (status === null) return '';
-		if (status === 'not_matched')
+	function statusNoteFor(): string {
+		const view = statusView;
+		if (view === null) return '';
+		if (view.status === 'not_matched')
 			return 'The dispatch was captured but none of its requests were matched to it.';
-		if (span.startMs === null) return '';
-		if (status === 'active')
-			return `running ${formatDuration(Date.now() - span.startMs)} · started ${clockOf(span.startMs)}`;
-		if (span.endMs === null) return `started ${clockOf(span.startMs)}`;
-		return `took ${formatDuration(span.endMs - span.startMs)} · ${clockOf(span.startMs)} → ${clockOf(span.endMs)}`;
+		if (view.startMs === null) return '';
+		const started = `started ${clockOf(view.startMs)}`;
+		switch (view.status) {
+			case 'active':
+				return `running for ${formatDuration(paneNowMs - view.startMs)} · ${started}`;
+			case 'finished':
+				return view.endMs === null
+					? started
+					: `took ${formatDuration(view.endMs - view.startMs)} · ${clockOf(view.startMs)} → ${clockOf(view.endMs)}`;
+			case 'stalled':
+				return view.open
+					? `request started ${clockOf(view.openSinceMs ?? view.startMs)} · no response recorded`
+					: `last request ended ${view.endMs === null ? '' : clockOf(view.endMs)}`;
+			case 'failed':
+				return `the dispatch returned an error · ${started}`;
+			default:
+				return started;
+		}
 	}
 
 	interface UsageRow {
@@ -442,18 +481,38 @@
 		span?: number;
 	}
 
-	const USAGE_GRID_COLUMNS = 3;
-
+	/**
+	 * The side column and a phone fit two tiles per row. Narrow tiles come first, an odd last
+	 * narrow tile spans both columns, and the wide tiles (Tool calls) close the grid, so no
+	 * tile sits alone beside an empty cell.
+	 */
 	function fillTrailingSpan(rows: UsageRow[]): UsageRow[] {
-		if (rows.length === 0) return rows;
-		let used = 0;
-		for (let i = 0; i < rows.length - 1; i++) used += rows[i]!.span ?? 1;
-		const remainder = used % USAGE_GRID_COLUMNS;
-		const roomLeft = remainder === 0 ? USAGE_GRID_COLUMNS : USAGE_GRID_COLUMNS - remainder;
-		const last = rows[rows.length - 1]!;
-		if ((last.span ?? 1) === roomLeft) return rows;
-		return [...rows.slice(0, -1), { ...last, span: roomLeft }];
+		const narrow = rows.filter((r) => (r.span ?? 1) < 2);
+		const wide = rows.filter((r) => (r.span ?? 1) >= 2);
+		if (narrow.length % 2 === 1) {
+			narrow[narrow.length - 1] = { ...narrow[narrow.length - 1]!, span: 2 };
+		}
+		return [...narrow, ...wide];
 	}
+
+	/** Reports whether an element's content is taller than its box, so Read full shows only when text is cut. */
+	function clampWatch(node: HTMLElement, report: (clamped: boolean) => void) {
+		const measure = () => report(node.scrollHeight > node.clientHeight + 1);
+		const observer = new ResizeObserver(measure);
+		observer.observe(node);
+		measure();
+		return {
+			update(next: (clamped: boolean) => void) {
+				report = next;
+				measure();
+			},
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+	let promptClamped = $state(false);
+	let answerClamped = $state(false);
 
 	const cacheSharePct = $derived.by((): number | null => {
 		if (usageInfo.status !== 'loaded') return null;
@@ -468,7 +527,16 @@
 				key: 'requests',
 				label: 'Requests',
 				value: formatCount(requestIds.size),
-				detail: span.open ? '1 in flight' : requestIds.size > 0 ? 'all completed' : 'none yet',
+				detail:
+					statusView?.open === true
+						? liveStatus === 'stalled'
+							? 'last one has no response recorded'
+							: '1 in flight'
+						: statusView?.endMs != null
+							? `last ended ${clockOf(statusView.endMs)}`
+							: requestIds.size > 0
+								? 'none open'
+								: 'none yet',
 				valueClass: 'fdb-v--cyan'
 			}
 		];
@@ -499,8 +567,7 @@
 				key: 'tools',
 				label: 'Tool calls',
 				value: formatCount(total),
-				detail: toolCallCounts.map((t) => `${t.count} ${t.name}`).join(' · '),
-				span: 2
+				detail: toolCallCounts.map((t) => `${t.count} ${t.name}`).join(' · ')
 			});
 		}
 		if (costUsd !== null) {
@@ -578,18 +645,13 @@
 
 	const dispatchResultText = $derived.by((): string | null => {
 		if (dispatchInfo.status !== 'loaded' || !dispatchInfo.resultRow?.result) return null;
-		const extracted = extractTextBlocks(dispatchInfo.resultRow.result.content);
-		if (isAsyncLaunchNotice(extracted, dispatchInfo.runInBackground)) return null;
-		return extracted;
+		if (!dispatchResultIsAnswer(dispatchInfo.resultRow)) return null;
+		return resultContentText(dispatchInfo.resultRow.result.content);
 	});
 	const finalAnswerText = $derived.by((): string | null => {
 		if (dispatchResultText !== null) return dispatchResultText;
-		if (
-			liveStatus === 'finished' &&
-			usageInfo.status === 'loaded' &&
-			usageInfo.lastAccumulatedText
-		) {
-			return usageInfo.lastAccumulatedText;
+		if (liveStatus === 'finished' && usageInfo.status === 'loaded' && usageInfo.answerText) {
+			return usageInfo.answerText;
 		}
 		return null;
 	});
@@ -651,9 +713,24 @@
 		return null;
 	});
 
+	const agentPaneShown = $derived(
+		panelIdentity != null &&
+			!(selection !== null && (selectedActivity || selection.kind === 'source' || selectedLink))
+	);
+
+	const showHint = $derived(
+		selection === null ||
+			(!selectedActivity && !selectedLink && selection.kind !== 'source' && !panelIdentity)
+	);
+
+	/** The main session's state, by the one rule its board node and the metrics tile read. */
+	const coordinatorRunState = $derived(
+		sessionRunStateAt(dataset, agentEvidence, paneNowMs, paneNowMs)
+	);
+
 	const panelStatus = $derived.by((): AgentLiveStatus | null => {
 		if (selectedIdentity) return liveStatus;
-		if (isCoordinator) return span.open ? 'active' : 'idle';
+		if (isCoordinator) return coordinatorRunState.ownOpen > 0 ? 'active' : 'idle';
 		if (selectedActor) {
 			for (const actorId of relevantActorIds.length ? relevantActorIds : [selectedActor.id]) {
 				for (const activity of activitiesOfActor(dataset, actorId)) {
@@ -670,9 +747,9 @@
 	const panelModel = $derived(models.length > 0 ? models.join(', ') : null);
 
 	const panelStatusNote = $derived.by((): string => {
-		if (selectedIdentity) return statusNoteFor(panelStatus);
+		if (selectedIdentity) return statusNoteFor();
 		if (isCoordinator) {
-			if (span.open) return 'a main-thread request is in flight';
+			if (coordinatorRunState.ownOpen > 0) return 'a main-thread request is in flight';
 			if (usageInfo.status === 'loaded' && usageInfo.lastRequestId !== null)
 				return `last request #${usageInfo.lastRequestId}`;
 			return '';
@@ -731,7 +808,7 @@
 		return {
 			title: 'Final answer',
 			note: finalAnswerIsFallback
-				? `${formatCount(finalAnswerText.length)} chars${usageInfo.status === 'loaded' && usageInfo.lastRequestId !== null ? ` · #${usageInfo.lastRequestId}` : ''}`
+				? `${formatCount(finalAnswerText.length)} chars${usageInfo.status === 'loaded' && usageInfo.answerRequestId !== null ? ` · #${usageInfo.answerRequestId}` : ''}`
 				: `${formatCount(finalAnswerText.length)} chars${dispatchInfo.status === 'loaded' && dispatchInfo.resultRow ? ` · #${dispatchInfo.resultRow.request_id}` : ''}`,
 			text: finalAnswerText
 		};
@@ -786,47 +863,64 @@
 <section class="fdb" data-slot="flow-detail-band" aria-label="Selected">
 	<div class="fdb-head">
 		<span class="panel-hd">Selected</span>
-		{#if selection !== null}
-			<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
+		{#if showHint}
+			<Tooltip
+				text="An agent shows its prompt, model, status and usage. A tool shows its calls. The requests below narrow to whatever you pick."
+			>
+				<span class="fdb-hint">Pick anything on the board</span>
+			</Tooltip>
 		{/if}
+		<span class="fdb-head__actions">
+			{#if agentPaneShown && openTarget.requestId !== null}
+				<button type="button" class="fdb-btn" onclick={openTargetDrawer}>
+					Open {openTarget.label}
+					<ArrowUpRight size={11} aria-hidden="true" />
+				</button>
+			{/if}
+			{#if canFollow}
+				<button
+					type="button"
+					class="fdb-btn"
+					aria-pressed={followId === selectedActor!.id}
+					onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
+				>
+					{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}
+				</button>
+			{/if}
+			{#if selection !== null}
+				<button type="button" class="fdb-btn" onclick={() => onSelect(null)}>Clear</button>
+			{/if}
+		</span>
 	</div>
 
-	{#if selection === null}
-		<div class="fdb-empty">
-			<span class="fdb-empty__title">Pick anything on the board</span>
-			<span class="fdb-empty__body"
-				>An agent shows its prompt, model, status and usage. A tool shows its calls. The requests
-				below narrow to whatever you pick.</span
-			>
-		</div>
-	{:else if selectedActivity}
+	{#if selection !== null && selectedActivity}
 		<div class="fdb-event">
-			<span class="fdb-event__kind"
-				>{ACTIVITY_KIND_LABEL[selectedActivity.kind] ??
-					selectedActivity.kind.replaceAll('_', ' ')}</span
-			>
-			<span class="fdb-name"
-				>{#if selectedActivity.kind === 'tools'}{selectedActivity.metadata.tool_name ??
-						'Tool call'}{:else if selectedActivity.kind === 'requests'}Request to {selectedActivity
-						.metadata.model ?? 'the model'}{:else}{dataset.actors.get(selectedActivity.actor_id)
-						?.label ?? selectedActivity.kind.replaceAll('_', ' ')}{/if}</span
-			>
+			<span class="fdb-event__kind">
+				{ACTIVITY_KIND_LABEL[selectedActivity.kind] ?? selectedActivity.kind.replaceAll('_', ' ')}
+			</span>
+			<span class="fdb-name">
+				{#if selectedActivity.kind === 'tools'}{toolDisplayName(
+						selectedActivity.metadata.tool_name ?? 'Tool call'
+					)}{:else if selectedActivity.kind === 'requests'}Request to {selectedActivity.metadata
+						.model ?? 'the model'}{:else}{dataset.actors.get(selectedActivity.actor_id)?.label ??
+						selectedActivity.kind.replaceAll('_', ' ')}{/if}
+			</span>
 			{#if selectedActivity.kind === 'tools' && activityToolRow}
 				<span class="fdb-desc">{toolTarget(activityToolRow)}</span>
 			{/if}
 			<div class="fdb-statusrow">
-				<span class="fdb-note"
-					>{selectedActivity.occurred_at
+				<span class="fdb-note">
+					{selectedActivity.occurred_at
 						? formatClockAbsolute(selectedActivity.occurred_at)
-						: formatClockAbsolute(selectedActivity.recorded_at)}</span
-				>
-				<span class="fdb-note"
-					>{selectedActivity.outcome ?? selectedActivity.lifecycle.replaceAll('_', ' ')}</span
-				>
+						: formatClockAbsolute(selectedActivity.recorded_at)}
+				</span>
+				<span class="fdb-note">
+					{selectedActivity.outcome ?? selectedActivity.lifecycle.replaceAll('_', ' ')}
+				</span>
 				{#if selectedActivity.occurredAtMs !== null && selectedActivity.endedAtMs !== null}
-					<span class="fdb-note"
-						>{formatDuration(selectedActivity.endedAtMs - selectedActivity.occurredAtMs)}</span
-					>
+					<span class="fdb-note">
+						{formatDuration(selectedActivity.endedAtMs - selectedActivity.occurredAtMs)}
+					</span>
 				{/if}
 			</div>
 			{#if selectedActivity.kind === 'tools' && activityToolRow}
@@ -837,9 +931,9 @@
 				{#if activityToolRow.result}
 					<div class="fdb-text">
 						<div class="fdb-text__head">
-							<span class="fdb-text__title"
-								>{activityToolRow.result.is_error ? 'Result (error)' : 'Result'}</span
-							>
+							<span class="fdb-text__title">
+								{activityToolRow.result.is_error ? 'Result (error)' : 'Result'}
+							</span>
 						</div>
 						<pre class="fdb-event__pre">{toolResultText(activityToolRow)}</pre>
 					</div>
@@ -851,25 +945,26 @@
 						type="button"
 						class="fdb-btn"
 						onclick={() => onOpenDrawer(selectedActivity!.source.request_id!, 'request')}
-						>Open request <ArrowUpRight size={11} aria-hidden="true" /></button
 					>
+						Open request <ArrowUpRight size={11} aria-hidden="true" />
+					</button>
 				</div>
 			{/if}
 		</div>
 	{:else if selectedLink}
 		<div class="fdb-event">
 			<span class="fdb-event__kind">Connection</span>
-			<span class="fdb-name"
-				>{selectedLink.traceKind.replaceAll('_', ' ')}{#if selectedLink.endpoints.length === 2}
-					· {selectedLink.endpoints[0]!.label} → {selectedLink.endpoints[1]!.label}{/if}</span
-			>
-			<span class="fdb-desc"
-				>{selectedLink.activityCount === null
+			<span class="fdb-name">
+				{selectedLink.traceKind.replaceAll('_', ' ')}{#if selectedLink.endpoints.length === 2}
+					· {selectedLink.endpoints[0]!.label} → {selectedLink.endpoints[1]!.label}{/if}
+			</span>
+			<span class="fdb-desc">
+				{selectedLink.activityCount === null
 					? 'Activity at the playhead is not tracked for this connection.'
-					: `${selectedLink.activityCount} activities lit this route at the playhead.`}</span
-			>
+					: `${selectedLink.activityCount} activities lit this route at the playhead.`}
+			</span>
 		</div>
-	{:else if selection.kind === 'source'}
+	{:else if selection !== null && selection.kind === 'source'}
 		<div class="fdb-event">
 			<span class="fdb-event__kind">Captured row</span>
 			<span class="fdb-name">{selection.source.table}:{selection.source.row_id}</span>
@@ -879,138 +974,141 @@
 						type="button"
 						class="fdb-btn"
 						onclick={() => onOpenDrawer(selection.source.request_id!, 'request')}
-						>Open request <ArrowUpRight size={11} aria-hidden="true" /></button
 					>
+						Open request <ArrowUpRight size={11} aria-hidden="true" />
+					</button>
 				</div>
 			{/if}
 		</div>
-	{:else if !panelIdentity}
-		<div class="fdb-empty">
-			<span class="fdb-empty__title">Pick anything on the board</span>
-			<span class="fdb-empty__body"
-				>An agent shows its prompt, model, status and usage. A tool shows its calls. The requests
-				below narrow to whatever you pick.</span
-			>
-		</div>
-	{:else}
-		<div class="fdb-identity">
-			<span
-				class="fdb-plate"
-				style="background: var(--ident-{panelIdentity.family}-fill); color: var(--ident-{panelIdentity.family}-fg); box-shadow: inset 0 0 0 1px var(--ident-{panelIdentity.family}-line);"
-			>
-				{#if PanelIcon}<PanelIcon size={20} />{/if}
-			</span>
-			<div class="fdb-identity__text">
-				<span class="fdb-kindline" style="color: var(--ident-{panelIdentity.family}-fg);"
-					>{panelIdentity.kindLabel}</span
-				>
-				<span class="fdb-name">{panelIdentity.name}</span>
-				{#if panelIdentity.desc}<span class="fdb-desc">{panelIdentity.desc}</span>{/if}
-			</div>
-		</div>
-
-		<div class="fdb-statusrow">
-			{#if panelStatus}
-				<span class="fdb-chip fdb-chip--{panelStatus}" data-augmented-ui="tl-clip br-clip border">
-					{#if panelStatus === 'active'}
-						<span class="fdb-chip__dots" aria-hidden="true"
-							><span data-motion="wait wait-march">·</span><span data-motion="wait wait-march"
-								>·</span
-							><span data-motion="wait wait-march">·</span></span
-						>
-					{/if}
-					{STATUS_LABEL[panelStatus]}
-				</span>
-			{/if}
-			{#if panelModel}
-				<span class="fdb-modelchip">{panelModel}</span>
-			{/if}
-			{#if panelStatusNote}<span class="fdb-note">{panelStatusNote}</span>{/if}
-		</div>
-
-		<div class="fdb-usage">
-			<span class="fdb-usage__title"
-				>{selectedIdentity
-					? panelStatus === 'active'
-						? 'Usage so far'
-						: 'Usage'
-					: isCoordinator
-						? 'Main thread only'
-						: 'Calls'}</span
-			>
-			<div class="fdb-usage__grid">
-				{#each selectedIdentity ? agentUsageRows : isCoordinator ? mainUsageRows : groupUsageRows as row (row.key)}
-					<div
-						class="fdb-usage__cell"
-						style={row.span ? `grid-column: span ${row.span};` : undefined}
+	{:else if panelIdentity}
+		<div class="fdb-agent">
+			<div class="fdb-agent__main">
+				<div class="fdb-identity">
+					<span
+						class="fdb-plate"
+						style="background: var(--ident-{panelIdentity.family}-fill); color: var(--ident-{panelIdentity.family}-fg); box-shadow: inset 0 0 0 1px var(--ident-{panelIdentity.family}-line);"
 					>
-						<span class="fdb-usage__k">{row.label}</span>
-						<span class="fdb-usage__v {row.valueClass ?? ''}">{row.value}</span>
-						<span class="fdb-usage__d">{row.detail}</span>
-						{#if row.meterPct !== undefined}
-							<span class="fdb-usage__meter"><span style="width: {row.meterPct}%;"></span></span>
-						{/if}
+						{#if PanelIcon}<PanelIcon size={20} />{/if}
+					</span>
+					<div class="fdb-identity__text">
+						<span class="fdb-kindline" style="color: var(--ident-{panelIdentity.family}-fg);">
+							{panelIdentity.kindLabel}
+						</span>
+						<span class="fdb-name">{panelIdentity.name}</span>
+						{#if panelIdentity.desc}<span class="fdb-desc">{panelIdentity.desc}</span>{/if}
 					</div>
-				{/each}
-			</div>
-		</div>
-
-		{#if promptPanel}
-			<div class="fdb-text">
-				<div class="fdb-text__head">
-					<span class="fdb-text__title">{promptPanel.title}</span>
-					{#if promptPanel.note}<span class="fdb-text__note">{promptPanel.note}</span>{/if}
-					<span class="fdb-spacer"></span>
-					<CopyIconButton
-						getText={() => promptPanel!.text}
-						label="Copy {promptPanel.title.toLowerCase()}"
-					/>
 				</div>
-				<button
-					type="button"
-					class="fdb-text__preview"
-					onclick={() => openModal('prompt')}
-					aria-label="Open the full {promptPanel.title}"
-				>
-					<pre class="fdb-text__pre">{promptPanel.text}</pre>
-					<span class="fdb-text__readfull"><Maximize2 size={10} aria-hidden="true" />Read full</span
-					>
-				</button>
-			</div>
-		{/if}
 
-		{#if answerPanel}
-			<div class="fdb-answer">
-				<div class="fdb-text__head">
-					<span class="fdb-text__title">{answerPanel.title}</span>
-					<span class="fdb-spacer"></span>
-					{#if answerPanel.note}<span class="fdb-text__note">{answerPanel.note}</span>{/if}
+				<div class="fdb-statusrow">
+					{#if panelStatus}
+						<span
+							class="fdb-chip fdb-chip--{panelStatus}"
+							data-augmented-ui="tl-clip br-clip border"
+						>
+							{isCoordinator ? coordinatorRunState.label : STATUS_LABEL[panelStatus]}
+						</span>
+					{/if}
+					{#if panelModel}
+						<span class="fdb-modelchip">{panelModel}</span>
+					{/if}
+					{#if panelStatusNote}<span class="fdb-note">{panelStatusNote}</span>{/if}
 				</div>
-				<button type="button" class="fdb-answer__body" onclick={() => openModal('answer')}
-					>{answerPanel.text}</button
-				>
-			</div>
-		{:else if panelStatus === 'active'}
-			<div class="fdb-running">
-				<span class="fdb-running__dot" aria-hidden="true"></span>
-				Still working · its answer lands here when it finishes
-			</div>
-		{/if}
 
-		<div class="fdb-actions">
-			{#if openTarget.requestId !== null}
-				<button type="button" class="fdb-btn" onclick={openTargetDrawer}
-					>Open {openTarget.label} <ArrowUpRight size={11} aria-hidden="true" /></button
-				>
-			{/if}
-			{#if canFollow}
-				<button
-					type="button"
-					class="fdb-btn"
-					aria-pressed={followId === selectedActor!.id}
-					onclick={() => onFollow?.(followId === selectedActor!.id ? null : selectedActor!.id)}
-					>{followId === selectedActor!.id ? 'Stop following' : 'Follow on timeline'}</button
-				>
+				<div class="fdb-usage">
+					<span class="fdb-usage__title">
+						{selectedIdentity
+							? panelStatus === 'active'
+								? 'Usage so far'
+								: 'Usage'
+							: isCoordinator
+								? 'Main thread only'
+								: 'Calls'}
+					</span>
+					<div class="fdb-usage__grid">
+						{#each selectedIdentity ? agentUsageRows : isCoordinator ? mainUsageRows : groupUsageRows as row (row.key)}
+							<div
+								class="fdb-usage__cell"
+								style={row.span ? `grid-column: span ${row.span};` : undefined}
+							>
+								<span class="fdb-usage__k">{row.label}</span>
+								<span class="fdb-usage__v {row.valueClass ?? ''}">{row.value}</span>
+								<span class="fdb-usage__d">{row.detail}</span>
+								{#if row.meterPct !== undefined}
+									<span class="fdb-usage__meter">
+										<span style="width: {row.meterPct}%;"></span>
+									</span>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				</div>
+			</div>
+
+			{#if promptPanel || answerPanel || panelStatus === 'active'}
+				<div class="fdb-agent__side">
+					{#if promptPanel}
+						<div class="fdb-text">
+							<div class="fdb-text__head">
+								<span class="fdb-text__title">{promptPanel.title}</span>
+								{#if promptPanel.note}<span class="fdb-text__note">{promptPanel.note}</span>{/if}
+								<span class="fdb-spacer"></span>
+								<CopyIconButton
+									getText={() => promptPanel!.text}
+									label="Copy {promptPanel.title.toLowerCase()}"
+								/>
+							</div>
+							<button
+								type="button"
+								class="fdb-text__preview"
+								onclick={() => openModal('prompt')}
+								aria-label="Open the full {promptPanel.title}"
+							>
+								<pre
+									class="fdb-text__pre"
+									data-clamped={promptClamped || undefined}
+									use:clampWatch={(c) => (promptClamped = c)}>{promptPanel.text}</pre>
+								{#if promptClamped}
+									<span class="fdb-text__readfull">
+										<Maximize2 size={10} aria-hidden="true" />Read full
+									</span>
+								{/if}
+							</button>
+						</div>
+					{/if}
+
+					{#if answerPanel}
+						<div class="fdb-answer">
+							<div class="fdb-text__head">
+								<span class="fdb-text__title">{answerPanel.title}</span>
+								<span class="fdb-spacer"></span>
+								{#if answerPanel.note}<span class="fdb-text__note">{answerPanel.note}</span>{/if}
+							</div>
+							<button
+								type="button"
+								class="fdb-answer__body"
+								onclick={() => openModal('answer')}
+								aria-label="Open the full {answerPanel.title}"
+							>
+								<div
+									class="fdb-answer__text"
+									data-clamped={answerClamped || undefined}
+									use:clampWatch={(c) => (answerClamped = c)}
+								>
+									<MarkdownText text={answerPanel.text} />
+								</div>
+								{#if answerClamped}
+									<span class="fdb-text__readfull">
+										<Maximize2 size={10} aria-hidden="true" />Read full
+									</span>
+								{/if}
+							</button>
+						</div>
+					{:else if panelStatus === 'active'}
+						<Tooltip text="Still working. Its answer lands here when it finishes.">
+							<div class="fdb-running">Still working</div>
+						</Tooltip>
+					{/if}
+				</div>
 			{/if}
 		</div>
 	{/if}
@@ -1026,11 +1124,6 @@
 		heading={panelIdentity.desc || panelIdentity.name}
 		note={modalPanel.note}
 		text={modalPanel.text}
-		footerNote={selectedIdentity
-			? 'Sent by the main session when it dispatched this agent'
-			: isCoordinator
-				? 'The most recent prompt on the main thread'
-				: 'The most recent call captured for this tool'}
 		openLabel={openTarget.requestId !== null ? openTarget.label : null}
 		onOpenDispatch={openTarget.requestId !== null ? openTargetDrawer : null}
 	/>
@@ -1043,6 +1136,42 @@
 		gap: var(--space-3);
 		padding: var(--space-3) var(--space-4);
 		min-width: 0;
+		container-type: inline-size;
+	}
+	.fdb-agent {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+	}
+	.fdb-agent__main,
+	.fdb-agent__side {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+		min-width: 0;
+	}
+	@container (min-width: 48rem) {
+		.fdb-agent {
+			flex-direction: row;
+			align-items: flex-start;
+			gap: var(--space-5);
+		}
+		/* Two independent columns: the identity column keeps its width only when there is text beside it. */
+		.fdb-agent__main {
+			flex: 0 1 22rem;
+		}
+		.fdb-agent__main:only-child {
+			flex: 1 1 auto;
+		}
+		.fdb-agent__side {
+			flex: 1 1 0;
+		}
+	}
+	.fdb-head__actions {
+		display: inline-flex;
+		gap: var(--space-2);
+		margin-left: auto;
 	}
 	.fdb-head {
 		display: flex;
@@ -1061,7 +1190,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1076,23 +1205,9 @@
 		outline-offset: 2px;
 	}
 
-	.fdb-empty {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-6, 36px) var(--space-2);
-	}
-	.fdb-empty__title {
-		font-family: var(--font-display);
-		font-size: 18px;
-		font-weight: 700;
-		color: var(--text-strong);
-	}
-	.fdb-empty__body {
-		font-size: 11.5px;
-		line-height: 1.6;
+	.fdb-hint {
+		font-size: var(--text-sm);
 		color: var(--text-2);
-		max-width: 320px;
 	}
 
 	.fdb-event {
@@ -1103,7 +1218,7 @@
 	}
 	.fdb-event__kind {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -1116,7 +1231,7 @@
 		background: var(--surface-code);
 		border: var(--hairline) solid var(--border-subtle);
 		font-family: var(--font-mono);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -1149,7 +1264,7 @@
 	}
 	.fdb-kindline {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
@@ -1162,7 +1277,7 @@
 		overflow-wrap: anywhere;
 	}
 	.fdb-desc {
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.45;
 		color: var(--text-2);
 		overflow-wrap: anywhere;
@@ -1185,7 +1300,7 @@
 		height: 22px;
 		padding: 0 8px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1205,7 +1320,8 @@
 		color: var(--status-success-fg);
 		--aug-border-bg: var(--status-success-border);
 	}
-	.fdb-chip--idle {
+	.fdb-chip--idle,
+	.fdb-chip--stalled {
 		background: linear-gradient(0deg, var(--surface-2), var(--surface-2)), var(--surface-card);
 		color: var(--text-3);
 		--aug-border-bg: var(--border-default);
@@ -1222,10 +1338,6 @@
 		font-style: italic;
 		--aug-border-bg: var(--border-default);
 	}
-	.fdb-chip__dots {
-		display: inline-flex;
-		gap: 2px;
-	}
 	.fdb-modelchip {
 		display: inline-flex;
 		align-items: center;
@@ -1235,11 +1347,11 @@
 		color: var(--text-strong);
 		box-shadow: inset 0 0 0 1px var(--border-default);
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 	}
 	.fdb-note {
 		font-family: var(--font-mono);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1250,17 +1362,30 @@
 	}
 	.fdb-usage__title {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
 	}
 	.fdb-usage__grid {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--hairline) var(--hairline);
 		background: var(--border-default);
 		padding: var(--hairline);
+	}
+	/* With no text beside it the usage runs full width: tiles wrap and stretch, no tile sits alone. */
+	.fdb-agent__main:only-child .fdb-usage__grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		padding: 0;
+		background: none;
+	}
+	.fdb-agent__main:only-child .fdb-usage__cell {
+		flex: 1 1 8rem;
+		grid-column: auto;
+		box-shadow: inset 0 0 0 1px var(--border-default);
 	}
 	.fdb-usage__cell {
 		display: flex;
@@ -1272,7 +1397,7 @@
 	}
 	.fdb-usage__k {
 		font-family: var(--font-mono);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -1293,10 +1418,8 @@
 	}
 	.fdb-usage__d {
 		font-family: var(--font-mono);
-		font-size: 9.5px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		font-size: max(9.5px, var(--text-floor, 0px));
+		overflow-wrap: anywhere;
 		color: var(--text-faint);
 	}
 	.fdb-usage__meter {
@@ -1323,15 +1446,18 @@
 		gap: var(--space-2);
 	}
 	.fdb-text__title {
+		flex-shrink: 0;
+		white-space: nowrap;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
 	}
 	.fdb-text__note {
+		min-width: 0;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 	.fdb-spacer {
@@ -1351,12 +1477,10 @@
 		margin: 0;
 		max-height: 150px;
 		overflow: hidden;
-		-webkit-mask-image: linear-gradient(#000 62%, transparent);
-		mask-image: linear-gradient(#000 62%, transparent);
 		padding: 10px 12px;
 		background: var(--surface-code);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -1374,7 +1498,7 @@
 		background: var(--data-teal-bg);
 		color: var(--data-teal-fg);
 		font-family: var(--font-mono);
-		font-size: 9.5px;
+		font-size: max(9.5px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -1389,13 +1513,25 @@
 		border-top: 2px solid var(--status-success-fg);
 		background: var(--surface-2);
 		font-family: var(--font-mono);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 		text-align: left;
 		cursor: zoom-in;
+		position: relative;
+	}
+	/* Same height as the prompt above it; the whole answer opens with Read full. */
+	.fdb-answer__text {
+		display: block;
+		max-height: 150px;
+		overflow: hidden;
+	}
+	.fdb-text__pre[data-clamped],
+	.fdb-answer__text[data-clamped] {
+		-webkit-mask-image: linear-gradient(#000 62%, transparent);
+		mask-image: linear-gradient(#000 62%, transparent);
 	}
 
 	.fdb-running {
@@ -1406,14 +1542,7 @@
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono);
-		font-size: 11px;
-	}
-	.fdb-running__dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: currentColor;
-		box-shadow: 0 0 8px currentColor;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.fdb-actions {

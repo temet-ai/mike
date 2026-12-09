@@ -1,7 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::ControlFlow;
 use std::time::Duration;
 
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use super::context::{DebounceLedger, FleetArgs, FleetCtx, RequestBuffer};
@@ -9,12 +12,23 @@ use super::triggers;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::steerer::gate::strip_harness_scaffold;
 use crate::store::models::{ProxyEvent, RequestId};
+use crate::worker_state::{DueReason, Ran, Skip, WorkerRecord};
+
+const WAITING_EVERY: Duration = Duration::from_secs(60);
+
+#[cfg(test)]
+#[path = "run_loop_tests.rs"]
+mod run_loop_tests;
 
 const CIRCUIT_BREAKER_THRESHOLD: u32 = 10;
 
 const CIRCUIT_BREAKER_COOLDOWN_BASE_SECS: u64 = 30;
 
 const CIRCUIT_BREAKER_COOLDOWN_MAX_SECS: u64 = 600;
+
+const FLEET_QUEUE_CAPACITY: usize = 4096;
+
+pub(super) const PENDING_REQUEST_CAP: usize = 1024;
 
 enum NextEvent {
     Event(Box<ProxyEvent>),
@@ -30,33 +44,112 @@ fn log_broadcast_closed() {
     info!("steerer fleet: broadcast closed");
 }
 
-async fn recv_next_event(
-    rx: &mut tokio::sync::broadcast::Receiver<ProxyEvent>,
-    ctx: &FleetCtx,
-) -> NextEvent {
-    let event = match rx.recv().await {
-        Ok(e) => e,
-        Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-            log_broadcast_lagged(n);
-            return NextEvent::Skip;
+pub(super) fn is_fleet_event(event: &ProxyEvent) -> bool {
+    matches!(
+        event,
+        ProxyEvent::ResponseComplete { .. }
+            | ProxyEvent::DiagnosticReady { .. }
+            | ProxyEvent::UserPromptReady { .. }
+    )
+}
+
+fn fleet_event_request_id(event: &ProxyEvent) -> Option<u64> {
+    match event {
+        ProxyEvent::ResponseComplete { id, .. } | ProxyEvent::DiagnosticReady { id, .. } => {
+            Some(id.as_u64())
         }
-        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-            log_broadcast_closed();
-            return NextEvent::Stop;
+        ProxyEvent::UserPromptReady { request_id, .. } => Some(request_id.as_u64()),
+        _ => None,
+    }
+}
+
+fn enqueue_fleet_event(tx: &mpsc::Sender<ProxyEvent>, event: ProxyEvent) -> ControlFlow<()> {
+    match tx.try_send(event) {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(TrySendError::Full(dropped)) => {
+            warn!(
+                request_id = fleet_event_request_id(&dropped),
+                "steerer fleet: queue full — turn event dropped"
+            );
+            ControlFlow::Continue(())
         }
+        Err(TrySendError::Closed(_)) => ControlFlow::Break(()),
+    }
+}
+
+pub(super) async fn forward_fleet_events(
+    mut rx: broadcast::Receiver<ProxyEvent>,
+    tx: mpsc::Sender<ProxyEvent>,
+    shutdown: CancellationToken,
+) {
+    loop {
+        let received = tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => return,
+            received = rx.recv() => received,
+        };
+        match received {
+            Ok(event) if is_fleet_event(&event) => {
+                if enqueue_fleet_event(&tx, event).is_break() {
+                    return;
+                }
+            }
+            Ok(_) => {}
+            Err(RecvError::Lagged(n)) => log_broadcast_lagged(n),
+            Err(RecvError::Closed) => {
+                log_broadcast_closed();
+                return;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PendingRequests {
+    pub(super) buf: HashMap<u64, RequestBuffer>,
+    order: VecDeque<u64>,
+}
+
+impl PendingRequests {
+    pub(super) fn entry(&mut self, raw_id: u64, cap: usize) -> &mut RequestBuffer {
+        if !self.buf.contains_key(&raw_id) {
+            self.evict_to(cap.saturating_sub(1));
+            self.order.push_back(raw_id);
+        }
+        self.buf.entry(raw_id).or_default()
+    }
+
+    fn evict_to(&mut self, keep: usize) {
+        while self.buf.len() > keep {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.buf.remove(&oldest);
+        }
+        if self.order.len() > keep.saturating_mul(2).max(1) {
+            let buf = &self.buf;
+            self.order.retain(|id| buf.contains_key(id));
+        }
+    }
+}
+
+async fn recv_next_event(rx: &mut mpsc::Receiver<ProxyEvent>, ctx: &FleetCtx) -> NextEvent {
+    let Some(event) = rx.recv().await else {
+        return NextEvent::Stop;
     };
-    if !ctx.toggles.load().steerer {
+    if !ctx.toggles.toggles().steerer {
         return NextEvent::Skip;
     }
     NextEvent::Event(Box::new(event))
 }
 
 async fn fleet_tick(
-    rx: &mut tokio::sync::broadcast::Receiver<ProxyEvent>,
+    rx: &mut mpsc::Receiver<ProxyEvent>,
     ctx: &FleetCtx,
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
-    request_buf: &mut HashMap<u64, RequestBuffer>,
+    request_buf: &mut PendingRequests,
     breaker: &mut CircuitBreaker,
+    record: &WorkerRecord,
 ) -> ControlFlow<()> {
     tokio::select! {
         biased;
@@ -65,21 +158,43 @@ async fn fleet_tick(
             ControlFlow::Break(())
         }
         next = recv_next_event(rx, ctx) => {
-            match next {
-                NextEvent::Event(event) => {
-                    handle_event(*event, ctx, debounce, request_buf, breaker).await;
-                    ControlFlow::Continue(())
-                }
-                NextEvent::Skip => ControlFlow::Continue(()),
-                NextEvent::Stop => ControlFlow::Break(()),
-            }
+            on_next_event(next, ctx, debounce, request_buf, breaker, record).await
         }
+        () = tokio::time::sleep(WAITING_EVERY) => {
+            record.waiting();
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+async fn on_next_event(
+    next: NextEvent,
+    ctx: &FleetCtx,
+    debounce: &mut HashMap<(String, i64), DebounceLedger>,
+    request_buf: &mut PendingRequests,
+    breaker: &mut CircuitBreaker,
+    record: &WorkerRecord,
+) -> ControlFlow<()> {
+    match next {
+        NextEvent::Event(event) => {
+            record.started();
+            handle_event(*event, ctx, debounce, request_buf, breaker).await;
+            record
+                .ran(Ran::scheduled(false, DueReason::Scheduled))
+                .await;
+            ControlFlow::Continue(())
+        }
+        NextEvent::Skip => {
+            record.skipped(Skip::ToggleOff);
+            ControlFlow::Continue(())
+        }
+        NextEvent::Stop => ControlFlow::Break(()),
     }
 }
 
 pub async fn run_fleet(args: FleetArgs) {
     let FleetArgs {
-        mut rx,
+        rx,
         event_tx,
         store,
         persist,
@@ -94,6 +209,9 @@ pub async fn run_fleet(args: FleetArgs) {
         settings,
         live_config,
     } = args;
+
+    let (fleet_tx, mut fleet_rx) = mpsc::channel(FLEET_QUEUE_CAPACITY);
+    tokio::spawn(forward_fleet_events(rx, fleet_tx, shutdown.clone()));
 
     let mut ctx = FleetCtx {
         event_tx,
@@ -111,7 +229,7 @@ pub async fn run_fleet(args: FleetArgs) {
     };
 
     let mut debounce: HashMap<(String, i64), DebounceLedger> = HashMap::new();
-    let mut request_buf: HashMap<u64, RequestBuffer> = HashMap::new();
+    let mut request_buf = PendingRequests::default();
 
     let mut breaker = CircuitBreaker::new(
         CIRCUIT_BREAKER_THRESHOLD,
@@ -119,13 +237,22 @@ pub async fn run_fleet(args: FleetArgs) {
         Duration::from_secs(CIRCUIT_BREAKER_COOLDOWN_MAX_SECS),
     );
 
+    let record = crate::worker_state::record(ctx.persist.as_ref(), crate::steerer::WORKER).await;
+
     info!("steerer fleet: started");
 
     loop {
         refresh_live_steerer(&mut ctx, live_config.as_deref());
-        if fleet_tick(&mut rx, &ctx, &mut debounce, &mut request_buf, &mut breaker)
-            .await
-            .is_break()
+        if fleet_tick(
+            &mut fleet_rx,
+            &ctx,
+            &mut debounce,
+            &mut request_buf,
+            &mut breaker,
+            &record,
+        )
+        .await
+        .is_break()
         {
             break;
         }
@@ -150,11 +277,11 @@ async fn handle_response_complete(
     stop_reason: Option<String>,
     ctx: &FleetCtx,
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
-    request_buf: &mut HashMap<u64, RequestBuffer>,
+    request_buf: &mut PendingRequests,
     breaker: &mut CircuitBreaker,
 ) {
     let raw_id = id.as_u64();
-    let entry = request_buf.entry(raw_id).or_default();
+    let entry = request_buf.entry(raw_id, PENDING_REQUEST_CAP);
     entry.response_complete = true;
     entry.stop_reason = stop_reason;
 
@@ -167,14 +294,20 @@ async fn handle_response_complete(
     }
 
     if let Some(sid) = entry.session_id.clone() {
+        crate::state_store::session_memos()
+            .reload_worker_kinds(&sid, crate::state_store::WORKER_READ_BUDGET)
+            .await;
         let registry = ctx.steerer_registry.load_full();
         for s in registry.steerers.iter() {
-            debounce.entry((sid.clone(), s.id)).or_default().tick();
+            if let Some(ledger) = super::context::ledger_for(debounce, &sid, s.id) {
+                ledger.tick();
+            }
         }
     }
 
     if entry.is_ready() {
-        triggers::evaluate_and_maybe_fire(raw_id, ctx, debounce, request_buf, breaker).await;
+        triggers::evaluate_and_maybe_fire(raw_id, ctx, debounce, &mut request_buf.buf, breaker)
+            .await;
     }
 }
 
@@ -188,7 +321,7 @@ async fn handle_diagnostic_ready(
     event: DiagnosticReadyEvent,
     ctx: &FleetCtx,
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
-    request_buf: &mut HashMap<u64, RequestBuffer>,
+    request_buf: &mut PendingRequests,
     breaker: &mut CircuitBreaker,
 ) {
     let DiagnosticReadyEvent {
@@ -197,7 +330,7 @@ async fn handle_diagnostic_ready(
         accumulated_text,
     } = event;
     let raw_id = id.as_u64();
-    let entry = request_buf.entry(raw_id).or_default();
+    let entry = request_buf.entry(raw_id, PENDING_REQUEST_CAP);
 
     if !accumulated_text.is_empty() {
         entry.accumulated_text = Some(accumulated_text);
@@ -217,7 +350,8 @@ async fn handle_diagnostic_ready(
     }
 
     if entry.is_ready() {
-        triggers::evaluate_and_maybe_fire(raw_id, ctx, debounce, request_buf, breaker).await;
+        triggers::evaluate_and_maybe_fire(raw_id, ctx, debounce, &mut request_buf.buf, breaker)
+            .await;
     }
 }
 
@@ -225,7 +359,7 @@ async fn handle_event(
     event: ProxyEvent,
     ctx: &FleetCtx,
     debounce: &mut HashMap<(String, i64), DebounceLedger>,
-    request_buf: &mut HashMap<u64, RequestBuffer>,
+    request_buf: &mut PendingRequests,
     breaker: &mut CircuitBreaker,
 ) {
     match event {

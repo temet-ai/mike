@@ -157,7 +157,7 @@
 	{:else if loadError && !identity}
 		<LoadErrorBanner title="Couldn't load session identity" detail={loadError} onRetry={retry} />
 	{:else if editing}
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- onkeydown only catches Escape bubbling from the form's own focusable controls, never a click/nav target on the form itself. -->
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (onkeydown only catches Escape bubbling from the form's own focusable controls, never a click/nav target on the form itself.) -->
 		<form
 			class="sid-form"
 			onsubmit={(e) => {
@@ -286,7 +286,7 @@
 	.sid-title {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -309,7 +309,7 @@
 		background: transparent;
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition:
 			color 0.14s,
@@ -334,7 +334,7 @@
 	.sid-status {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -368,7 +368,7 @@
 
 	.sid-k {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
@@ -389,7 +389,7 @@
 	}
 
 	.sid-v--muted {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -402,7 +402,7 @@
 	.sid-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -418,7 +418,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 

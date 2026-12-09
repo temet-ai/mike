@@ -37,7 +37,7 @@ async fn upstream_reply(body: &str) -> anyhow::Result<(MockServer, reqwest::Resp
     Ok((server, resp))
 }
 
-async fn ctx(forbidden_words: &[&str], answers_tool_calls: bool) -> anyhow::Result<ForwarderCtx> {
+async fn ctx(forbidden_words: &[&str]) -> anyhow::Result<ForwarderCtx> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = AppState::new(config).await?;
     Ok(ForwarderCtx {
@@ -47,17 +47,14 @@ async fn ctx(forbidden_words: &[&str], answers_tool_calls: bool) -> anyhow::Resu
         original_body: Bytes::from_static(b"{}"),
         forbidden_words: forbidden_words.iter().map(|w| (*w).to_owned()).collect(),
         correction_prompt: String::new(),
-        answers_tool_calls,
         original_request_id: RequestId::from_raw(1),
         session_id: "s".to_owned(),
-        project_path: "/repo".to_owned(),
     })
 }
 
 async fn through_the_gate(
     reply: &str,
     forbidden_words: &[&str],
-    answers_tool_calls: bool,
 ) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
     let (_server, upstream) = upstream_reply(reply).await?;
     let (parser_tx, mut parser_rx) = mpsc::channel::<Bytes>(64);
@@ -67,7 +64,7 @@ async fn through_the_gate(
         upstream,
         parser_tx,
         body_tx,
-        ctx(forbidden_words, answers_tool_calls).await?,
+        ctx(forbidden_words).await?,
     ));
 
     let mut client = Vec::new();
@@ -84,7 +81,7 @@ async fn through_the_gate(
 
 #[tokio::test]
 async fn a_reply_with_nothing_to_act_on_reaches_the_client_byte_for_byte() -> anyhow::Result<()> {
-    let (client, parser) = through_the_gate(CLEAN_REPLY, &["pre-existing"], true).await?;
+    let (client, parser) = through_the_gate(CLEAN_REPLY, &["pre-existing"]).await?;
     assert_eq!(
         String::from_utf8(client)?,
         CLEAN_REPLY,
@@ -159,7 +156,7 @@ async fn word_cut_with_a_continuation_client_reads_one_reply_without_the_word() 
 {
     let (server, upstream) = upstream_reply(CUT_REPLY).await?;
     correction_upstream(&server).await;
-    let mut ctx = ctx(&["pre-existing"], false).await?;
+    let mut ctx = ctx(&["pre-existing"]).await?;
     ctx.upstream_url = format!("{}/v1/messages", server.uri());
     ctx.original_body =
         Bytes::from_static(br#"{"messages":[{"role":"user","content":"Why did it fail?"}]}"#);
@@ -197,7 +194,7 @@ async fn word_cut_with_a_continuation_client_reads_one_reply_without_the_word() 
 #[tokio::test]
 async fn bytes_after_the_last_blank_line_are_not_lost() -> anyhow::Result<()> {
     let reply = "event: ping\ndata: {\"type\": \"ping\"}\n\nevent: message_stop\ndata: {}";
-    let (client, _parser) = through_the_gate(reply, &["pre-existing"], true).await?;
+    let (client, _parser) = through_the_gate(reply, &["pre-existing"]).await?;
     assert_eq!(String::from_utf8(client)?, reply);
     Ok(())
 }

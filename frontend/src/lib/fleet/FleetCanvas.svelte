@@ -45,6 +45,7 @@
 	});
 
 	const visibleIds = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const visible = new Set<string>();
 		for (const n of nodes) {
 			if ((layout.levels.get(n.id) ?? 0) <= 1) visible.add(n.id);
@@ -221,9 +222,9 @@
 					>
 						<span>+{chip.count} more</span>
 						{#if chip.errorCount > 0}
-							<span class="fleet-branch-chip__errors"
-								>· {chip.errorCount} error{chip.errorCount === 1 ? '' : 's'}</span
-							>
+							<span class="fleet-branch-chip__errors">
+								· {chip.errorCount} error{chip.errorCount === 1 ? '' : 's'}
+							</span>
 						{/if}
 					</button>
 				{/snippet}
@@ -281,21 +282,27 @@
 							class="fleet-edge__label"
 							x={route.labelX - 22}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.backwardCount}</text
+							text-anchor="middle"
 						>
+							{group.backwardCount}
+						</text>
 						<text
 							class="fleet-edge__label"
 							x={route.labelX + 22}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.forwardCount}</text
+							text-anchor="middle"
 						>
+							{group.forwardCount}
+						</text>
 					{:else}
 						<text
 							class="fleet-edge__label"
 							x={route.labelX}
 							y={route.labelY - 6}
-							text-anchor="middle">{group.forwardCount}</text
+							text-anchor="middle"
 						>
+							{group.forwardCount}
+						</text>
 					{/if}
 				{/if}
 			{/each}

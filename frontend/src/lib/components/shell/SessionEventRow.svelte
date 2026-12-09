@@ -6,7 +6,9 @@
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import { KIND_LABEL, KIND_TIP } from '$lib/components/shared/promptKind';
-	import { parseTeammateMessages } from './teammateMessage';
+	import { parseIncomingMessages } from './teammateMessage';
+	import { plainPreview } from '$lib/markdown/simpleMarkdown';
+	import { formatClockLabel } from '$lib/time';
 	import { turnCollapseKey, highlightSegments } from './timelineTurnView';
 	import { replyView } from './turnReply';
 
@@ -63,9 +65,7 @@
 		const e = requestRange?.last ?? turn.end_request_number;
 		return s === e ? `#${s}` : `#${s}–#${e}`;
 	});
-	const whenLabel = $derived(
-		new Date(turn.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-	);
+	const whenLabel = $derived(formatClockLabel(turn.created_at, Date.now()));
 	const tokens = $derived.by(() => {
 		const fmt = (n: number): string =>
 			n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
@@ -73,11 +73,11 @@
 	});
 
 	const teammateMessages = $derived(
-		kind === 'teammate-message' ? parseTeammateMessages(turn.user_prompt) : []
+		kind === 'teammate-message' ? parseIncomingMessages(turn.user_prompt) : []
 	);
 	const senderLabel = $derived(
 		teammateMessages.length > 0
-			? [...new Set(teammateMessages.map((m) => m.teammateId))].join(', ')
+			? [...new Set(teammateMessages.map((m) => m.from))].join(', ')
 			: null
 	);
 	const quotes = $derived(
@@ -87,6 +87,9 @@
 	);
 
 	const reply = $derived(replyView(turn));
+	/** A message from another session is titled by who sent it, and its row carries the session's reply. */
+	const fromTitle = $derived(senderLabel !== null ? `From ${senderLabel}` : null);
+	const replyPreview = $derived(fromTitle !== null ? plainPreview(reply.text) : '');
 </script>
 
 <div
@@ -105,13 +108,16 @@
 		<span class="ser-icon-box">
 			<Icon size={12} aria-hidden="true" />
 		</span>
-		<span class="ser-label" title={tip}>{label}</span>
-		<span class="ser-meta">
-			{#if senderLabel}
-				<span class="ser-sender">{senderLabel}</span>
-				<span class="ser-sep" aria-hidden="true">→</span>
+		{#if fromTitle !== null}
+			<span class="ser-sender" title={tip}>{fromTitle}</span>
+			{#if replyPreview.length > 0}
+				<span class="ser-reply">{replyPreview}</span>
 			{/if}
-			<span>{reqRange}</span>
+		{:else}
+			<span class="ser-label" title={tip}>{label}</span>
+		{/if}
+		<span class="ser-meta">
+			<span class="whitespace-nowrap">{reqRange}</span>
 			<span class="ser-sep" aria-hidden="true">·</span>
 			<span>{whenLabel}</span>
 			<span class="ser-sep" aria-hidden="true">·</span>
@@ -122,9 +128,9 @@
 		<div class="ser-body">
 			{#each quotes as quoteText, i (i)}
 				<p class="ser-quote">
-					<span class="ser-quote-tag"
-						>{quotes.length > 1 ? `Injected prompt ${i + 1}` : 'Injected prompt'}</span
-					>
+					<span class="ser-quote-tag">
+						{quotes.length > 1 ? `Injected prompt ${i + 1}` : 'Injected prompt'}
+					</span>
 					<span class="ser-quote-text">
 						{#each highlightSegments(quoteText, query) as seg, j (j)}
 							{#if seg.mark}<mark class="ser-mark">{seg.text}</mark>{:else}{seg.text}{/if}
@@ -134,7 +140,7 @@
 			{/each}
 			{#if reply.text.trim().length > 0}
 				<p class="ser-result">
-					<span class="ser-result-tag">Result</span>
+					<span class="ser-result-tag">Reply</span>
 					<span class="ser-result-text">
 						{#each highlightSegments(reply.text, query) as seg, j (j)}
 							{#if seg.mark}<mark class="ser-mark">{seg.text}</mark>{:else}{seg.text}{/if}
@@ -154,6 +160,7 @@
 	}
 	.ser-toggle {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		width: 100%;
@@ -187,7 +194,7 @@
 	.ser-label {
 		flex-shrink: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -195,18 +202,26 @@
 	}
 	.ser-sender {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
+	}
+	.ser-reply {
+		flex: 1 1 24rem;
+		min-width: 0;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-1);
+		overflow-wrap: anywhere;
 	}
 	.ser-meta {
 		display: inline-flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 6px;
-		flex-shrink: 0;
+		min-width: 0;
 		margin-left: auto;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 	.ser-sep {
@@ -231,7 +246,7 @@
 	.ser-result-tag {
 		flex-shrink: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -240,7 +255,7 @@
 	.ser-quote-text {
 		min-width: 0;
 		flex: 1;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 		white-space: pre-wrap;
@@ -250,7 +265,7 @@
 	.ser-result-text {
 		min-width: 0;
 		flex: 1;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: pre-wrap;
 		overflow-wrap: break-word;

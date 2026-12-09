@@ -43,7 +43,7 @@
 			</p>
 			<p class="text-caption text-[var(--text-3)]"></p>
 
-			{#each GAP_SCALE as item}
+			{#each GAP_SCALE as item (item.tailwind)}
 				<div class="flex items-center gap-4">
 					<div class="flex shrink-0" style:gap="{item.px}px">
 						<div
@@ -75,7 +75,7 @@
 			</p>
 			<p class="text-caption text-[var(--text-3)]"></p>
 
-			{#each PADDING_SCALE as item}
+			{#each PADDING_SCALE as item (item.tailwind)}
 				<div class="flex items-center gap-4">
 					<div class="border border-dashed border-[var(--border-default)] inline-block">
 						<div
@@ -153,24 +153,24 @@
 				<table class="w-full text-xs">
 					<thead>
 						<tr class="border-b border-[var(--border-subtle)]">
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2"
-								>Column</th
-							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2"
-								>Width</th
-							>
-							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2"
-								>Background</th
-							>
+							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2">
+								Column
+							</th>
+							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2">
+								Width
+							</th>
+							<th class="text-left text-label uppercase tracking-kpi text-[var(--text-3)] pb-2">
+								Background
+							</th>
 						</tr>
 					</thead>
 					<tbody class="text-[var(--text-2)]">
 						<tr class="border-b border-[var(--border-subtle)]">
 							<td class="py-1.5">.rail (NavRail)</td>
 							<td class="py-1.5">132px</td>
-							<td class="py-1.5 font-mono"
-								>--surface-sidebar ({resolvedHex['--surface-sidebar'] || '…'})</td
-							>
+							<td class="py-1.5 font-mono">
+								--surface-sidebar ({resolvedHex['--surface-sidebar'] || '…'})
+							</td>
 						</tr>
 						<tr class="border-b border-[var(--border-subtle)]">
 							<td class="py-1.5">.col.sessions</td>

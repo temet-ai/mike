@@ -21,10 +21,10 @@ pub struct MutationOutcome {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
+    pub injected_topics: Vec<String>,
     pub manifest: ManifestBuilder,
     pub injected_reminders: Vec<SystemReminder>,
-    pub proxy_tools_declared: bool,
-    pub context_focus_asked: bool,
+    pub held: Option<pipeline::held::Pending>,
 }
 
 fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
@@ -33,18 +33,16 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         filter_applied: false,
         firing_rule_ids: Vec::new(),
         injected_lesson_ids: Vec::new(),
+        injected_topics: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
         injected_reminders: Vec::new(),
-        proxy_tools_declared: false,
-        context_focus_asked: false,
+        held: None,
     }
 }
 
-async fn stage_body(state: &AppState, session_id: &str, body_bytes: &Bytes) -> pipeline::StageBody {
-    let earlier =
-        crate::conversation::restore::earlier_turns(&state.store, session_id, body_bytes).await;
-    pipeline::StageBody::new(body_bytes.clone(), sha256_hex(body_bytes.as_ref()))
-        .with_earlier(earlier)
+async fn stage_body(state: &AppState, body_bytes: &Bytes) -> pipeline::StageBody {
+    let reply = state.store.read().await.continued_reply(body_bytes);
+    pipeline::StageBody::new(body_bytes.clone(), sha256_hex(body_bytes.as_ref())).with_reply(reply)
 }
 
 pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOutcome {
@@ -66,7 +64,10 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     let filter_cfg = state.filter_config.load_full();
     let lesson_snapshot = state.lesson_cache.load();
     let lane = crate::injected_replay::lane_key(signals);
-    let mut body = stage_body(state, session_id, body_bytes).await;
+    let (mut body, _primed) = tokio::join!(
+        stage_body(state, body_bytes),
+        crate::state_store::prime_session(session_id, crate::state_store::REQUEST_PRIME_BUDGET),
+    );
     crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {
@@ -75,13 +76,15 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_cfg: &filter_cfg,
         lesson_snapshot: &lesson_snapshot,
         session_id,
-        project_path: &signals.project_path,
+        cwd: &signals.cwd,
+        project_id: signals.project_id(),
         turn_origin,
         request_id,
         is_tool_loop: signals.is_tool_loop,
         subagent_persona: signals.subagent_persona.as_deref(),
         has_agent_id: signals.claude_code_agent_id.is_some(),
     };
+    pipeline::held::begin(&stage_ctx, &after_replay).await;
     pipeline::run(
         &pipeline::stages_before_steerer(state.lesson_hooks()),
         &stage_ctx,
@@ -96,8 +99,9 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         mut filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         mut manifest,
-        earlier,
+        reply,
     } = body.into_parts();
 
     let injected_reminders = {
@@ -107,15 +111,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
             filter_applied: &mut filter_applied,
             request_id,
         };
-        steerer::stage::drain(
-            state,
-            session_id,
-            turn_origin,
-            &signals.human_prompt,
-            &mut bk,
-            &mut manifest,
-        )
-        .await
+        steerer::stage::drain(state, session_id, turn_origin, &mut bk, &mut manifest).await
     };
     if post_filter_body != after_replay {
         record_injected_replay(state, &lane, &original, &post_filter_body);
@@ -128,15 +124,18 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         manifest,
-        earlier,
+        reply,
     });
     pipeline::run(&pipeline::stages_after_steerer(), &stage_ctx, &mut body).await;
+    let held = pipeline::held::observe(&stage_ctx, &mut body);
     let pipeline::StageBodyParts {
         body: post_filter_body,
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         manifest,
         ..
     } = body.into_parts();
@@ -146,10 +145,10 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
-        proxy_tools_declared: manifest.applied("proxy_tools"),
-        context_focus_asked: manifest.applied(crate::context_focus::STAGE),
+        injected_topics,
         manifest,
         injected_reminders,
+        held,
     }
 }
 

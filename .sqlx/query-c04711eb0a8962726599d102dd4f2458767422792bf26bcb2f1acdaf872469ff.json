@@ -1,0 +1,108 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ranked AS (\n                 SELECT s.location_uuid, s.session_uuid, s.last_seen, s.cwd,\n                        s.project_resolution AS resolution,\n                        count(*) OVER (PARTITION BY s.location_uuid) AS total,\n                        row_number() OVER (PARTITION BY s.location_uuid ORDER BY s.last_seen DESC) AS n\n                   FROM sessions.sessions s\n                  WHERE s.project_id = $1\n               )\n               SELECT r.location_uuid, m.name AS \"machine?\", l.root_path AS \"root?\",\n                      r.total AS \"total!\", r.session_uuid, r.last_seen, r.cwd, r.resolution\n                 FROM ranked r\n                 LEFT JOIN projects.locations l ON l.location_uuid = r.location_uuid\n                 LEFT JOIN projects.machines m ON m.machine_uuid = l.machine_uuid\n                WHERE r.n <= $2\n                ORDER BY l.root_path NULLS LAST, r.location_uuid, r.last_seen DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "machine?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "root?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "session_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_seen",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "last_seen"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cwd",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "resolution",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "project_resolution"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "c04711eb0a8962726599d102dd4f2458767422792bf26bcb2f1acdaf872469ff"
+}

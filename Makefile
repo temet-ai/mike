@@ -1,4 +1,4 @@
-.PHONY: test-area rc-protocol-recordrc-protocol-check lint-mods test-mods bootstrap preflight build build-release test test-db test-all test-p test-t test-repo-fast test-frontend-fast test-frontend test-e2e test-scripts test-repo test-timing lint fmt fmt-check deny check gate-quick install spa ast-grep-report mcp-fallback-report fidelity gate-tests doc-animations doc-recordings arch-check help
+.PHONY: rust-toolchain test-area rc-protocol-record rc-protocol-check lint-mods test-mods bootstrap preflight build build-release test test-db test-all test-p test-t test-repo-fast test-frontend-fast test-frontend test-e2e test-scripts test-repo test-timing lint fmt fmt-check deny check gate-quick install spa ast-grep-report mcp-fallback-report fidelity doc-animations doc-recordings help
 
 INSTALL_DIR     ?= $(HOME)/.local/bin
 CARGO_TARGET_DIR ?= $(CURDIR)/target
@@ -14,6 +14,13 @@ bootstrap:
 ## instead of failing cryptically. Set MIKE_SKIP_TOOLCHAIN_BOOTSTRAP=1 to skip.
 preflight:
 	@./scripts/lib/preflight-toolchain.sh
+
+## Internal: install the Rust toolchain pinned by rust-toolchain.toml (no-op when present).
+## For the targets that call cargo directly instead of through scripts/cx.
+rust-toolchain:
+	@./scripts/lib/rust-toolchain.sh
+
+fmt fmt-check deny: | rust-toolchain
 
 # Every compile/link path self-heals the toolchain first (order-only prereq so
 # it never forces a rebuild). See scripts/lib/preflight-toolchain.sh.
@@ -93,7 +100,7 @@ test-db:
 	./scripts/check-test-tiers --require-db
 	CARGO_TARGET_DIR=$(CARGO_TARGET_DIR) ./scripts/cx nextest run --all --profile db
 
-## Everything — fast tier + DB tier. What CI runs.
+## Everything — fast tier + DB tier. What scripts/nightly-tests runs.
 test-all: test-mods
 	./scripts/check-test-tiers --require-db
 	CARGO_TARGET_DIR=$(CARGO_TARGET_DIR) ./scripts/cx nextest run --all --profile ci
@@ -126,7 +133,7 @@ test-frontend:
 test-e2e:
 	@./scripts/test-suite e2e
 
-## Commit-gate and docs-agent regression tests.
+## Script and docs-agent regression tests.
 test-scripts:
 	@./scripts/test-suite scripts
 
@@ -184,7 +191,7 @@ deny:
 	cargo deny check || { echo "deny: advisory fetch failed; checking against the cached advisory database" >&2; cargo deny --offline check; }
 
 ## Full pre-completion gate: fmt-check + lint + ALL tests (fast + DB) + deny.
-check: fmt-check lint test-all deny gate-tests
+check: fmt-check lint test-all deny
 
 ## Quick gate for a fleet's start and its pushed commits: format and compile only.
 ## The full gate (`check`) runs once, when the work is finished.
@@ -205,10 +212,6 @@ mcp-fallback-report:
 ## Run the inspection-fidelity self-check (scripts/fidelity-check): prints CLEAN or the hits.
 fidelity:
 	@./scripts/fidelity-check
-
-## Run the commit-gate regression suite (fidelity-check scope + G3/G6 commit scope).
-gate-tests:
-	@./scripts/test-commit-gates
 
 ## Run a gate (default: check) and print a verdict that survives a pipe. Optional: make gate T=test-all
 T ?= check

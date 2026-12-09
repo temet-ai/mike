@@ -10,7 +10,7 @@ pub mod scan;
 pub mod snapshot;
 pub mod write;
 
-pub use snapshot::{LocationRoot, OpenCardRow};
+pub use snapshot::OpenCardRow;
 
 pub const DECISION_CAP: i64 = 3;
 pub const NOTE_CAP: i64 = 2;

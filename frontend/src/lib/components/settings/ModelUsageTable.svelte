@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatClockAbsolute, formatCompactCount, formatRelative } from '$lib/time';
+	import { formatSastStamp, formatCompactCount, formatRelative } from '$lib/time';
 	import type { ModelUsageRow } from '$lib/api/usage';
 
 	interface Props {
@@ -35,14 +35,16 @@
 				<div class="mut-error" role="alert" data-augmented-ui="tl-clip br-clip border">
 					<p class="mut-error-msg">Could not load model usage: {error}</p>
 					{#if onRetry}
-						<span class="mut-retry-backing"
-							><button
+						<span class="mut-retry-backing">
+							<button
 								type="button"
 								class="mut-retry"
 								data-augmented-ui="tr-clip bl-clip border"
-								onclick={() => onRetry?.()}>Retry</button
-							></span
-						>
+								onclick={() => onRetry?.()}
+							>
+								Retry
+							</button>
+						</span>
 					{/if}
 				</div>
 			{:else if rows === null}
@@ -73,24 +75,24 @@
 											{row.model}
 										{/if}
 									</td>
-									<td class="mut-td mut-td--num" title={exact(row.requests)}
-										>{formatCompactCount(row.requests)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.input_tokens)}
-										>{formatCompactCount(row.input_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.output_tokens)}
-										>{formatCompactCount(row.output_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.cache_creation_tokens)}
-										>{formatCompactCount(row.cache_creation_tokens)}</td
-									>
-									<td class="mut-td mut-td--num" title={exact(row.cache_read_tokens)}
-										>{formatCompactCount(row.cache_read_tokens)}</td
-									>
-									<td class="mut-td mut-td--last" title={formatClockAbsolute(row.last_seen)}
-										>{formatRelative(row.last_seen)}</td
-									>
+									<td class="mut-td mut-td--num" title={exact(row.requests)}>
+										{formatCompactCount(row.requests)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.input_tokens)}>
+										{formatCompactCount(row.input_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.output_tokens)}>
+										{formatCompactCount(row.output_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.cache_creation_tokens)}>
+										{formatCompactCount(row.cache_creation_tokens)}
+									</td>
+									<td class="mut-td mut-td--num" title={exact(row.cache_read_tokens)}>
+										{formatCompactCount(row.cache_read_tokens)}
+									</td>
+									<td class="mut-td mut-td--last" title={formatSastStamp(row.last_seen)}>
+										{formatRelative(row.last_seen)}
+									</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -136,7 +138,7 @@
 	.mut-desc {
 		margin: 6px 0 0;
 		padding: 0 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -148,13 +150,13 @@
 
 	.mut-unavailable-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
 	.mut-loading {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.55;
 	}
@@ -207,7 +209,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition: color 100ms ease-out;
 	}
@@ -227,14 +229,14 @@
 		border-collapse: collapse;
 		table-layout: auto;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.mut-th {
 		padding: 8px 12px;
 		text-align: right;
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;

@@ -1,13 +1,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use uuid::Uuid;
+
 use crate::base_state::BaseState;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 use super::InjectedBlockRegistry;
 use super::splice::InjectedBlocks;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 const EXPIRE_EVERY: Duration = Duration::from_secs(600);
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("injected_replay_store", Cadence::Every(EXPIRE_EVERY));
 
 fn stored_identity(identity: u64) -> i64 {
     i64::from_be_bytes(identity.to_be_bytes())
@@ -28,7 +35,7 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
         record.tail().to_vec(),
     );
     state.tracker.clone().spawn(async move {
-        let Some(machine) = state.resolve_host_machine_uuid().await else {
+        let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             return;
         };
         if let Err(err) = persist
@@ -41,6 +48,86 @@ pub fn persist(state: &BaseState, lane: &str, record: &InjectedBlocks) {
     });
 }
 
+pub async fn restore_stored(
+    persist: &PersistHandle,
+    machine: Uuid,
+    registry: &InjectedBlockRegistry,
+) -> Result<usize, PersistError> {
+    let rows = persist
+        .proxy()
+        .live_injected_replay_records(machine)
+        .await?;
+    let loaded = rows.len();
+    for row in rows {
+        if let Some(record) =
+            InjectedBlocks::restored(loaded_identity(row.message_identity), row.tail)
+        {
+            registry.restore(&row.lane, record);
+        }
+    }
+    Ok(loaded)
+}
+
+pub async fn keep_lanes_in_use(
+    persist: &PersistHandle,
+    machine: Uuid,
+    registry: &InjectedBlockRegistry,
+) -> Result<u64, PersistError> {
+    let lanes = registry.take_lanes_in_use();
+    let kept = persist
+        .proxy()
+        .keep_injected_replay_records(machine, &lanes)
+        .await;
+    if kept.is_err() {
+        registry.mark_in_use(lanes);
+    }
+    kept
+}
+
+pub async fn expire_unused(
+    persist: &PersistHandle,
+    machine: Uuid,
+    registry: &InjectedBlockRegistry,
+) -> Result<usize, PersistError> {
+    let expired: Vec<(String, u64)> = persist
+        .proxy()
+        .expire_injected_replay_records(machine)
+        .await?
+        .into_iter()
+        .map(|row| (row.lane, loaded_identity(row.message_identity)))
+        .collect();
+    registry.forget(&expired);
+    Ok(expired.len())
+}
+
+fn warn_keep_failed(err: &PersistError) {
+    tracing::warn!(error = %err, "injected replay: could not keep the records of lanes in use, so none expire this round");
+}
+
+fn warn_expire_failed(err: &PersistError) {
+    tracing::warn!(error = %err, "injected replay: could not expire old records");
+}
+
+pub async fn sweep(persist: &PersistHandle, machine: Uuid, registry: &InjectedBlockRegistry) {
+    let _ = sweep_once(persist, machine, registry).await;
+}
+
+async fn sweep_once(
+    persist: &PersistHandle,
+    machine: Uuid,
+    registry: &InjectedBlockRegistry,
+) -> Result<(), PersistError> {
+    if let Err(err) = keep_lanes_in_use(persist, machine, registry).await {
+        warn_keep_failed(&err);
+        return Err(err);
+    }
+    if let Err(err) = expire_unused(persist, machine, registry).await {
+        warn_expire_failed(&err);
+        return Err(err);
+    }
+    Ok(())
+}
+
 pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBlockRegistry>) {
     let state = state.clone();
     let shutdown = state.shutdown();
@@ -48,22 +135,16 @@ pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBloc
         let Some(persist) = state.persist().cloned() else {
             return;
         };
-        let Some(machine) = state.resolve_host_machine_uuid().await else {
+        let Some(machine) = state.persist().and_then(PersistHandle::host_machine) else {
             tracing::warn!(
                 "injected replay: no machine identity, so stored records are not loaded"
             );
+            crate::worker_state::declined(Some(&persist), WORKER, Skip::NoHostMachine);
             return;
         };
-        match persist.proxy().live_injected_replay_records(machine).await {
-            Ok(rows) => {
-                let loaded = rows.len();
-                for row in rows {
-                    if let Some(record) =
-                        InjectedBlocks::restored(loaded_identity(row.message_identity), row.tail)
-                    {
-                        registry.restore(&row.lane, record);
-                    }
-                }
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
+        match restore_stored(&persist, machine, &registry).await {
+            Ok(loaded) => {
                 tracing::info!(loaded, "injected replay: restored the last hour's records");
             }
             Err(err) => {
@@ -71,20 +152,28 @@ pub fn spawn_injected_replay_store(state: &BaseState, registry: Arc<InjectedBloc
             }
         }
         loop {
-            if let Err(err) = persist
-                .proxy()
-                .expire_injected_replay_records(machine)
-                .await
-            {
-                tracing::warn!(error = %err, "injected replay: could not expire old records");
+            record.started();
+            let pass = Ran::scheduled(false, DueReason::Scheduled);
+            match sweep_once(&persist, machine, &registry).await {
+                Ok(()) => record.ran(pass).await,
+                Err(err) => record.failed(&err.to_string(), pass).await,
             }
             tokio::select! {
-                () = shutdown.cancelled() => return,
+                () = shutdown.cancelled() => {
+                    if let Err(err) = keep_lanes_in_use(&persist, machine, &registry).await {
+                        warn_keep_failed(&err);
+                    }
+                    return;
+                }
                 () = tokio::time::sleep(EXPIRE_EVERY) => {}
             }
         }
     });
 }
+
+#[cfg(test)]
+#[path = "store_db_tests.rs"]
+mod store_db_tests;
 
 #[cfg(test)]
 mod tests {

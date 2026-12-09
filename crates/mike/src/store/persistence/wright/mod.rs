@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 
+mod cause_groups;
 mod checks;
 pub(crate) mod conversation;
 pub(crate) mod conversation_steers;
@@ -16,12 +17,24 @@ pub(crate) mod remedies;
 
 mod repairs;
 mod triage;
+mod triage_operator;
 
+#[cfg(test)]
+mod engineer_limits_memo_tests;
+#[cfg(test)]
+mod followups_handoff_tests;
+#[cfg(test)]
+mod followups_memo_tests;
 #[cfg(test)]
 mod followups_tests;
 #[cfg(test)]
+mod followups_waiting_tests;
+#[cfg(test)]
+mod investigations_backoff_tests;
+#[cfg(test)]
 mod triage_tests;
 
+pub(crate) use cause_groups::GroupWrite;
 pub(crate) use fix_batches::{BatchFix, BatchUpdate, FixBatchRow};
 pub(crate) use followups::{FollowupRow, NewFollowup, RootCausePick};
 pub(crate) use followups_flow::{Fixer, FollowupLimits, FollowupLimitsPatch};
@@ -32,8 +45,9 @@ pub(crate) use investigations::{
 };
 pub(crate) use log_lines::{LogLineRow, NewLogLine};
 pub(crate) use remedies::{RemedyPatch, RemedyRow};
-pub(crate) use repairs::{ClaimedRepair, RepairFilter, RepairRow, RepairUpdate};
-pub(crate) use triage::{Merged, RecurringCause, WaitingCause};
+pub(crate) use repairs::{ClaimedRepair, Following, RepairFilter, RepairRow, RepairUpdate};
+pub(crate) use triage::{CauseRow, Merged, RecurringCause, WaitingCause};
+pub(crate) use triage_operator::{CausePatch, MergeOutcome, PatchOutcome, SeparateOutcome};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct CheckRow {
@@ -101,6 +115,7 @@ pub(crate) struct ProblemRow {
     pub(crate) source: String,
     pub(crate) scope: String,
     pub(crate) resource: String,
+    pub(crate) statement: Option<String>,
     pub(crate) state: String,
     pub(crate) opened_at: DateTime<Utc>,
     pub(crate) last_seen_at: DateTime<Utc>,

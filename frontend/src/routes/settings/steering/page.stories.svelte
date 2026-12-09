@@ -301,7 +301,9 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					enabled = JSON.parse(init.body).enabled ?? true;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = FEATURES.find((f) => f.key === key);
 			return json({
@@ -349,7 +351,9 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					value = JSON.parse(init.body).value;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = SETTINGS.find((s) => s.key === key);
 			if (key === 'steerer.model') modelPatches.push(value);
@@ -374,7 +378,9 @@
 						const body = JSON.parse(init.body);
 						enabled = body.enabled ?? s.enabled;
 						model = body.model ?? s.model;
-					} catch {}
+					} catch {
+						// A request body that is not JSON leaves the default.
+					}
 				}
 				return json({
 					steerer: {
@@ -441,7 +447,6 @@
 		await expect(canvasElement.textContent).toContain('Refocus');
 		await expect(canvasElement.textContent).toContain('Verifier');
 		await expect(canvasElement.querySelectorAll('[role="switch"]').length).toBeGreaterThan(0);
-		await expect(canvasElement.textContent).toContain('Global');
 		await expect(canvasElement.textContent).toContain('/Users/dev/projects/my-project');
 		await expect(canvasElement.textContent).toContain('openai/gpt-5.6-luna');
 		await expect(canvasElement.textContent).toContain('moonshotai/kimi-k2.7-code');
@@ -449,9 +454,11 @@
 			0
 		);
 
-		await expect(canvasElement.textContent).toContain('Which model judges each turn');
+		await expect(canvasElement.querySelector('#steerer .st-model-label')?.textContent).toBe(
+			'Model'
+		);
 		await expect(canvasElement.textContent).toContain(
-			'Every turn of an enrolled session is sent to this model.'
+			'Judges every turn of an enrolled session, billed per call through OpenRouter.'
 		);
 		const nowBanner = canvasElement.querySelector('.mt-now');
 		await expect(nowBanner).not.toBeNull();
@@ -463,12 +470,8 @@
 			'openai/gpt-5.6-luna'
 		);
 
-		const modelBadges = canvasElement.querySelectorAll('.st-fleet-model-badge');
-		await expect(modelBadges.length).toBe(2);
-		await expect(Array.from(modelBadges).map((b) => b.textContent?.trim())).toEqual([
-			'inherit',
-			'override'
-		]);
+		// Only a steerer with its own model names it; the inheriting one shows nothing to repeat.
+		await expect(canvasElement.querySelectorAll('.st-fleet-model').length).toBe(1);
 		await expect(canvasElement.textContent).toContain('google/gemini-3.8-flash');
 
 		function openPicker(): HTMLElement {
@@ -539,23 +542,21 @@
 				'button[aria-label="Enable Session judge — scores whole sessions"]'
 			)
 		).toBeNull();
-		await expect(canvasElement.textContent).toContain('Workers page');
 		await expect(canvasElement.querySelector('a[href*="/settings/workers"]')).not.toBeNull();
 
 		await expect(
-			canvasElement.querySelector(
-				'[aria-label="Turning it off takes about a minute, with no restart. Turning it back on needs a restart."]'
-			)
-		).not.toBeNull();
-		const steererSwitch = canvasElement.querySelector(
-			'button[aria-label="Enable Steerer — acts on live sessions"]'
-		);
+			canvasElement.querySelector('#steerer .cfg-sec-head [data-slot="applies-tag"]')
+		).toBeNull();
+		const steererSwitch = canvasElement.querySelector('button[aria-label="Enable steerer"]');
 		await expect(steererSwitch?.getAttribute('aria-checked')).toBe('true');
 
 		await expect(canvasElement.textContent).toContain('Refocus');
-		await expect(canvasElement.textContent).toContain('Refocus: enabled');
-		await expect(canvasElement.textContent).toContain('Refocus: confidence threshold');
-		await expect(canvasElement.textContent).toContain('Refocus: debounce turns');
+		await expect(
+			canvasElement.querySelector('.st-subsec-head [data-slot="applies-tag"]')?.textContent
+		).toBe('On restart');
+		await expect(canvasElement.textContent).toContain('Confidence threshold');
+		await expect(canvasElement.textContent).toContain('Debounce turns');
+		await expect(canvasElement.textContent).not.toContain('Refocus: ');
 		await expect(canvasElement.textContent).not.toContain('Correction classifier');
 		await expect(canvasElement.textContent).toContain('OpenRouter API key env var');
 		const keyEnvInput = canvasElement.querySelector(
@@ -594,15 +595,13 @@
 			.getAllByLabelText('Model')
 			.find((el): el is HTMLSelectElement => el instanceof HTMLSelectElement);
 		await expect(modelSelect?.value).toBe('claude/sonnet');
-		await expect(canvasElement.textContent).toContain('runs on your own Claude plan');
+		await expect(canvasElement.textContent).toContain('on your own Claude plan');
 		await expect(canvasElement.textContent).not.toContain('billed per call');
 		await expect(canvasElement.textContent).not.toContain('Needs an OpenRouter key');
 		await expect(canvasElement.textContent).not.toContain('OpenRouter API key');
 		await expect(canvasElement.querySelector('.mt-now')).toBeNull();
 		await expect(
-			canvasElement
-				.querySelector('button[aria-label="Enable Steerer — acts on live sessions"]')
-				?.hasAttribute('disabled')
+			canvasElement.querySelector('button[aria-label="Enable steerer"]')?.hasAttribute('disabled')
 		).toBe(false);
 
 		// Browsing OpenRouter shows its paid catalogue but saves nothing.

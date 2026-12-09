@@ -44,6 +44,10 @@ pub fn default_mailbox_max_deliveries_per_turn() -> i64 {
     5
 }
 
+pub fn default_mailbox_send_answer_ms() -> u64 {
+    100
+}
+
 pub fn default_workspace_reap_interval_secs() -> u64 {
     120
 }
@@ -166,6 +170,7 @@ impl Default for ProxyConfig {
             mailbox_redelivery_backoff_cap_secs: default_mailbox_redelivery_backoff_cap_secs(),
             mailbox_delivery_ttl_minutes: default_mailbox_delivery_ttl_minutes(),
             mailbox_max_deliveries_per_turn: default_mailbox_max_deliveries_per_turn(),
+            mailbox_send_answer_ms: default_mailbox_send_answer_ms(),
             mailbox_reject_send_to_ended_session: true,
             workspace_reap_interval_secs: default_workspace_reap_interval_secs(),
             embedding: crate::analysis::EmbeddingConfig::default(),

@@ -4,7 +4,10 @@ import {
 	formatClockLabel,
 	formatClockAbsolute,
 	formatCompactCount,
-	formatTimeSpent
+	formatSpan,
+	formatDuration,
+	formatTimeSpent,
+	formatSastStamp
 } from './time';
 
 describe('formatUptime', () => {
@@ -29,12 +32,12 @@ describe('formatClockLabel', () => {
 		expect(formatClockLabel('2026-07-10T09:05:00', NOW)).toBe('09:05');
 	});
 
-	it('renders yesterday as "Yst HH:MM"', () => {
-		expect(formatClockLabel('2026-07-09T21:00:00', NOW)).toBe('Yst 21:00');
+	it('renders yesterday with its date', () => {
+		expect(formatClockLabel('2026-07-09T21:00:00', NOW)).toBe('9 Jul · 21:00');
 	});
 
 	it('renders older timestamps as "Mon D · HH:MM"', () => {
-		expect(formatClockLabel('2026-07-08T15:00:00', NOW)).toBe('Jul 8 · 15:00');
+		expect(formatClockLabel('2026-07-08T15:00:00', NOW)).toBe('8 Jul · 15:00');
 	});
 
 	it('renders "—" for unparseable input', () => {
@@ -45,7 +48,7 @@ describe('formatClockLabel', () => {
 
 describe('formatClockAbsolute', () => {
 	it('renders "Mon D, HH:MM"', () => {
-		expect(formatClockAbsolute('2026-07-08T15:00:00')).toBe('Jul 8, 15:00');
+		expect(formatClockAbsolute('2026-07-08T15:00:00')).toBe('8 Jul, 15:00');
 	});
 
 	it('renders empty string for unparseable input', () => {
@@ -81,34 +84,55 @@ describe('formatCompactCount', () => {
 });
 
 describe('formatTimeSpent', () => {
-	it('keeps one decimal under ten seconds', () => {
+	it('keeps one decimal under ten seconds only when it is not zero', () => {
+		expect(formatTimeSpent(0)).toBe('0 s');
 		expect(formatTimeSpent(0.4)).toBe('0.4 s');
+		expect(formatTimeSpent(1)).toBe('1 s');
 		expect(formatTimeSpent(9.3)).toBe('9.3 s');
 	});
 
-	it('uses whole seconds under a minute', () => {
-		expect(formatTimeSpent(49)).toBe('49 s');
+	it('uses whole seconds, then minutes, then hours and minutes', () => {
 		expect(formatTimeSpent(9.97)).toBe('10 s');
-	});
-
-	it('uses minutes and padded seconds under an hour', () => {
-		expect(formatTimeSpent(308)).toBe('5 min 08 s');
-		expect(formatTimeSpent(544)).toBe('9 min 04 s');
-	});
-
-	it('rounds before choosing the unit', () => {
-		expect(formatTimeSpent(59.6)).toBe('1 min 00 s');
-		expect(formatTimeSpent(3_599.6)).toBe('1.0 h');
-	});
-
-	it('uses one decimal hours up to a hundred, whole hours after', () => {
-		expect(formatTimeSpent(24.8 * 3_600)).toBe('24.8 h');
-		expect(formatTimeSpent(108 * 3_600)).toBe('108 h');
-		expect(formatTimeSpent(99.97 * 3_600)).toBe('100 h');
+		expect(formatTimeSpent(29)).toBe('29 s');
+		expect(formatTimeSpent(345)).toBe('5 min 45 s');
+		expect(formatTimeSpent(3_720)).toBe('1 h 2 min');
+		expect(formatTimeSpent(5_220)).toBe('1 h 27 min');
+		expect(formatTimeSpent(67_860)).toBe('18 h 51 min');
 	});
 
 	it('clamps negative and non-finite input to zero', () => {
-		expect(formatTimeSpent(-5)).toBe('0.0 s');
-		expect(formatTimeSpent(Number.NaN)).toBe('0.0 s');
+		expect(formatTimeSpent(-5)).toBe('0 s');
+		expect(formatTimeSpent(Number.NaN)).toBe('0 s');
+	});
+});
+
+describe('formatDuration', () => {
+	it('reads milliseconds in the same style', () => {
+		expect(formatDuration(0)).toBe('0 s');
+		expect(formatDuration(1_000)).toBe('1 s');
+		expect(formatDuration(29_000)).toBe('29 s');
+		expect(formatDuration(345_000)).toBe('5 min 45 s');
+		expect(formatDuration(24_000_000)).toBe('6 h 40 min');
+	});
+});
+
+describe('formatSastStamp', () => {
+	it('shows an ISO instant on the South African clock with its zone named', () => {
+		expect(formatSastStamp('2026-12-04T17:19:43.362242Z')).toBe('19:19 SAST, 4 Dec');
+	});
+	it('says Unknown for a missing instant', () => {
+		expect(formatSastStamp(null)).toBe('Unknown');
+	});
+});
+
+describe('formatSpan', () => {
+	it('uses one style from seconds to hours', () => {
+		expect(formatSpan(42)).toBe('42 s');
+		expect(formatSpan(3_358)).toBe('55 min 58 s');
+		expect(formatSpan(345)).toBe('5 min 45 s');
+		expect(formatSpan(360)).toBe('6 min');
+		expect(formatSpan(0)).toBe('0 s');
+		expect(formatSpan(3_720)).toBe('1 h 2 min');
+		expect(formatSpan(7_200)).toBe('2 h');
 	});
 });

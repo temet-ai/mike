@@ -2,20 +2,21 @@
 title: GitHub Actions Workflows
 status: active
 created: 2026-06-28
-updated: 2026-11-06
+updated: 2026-11-20
 summary: Reference for the GitHub Actions workflows in mike - which repository runs which, triggers, purpose, loop guards, and operational notes.
 ---
 
 # GitHub Actions Workflows
 
-Seven workflows live in `.github/workflows/`. Actions is enabled on the
+Ten workflows live in `.github/workflows/`. Actions is enabled on the
 public repository `temet-ai/mike` and disabled on the private development repository
 ([`RELEASE_SOURCE_GATES.md`](RELEASE_SOURCE_GATES.md#hosted-ci-today)),
 so nothing here runs privately: the workflows run only on the public repository.
 
 Four are CI gates (pull requests, and pushes to `main` for three of them); one is an
 advisory usability gate on frontend PRs; two are release workflows (a tag-triggered
-alpha build and a manual candidate source-gate run).
+alpha build and a manual candidate source-gate run); three are listed at the end
+(`dependency-review.yml`, `docs-agent.yml`, `deps-agent.yml`).
 
 ---
 
@@ -43,9 +44,8 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 
 | Where | What |
 |---|---|
-| Before a commit | The staged files: secret scan, Rust and frontend formatting (fixed for you), the 500-line limit, ESLint errors on added lines |
-| Before a push | `scripts/pre-push-check`, for what changed: secret scan, SAST, the crate-split ratchet (`crate-plan --check`, `schema-plan --check`), clippy and structural lint, `scripts/test-area` (plus the fast Rust tier for a change no area owns), frontend typecheck and unit tests, cargo-deny when the lockfile changed |
-| Nightly, on the machine that turns it on | `scripts/nightly-tests` (systemd user timer `mike-dev-nightly-tests`, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`): `make test-all`, every Rust tier, at `origin/main` in `.claude/worktrees/nightly` |
+| Before a commit or a push | Nothing; there are no git hooks |
+| Nightly, on the machine that turns it on | `scripts/nightly-tests` (systemd user timer `mike-dev-nightly-tests`, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`): `scripts/lint-rust` and `make test-all`, every Rust tier, at `origin/main` in `.claude/worktrees/nightly` |
 | Push to `main` | Rust `lint` and `fast`; frontend `checks` |
 | Pull request | Those plus `integration`, the DB tier in three shards with `cargo sqlx prepare --check` on shard 1, and frontend `storybook` |
 | Nightly | Rust `lint`, `fast` and `integration` |
@@ -53,13 +53,6 @@ through `release-alpha.yml`, `workflow_dispatch` and `workflow_call`.
 
 A failure in `lint` does not stop the tests, and the reverse. Setup shared by the jobs is
 in `.github/actions/rust-setup`.
-
-Rust and frontend changes land through a pull request; docs and scripts may be pushed
-directly. GitHub cannot require a pull request for some paths only, and requiring checks on
-`main` would block every direct push, so the hook refuses a direct Rust or frontend push and
-the `direct` job fails and runs the integration shards on any Rust commit that gets past it.
-Fleet pushes skip the hook, because they have a 20 second limit and their own gates. ESLint
-is checked on added lines only, because the frontend has 823 older errors.
 
 **Concurrency:** `rust-quality-${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress` set for pull requests only. On a pull request only the latest push runs. On `main` a running job finishes and the newest push queues behind it, so a busy branch still gets a verdict (the caller's workflow name is in the group so a candidate run cannot cancel a main run).
 
@@ -98,8 +91,7 @@ svelte-check, unit, integration, and Storybook browser tests), then runs
 
 ## `e2e.yml`
 
-**Triggers:** PRs that touch `frontend/**` or the workflow file; every push to `main`;
-`workflow_dispatch` and `workflow_call` (the last two unfiltered).
+**Triggers:** `workflow_dispatch` and `workflow_call` (from `release-alpha.yml` on a tag).
 
 **What it does:** Installs pnpm + Playwright chromium (with OS deps) and runs `pnpm exec playwright test`.
 
@@ -125,9 +117,6 @@ svelte-check, unit, integration, and Storybook browser tests), then runs
    edits files or pushes.
 
 **Concurrency:** `ui-usability-${{ github.ref }}`, cancel-in-progress.
-
-**Setup:** add an `ANTHROPIC_API_KEY` repo secret to enable the `grade` job; the `gate` job runs
-regardless.
 
 The grep checks the `gate` job runs are written into `scripts/usability-gate.sh`, and the
 `grade` job's four rubric dimensions are written into the workflow's prompt; neither reads a
@@ -160,10 +149,7 @@ Code scanning is CodeQL default setup, configured in the repository's settings r
 workflow file. `dependency-review.yml` fails a pull request that adds a high or critical
 advisory.
 
----
-
-## Repository Actions settings (important)
-
-The workflows use external GitHub-hosted actions (`actions/checkout`, `dtolnay/rust-toolchain`, `taiki-e/install-action`, `Swatinem/rust-cache`, `pnpm/action-setup`, `actions/setup-python`, `actions/setup-node`).
-
-**The repo must have Actions permissions set to "Allow all actions and reusable workflows"** (Settings → Actions → General → Actions permissions). If this is changed to "Allow local actions only" or a restricted allowlist, every workflow fails immediately with `startup_failure` (zero jobs start, zero log output). This is not an outage — it is a settings misconfiguration. (The public repository is set to "all actions" with Actions enabled. The private development repository has Actions disabled altogether, so its workflows do not start at all.)
+`docs-agent.yml` runs on a push to `main` and opens a pull request with documentation updates
+([`development/docs-agent-pattern.md`](development/docs-agent-pattern.md)). `deps-agent.yml`
+runs on Mondays at 06:31 UTC and opens a pull request that fixes dependency advisories and
+deprecations.

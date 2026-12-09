@@ -79,7 +79,7 @@ pub async fn promote_question(
             .filter(|r| !r.trim().is_empty()),
         replaces_steerer_id: body.replaces_steerer_id,
         decided_via,
-        bundle_id: state.settings_overlay.load().bundles.steerer(steerer_id),
+        bundle_id: state.in_force.settings().bundles.steerer(steerer_id),
         source_json: &source_json,
     };
     match promote(persist, &req).await {

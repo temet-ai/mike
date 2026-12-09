@@ -32,14 +32,6 @@ pub fn health_section(report: Option<&DbCostReport>) -> Option<DbCostHealth> {
     })
 }
 
-pub fn apply_alarm(status: &'static str, report: Option<&DbCostReport>) -> &'static str {
-    if report.is_some_and(|r| r.status == ReportStatus::Degraded) {
-        "degraded"
-    } else {
-        status
-    }
-}
-
 pub fn capability_row(monitored: bool, report: Option<&DbCostReport>) -> CapabilityRow {
     let (state, detail, fix) = match report {
         None if !monitored => (

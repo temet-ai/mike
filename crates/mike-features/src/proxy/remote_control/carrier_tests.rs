@@ -18,7 +18,7 @@ async fn push_and_ack(
     let (session, intervention_uuid) = seed(handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
     assert!(deliver_or_enqueue(&deps, session, steerer_reminder(intervention_uuid)).await);
     sqlx::query("UPDATE remote_control.injections SET acked_at = $1")
         .bind(Utc::now() - acked_ago)
@@ -66,7 +66,7 @@ async fn first_request_after_the_ack_is_stamped_as_the_carrier() -> anyhow::Resu
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, intervention_uuid) = push_and_ack(&handle, Duration::seconds(1)).await?;
 
     let carrier = insert_request(&handle, session).await?;
@@ -104,7 +104,7 @@ async fn a_request_that_started_before_the_ack_is_not_the_carrier() -> anyhow::R
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, intervention_uuid) = push_and_ack(&handle, Duration::seconds(1)).await?;
 
     let started_before_ack = Utc::now() - Duration::seconds(5);
@@ -134,7 +134,7 @@ async fn an_ack_older_than_the_window_is_never_stamped() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, intervention_uuid) = push_and_ack(&handle, Duration::minutes(30)).await?;
 
     assert_eq!(

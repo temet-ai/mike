@@ -1,9 +1,8 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::held::{HeldTag, held_lesson_tags, is_held};
-use crate::conversation::EarlierTurns;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -18,7 +17,7 @@ pub struct DeliveredLesson {
 pub struct PromptLessons<'a> {
     pub snapshot: &'a LessonSnapshot,
     pub session_id: &'a str,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub prompt: &'a str,
     pub held: &'a [i64],
     pub held_versions: Option<&'a HashMap<i64, String>>,
@@ -27,28 +26,24 @@ pub struct PromptLessons<'a> {
     pub content_only: bool,
 }
 
-fn project_pool<'a>(
-    snapshot: &'a LessonSnapshot,
-    session_id: &str,
-    project_path: &str,
-) -> impl Iterator<Item = &'a InjectableLesson> + use<'a> {
-    let project = snapshot
-        .project_for_session(session_id, project_path)
-        .to_owned();
+fn project_pool(
+    snapshot: &LessonSnapshot,
+    project_id: Option<i64>,
+) -> impl Iterator<Item = &InjectableLesson> {
     snapshot
         .shared
         .iter()
-        .chain(snapshot.for_project(&project).iter())
+        .chain(snapshot.for_project(project_id).iter())
 }
 
 pub fn already_present_ids(
     snapshot: &LessonSnapshot,
     session_id: &str,
-    project_path: &str,
+    project_id: Option<i64>,
 ) -> Vec<i64> {
     let holdings = snapshot.relevance.holdings();
     let mut ids = Vec::new();
-    for lesson in project_pool(snapshot, session_id, project_path) {
+    for lesson in project_pool(snapshot, project_id) {
         let present =
             !lesson.route.is_injection() || holdings.holds(session_id, lesson.id, lesson.revision);
         if present && !ids.contains(&lesson.id) {
@@ -60,12 +55,11 @@ pub fn already_present_ids(
 
 pub fn revisions_of(
     snapshot: &LessonSnapshot,
-    session_id: &str,
-    project_path: &str,
+    project_id: Option<i64>,
     ids: &[i64],
 ) -> Vec<(i64, i32)> {
     let mut held = Vec::new();
-    for lesson in project_pool(snapshot, session_id, project_path) {
+    for lesson in project_pool(snapshot, project_id) {
         if ids.contains(&lesson.id) && !held.iter().any(|(id, _)| *id == lesson.id) {
             held.push((lesson.id, lesson.revision));
         }
@@ -75,12 +69,11 @@ pub fn revisions_of(
 
 pub fn client_held(
     snapshot: &LessonSnapshot,
-    session_id: &str,
-    project_path: &str,
+    project_id: Option<i64>,
     held_versions: &HashMap<i64, String>,
 ) -> Vec<(i64, i32)> {
     let mut held = Vec::new();
-    for lesson in project_pool(snapshot, session_id, project_path) {
+    for lesson in project_pool(snapshot, project_id) {
         let current = held_versions.get(&lesson.id) == Some(&revision(lesson));
         if current && !held.iter().any(|(id, _)| *id == lesson.id) {
             held.push((lesson.id, lesson.revision));
@@ -91,17 +84,15 @@ pub fn client_held(
 
 pub fn tagged_in_body(
     snapshot: &LessonSnapshot,
-    session_id: &str,
-    project_path: &str,
+    project_id: Option<i64>,
     body: &[u8],
-    earlier: &EarlierTurns,
 ) -> Vec<(i64, i32)> {
-    let tags = held_lesson_tags(body, earlier);
+    let tags = held_lesson_tags(body);
     if tags.is_empty() {
         return Vec::new();
     }
     let mut held = Vec::new();
-    for lesson in project_pool(snapshot, session_id, project_path) {
+    for lesson in project_pool(snapshot, project_id) {
         if is_held(&tags, lesson) && !held.iter().any(|(id, _)| *id == lesson.id) {
             held.push((lesson.id, lesson.revision));
         }
@@ -113,7 +104,7 @@ pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
     let PromptLessons {
         snapshot,
         session_id,
-        project_path,
+        project_id,
         prompt,
         held,
         held_versions,
@@ -122,7 +113,7 @@ pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
         content_only,
     } = request;
     let mut seen = std::collections::HashSet::new();
-    let candidates: Vec<_> = project_pool(snapshot, session_id, project_path)
+    let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| lesson.route.is_injection() && !is_held(held_tags, lesson))
         .filter(|lesson| {
             held_versions.map_or_else(
@@ -131,12 +122,12 @@ pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
             )
         })
         .filter(|lesson| !content_only || !snapshot.withholds_content(lesson))
+        .filter(|lesson| !crate::reminders::supply_floor::is_held(session_id, lesson.id))
         .filter(|lesson| seen.insert(lesson.id))
         .collect();
     let chosen = snapshot
         .relevance
         .select(&candidates, session_id, prompt, limit);
-    snapshot.relevance.delivered(session_id, &chosen);
     chosen
         .into_iter()
         .map(|lesson| DeliveredLesson {
@@ -155,17 +146,28 @@ fn revision(lesson: &InjectableLesson) -> String {
     ))
 }
 
+pub fn known_topics(snapshot: &LessonSnapshot, project_id: Option<i64>) -> BTreeSet<String> {
+    project_pool(snapshot, project_id)
+        .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter_map(|lesson| lesson.topic.clone())
+        .collect()
+}
+
 pub fn catalog_for_prompt(
     snapshot: &LessonSnapshot,
     session: &str,
-    project: &str,
+    project_id: Option<i64>,
     prompt: &str,
 ) -> Vec<String> {
-    let candidates: Vec<_> = snapshot
-        .shared
-        .iter()
-        .chain(snapshot.for_project(snapshot.project_for_session(session, project)))
+    let holdings = snapshot.relevance.holdings();
+    let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter(|lesson| {
+            lesson
+                .topic
+                .as_deref()
+                .is_none_or(|topic| !holdings.holds_topic(session, topic))
+        })
         .collect();
     let selected = snapshot.relevance.select(&candidates, session, prompt, 3);
     let mut topics: Vec<_> = selected

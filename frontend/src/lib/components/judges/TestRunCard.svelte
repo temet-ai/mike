@@ -8,13 +8,14 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import type { BundleDto, EvalGateDto, EvalRunDto } from '$lib/api/evalRuns';
 	import { Button } from '$lib/components/ui/button';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { formatWhen } from '$lib/components/eval/evalReview';
 	import {
 		JUDGE_NAME,
-		LABELLING_QUERY,
+		labellingHref as labellingHrefFor,
 		QUESTION_NAME,
 		configurationLine,
 		gateBarLines,
@@ -59,12 +60,14 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 	const session = $derived(role === 'session_judge' ? sessionScore(run) : null);
 	const questions: QuestionKey[] = ['reaction', 'delivery'];
 
-	function runHref(id: number): string {
+	function runHref(id: number): ResolvedPathname {
 		return resolve(`sessions/labelling/accuracy/${id}` as `sessions/labelling/accuracy/${string}`);
 	}
 
-	function reviewHref(key: QuestionKey): string {
-		return `${resolve(`sessions/labelling/accuracy/${run.id}/review` as `sessions/labelling/accuracy/${string}/review`)}?mode=${key}`;
+	function reviewHref(key: QuestionKey): ResolvedPathname {
+		return resolve(
+			`sessions/labelling/accuracy/${run.id}/review?mode=${key}` as `sessions/labelling/accuracy/${string}/review?${string}`
+		);
 	}
 
 	function nameOf(id: number): string {
@@ -72,16 +75,16 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 		return found ? runName(found) : 'an earlier accuracy run';
 	}
 
-	const labellingHref = $derived(`${resolve('/sessions/labelling')}${LABELLING_QUERY[role]}`);
+	const labellingHref = $derived(labellingHrefFor(role));
 
 	const regression = $derived(gate?.report?.regression?.corrected ?? null);
 </script>
 
 <article class="trc edge mech-group" data-testid="test-run-card" data-run={run.id}>
 	<div class="band-hd band-hd--static">
-		<svelte:element this={titleLevel} class="machine trc-title"
-			><a class="trc-link" href={runHref(run.id)}>{runName(run)}</a></svelte:element
-		>
+		<svelte:element this={titleLevel} class="machine trc-title">
+			<a class="trc-link" href={runHref(run.id)}>{runName(run)}</a>
+		</svelte:element>
 		{#if status}<span class="band-hd__meta">{status}</span>{/if}
 	</div>
 	<div class="band-body trc-body">
@@ -90,8 +93,9 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 			<dd><a class="trc-link" href={labellingHref}>{JUDGE_NAME[role]}</a></dd>
 			<dt class="machine">Configuration</dt>
 			<dd>
-				<a class="trc-link" href={labellingHref}>Configuration {run.bundle_id}</a
-				>{#if inUse}&nbsp;(in use){/if} · {config}
+				<a class="trc-link" href={labellingHref}>
+					Configuration {run.bundle_id}
+				</a>{#if inUse}&nbsp;(in use){/if} · {config}
 			</dd>
 			<dt class="machine">Measured on</dt>
 			<dd>{turnSetWords(run)}</dd>
@@ -102,8 +106,9 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 			{#if run.repeat_of_run_id !== null}
 				<dt class="machine">Repeat of</dt>
 				<dd>
-					<a class="trc-link" href={runHref(run.repeat_of_run_id)}>{nameOf(run.repeat_of_run_id)}</a
-					>, to see how much the result moves by chance
+					<a class="trc-link" href={runHref(run.repeat_of_run_id)}>
+						{nameOf(run.repeat_of_run_id)}
+					</a>, to see how much the result moves by chance
 				</dd>
 			{/if}
 		</dl>
@@ -150,19 +155,19 @@ in the URL. Used on Labelling accuracy (one card per run) and at the top of a ru
 
 		{#if gate}
 			<button type="button" class="trc-toggle" aria-expanded={open} onclick={() => (open = !open)}>
-				<DisclosureMarker {open} size={10} /><span
-					>{gate.verdict === 'pass' ? 'Passed' : 'Did not pass'} the accuracy bar set for being put in
-					use{#if gate.candidate_run_id !== run.id}, checked on the run this one repeats{/if}</span
-				>
+				<DisclosureMarker {open} size={10} /><span>
+					{gate.verdict === 'pass' ? 'Passed' : 'Did not pass'} the accuracy bar set for being put in
+					use{#if gate.candidate_run_id !== run.id}, checked on the run this one repeats{/if}
+				</span>
 			</button>
 			{#if open}
 				<ul class="trc-gate" data-testid="accuracy-bar">
 					{#each gateBarLines(gate) as line (line)}<li>{line}</li>{/each}
 					{#if regression && gate.baseline_run_id}
 						<li>
-							Against <a class="trc-link" href={runHref(gate.baseline_run_id)}
-								>{nameOf(gate.baseline_run_id)}</a
-							>
+							Against <a class="trc-link" href={runHref(gate.baseline_run_id)}>
+								{nameOf(gate.baseline_run_id)}
+							</a>
 							it gained {regression.gained ?? 0} turns labelled Corrected and lost {regression.lost ??
 								0}.
 						</li>

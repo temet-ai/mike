@@ -45,6 +45,8 @@ export interface CacheBreak {
 	request_id: number;
 	session_id: string;
 	session_title: string | null;
+	session_cwd?: string | null;
+	session_project?: string | null;
 	prev_request_id: number;
 	source_request_id: number | null;
 	kind: CacheBreakKind;

@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT session_id AS \"session_id!\", session_uuid AS \"session_uuid!\",\n                      machine_uuid, machine_name, location_uuid, root_path,\n                      project_id AS \"project_id!\", project_uuid AS \"project_uuid!\",\n                      project_resolution AS \"resolution!\"\n                 FROM sessions.session_places\n                WHERE session_id = ANY($1)\n                ORDER BY session_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "machine_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "machine_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "machine_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "machine_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "root_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "project_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "project_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "project_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "resolution!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_places",
+            "name": "project_resolution"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "491429416fa2a236fda3d31ab63fbc903e8cf2c64377f58cc29d7b63a953af95"
+}

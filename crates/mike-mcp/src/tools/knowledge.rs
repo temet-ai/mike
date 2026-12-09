@@ -120,7 +120,7 @@ fn reference_tools() -> Vec<Tool> {
         ),
         Tool::new(
             REGISTER,
-            "Explicitly associate a machine checkout with an existing project. Rejects locations already assigned to a different project. Does not synchronize Git files.",
+            "Explicitly associate a machine checkout with an existing project. The machine must have joined mike (mike has run on it). Rejects locations already assigned to a different project. Does not synchronize Git files.",
             object_schema(
                 vec![
                     (
@@ -131,13 +131,12 @@ fn reference_tools() -> Vec<Tool> {
                         "machine_uuid",
                         text("Persistent UUID of the client machine."),
                     ),
-                    ("machine_name", text("Human-readable machine label.")),
                     (
                         "root_path",
                         text("Checkout root on that machine; never resolved on the server."),
                     ),
                 ],
-                &["project", "machine_uuid", "machine_name", "root_path"],
+                &["project", "machine_uuid", "root_path"],
             ),
         ),
     ]

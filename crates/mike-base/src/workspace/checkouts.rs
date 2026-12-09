@@ -3,7 +3,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::workspace::git_repo::{RepoIdentity, repo_identity};
+use crate::workspace::git_repo::{RepoIdentity, repo_identity_bounded};
 
 pub async fn project_for_repo(
     persist: &PersistHandle,
@@ -18,7 +18,7 @@ pub async fn project_for_repo(
     {
         return Ok(Some(location.project_id));
     }
-    if let Some(project) = persist.project_id_for_path(&main_root).await? {
+    if let Some(project) = persist.project_by_display_key(&main_root).await? {
         return Ok(Some(project));
     }
     let Some(origin) = identity.origin_url.as_deref() else {
@@ -54,19 +54,22 @@ pub async fn project_or_new(
 pub async fn place_folder(
     persist: &PersistHandle,
     machine: Uuid,
-    machine_name: &str,
     path: &str,
 ) -> Result<Option<i64>, PersistError> {
-    let Some(identity) = repo_identity(Path::new(path)) else {
-        return persist.project_id_enclosing(machine, path).await;
+    let Some(identity) = repo_identity_bounded(Path::new(path)).await else {
+        return Ok(persist
+            .locate_path(machine, path)
+            .await?
+            .map(|found| found.project_id));
     };
     let Some(project) = project_or_new(persist, machine, &identity).await? else {
         return Ok(None);
     };
     let root = identity.checkout_root.to_string_lossy();
     let location = persist
-        .add_checkout_location(machine, machine_name, &root, project)
-        .await?;
+        .add_location(project, machine, &root)
+        .await?
+        .location();
     if let (Some(location), Some(origin)) = (location, identity.origin_url.as_deref()) {
         persist.set_location_origin(location, origin).await?;
     }
@@ -78,16 +81,11 @@ pub async fn record_origins(
     machine: Uuid,
 ) -> Result<Vec<crate::store::persistence::location_move::LocationMove>, PersistError> {
     for location in persist.locations_on_machine(machine).await? {
-        let root = Path::new(location.root_path.trim_end_matches('/'));
-        let Some(identity) = repo_identity(root) else {
-            continue;
-        };
-        if identity.checkout_root != root {
-            continue;
-        }
-        if let Some(origin) = identity.origin_url.as_deref() {
+        if let Some(origin) = own_origin(&location.root_path).await
+            && location.origin_url.as_deref() != Some(origin.as_str())
+        {
             persist
-                .set_location_origin(location.location_uuid, origin)
+                .set_location_origin(location.location_uuid, &origin)
                 .await?;
         }
     }
@@ -97,6 +95,14 @@ pub async fn record_origins(
             "checkouts: a missing checkout reappeared at a new folder; its location moved there");
     }
     Ok(moves)
+}
+
+async fn own_origin(root_path: &str) -> Option<String> {
+    let root = Path::new(root_path.trim_end_matches('/'));
+    let identity = repo_identity_bounded(root).await?;
+    (identity.checkout_root == root)
+        .then_some(identity.origin_url)
+        .flatten()
 }
 
 const SCRATCH_PREFIXES: [&str; 5] = [

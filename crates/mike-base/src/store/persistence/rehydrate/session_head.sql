@@ -3,8 +3,13 @@ SELECT
      COALESCE(observation.last_status, newest.live_status, s.last_status) AS "last_status?",
      newest.id            AS "newest_request_id?",
      newest.rn            AS "newest_request_number?",
-     COALESCE(first_op.user_prompt, first_text.human_prompt) AS "originating_operator_prompt?"
+     COALESCE(first_op.user_prompt, first_text.human_prompt) AS "originating_operator_prompt?",
+     s.kind               AS "kind?",
+     lc.lifecycle         AS "lifecycle!",
+     lc.ended_at          AS "ended_at?",
+     lc.ended_reason      AS "ended_reason?"
  FROM sessions.sessions s
+ JOIN sessions.session_lifecycle lc ON lc.session_id = s.id
  LEFT JOIN runtime.session_observation_v observation ON observation.session_id = s.id
  LEFT JOIN LATERAL (
      SELECT r.id,

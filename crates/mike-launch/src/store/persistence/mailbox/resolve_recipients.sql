@@ -9,10 +9,10 @@ SELECT DISTINCT s.session_uuid
   FROM workspace.session_registrations r
   JOIN sessions.sessions s ON s.id = r.session_id
   JOIN sessions.session_goals sg ON sg.session_id = s.id
+  JOIN sessions.session_lifecycle l ON l.session_id = s.id
  WHERE r.project_id = $1
    AND lower(CASE $4::text WHEN 'role' THEN sg.role ELSE sg.display_name END) = lower($2)
-   AND r.released_at IS NULL
-   AND r.lease_expires_at > now()
+   AND l.lifecycle IN ('active', 'open')
    AND s.session_uuid <> $3
    AND (
      NOT EXISTS (SELECT 1 FROM sender_run)

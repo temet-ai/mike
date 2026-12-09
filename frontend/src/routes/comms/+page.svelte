@@ -24,10 +24,7 @@
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import ProjectSettingsDialog from '$lib/components/projects/ProjectSettingsDialog.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
-	import {
-		buildThreadIdentityIndex,
-		resolveParticipantLabel
-	} from '$lib/comms/participantIdentity';
+	import { resolveParticipantLabel } from '$lib/comms/participantIdentity';
 	import { buildCommsProjects } from '$lib/comms/groupThreads';
 	import type { ParticipantIdentityDto, PeerSummary } from '$lib/comms/types';
 
@@ -300,9 +297,9 @@
 			</div>
 			<div class="gc-body__transcript" data-reveal bind:this={transcriptPanel} tabindex="-1">
 				<div class="gc-back">
-					<Button variant="outline" onclick={() => void showThreads()}
-						><ArrowLeft size={16} aria-hidden="true" /> All threads</Button
-					>
+					<Button variant="outline" onclick={() => void showThreads()}>
+						<ArrowLeft size={16} aria-hidden="true" /> All threads
+					</Button>
 				</div>
 				<CommsTranscript
 					sessionId=""

@@ -81,7 +81,7 @@ async fn answer_recall(
 
     let project = handle
         .knowledge()
-        .resolve_knowledge_project(&body.project)
+        .select_knowledge_project(&body.project)
         .await
         .map_err(crate::api::project_knowledge::knowledge_error)?;
     let (fetch, candidates) = recall_turns_rerank::rows_to_fetch(

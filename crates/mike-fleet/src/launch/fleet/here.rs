@@ -1,15 +1,30 @@
 use std::path::Path;
 
+use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
+use crate::store::persistence::fleet_repo::FleetPersist as _;
 
 pub fn checkout_present(project_path: &str) -> bool {
     Path::new(project_path).is_dir()
 }
 
-pub fn on_this_machine(fleets: Vec<FleetRow>, present: impl Fn(&str) -> bool) -> Vec<FleetRow> {
+pub async fn fleets_here(persist: &PersistHandle, fleets: Vec<FleetRow>) -> Vec<FleetRow> {
+    let mut placed = Vec::with_capacity(fleets.len());
+    for fleet in fleets {
+        let folder = persist.fleet().fleet_folder(&fleet).await;
+        placed.push((fleet, folder));
+    }
+    on_this_machine(placed, checkout_present)
+}
+
+pub fn on_this_machine(
+    fleets: Vec<(FleetRow, String)>,
+    present: impl Fn(&str) -> bool,
+) -> Vec<FleetRow> {
     fleets
         .into_iter()
-        .filter(|fleet| present(&fleet.project_path))
+        .filter(|(_, folder)| present(folder))
+        .map(|(fleet, _)| fleet)
         .collect()
 }
 
@@ -21,12 +36,14 @@ mod tests {
 
     use super::*;
 
-    fn fleet(slug: &str, project_path: &str) -> FleetRow {
-        FleetRow {
+    fn fleet(slug: &str, project_path: &str) -> (FleetRow, String) {
+        let row = FleetRow {
             id: 1,
             fleet_uuid: Uuid::new_v4(),
             slug: slug.to_string(),
             project_path: project_path.to_string(),
+            project_id: None,
+            location_uuid: None,
             state: "running".to_string(),
             definition: json!({}),
             missing: json!([]),
@@ -38,7 +55,8 @@ mod tests {
             ready_at: None,
             started_at: None,
             finished_at: None,
-        }
+        };
+        (row, project_path.to_string())
     }
 
     #[test]

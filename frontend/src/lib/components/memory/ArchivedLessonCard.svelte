@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Undo2 } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { describeArchivedReason, type ArchivedLesson } from '$lib/api/memoryDecisions';
 	import { formatRelative, formatClockAbsolute } from '$lib/time';
 	import { shortSessionId } from '$lib/format';
@@ -72,7 +73,7 @@
 		{#if lesson.project_path}
 			<a
 				class="alc-chip alc-chip--link"
-				href={resolve(`projects/${encodeURIComponent(lesson.project_path)}` as const)}
+				href={resolve(projectHref(lesson.project_uuid, lesson.project_path))}
 				title={lesson.project_path}
 			>
 				{shortProject(lesson.project_path)}
@@ -190,7 +191,7 @@
 		margin: 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 	}

@@ -62,8 +62,8 @@ async fn record_for_an_unknown_session_reports_failure_and_writes_nothing() -> a
     let evidence = InterceptEvidence::new(
         &stranger,
         RequestId::from_raw(fx.request_id as u64),
-        InterceptOutcome::ProxyToolAnswer,
-        Some("mike_session_roster".to_owned()),
+        InterceptOutcome::WeaselCorrection,
+        Some("probably".to_owned()),
     );
 
     assert!(!record(&fx.state, &evidence).await);

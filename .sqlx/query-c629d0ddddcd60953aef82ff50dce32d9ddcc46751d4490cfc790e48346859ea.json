@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sessions.sessions\n                (session_uuid, project_id, machine_uuid, cwd, first_seen, last_seen,\n                 flow_capture_version, flow_admitted_at, flow_producer,\n                 flow_hook_event_name, flow_start_source)\n           VALUES ($1, COALESCE($2, projects.sentinel_id()), $3, $4, NOW(), NOW(),\n                   CASE WHEN $5 THEN 1 END,\n                   CASE WHEN $5 THEN clock_timestamp() END,\n                   CASE WHEN $5 THEN $6 END,\n                   CASE WHEN $5 THEN $7 END,\n                   CASE WHEN $5 THEN $8 END)\n           ON CONFLICT (session_uuid) DO NOTHING\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c629d0ddddcd60953aef82ff50dce32d9ddcc46751d4490cfc790e48346859ea"
+}

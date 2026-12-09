@@ -2,10 +2,10 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
+use super::control::{RunFacts, RunRecord, Trigger};
 use super::jobs::Job;
-use super::runner::RunResult;
+use super::runner::{RunResult, SCHEMA_MISMATCH};
 use super::schedule::Schedule;
-use super::status::{RunRecord, Trigger};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::scheduled_job_runs::{JobRunRow, LatestJobRuns};
 
@@ -34,7 +34,9 @@ fn result_columns(result: &RunResult) -> (&'static str, Option<String>) {
         RunResult::Exited(_) => ("exited", None),
         RunResult::Signalled => ("signalled", None),
         RunResult::TimedOut(_) => ("timed_out", None),
-        RunResult::Unrunnable(why) => ("unrunnable", Some(why.clone())),
+        RunResult::Unrunnable(why) | RunResult::SchemaMismatch(why) => {
+            ("unrunnable", Some(why.clone()))
+        }
     }
 }
 
@@ -46,6 +48,14 @@ fn result_from_row(job: &Job, row: &JobRunRow) -> RunResult {
         "exited" => RunResult::Exited(code),
         "signalled" => RunResult::Signalled,
         "timed_out" => RunResult::TimedOut(job.timeout),
+        "unrunnable"
+            if row
+                .result_detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains(SCHEMA_MISMATCH)) =>
+        {
+            RunResult::SchemaMismatch(row.result_detail.clone().unwrap_or_default())
+        }
         other => RunResult::Unrunnable(
             row.result_detail
                 .clone()
@@ -133,4 +143,34 @@ pub(super) async fn save(persist: &PersistHandle, job: &Job, outcome: &Outcome<'
     {
         tracing::warn!(job = job.name, error = %e, "scheduled_jobs: could not record the run in the database — it stays in memory only");
     }
+}
+
+pub(crate) async fn facts(
+    persist: Option<&PersistHandle>,
+    job: &'static Job,
+    now: DateTime<Utc>,
+) -> RunFacts {
+    let Some(persist) = persist else {
+        return RunFacts::default();
+    };
+    let Some(runs) = load(persist, job, persist.host_machine()).await else {
+        return RunFacts::default();
+    };
+    let restored = restore(job, &runs);
+    RunFacts {
+        last_started_at: restored.last_run.as_ref().map(|run| run.started_at),
+        last_scheduled_started_at: restored.last_scheduled_started_at,
+        consecutive_failures: restored.schedule.consecutive_failures(),
+        retry_after: restored.schedule.retry_after(),
+        next_run_at: restored.schedule.next_run_at(&job.cadence, now),
+        last_run: restored.last_run,
+    }
+}
+
+pub(crate) async fn snapshot(
+    persist: Option<&PersistHandle>,
+    job: &'static Job,
+    now: DateTime<Utc>,
+) -> super::control::JobStatus {
+    super::control::status_now(job, facts(persist, job, now).await)
 }

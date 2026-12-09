@@ -3,7 +3,6 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
-use arc_swap::ArcSwap;
 use metrics_exporter_prometheus::PrometheusHandle;
 use tokio::sync::{RwLock, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -12,11 +11,9 @@ use uuid::Uuid;
 
 use crate::change_feed::ChangeFeed;
 use crate::config::ProxyConfig;
-use crate::feature_toggles::FeatureToggles;
 use crate::in_flight::InFlightRegistry;
 use crate::llm::LlmUsageSink;
 use crate::llm::key::OpenRouterKeySlot;
-use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
 use crate::store::models::{ProxyEvent, SystemReminder};
 use crate::store::persistence::PersistHandle;
@@ -75,13 +72,12 @@ pub struct BaseState {
     pub persist: Option<PersistHandle>,
     pub in_flight: Arc<InFlightRegistry>,
     pub change_feed: ChangeFeed,
-    pub feature_toggle_overlay: Arc<ArcSwap<FeatureToggles>>,
-    pub settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
-    pub host_machine_uuid: Arc<tokio::sync::OnceCell<Uuid>>,
+    pub in_force: crate::mike_state::InForce,
     pub llm_usage_sink: Option<Arc<dyn LlmUsageSink>>,
     pub steerer_openrouter_key: OpenRouterKeySlot,
     pub mail_push: Arc<dyn MailPush>,
     pub code_notes: Arc<crate::code_notes::CodeNotes>,
+    pub session_places: crate::store::persistence::project_state::SessionPlaceMap,
 }
 
 impl BaseState {
@@ -152,19 +148,6 @@ impl BaseState {
 
     pub fn last_capturable_request_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
         stamp_to_time(self.last_capturable_request_at_unix.load(Ordering::Relaxed))
-    }
-
-    pub async fn resolve_host_machine_uuid(&self) -> Option<Uuid> {
-        self.host_machine_uuid
-            .get_or_try_init(|| async {
-                crate::machine_identity::load_default()
-                    .await
-                    .map(|identity| identity.machine_uuid)
-            })
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "proxy host has no machine identity"))
-            .ok()
-            .copied()
     }
 
     pub fn spawn_change_feed(&self) {

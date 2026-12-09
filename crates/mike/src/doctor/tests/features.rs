@@ -22,7 +22,7 @@ fn scheduled_jobs_pass_and_name_the_checkout_only_jobs_that_stand_aside() -> any
 fn scheduled_jobs_warn_with_a_fix_when_a_shipped_script_is_missing() -> anyhow::Result<()> {
     let mut observed = healthy();
     observed.features.jobs.runnable = 0;
-    observed.features.jobs.missing = vec!["learning_promote", "compressor_loop"];
+    observed.features.jobs.missing = vec!["learning_promote", "usage_audit"];
     let jobs = warning(&observed, "scheduled_jobs")?;
     assert!(jobs.detail.contains("learning_promote"), "{}", jobs.detail);
     assert!(
@@ -46,20 +46,15 @@ fn worker_provider_warns_when_neither_claude_nor_a_key_is_available() -> anyhow:
 }
 
 #[test]
-fn codex_hooks_warn_only_when_codex_is_on_path_without_them() -> anyhow::Result<()> {
+fn codex_proxy_does_not_require_legacy_hooks() -> anyhow::Result<()> {
     let mut observed = healthy();
     let checks = evaluate(&observed);
-    assert_eq!(check(&checks, "codex_hooks")?.status, Status::Ok);
+    assert_eq!(check(&checks, "codex_proxy")?.status, Status::Ok);
     observed.features.codex.on_path = true;
-    let hooks = warning(&observed, "codex_hooks")?;
-    assert!(
-        hooks.detail.contains("/home/ada/.codex"),
-        "{}",
-        hooks.detail
-    );
-    observed.features.codex.hooks_installed = true;
     let checks = evaluate(&observed);
-    assert_eq!(check(&checks, "codex_hooks")?.status, Status::Ok);
+    let proxy = check(&checks, "codex_proxy")?;
+    assert_eq!(proxy.status, Status::Ok);
+    assert!(proxy.detail.contains("Hooks are not required"));
     Ok(())
 }
 

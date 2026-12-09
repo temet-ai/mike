@@ -45,15 +45,15 @@
 		data-node-state={node.state}
 	>
 		<span class="flb-row__pill-slot">
-			<span class="status-pill {pillClass}" data-slot="fleet-board-row-state"
-				>{node.stateLabel}</span
-			>
+			<span class="status-pill {pillClass}" data-slot="fleet-board-row-state">
+				{node.stateLabel}
+			</span>
 		</span>
 
 		<span class="flb-row__main">
-			<span class="flb-row__title" class:flb-row__title--id={!node.hasIdentityLabel}
-				>{node.label}</span
-			>
+			<span class="flb-row__title" class:flb-row__title--id={!node.hasIdentityLabel}>
+				{node.label}
+			</span>
 			{#if errorLine !== null}
 				<span
 					class="flb-row__reason"
@@ -66,9 +66,9 @@
 		</span>
 
 		<span class="flb-row__role" data-slot="fleet-board-row-role">
-			<span class="flb-row__role-icon" style:color={tokens.fg}
-				><Icon size={12} aria-hidden="true" /></span
-			>
+			<span class="flb-row__role-icon" style:color={tokens.fg}>
+				<Icon size={12} aria-hidden="true" />
+			</span>
 			<span class:flb-row__role-text--unknown={node.role === null && node.agentType === null}>
 				{tokens.label}
 			</span>
@@ -168,7 +168,6 @@
 	}
 	.flb-row--selected {
 		background: var(--surface-2);
-		box-shadow: inset 2px 0 0 var(--interactive-active-border);
 	}
 	.flb-row--dimmed {
 		filter: saturate(0.4) brightness(0.75);
@@ -192,7 +191,7 @@
 	.flb-row__title {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		font-weight: 600;
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		overflow-wrap: break-word;
 	}
@@ -202,7 +201,7 @@
 	}
 	.flb-row__reason {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 	}
@@ -217,7 +216,7 @@
 		gap: 5px;
 		width: 140px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -248,7 +247,7 @@
 		width: 64px;
 		text-align: right;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -257,7 +256,7 @@
 		width: 68px;
 		text-align: right;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
@@ -265,7 +264,7 @@
 		flex: none;
 		width: 84px;
 		text-align: right;
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 

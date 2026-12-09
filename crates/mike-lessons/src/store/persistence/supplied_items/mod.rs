@@ -5,6 +5,8 @@ use uuid::Uuid;
 use crate::store::persistence::PersistError;
 
 #[cfg(test)]
+mod context_tests;
+#[cfg(test)]
 pub mod tests;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -12,6 +14,25 @@ pub struct SuppliedLesson {
     pub lesson_id: i64,
     pub route: &'static str,
     pub score: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuppliedTopic {
+    pub topic: String,
+    pub route: &'static str,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Placement {
+    pub starts_context: bool,
+    pub continues: bool,
+}
+
+impl Placement {
+    pub fn fresh(self) -> bool {
+        self.starts_context || self.continues
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +70,7 @@ pub struct PendingVerdict {
     pub route: String,
     pub item_text: String,
     pub session_id: i64,
+    pub session_uuid: Uuid,
     pub turn_id: i64,
     pub user_prompt: Option<String>,
     pub final_assistant_text: Option<String>,
@@ -98,12 +120,35 @@ pub struct HandCheckRow {
     pub hand_checked_at: Option<DateTime<Utc>>,
 }
 
+const RECORD_STANDING: &str = include_str!("record_standing.sql");
+const STANDING_MAX_DISTANCE: f64 = 0.55;
+const STANDING_PER_TURN: i64 = 2;
+
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+    pub async fn record_standing_lessons(
+        self,
+        closed_from: DateTime<Utc>,
+        closed_before: DateTime<Utc>,
+    ) -> Result<u64, PersistError> {
+        crate::metrics::time_db("record_standing_lessons", async move {
+            let done = sqlx::query(RECORD_STANDING)
+                .bind(closed_from)
+                .bind(closed_before)
+                .bind(STANDING_MAX_DISTANCE)
+                .bind(STANDING_PER_TURN)
+                .execute(self.pool())
+                .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
     pub async fn record_supplied_lessons(
         self,
         request_id: i64,
         session: Uuid,
         lessons: &[SuppliedLesson],
+        placement: Placement,
     ) -> Result<u64, PersistError> {
         if lessons.is_empty() {
             return Ok(0);
@@ -119,6 +164,37 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 &routes,
                 &scores as &[Option<f64>],
                 session,
+                placement.fresh(),
+            )
+            .execute(self.pool())
+            .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn record_supplied_topics(
+        self,
+        request_id: i64,
+        session: Uuid,
+        topics: &[SuppliedTopic],
+        placement: Placement,
+    ) -> Result<u64, PersistError> {
+        if topics.is_empty() {
+            return Ok(0);
+        }
+        let names: Vec<String> = topics.iter().map(|t| t.topic.clone()).collect();
+        let routes: Vec<String> = topics.iter().map(|t| t.route.to_owned()).collect();
+        let texts: Vec<String> = topics.iter().map(|t| t.text.clone()).collect();
+        crate::metrics::time_db("record_supplied_topics", async move {
+            let done = sqlx::query_file!(
+                "src/store/persistence/supplied_items/record_topics.sql",
+                request_id,
+                &names,
+                &routes,
+                &texts,
+                session,
+                placement.fresh(),
             )
             .execute(self.pool())
             .await?;
@@ -211,6 +287,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 route: r.route,
                 item_text: r.item_text,
                 session_id: r.session_id,
+                session_uuid: r.session_uuid,
                 turn_id: r.turn_id,
                 user_prompt: r.user_prompt,
                 final_assistant_text: r.final_assistant_text,

@@ -13,11 +13,11 @@ fn extract_project_basic_claude_md_path() {
 }
 
 #[test]
-fn extract_project_worktree_normalized() {
+fn extract_project_worktree_is_its_own_folder() {
     let prompt = "Contents of /Users/user/projects/ai/tools/proxy/.claude/worktrees/xyz/CLAUDE.md (project instructions):";
     assert_eq!(
         extract_project(sig_from_prompt(prompt)),
-        Some("/Users/user/projects/ai/tools/proxy".to_string())
+        Some("/Users/user/projects/ai/tools/proxy/.claude/worktrees/xyz".to_string())
     );
 }
 
@@ -68,11 +68,11 @@ fn extract_project_user_global_plus_project_returns_project() {
 }
 
 #[test]
-fn extract_project_worktree_rules_path() {
+fn extract_project_worktree_rules_path_is_the_worktree() {
     let prompt = "Contents of /Users/user/projects/ai/tools/proxy/.claude/worktrees/abc/.claude/rules/testing.md (instructions):";
     assert_eq!(
         extract_project(sig_from_prompt(prompt)),
-        Some("/Users/user/projects/ai/tools/proxy".to_string())
+        Some("/Users/user/projects/ai/tools/proxy/.claude/worktrees/abc".to_string())
     );
 }
 
@@ -85,6 +85,7 @@ fn working_directory_marker_in_system_prompt_wins() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![user],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -100,6 +101,7 @@ fn working_directory_marker_with_bullet_prefix_is_detected() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -114,9 +116,24 @@ fn primary_working_directory_marker_is_equivalent() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
+    );
+}
+
+#[test]
+fn primary_working_directory_in_parent_scratchpad_is_kept_whole() {
+    let cwd = "/home/u/.claude/.cache/tmp/claude-1000/-repo/96f346df-32ec-4e11-9157-e9e8b51f6244/scratchpad/run";
+    let sys = format!("Primary working directory: {cwd}\n");
+    assert_eq!(
+        extract_project(ProjectSignals {
+            system_prompt: Some(&sys),
+            system_messages: Vec::new(),
+            message_sources: vec![],
+        }),
+        Some(cwd.to_string())
     );
 }
 
@@ -126,6 +143,7 @@ fn extract_project_rejects_root_containing_escaped_newline_artifact() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         None
@@ -138,6 +156,7 @@ fn extract_project_rejects_root_containing_unexpanded_template_braces() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         None
@@ -155,6 +174,7 @@ fn project_instructions_marker_beats_generic_contents_of() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some("You are Claude Code."),
+            system_messages: Vec::new(),
             message_sources: vec![user],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -168,6 +188,7 @@ fn falls_through_to_generic_when_no_explicit_markers() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: vec![user],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -179,6 +200,7 @@ fn returns_none_when_no_signals() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: vec!["", ""],
         }),
         None
@@ -190,6 +212,7 @@ fn returns_none_when_sources_vec_is_empty() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         None
@@ -205,6 +228,7 @@ fn user_global_claude_md_does_not_count() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: vec![user],
         }),
         None
@@ -212,15 +236,16 @@ fn user_global_claude_md_does_not_count() {
 }
 
 #[test]
-fn worktree_path_normalized_via_working_directory() {
+fn worktree_working_directory_is_kept_as_the_cwd() {
     let sys = "You are Claude Code.\n\
                Working directory: /Users/x/projects/proxy/.claude/worktrees/foo";
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
-        Some("/Users/x/projects/proxy".to_string())
+        Some("/Users/x/projects/proxy/.claude/worktrees/foo".to_string())
     );
 }
 
@@ -241,6 +266,7 @@ fn real_captured_request_yields_projects_ai_tools_proxy() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![user],
         }),
         Some("/Users/vimes/projects/ai/tools/proxy".to_string())
@@ -280,6 +306,7 @@ fn working_directory_in_message_body_is_detected() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![user_msg],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -294,6 +321,7 @@ fn working_directory_in_message_prose_is_ignored() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: vec![user_msg],
         }),
         None
@@ -307,6 +335,7 @@ fn working_directory_in_system_prompt_directly_is_honoured() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![],
         }),
         Some("/Users/x/projects/ai/tools/proxy".to_string())
@@ -332,6 +361,7 @@ fn contents_of_in_tool_result_block_is_detected() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: None,
+            system_messages: Vec::new(),
             message_sources: sources,
         }),
         Some("/Users/x/projects/foo".to_string())
@@ -349,8 +379,41 @@ fn working_directory_still_beats_contents_of_when_in_different_sources() {
     assert_eq!(
         extract_project(ProjectSignals {
             system_prompt: Some(sys),
+            system_messages: Vec::new(),
             message_sources: vec![user_msg],
         }),
         Some("/test/project".to_string())
+    );
+}
+
+#[test]
+fn primary_working_directory_in_system_role_message_places_print_mode_session() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": "<system-reminder>\nContents of /home/u/.claude/CLAUDE.md (user's private global instructions for all projects):\nbody\n</system-reminder>"},
+                {"type": "text", "text": "Reply with ok."}
+            ]},
+            {"role": "system", "content": [
+                {"type": "text", "text": "# Environment\nYou have been invoked in the following environment: \n - Primary working directory: /home/u/journey/repo\n - Is a git repository: true"}
+            ]}
+        ]
+    });
+    assert_eq!(
+        extract_project(ProjectSignals::from_request(None, Some(&body))),
+        Some("/home/u/journey/repo".to_string())
+    );
+}
+
+#[test]
+fn primary_working_directory_in_user_role_prose_is_ignored_from_request() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "Primary working directory: /prose/only/project"}
+        ]
+    });
+    assert_eq!(
+        extract_project(ProjectSignals::from_request(None, Some(&body))),
+        None
     );
 }

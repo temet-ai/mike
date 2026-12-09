@@ -4,7 +4,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Tree, git};
 use crate::change_record::watch::{Checkout, WatchConfig, start, subscribe};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::NewTreeChange;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
@@ -42,7 +41,7 @@ async fn rows_taken_from_the_record_feed_equal_the_rows_the_git_poll_gives() -> 
     run(&repo, &["add", "."]).await?;
     run(&repo, &["commit", "-q", "-m", "base"]).await?;
 
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project_id = seed_project(persist.pool(), &repo).await?;
     let config = WatchConfig {
         debounce: Duration::from_millis(100),

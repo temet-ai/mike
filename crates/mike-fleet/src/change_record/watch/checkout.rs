@@ -29,6 +29,25 @@ pub struct Watch {
     rx: mpsc::Receiver<Signal>,
     overflow: Arc<AtomicBool>,
     pending: VecDeque<(Instant, Vec<Unnamed>)>,
+    last_full: Instant,
+}
+
+const MIN_RESCAN: std::time::Duration = std::time::Duration::from_secs(60);
+const TEARDOWN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+pub async fn torn_down(root: &str, deltas: &[FileDelta], wait: std::time::Duration) -> bool {
+    if !deltas
+        .iter()
+        .any(|d| d.change == super::tree::DeltaKind::Deleted)
+    {
+        return false;
+    }
+    let present = || std::path::Path::new(root).join(".git").exists();
+    if !present() {
+        return true;
+    }
+    tokio::time::sleep(wait).await;
+    !present()
 }
 
 struct Burst {
@@ -78,6 +97,7 @@ impl Watch {
             rx,
             overflow,
             pending: VecDeque::new(),
+            last_full: Instant::now(),
         })
     }
 
@@ -89,13 +109,18 @@ impl Watch {
         };
         let mut backstop = tokio::time::interval_at(Instant::now() + every, every);
         backstop.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        self.catch_up().await;
         self.stats.ready.store(true, Ordering::Release);
         loop {
             let due = self.pending.front().map(|(due, _)| *due);
             tokio::select! {
                 () = token.cancelled() => break,
                 signal = self.rx.recv(), if self.notifier.is_some() => match signal {
-                    Some(first) => self.on_burst(first).await,
+                    Some(first) => {
+                        if !self.on_burst(first).await {
+                            break;
+                        }
+                    }
                     None => self.notifier = None,
                 },
                 _ = backstop.tick() => {
@@ -110,6 +135,20 @@ impl Watch {
         }
     }
 
+    async fn catch_up(&mut self) {
+        let Some(since) = self.config.catch_up else {
+            return;
+        };
+        let at = Utc::now();
+        match self.tree.written_since(&self.git, since).await {
+            Ok(deltas) => {
+                let back = (at - since).to_std().unwrap_or_default();
+                self.record_files(deltas, at, Source::Backstop, back).await;
+            }
+            Err(err) => self.warn("files written before the watch could not be read", &err),
+        }
+    }
+
     fn checkout_gone(&self) -> bool {
         let gone = !std::path::Path::new(&self.checkout.root).is_dir();
         if gone {
@@ -118,29 +157,43 @@ impl Watch {
         gone
     }
 
-    async fn on_burst(&mut self, first: Signal) {
+    async fn on_burst(&mut self, first: Signal) -> bool {
         let burst = self.collect(first).await;
         let looked_back = self.config.debounce + std::time::Duration::from_secs(2);
         if burst.rescan || self.overflow.swap(false, Ordering::AcqRel) {
-            self.stats.rescans.fetch_add(1, Ordering::AcqRel);
-            self.full_pass(looked_back).await;
-            return;
-        }
-        if !burst.paths.is_empty() {
-            match self.tree.observe_paths(&self.git, &burst.paths).await {
-                Ok(observed) => {
-                    if let Some(notifier) = self.notifier.as_mut() {
-                        notifier.add_dirs(observed.new_dirs);
-                    }
-                    self.record_files(observed.deltas, burst.at, Source::Notification, looked_back)
-                        .await;
-                }
-                Err(err) => self.warn("changed paths could not be read", &err),
+            if self.last_full.elapsed() >= MIN_RESCAN {
+                self.stats.rescans.fetch_add(1, Ordering::AcqRel);
+                self.full_pass(looked_back).await;
             }
+            return true;
+        }
+        if !burst.paths.is_empty() && !self.on_paths(&burst, looked_back).await {
+            return false;
         }
         if burst.refs {
             self.observe_refs(burst.at, looked_back).await;
         }
+        true
+    }
+
+    async fn on_paths(&mut self, burst: &Burst, looked_back: std::time::Duration) -> bool {
+        let observed = match self.tree.observe_paths(&self.git, &burst.paths).await {
+            Ok(observed) => observed,
+            Err(err) => {
+                self.warn("changed paths could not be read", &err);
+                return true;
+            }
+        };
+        if torn_down(&self.checkout.root, &observed.deltas, TEARDOWN_WAIT).await {
+            tracing::info!(root = %self.checkout.root, "change record: the checkout is being removed; its deletions are not recorded and its watcher stops");
+            return false;
+        }
+        if let Some(notifier) = self.notifier.as_mut() {
+            notifier.add_dirs(observed.new_dirs);
+        }
+        self.record_files(observed.deltas, burst.at, Source::Notification, looked_back)
+            .await;
+        true
     }
 
     async fn collect(&mut self, first: Signal) -> Burst {
@@ -169,6 +222,7 @@ impl Watch {
     }
 
     async fn full_pass(&mut self, looked_back: std::time::Duration) {
+        self.last_full = Instant::now();
         let at = Utc::now();
         match self.tree.backstop(&self.git).await {
             Ok(deltas) => {
@@ -188,12 +242,12 @@ impl Watch {
         if moves.is_empty() {
             return;
         }
-        let (events, seats) = record::ref_events(&self.git, &self.checkout, &moves, at).await;
+        let (events, facts) = record::ref_events(&self.git, &self.checkout, &moves, at).await;
         let Some(ids) = self.insert(&events).await else {
             return;
         };
         let back = chrono::Duration::from_std(looked_back).unwrap_or_default();
-        let items = record::ref_unnamed(&ids, &events, &seats, at, back);
+        let items = record::ref_unnamed(&ids, &events, &facts, at, back);
         self.schedule(items);
     }
 

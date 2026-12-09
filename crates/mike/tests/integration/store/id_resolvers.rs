@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::id_resolvers::{
     resolve_agent_id_by_uuid, resolve_lesson_id_by_uuid, resolve_or_create_agent_id,
     resolve_session_id,
@@ -12,18 +11,16 @@ async fn concurrent_session_resolution_returns_the_committed_winner() -> anyhow:
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     let mut first = handle.pool().begin().await?;
-    let expected = resolve_session_id(&mut *first, &session, None, Some(1)).await?;
+    let expected = resolve_session_id(&mut first, &session, None, Some(1)).await?;
     let mut second = handle.pool().acquire().await?;
     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut *second)
         .await?;
     let competing =
-        tokio::spawn(
-            async move { resolve_session_id(&mut *second, &session, None, Some(2)).await },
-        );
+        tokio::spawn(async move { resolve_session_id(&mut second, &session, None, Some(2)).await });
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             let blocked: bool = sqlx::query_scalar("SELECT cardinality(pg_blocking_pids($1)) > 0")
@@ -55,7 +52,7 @@ async fn resolving_existing_agent_is_case_insensitive_and_does_not_rewrite_it() 
         return Ok(());
     };
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let name = format!("pg19-agent-{}", uuid::Uuid::new_v4());
     let id = resolve_or_create_agent_id(handle.pool(), &name).await?;
     let before: String = sqlx::query_scalar("SELECT xmin::text FROM agents.agents WHERE id = $1")
@@ -104,13 +101,25 @@ async fn resolve_session_id_finds_or_creates_and_binds_to_a_real_project() -> an
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session_id = uuid::Uuid::new_v4().to_string();
 
-    let id1 = resolve_session_id(handle.pool(), &session_id, None, None).await?;
+    let id1 = resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session_id,
+        None,
+        None,
+    )
+    .await?;
     assert!(id1 > 0, "resolved session id must be a positive bigint");
 
-    let id2 = resolve_session_id(handle.pool(), &session_id, None, None).await?;
+    let id2 = resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session_id,
+        None,
+        None,
+    )
+    .await?;
     assert_eq!(id1, id2, "resolve_session_id must be idempotent");
 
     let (db_id,): (i64,) =
@@ -148,7 +157,13 @@ async fn resolve_session_id_finds_or_creates_and_binds_to_a_real_project() -> an
     .fetch_one(handle.pool())
     .await?;
 
-    let idb1 = resolve_session_id(handle.pool(), &session_id_b, Some(pid_a), None).await?;
+    let idb1 = resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session_id_b,
+        Some(pid_a),
+        None,
+    )
+    .await?;
     let (bound,): (i64,) = sqlx::query_as("SELECT project_id FROM sessions.sessions WHERE id = $1")
         .bind(idb1)
         .fetch_one(handle.pool())
@@ -158,7 +173,13 @@ async fn resolve_session_id_finds_or_creates_and_binds_to_a_real_project() -> an
         "new session must be bootstrapped under the supplied real project"
     );
 
-    let idb2 = resolve_session_id(handle.pool(), &session_id_b, Some(pid_b), None).await?;
+    let idb2 = resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &session_id_b,
+        Some(pid_b),
+        None,
+    )
+    .await?;
     assert_eq!(
         idb1, idb2,
         "resolve_session_id must be idempotent per session"
@@ -184,10 +205,10 @@ async fn resolve_session_id_stamps_flow_admission_evidence_only_for_single_messa
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let single = uuid::Uuid::new_v4().to_string();
-    resolve_session_id(handle.pool(), &single, None, Some(1)).await?;
+    resolve_session_id(&mut *handle.pool().acquire().await?, &single, None, Some(1)).await?;
     let evidence = fetch_flow_admission_columns(handle.pool(), &single).await?;
     assert_eq!(evidence.flow_capture_version, Some(1));
     assert!(evidence.flow_admitted_at.is_some());
@@ -196,7 +217,7 @@ async fn resolve_session_id_stamps_flow_admission_evidence_only_for_single_messa
     assert_eq!(evidence.flow_start_source.as_deref(), Some("capture"));
 
     let multi = uuid::Uuid::new_v4().to_string();
-    resolve_session_id(handle.pool(), &multi, None, Some(4)).await?;
+    resolve_session_id(&mut *handle.pool().acquire().await?, &multi, None, Some(4)).await?;
     let evidence = fetch_flow_admission_columns(handle.pool(), &multi).await?;
     assert_eq!(
         evidence.flow_capture_version, None,
@@ -205,13 +226,25 @@ async fn resolve_session_id_stamps_flow_admission_evidence_only_for_single_messa
     );
 
     let unknown = uuid::Uuid::new_v4().to_string();
-    resolve_session_id(handle.pool(), &unknown, None, None).await?;
+    resolve_session_id(&mut *handle.pool().acquire().await?, &unknown, None, None).await?;
     let evidence = fetch_flow_admission_columns(handle.pool(), &unknown).await?;
     assert_eq!(evidence.flow_capture_version, None);
 
     let repeated = uuid::Uuid::new_v4().to_string();
-    resolve_session_id(handle.pool(), &repeated, None, Some(1)).await?;
-    resolve_session_id(handle.pool(), &repeated, None, Some(9)).await?;
+    resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &repeated,
+        None,
+        Some(1),
+    )
+    .await?;
+    resolve_session_id(
+        &mut *handle.pool().acquire().await?,
+        &repeated,
+        None,
+        Some(9),
+    )
+    .await?;
     let evidence = fetch_flow_admission_columns(handle.pool(), &repeated).await?;
     assert_eq!(
         evidence.flow_capture_version,
@@ -229,7 +262,7 @@ async fn resolve_or_create_agent_id_idempotent_same_id() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let name = format!("agent-{}", uuid::Uuid::new_v4());
 
     let id1 = resolve_or_create_agent_id(handle.pool(), &name).await?;
@@ -258,7 +291,7 @@ async fn resolve_agent_id_by_uuid_none_for_missing() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let missing = resolve_agent_id_by_uuid(handle.pool(), uuid::Uuid::new_v4()).await?;
     assert!(missing.is_none(), "unknown agent uuid must resolve to None");
@@ -287,7 +320,7 @@ async fn resolve_lesson_id_by_uuid_none_for_missing() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let missing = resolve_lesson_id_by_uuid(handle.pool(), uuid::Uuid::new_v4()).await?;
     assert!(

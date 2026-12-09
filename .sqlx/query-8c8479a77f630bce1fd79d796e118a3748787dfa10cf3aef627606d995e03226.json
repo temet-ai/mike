@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.skill_installs AS si\n                          (machine_uuid, project_id, folder, skill_path, draft_id,\n                           lesson_watermark, first_written, retired_at, retired_reason, reported_at)\n                   SELECT $1, p.id, r.folder, r.path, d.id, r.lesson_watermark,\n                          r.first_written, r.retired_at, r.retired_reason, now()\n                     FROM jsonb_to_recordset($2::jsonb)\n                          AS r(project_uuid uuid, folder text, path text, draft_id bigint,\n                               lesson_watermark bigint, first_written date, retired_at date,\n                               retired_reason text)\n                     JOIN projects.projects p ON p.project_uuid = r.project_uuid\n                     LEFT JOIN memory.skill_drafts d ON d.id = r.draft_id\n                   ON CONFLICT (machine_uuid, project_id, folder) DO UPDATE\n                      SET skill_path = EXCLUDED.skill_path,\n                          draft_id = EXCLUDED.draft_id, lesson_watermark = EXCLUDED.lesson_watermark,\n                          first_written = EXCLUDED.first_written, retired_at = EXCLUDED.retired_at,\n                          retired_reason = EXCLUDED.retired_reason,\n                          reported_at = EXCLUDED.reported_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c8479a77f630bce1fd79d796e118a3748787dfa10cf3aef627606d995e03226"
+}

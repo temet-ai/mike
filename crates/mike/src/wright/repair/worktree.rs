@@ -1,13 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
-
 use super::runner::{Cmd, CommandRunner, Program, StepError, git, output};
 
 pub(crate) const REMOTE: &str = "origin";
 pub(crate) const MAIN: &str = "main";
-const MAIN_TRACKING: &str = "refs/remotes/origin/main";
+pub(crate) const MAIN_TRACKING: &str = "refs/remotes/origin/main";
 const MAIN_REFSPEC: &str = "+refs/heads/main:refs/remotes/origin/main";
+const BATCH_DIR: &str = "wright-fixes";
+pub(crate) const BATCH_BRANCH: &str = "wright/fixes";
+const HELD_PREFIX: &str = "wright/held-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RepoLayout {
@@ -55,13 +56,9 @@ impl RepoLayout {
         Ok(Self { root, hooks })
     }
 
-    pub(crate) fn batch_dir(&self, day: NaiveDate) -> PathBuf {
-        self.worktrees().join(format!("wright-fixes-{day}"))
+    pub(crate) fn batch_dir(&self) -> PathBuf {
+        self.worktrees().join(BATCH_DIR)
     }
-}
-
-pub(crate) fn batch_branch(day: NaiveDate) -> String {
-    format!("wright/fixes-{day}")
 }
 
 pub(crate) async fn fetch_main<R: CommandRunner>(
@@ -70,6 +67,21 @@ pub(crate) async fn fetch_main<R: CommandRunner>(
 ) -> Result<String, StepError> {
     git(runner, cwd, &["fetch", "--quiet", REMOTE, MAIN_REFSPEC]).await?;
     git(runner, cwd, &["rev-parse", MAIN_TRACKING]).await
+}
+
+pub(crate) async fn follow_main<R: CommandRunner>(
+    runner: &R,
+    repo: &RepoLayout,
+    path: &Path,
+) -> Result<String, StepError> {
+    fetch_main(runner, &repo.root).await?;
+    let cmd = Cmd::new(
+        Program::Git,
+        path,
+        &["merge", "--ff-only", "--quiet", MAIN_TRACKING],
+    );
+    let _ = output(runner, &cmd).await;
+    git(runner, path, &["rev-parse", "HEAD"]).await
 }
 
 async fn branch_exists<R: CommandRunner>(
@@ -107,6 +119,22 @@ fn same_path(listed: &str, path: &Path) -> bool {
         )
 }
 
+fn listed_at(porcelain: &str, path: &Path) -> bool {
+    porcelain.split("\n\n").any(|block| {
+        block
+            .lines()
+            .find_map(|line| line.strip_prefix("worktree "))
+            .is_some_and(|at| same_path(at, path))
+    })
+}
+
+pub(crate) fn is_dated_batch_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(BATCH_DIR))
+        .is_some_and(|rest| rest.starts_with('-'))
+}
+
 pub(crate) fn listed_as_ours(porcelain: &str, path: &Path, first_branch: &str) -> bool {
     porcelain.split("\n\n").any(|block| {
         let mut at = None;
@@ -138,11 +166,41 @@ pub(crate) async fn open_batch<R: CommandRunner>(
         .await
         .map_err(step("could not list worktrees"))?;
     if !listed_as_ours(&list, path, first_branch) {
-        create_batch(runner, repo, path, branch).await?;
+        if listed_at(&list, path) && !is_dated_batch_dir(path) {
+            switch_batch(runner, repo, path, branch).await?;
+        } else {
+            create_batch(runner, repo, path, branch).await?;
+        }
     }
     git(runner, path, &["rev-parse", "HEAD"])
         .await
         .map_err(step("could not read the batch head"))
+}
+
+async fn switch_batch<R: CommandRunner>(
+    runner: &R,
+    repo: &RepoLayout,
+    path: &Path,
+    branch: &str,
+) -> Result<(), String> {
+    restore(runner, path, "HEAD")
+        .await
+        .map_err(|e| format!("could not clean the shared batch worktree: {e}"))?;
+    let base = fetch_main(runner, &repo.root)
+        .await
+        .map_err(|e| format!("could not read origin/main: {e}"))?;
+    let exists = branch_exists(runner, &repo.root, branch)
+        .await
+        .map_err(|e| e.to_string())?;
+    let args: Vec<&str> = if exists {
+        vec!["checkout", "--quiet", branch]
+    } else {
+        vec!["checkout", "--quiet", "-b", branch, &base]
+    };
+    git(runner, path, &args)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("could not switch the shared batch worktree: {e}"))
 }
 
 async fn create_batch<R: CommandRunner>(
@@ -220,6 +278,22 @@ pub(crate) async fn close<R: CommandRunner>(
     Ok(true)
 }
 
+async fn release<R: CommandRunner>(
+    runner: &R,
+    repo: &RepoLayout,
+    path: &Path,
+    first_branch: &str,
+) -> Result<bool, StepError> {
+    let list = git(runner, &repo.root, &["worktree", "list", "--porcelain"]).await?;
+    if !listed_as_ours(&list, path, first_branch) {
+        return Ok(false);
+    }
+    restore(runner, path, "HEAD").await?;
+    let main = fetch_main(runner, &repo.root).await?;
+    git(runner, path, &["checkout", "--quiet", "--detach", &main]).await?;
+    Ok(true)
+}
+
 pub(crate) async fn remove_batch<R: CommandRunner>(
     runner: &R,
     repo: &RepoLayout,
@@ -229,17 +303,67 @@ pub(crate) async fn remove_batch<R: CommandRunner>(
     let Some(first) = branches.first() else {
         return Ok(());
     };
-    close(runner, repo, path, first).await?;
+    if is_dated_batch_dir(path) {
+        close(runner, repo, path, first).await?;
+    } else {
+        release(runner, repo, path, first).await?;
+    }
     for branch in branches {
-        output(
-            runner,
-            &Cmd::new(
-                Program::Git,
-                &repo.root,
-                &["branch", "--quiet", "-D", branch],
-            ),
-        )
-        .await?;
+        delete_branch(runner, &repo.root, branch).await?;
     }
     Ok(())
+}
+async fn delete_branch<R: CommandRunner>(
+    runner: &R,
+    root: &Path,
+    branch: &str,
+) -> Result<(), StepError> {
+    let reference = format!("refs/heads/{branch}");
+    let verify = ["rev-parse", "--verify", "--quiet", reference.as_str()];
+    let local = output(runner, &Cmd::new(Program::Git, root, &verify)).await?;
+    if local.ok() {
+        let listed = ["ls-remote", REMOTE, reference.as_str()];
+        let remote = output(runner, &Cmd::new(Program::Git, root, &listed)).await?;
+        let ours = remote.stdout.split_whitespace().next() == Some(local.stdout.trim());
+        if remote.ok() && ours {
+            let push = [
+                "push",
+                "--no-verify",
+                "--quiet",
+                REMOTE,
+                "--delete",
+                reference.as_str(),
+            ];
+            output(runner, &Cmd::new(Program::Git, root, &push)).await?;
+        }
+    }
+    let delete = ["branch", "--quiet", "-D", branch];
+    output(runner, &Cmd::new(Program::Git, root, &delete)).await?;
+    Ok(())
+}
+pub(crate) async fn park_held<R: CommandRunner>(
+    runner: &R,
+    repo: &RepoLayout,
+    batch: i64,
+    branches: &[String],
+) -> Result<Vec<String>, StepError> {
+    let mut parked = Vec::with_capacity(branches.len());
+    for branch in branches {
+        let suffix = branch.strip_prefix(BATCH_BRANCH).unwrap_or_default();
+        if !is_repair_branch(BATCH_BRANCH, branch)
+            || !branch_exists(runner, &repo.root, branch).await?
+        {
+            parked.push(branch.clone());
+            continue;
+        }
+        let held = format!("{HELD_PREFIX}{batch}{suffix}");
+        git(
+            runner,
+            &repo.root,
+            &["branch", "--quiet", "-m", branch, &held],
+        )
+        .await?;
+        parked.push(held);
+    }
+    Ok(parked)
 }

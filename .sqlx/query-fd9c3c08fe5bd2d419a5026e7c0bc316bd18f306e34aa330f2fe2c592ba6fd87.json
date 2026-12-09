@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Where the sessions first seen in [$2, $3) sit, against where the placement rule\n-- would put them. $1 is a machine uuid, or NULL for every machine.\n-- Read by project_state::unresolved::breakdown and by scripts/project-breakdown.\n-- It names only objects that exist before the project state (sessions.sessions,\n-- projects.locations, projects.projects), so it also runs on the old schema.\n--\n-- The expected location follows place_session's order:\n--   parent: a scratchpad session whose parent session has a live location;\n--   winner: the deepest live location on the session's machine that holds its\n--           cwd (a container location and a machine: home match only their root);\n--   home:   a machine: home location that holds a cwd outside caches and\n--           scratch folders, when the cwd's top home folder holds no project;\n--   none.\n-- Rows: (bucket, reason, sessions).\n--   unresolved: automatic sessions with no location, by reason\n--               (no_machine, no_cwd, placed_by_parent_or_home,\n--                under_known_location, transient_folder, other);\n--   located:    automatic sessions with a location\n--               (placed, placed_by_parent_or_home, misplaced, no_machine, no_cwd,\n--                gone_location: the checkout was deleted, the session keeps it);\n--   operator:   sessions an operator assigned, with no location.\nWITH s AS (\n  SELECT s.session_uuid, s.machine_uuid, s.location_uuid, s.project_resolution,\n         NULLIF(rtrim(s.cwd, '/'), '') AS cwd\n    FROM sessions.sessions s\n   WHERE s.first_seen >= $2 AND s.first_seen < $3\n     AND ($1::uuid IS NULL OR s.machine_uuid = $1::uuid)\n), shaped AS (\n  SELECT s.*,\n         (s.project_resolution <> 'operator' OR s.location_uuid IS NOT NULL) AS automatic,\n         COALESCE((s.cwd || '/') ~ '^(/tmp/|/var/folders/|/private/tmp/|/private/var/folders/|__)'\n                  OR ((s.cwd || '/') ~ '(/\\.cache/|/\\.local/state/|/warm/cwd|\\{parent\\})'\n                      AND (s.cwd || '/') !~ '/\\.local/state/temet-work/worktrees/'), false) AS transient,\n         substring(s.cwd from\n           '/claude-[0-9]+/[^/]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/scratchpad(/|$)')::uuid\n           AS parent_uuid,\n         substring(s.cwd from '^(/home/[^/]+|/Users/[^/]+|/root)(/|$)') AS home_root\n    FROM s\n), expected AS (\n  SELECT sh.*, parent.location_uuid AS parent_location, win.location_uuid AS winner,\n         home.location_uuid AS home_location\n    FROM shaped sh\n    LEFT JOIN LATERAL (\n      SELECT ps.location_uuid\n        FROM sessions.sessions ps\n        JOIN projects.locations pl ON pl.location_uuid = ps.location_uuid AND pl.gone_at IS NULL\n       WHERE ps.session_uuid = sh.parent_uuid AND ps.session_uuid <> sh.session_uuid\n    ) parent ON sh.parent_uuid IS NOT NULL\n    LEFT JOIN LATERAL (\n      SELECT l.location_uuid\n        FROM projects.locations l\n        JOIN projects.projects lp ON lp.id = l.project_id\n       WHERE l.machine_uuid = sh.machine_uuid AND l.gone_at IS NULL\n         AND (rtrim(l.root_path, '/') = sh.cwd\n              OR (starts_with(sh.cwd, rtrim(l.root_path, '/') || '/')\n                  AND NOT starts_with(lp.project_path, 'machine:')\n                  AND NOT EXISTS (\n                      SELECT 1 FROM projects.locations held\n                       WHERE held.machine_uuid = l.machine_uuid AND held.gone_at IS NULL\n                         AND held.project_id <> l.project_id\n                         AND starts_with(held.root_path, rtrim(l.root_path, '/') || '/'))))\n       ORDER BY length(rtrim(l.root_path, '/')) DESC, l.location_uuid\n       LIMIT 1\n    ) win ON sh.machine_uuid IS NOT NULL AND sh.cwd IS NOT NULL\n    LEFT JOIN LATERAL (\n      SELECT l.location_uuid\n        FROM projects.locations l\n        JOIN projects.projects lp ON lp.id = l.project_id\n       WHERE l.machine_uuid = sh.machine_uuid AND l.gone_at IS NULL\n         AND starts_with(lp.project_path, 'machine:')\n         AND (rtrim(l.root_path, '/') = sh.cwd OR starts_with(sh.cwd, rtrim(l.root_path, '/') || '/'))\n         AND NOT EXISTS (\n             SELECT 1 FROM projects.locations other\n               JOIN projects.projects op ON op.id = other.project_id\n              WHERE other.machine_uuid = sh.machine_uuid AND other.gone_at IS NULL\n                AND NOT starts_with(op.project_path, 'machine:')\n                AND starts_with(other.root_path || '/', sh.home_root || '/'\n                      || split_part(substr(sh.cwd, length(sh.home_root) + 2), '/', 1) || '/'))\n       ORDER BY length(rtrim(l.root_path, '/')) DESC, l.location_uuid\n       LIMIT 1\n    ) home ON sh.machine_uuid IS NOT NULL AND sh.cwd IS NOT NULL AND sh.home_root IS NOT NULL\n              AND NOT sh.transient\n), judged AS (\n  SELECT e.*,\n         CASE WHEN e.parent_location IS NOT NULL THEN 'parent'\n              WHEN e.winner IS NOT NULL THEN 'winner'\n              WHEN e.home_location IS NOT NULL THEN 'home'\n         END AS expected_from,\n         COALESCE(e.parent_location, e.winner, e.home_location) AS expected_location,\n         COALESCE(stored.gone_at IS NOT NULL, false) AS stored_gone\n    FROM expected e\n    LEFT JOIN projects.locations stored ON stored.location_uuid = e.location_uuid\n)\nSELECT bucket AS \"bucket!\", reason AS \"reason!\", count(*) AS \"sessions!\"\n  FROM (\n    SELECT CASE WHEN NOT j.automatic THEN 'operator'\n                WHEN j.location_uuid IS NULL THEN 'unresolved'\n                ELSE 'located' END AS bucket,\n           CASE WHEN NOT j.automatic THEN 'assigned'\n                WHEN j.machine_uuid IS NULL THEN 'no_machine'\n                WHEN j.location_uuid IS NOT NULL THEN\n                  CASE WHEN j.cwd IS NULL THEN 'no_cwd'\n                       WHEN j.stored_gone THEN 'gone_location'\n                       WHEN j.location_uuid IS DISTINCT FROM j.expected_location THEN 'misplaced'\n                       WHEN j.expected_from = 'winner' THEN 'placed'\n                       ELSE 'placed_by_parent_or_home' END\n                WHEN j.cwd IS NULL THEN 'no_cwd'\n                WHEN j.expected_from IN ('parent', 'home') THEN 'placed_by_parent_or_home'\n                WHEN j.expected_from = 'winner' THEN 'under_known_location'\n                WHEN j.transient THEN 'transient_folder'\n                ELSE 'other' END AS reason\n      FROM judged j\n  ) r\n GROUP BY bucket, reason\n ORDER BY bucket, reason\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bucket!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "reason!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fd9c3c08fe5bd2d419a5026e7c0bc316bd18f306e34aa330f2fe2c592ba6fd87"
+}

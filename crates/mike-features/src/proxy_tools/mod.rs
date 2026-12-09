@@ -1,10 +1,6 @@
 pub mod answer;
-pub mod client;
 pub mod declare;
 pub mod roster;
-pub mod scanner;
-pub mod session;
-pub mod stage;
 
 pub struct ProxyTool {
     pub name: &'static str,

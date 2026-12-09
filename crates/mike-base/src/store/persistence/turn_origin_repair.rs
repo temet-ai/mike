@@ -139,6 +139,7 @@ impl PersistHandle {
                         | TurnOrigin::CountTokensSidecar
                         | TurnOrigin::WebFetchSidecar
                         | TurnOrigin::NextInputSuggestionSidecar
+                        | TurnOrigin::AgentLabelSidecar
                 );
                 if is_sidecar {
                     restamp.push((row.id, origin.to_string()));
@@ -173,19 +174,14 @@ impl PersistHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+
     use crate::store::persistence::test_support;
 
     async fn seed_session_with_first_turns(pool: &sqlx::PgPool, n: usize) -> anyhow::Result<i64> {
         let now = chrono::Utc::now();
-        let project_id: i64 = sqlx::query_scalar(
-            "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, $2, $2) RETURNING id",
-        )
-        .bind(format!("/tmp/first-turns-{}", uuid::Uuid::new_v4()))
-        .bind(now)
-        .fetch_one(pool)
-        .await?;
+        let project_id =
+            test_support::seed_project(pool, &format!("/srv/first-turns-{}", uuid::Uuid::new_v4()))
+                .await?;
         let session_id: i64 = sqlx::query_scalar(
             "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
              VALUES ($1::text::uuid, $2, $3, $3) RETURNING id",
@@ -236,7 +232,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session_with_first_turns(&handle.pool, 5).await?;
         assert_eq!(first_turn_count(&handle.pool, session_id).await?, 5);
 
@@ -276,7 +272,7 @@ mod tests {
         let Some(db) = test_support::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = seed_session_with_first_turns(&handle.pool, 1).await?;
 
         assert_eq!(handle.demote_duplicate_first_turns(false).await?, 0);

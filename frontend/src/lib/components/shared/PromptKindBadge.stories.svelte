@@ -19,7 +19,7 @@
 
 		const teammate = canvasElement.querySelector('[data-prompt-kind="teammate-message"]');
 		await expect(teammate, 'teammate-message badge should be in DOM').toBeTruthy();
-		await expect(teammate?.textContent?.trim()).toBe('TEAMMATE MSG');
+		await expect(teammate?.textContent?.trim()).toBe('TEAMMATE MESSAGE');
 
 		const activity = canvasElement.querySelector('[data-prompt-kind="activity-label"]');
 		await expect(activity, 'activity-label badge should be in DOM').toBeTruthy();

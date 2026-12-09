@@ -9,6 +9,7 @@ use crate::llm::decisions::record::{CallResult, DecisionContext, RecordInsert};
 use crate::llm::decisions::{
     DecisionOutcome, DecisionRequest, DecisionResponse, WireResponse, decisions_url, parse_response,
 };
+use crate::llm::model_ref::Provider;
 use crate::store::persistence::PersistHandle;
 
 const RECORD_TIMEOUT: Duration = Duration::from_secs(2);
@@ -99,6 +100,16 @@ impl OpenRouterClient {
         DecisionOutcome { record_id, result }
     }
 
+    pub async fn decide_unrecorded(
+        &self,
+        req: &DecisionRequest,
+    ) -> (Value, CallResult, Result<DecisionResponse, LlmError>) {
+        let request = serde_json::to_value(req).unwrap_or(Value::Null);
+        let started = Instant::now();
+        let (call, result) = self.call_decision(req, &request, started).await;
+        (request, call, result)
+    }
+
     async fn call_decision(
         &self,
         req: &DecisionRequest,
@@ -107,6 +118,9 @@ impl OpenRouterClient {
     ) -> (CallResult, Result<DecisionResponse, LlmError>) {
         if let Err(e) = self.require_api_key() {
             return (failed("no_key", &e, started), Err(e));
+        }
+        if let Err(e) = self.admit_credit(Provider::OpenRouter) {
+            return (failed("refused_spend", &e, started), Err(e));
         }
         if let Err(e) = self
             .inner
@@ -142,10 +156,15 @@ impl OpenRouterClient {
         started: Instant,
     ) -> (CallResult, Result<DecisionResponse, LlmError>) {
         let status = Some(i32::from(sent.status));
-        if !(200..300).contains(&sent.status) {
-            let e = LlmError::Http {
+        let reached = if (200..300).contains(&sent.status) {
+            Ok(())
+        } else {
+            Err(LlmError::Http {
                 status: sent.status,
-            };
+            })
+        };
+        super::note_credit_outcome(Provider::OpenRouter, &self.credit_scope(), &reached);
+        if let Err(e) = reached {
             let body = body_as_json(&sent.body);
             self.record_spend(
                 Spend::failed(failure_outcome(&e), Some(sent.status), Some(body)),

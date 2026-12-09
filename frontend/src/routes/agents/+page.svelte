@@ -206,8 +206,10 @@
 						variant="ghost"
 						size="icon"
 						aria-label="Clear agent search"
-						onclick={() => (searchQuery = '')}><X class="size-4" aria-hidden="true" /></Button
+						onclick={() => (searchQuery = '')}
 					>
+						<X class="size-4" aria-hidden="true" />
+					</Button>
 				{/if}
 				{#if !loading && agents.length > 0}
 					<div class="ag-filters" role="group" aria-label="Filter by source">
@@ -272,9 +274,9 @@
 						>
 							<div class="ag-row-main">
 								<span class="ag-row-identity" data-slot="agent-row-identity">
-									<span class="ag-row-name" data-slot="agent-row-name"
-										><Bot class="size-4" aria-hidden="true" />{a.name}</span
-									>
+									<span class="ag-row-name" data-slot="agent-row-name">
+										<Bot class="size-4" aria-hidden="true" />{a.name}
+									</span>
 									<Tooltip text={SOURCE_TOOLTIP[a.source]} slug={SOURCE_SLUG[a.source]}>
 										{#snippet child({ props })}
 											<span
@@ -338,15 +340,12 @@
 							{/if}
 
 							<div class="ag-row-footer">
-								<span class="ag-row-created" data-slot="agent-row-created"
-									>created <b>{formatRelative(a.created_at)}</b></span
-								>
-								<span class="ag-inspect"
-									>Inspect agent <ArrowUpRight
-										class="size-3 ag-inspect-arrow"
-										aria-hidden="true"
-									/></span
-								>
+								<span class="ag-row-created" data-slot="agent-row-created">
+									created <b>{formatRelative(a.created_at)}</b>
+								</span>
+								<span class="ag-inspect">
+									Inspect agent <ArrowUpRight class="size-3 ag-inspect-arrow" aria-hidden="true" />
+								</span>
 							</div>
 						</a>
 					{/each}
@@ -515,22 +514,6 @@
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: -2px;
 	}
-	.ag-row-wrap::before {
-		content: '';
-		position: absolute;
-		inset-block: 0;
-		left: 0;
-		width: 2px;
-		background: linear-gradient(180deg, var(--data-teal-fg), var(--data-teal-border));
-		opacity: var(--rev);
-		transform: scaleY(var(--rev));
-		transform-origin: center;
-		pointer-events: none;
-		transition:
-			opacity var(--dur-1, 0.12s) ease-out,
-			transform var(--dur-1, 0.12s) ease-out;
-	}
-
 	.ag-row-main {
 		display: flex;
 		flex-wrap: wrap;

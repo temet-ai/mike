@@ -23,8 +23,18 @@
 	import { getOpenRouterUsage } from '$lib/api/usage';
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import type { WorkersPageData } from './+page';
+	import type { HealthWorkerRecord } from '$lib/types';
 
 	const { data }: { data: WorkersPageData } = $props();
+
+	/** Each card's worker record name; the harvester keeps no record, so its card shows no mark. */
+	const WORKER_RECORD: Record<string, string> = {
+		lesson_worker: 'lesson_worker',
+		retention_sweep: 'retention_sweep',
+		db_resync: 'resync_worker'
+	};
+	const workerFor = (card: string): HealthWorkerRecord | null =>
+		data.workers?.find((record) => record.worker === WORKER_RECORD[card]) ?? null;
 
 	let features = $state<FeatureDto[]>([]);
 	let loadError = $state<string | null>(null);
@@ -201,39 +211,39 @@
 >
 	{#snippet lede()}
 		Background workers that run across all sessions.
-		<span data-testid="judges-pointer"
-			>How <a class="st-env-link" href={resolve('/sessions/labelling')}>turns</a> and
-			<a class="st-env-link" href={`${resolve('/sessions/labelling')}?for=sessions`}>sessions</a> are
-			labelled is set on the Labelling page under Sessions.</span
-		>
+		<span data-testid="judges-pointer">
+			How <a class="st-env-link" href={resolve('/sessions/labelling')}>turns</a> and
+			<a class="st-env-link" href={resolve('/sessions/labelling?for=sessions')}>sessions</a> are labelled
+			is set on the Labelling page under Sessions.
+		</span>
 		What they cost is on the
-		<a class="st-env-link" href={resolve('/settings/integrations') + '#openrouter'}
-			>Integrations page</a
-		>.
+		<a class="st-env-link" href={resolve('/settings/integrations#openrouter')}>
+			Integrations page
+		</a>.
 	{/snippet}
 
 	<div class="st-env" data-augmented-ui="tl-clip br-clip border">
 		<div class="st-env-status" aria-live="polite">
 			<span class="st-env-dot" class:st-env-dot--ok={openrouterConfigured} aria-hidden="true"
 			></span>
-			<span class="st-env-label"
-				>OpenRouter API key, used by the lesson relation detector:
+			<span class="st-env-label">
+				OpenRouter API key, used by the lesson relation detector:
 				{#if openrouterUsageError !== null}
 					<span class="st-env-missing">could not check ({openrouterUsageError})</span>
 				{:else if openrouterUsage === null}
 					<span class="st-env-missing">checking</span>
 				{:else if openrouterConfigured}
-					<span class="st-env-ok"
-						>configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-							>manage in Integrations</a
-						></span
-					>
+					<span class="st-env-ok">
+						configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+							manage in Integrations
+						</a>
+					</span>
 				{:else}
-					<span class="st-env-missing"
-						>not configured — <a href={resolve('/settings/integrations')} class="st-env-link"
-							>set it up in Integrations</a
-						></span
-					>
+					<span class="st-env-missing">
+						not configured — <a href={resolve('/settings/integrations')} class="st-env-link">
+							set it up in Integrations
+						</a>
+					</span>
 				{/if}
 			</span>
 		</div>
@@ -252,6 +262,7 @@
 		onToggle={(v) => void handleFeatureToggle('lesson_worker', v)}
 		error={rowError['lesson_worker'] ?? null}
 		accent="info"
+		worker={workerFor('lesson_worker')}
 	>
 		{@render cfg([
 			'lesson_worker.dedup_threshold',
@@ -291,33 +302,8 @@
 		onToggle={(v) => void handleFeatureToggle('retention_sweep', v)}
 		error={rowError['retention_sweep'] ?? null}
 		accent="info"
+		worker={workerFor('retention_sweep')}
 	/>
-
-	{#if featureByKey.has('codex_diagnostic_capture')}
-		<WorkerCard
-			name="codex_diagnostic_capture"
-			label="Codex diagnostic capture"
-			description="Retains optional Codex wire bodies for 24 hours within 4 MiB/exchange, 32 MiB/session and 256 MiB total budgets; normal activity remains available when off."
-			applies={appliesFor('codex_diagnostic_capture')}
-			enabled={featureEnabled('codex_diagnostic_capture')}
-			disabled={rowLoading['codex_diagnostic_capture'] ?? false}
-			onToggle={(v) => void handleFeatureToggle('codex_diagnostic_capture', v)}
-			error={rowError['codex_diagnostic_capture'] ?? null}
-			accent="info"
-			config={[
-				{
-					label: 'Evidence availability',
-					value: 'Complete or refused',
-					help: 'When storage budgets cannot retain a complete body, capture is refused; forwarded traffic is unchanged.'
-				},
-				{
-					label: 'After switching off',
-					value: 'Existing evidence expires',
-					help: 'Switching off stops new body capture; retained evidence expires after 24 hours.'
-				}
-			]}
-		/>
-	{/if}
 
 	<WorkerCard
 		name="db_resync"
@@ -328,6 +314,7 @@
 		onToggle={(v) => void handleFeatureToggle('db_resync', v)}
 		error={rowError['db_resync'] ?? null}
 		accent="info"
+		worker={workerFor('db_resync')}
 	>
 		{#if syncStatusError !== null}
 			<p class="st-sync-msg st-sync-msg--error" role="alert">
@@ -400,7 +387,7 @@
 		background: var(--status-success-fg);
 	}
 	.st-env-label {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		flex: 1 1 auto;
 		min-width: 0;
@@ -428,7 +415,7 @@
 	}
 	.st-sync-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-sync-msg--error {
@@ -436,7 +423,7 @@
 	}
 	.st-subsec-head {
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;

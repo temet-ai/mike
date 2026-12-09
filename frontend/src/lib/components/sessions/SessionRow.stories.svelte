@@ -16,6 +16,7 @@
 		project: '/Users/dev/alpha',
 		title: 'Implement auth middleware',
 		last_status: 'Complete',
+		lifecycle: 'active',
 		request_count: 34,
 		first_seen: '2026-06-20T09:00:00Z',
 		last_seen: '2026-06-20T09:45:00Z',
@@ -77,7 +78,7 @@
 	name="Populated"
 	tags={['data-driven', 'interactive']}
 	args={{ session: SESSION, now: STATIC_NOW, detail: DETAIL, matchInfo: MATCH_INFO }}
-	play={async ({ canvasElement, args }) => {
+	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Implement auth middleware')).toBeInTheDocument();
@@ -85,6 +86,7 @@
 		const rowWrap = canvasElement.querySelector('.ssn-row-wrap') as HTMLElement;
 		await expect(rowWrap).toBeTruthy();
 		await expect(rowWrap.querySelector('.ssn-mail-badge')?.textContent?.trim()).toBe('2');
+		await expect(rowWrap.querySelector('.ssn-lifecycle')?.textContent?.trim()).toBe('active');
 
 		await userEvent.hover(rowWrap);
 		await expect(rowWrap.querySelector('.ssn-detail-meta')?.textContent).toContain(
@@ -119,3 +121,35 @@
 		<SessionRowHarness {...args} />
 	{/snippet}
 </Story>
+
+<Story
+	name="No title"
+	args={{
+		session: buildSessionSummary({
+			id: '0a09ce94-0000-0000-0000-000000000002',
+			project: '/Users/dev/alpha',
+			cwd: '/Users/dev/alpha',
+			title: null,
+			originating_operator_prompt: null,
+			request_count: 3,
+			first_seen: '2026-06-20T09:00:00Z',
+			last_seen: '2026-06-20T09:45:00Z',
+			lifecycle: 'ended',
+			ended_reason: 'budget_released'
+		}),
+		now: STATIC_NOW,
+		detail: DETAIL
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		// A session with no title is named by its folder, as the palette and the page header name it.
+		await expect(canvas.getByText('alpha')).toBeInTheDocument();
+		// The id appears once, in its own column.
+		await expect(canvasElement.querySelectorAll('.ssn-id-text').length).toBe(1);
+		await expect(canvas.queryAllByText('0a09ce94')).toHaveLength(1);
+		// An ended session shows its end reason beside the word, and the longest reason fits its slot.
+		const word = canvasElement.querySelector('.ssn-lifecycle') as HTMLElement;
+		await expect(word.textContent?.trim()).toBe('ended (budget released)');
+		await expect(word.scrollWidth).toBeLessThanOrEqual(word.clientWidth);
+	}}
+/>

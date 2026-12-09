@@ -34,11 +34,11 @@
 	let expandedDispatches = $state<Set<number>>(new Set());
 
 	function toggleDispatch(toolUseId: number): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment below, not in-place mutation
-		const next = new Set(expandedDispatches);
-		if (next.has(toolUseId)) next.delete(toolUseId);
-		else next.add(toolUseId);
-		expandedDispatches = next;
+		expandedDispatches = new Set(
+			expandedDispatches.has(toolUseId)
+				? [...expandedDispatches].filter((v) => v !== toolUseId)
+				: [...expandedDispatches, toolUseId]
+		);
 	}
 
 	async function loadMoreDispatches(): Promise<void> {
@@ -443,9 +443,9 @@
 										onclick={() => toggleDispatch(d.tool_use_id)}
 									></button>
 									<Tooltip text={d.dispatched_at}>
-										<span class="font-mono text-label text-[var(--text-2)]"
-											>{formatRelative(d.dispatched_at)}</span
-										>
+										<span class="font-mono text-label text-[var(--text-2)]">
+											{formatRelative(d.dispatched_at)}
+										</span>
 									</Tooltip>
 									<a
 										class="font-mono text-label text-[var(--interactive-active-fg)] hover:underline"
@@ -486,9 +486,9 @@
 									: `load more (${detail.dispatches.total_count - detail.dispatches.rows.length} remaining)`}
 							</Button>
 							{#if loadMoreDispatchesError !== null}
-								<span class="text-label text-[var(--status-danger-fg)]" role="alert"
-									>{loadMoreDispatchesError}</span
-								>
+								<span class="text-label text-[var(--status-danger-fg)]" role="alert">
+									{loadMoreDispatchesError}
+								</span>
 							{/if}
 						</div>
 					{/if}
@@ -568,15 +568,15 @@
 								>
 									{shortSessionId(inst.session_uuid)}
 								</a>
-								<span class="text-label text-[var(--text-2)]"
-									>{inst.subagent_persona !== null && inst.subagent_persona.length > 0
+								<span class="text-label text-[var(--text-2)]">
+									{inst.subagent_persona !== null && inst.subagent_persona.length > 0
 										? inst.subagent_persona
-										: '—'}</span
-								>
+										: '—'}
+								</span>
 								<span class="text-label text-[var(--text-3)]">
-									started <span class="font-mono"
-										>{inst.started_at !== null ? formatRelative(inst.started_at) : '—'}</span
-									>
+									started <span class="font-mono">
+										{inst.started_at !== null ? formatRelative(inst.started_at) : '—'}
+									</span>
 								</span>
 								{#if inst.first_request_id !== null}
 									<a
@@ -648,15 +648,13 @@
 									<div
 										class="mt-0.5 flex flex-wrap items-center gap-2 text-label text-[var(--text-3)]"
 									>
-										<span
-											>captured <span class="font-mono">{formatRelative(comp.created_at)}</span
-											></span
-										>
+										<span>
+											captured <span class="font-mono">{formatRelative(comp.created_at)}</span>
+										</span>
 										<span>·</span>
-										<span
-											>last updated <span class="font-mono">{formatRelative(comp.updated_at)}</span
-											></span
-										>
+										<span>
+											last updated <span class="font-mono">{formatRelative(comp.updated_at)}</span>
+										</span>
 									</div>
 								</div>
 							</a>

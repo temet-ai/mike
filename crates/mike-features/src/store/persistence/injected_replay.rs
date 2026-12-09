@@ -8,6 +8,11 @@ pub struct StoredReplayRecord {
     pub tail: Vec<u8>,
 }
 
+pub struct ExpiredReplayRecord {
+    pub lane: String,
+    pub message_identity: i64,
+}
+
 impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     pub async fn insert_injected_replay_record(
         self,
@@ -53,20 +58,46 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
         .await
     }
 
-    pub async fn expire_injected_replay_records(
+    pub async fn keep_injected_replay_records(
         self,
         machine_uuid: Uuid,
+        lanes: &[String],
     ) -> Result<u64, PersistError> {
-        crate::metrics::time_db("expire_injected_replay_records", async move {
+        if lanes.is_empty() {
+            return Ok(0);
+        }
+        crate::metrics::time_db("keep_injected_replay_records", async move {
             let done = sqlx::query!(
-                "DELETE FROM overrides.injected_replay_records
+                "UPDATE overrides.injected_replay_records
+                    SET recorded_at = now()
                   WHERE machine_uuid = $1
-                    AND recorded_at <= now() - interval '1 hour'",
+                    AND lane = ANY($2)",
                 machine_uuid,
+                lanes,
             )
             .execute(&self.pool)
             .await?;
             Ok(done.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn expire_injected_replay_records(
+        self,
+        machine_uuid: Uuid,
+    ) -> Result<Vec<ExpiredReplayRecord>, PersistError> {
+        crate::metrics::time_db("expire_injected_replay_records", async move {
+            let rows = sqlx::query_as!(
+                ExpiredReplayRecord,
+                "DELETE FROM overrides.injected_replay_records
+                  WHERE machine_uuid = $1
+                    AND recorded_at <= now() - interval '1 hour'
+              RETURNING lane, message_identity",
+                machine_uuid,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            Ok(rows)
         })
         .await
     }

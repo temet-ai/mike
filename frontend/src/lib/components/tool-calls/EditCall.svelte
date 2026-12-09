@@ -86,7 +86,7 @@
 	}
 	.edit-call__path {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;
@@ -144,7 +144,7 @@
 	.edit-call__gutter {
 		flex-shrink: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		line-height: 1.6;
 		user-select: none;
@@ -159,7 +159,7 @@
 		margin: 0;
 		min-width: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;

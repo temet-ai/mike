@@ -10,6 +10,7 @@
 		actionStateBadge,
 		clockTime,
 		dayAndTime,
+		dayAndTimeInline,
 		remedyTitle
 	} from '$lib/wright/present';
 	import UndoSlot, { type UndoState } from './UndoSlot.svelte';
@@ -94,9 +95,9 @@
 	id="action-{action.id}"
 	data-slot="wright-action-row"
 >
-	<span class="action__time"
-		>{showDay ? dayAndTime(action.created_at) : clockTime(action.created_at)}</span
-	>
+	<span class="action__time">
+		{showDay ? dayAndTime(action.created_at) : clockTime(action.created_at)}
+	</span>
 	<div class="action__main">
 		<p class="action__text">
 			{remedyTitle(action.remedy)}
@@ -104,7 +105,7 @@
 		</p>
 		<p class="action__meta">
 			By {action.by === 'wright' ? 'Wright' : 'you'}
-			{#if action.verified_at}· verified {dayAndTime(action.verified_at)}{/if}
+			{#if action.verified_at}· verified {dayAndTimeInline(action.verified_at)}{/if}
 		</p>
 		{#if measure}<p class="action__meta">{measure}</p>{/if}
 		<WrightFacts facts={action.effect} label="What the action changed" />

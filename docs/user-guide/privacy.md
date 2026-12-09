@@ -54,20 +54,20 @@ The guide follows one fictional example: a session named `docs`, role `writer`, 
 
 What is stored and what is not:
 
-- **Bodies are stored whole.** A request or response is kept exactly as it crossed the wire. If a session reads a file that holds a secret, the secret is in the conversation, goes to Anthropic, and is stored with it. mike does not filter bodies.
+- **Bodies are stored whole.** Complete request and response content is retained. Codex requests compressed in transit are stored decoded with their headers; decoding failures retain the encoded data. If a session reads a file that holds a secret, the secret is in the conversation, goes to Anthropic, and is stored with it. mike does not filter bodies.
 - **Credentials in headers are not stored.** The `authorization`, `proxy-authorization`, `x-api-key`, `cookie` and `set-cookie` headers, and any header whose name ends in `token` or contains `api-key`, `secret`, `password` or `credential`, are stored as `[redacted]`. The real value is still passed on to Anthropic, as it must be.
 - **The capture holds no Anthropic credential of its own.** It forwards the one Claude Code sends.
 - **Keys you give mike are never written to the database.** An OpenRouter key lives in your environment or in your configuration file. A setting whose name contains `key`, `secret`, `token`, `password` or `credential` is refused by the settings store.
 - **Rewriting the forwarded request does not change its original capture.** When the body is retained, **Original** shows what Claude Code sent to mike. **Sent** can show a different body, including a protocol correction.
-- **Old sessions are deleted.** A sweep runs every hour and removes sessions older than 365 days.
+- **Session retention is separate from capture representation.** The existing expiry sweep excludes sessions with Codex proxy captures; those captures have no automatic expiry.
 
 ## Code scans and feedback
 
 In post-alpha.5 builds with code findings, scanning recorded edits is local, but delivery
 is not. `code_findings` sends paths, line numbers, rule messages and suggested fixes to
-Claude/Anthropic in a later request. `code_findings_push` also permits proactive delivery
-over a live Remote Control channel, asking the session to fix the code or explain it.
-This can initiate further work and model usage; it is not merely a local notification.
+Claude/Anthropic as one grouped note on the session's next request, asking the session to
+fix the code or explain it. Nothing is pushed to an idle session, but the note can lead
+the session to further work and model usage.
 The recommended preset enables this path in these builds. For local inspection only,
 keep `code_findings` off; [Settings](settings.md#choose-how-code-findings-reach-a-session)
 explains the independent recording, scanning and delivery switches.
@@ -167,7 +167,7 @@ On a fresh install, only the first row happens.
 
 Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run` and `mike verifier-replay --execute`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set.
 
-Adding a lesson or reminder to a request sends that context to Anthropic. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md), [Filters](filters.md) and [Compression](compression.md).
+Adding a lesson or reminder to a request sends that context to Anthropic. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md).
 
 ### Steering note check
 

@@ -28,10 +28,9 @@ impl RequestStage for ReadDedupStage {
             .features
             .get::<crate::features_settings::ContextShapingOverlay>()
             .compression_dedup_enabled;
-        let earlier_assistant = body.earlier().last_with_role("assistant");
         let input = crate::wire::read_dedup::DedupInput {
             body: &dedup_body,
-            earlier_assistant: earlier_assistant.as_ref(),
+            continued_reply: body.continued_reply().value(),
         };
         let (hits, rewritten) = if armed {
             ctx.state.store.write().await.rewrite_read_dedup(
@@ -131,7 +130,8 @@ mod tests {
             filter_cfg,
             lesson_snapshot,
             session_id,
-            project_path: "",
+            cwd: "",
+            project_id: None,
             turn_origin,
             request_id: RequestId::next(),
             is_tool_loop: false,
@@ -277,7 +277,7 @@ mod tests {
         );
         assert!(
             second_body.filtered_stored().is_none(),
-            "rewrite_forwarded_only must not stamp the stored audit copy, matching file_read_compression"
+            "rewrite_forwarded_only must not stamp the stored audit copy, matching the other stage rewrites"
         );
         let rewritten: serde_json::Value = serde_json::from_slice(second_body.body())?;
         let stubbed = rewritten
@@ -372,6 +372,54 @@ mod tests {
             second_body.body().as_ref(),
             raw.as_slice(),
             "disarmed output must be byte-identical to the client's input"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn apply_continuation_pairs_results_with_the_continued_reply() -> anyhow::Result<()> {
+        let config = crate::config::ProxyConfig::for_tests_in_memory();
+        let state = crate::state::AppState::new(config).await?;
+        let session = "session-read-dedup-continued-reply-test";
+        let session_toggles = state.resolve_session_toggles(session);
+        let filter_cfg = FilterConfig::default();
+        let lesson_snapshot = LessonSnapshot::default();
+        let turn_origin = TurnOrigin::Primary;
+        let ctx = make_ctx(
+            &state,
+            &session_toggles,
+            &filter_cfg,
+            &lesson_snapshot,
+            &turn_origin,
+            session,
+        );
+        let read = |id: &str| {
+            json!({"role": "assistant", "content": [
+                {"type": "tool_use", "id": id, "name": "Read", "input": {"file_path": "/tmp/a.rs"}}
+            ]})
+        };
+        let result = |id: &str| {
+            json!({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "fn main() {}"}
+            ]})
+        };
+        let first = serde_json::to_vec(&json!({"messages": [read("t1"), result("t1")]}))?;
+        ReadDedupStage
+            .apply(&ctx, &mut StageBody::new(Bytes::from(first), "orig".into()))
+            .await;
+        let continued = serde_json::to_vec(&json!({
+            "thread": {"type": "continue", "previous_message_id": "msg_2"},
+            "messages": [result("t2")]
+        }))?;
+        let mut body = StageBody::new(Bytes::from(continued), "orig".into())
+            .with_reply(crate::conversation::ContinuedReply::from_value(&read("t2")));
+
+        ReadDedupStage.apply(&ctx, &mut body).await;
+
+        let manifest = body.into_parts().manifest.finish("orig".to_string());
+        assert_eq!(
+            manifest.stages[0].reason_code,
+            "read_dedup_observed_disarmed"
         );
         Ok(())
     }

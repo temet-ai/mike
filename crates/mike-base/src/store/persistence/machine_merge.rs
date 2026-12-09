@@ -1,6 +1,7 @@
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use super::project_state::place::move_session;
 use super::{PersistError, PersistHandle};
 
 type Tx<'a> = Transaction<'a, Postgres>;
@@ -52,10 +53,11 @@ impl PersistHandle {
         current_name: &str,
     ) -> Result<MachineMergeReport, PersistError> {
         let mut tx = self.pool().begin().await?;
-        ensure_machine(&mut tx, current, current_name).await?;
+        carry_machine_row(&mut tx, legacy, current, current_name).await?;
         let pairs = colliding_locations(&mut tx, legacy, current).await?;
         let collisions = merge_collisions(&mut tx, &pairs).await?;
         let locations_moved = move_locations(&mut tx, legacy, current).await?;
+        retag_sessions(&mut tx, legacy, current).await?;
         sqlx::query!(
             "DELETE FROM projects.machines WHERE machine_uuid = $1",
             legacy
@@ -64,7 +66,6 @@ impl PersistHandle {
         .await?;
         let llm_calls_updated = retag_llm_calls(&mut tx, legacy, current).await?;
         let worker_leases_updated = retag_worker_leases(&mut tx, legacy, current).await?;
-        retag_sessions(&mut tx, legacy, current).await?;
         tx.commit().await?;
         Ok(MachineMergeReport {
             locations_moved,
@@ -78,12 +79,59 @@ impl PersistHandle {
     }
 }
 
-async fn ensure_machine(tx: &mut Tx<'_>, machine: Uuid, name: &str) -> Result<(), sqlx::Error> {
+struct LegacyRow {
+    name: String,
+    name_source: String,
+    host_name: Option<String>,
+}
+
+async fn carry_machine_row(
+    tx: &mut Tx<'_>,
+    legacy: Uuid,
+    current: Uuid,
+    current_name: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("SET LOCAL mike.machine_rename = 'on'")
+        .execute(&mut **tx)
+        .await?;
+    let row = sqlx::query_as!(
+        LegacyRow,
+        "SELECT name, name_source, host_name FROM projects.machines WHERE machine_uuid = $1",
+        legacy
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
     sqlx::query!(
-        "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-         ON CONFLICT(machine_uuid) DO NOTHING",
-        machine,
-        name
+        "UPDATE projects.machines SET name = name || ' (merged into ' || $2::uuid::text || ')'
+          WHERE machine_uuid = $1",
+        legacy,
+        current
+    )
+    .execute(&mut **tx)
+    .await?;
+    let operator_name = row
+        .as_ref()
+        .filter(|row| row.name_source == "operator")
+        .map(|row| row.name.clone());
+    let host_name = row
+        .and_then(|row| row.host_name)
+        .unwrap_or_else(|| current_name.to_owned());
+    crate::machine_state::named::upsert_merged_machine(
+        tx,
+        current,
+        current_name,
+        operator_name,
+        &host_name,
+    )
+    .await?;
+    sqlx::query!(
+        "INSERT INTO projects.machine_capabilities
+                (machine_uuid, capability, ok, detail, checked_at, since)
+         SELECT $2, capability, ok, detail, checked_at, since
+           FROM projects.machine_capabilities WHERE machine_uuid = $1
+         ON CONFLICT (machine_uuid, capability) DO NOTHING",
+        legacy,
+        current
     )
     .execute(&mut **tx)
     .await?;
@@ -117,11 +165,12 @@ async fn colliding_locations(
 pub(super) async fn merge_collisions(
     tx: &mut Tx<'_>,
     pairs: &Pairs,
-) -> Result<CollisionCounts, sqlx::Error> {
+) -> Result<CollisionCounts, PersistError> {
     if pairs.is_empty() {
         return Ok(CollisionCounts::default());
     }
     let sessions = repoint_sessions(tx, pairs).await?;
+    carry_location_links(tx, pairs).await?;
     let (sources, documents) = merge_sources(tx, pairs).await?;
     merge_lesson_files(tx, pairs).await?;
     sqlx::query!(
@@ -137,17 +186,79 @@ pub(super) async fn merge_collisions(
     })
 }
 
-async fn repoint_sessions(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query!(
-        "UPDATE sessions.sessions s SET location_uuid = p.winner
+async fn repoint_sessions(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<u64, PersistError> {
+    let same_project = sqlx::query!(
+        "UPDATE sessions.sessions s
+            SET location_uuid = w.location_uuid, machine_uuid = w.machine_uuid
            FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
-          WHERE s.location_uuid = p.loser",
+           JOIN projects.locations w ON w.location_uuid = p.winner
+          WHERE s.location_uuid = p.loser AND s.project_id = w.project_id",
         &pairs.losers[..],
         &pairs.winners[..]
     )
     .execute(&mut **tx)
     .await?
-    .rows_affected())
+    .rows_affected();
+    let crossing = sqlx::query!(
+        r#"SELECT s.id AS "session_id!", p.loser AS "loser!", p.winner AS "winner!"
+             FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+             JOIN sessions.sessions s ON s.location_uuid = p.loser"#,
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut moved = same_project;
+    for row in crossing {
+        if move_session(tx, row.session_id, Some(row.loser), Some(row.winner)).await? {
+            moved += 1;
+        }
+    }
+    Ok(moved)
+}
+
+async fn carry_location_links(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE projects.locations l SET parent_location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE l.parent_location_uuid = p.loser AND l.location_uuid <> p.winner",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO projects.location_former_roots (location_uuid, root_path, moved_at)
+         SELECT p.winner, f.root_path, f.moved_at
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+           JOIN projects.location_former_roots f ON f.location_uuid = p.loser
+           JOIN projects.locations w ON w.location_uuid = p.winner
+          WHERE f.root_path <> rtrim(w.root_path, '/')
+         ON CONFLICT (location_uuid, root_path) DO NOTHING",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE launch.fleets f SET location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE f.location_uuid = p.loser",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE launch.runs r SET location_uuid = p.winner
+           FROM unnest($1::uuid[], $2::uuid[]) AS p(loser, winner)
+          WHERE r.location_uuid = p.loser",
+        &pairs.losers[..],
+        &pairs.winners[..]
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn merge_sources(tx: &mut Tx<'_>, pairs: &Pairs) -> Result<(u64, u64), sqlx::Error> {

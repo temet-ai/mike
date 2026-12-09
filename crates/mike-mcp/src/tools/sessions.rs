@@ -176,7 +176,8 @@ fn get_session_head_tool() -> Tool {
              (the user_prompt of the first operator-kind turn; null until one exists), \
              prompt_kind_counts (turn count per prompt_kind code: operator, activity-label, \
              hook-feedback, teammate-message, session-recap, background-event, compaction, \
-             analysis-probe; every code is present, 0 when none). \
+             analysis-probe; every code is present, 0 when none), kind, lifecycle \
+             (active, open, idle or ended), ended_at and ended_reason. \
              No requests array, no tool_names.",
         ),
         schema,
@@ -189,10 +190,10 @@ fn get_session_threads_tool() -> Tool {
             "session_id",
             json!({
                 "type": "string",
-                "description": "Session UUID whose threads to list — every thread it has sent to or received from, as sender or recipient of any message in it."
+                "description": "Mike session UUID whose threads to list; omit to use trusted caller context. Includes every thread it has sent to or received from."
             }),
         )],
-        &["session_id"],
+        &[],
     );
     Tool::new(
         Cow::Borrowed(TOOL_GET_SESSION_THREADS),

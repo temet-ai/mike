@@ -1,9 +1,8 @@
 <script lang="ts">
-	import CompressionFlag from '$lib/components/compression/CompressionFlag.svelte';
-	import type { CompressionTarget } from '$lib/api/compressionReview';
+	import { splitResultImages, formatImageBytes } from './resultImages';
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
-	import { AlertTriangle, Braces, ChevronDown, ChevronUp, Loader } from '@lucide/svelte';
+	import { AlertTriangle, Braces, ChevronRight, Loader } from '@lucide/svelte';
 	import { classify, KIND_PRESENTATION, parseMcpName, type ToolKind } from './toolRegistry';
 	import BashCall from './BashCall.svelte';
 	import ReadCall from './ReadCall.svelte';
@@ -17,13 +16,13 @@
 	import McpCall from './McpCall.svelte';
 	import GenericCall from './GenericCall.svelte';
 	import ToolResultCard from './ToolResultCard.svelte';
+	import { summariseToolCall, toolDisplayName } from './toolSummary';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { cn } from '$lib/utils';
 	import type { ToolUseDto } from '$lib/types';
 	import {
 		categoryOf,
 		categoryColorVar,
-		toolTarget,
 		toolInputText,
 		toolResultText,
 		type ToolCategory
@@ -35,7 +34,6 @@
 	}
 
 	interface Props {
-		compressionTarget?: CompressionTarget;
 		name?: string;
 		input?: unknown;
 		showRawInput?: boolean;
@@ -46,6 +44,7 @@
 		operation?: string | null;
 		loadContent?: () => Promise<LoadedContent>;
 		tool?: ToolUseDto;
+		title?: string;
 		requestNumber?: number | null;
 		maxBytes?: number;
 		running?: boolean;
@@ -55,7 +54,6 @@
 	}
 
 	let {
-		compressionTarget,
 		name,
 		input,
 		showRawInput = true,
@@ -66,6 +64,7 @@
 		loadContent,
 		operation = null,
 		tool,
+		title,
 		requestNumber = null,
 		maxBytes = 1,
 		running = false,
@@ -83,7 +82,7 @@
 
 	const denseCategory = $derived<ToolCategory>(categoryOf(effectiveName));
 	const denseAccentVar = $derived(categoryColorVar(denseCategory));
-	const denseTarget = $derived(tool ? toolTarget(tool) : '');
+	const denseSummary = $derived(tool ? summariseToolCall(tool) : null);
 	const denseIsError = $derived(tool?.result?.is_error === true);
 	const denseReqLabel = $derived(requestNumber ?? tool?.request_id);
 	const denseBytes = $derived(tool?.result?.content_bytes ?? null);
@@ -101,7 +100,15 @@
 		denseBytes === null ? (running ? '…' : '—') : formatBytes(denseBytes)
 	);
 	const denseInputText = $derived(tool ? toolInputText(tool) : '');
-	const denseResultText = $derived(tool ? toolResultText(tool) : null);
+	const denseSplit = $derived(splitResultImages(tool?.result?.content));
+	const denseImages = $derived(denseSplit.images);
+	const denseResultText = $derived.by((): string | null => {
+		if (!tool || !tool.result) return null;
+		if (denseImages.length === 0) return toolResultText(tool);
+		return denseSplit.rest === null
+			? ''
+			: toolResultText({ ...tool, result: { ...tool.result, content: denseSplit.rest } });
+	});
 
 	let cardExpanded = $state(untrack(() => (dense ? false : !collapsible)));
 	$effect(() => {
@@ -181,40 +188,51 @@
 			denseIsError ? 'border-[var(--status-danger-border)]' : 'border-[var(--border-subtle)]',
 			cardExpanded ? 'bg-[var(--surface-2)]' : 'bg-[var(--surface-card)]'
 		)}
-		style="opacity: {dim ? 0.45 : 1};"
+		style="opacity: {dim ? 0.45 : 1}; container-type: inline-size; container-name: tool;"
 		data-motion="hover"
 		data-slot="timeline-tool-call"
 		data-request-id={tool?.request_id}
 	>
 		<button
 			type="button"
-			class="grid w-full grid-cols-[44px_26px_1fr_84px_18px] items-center gap-2.5 rounded-[2px] px-2.5 py-1.5 text-left hover:bg-[var(--surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
+			class="tcc-row grid w-full items-center gap-2.5 rounded-[2px] px-2.5 py-1.5 text-left hover:bg-[var(--surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
+			{title}
 			aria-expanded={cardExpanded}
 			aria-label={`${cardExpanded ? 'Collapse' : 'Expand'} ${effectiveName} call, request ${denseReqLabel}`}
 			onclick={toggleCard}
 		>
-			<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]"
-				>#{denseReqLabel}</span
-			>
+			<span class="tcc-req font-mono text-micro tabular-nums text-[var(--text-faint)]">
+				#{denseReqLabel}
+			</span>
 			<span
-				class="flex size-[22px] shrink-0 items-center justify-center rounded-[2px]"
+				class="tcc-icon flex size-[22px] shrink-0 items-center justify-center rounded-[2px]"
 				style="background: color-mix(in srgb, var({denseAccentVar}) 16%, transparent); color: var({denseAccentVar});"
 			>
 				<presentation.icon size={13} aria-hidden="true" />
 			</span>
-			<span class="flex min-w-0 items-baseline gap-2">
-				<span class="shrink-0 font-mono text-xs font-medium text-[var(--text-strong)]"
-					>{effectiveName}</span
-				>
-				{#if denseTarget}
-					<span class="min-w-0 break-words font-mono text-xs text-[var(--text-2)]"
-						>{denseTarget}</span
+			<span class="tcc-call flex min-w-0 items-baseline gap-2">
+				<span class="shrink-0 font-mono text-xs font-medium text-[var(--text-strong)]">
+					{toolDisplayName(effectiveName)}
+				</span>
+				{#if denseSummary}
+					<span
+						class="tcc-call__target min-w-0 font-mono text-xs text-[var(--text-2)]"
+						title={denseSummary.full}
 					>
+						{#if denseSummary.lead}<span class="text-[var(--text-3)]">
+								{denseSummary.lead}
+							</span><ChevronRight
+								size={10}
+								class="mx-0.5 inline text-[var(--text-faint)]"
+								aria-hidden="true"
+							/>{/if}{denseSummary.text}
+					</span>
 				{/if}
 			</span>
-			<span class="flex flex-col items-end gap-1">
-				<span class="font-mono text-micro tabular-nums text-[var(--text-2)]">{denseBytesLabel}</span
-				>
+			<span class="tcc-size flex flex-col items-end gap-1">
+				<span class="font-mono text-micro tabular-nums text-[var(--text-2)]">
+					{denseBytesLabel}
+				</span>
 				<span class="h-[3px] w-[60px] overflow-hidden bg-[var(--surface-3)]">
 					<span
 						class="block h-full"
@@ -224,22 +242,20 @@
 					></span>
 				</span>
 			</span>
-			<span class="flex justify-center text-[var(--text-faint)]">
+			<span class="tcc-mark flex justify-center text-[var(--text-faint)]">
 				{#if denseIsError}
 					<AlertTriangle size={13} class="text-[var(--status-danger-fg)]" aria-hidden="true" />
 				{:else if running}
 					<Loader size={13} data-motion="wait wait-spin" aria-hidden="true" />
-				{:else if cardExpanded}
-					<ChevronUp size={13} aria-hidden="true" />
 				{:else}
-					<ChevronDown size={13} aria-hidden="true" />
+					<DisclosureMarker open={cardExpanded} size={13} />
 				{/if}
 			</span>
 		</button>
 
 		{#if cardExpanded}
 			<div
-				class="flex flex-col gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 pl-[76px]"
+				class="flex flex-col gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 pl-[76px] tcc-expanded"
 			>
 				{#if denseInputText.length > 0}
 					<div>
@@ -259,18 +275,23 @@
 					>
 						{denseIsError ? 'ERROR' : 'RESULT'}
 					</div>
+					{#each denseImages as image, i (i)}
+						<figure class="m-0 mb-2">
+							<img
+								src={image.src}
+								alt={`${image.type} image returned by ${tool?.tool_name ?? 'the tool'}`}
+								class="block h-auto max-w-full border border-[var(--border-subtle)]"
+							/>
+							<figcaption class="mt-1 font-mono text-micro text-[var(--text-faint)]">
+								{image.type} image · {formatImageBytes(image.bytes)}
+							</figcaption>
+						</figure>
+					{/each}
 					{#if denseResultText === null}
 						<p class="font-mono text-label italic text-[var(--text-faint)]">
 							{running ? 'running…' : 'no result captured'}
 						</p>
-					{:else}
-						{#if tool?.use_id && tool.result?.request_id}<CompressionFlag
-								target={{
-									kind: 'tool_result',
-									request_id: tool.result.request_id,
-									tool_use_id: tool.use_id
-								}}
-							/>{/if}
+					{:else if denseResultText.length > 0}
 						<pre
 							class={cn(
 								'max-h-[280px] overflow-auto whitespace-pre-wrap break-words font-mono text-label leading-relaxed',
@@ -286,16 +307,20 @@
 							onclick={(e) => {
 								e.stopPropagation();
 								onOpenDrawer?.('request');
-							}}>view request</button
+							}}
 						>
+							view request
+						</button>
 						<button
 							type="button"
 							class="text-micro uppercase tracking-wider text-[var(--text-faint)] hover:text-[var(--text-strong)]"
 							onclick={(e) => {
 								e.stopPropagation();
 								onOpenDrawer?.('response');
-							}}>view response</button
+							}}
 						>
+							view response
+						</button>
 					</div>
 				{/if}
 			</div>
@@ -323,7 +348,7 @@
 					<span class="tool-card__icon" aria-hidden="true">
 						<presentation.icon size={14} />
 					</span>
-					<span class="tool-card__name">{effectiveName}</span>
+					<span class="tool-card__name">{toolDisplayName(effectiveName)}</span>
 					{#if mcp !== null}
 						<span class="tool-card__kind-badge">{mcp.server}</span>
 					{/if}
@@ -342,7 +367,7 @@
 				<span class="tool-card__icon" aria-hidden="true">
 					<presentation.icon size={14} />
 				</span>
-				<span class="tool-card__name">{effectiveName}</span>
+				<span class="tool-card__name">{toolDisplayName(effectiveName)}</span>
 				{#if mcp !== null}
 					<span class="tool-card__kind-badge">{mcp.server}</span>
 				{/if}
@@ -406,7 +431,6 @@
 
 				{#if resolvedResult() !== undefined}
 					{@const r = resolvedResult()!}
-					{#if compressionTarget}<CompressionFlag target={compressionTarget} />{/if}
 					<ToolResultCard
 						toolName={r.toolName ?? effectiveName}
 						content={typeof r.content === 'string' ? r.content : JSON.stringify(r.content, null, 2)}
@@ -432,7 +456,6 @@
 		padding: 10px calc(var(--edge) + 4px) 10px 12px;
 		background: var(--surface-card);
 		border: 1px solid var(--border-subtle);
-		border-left: 3px solid var(--accent);
 	}
 
 	.tool-card--collapsible {
@@ -569,7 +592,7 @@
 	.tool-card__lazy-loading,
 	.tool-card__lazy-error {
 		padding: 10px 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 	}
@@ -594,5 +617,55 @@
 		color: var(--text-1);
 		white-space: pre;
 		word-break: normal;
+	}
+
+	.tcc-row {
+		grid-template-columns: 44px 26px minmax(0, 1fr) 84px 18px;
+		grid-template-areas: 'req icon call size mark';
+	}
+	.tcc-req {
+		grid-area: req;
+	}
+	.tcc-icon {
+		grid-area: icon;
+	}
+	/* One line; the whole command is in the hover and in the opened card's input. */
+	.tcc-call__target {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.tcc-call {
+		grid-area: call;
+	}
+	.tcc-size {
+		grid-area: size;
+	}
+	.tcc-mark {
+		grid-area: mark;
+	}
+	@container tool (max-width: 36rem) {
+		.tcc-row {
+			grid-template-columns: 22px minmax(0, 1fr) auto 18px;
+			grid-template-areas:
+				'icon call call mark'
+				'. req size mark';
+			align-items: start;
+			row-gap: var(--space-1);
+		}
+		.tcc-call {
+			flex-wrap: wrap;
+		}
+		.tcc-call__target {
+			flex-basis: 100%;
+		}
+		.tcc-size {
+			flex-direction: row;
+			align-items: center;
+			gap: var(--space-2);
+		}
+		.tcc-expanded {
+			padding-left: var(--space-3);
+		}
 	}
 </style>

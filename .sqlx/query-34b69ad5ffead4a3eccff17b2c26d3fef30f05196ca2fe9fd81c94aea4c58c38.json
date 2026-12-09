@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH closed AS (\n    UPDATE launch.launches\n       SET closed_at = COALESCE(closed_at, now()),\n           close_reason = COALESCE(close_reason, $3),\n           close_process_exited = CASE\n               WHEN close_process_exited IS TRUE OR $4::boolean IS TRUE THEN TRUE\n               WHEN close_process_exited IS FALSE OR $4::boolean IS FALSE THEN FALSE\n               ELSE NULL\n           END\n     WHERE id = $1\n       AND run_id = $2\n       AND opened\n    RETURNING id, session_uuid, close_process_exited\n), ended AS (\n    UPDATE sessions.sessions s\n       SET ended_at = greatest(now(), l.last_active_at),\n           ended_reason = $5\n      FROM closed c, sessions.session_lifecycle l\n     WHERE s.session_uuid = c.session_uuid\n       AND l.session_id = s.id\n       AND l.ended_at IS NULL\n       AND c.close_process_exited IS TRUE\n    RETURNING s.id\n), released AS (\n    UPDATE workspace.session_registrations AS registration\n       SET released_at = now()\n      FROM closed\n      JOIN sessions.sessions AS session\n        ON session.session_uuid = closed.session_uuid\n     WHERE registration.session_id = session.id\n       AND registration.released_at IS NULL\n       AND closed.close_process_exited IS TRUE\n    RETURNING registration.session_id\n)\nSELECT id AS \"id!\" FROM closed\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "34b69ad5ffead4a3eccff17b2c26d3fef30f05196ca2fe9fd81c94aea4c58c38"
+}

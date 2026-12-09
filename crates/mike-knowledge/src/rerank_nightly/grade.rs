@@ -1,9 +1,11 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
+use std::collections::HashMap;
+
 use serde_json::Value;
 
 use super::first_ten::{Scored, first_ten_references, grade_first_ten, turn_query_with};
 use super::search_decide::SearchJev;
-use crate::api::project_knowledge::rerank_page::documents_for;
+use crate::api::project_knowledge::rerank_page::{QueryVector, documents_for};
 use crate::api::project_knowledge::retrieval::query_vector;
 use crate::api::rerank_search::score;
 use crate::embed_worker::knowledge::model_key;
@@ -14,6 +16,7 @@ use crate::store::persistence::project_knowledge::KnowledgeQuery;
 use crate::store::persistence::search_grades::{NewGrade, UngradedEvent};
 use crate::store::persistence::{PersistError, PersistHandle};
 
+pub const GRADER: i16 = 2;
 const CANDIDATE_ROWS: i64 = 200;
 const CHUNK_DOCUMENTS: usize = 25;
 
@@ -53,13 +56,22 @@ pub async fn grade_event(
     let plain = plain_references(&candidates);
     let reranked = reranked_references(&candidates, window);
     let turn = turn_query_with(template, &event.query, event.turn_prompt.as_deref());
+    let references = first_ten_references(&event.returned);
+    let texts = first_ten_texts(
+        persist,
+        &references,
+        (&candidates, &documents),
+        &event.returned,
+        vector.as_ref(),
+    )
+    .await;
     let first = grade_first_ten(
         state,
-        &first_ten_references(&event.returned),
+        &references,
         turn.as_deref(),
         &Scored {
             candidates: &candidates,
-            documents: &documents,
+            texts: &texts,
             jev,
             query: &event.query,
             turn_prompt: event.turn_prompt.as_deref(),
@@ -80,9 +92,76 @@ pub async fn grade_event(
             first_ten: &first_ten,
             turn_prompt: event.turn_prompt.as_deref(),
             relevant_references: &first.relevant,
+            grader: GRADER,
         })
         .await?;
     Ok(Graded::Recorded)
+}
+
+pub async fn first_ten_texts(
+    persist: &PersistHandle,
+    references: &[String],
+    (candidates, documents): (&[GradeCandidate], &[String]),
+    returned: &Value,
+    vector: Option<&QueryVector>,
+) -> Vec<Option<String>> {
+    let rerun: Vec<Option<String>> = references
+        .iter()
+        .map(|reference| {
+            candidates
+                .iter()
+                .position(|c| &c.reference == reference)
+                .and_then(|at| documents.get(at))
+                .cloned()
+        })
+        .collect();
+    let missing: Vec<String> = references
+        .iter()
+        .zip(&rerun)
+        .filter(|(_, text)| text.is_none())
+        .map(|(reference, _)| reference.clone())
+        .collect();
+    let passages = passages_by_reference(persist, &missing, vector).await;
+    let shown = shown_texts(returned);
+    references
+        .iter()
+        .zip(rerun)
+        .map(|(reference, text)| {
+            text.or_else(|| passages.get(reference).cloned())
+                .or_else(|| shown.get(reference.as_str()).map(|s| (*s).to_owned()))
+        })
+        .collect()
+}
+
+async fn passages_by_reference(
+    persist: &PersistHandle,
+    references: &[String],
+    vector: Option<&QueryVector>,
+) -> HashMap<String, String> {
+    if references.is_empty() {
+        return HashMap::new();
+    }
+    persist
+        .knowledge()
+        .knowledge_rerank_passages(references, vector)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "rerank_nightly: passages of the first ten were not read");
+            HashMap::new()
+        })
+}
+
+fn shown_texts(returned: &Value) -> HashMap<&str, &str> {
+    returned
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let reference = item["reference"].as_str()?;
+            let shown = item["shown"].as_str().filter(|s| !s.trim().is_empty())?;
+            Some((reference, shown))
+        })
+        .collect()
 }
 
 pub async fn embed_query(

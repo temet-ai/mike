@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatClockLabel } from '$lib/time';
 	import { resolve } from '$app/paths';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -91,8 +92,6 @@
 		sessionActive: boolean;
 		onEnrol: (steererId: number) => void;
 		onDisenrol: (steererId: number) => void;
-		onToggleRule?: (ruleId: number, enabled: boolean) => void;
-		onToggleAnalyzer?: (analyzerName: string, enabled: boolean) => void;
 		onToggleSteerer?: (steererId: number, enabled: boolean) => void;
 		verifierCounts?: { fired: number; delivered: number } | null;
 		topOpen?: boolean;
@@ -134,14 +133,9 @@
 	let enrollingId = $state<number | null>(null);
 
 	function toggleSection(id: string): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy-mutate-reassign pattern: `next` is a throwaway local, never read while being mutated; reactivity comes from replacing `openSections` below, not from in-place mutation
-		const next = new Set(openSections);
-		if (next.has(id)) {
-			next.delete(id);
-		} else {
-			next.add(id);
-		}
-		openSections = next;
+		openSections = new Set(
+			openSections.has(id) ? [...openSections].filter((v) => v !== id) : [...openSections, id]
+		);
 	}
 
 	function handleEnrol(row: SteererRow): void {
@@ -180,7 +174,7 @@
 
 	function formatTime(iso: string): string {
 		try {
-			return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+			return formatClockLabel(iso, Date.now());
 		} catch {
 			return iso;
 		}
@@ -243,9 +237,9 @@
 					</span>
 					{#if !sessionActive}
 						<span class="smi-inactive-chip-backing">
-							<span class="smi-inactive-chip" data-augmented-ui="tl-clip br-clip border"
-								>read-only</span
-							>
+							<span class="smi-inactive-chip" data-augmented-ui="tl-clip br-clip border">
+								read-only
+							</span>
 						</span>
 					{/if}
 				</button>
@@ -352,9 +346,9 @@
 											</span>
 										</span>
 									{:else}
-										<span class="smi-zero-activity" aria-label="No verifier activity this session"
-											>—</span
-										>
+										<span class="smi-zero-activity" aria-label="No verifier activity this session">
+											—
+										</span>
 									{/if}
 								{:else if isAuto || row.activity.fired > 0 || row.activity.held > 0}
 									<span
@@ -429,9 +423,9 @@
 											</span>
 										{/if}
 										{#if row.enrolment?.enrolled_at}
-											<span class="smi-enrol-time"
-												>since {formatTime(row.enrolment.enrolled_at)}</span
-											>
+											<span class="smi-enrol-time">
+												since {formatTime(row.enrolment.enrolled_at)}
+											</span>
 										{/if}
 									</div>
 									<button
@@ -525,16 +519,20 @@
 											<span
 												class="smi-on-chip"
 												data-augmented-ui="tl-clip br-clip border"
-												aria-label="Enabled">ON</span
+												aria-label="Enabled"
 											>
+												ON
+											</span>
 										</span>
 									{:else}
 										<span class="smi-off-chip-backing">
 											<span
 												class="smi-off-chip"
 												data-augmented-ui="tl-clip br-clip border"
-												aria-label="Disabled">OFF</span
+												aria-label="Disabled"
 											>
+												OFF
+											</span>
 										</span>
 									{/if}
 								</div>
@@ -603,9 +601,9 @@
 									<span class="smi-rule-kind">{rule.kind}</span>
 									{#if rule.tag}
 										<span class="smi-rule-tag-backing">
-											<span class="smi-rule-tag" data-augmented-ui="tl-clip br-clip border"
-												>{rule.tag}</span
-											>
+											<span class="smi-rule-tag" data-augmented-ui="tl-clip br-clip border">
+												{rule.tag}
+											</span>
 										</span>
 									{/if}
 								</div>
@@ -672,33 +670,34 @@
 							></div>
 							<div class="smi-td smi-td--name">
 								<div class="smi-name-row">
-									<span class="smi-name" class:smi-name--inactive={!analyzer.enabled}
-										>{analyzer.display_name}</span
-									>
+									<span class="smi-name" class:smi-name--inactive={!analyzer.enabled}>
+										{analyzer.display_name}
+									</span>
 									{#if analyzer.is_intercept}
 										<span class="smi-intercept-chip-backing">
 											<span
 												class="smi-intercept-chip"
 												data-augmented-ui="tl-clip br-clip border"
 												title="In-flight intercept — fires during the turn, not after"
-												>intercept</span
 											>
+												intercept
+											</span>
 										</span>
 									{/if}
 									{#if !analyzer.enabled}
 										<span class="smi-off-chip-backing">
-											<span class="smi-off-chip" data-augmented-ui="tl-clip br-clip border"
-												>OFF</span
-											>
+											<span class="smi-off-chip" data-augmented-ui="tl-clip br-clip border">
+												OFF
+											</span>
 										</span>
 									{/if}
 								</div>
 							</div>
 							<div class="smi-td smi-td--analyzer-stats">
 								{#if !analyzer.enabled}
-									<span class="smi-zero-activity" aria-label="Disabled — no analysis run"
-										>disabled</span
-									>
+									<span class="smi-zero-activity" aria-label="Disabled — no analysis run">
+										disabled
+									</span>
 								{:else if analyzer.hit_count > 0}
 									<span class="smi-stat smi-stat--warning">
 										<strong>{analyzer.hit_count}</strong>
@@ -750,7 +749,6 @@
 	.smi-top-toggle--open,
 	.smi-top-wrapper--open .smi-top-toggle {
 		background: var(--surface-bg);
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
 	}
 
 	.smi-top-toggle:focus-visible {
@@ -760,7 +758,7 @@
 
 	.smi-top-label {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -770,7 +768,7 @@
 
 	.smi-top-summary {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -786,7 +784,7 @@
 	.smi-hd {
 		margin: 0 0 3px;
 		font-family: var(--font-display);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -796,7 +794,7 @@
 	.smi-panel-desc {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -840,7 +838,6 @@
 
 	.smi-section-btn--open {
 		background: var(--surface-bg);
-		box-shadow: inset 3px 0 0 0 var(--status-steering-fg);
 	}
 
 	.smi-section-btn:focus-visible {
@@ -850,7 +847,7 @@
 
 	.smi-section-label {
 		font-family: var(--font-display);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 800;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -871,7 +868,7 @@
 		--aug-border-bg: var(--border-subtle);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: var(--surface-2);
 	}
@@ -889,7 +886,7 @@
 		--aug-border-bg: var(--status-warning-border);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		background: var(--status-warning-bg);
 		cursor: help;
@@ -908,7 +905,7 @@
 		--aug-border-bg: var(--border-subtle);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: var(--surface-2);
 	}
@@ -948,7 +945,7 @@
 		padding: 6px 14px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 		text-decoration: none;
 		transition: color var(--dur-1) var(--ease-snap);
@@ -1065,14 +1062,14 @@
 
 	.smi-slug {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.smi-desc {
 		margin: 4px 0 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: break-word;
@@ -1091,7 +1088,7 @@
 		--aug-border-all: 1px;
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-decoration: none;
 		border-bottom: 1px dotted var(--border-default);
@@ -1113,7 +1110,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1135,7 +1132,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-warning-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1165,7 +1162,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-success-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		color: var(--status-success-fg);
@@ -1185,7 +1182,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1203,14 +1200,14 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-warning-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		cursor: help;
 	}
 
 	.smi-rule-kind {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1227,7 +1224,7 @@
 		--aug-border-bg: var(--border-default);
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1239,7 +1236,7 @@
 
 	.smi-fired-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1250,7 +1247,7 @@
 
 	.smi-held-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -1262,7 +1259,7 @@
 
 	.smi-fd-count {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -1273,20 +1270,20 @@
 
 	.smi-fd-delivered {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
 	.smi-zero-activity {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
 	.smi-stat {
 		display: block;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1304,7 +1301,7 @@
 
 	.smi-enrol-status--auto {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-steering-fg);
 		font-style: italic;
 	}
@@ -1320,7 +1317,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		color: var(--text-2);
 		cursor: pointer;
@@ -1353,7 +1350,7 @@
 	.smi-global-label {
 		display: block;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		text-align: center;
 		margin-top: 2px;
@@ -1384,7 +1381,7 @@
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		background: var(--status-steering-bg);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -1405,7 +1402,7 @@
 		display: inline-flex;
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 3px);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -1430,13 +1427,13 @@
 
 	.smi-enrol-time {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.smi-not-enrolled {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		margin-bottom: 4px;
 	}
@@ -1448,7 +1445,7 @@
 		padding: 3px 9px;
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 500;
 		cursor: pointer;
 		transition:
@@ -1498,7 +1495,7 @@
 
 	.smi-view-all-link {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		text-decoration: underline;
 		text-underline-offset: 2px;

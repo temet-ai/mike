@@ -1,10 +1,11 @@
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Postgres, Transaction};
 
 use crate::runtime::{SessionObservation, UsageSnapshot};
-use crate::store::persistence::PersistError;
+use crate::session_state::kind::{KindRule, SessionKind};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub async fn apply(
-    connection: &mut PgConnection,
+    tx: &mut Transaction<'_, Postgres>,
     session: i64,
     observation: &SessionObservation,
 ) -> Result<(), PersistError> {
@@ -12,7 +13,7 @@ pub async fn apply(
         "SELECT runtime FROM runtime.session_facts WHERE session_id = $1",
         session
     )
-    .fetch_optional(&mut *connection)
+    .fetch_optional(&mut **tx)
     .await?;
     if existing
         .as_ref()
@@ -22,16 +23,19 @@ pub async fn apply(
             "session runtime cannot change".into(),
         ));
     }
-    upsert_session(connection, session, observation).await?;
-    upsert_call(connection, session, observation).await?;
-    upsert_item(connection, session, observation).await?;
+    upsert_session(tx, session, observation).await?;
+    PersistHandle::copy_runtime_session_facts(tx, session).await?;
+    upsert_call(tx, session, observation).await?;
+    upsert_item(tx, session, observation).await?;
+    PersistHandle::record_kind(&mut **tx, session, SessionKind::Codex, KindRule::Codex).await?;
     sqlx::query!(
-        "UPDATE sessions.sessions SET last_seen = GREATEST(last_seen, $2) WHERE id = $1",
+        "UPDATE sessions.sessions SET last_seen = GREATEST(last_seen, $2) WHERE id = $1 AND last_seen < $2",
         session,
         observation.observed_at
     )
-    .execute(connection)
+    .execute(&mut **tx)
     .await?;
+    PersistHandle::follow_runtime_lifecycle(tx, session).await?;
     Ok(())
 }
 

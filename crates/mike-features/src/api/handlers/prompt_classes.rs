@@ -137,6 +137,19 @@ pub fn prompt_class_model_breakdown_dto(
         .collect()
 }
 
+async fn resolve_project_scope(
+    handle: &crate::store::persistence::PersistHandle,
+    selector: Option<&str>,
+) -> Result<Option<i64>, (StatusCode, Json<PromptCompositionErrorBody>)> {
+    match handle.project_filter(selector).await {
+        Ok(project_id) => Ok(project_id),
+        Err(crate::store::persistence::PersistError::UnknownProject(message)) => {
+            Err(composition_error_response(StatusCode::NOT_FOUND, &message))
+        }
+        Err(e) => Err(map_composition_persist_error(e)),
+    }
+}
+
 pub async fn list_prompt_classes(
     State(state): State<AppState>,
     Query(params): Query<PromptClassesParams>,
@@ -151,15 +164,10 @@ pub async fn list_prompt_classes(
         .unwrap_or(PROMPT_CLASSES_DEFAULT_LIMIT)
         .clamp(1, PROMPT_CLASSES_MAX_LIMIT);
     let offset = params.offset.unwrap_or(0).max(0);
+    let project_id = resolve_project_scope(handle, params.project_path_filter()).await?;
     let rows = handle
         .proxy()
-        .list_prompt_classes(
-            window_start,
-            window_end,
-            limit,
-            offset,
-            params.project_path_filter(),
-        )
+        .list_prompt_classes(window_start, window_end, limit, offset, project_id)
         .await
         .map_err(map_composition_persist_error)?;
     let classes: Vec<PromptClassDto> = rows
@@ -199,7 +207,7 @@ pub async fn prompt_class_detail_response(
     let window_end = parse_rfc3339_query_date(params.date_to.as_deref(), "date_to");
     let scope = crate::store::persistence::compositions::PromptClassScope {
         model: params.model_filter(),
-        project_path: params.project_path_filter(),
+        project_id: resolve_project_scope(handle, params.project_path_filter()).await?,
     };
     let Some(header) = handle
         .proxy()

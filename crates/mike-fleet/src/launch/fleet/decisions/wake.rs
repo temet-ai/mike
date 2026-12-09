@@ -8,6 +8,7 @@ use super::{FleetDecisions, text};
 use crate::base_state::BaseState;
 use crate::launch::fleet::definition::FleetDefinition;
 use crate::launch::fleet::seated::Seated;
+use crate::launch::seat_fact::is_fleet_seat;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
@@ -89,6 +90,9 @@ pub fn compose(asked: &Asked) -> (bool, f64) {
 }
 
 pub async fn seat_context(persist: &PersistHandle, to: Uuid) -> Option<SeatContext> {
+    if !is_fleet_seat(persist, to).await {
+        return None;
+    }
     let row = persist.fleet().find_fleet_for_session(to).await.ok()??;
     if row.state != "running" {
         return None;
@@ -142,25 +146,50 @@ pub async fn hold_with(
     decisions: Option<&FleetDecisions>,
     mail: &Mail<'_>,
 ) -> bool {
-    let Some(from) = mail.from else {
-        return false;
-    };
+    match hold_candidate_with(persist, decisions, mail).await {
+        Some(candidate) => candidate.decide(persist, mail).await,
+        None => false,
+    }
+}
+
+pub struct HoldCandidate {
+    decider: Decider,
+    seat: SeatContext,
+}
+
+impl HoldCandidate {
+    pub fn applies(&self) -> bool {
+        self.decider.applies()
+    }
+
+    pub async fn decide(&self, persist: &PersistHandle, mail: &Mail<'_>) -> bool {
+        judge(&self.decider, &self.seat, mail, persist).await
+    }
+}
+
+pub async fn hold_candidate(state: &BaseState, mail: &Mail<'_>) -> Option<HoldCandidate> {
+    let persist = state.persist()?;
+    hold_candidate_with(persist, FleetDecisions::from_state(state).as_ref(), mail).await
+}
+
+pub async fn hold_candidate_with(
+    persist: &PersistHandle,
+    decisions: Option<&FleetDecisions>,
+    mail: &Mail<'_>,
+) -> Option<HoldCandidate> {
+    let from = mail.from?;
     if crate::mailbox_served::mailbox_served(&mail.to.to_string()) {
-        return false;
+        return None;
     }
-    let Some(seat) = seat_context(persist, mail.to).await else {
-        return false;
-    };
+    let seat = seat_context(persist, mail.to).await?;
     if from_fleet_control(&seat.def, from) || seat.mode == Mode::Off {
-        return false;
+        return None;
     }
-    let Some(decider) = decisions.and_then(|d| d.decider(Point::WakeCheck, seat.mode)) else {
-        return false;
-    };
+    let decider = decisions.and_then(|d| d.decider(Point::WakeCheck, seat.mode))?;
     if answers_own_message(persist, mail).await {
-        return false;
+        return None;
     }
-    judge(&decider, &seat, mail, persist).await
+    Some(HoldCandidate { decider, seat })
 }
 
 async fn judge(
@@ -227,12 +256,7 @@ pub async fn honouring(state: &BaseState, session: Uuid) -> bool {
     let Some(persist) = state.persist() else {
         return false;
     };
-    honouring_with(
-        persist,
-        state.feature_toggle_overlay.load().decisions,
-        session,
-    )
-    .await
+    honouring_with(persist, state.in_force.toggles().decisions, session).await
 }
 
 pub async fn honouring_with(persist: &PersistHandle, layer_on: bool, session: Uuid) -> bool {

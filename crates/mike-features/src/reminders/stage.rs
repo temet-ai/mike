@@ -78,21 +78,8 @@ impl RequestStage for SelfIdentityStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if ctx.state.self_identity_served.contains(ctx.session_id)
-            && super::client_context::client_reached_session(
-                body.body(),
-                &format!(
-                    "{}{}",
-                    crate::store::models::SELF_IDENTITY_ID_LINE,
-                    ctx.session_id
-                ),
-            )
-        {
-            body.record_unchanged(
-                "self_identity",
-                "self_identity",
-                "self_identity_served_by_client",
-            );
+        if let Some(reason_code) = self_identity_stands_aside(ctx, body) {
+            body.record_unchanged("self_identity", "self_identity", reason_code);
             return;
         }
         let role = super::seat_role::seat_role(ctx.state, ctx.session_id).await;
@@ -145,6 +132,31 @@ impl RequestStage for SelfIdentityStage {
     }
 }
 
+fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Option<&'static str> {
+    if crate::client_stages::left_to_client(
+        ctx.state,
+        ctx.session_id,
+        crate::client_stages::SELF_IDENTITY,
+    ) {
+        return Some("self_identity_served_by_client");
+    }
+    let id_line = format!(
+        "{}{}",
+        crate::store::models::SELF_IDENTITY_ID_LINE,
+        ctx.session_id
+    );
+    match crate::held_blocks::in_context(
+        ctx.session_id,
+        crate::wire::system_reminder::Producer::SelfIdentity.source(),
+        body.body(),
+        &id_line,
+    ) {
+        crate::held_blocks::InContext::Held => Some("self_identity_already_in_conversation"),
+        crate::held_blocks::InContext::Unknown => Some("self_identity_record_unknown"),
+        crate::held_blocks::InContext::NotHeld => None,
+    }
+}
+
 pub struct RemindersStage;
 
 #[async_trait::async_trait]
@@ -158,7 +170,11 @@ impl RequestStage for RemindersStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if super::client_context::reminders_served_by_client(ctx.session_id) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::REMINDERS,
+        ) {
             body.record_unchanged("reminders", "reminders", "reminders_served_by_client");
             return;
         }

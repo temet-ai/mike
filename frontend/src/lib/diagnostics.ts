@@ -54,3 +54,12 @@ export function checkLabel(name: string): string {
 	const base = name.replace(/_analyzer$/, '').replace(/_/g, ' ');
 	return base.charAt(0).toUpperCase() + base.slice(1);
 }
+
+/** The check name to print beside a category badge, or null when it only repeats the badge. */
+export function checkLabelBesideCategory(
+	name: string,
+	category: DiagnosticCategory
+): string | null {
+	const label = checkLabel(name);
+	return label.toLowerCase() === CATEGORY_META[category].label.toLowerCase() ? null : label;
+}

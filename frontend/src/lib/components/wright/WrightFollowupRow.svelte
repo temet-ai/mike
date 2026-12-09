@@ -6,15 +6,17 @@ into or out of stuck repaints in place and the rows below stay where they are.
 Design: artifacts/2026-11-15/wright-followups-ui.md.
 -->
 <script lang="ts">
+	import { isExternalHref } from '$lib/resolveHref';
 	import { CircleDot, ExternalLink, FileSearch, Link, Wrench } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import type { FollowupLimits, WrightFollowup } from '$lib/api/wright';
+	import type { FollowupLimits, FollowupState, WrightFollowup } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import {
-		dayAndTime,
+		dayAndTimeInline,
+		fixerMachine,
 		followupBadge,
 		followupLine,
 		followupMeta,
@@ -26,15 +28,22 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 		followup: WrightFollowup;
 		/** The flow's limits, once loaded: they put "of 3" after the attempt and the daily caps in tooltips. */
 		limits?: FollowupLimits | null;
+		/** The state most rows of the list are in: the section's count names it, so its rows carry no badge and no state sentence. */
+		unmarkedState?: FollowupState | null;
 	}
 
-	const { followup, limits = null }: Props = $props();
+	const { followup, limits = null, unmarkedState = null }: Props = $props();
 
 	let open = $state(false);
 
+	const unmarked = $derived(followup.state === unmarkedState);
 	const stuck = $derived(followup.state === 'stuck');
 	const badge = $derived(followupBadge(followup.state));
-	const issueUrl = $derived(followup.issue_url);
+	const issueUrl = $derived(
+		followup.issue_url !== null && isExternalHref(followup.issue_url) ? followup.issue_url : null
+	);
+
+	const machine = $derived(fixerMachine(followup));
 
 	const links = $derived.by<LinkChip[]>(() => {
 		const chips: LinkChip[] = [];
@@ -51,10 +60,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 			chips.push({
 				icon: Wrench,
 				kind: 'Fixer',
-				text:
-					followup.fixer_machine === null
-						? followup.fixer_session
-						: `${followup.fixer_machine} · ${followup.fixer_session}`,
+				text: machine === null ? followup.fixer_session : `${machine} · ${followup.fixer_session}`,
 				href: resolve('/sessions/[sessionId]', { sessionId: followup.fixer_session })
 			});
 		}
@@ -72,7 +78,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 		[
 			['Noted', followup.created_at, null],
 			['Filed', followup.filed_at, null],
-			[`Handed to ${followup.fixer_machine ?? 'a session'}`, followup.handed_off_at, null],
+			[`Handed to ${machine ?? 'a session'}`, followup.handed_off_at, null],
 			[
 				'Closed',
 				followup.closed_at,
@@ -92,32 +98,30 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	>
 		<span class="followup__head">
 			<span class="followup__title">{followup.title}</span>
-			<span class="followup__badge">
-				<Tooltip text={followupTooltip(followup.state, limits)}>
-					{#snippet child({ props })}
-						<span {...props}><Badge variant={badge.variant}>{badge.label}</Badge></span>
-					{/snippet}
-				</Tooltip>
+			{#if !unmarked}
+				<span class="followup__badge">
+					<Tooltip text={followupTooltip(followup.state, limits)}>
+						{#snippet child({ props })}
+							<span {...props}><Badge variant={badge.variant}>{badge.label}</Badge></span>
+						{/snippet}
+					</Tooltip>
+				</span>
+			{/if}
+		</span>
+		{#if !(unmarked && followup.state === 'open')}
+			<span class="followup__line" class:followup__line--stuck={stuck}>
+				{followupLine(followup, limits)}
 			</span>
-		</span>
-		<span class="followup__meta">{followupMeta(followup)}</span>
-		<span class="followup__line" class:followup__line--stuck={stuck}>
-			{followupLine(followup, limits)}
-		</span>
+		{/if}
 	</button>
 	<div class="followup__links">
 		<div class="followup__chips">
+			<span class="followup__meta">{followupMeta(followup)}</span>
 			<LinkChipRow items={links} label="Links for follow-up {followup.id}" />
 		</div>
 		<span class="followup__action" data-slot="followup-action">
 			{#if stuck && issueUrl !== null && followup.issue_number !== null}
-				<Button
-					variant="outline"
-					size="sm"
-					href={issueUrl}
-					target="_blank"
-					rel="noopener noreferrer"
-				>
+				<Button variant="outline" size="sm" href={issueUrl} target="_blank">
 					<ExternalLink aria-hidden="true" />
 					Open issue #{followup.issue_number}
 				</Button>
@@ -135,7 +139,7 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 				{#each stands as [label, at, reason] (label)}
 					<p class="followup__stand">
 						{label}
-						{dayAndTime(at)}{reason === null ? '' : `: ${reason}`}
+						{dayAndTimeInline(at)}{reason === null ? '' : `: ${reason}`}
 					</p>
 				{/each}
 				{#if followup.attempts > 0}
@@ -219,8 +223,8 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	}
 
 	.followup__line {
-		/* Two lines reserved: a state change repaints without moving the rows below. */
-		min-block-size: 3em;
+		/* One line reserved: a state change repaints without moving the rows below. */
+		min-block-size: 1.5em;
 		font-family: var(--font-mono);
 		font-size: var(--text-sm);
 		line-height: 1.5;
@@ -239,7 +243,12 @@ Design: artifacts/2026-11-15/wright-followups-ui.md.
 	}
 
 	.followup__chips {
+		display: flex;
 		flex: 1;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 		min-width: 0;
 	}
 

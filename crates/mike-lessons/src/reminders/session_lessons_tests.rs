@@ -21,7 +21,7 @@ async fn apply_session_lessons_no_op_when_inject_lessons_false() -> anyhow::Resu
     let outcome = apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: "session-lessons-test",
-        project_path: "proj-a",
+        project_id: Some(1),
         is_tool_loop: false,
         turn_origin: &TurnOrigin::Primary,
         snapshot: &snap,
@@ -40,16 +40,14 @@ async fn apply_session_lessons_no_op_when_inject_lessons_false() -> anyhow::Resu
 }
 
 #[tokio::test]
-async fn apply_session_lessons_no_op_when_project_path_empty() -> anyhow::Result<()> {
+async fn apply_session_lessons_no_op_when_the_session_has_no_project() -> anyhow::Result<()> {
     let cfg = RemindersConfig {
         inject_lessons: true,
         ..Default::default()
     };
     let body = user_turn_body()?;
-    // Even with a populated snapshot, an empty project_path means
-    // there is no key to look lessons up under → Unchanged.
     let snap = LessonSnapshot::from_pairs([(
-        "proj-a".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -58,7 +56,7 @@ async fn apply_session_lessons_no_op_when_project_path_empty() -> anyhow::Result
     let outcome = apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: "session-lessons-test",
-        project_path: "",
+        project_id: None,
         is_tool_loop: false,
         turn_origin: &TurnOrigin::Primary,
         snapshot: &snap,
@@ -71,7 +69,7 @@ async fn apply_session_lessons_no_op_when_project_path_empty() -> anyhow::Result
     match outcome {
         RemindersOutcome::Unchanged => Ok(()),
         other => Err(anyhow::anyhow!(
-            "expected Unchanged when project_path is empty — got {other:?}"
+            "expected Unchanged when the session has no project, got {other:?}"
         )),
     }
 }
@@ -86,7 +84,7 @@ async fn apply_session_lessons_no_op_on_tool_loop_continuation() -> anyhow::Resu
     // Snapshot HAS a lesson — proves the tool_loop gate fires before the
     // snapshot read.
     let snap = LessonSnapshot::from_pairs([(
-        "proj-a".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -96,7 +94,7 @@ async fn apply_session_lessons_no_op_on_tool_loop_continuation() -> anyhow::Resu
     let outcome = apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: "session-lessons-test",
-        project_path: "proj-a",
+        project_id: Some(1),
         is_tool_loop: true,
         turn_origin: &TurnOrigin::Primary,
         snapshot: &snap,
@@ -124,7 +122,7 @@ async fn apply_session_lessons_no_op_on_non_primary_turn() -> anyhow::Result<()>
     // Snapshot HAS a lesson — proves the turn_origin gate fires before
     // the snapshot read.
     let snap = LessonSnapshot::from_pairs([(
-        "proj-a".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -140,7 +138,7 @@ async fn apply_session_lessons_no_op_on_non_primary_turn() -> anyhow::Result<()>
         let outcome = apply_session_lessons(SessionLessonsRequest {
             body_bytes: &body,
             session_id: "session-lessons-test",
-            project_path: "proj-a",
+            project_id: Some(1),
             is_tool_loop: false,
             turn_origin: &origin,
             snapshot: &snap,
@@ -176,7 +174,7 @@ async fn apply_session_lessons_injects_from_snapshot_on_first_request() -> anyho
         &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"make targets sweep_at_startup"}]}]}),
     )?;
     let snap = LessonSnapshot::from_pairs([(
-        "my-project".to_string(),
+        1,
         vec![
             (
                 "correction".to_string(),
@@ -191,7 +189,7 @@ async fn apply_session_lessons_injects_from_snapshot_on_first_request() -> anyho
     let outcome = apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: "session-lessons-test",
-        project_path: "my-project",
+        project_id: Some(1),
         is_tool_loop: false,
         turn_origin: &TurnOrigin::PrimaryFirst,
         snapshot: &snap,
@@ -235,14 +233,14 @@ async fn apply_session_lessons_injects_from_snapshot_on_first_request() -> anyho
 #[test]
 fn content_injected_lesson_ids_excludes_withheld_topic_lessons_when_recall_injector_is_on() {
     let snapshot = crate::lesson_worker::LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![
             ("always use make targets", None, false),
             ("prefer set-based SQL", Some("sql-style"), true),
             ("name toggles by what they do", Some("toggle-naming"), false),
         ],
     );
-    let lessons = snapshot.for_project("/repo");
+    let lessons = snapshot.for_project(Some(1));
     let all_lessons: Vec<_> = lessons.iter().collect();
 
     assert_eq!(
@@ -258,13 +256,13 @@ fn content_injected_lesson_ids_excludes_withheld_topic_lessons_when_recall_injec
 #[test]
 fn reminder_text_catalogs_only_withheld_topics_and_gives_the_rest_in_full() {
     let snapshot = crate::lesson_worker::LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![
             ("prefer set-based SQL", Some("sql-style"), true),
             ("name toggles by what they do", Some("toggle-naming"), false),
         ],
     );
-    let lessons = snapshot.for_project("/repo");
+    let lessons = snapshot.for_project(Some(1));
     let all_lessons: Vec<_> = lessons.iter().collect();
     let text = build_session_lesson_reminder_text(
         "catalogs-withheld-topics",

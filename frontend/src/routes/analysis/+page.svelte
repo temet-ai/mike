@@ -3,6 +3,7 @@
 	import { slide } from 'svelte/transition';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { MAX_EVENTS, proxyEvents } from '$lib/ws.svelte';
 	import { createDiagnosticsStore } from '$lib/stores/diagnostics.svelte';
 	import {
@@ -63,14 +64,9 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment below, not in-place mutation
-		const next = new Set(localExpanded);
-		if (next.has(key)) {
-			next.delete(key);
-		} else {
-			next.add(key);
-		}
-		localExpanded = next;
+		localExpanded = new Set(
+			localExpanded.has(key) ? [...localExpanded].filter((v) => v !== key) : [...localExpanded, key]
+		);
 	}
 
 	async function toggleAndScroll(key: string, event: MouseEvent | KeyboardEvent): Promise<void> {
@@ -453,9 +449,9 @@
 										}
 									}}
 								>
-									<td class="py-1 pr-4 font-mono text-xs text-[var(--text-1)]"
-										>{checkLabel(name)}</td
-									>
+									<td class="py-1 pr-4 font-mono text-xs text-[var(--text-1)]">
+										{checkLabel(name)}
+									</td>
 									<td class="py-1 text-right font-mono text-xs text-[var(--text-2)]">{count}</td>
 								</tr>
 							{/each}
@@ -623,27 +619,32 @@
 														<DisclosureMarker open={sessExpanded} size={12} />
 														<span
 															class="font-mono text-xs text-[var(--text-strong)]"
-															title={session.session_id}>{shortSessionId(session.session_id)}</span
+															title={session.session_id}
 														>
+															{shortSessionId(session.session_id)}
+														</span>
 														{#if session.project}
 															<a
-																href={resolve(`projects/${encodeURIComponent(session.project)}`)}
+																href={resolve(projectHref(session.project_uuid, session.project))}
 																class="text-label text-[var(--text-2)] whitespace-pre-wrap break-words underline decoration-[var(--border-default)] underline-offset-2 hover:text-[var(--text-strong)] hover:decoration-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
-																onclick={(e) => e.stopPropagation()}>{session.project}</a
+																onclick={(e) => e.stopPropagation()}
 															>
+																{session.project}
+															</a>
 														{/if}
 														{#if session.model}
 															<span
 																class="font-mono text-label text-[var(--text-3)] whitespace-pre-wrap break-words"
-																>{session.model}</span
 															>
+																{session.model}
+															</span>
 														{/if}
-														<span class="ml-auto font-mono text-xs text-[var(--text-1)]"
-															>{session.count}</span
-														>
-														<span class="text-label text-[var(--text-3)]"
-															>{formatRelative(session.newest_created_at, now)}</span
-														>
+														<span class="ml-auto font-mono text-xs text-[var(--text-1)]">
+															{session.count}
+														</span>
+														<span class="text-label text-[var(--text-3)]">
+															{formatRelative(session.newest_created_at, now)}
+														</span>
 													</div>
 													<a
 														href={resolve(sessionHref(session))}
@@ -681,20 +682,21 @@
 																		onkeydown={(e) => handleRowKey(e, rk)}
 																	>
 																		<DisclosureMarker open={reqExpanded} size={12} />
-																		<span class="font-mono text-xs text-[var(--text-strong)]"
-																			>#{req.request_id}</span
-																		>
+																		<span class="font-mono text-xs text-[var(--text-strong)]">
+																			#{req.request_id}
+																		</span>
 																		<StatusPill status={coerceStatus(req.request.status)} />
 																		<span
 																			class="text-xs text-[var(--text-2)] whitespace-pre-wrap break-words"
-																			>{req.request.human_prompt}</span
 																		>
-																		<span class="ml-auto font-mono text-xs text-[var(--text-1)]"
-																			>{req.findings.length}</span
-																		>
-																		<span class="text-label text-[var(--text-3)]"
-																			>{formatRelative(req.newest_created_at, now)}</span
-																		>
+																			{req.request.human_prompt}
+																		</span>
+																		<span class="ml-auto font-mono text-xs text-[var(--text-1)]">
+																			{req.findings.length}
+																		</span>
+																		<span class="text-label text-[var(--text-3)]">
+																			{formatRelative(req.newest_created_at, now)}
+																		</span>
 																	</div>
 																	<a
 																		href={resolve(requestHref(session, req))}
@@ -721,9 +723,9 @@
 																				data-slot="finding-row"
 																			>
 																				<div class="flex flex-wrap items-center gap-2">
-																					<span class="font-mono text-label text-[var(--text-2)]"
-																						>{checkLabel(finding.analyzer)}</span
-																					>
+																					<span class="font-mono text-label text-[var(--text-2)]">
+																						{checkLabel(finding.analyzer)}
+																					</span>
 																					{#if finding.other_hits > 0}
 																						<span
 																							class="inline-block bg-[var(--surface-2)] px-2 py-0.5 text-caption font-medium text-[var(--text-2)]"
@@ -735,16 +737,18 @@
 																					<span
 																						class="ml-auto font-mono text-caption text-[var(--text-3)]"
 																						title="Matched byte range in the scanned text"
-																						>{matchSpanLabel(finding.match_range)}</span
 																					>
+																						{matchSpanLabel(finding.match_range)}
+																					</span>
 																				</div>
 																				<p class="mt-2 text-xs italic text-[var(--text-2)]">
 																					{finding.advice}
 																				</p>
 																				<code
 																					class="mt-2 block whitespace-pre-wrap break-all bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-label text-[var(--text-strong)]"
-																					>{finding.matched_text}</code
 																				>
+																					{finding.matched_text}
+																				</code>
 																				<div class="mt-2">
 																					<a
 																						href={resolve(

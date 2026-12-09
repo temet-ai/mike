@@ -1,9 +1,10 @@
+use std::collections::HashSet;
+
 use uuid::Uuid;
 
 use crate::test_db::TestDb;
 
 use mike::channel_link_sweep::sweep::run_sweep_tick;
-use mike::store::persistence::PersistHandle;
 
 async fn seed_project(pool: &sqlx::PgPool, path: &str) -> anyhow::Result<i64> {
     let id = sqlx::query_scalar!(
@@ -59,7 +60,7 @@ async fn sweep_tick_links_a_candidate_with_a_marker() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     sqlx::query!(
         "INSERT INTO remote_control.channels (cse_id) VALUES ($1)",
@@ -78,7 +79,26 @@ async fn sweep_tick_links_a_candidate_with_a_marker() -> anyhow::Result<()> {
     let session_uuid =
         seed_session_with_request(handle.pool(), project_id, Some(request_body.as_bytes())).await?;
 
-    run_sweep_tick(&handle, 120, 200).await;
+    run_sweep_tick(&handle, 120, 200, false, &mut HashSet::new()).await;
+    let before: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT local_session_uuid FROM remote_control.channels
+          WHERE cse_id = 'cse_sweepTickAbc123'"
+    )
+    .fetch_optional(handle.pool())
+    .await?
+    .flatten();
+    assert_eq!(
+        before, None,
+        "a tick told no session arrived skips the candidate query"
+    );
+    handle.note_session_arrived();
+    assert!(handle.take_sessions_arrived());
+    assert!(
+        !handle.take_sessions_arrived(),
+        "taking the arrival clears it"
+    );
+
+    run_sweep_tick(&handle, 120, 200, true, &mut HashSet::new()).await;
 
     let linked: Option<Uuid> = sqlx::query_scalar!(
         "SELECT local_session_uuid FROM remote_control.channels
@@ -104,12 +124,12 @@ async fn sweep_tick_leaves_a_candidate_with_no_marker_alone() -> anyhow::Result<
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let project_id = seed_project(handle.pool(), "/tmp/sweep-tick-no-marker").await?;
     seed_session_with_request(handle.pool(), project_id, Some(b"nothing to see here")).await?;
 
-    run_sweep_tick(&handle, 120, 200).await;
+    run_sweep_tick(&handle, 120, 200, true, &mut HashSet::new()).await;
 
     let count: i64 =
         sqlx::query_scalar!("SELECT COUNT(*) AS \"count!\" FROM remote_control.channels")

@@ -15,6 +15,7 @@
 	import TraceLayer from '$lib/components/shared/board/TraceLayer.svelte';
 	import {
 		buildActorKeyMaps,
+		BOARD_W,
 		buildBoardLayout,
 		deriveConnections,
 		MIKE_OUT_PAIRS,
@@ -23,6 +24,7 @@
 	} from '$lib/session-flow/boardLayout';
 	import { bornAtMs } from '$lib/session-flow/born';
 	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import { flowNowMs, type AgentStatusEvidence } from '$lib/session-flow/agentDetail';
 	import { connectedSet } from '$lib/session-flow/focus';
 	import { chipFor, chipForLiveEvent, type MikeChip } from '$lib/session-flow/serviceRoles';
 	import { buildTraceModel, type FlowTraceEntry } from '$lib/session-flow/traceModel';
@@ -46,6 +48,12 @@
 		onToggleCollapsed?: () => void;
 		overlay?: readonly FlowLiveMark[];
 		naturalHeight?: number;
+		/** The chip just picked; the viewport pans to keep it on screen. */
+		focusRequest?: { x: number; y: number; w: number; h: number; n: number } | null;
+		/** How each agent's work ended, by identity key; shared with the agent pane. */
+		agentEvidence?: ReadonlyMap<string, AgentStatusEvidence>;
+		/** What the session is called everywhere (sessionDisplayName); the session node carries it. */
+		sessionName?: string | null;
 	}
 
 	let {
@@ -56,11 +64,17 @@
 		onSelect,
 		legend,
 		collapsed = $bindable(),
-		stageW = 1372,
+		stageW = BOARD_W,
 		onToggleCollapsed,
 		overlay = [],
-		naturalHeight = $bindable(0)
+		naturalHeight = $bindable(0),
+		focusRequest = $bindable(null),
+		agentEvidence,
+		sessionName = null
 	}: Props = $props();
+
+	/** At the live edge a running agent's time and staleness follow the wall clock, not the last event. */
+	const nowMs = $derived(flowNowMs(atMs, dataset.observationFrontierMs, Date.now()));
 
 	const analyzersObserved = $derived(
 		overlay.some((mark) => chipForLiveEvent(mark.family) === 'analyzers')
@@ -103,7 +117,10 @@
 			selected: selectedActorId,
 			calls: connections.calls,
 			events: connections.events,
-			mikeOut: MIKE_OUT_PAIRS
+			mikeOut: MIKE_OUT_PAIRS,
+			agentEvidence,
+			sessionName,
+			nowMs
 		})
 	);
 	const routes = $derived(routeBoard(layout.input));
@@ -473,6 +490,9 @@
 		}
 		const actorId = maps.actorOfKey.get(chip.key);
 		if (actorId === undefined) return;
+		if (selectedActorId !== actorId) {
+			focusRequest = { x: chip.x, y: chip.y, w: chip.w, h: chip.h, n: (focusRequest?.n ?? 0) + 1 };
+		}
 		onSelect(selectedActorId === actorId ? null : { kind: 'actor', id: actorId });
 	}
 
@@ -558,11 +578,12 @@
 				<BoardColumn
 					label={column.label}
 					count={column.count}
+					note={column.note}
 					summary={column.summary}
 					state={column.state}
 					control={column.control ?? 'none'}
 					onToggle={column.key === 'agents' ? toggleCollapsed : undefined}
-					height={layout.H}
+					height={column.bottom}
 				/>
 			</div>
 		{/each}
@@ -579,6 +600,7 @@
 						summary={section.summary}
 						state={section.state}
 						y={section.y}
+						inset={section.inset}
 					/>
 				</div>
 			{/if}
@@ -656,6 +678,6 @@
 		padding: var(--space-4, 16px);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 </style>

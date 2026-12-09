@@ -1,20 +1,12 @@
-use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::LessonCache;
 use super::snapshot::{self, InjectableLesson, LessonSet, LessonSnapshot};
-use crate::store::persistence::lessons::ChangeMark;
 use crate::store::persistence::{PersistError, PersistHandle};
-
-struct SessionProjects {
-    fingerprint: ChangeMark,
-    paths: HashMap<String, String>,
-}
 
 struct Refreshed {
     lessons: Option<LessonSet>,
-    sessions: Option<SessionProjects>,
     persona_alias_map: HashMap<String, i64>,
     topic_withheld: Arc<HashSet<i64>>,
 }
@@ -22,7 +14,6 @@ struct Refreshed {
 impl Refreshed {
     fn changes(&self, previous: &LessonSnapshot) -> bool {
         self.lessons.is_some()
-            || self.sessions.is_some()
             || self.persona_alias_map != previous.persona_alias_map
             || *self.topic_withheld != *previous.topic_withheld
     }
@@ -50,15 +41,8 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
             previous.topic_withheld.clone()
         }
     };
-    let Ok(sessions) = load_changed_sessions(persist, previous.sessions_fingerprint)
-        .await
-        .inspect_err(log_refresh_sessions_failed)
-    else {
-        return;
-    };
     let refreshed = Refreshed {
         lessons,
-        sessions,
         persona_alias_map,
         topic_withheld,
     };
@@ -68,21 +52,6 @@ pub async fn refresh_lesson_cache_inner(persist: &PersistHandle, cache: &LessonC
     let next = rebuild(&previous, refreshed);
     log_snapshot_refreshed(next.project_count());
     cache.store(Arc::new(next));
-}
-
-async fn load_changed_sessions(
-    persist: &PersistHandle,
-    previous: Option<ChangeMark>,
-) -> Result<Option<SessionProjects>, PersistError> {
-    let fingerprint = persist
-        .knowledge()
-        .lesson_session_projects_fingerprint()
-        .await?;
-    if previous == Some(fingerprint) {
-        return Ok(None);
-    }
-    let paths = persist.knowledge().lesson_session_projects().await?;
-    Ok(Some(SessionProjects { fingerprint, paths }))
 }
 
 fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
@@ -98,28 +67,19 @@ fn rebuild(previous: &LessonSnapshot, refreshed: Refreshed) -> LessonSnapshot {
             previous.lessons_fingerprint,
         ),
     };
-    let (session_project_paths, sessions_fingerprint) = match refreshed.sessions {
-        Some(sessions) => (sessions.paths, Some(sessions.fingerprint)),
-        None => (
-            previous.session_project_paths.clone(),
-            previous.sessions_fingerprint,
-        ),
-    };
     LessonSnapshot {
         shared,
         relevance: previous.relevance.clone(),
-        session_project_paths,
         by_project,
         by_agent,
         persona_alias_map: refreshed.persona_alias_map,
         topic_withheld: refreshed.topic_withheld,
-        agent_lesson_injected: previous.agent_lesson_injected.clone(),
         lessons_fingerprint,
-        sessions_fingerprint,
+        sessions_fingerprint: None,
     }
 }
 
-fn shared_lessons(by_project: &HashMap<String, Vec<InjectableLesson>>) -> Vec<InjectableLesson> {
+fn shared_lessons(by_project: &HashMap<i64, Vec<InjectableLesson>>) -> Vec<InjectableLesson> {
     by_project
         .values()
         .flatten()
@@ -135,10 +95,6 @@ fn shared_lessons(by_project: &HashMap<String, Vec<InjectableLesson>>) -> Vec<In
             shared
         })
         .collect()
-}
-
-fn log_refresh_sessions_failed(error: &PersistError) {
-    tracing::warn!(%error, "Unable to refresh session project identities");
 }
 
 fn log_refresh_topic_withheld_failed(e: &PersistError) {

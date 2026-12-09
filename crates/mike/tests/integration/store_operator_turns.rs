@@ -18,7 +18,7 @@ async fn list_for_session_caps_at_limit_with_truncated_flag() -> anyhow::Result<
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id = test_db::seed_project(&pool, "test-w1.4-list-for-session-cap").await?;
@@ -113,7 +113,7 @@ async fn seeded_request_fixture(
     db: &TestDbHandle,
     seed_index: u32,
 ) -> anyhow::Result<(PersistHandle, PgPool, String, i64, i64)> {
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = PgPool::connect(&db.database_url).await?;
 
     let project_id =

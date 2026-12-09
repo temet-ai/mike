@@ -1,4 +1,5 @@
 import { ApiError } from '$lib/api';
+import { machineLabel } from '$lib/format';
 import { cachedGet, invalidateApiCache } from '$lib/stores/cache/apiCache.svelte';
 
 export interface SettingMeta {
@@ -23,6 +24,39 @@ export interface SettingMeta {
 	max_f64?: number;
 	max_len?: number;
 	enum_variants?: string[];
+	/**
+	 * Only on the answer to a save of a model setting: the machines that cannot run the saved
+	 * value, each with the reason. The value is stored and used everywhere else.
+	 */
+	not_run_on?: NotRunOn[];
+}
+
+/** One machine a saved model setting will not be used on, and why. */
+export interface NotRunOn {
+	machine_uuid: string;
+	name: string;
+	reason: string;
+}
+
+/** "mac, infra": the machines a saved value will not be used on, by name. */
+export function notRunOnNames(rows: NotRunOn[] | undefined): string {
+	return (rows ?? []).map((row) => machineLabel(row.name, row.machine_uuid)).join(', ');
+}
+
+/** "mac has not reported what it can run; infra: the agy CLI: not logged in", one clause per machine. */
+export function notRunOnReasons(rows: NotRunOn[] | undefined): string {
+	return (rows ?? [])
+		.map((row) => `${machineLabel(row.name, row.machine_uuid)}: ${row.reason}`)
+		.join('; ');
+}
+
+/**
+ * "Not used on mac: has not reported what it can run", or null when every machine runs it.
+ * `lead` replaces "Not used on", e.g. "Fast: not used on".
+ */
+export function notRunOnText(rows: NotRunOn[] | undefined, lead = 'Not used on'): string | null {
+	if (!rows || rows.length === 0) return null;
+	return `${lead} ${notRunOnReasons(rows)}`;
 }
 
 /**
@@ -31,24 +65,9 @@ export interface SettingMeta {
  */
 export type SettingValue = boolean | number | string | string[] | null | Record<string, number>;
 
-export interface CompressionEffective {
-	state: 'pure_shadow' | 'sampled_forwarding' | 'forced_forwarding' | 'off' | (string & {});
-	mode: string;
-	forward_share: number;
-	applies: string;
-	summary: string;
-	session_arm: string;
-	/** Absent on backends older than the feature-switch report; treat a missing value as true. */
-	enabled?: boolean;
-}
-
 export interface SettingsCatalogueResponse {
 	settings: SettingMeta[];
 	steerer_openrouter_configured_via_env: boolean;
-	/** Absent on older backends; the page then renders no forwarding state. */
-	file_read_compression_effective?: CompressionEffective;
-	/** Absent on older backends; the page then renders no forwarding state. */
-	shell_output_compression_effective?: CompressionEffective;
 }
 
 export interface FeatureDto {
@@ -127,7 +146,9 @@ export async function patchFeature(key: string, enabled: boolean): Promise<Featu
 			if (errBody && typeof errBody.error === 'string' && errBody.error.length > 0) {
 				message = errBody.error;
 			}
-		} catch {}
+		} catch {
+			// The error response has no JSON body; keep the message built from the status.
+		}
 		throw new ApiError(message, res.status, path);
 	}
 	void invalidateApiCache('/api/settings');
@@ -196,7 +217,9 @@ export async function patchSetting(
 			if (errBody && typeof errBody.error === 'string' && errBody.error.length > 0) {
 				message = errBody.error;
 			}
-		} catch {}
+		} catch {
+			// The error response has no JSON body; keep the message built from the status.
+		}
 		throw new ApiError(message, res.status, path);
 	}
 	void invalidateApiCache('/api/settings');

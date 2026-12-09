@@ -8,15 +8,16 @@ use crate::api::cross_crate_tests::rerank_nightly_worker_tests::{
 };
 use crate::api::rerank_search::harness::Harness;
 use crate::rerank_nightly::first_ten::{FIRST_TEN, first_ten_references, relevance, turn_query};
+use crate::rerank_nightly::grade::GRADER;
 use crate::rerank_nightly::tune::{Tuned, targets};
 use crate::rerank_nightly::{Pass, Tick, night_pass, quiet_budget, run_tick};
 use crate::store::persistence::search_events::NewSearchEvent;
 use crate::store::persistence::search_grades::NewGrade;
 use crate::store::persistence::test_support::seed_session_turns;
 
-const PROMPT: &str = "why does the cache keep missing after a deploy";
+pub(super) const PROMPT: &str = "why does the cache keep missing after a deploy";
 
-async fn session_with_turn(harness: &Harness, project: i64) -> anyhow::Result<Uuid> {
+pub(super) async fn session_with_turn(harness: &Harness, project: i64) -> anyhow::Result<Uuid> {
     let session = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -47,7 +48,7 @@ async fn session_with_turn(harness: &Harness, project: i64) -> anyhow::Result<Uu
     Ok(session)
 }
 
-async fn unused_search(
+pub(super) async fn unused_search(
     harness: &Harness,
     session: Option<Uuid>,
     returned: &Value,
@@ -169,6 +170,7 @@ async fn grade_relevant_only(harness: &Harness, events: &[i64]) -> anyhow::Resul
                 first_ten: &first_ten,
                 turn_prompt: Some(PROMPT),
                 relevant_references: &relevant,
+                grader: GRADER,
             })
             .await?;
     }
@@ -189,7 +191,13 @@ async fn run_tick_tunes_on_searches_graded_relevant_without_a_used_result_and_re
     }
     grade_relevant_only(&harness, &events).await?;
 
-    let tick = run_tick(&harness.state.knowledge_state(), &harness.handle, at(23)).await;
+    let tick = run_tick(
+        &harness.state.knowledge_state(),
+        &harness.handle,
+        &crate::rerank_nightly::Records::open(Some(&harness.handle)).await,
+        at(23),
+    )
+    .await;
 
     let Tick::Ran(Pass {
         tuned: Some(Tuned::Recorded { kept, tried }),

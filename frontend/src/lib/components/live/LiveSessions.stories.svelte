@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { expect } from 'storybook/test';
 	import LiveSessions from './LiveSessions.svelte';
 	import type { SessionSummary } from '$lib/types';
 	import { buildSessionSummary } from '$lib/components/__fixtures__/session';
@@ -22,6 +23,7 @@
 			request_count: 23,
 			avg_latency_ms: 4_200,
 			last_status: 'Complete',
+			lifecycle: 'active',
 			title: 'Refactor auth middleware'
 		}),
 		buildSessionSummary({
@@ -30,7 +32,8 @@
 			last_seen: '2026-04-17T12:04:00Z',
 			request_count: 5,
 			avg_latency_ms: 1_100,
-			last_status: 'Complete'
+			last_status: 'Complete',
+			lifecycle: 'open'
 		}),
 		buildSessionSummary({
 			id: 'sess-c1',
@@ -38,7 +41,18 @@
 			last_seen: '2026-04-17T11:40:00Z',
 			request_count: 1,
 			avg_latency_ms: null,
-			last_status: 'Error: upstream 529'
+			last_status: 'Error: upstream 529',
+			lifecycle: 'idle'
+		}),
+		buildSessionSummary({
+			id: 'sess-d1',
+			project: '/Users/dev/other',
+			last_seen: '2026-04-16T09:00:00Z',
+			request_count: 12,
+			avg_latency_ms: 2_300,
+			last_status: 'Complete',
+			lifecycle: 'ended',
+			ended_reason: 'lapsed'
 		})
 	];
 
@@ -81,6 +95,13 @@
 <Story
 	name="FewSessions"
 	args={{ store: buildMockSessionListStore({ sessions: FEW }), now: STATIC_NOW }}
+	play={async ({ canvasElement }) => {
+		// Each row shows the server's lifecycle word; an ended session carries its reason.
+		const words = Array.from(canvasElement.querySelectorAll('.ls-lifecycle')).map((el) =>
+			el.textContent?.replace(/\s+/g, ' ').trim()
+		);
+		await expect(words).toEqual(['active', 'open', 'idle', 'ended (lapsed)']);
+	}}
 />
 
 <Story

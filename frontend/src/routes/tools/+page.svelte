@@ -1,14 +1,18 @@
 <script lang="ts">
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { onMount, onDestroy, getContext, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { Wrench } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
 	import { Button } from '$lib/components/ui/button';
+	import { Select } from '$lib/components/ui/select';
+	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { listToolUses, listToolUseFacets, ApiError } from '$lib/api';
 	import type { ToolUsesFeedRow, ToolUseFacets } from '$lib/types';
 	import { COLLAPSE_STORE_KEY } from '$lib/context-keys';
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
+	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import FilterScopeStatus from '$lib/components/shared/FilterScopeStatus.svelte';
@@ -30,7 +34,6 @@
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
 
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment, not in-place mutation
 	let expandedRowsLocal = $state<Set<string>>(new Set());
 	let openedRowsOnce = $state<Set<string>>(new Set());
 
@@ -40,6 +43,7 @@
 
 	function toggleRow(key: string): void {
 		if (!openedRowsOnce.has(key)) {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment, not in-place mutation
 			const seen = new Set(openedRowsOnce);
 			seen.add(key);
 			openedRowsOnce = seen;
@@ -48,10 +52,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		const next = new Set(expandedRowsLocal);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		expandedRowsLocal = next;
+		expandedRowsLocal = new Set(
+			expandedRowsLocal.has(key)
+				? [...expandedRowsLocal].filter((v) => v !== key)
+				: [...expandedRowsLocal, key]
+		);
 	}
 
 	function hasRowOpened(key: string): boolean {
@@ -75,10 +80,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		const next = new Set(collapsedProjectsLocal);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		collapsedProjectsLocal = next;
+		collapsedProjectsLocal = new Set(
+			collapsedProjectsLocal.has(key)
+				? [...collapsedProjectsLocal].filter((v) => v !== key)
+				: [...collapsedProjectsLocal, key]
+		);
 	}
 
 	const UNGROUPED_KEY = '__ungrouped__';
@@ -98,17 +104,20 @@
 		rows: ToolUsesFeedRow[];
 	}
 
+	const { groupName: projectName } = createProjectNaming();
+
 	const projectGroups = $derived.by((): ToolProjectGroupRow[] => {
 		if (rows.length === 0) return [];
 		const order: string[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const buckets = new Map<string, ToolBucket>();
 		for (const row of rows) {
-			const isUngrouped = row.project === null;
+			const isUngrouped = row.project === null || row.project === '(no project)';
 			const bucketKey = isUngrouped ? UNGROUPED_KEY : row.project!.toLowerCase();
 			let bucket = buckets.get(bucketKey);
 			if (!bucket) {
 				bucket = {
-					label: isUngrouped ? 'Ungrouped' : row.project!,
+					label: isUngrouped ? 'No project' : row.project!,
 					path: isUngrouped ? '' : row.project!,
 					isUngrouped,
 					rows: []
@@ -123,8 +132,7 @@
 		let colorIdx = 0;
 		return finalOrder.map((bucketKey) => {
 			const bucket = buckets.get(bucketKey)!;
-			const segs = bucket.isUngrouped ? [] : bucket.label.split('/').filter(Boolean);
-			const name = bucket.isUngrouped ? 'Ungrouped' : (segs[segs.length - 1] ?? bucket.label);
+			const name = bucket.isUngrouped ? 'No project' : projectName(bucket.label);
 			const colorClass = bucket.isUngrouped
 				? 'tpg-chip--muted'
 				: PROJECT_COLOR_CLASSES[colorIdx++ % PROJECT_COLOR_CLASSES.length]!;
@@ -154,11 +162,11 @@
 	$effect(() => {
 		const wantHash = errorsOnly ? '#errors' : '';
 		untrack(() => {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- throwaway value built and read in one expression; not state
 			const url = new URL(page.url.href);
 			if (url.hash === wantHash) return;
 			url.hash = wantHash;
-			const target = `${url.pathname}${url.search}${url.hash}`;
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- rewriting the current page's own pathname/query with only the #errors fragment toggled; the combined search+hash shape isn't expressible as a single resolve() route-id cast (RouteIdWithSearchOrHash has no "?search#hash" member)
+			const target = resolvedPathWithSearch(url.pathname, `${url.search}${url.hash}`);
 			void goto(target, { replace: true, reset: false });
 		});
 	});
@@ -319,17 +327,7 @@
 <section class="tu-page" use:revealSections>
 	<header class="tu-page__head" data-reveal>
 		<PageIntro title="Tools" level="h1" learnMoreHref="/help/guides/inspecting-requests">
-			<span class="flex items-center gap-1.5">
-				<span>Cross-session feed of every captured</span>
-				<span class="inline-flex items-center gap-1">
-					<span>tool call</span>
-					<HelpHint slug="tool-call" />
-				</span>
-				<span
-					>, grouped by project. A failed call carries a FAILED badge; expand any row for the full
-					input JSON.</span
-				>
-			</span>
+			Tool calls<HelpHint slug="tool-call" /> from every session, grouped by project
 		</PageIntro>
 	</header>
 
@@ -339,62 +337,57 @@
 		data-augmented-ui="tl-clip br-clip border"
 		onsubmit={applyFilters}
 	>
-		<div class="tu-filter-guide">
-			<span>Scope your investigation</span>
-			<p>
-				Choose where to look. Expand a call to read its full input and jump straight to the source
-				request.
-			</p>
-		</div>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Project</span>
-			<select bind:value={projectFilter} class="tu-filter__select">
-				<option value="">All projects</option>
-				{#each facets.projects as proj (proj)}
-					<option value={proj} title={proj}>{shortProject(proj)}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Tool name</span>
-			<select bind:value={toolNameFilter} class="tu-filter__select">
-				<option value="">All tools</option>
-				{#each facets.tool_names as name (name)}
-					<option value={name}>{name}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter">
-			<span class="tu-filter__label">Time range</span>
-			<select bind:value={timeRangeValue} class="tu-filter__select">
-				{#each RANGE_OPTIONS as opt (opt.value)}
-					<option value={opt.value}>{opt.label}</option>
-				{/each}
-			</select>
-		</label>
-		<label class="tu-filter tu-filter--toggle">
-			<input type="checkbox" class="tu-checkbox" checked={errorsOnly} onchange={toggleErrorsOnly} />
-			<span class="tu-filter__toggle-label">Errors only</span>
-		</label>
+		<Select
+			class="tu-filter"
+			label="Project"
+			bind:value={projectFilter}
+			options={[
+				{ value: '', label: 'All projects' },
+				...facets.projects.map((proj) => ({ value: proj, label: shortProject(proj) }))
+			]}
+		/>
+		<Select
+			class="tu-filter"
+			label="Tool name"
+			bind:value={toolNameFilter}
+			options={[
+				{ value: '', label: 'All tools' },
+				...facets.tool_names.map((name) => ({ value: name }))
+			]}
+		/>
+		<Select
+			class="tu-filter"
+			label="Time range"
+			bind:value={timeRangeValue}
+			options={RANGE_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+		/>
+		<Checkbox
+			class="tu-filter--toggle"
+			label="Errors only"
+			checked={errorsOnly}
+			onchange={toggleErrorsOnly}
+		/>
 		<div class="tu-filter__actions">
 			<Button type="submit" disabled={loading}>Apply</Button>
 			<Button variant="outline" onclick={clearFilters} disabled={loading}>Clear</Button>
 		</div>
-		<FilterScopeStatus
-			scopeLabel={appliedScopeLabel}
-			shownCount={errorMessage ? undefined : rows.length}
-			totalCount={errorMessage || totalCapped ? undefined : totalCount}
-			itemNoun="tool use"
-			dirty={filtersDirty}
-		/>
+		{#if appliedFilterActive || filtersDirty}
+			<FilterScopeStatus
+				scopeLabel={appliedScopeLabel}
+				shownCount={errorMessage ? undefined : rows.length}
+				totalCount={errorMessage || totalCapped ? undefined : totalCount}
+				itemNoun="tool use"
+				dirty={filtersDirty}
+			/>
+		{/if}
 	</form>
 
 	{#if errorMessage}
 		<div class="tu-status tu-status--error" role="alert">
 			<span>Couldn't load tool uses: {errorMessage}</span>
-			<Button variant="outline" onclick={load} disabled={loading}
-				>{loading ? 'Retrying' : 'Retry'}</Button
-			>
+			<Button variant="outline" onclick={load} disabled={loading}>
+				{loading ? 'Retrying' : 'Retry'}
+			</Button>
 		</div>
 	{:else if loading && rows.length === 0}
 		<div class="tu-status" role="status" aria-live="polite">Loading…</div>
@@ -455,23 +448,6 @@
 	.tu-page__head {
 		min-width: 0;
 	}
-	.tu-filter-guide {
-		flex-basis: 100%;
-		min-width: 0;
-		padding-bottom: var(--space-3);
-		border-bottom: var(--hairline) solid var(--border-subtle);
-	}
-	.tu-filter-guide > span {
-		font: var(--weight-display) var(--text-md) var(--font-display);
-		color: var(--text-1);
-	}
-	.tu-filter-guide p {
-		margin: var(--space-1) 0 0;
-		max-width: 80ch;
-		color: var(--text-2);
-		font-size: var(--text-sm);
-		line-height: var(--leading-body);
-	}
 	.tu-page {
 		padding: 16px;
 		display: flex;
@@ -506,57 +482,13 @@
 			calc(var(--edge-tl) + 4px);
 		background: var(--surface-card);
 	}
-	.tu-filter {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
+	.tu-filters :global(.tu-filter) {
 		min-width: 180px;
 		flex: 1 1 180px;
 	}
-	.tu-filter__label {
-		font-size: var(--text-label);
-		color: var(--text-3);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.tu-filter__select {
-		padding: 6px 8px;
-		border: 1px solid var(--border-default);
-		background: var(--surface-bg);
-		color: var(--text-1);
-		font-size: 12px;
-		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		appearance: none;
-		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23adb5be' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-		background-repeat: no-repeat;
-		background-position: right 8px center;
-		padding-right: 28px;
-		cursor: pointer;
-	}
-	.tu-filter__select:focus-visible {
-		outline: none;
-		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
-	}
-	.tu-filter--toggle {
-		flex-direction: row;
-		align-items: center;
-		gap: 6px;
-		min-width: 0;
+	.tu-filters :global(.tu-filter--toggle) {
 		flex: 0 0 auto;
-		padding-bottom: 7px;
-	}
-	.tu-checkbox {
-		width: 14px;
-		height: 14px;
-		accent-color: var(--interactive-active-fg);
-		cursor: pointer;
-	}
-	.tu-filter__toggle-label {
-		font-size: var(--text-label);
-		color: var(--text-2);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		cursor: pointer;
+		margin-bottom: 6px;
 	}
 	.tu-filter__actions {
 		display: flex;
@@ -567,7 +499,7 @@
 		align-items: center;
 		gap: 12px;
 		padding: 16px 18px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.tu-status--error {

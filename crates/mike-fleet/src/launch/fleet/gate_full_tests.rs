@@ -1,4 +1,3 @@
-use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use std::time::Duration;
 
@@ -102,7 +101,7 @@ async fn startup_and_pushes_run_command_and_close_runs_full_command_once() -> an
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, def) = project().await?;
         let target = commit_to_check(&def)
             .await
@@ -197,7 +196,7 @@ async fn the_startup_baseline_runs_command_not_full_command() -> anyhow::Result<
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (_root, def) = project().await?;
         let target: Target = commit_to_check(&def)
             .await

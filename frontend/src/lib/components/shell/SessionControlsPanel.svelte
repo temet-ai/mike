@@ -3,43 +3,25 @@
 	import { untrack } from 'svelte';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import SessionSteeringSection from './SessionSteeringSection.svelte';
-	import AgentsSteerersBand from './AgentsSteerersBand.svelte';
-	import type { SteererEntry } from './AgentsSteerersBand.svelte';
-	import type { AgentEntry } from '$lib/agentDispatches';
-	import { getSessionEnrolments, getSessionSteering } from '$lib/api/steering';
-	import type { SessionEnrolmentRow, SessionSteeringRow } from '$lib/api/steering';
+	import { steererTally, type SteererListRow } from './steererList';
+	import { getSessionEnrolments, getSessionSteering, getVerifierCounts } from '$lib/api/steering';
+	import type { SessionEnrolmentRow, SessionSteeringRow, VerifierCounts } from '$lib/api/steering';
 	import { proxyEvents } from '$lib/ws.svelte';
 
 	interface Props {
 		sessionId: string;
 		now: number;
-		steerersEnrolled: number;
-		steerersTotal: number;
-		gradersActive: number;
-		rulesActive: number;
-		analyzersActive: number;
-		agents: AgentEntry[];
-		onJumpTo: (requestId: number) => void;
+		verifierEnabled: boolean;
 		grouped?: boolean;
 	}
 
-	let {
-		sessionId,
-		now,
-		steerersEnrolled,
-		steerersTotal,
-		gradersActive,
-		rulesActive,
-		analyzersActive,
-		agents,
-		onJumpTo,
-		grouped = false
-	}: Props = $props();
+	let { sessionId, now, verifierEnabled, grouped = false }: Props = $props();
 
 	const scpExpandKey = $derived(`session:${sessionId}:controls-expanded`);
 
 	let enrolments = $state<SessionEnrolmentRow[]>([]);
 	let steeringRows = $state<SessionSteeringRow[]>([]);
+	let verifierCounts = $state<VerifierCounts | null>(null);
 	let steeringReloadKey = $state(0);
 
 	let prevSteerersSid = '';
@@ -50,6 +32,7 @@
 			prevSteerersSid = sid;
 			enrolments = [];
 			steeringRows = [];
+			verifierCounts = null;
 		});
 	});
 
@@ -64,6 +47,13 @@
 				})
 				.catch(() => {
 					if (sessionId === sid) enrolments = [];
+				});
+			getVerifierCounts(sid)
+				.then((c) => {
+					if (sessionId === sid) verifierCounts = c;
+				})
+				.catch(() => {
+					if (sessionId === sid) verifierCounts = null;
 				});
 			getSessionSteering(sid)
 				.then((rows) => {
@@ -102,71 +92,96 @@
 		});
 	});
 
-	const steererEntries = $derived.by<SteererEntry[]>(() => {
-		const byName = new Map<string, SteererEntry>();
+	const steererRows = $derived.by<SteererListRow[]>(() => {
+		const stats: Record<string, { evaluated: number; fired: number }> = {};
+		for (const row of steeringRows) {
+			if (!row.verdict) continue;
+			const key = row.steerer_name ?? `intervention-${row.intervention_id}`;
+			const stat = (stats[key] ??= { evaluated: 0, fired: 0 });
+			stat.evaluated += 1;
+			if (row.verdict === 'fired') stat.fired += 1;
+		}
+		const list: SteererListRow[] = [];
+		const seen: string[] = [];
 		for (const e of enrolments) {
 			if (e.disenrolled_at !== null) continue;
 			const key = e.steerer_name ?? `enrolment-${e.enrolment_id}`;
-			byName.set(key, {
-				steererDisplayName: e.steerer_display_name,
-				steererName: e.steerer_name,
-				description: null,
-				authority: e.authority,
+			seen.push(key);
+			const stat = stats[key];
+			list.push({
+				key,
+				name: e.steerer_display_name ?? e.steerer_name ?? 'unknown',
 				mode: e.mode,
-				enrolled: true,
-				events: []
+				authority: e.authority,
+				enrolmentId: e.enrolment_id,
+				tally:
+					key === 'verifier' && verifierCounts
+						? verifierTally(verifierCounts)
+						: steererTally(stat?.evaluated ?? 0, stat?.fired ?? 0)
 			});
 		}
 		for (const row of steeringRows) {
 			if (!row.verdict) continue;
 			const key = row.steerer_name ?? `intervention-${row.intervention_id}`;
-			let entry = byName.get(key);
-			if (!entry) {
-				entry = {
-					steererDisplayName: row.steerer_display_name,
-					steererName: row.steerer_name,
-					description: null,
-					authority: row.authority,
-					mode: row.mode,
-					enrolled: false,
-					events: []
-				};
-				byName.set(key, entry);
-			}
-			entry.events.push({
-				createdAt: row.created_at,
-				verdict: row.verdict,
-				confidence: row.confidence,
-				gateReason: row.gate_reason,
-				payloadText: row.payload_text,
-				triggerRequestId: row.trigger_request_id,
-				sentRequestId: row.sent_request_id
+			if (seen.includes(key)) continue;
+			seen.push(key);
+			const stat = stats[key] ?? { evaluated: 0, fired: 0 };
+			list.push({
+				key,
+				name: row.steerer_display_name ?? row.steerer_name ?? 'unknown',
+				mode: row.mode,
+				authority: row.authority,
+				enrolmentId: null,
+				tally: steererTally(stat.evaluated, stat.fired)
 			});
 		}
-		return Array.from(byName.values());
+		if (verifierEnabled && !seen.includes('verifier')) {
+			list.push({
+				key: 'verifier',
+				name: 'Verifier',
+				mode: null,
+				authority: null,
+				enrolmentId: null,
+				tally: verifierCounts ? verifierTally(verifierCounts) : steererTally(0, 0)
+			});
+		}
+		return list;
 	});
+
+	function verifierTally(c: VerifierCounts): string {
+		return steererTally(c.evaluated ?? 0, c.fired, c.delivered);
+	}
+
+	const metaLabel = $derived(
+		steererRows.length > 0
+			? `${steererRows.length} ${steererRows.length === 1 ? 'steerer' : 'steerers'}`
+			: ''
+	);
 </script>
 
 <SectionCard
 	title="Session controls"
 	titleIcon={ShipWheel}
+	titleTooltip="Steerers are background evaluators that watch the session for drift, such as a false done claim or scope deviation, and nudge the agent on the next turn. Each entry shows how many times it evaluated and whether it fired."
 	collapsible
 	bordered={!grouped}
 	sectionKey={scpExpandKey}
 	defaultCollapsed
 >
 	{#snippet headerActions()}
-		<span class="scp-meta">
-			{steerersEnrolled}/{steerersTotal} steerers · {gradersActive} graders · {rulesActive} rules · {analyzersActive}
-			analyzers
-		</span>
+		{#if steererRows.length > 0}
+			<span class="scp-meta">{metaLabel}</span>
+		{/if}
 	{/snippet}
-	{#snippet children()}
-		<div class="scp-body">
-			<SessionSteeringSection {sessionId} {now} embedded />
-			<AgentsSteerersBand steerers={steererEntries} {agents} {onJumpTo} embedded />
-		</div>
-	{/snippet}
+	<div class="scp-body">
+		<SessionSteeringSection
+			{sessionId}
+			{now}
+			embedded
+			steerers={steererRows}
+			onChanged={() => (steeringReloadKey += 1)}
+		/>
+	</div>
 </SectionCard>
 
 <style>

@@ -90,17 +90,3 @@ fn mark_agent_lesson_injected_fires_once_per_session_and_persona() {
     assert!(snap.mark_agent_lesson_injected("session-B", "code-reviewer"));
     assert!(snap.mark_agent_lesson_injected("session-A", "other-persona"));
 }
-
-#[test]
-fn explicit_session_project_overrides_machine_local_path() {
-    let snapshot = LessonSnapshot::default()
-        .with_session_project("mac-session".into(), "mike:logical-project".into());
-    assert_eq!(
-        snapshot.project_for_session("mac-session", "/Users/dev/app"),
-        "mike:logical-project"
-    );
-    assert_eq!(
-        snapshot.project_for_session("legacy-session", "/work/app"),
-        "/work/app"
-    );
-}

@@ -16,13 +16,16 @@ use super::provider::{self, ModelTier};
 use super::runtime::{LiveSettingsSource, LlmRuntimeSettings};
 use super::usage::{LlmCallContext, LlmCallOutcome, LlmCallRecord, LlmRole, LlmUsageSink};
 use super::{backoff, health, outage};
+use crate::mike_state::credit::{self, Credit};
 
+pub mod agy_call;
 pub mod call;
 pub mod claude_call;
 pub mod cli_call;
 pub mod codex_call;
 pub mod jev_call;
 pub mod key_guard;
+pub mod key_probe;
 pub mod local_call;
 pub mod recording;
 
@@ -30,6 +33,8 @@ pub mod recording;
 pub mod attribution_tests;
 #[cfg(test)]
 pub mod basics_tests;
+#[cfg(test)]
+pub mod credit_tests;
 #[cfg(test)]
 pub mod limiter_tests;
 #[cfg(test)]
@@ -52,6 +57,10 @@ pub mod test_support;
 const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(8);
+
+const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(30);
+
+const KEEP_ALIVE_ANSWER: Duration = Duration::from_secs(10);
 
 const MAX_ATTEMPTS: u32 = 3;
 
@@ -97,7 +106,12 @@ impl OpenRouterClient {
         timeout: Option<Duration>,
         limiter: Arc<CallLimiter>,
     ) -> Result<Self, LlmError> {
-        let http = reqwest::Client::builder()
+        let http = crate::http_client::builder("openrouter")
+            .pool_idle_timeout(None)
+            .tcp_keepalive(KEEP_ALIVE_EVERY)
+            .http2_keep_alive_interval(KEEP_ALIVE_EVERY)
+            .http2_keep_alive_timeout(KEEP_ALIVE_ANSWER)
+            .http2_keep_alive_while_idle(true)
             .build()
             .map_err(|e| LlmError::Transport(e.to_string()))?;
 
@@ -139,6 +153,10 @@ impl OpenRouterClient {
         Ok(Self {
             inner: Arc::new(inner),
         })
+    }
+
+    pub(crate) fn credit_scope(&self) -> String {
+        credit::credit_scope(&self.inner.api_key)
     }
 
     pub fn with_runtime_settings(&self, settings: LlmRuntimeSettings) -> Self {
@@ -282,11 +300,12 @@ impl OpenRouterClient {
                 Ok(result) => {
                     health::record_success();
                     outage::note_success(role);
+                    note_credit(transport, &client.credit_scope(), Credit::Answering);
                     return Ok(result);
                 }
                 Err(e) => {
                     if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
-                        note_final_failure(role, &e);
+                        note_final_failure(role, transport, &client.credit_scope(), &e);
                         return Err(e);
                     }
                     retry_delay(attempt, &e).await;
@@ -315,10 +334,32 @@ fn note_transport_outcome<T>(transport: Provider, outcome: &Result<T, LlmError>)
     }
 }
 
-fn note_final_failure(role: LlmRole, error: &LlmError) {
+fn note_credit(transport: Provider, scope: &str, observed: Credit) {
+    if transport == Provider::OpenRouter {
+        credit::observe(scope, observed);
+    }
+}
+
+pub(crate) fn note_credit_outcome<T>(
+    transport: Provider,
+    scope: &str,
+    outcome: &Result<T, LlmError>,
+) {
+    match outcome {
+        Ok(_) => note_credit(transport, scope, Credit::Answering),
+        Err(LlmError::Http { status: 402 }) => note_credit(transport, scope, Credit::OutOfCredit),
+        Err(_) => {}
+    }
+}
+
+fn note_final_failure(role: LlmRole, transport: Provider, scope: &str, error: &LlmError) {
     if error.is_refusal() {
         return;
     }
+    if matches!(error, LlmError::Http { status: 402 }) {
+        note_credit(transport, scope, Credit::OutOfCredit);
+    }
+    crate::machine_state::nudge_after_failure(transport, error);
     health::record_failure(health::LlmFailureDetail::from(error));
     outage::note_failure(role, &error.to_string());
 }

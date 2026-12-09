@@ -22,6 +22,7 @@ pub struct SessionRecordedLessonRow {
 pub struct SessionLessonsRows {
     pub injected: Vec<SessionInjectedLessonRow>,
     pub recorded: Vec<SessionRecordedLessonRow>,
+    pub arm: Option<String>,
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
@@ -69,7 +70,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .fetch_all(&self.pool)
             .await?;
 
-            Ok(Some(SessionLessonsRows { injected, recorded }))
+            let arm = sqlx::query_scalar!(
+                "SELECT arm FROM memory.lesson_delivery_arms WHERE session_uuid = $1",
+                session_uuid,
+            )
+            .fetch_optional(&self.pool)
+            .await?;
+
+            Ok(Some(SessionLessonsRows {
+                injected,
+                recorded,
+                arm,
+            }))
         })
         .await
     }

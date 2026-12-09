@@ -60,7 +60,3 @@ export function reactionTip(reaction: string): string {
 export function deliveryTip(delivery: string): string {
 	return DELIVERY_TIP[delivery] ?? delivery;
 }
-
-export function verdictHistoryHref(turnId: number): string {
-	return `/api/operator-turns/${turnId}/verdicts`;
-}

@@ -1,4 +1,3 @@
-use crate::conversation::{EarlierTurns, WHOLE_BODY};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::proxy::remote_control::inject::PushDeps;
@@ -9,7 +8,7 @@ use super::{RemindersConfig, RemindersOutcome, formatter, push_or_append_reminde
 pub struct SessionLessonsRequest<'a> {
     pub body_bytes: &'a [u8],
     pub session_id: &'a str,
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub is_tool_loop: bool,
     pub turn_origin: &'a TurnOrigin,
     pub snapshot: &'a LessonSnapshot,
@@ -20,18 +19,18 @@ pub struct SessionLessonsRequest<'a> {
 }
 
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
-    apply_session_lessons_with_floor(req, &WHOLE_BODY, None).await
+    apply_session_lessons_with_floor(req, &[], None).await
 }
 
 pub async fn apply_session_lessons_with_floor(
     req: SessionLessonsRequest<'_>,
-    earlier: &EarlierTurns,
+    captured_prompts: &[String],
     floor: Option<&crate::llm::decisions::point::Decider>,
 ) -> RemindersOutcome {
     let SessionLessonsRequest {
         body_bytes,
         session_id,
-        project_path,
+        project_id,
         is_tool_loop,
         turn_origin,
         snapshot,
@@ -45,15 +44,14 @@ pub async fn apply_session_lessons_with_floor(
         return RemindersOutcome::Unchanged;
     }
 
-    if project_path.is_empty() {
+    if project_id.is_none() {
         return RemindersOutcome::Unchanged;
     }
 
-    let (query, _) = super::session_lessons_query::conversation_query(body_bytes, earlier);
+    let (query, _) = super::session_lessons_query::conversation_query(body_bytes, captured_prompts);
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
         return RemindersOutcome::Unchanged;
     }
-    snapshot.relevance.observe_request(session_id);
     if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
         return RemindersOutcome::Unchanged;
     }
@@ -62,11 +60,7 @@ pub async fn apply_session_lessons_with_floor(
     let candidates: Vec<_> = snapshot
         .shared
         .iter()
-        .chain(
-            snapshot
-                .for_project(snapshot.project_for_session(session_id, project_path))
-                .iter(),
-        )
+        .chain(snapshot.for_project(project_id).iter())
         .filter(|lesson| lesson.route.is_injection())
         .filter(|lesson| !holdings.holds(session_id, lesson.id, lesson.revision))
         .filter(|lesson| seen.insert(lesson.id))
@@ -82,6 +76,7 @@ pub async fn apply_session_lessons_with_floor(
                 session: session_id,
                 request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
                 text: &query,
+                ..Default::default()
             };
             super::supply_floor::keep_above_floor(decider, &context, selected).await
         }
@@ -104,7 +99,7 @@ pub async fn apply_session_lessons_with_floor(
         return RemindersOutcome::Unchanged;
     };
 
-    let outcome = push_or_append_reminder(super::PushOrAppendRequest {
+    push_or_append_reminder(super::PushOrAppendRequest {
         push_deps,
         session_id,
         body_bytes,
@@ -114,22 +109,21 @@ pub async fn apply_session_lessons_with_floor(
         source_request_id: 0,
         request_id,
     })
-    .await;
-    if matches!(
-        outcome,
-        RemindersOutcome::Appended { .. } | RemindersOutcome::DeliveredOutOfBand { .. }
-    ) {
-        snapshot.relevance.delivered(session_id, &all_lessons);
-    }
-    outcome
+    .await
 }
 
-fn catalog_topics(all_lessons: &[&InjectableLesson], snapshot: &LessonSnapshot) -> Vec<String> {
+fn catalog_topics(
+    session_id: &str,
+    all_lessons: &[&InjectableLesson],
+    snapshot: &LessonSnapshot,
+) -> Vec<String> {
+    let holdings = snapshot.relevance.holdings();
     let mut seen = std::collections::HashSet::new();
     all_lessons
         .iter()
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter_map(|lesson| lesson.topic.clone())
+        .filter(|topic| !holdings.holds_topic(session_id, topic))
         .filter(|topic| seen.insert(topic.clone()))
         .collect()
 }
@@ -148,7 +142,7 @@ pub fn build_session_lesson_reminder_text(
         return formatter::build_lessons_reminder_text(&injectable);
     }
 
-    let unique_topics = catalog_topics(all_lessons, snapshot);
+    let unique_topics = catalog_topics(session_id, all_lessons, snapshot);
     let content_lessons: Vec<(String, String)> = all_lessons
         .iter()
         .filter(|l| !snapshot.withholds_content(l))

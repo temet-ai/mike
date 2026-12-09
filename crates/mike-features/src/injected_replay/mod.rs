@@ -3,7 +3,7 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use bytes::Bytes;
@@ -31,6 +31,12 @@ struct LaneRecords {
 }
 
 impl LaneRecords {
+    fn remove(&mut self, identity: u64) {
+        if self.by_identity.remove(&identity).is_some() {
+            self.order.retain(|i| *i != identity);
+        }
+    }
+
     fn insert(&mut self, record: InjectedBlocks) {
         let identity = record.identity;
         if self.by_identity.insert(identity, record).is_none() {
@@ -48,6 +54,7 @@ impl LaneRecords {
 pub struct InjectedBlockRegistry {
     lanes: DashMap<String, LaneRecords>,
     order: Mutex<VecDeque<String>>,
+    in_use: Mutex<HashSet<String>>,
     capacity: usize,
 }
 
@@ -62,6 +69,7 @@ impl InjectedBlockRegistry {
         Self {
             lanes: DashMap::new(),
             order: Mutex::new(VecDeque::new()),
+            in_use: Mutex::new(HashSet::new()),
             capacity: capacity.max(1),
         }
     }
@@ -73,7 +81,38 @@ impl InjectedBlockRegistry {
             held: entry.by_identity.len(),
             replayed_indices: spliced.message_indices,
         };
+        drop(entry);
+        if spliced.continuation || !report.replayed_indices.is_empty() {
+            lock(&self.in_use).insert(lane.to_owned());
+        }
         Some((Bytes::from(spliced.body), report))
+    }
+
+    pub fn take_lanes_in_use(&self) -> Vec<String> {
+        lock(&self.in_use).drain().collect()
+    }
+
+    pub fn mark_in_use(&self, lanes: Vec<String>) {
+        lock(&self.in_use).extend(lanes);
+    }
+
+    pub fn forget(&self, expired: &[(String, u64)]) {
+        let mut emptied = Vec::new();
+        for (lane, identity) in expired {
+            let Some(mut records) = self.lanes.get_mut(lane) else {
+                continue;
+            };
+            records.remove(*identity);
+            if records.by_identity.is_empty() {
+                emptied.push(lane.clone());
+            }
+        }
+        for lane in emptied {
+            self.lanes.remove_if(&lane, |_, r| r.by_identity.is_empty());
+            if !self.lanes.contains_key(&lane) {
+                lock(&self.order).retain(|l| l != &lane);
+            }
+        }
     }
 
     pub fn record(&self, lane: &str, original: &[u8], injected: &[u8]) -> bool {
@@ -98,10 +137,7 @@ impl InjectedBlockRegistry {
     }
 
     fn track_lane(&self, lane: &str) {
-        let mut order = match self.order.lock() {
-            Ok(o) => o,
-            Err(poisoned) => poisoned.into_inner(),
-        };
+        let mut order = lock(&self.order);
         order.retain(|l| l != lane);
         order.push_back(lane.to_string());
         while order.len() > self.capacity {
@@ -115,6 +151,12 @@ impl InjectedBlockRegistry {
     pub fn records_in(&self, lane: &str) -> usize {
         self.lanes.get(lane).map_or(0, |r| r.by_identity.len())
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub fn lane_key(signals: &RequestSignals) -> String {

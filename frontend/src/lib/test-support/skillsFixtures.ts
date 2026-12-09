@@ -104,7 +104,7 @@ export const FOLDER_SHIPPED: SkillFolder = {
 	live: true,
 	installs: [
 		{
-			machine_name: 'sams-laptop',
+			machine: { uuid: '3f2a9c41-7d1e-4b8a-9e60-1c5d2f8b7a10', name: 'sams-laptop' },
 			path: '/Users/sam/code/billing-service/.claude/skills/invoice-rounding/SKILL.md',
 			draft_id: 17,
 			first_written: '2026-10-02',
@@ -156,7 +156,7 @@ export const FOLDER_RETIRED: SkillFolder = {
 	live: false,
 	installs: [
 		{
-			machine_name: 'sams-laptop',
+			machine: { uuid: '3f2a9c41-7d1e-4b8a-9e60-1c5d2f8b7a10', name: 'sams-laptop' },
 			path: '/Users/sam/code/billing-service/.claude/skills/tax-lookup/SKILL.md',
 			draft_id: 23,
 			first_written: '2026-09-20',
@@ -198,7 +198,7 @@ export const FOLDER_COVERED: SkillFolder = {
 	},
 	installs: [
 		{
-			machine_name: 'sams-laptop',
+			machine: { uuid: '3f2a9c41-7d1e-4b8a-9e60-1c5d2f8b7a10', name: 'sams-laptop' },
 			path: '/Users/sam/code/billing-service/.claude/skills/refund-rounding/SKILL.md',
 			draft_id: 44,
 			first_written: '2026-10-05',
@@ -207,7 +207,7 @@ export const FOLDER_COVERED: SkillFolder = {
 			reported_at: '2026-10-14T01:30:00Z'
 		},
 		{
-			machine_name: 'sams-desktop',
+			machine: { uuid: '8b41e0d7-2c93-4f5a-a1b6-6e0f9d3c4b22', name: 'sams-desktop' },
 			path: '/Users/sam/code/billing-service/.claude/skills/refund-rounding/SKILL.md',
 			draft_id: 31,
 			first_written: '2026-10-05',
@@ -216,7 +216,7 @@ export const FOLDER_COVERED: SkillFolder = {
 			reported_at: '2026-10-14T01:30:00Z'
 		},
 		{
-			machine_name: 'ci-runner',
+			machine: { uuid: 'c07d5e19-a4b2-4c86-b3f1-9a2e7d6c5b34', name: null },
 			path: '/srv/billing-service/.claude/skills/refund-rounding/SKILL.md',
 			draft_id: null,
 			first_written: '2026-10-05',

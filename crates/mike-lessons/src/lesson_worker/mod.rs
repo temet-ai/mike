@@ -13,12 +13,13 @@ pub mod vector_repair_tests;
 #[cfg(test)]
 pub mod session_consolidation_tests;
 #[cfg(test)]
+mod snapshot_db_tests;
+#[cfg(test)]
 pub mod snapshot_tests;
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Local, TimeZone, Timelike, Utc};
 use tokio_util::sync::CancellationToken;
 
@@ -27,6 +28,7 @@ use crate::circuit_breaker::CircuitBreaker;
 use crate::lessons_settings::LessonWorkerConfig;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 pub use crate::lesson_cache::{InjectableLesson, LessonCache, LessonRoute, LessonSnapshot};
 
@@ -46,6 +48,9 @@ const CIRCUIT_BREAKER_COOLDOWN_MAX_SECS: u64 = 3600;
 /// The idle threshold itself is applied in the discovery SQL (`created_at < $1`).
 const SESSION_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("lesson_worker", Cadence::Every(SESSION_POLL_INTERVAL));
+
 pub fn spawn_lesson_worker(state: &AppState) {
     let Some(persist) = state.persist.clone() else {
         tracing::debug!("lesson_worker: persistence not wired — skipping spawn");
@@ -56,7 +61,7 @@ pub fn spawn_lesson_worker(state: &AppState) {
     let shutdown = state.shutdown();
     let live_config = state.live_config.clone();
     let cache = state.lesson_cache.clone();
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
 
     state.tracker.spawn(async move {
         run(persist, embedding, shutdown, live_config, cache, toggles).await;
@@ -103,9 +108,10 @@ async fn run(
     shutdown: CancellationToken,
     live_config: Arc<crate::config::live::LiveConfig>,
     cache: LessonCache,
-    toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    toggles: crate::mike_state::InForce,
 ) {
     tracing::info!("lesson_worker: starting");
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
 
     refresh::refresh_lesson_cache_inner(&persist, &cache).await;
     let mut loop_state = LoopState {
@@ -122,24 +128,30 @@ async fn run(
     session_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
-        tokio::select! {
-            biased;
-
-            _ = shutdown.cancelled() => {
-                log_shutdown_signalled();
-                return;
-            }
-
-            _ = session_interval.tick() => {
-                let ctx = TickCtx {
-                    persist: &persist,
-                    embedding: &embedding,
-                    cache: &cache,
-                    config: &live_worker_config(&live_config),
-                };
-                session_tick(&ctx, &toggles, &mut loop_state).await;
-            }
+        if let Wake::Shutdown = next_wake(&shutdown, &mut session_interval).await {
+            log_shutdown_signalled();
+            return;
         }
+        let ctx = TickCtx {
+            persist: &persist,
+            embedding: &embedding,
+            cache: &cache,
+            config: &live_worker_config(&live_config),
+        };
+        session_tick(&ctx, &toggles, &mut loop_state, &record).await;
+    }
+}
+
+enum Wake {
+    Shutdown,
+    Tick,
+}
+
+async fn next_wake(shutdown: &CancellationToken, interval: &mut tokio::time::Interval) -> Wake {
+    tokio::select! {
+        biased;
+        _ = shutdown.cancelled() => Wake::Shutdown,
+        _ = interval.tick() => Wake::Tick,
     }
 }
 
@@ -152,8 +164,9 @@ struct LoopState {
 
 async fn session_tick(
     ctx: &TickCtx<'_>,
-    toggles: &ArcSwap<crate::feature_toggles::FeatureToggles>,
+    toggles: &crate::mike_state::InForce,
     state: &mut LoopState,
+    record: &WorkerRecord,
 ) {
     state.holdings_restored =
         restore_holdings(ctx.persist, ctx.cache, state.holdings_restored).await;
@@ -164,6 +177,7 @@ async fn session_tick(
         gc_interval_of(ctx.config),
         &mut state.last_gc,
         &mut state.embed_breaker,
+        record,
     )
     .await;
 }
@@ -179,10 +193,10 @@ async fn restore_holdings(persist: &PersistHandle, cache: &LessonCache, done: bo
 async fn run_startup_catchup_once(
     persist: &PersistHandle,
     config: &LessonWorkerConfig,
-    toggles: &ArcSwap<crate::feature_toggles::FeatureToggles>,
+    toggles: &crate::mike_state::InForce,
     pending: &mut bool,
 ) {
-    if *pending && toggles.load().lesson_worker {
+    if *pending && toggles.toggles().lesson_worker {
         *pending = false;
         run_startup_nightly_catchup(persist, config).await;
     }
@@ -190,16 +204,22 @@ async fn run_startup_catchup_once(
 
 async fn run_enabled_tick(
     ctx: &TickCtx<'_>,
-    toggles: &ArcSwap<crate::feature_toggles::FeatureToggles>,
+    toggles: &crate::mike_state::InForce,
     gc_interval_duration: std::time::Duration,
     last_gc: &mut Instant,
     embed_breaker: &mut vector_repair::EmbeddingWork,
+    record: &WorkerRecord,
 ) {
-    if !toggles.load().lesson_worker {
+    if !toggles.toggles().lesson_worker {
         log_disabled_via_toggle();
+        record.skipped(Skip::ToggleOff);
         return;
     }
+    record.started();
     run_scheduled_tick(ctx, gc_interval_duration, last_gc, embed_breaker).await;
+    record
+        .ran(Ran::scheduled(false, DueReason::Scheduled))
+        .await;
 }
 
 /// Logged when shutdown fires between ticks — see [`run`].

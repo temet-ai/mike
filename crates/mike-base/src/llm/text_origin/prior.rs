@@ -13,7 +13,7 @@ pub(super) fn text_of(message: &Value) -> String {
             .iter()
             .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
             .filter_map(|block| block.get("text").and_then(Value::as_str))
-            .filter(|text| !text.trim_start().starts_with("<system-reminder>"))
+            .filter(|text| crate::wire::system_reminder::open_tag_len(text.trim_start()).is_none())
             .collect::<Vec<_>>()
             .join("\n")
             .trim()

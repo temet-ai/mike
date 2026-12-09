@@ -23,7 +23,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         Ok(sqlx::query!(
             "UPDATE memory.knowledge_sources SET last_heartbeat_at = now()
              WHERE source_uuid = ANY($1)
-               AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '5 minutes')",
+               AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - interval '30 minutes')",
             sources
         )
         .execute(self.pool())
@@ -84,7 +84,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .rows_affected())
     }
 
-    pub async fn record_machine_knowledge_roots_missing(
+    pub async fn record_knowledge_roots_missing_on_machine(
         self,
         roots: &[MachineSourceInput],
     ) -> Result<u64, PersistError> {
@@ -149,7 +149,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 
     pub async fn knowledge_project_health(self, project: &str) -> Result<Value, PersistError> {
-        let identity = self.resolve_knowledge_project(project).await?;
+        let identity = self.select_knowledge_project(project).await?;
         Ok(sqlx::query_file_scalar!(
             "src/store/persistence/project_knowledge/health.sql",
             identity.id

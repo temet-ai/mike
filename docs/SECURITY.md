@@ -2,7 +2,7 @@
 title: Security and trust boundary
 status: active
 created: 2026-09-17
-updated: 2026-11-12
+updated: 2026-11-25
 summary: What each mike bind exposes, what the Host/Origin guard does and does not stop, where captured data lives, what leaves the machine when a feature is enabled, and how to run with nothing enabled.
 ---
 
@@ -176,7 +176,8 @@ Each of the following sends data elsewhere, and each is off by default:
 
 | Enable this | And this leaves the machine | To |
 |---|---|---|
-| `steerer`, `judge_worker`, `session_judge`, `judge_lessons`, `session_end_shadow`, `turn_guard`, `steerer.refocus.enabled`, `lesson_relations.enabled` | Conversation text — prompts, assistant turns, tool-call summaries, and stored lessons — as the body of an LLM call | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
+| `steerer`, `judge_worker`, `session_judge`, `judge_lessons`, `turn_guard`, `steerer.refocus.enabled`, `lesson_relations.enabled` | Conversation text — prompts, assistant turns, tool-call summaries, and stored lessons — as the body of an LLM call | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
+| `kit_reviews.enabled` (scheduled job `kit_reviews`, `scripts/kit-reviews`; checkout only, on the machine whose ask-kit config names `machines`) | Text from the ask-kit kit journals, which hold the questions your sessions asked `ask` and the answers: to the model ask-kit's labelling step is configured with (`ask-kit improve --label`), and, through up to three `claude -p` sessions a day started with `--permission-mode bypassPermissions` through this proxy, to Anthropic. Those sessions also run commands and commit in a git worktree of each reviewed kit's repository on the branch `review-<date>`; the brief forbids pushing, merging, tagging, releasing and paid tests, but nothing enforces that beyond the brief. The step before them runs `ask-kit kit update --machines`, which fast-forwards the kit checkouts on this and the other machines you configured | Anthropic (the Claude login on this machine), and whatever backend ask-kit is configured to use. The commits stay on the machine. |
 | `embedding.enabled` with a **remote or hosted** `embedding.url` | The text being embedded: turns, lessons, project context, recall queries | Whatever that URL names. A local embedding server on `127.0.0.1` sends nothing off the machine. |
 | `mike verifier-replay --execute --out <file>` (flags `--set`, `--arm`, `--max-usd` default 15, `--model`, `--reasoning-effort`, `--prompt-file`); without `--execute` it is a dry run that sends nothing | Rebuilt verifier inputs of past turns: conversation text, tool-call lists, and the notes the session had been sent with the operator's recent replies. Per-call records go to `<out>.calls.jsonl` and reports to `--out`, never to `llm.calls` | `openrouter.ai`, or whatever `steerer.openrouter_base_url` names |
 | `otel_endpoint` set | Trace spans. mike's spans carry ids, sizes and counts; no prompt or response body was found on a span attribute | Your OTel collector |
@@ -185,9 +186,7 @@ On a default install an OpenRouter key is the single gate all the LLM rows share
 default model is an OpenRouter model: with no key set, none of them can send anything, whatever
 their toggles say. A job that you set to a `claude/` or `codex/` model does not need the key; it
 sends its text through the local Claude Code or Codex login instead, so choosing such a model is
-choosing to send that job's text to Anthropic or OpenAI. One path is worth knowing about because it does not
-follow the `steerer` toggle — a same-request judge fires when a key is present *and* a steerer
-is enrolled for the session. Setting no key keeps that shut too.
+choosing to send that job's text to Anthropic or OpenAI.
 
 `llm.calls` in the capture database records the full outbound body of each LLM call, so it is
 also the audit record of exactly what was sent.
@@ -203,10 +202,10 @@ A fresh install is already in this state. To confirm or restore it:
    `/settings` in the browser shows the same thing, and `mike features watch-only` sets every
    switch to its default. The ones that rewrite traffic or call out default off:
    `reminders`, `recall_injector`, `weasel_intercept`, `reminder_on_token`, `mailbox_redelivery`,
-   `steerer`, `judge_worker`, `session_judge`, `judge_lessons`, `session_end_shadow`,
-   `turn_guard`, `agent_lessons`, `file_read_compression`, `shell_output_compression`,
-   `proxy_tools`, `self_identity_reminder`, `repeated_notices`, `workspace_briefing`,
-   `native_peer_mail`, `mod_lesson_delivery` and `context_focus_question`;
+   `steerer`, `judge_worker`, `session_judge`, `judge_lessons`,
+   `turn_guard`, `agent_lessons`,
+   `self_identity_reminder`, `repeated_notices`, `workspace_briefing`,
+   `native_peer_mail` and `mod_lesson_delivery`;
    [`FEATURES.md`](FEATURES.md) lists every switch with its default. Switches that are on by
    default work on local state only, and `semantic_context` refuses a non-loopback embedder.
 3. **Author no filter rules, lazy sections or prompt compositions.** All three rewrite the

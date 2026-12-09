@@ -21,7 +21,9 @@ WITH cleared AS (
         x.text_chars, x.text_cut_at, x.last_text_origin, x.text_spans,
         x.stop_request_id, x.stop_reason, x.aborted, x.interrupted, x.close_cause,
         x.checks_run, x.checks_count, x.checks_failed,
-        x.ended_on, x.ended_on_version, x.session_class, x.session_class_rule
+        x.ended_on, x.ended_on_version,
+        coalesce(sessions.session_class_of(ks.kind), x.session_class),
+        CASE WHEN ks.kind IS NOT NULL THEN ks.kind_rule ELSE x.session_class_rule END
    FROM jsonb_to_recordset($1::jsonb) AS x(
         operator_turn_id bigint, session_id bigint, builder_version text,
         built_at timestamptz, max_request_id bigint,
@@ -37,6 +39,7 @@ WITH cleared AS (
         close_cause text,
         checks_run jsonb, checks_count integer, checks_failed integer,
         ended_on text, ended_on_version text, session_class text, session_class_rule text)
+   LEFT JOIN sessions.sessions ks ON ks.id = x.session_id
  ON CONFLICT (operator_turn_id) DO UPDATE SET
         builder_version = EXCLUDED.builder_version,
         built_at = EXCLUDED.built_at,
@@ -111,7 +114,7 @@ WITH cleared AS (
    FROM (SELECT w.operator_turn_id,
                 (ot.closed_at IS NOT NULL
                  AND x.prompt_kind = 'genuine'
-                 AND x.session_class <> 'synthetic'
+                 AND coalesce(sessions.session_class_of(ks.kind), x.session_class) <> 'synthetic'
                  AND r.claude_code_agent_id IS NULL
                  AND x.next_state IN ('resolved', 'none_session_settled')
                  AND ot.judge_failure_reason IS DISTINCT FROM 'permanent'
@@ -128,7 +131,8 @@ WITH cleared AS (
                 next_state text, next_genuine_request_id bigint)
              ON x.operator_turn_id = w.operator_turn_id
            JOIN memory.operator_turns ot ON ot.id = w.operator_turn_id
-           JOIN requests.requests r ON r.id = ot.start_request_id) e
+           JOIN requests.requests r ON r.id = ot.start_request_id
+           LEFT JOIN sessions.sessions ks ON ks.id = ot.session_id) e
   WHERE t.id = e.operator_turn_id
     AND (t.judge_queued_at IS NOT NULL) <> e.eligible
  )

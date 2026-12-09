@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n                    SET kind = u.kind,\n                        kind_rule = u.rule,\n                        seat_role = coalesce(s.seat_role, u.seat_role)\n                   FROM unnest($1::bigint[], $2::text[], $3::text[], $4::text[])\n                        AS u(id, kind, rule, seat_role)\n                  WHERE s.id = u.id\n                    AND sessions.kind_rule_supersedes(u.rule, s.kind_rule)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3c3ff156ec9a510673364b9683a113d7caa760cf8efbd887db44c03324ca25d"
+}

@@ -2,7 +2,6 @@
 	import { getContext, untrack } from 'svelte';
 	import { Users } from '@lucide/svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SESSION_DETAIL_STORE_KEY, SESSION_LIST_STORE_KEY } from '$lib/context-keys';
 	import type { SessionDetailStore } from '$lib/stores/cache/sessionDetailStore.svelte';
@@ -11,21 +10,18 @@
 	import { computeDurationMs } from '$lib/time';
 	import { listFindingsPaginated, ApiError } from '$lib/api';
 	import type { Finding } from '$lib/types';
-	import { getSessionEnrolments, listSteerers } from '$lib/api/steering';
-	import type { SessionEnrolmentRow } from '$lib/api/steering';
+	import { listSteerers } from '$lib/api/steering';
 	import type { SteererDto } from '$lib/types';
-	import { getSessionFilterRules } from '$lib/api/filterRules';
-	import type { SessionFilterRuleDto } from '$lib/api/filterRules';
-	import { getSessionAnalyzers } from '$lib/api/analyzers';
-	import type { SessionAnalyzerDto } from '$lib/api/analyzers';
 	import { deriveAgentDispatchGroups } from '$lib/agentDispatches';
 	import DetailSkeleton from '$lib/components/detail/DetailSkeleton.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import FilesChangedCard from '$lib/components/shell/files-changed-card';
 	import SessionNarrativeOverview from '$lib/components/shell/SessionNarrativeOverview.svelte';
+	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import SessionMetrics from '$lib/components/shell/SessionMetrics.svelte';
 	import type { AvgLatency } from '$lib/components/shell/SessionMetrics.svelte';
 	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
+	import { topGridPanels } from './sessionOverviewPanels';
 	import SessionOverviewSummary from '$lib/components/shell/SessionOverviewSummary.svelte';
 	import SessionControlsPanel from '$lib/components/shell/SessionControlsPanel.svelte';
 	import AnalysisToolsCard from '$lib/components/shell/AnalysisToolsCard.svelte';
@@ -41,13 +37,6 @@
 	import SessionLaunchPanel from '$lib/components/shell/SessionLaunchPanel.svelte';
 	import RuntimeSessionPanel from '$lib/components/shell/RuntimeSessionPanel.svelte';
 
-	function jumpToRequest(requestId: number): void {
-		goto(
-			resolve(
-				`sessions/${encodeURIComponent(sessionId)}/requests/${requestId}` as `sessions/${string}/requests/${string}`
-			)
-		);
-	}
 	import {
 		loadSessionToolUses,
 		invalidateSessionToolUses
@@ -59,9 +48,17 @@
 		promptKindCounts?: Record<string, number>;
 		validation?: ValidationState;
 		validationSince?: string | null;
+		/** What the session is doing now: the one result the board and the turn rows read too. */
+		runState?: SessionRunState | null;
 	}
 
-	let { now, promptKindCounts = {}, validation = null, validationSince = null }: Props = $props();
+	let {
+		now,
+		promptKindCounts = {},
+		validation = null,
+		validationSince = null,
+		runState = null
+	}: Props = $props();
 
 	const detailStore = getContext<SessionDetailStore>(SESSION_DETAIL_STORE_KEY);
 	const sessionListStore = getContext<SessionListStore>(SESSION_LIST_STORE_KEY);
@@ -92,11 +89,17 @@
 
 	const requestCount = $derived(summary?.request_count ?? requests.length);
 
-	type StatusKind = 'ok' | 'live' | 'error' | 'muted';
+	type StatusKind = 'ok' | 'live' | 'running' | 'error' | 'muted';
 	const statusInfo = $derived.by((): { kind: StatusKind; label: string } => {
 		const s = summary?.last_status ?? '';
+		if (runState !== null) {
+			const label = runState.label;
+			if (runState.kind === 'running') return { kind: 'live', label };
+			if (runState.kind === 'agents') return { kind: 'running', label };
+			return s.startsWith('Error') ? { kind: 'error', label: 'Error' } : { kind: 'muted', label };
+		}
 		if (s === 'Complete') return { kind: 'ok', label: 'Complete' };
-		if (s === 'Streaming' || s === 'Pending') return { kind: 'live', label: 'Live' };
+		if (s === 'Streaming' || s === 'Pending') return { kind: 'live', label: 'In flight' };
 		if (s.startsWith('Error')) return { kind: 'error', label: 'Error' };
 		return { kind: 'muted', label: s.length > 0 ? s : '—' };
 	});
@@ -196,29 +199,17 @@
 
 	const agentGroups = $derived.by(() => deriveAgentDispatchGroups(toolUses, requests));
 
+	const panels = $derived(
+		topGridPanels({
+			loading: toolUsesLoading,
+			error: toolUsesError,
+			changedFiles: changedFiles.length,
+			agentGroups: agentGroups.length
+		})
+	);
 	const totalDispatches = $derived(agentGroups.reduce((n, g) => n + g.events.length, 0));
 
-	let enrolments = $state<SessionEnrolmentRow[]>([]);
 	let steererDtos = $state<SteererDto[]>([]);
-	let enrolmentsReloadKey = $state(0);
-
-	$effect(() => {
-		const sid = sessionId;
-		void enrolmentsReloadKey;
-		untrack(() => {
-			enrolments = [];
-			if (!sid) return;
-			getSessionEnrolments(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					enrolments = rows;
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					enrolments = [];
-				});
-		});
-	});
 
 	$effect(() => {
 		listSteerers()
@@ -237,21 +228,14 @@
 			() => {
 				invalidateSessionToolUses(sid);
 				toolUsesReloadKey += 1;
-				enrolmentsReloadKey += 1;
 			},
 			{ prefix: true }
 		);
 	});
 
-	const activeEnrolmentSteererIds = $derived(
-		new Set(enrolments.filter((e) => e.disenrolled_at === null).map((e) => e.steerer_id))
+	const verifierEnabled = $derived(
+		steererDtos.some((dto) => dto.kind === 'verifier' && (dto.enabled ?? true))
 	);
-	const steerersEnrolledCount = $derived(
-		steererDtos.filter((dto) =>
-			dto.kind === 'verifier' ? (dto.enabled ?? true) : activeEnrolmentSteererIds.has(dto.id)
-		).length
-	);
-	const steerersTotalCount = $derived(steererDtos.length);
 
 	let findings = $state<Finding[]>([]);
 	let findingsLoading = $state(false);
@@ -283,46 +267,6 @@
 				});
 		});
 	});
-	let filterRuleRows = $state<SessionFilterRuleDto[]>([]);
-
-	$effect(() => {
-		const sid = sessionId;
-		untrack(() => {
-			filterRuleRows = [];
-			if (!sid) return;
-			getSessionFilterRules(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					filterRuleRows = Array.isArray(rows) ? rows : [];
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					filterRuleRows = [];
-				});
-		});
-	});
-
-	let analyzerRows = $state<SessionAnalyzerDto[]>([]);
-
-	$effect(() => {
-		const sid = sessionId;
-		untrack(() => {
-			analyzerRows = [];
-			if (!sid) return;
-			getSessionAnalyzers(sid)
-				.then((rows) => {
-					if (sessionId !== sid) return;
-					analyzerRows = Array.isArray(rows) ? rows : [];
-				})
-				.catch(() => {
-					if (sessionId !== sid) return;
-					analyzerRows = [];
-				});
-		});
-	});
-
-	const rulesActiveCount = $derived(filterRuleRows.filter((r) => r.enabled).length);
-	const analyzersActiveCount = $derived(analyzerRows.filter((a) => a.enabled).length);
 
 	const showSkel = $derived(
 		(detailStore?.loading ?? false) && !detail && !(detailStore?.notFound ?? false)
@@ -360,22 +304,17 @@
 		</div>
 	{:else if summary}
 		<div class="s-scroll">
-			{#if detail?.observation}
+			{#if detail?.observation || detail?.captures_available}
 				<RuntimeSessionPanel
 					{sessionId}
-					observation={detail.observation}
+					observation={detail.observation ?? null}
 					initialItems={detail.runtime_items ?? null}
 				/>
 			{/if}
-			{#if !hasRequests && !detail?.observation}
+			{#if !hasRequests && !detail?.observation && !detail?.captures_available}
 				<p class="s-empty-note">No requests captured yet.</p>
 			{:else if hasRequests}
-				<div class="s-top-grid">
-					<div class="s-tg-main">
-						<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
-
-						<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
-					</div>
+				{#snippet metricsBlock()}
 					<div class="s-tg-aside">
 						<SessionMetrics
 							{requestCount}
@@ -392,107 +331,123 @@
 							{now}
 						/>
 					</div>
+				{/snippet}
+				<div class="s-top-grid" class:s-top-grid--stacked={!panels.agents && !panels.files}>
+					<div class="s-tg-col">
+						<div class="s-tg-main">
+							<SessionNarrativeOverview overview={summary?.narrative_overview ?? ''} />
 
-					<div class="s-tg-files">
-						<FilesChangedCard
-							files={changedFiles}
-							loading={toolUsesLoading}
-							error={toolUsesError}
-							onRetry={retryToolUses}
-						/>
+							<SessionOverviewSummary quality={detail?.quality ?? null} {sessionId} />
+						</div>
+
+						{#if panels.agents}{@render metricsBlock()}{/if}
 					</div>
 
-					<div class="s-tg-agents">
-						<div class="s-card s-card-no-pad edge edge-cyan">
-							<div class="s-card-hd panel-hd s-card-hd-pad">
-								<Users size={12} aria-hidden="true" />
-								Agents active
-								<span class="s-badge">{totalDispatches}</span>
-								{#if agentGroups.length > 0}
-									<span class="s-badge-note">· {agentGroups.length} types</span>
-								{/if}
-								<a
-									class="s-card-hd-link"
-									href={resolve(
-										(project
-											? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
-											: '/diagnostics/agent-dispatches') as
-											`/diagnostics/agent-dispatches?${string}` | '/diagnostics/agent-dispatches'
-									)}
-									aria-label="View all agent dispatches across sessions"
-								>
-									All →
-								</a>
+					<div class="s-tg-col" class:s-tg-col--fit={panels.agents}>
+						{#if !panels.agents}{@render metricsBlock()}{/if}
+						{#if panels.files}
+							<div class="s-tg-files">
+								<FilesChangedCard
+									files={changedFiles}
+									loading={toolUsesLoading}
+									error={toolUsesError}
+									onRetry={retryToolUses}
+								/>
 							</div>
-							{#if toolUsesError}
-								<div class="s-card-err-pad">
-									<LoadErrorBanner
-										title="Couldn't load tool uses"
-										detail={toolUsesError}
-										hint="Files changed and agents active are derived from the same fetch."
-										onRetry={retryToolUses}
-									/>
-								</div>
-							{:else if toolUsesLoading}
-								<div class="s-agent-skel">
-									<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
-									<div
-										class="s-skel-block s-skel-block--short"
-										data-motion="wait"
-										aria-hidden="true"
-									></div>
-								</div>
-							{:else if agentGroups.length === 0}
-								<div class="s-empty-inline s-empty-inline--pad">No agents dispatched</div>
-							{:else}
-								{#each agentGroups as group (group.subagentType)}
-									{@const fgVar = agentFgVar(group.subagentType)}
-									<div class="s-agent-group">
-										<div class="s-agent-type-row">
-											<span class="s-agent-type" style:color={fgVar ?? ''}
-												>{group.subagentType}</span
-											>
-											<span class="s-agent-count">
-												{group.events.length}
-												{group.events.length === 1 ? 'dispatch' : 'dispatches'}
-											</span>
-											{#if group.model}
-												<span class="s-agent-model">{group.model}</span>
-											{:else}
-												<span
-													class="s-agent-model s-agent-model-unknown"
-													title="Model unavailable — no subagent request matched this persona label"
-													>—</span
-												>
-											{/if}
-											<span
-												class="s-agent-turns-dep"
-												title="View agent turns — requires per-request agent attribution (deferred, see dependency-findings.md §D2)"
-												aria-disabled="true">turns ↗</span
-											>
-										</div>
-										<div class="s-dispatch-list">
-											{#each group.events as event, di (di)}
-												<div class="s-dispatch-item">
-													<a
-														href={resolve(
-															`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
-														)}
-														class="s-dispatch-link"
-														aria-label="Go to dispatch request #{event.requestId}"
-														title="Go to the request that issued this Task call"
-														>#{event.requestId}</a
-													>
-													<div class="s-dispatch-desc">
-														{event.description ?? '(no description)'}
-													</div>
-												</div>
-											{/each}
-										</div>
+						{/if}
+
+						{#if panels.agents}
+							<div class="s-tg-agents" class:s-tg-agents--loading={toolUsesLoading}>
+								<div class="s-card s-card-no-pad edge edge-cyan">
+									<div class="s-card-hd panel-hd s-card-hd-pad">
+										<Users size={12} aria-hidden="true" />
+										Agents dispatched
+										{#if !toolUsesLoading && !toolUsesError}
+											<span class="s-badge">{totalDispatches}</span>
+										{/if}
+										{#if !toolUsesLoading && agentGroups.length > 1}
+											<span class="s-badge-note">· {agentGroups.length} types</span>
+										{/if}
+										<a
+											class="s-card-hd-link"
+											href={resolve(
+												(project
+													? `/diagnostics/agent-dispatches?project=${encodeURIComponent(project)}`
+													: '/diagnostics/agent-dispatches') as
+													| `/diagnostics/agent-dispatches?${string}`
+													| '/diagnostics/agent-dispatches'
+											)}
+											aria-label="View all agent dispatches across sessions"
+										>
+											All →
+										</a>
 									</div>
-								{/each}
-							{/if}
-						</div>
+									{#if toolUsesError}
+										<div class="s-card-err-pad">
+											<LoadErrorBanner
+												title="Couldn't load tool uses"
+												detail={toolUsesError}
+												hint="Files changed and agents active are derived from the same fetch."
+												onRetry={retryToolUses}
+											/>
+										</div>
+									{:else if toolUsesLoading}
+										<div class="s-agent-skel">
+											<div class="s-skel-block" data-motion="wait" aria-hidden="true"></div>
+											<div
+												class="s-skel-block s-skel-block--short"
+												data-motion="wait"
+												aria-hidden="true"
+											></div>
+										</div>
+									{:else}
+										{#each agentGroups as group (group.subagentType)}
+											{@const fgVar = agentFgVar(group.subagentType)}
+											<div class="s-agent-group">
+												<div class="s-agent-type-row">
+													<span class="s-agent-type" style:color={fgVar ?? ''}>
+														{group.subagentType}
+													</span>
+													<span class="s-agent-count">
+														{group.events.length}
+														{group.events.length === 1 ? 'dispatch' : 'dispatches'}
+													</span>
+													{#if group.model}
+														<span class="s-agent-model">{group.model}</span>
+													{:else}
+														<span
+															class="s-agent-model s-agent-model-unknown"
+															title="Model unavailable — no subagent request matched this persona label"
+														>
+															—
+														</span>
+													{/if}
+												</div>
+												<div class="s-dispatch-list">
+													{#each group.events as event, di (di)}
+														<div class="s-dispatch-item">
+															<a
+																href={resolve(
+																	`sessions/${encodeURIComponent(sessionId)}/requests/${event.requestId}` as `sessions/${string}/requests/${string}`
+																)}
+																class="s-dispatch-link"
+																aria-label="Go to dispatch request #{event.requestId}"
+																title="Go to the request that issued this Task call"
+															>
+																#{event.requestId}
+															</a>
+															<div class="s-dispatch-desc">
+																{event.description ?? '(no description)'}
+															</div>
+														</div>
+													{/each}
+												</div>
+											</div>
+										{/each}
+									{/if}
+								</div>
+							</div>
+						{/if}
 					</div>
 				</div>
 			{/if}
@@ -502,18 +457,7 @@
 
 <div class="edge mech-group s-mech" data-slot="session-mechanisms">
 	{#if summary && hasRequests}
-		<SessionControlsPanel
-			grouped
-			{sessionId}
-			{now}
-			steerersEnrolled={steerersEnrolledCount}
-			steerersTotal={steerersTotalCount}
-			gradersActive={0}
-			rulesActive={rulesActiveCount}
-			analyzersActive={analyzersActiveCount}
-			agents={agentGroups}
-			onJumpTo={jumpToRequest}
-		/>
+		<SessionControlsPanel grouped {sessionId} {now} {verifierEnabled} />
 
 		<TimeSpentPanel grouped scope="session" {sessionId} sessionFrom={summary.first_seen} />
 
@@ -566,7 +510,7 @@
 
 	.s-empty-note {
 		margin: 16px 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -575,6 +519,9 @@
 		grid-template-columns: 1fr;
 		grid-template-areas: 'main' 'aside' 'files' 'agents';
 		flex: 0 0 auto;
+	}
+	.s-tg-col {
+		display: contents;
 	}
 	.s-tg-main {
 		grid-area: main;
@@ -626,20 +573,80 @@
 		--edge-tl: 0px;
 	}
 
-	@media (min-width: 860px) {
+	@media (min-width: 860px) and (max-width: 1849.98px) {
+		/* Two columns that end together: the last card of the shorter column stretches to meet the other. */
 		.s-top-grid {
-			grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr);
-			grid-template-areas:
-				'main aside'
-				'files agents';
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-areas: none;
+			align-items: stretch;
 		}
+		.s-tg-col {
+			display: flex;
+			flex-direction: column;
+			min-width: 0;
+		}
+		.s-tg-main,
 		.s-tg-aside,
-		.s-tg-agents {
-			margin-left: -1px;
-		}
 		.s-tg-files,
 		.s-tg-agents {
-			margin-top: -1px;
+			grid-area: auto;
+			margin-bottom: -1px;
+		}
+		.s-tg-col > :global(:last-child) {
+			flex: 1 1 auto;
+		}
+		.s-tg-main > :global(:last-child) {
+			--edge-tl: initial;
+			--edge-br: initial;
+		}
+		/* Files and agents take the height of the column beside them; the agent list scrolls inside it. */
+		.s-tg-col--fit {
+			height: 0;
+			min-height: 100%;
+		}
+		.s-tg-col--fit .s-tg-files {
+			flex: 0 0 auto;
+		}
+		.s-tg-col--fit .s-tg-agents {
+			flex: 1 1 0;
+			min-height: 12rem;
+		}
+		/* While the dispatches load there is nothing to list: the panel keeps its own height. */
+		.s-tg-col--fit .s-tg-agents--loading {
+			flex: 0 0 auto;
+			min-height: 0;
+		}
+		.s-tg-col--fit .s-tg-agents > :global(:last-child) {
+			min-height: 0;
+			overflow-y: auto;
+		}
+		/* Only the metrics beside the overview: stacked full width, so neither column frames empty space. */
+		.s-top-grid--stacked {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.s-top-grid--stacked .s-tg-col > :global(:last-child) {
+			flex: 0 0 auto;
+		}
+		/* Full width: the judge verdict sits beside the overview text and the metrics take four columns. */
+		.s-top-grid--stacked .s-tg-main {
+			flex-direction: row;
+			align-items: stretch;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(*) {
+			min-width: 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(:first-child) {
+			flex: 3 1 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(:last-child) {
+			flex: 2 1 0;
+		}
+		.s-top-grid--stacked .s-tg-main > :global(* + *) {
+			margin-top: 0;
+			margin-left: -1px;
+		}
+		.s-top-grid--stacked .s-tg-aside :global(.sm-rows) {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
 	}
 
@@ -706,23 +713,31 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.s-badge-note {
 		color: var(--text-faint);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: none;
 		letter-spacing: 0;
 	}
 	.s-card-hd-link {
 		margin-left: auto;
 		color: var(--status-info-fg);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: none;
 		letter-spacing: 0;
 		text-decoration: none;
 		white-space: nowrap;
+	}
+	@media (max-width: 47.999rem) {
+		.s-card-hd-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: var(--control-h);
+			padding-inline: var(--space-2);
+		}
 	}
 	.s-card-hd-link:hover {
 		color: var(--text-strong);
@@ -750,17 +765,17 @@
 	}
 	.s-agent-type {
 		font-family: var(--font-mono-condensed);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-strong);
 	}
 	.s-agent-count {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.s-agent-model {
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-2);
 		padding: 1px 6px;
@@ -770,33 +785,24 @@
 		color: var(--text-faint);
 		font-style: italic;
 	}
-	.s-agent-turns-dep {
-		margin-left: auto;
-		font-size: 10px;
-		color: var(--text-faint);
-		cursor: not-allowed;
-		white-space: nowrap;
-	}
 	.s-dispatch-list {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		border-left: 2px solid var(--border-subtle);
-		padding-left: 10px;
 	}
 	.s-dispatch-item {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		column-gap: var(--space-2);
+		align-items: baseline;
 	}
 	.s-dispatch-link {
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		text-decoration: underline;
 		text-decoration-color: var(--status-info-border);
 		text-underline-offset: 2px;
-		align-self: flex-start;
 	}
 	.s-dispatch-link:hover {
 		color: var(--text-strong);
@@ -808,20 +814,13 @@
 		border-radius: 2px;
 	}
 	.s-dispatch-desc {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		overflow-wrap: anywhere;
 		word-break: break-word;
 	}
 
-	.s-empty-inline {
-		font-size: 11px;
-		color: var(--text-3);
-	}
-	.s-empty-inline--pad {
-		padding: 12px;
-	}
 	.s-card-err-pad {
 		padding: 12px;
 	}

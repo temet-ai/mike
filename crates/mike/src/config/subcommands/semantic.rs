@@ -133,7 +133,9 @@ impl SemanticCli {
         let persist = super::eval::connect(cli, write).await?;
         let rows = persist.fetch_settings().await?;
         let embedding = EmbeddingService::new(&config.embedding);
-        for (key, value) in rows.iter().filter(|(k, _)| k.starts_with("embedding.")) {
+        for (key, value) in rows.iter().filter(|(k, _)| {
+            k.starts_with("embedding.") || k == crate::analysis::embeddings::ALLOW_REMOTE_SETTING
+        }) {
             embedding.apply_setting(key, value);
         }
         Ok(Self {
@@ -203,7 +205,7 @@ async fn backfill(c: &SemanticCli, args: &BackfillArgs) -> Result<()> {
         }
     }
     if args.execute {
-        total.directives = builder.build_directives(10_000).await?;
+        total.directives = builder.build_directives(10_000).await?.embedded;
     }
     print(
         &serde_json::json!({ "embedder_key": embedder.embedder_key, "dry_run": !args.execute, "report": total }),

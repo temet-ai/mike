@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT capability, ok, detail, checked_at, since\n               FROM projects.machine_capabilities WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "capability",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machine_capabilities",
+            "name": "capability"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ok",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "projects.machine_capabilities",
+            "name": "ok"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machine_capabilities",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.machine_capabilities",
+            "name": "checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.machine_capabilities",
+            "name": "since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b92a224ae11a429b39f0a92e333bbd602d7399016835cdbbda8f192b832377a7"
+}

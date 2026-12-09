@@ -2,19 +2,41 @@ use super::*;
 pub(crate) use crate::web_base::capability::{CapabilityRow, CapabilityState};
 
 #[derive(Debug, Clone, Serialize)]
+pub(crate) struct CapabilityOut {
+    #[serde(flatten)]
+    pub(crate) row: CapabilityRow,
+    pub(crate) affects_sessions: bool,
+}
+
+impl std::ops::Deref for CapabilityOut {
+    type Target = CapabilityRow;
+
+    fn deref(&self) -> &CapabilityRow {
+        &self.row
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct CapabilitiesResponse {
-    pub(crate) capabilities: Vec<CapabilityRow>,
+    pub(crate) capabilities: Vec<CapabilityOut>,
 }
 
 pub(crate) async fn capabilities(State(state): State<AppState>) -> Json<CapabilitiesResponse> {
-    let toggles = state.feature_toggle_overlay.load();
+    let toggles = state.in_force.toggles();
     let steering = steering_capability(&state, toggles.steerer).await;
-    let semantic_recall = semantic_recall_capability(&state).await;
+    crate::api::handlers::health::facts::note_settled(
+        state.persist().is_some(),
+        state.embedding_service().is_available(),
+    );
+    let alerts = crate::mike_state::evaluate(
+        &crate::mike_state::cache().current(),
+        &crate::mike_state::local::snapshot(),
+        chrono::Utc::now(),
+    );
     let knowledge =
         crate::api::project_knowledge::embedding_capability(&state.knowledge_state()).await;
     let rerank = rerank_capability(&state);
     let weasel_intercept = weasel_intercept_capability(&state, toggles.weasel_intercept);
-    let persistence = persistence_capability(&state).await;
     let llm_credit = llm_credit_capability(&state).await;
     let remote_control_link = remote_control_link_capability(&state).await;
     let llm_worker_lease = llm_worker_lease_capability(&state).await;
@@ -28,28 +50,38 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Json<Capabili
     let memory_keeper = crate::memory_keeper::health::capability_row(
         state.persist().is_some(),
         toggles.memory_keeper,
-        &crate::memory_keeper::health::snapshot(),
+        crate::worker_state::find(crate::memory_keeper::worker::WORKER.name)
+            .map(|record| record.row())
+            .as_ref(),
     );
     let prompt_cache = crate::cache_breaks::health::capability(&state).await;
+    let thread_protocol = crate::cache_breaks::thread_protocol::capability(&state).await;
+    let thread_delta_correction =
+        crate::cache_breaks::thread_protocol::correction_capability(&state).await;
 
     Json(CapabilitiesResponse {
-        capabilities: vec![
-            steering,
-            semantic_recall,
-            weasel_intercept,
-            persistence,
-            knowledge,
-            rerank,
-            llm_credit,
-            remote_control_link,
-            llm_worker_lease,
-            llm_role_health,
-            worker_toggles,
-            scheduled_jobs,
-            db_cost,
-            memory_keeper,
-            prompt_cache,
-        ],
+        capabilities: super::capabilities_facts::merge(
+            &alerts,
+            vec![
+                steering,
+                super::capabilities_facts::placeholder("semantic_recall", "Semantic recall"),
+                weasel_intercept,
+                super::capabilities_facts::placeholder("persistence", "Persistence"),
+                knowledge,
+                rerank,
+                llm_credit,
+                remote_control_link,
+                llm_worker_lease,
+                llm_role_health,
+                worker_toggles,
+                scheduled_jobs,
+                db_cost,
+                memory_keeper,
+                prompt_cache,
+                thread_protocol,
+                thread_delta_correction,
+            ],
+        ),
     })
 }
 
@@ -115,8 +147,8 @@ fn steering_runtime_capability(state: &AppState) -> CapabilityRow {
             detail: format!(
                 "Steering active — evaluating enrolled sessions with {}",
                 state
-                    .settings_overlay
-                    .load()
+                    .in_force
+                    .settings()
                     .live_steerer_model(&state.config().steerer.model)
             ),
             fix: String::new(),
@@ -155,39 +187,6 @@ fn steering_runtime_capability(state: &AppState) -> CapabilityRow {
     }
 }
 
-async fn semantic_recall_capability(state: &AppState) -> CapabilityRow {
-    let embedding_service = state.embedding_service();
-    if !embedding_service.is_available() {
-        return CapabilityRow {
-            id: "semantic_recall",
-            label: "Semantic recall",
-            state: CapabilityState::Off,
-            detail: "Semantic recall is disabled via embedding.enabled".to_owned(),
-            fix: "Enable embedding.enabled at /settings/embedding".to_owned(),
-        };
-    }
-    let url = embedding_service.url();
-    if probe_embedding_reachable(&embedding_service).await {
-        CapabilityRow {
-            id: "semantic_recall",
-            label: "Semantic recall",
-            state: CapabilityState::Active,
-            detail: format!("Semantic recall active against the embedding server at {url}"),
-            fix: String::new(),
-        }
-    } else {
-        CapabilityRow {
-            id: "semantic_recall",
-            label: "Semantic recall",
-            state: CapabilityState::Degraded,
-            detail: format!(
-                "Embedding server at {url} is unreachable — recall is falling back to full-text search"
-            ),
-            fix: format!("Check that the embedding server is running at {url}"),
-        }
-    }
-}
-
 fn rerank_capability(state: &AppState) -> CapabilityRow {
     let health = rerank_health(state);
     CapabilityRow {
@@ -206,8 +205,8 @@ fn rerank_capability(state: &AppState) -> CapabilityRow {
 
 fn weasel_intercept_capability(state: &AppState, enabled: bool) -> CapabilityRow {
     let forbidden_word_count = state
-        .settings_overlay
-        .load()
+        .in_force
+        .settings()
         .features
         .get::<crate::features_settings::WeaselOverlay>()
         .forbidden_words
@@ -246,49 +245,12 @@ fn weasel_intercept_capability(state: &AppState, enabled: bool) -> CapabilityRow
     }
 }
 
-async fn persistence_capability(state: &AppState) -> CapabilityRow {
-    if let Some(persist) = state.persist() {
-        if probe_persistence_reachable(persist).await {
-            CapabilityRow {
-                id: "persistence",
-                label: "Persistence",
-                state: CapabilityState::Active,
-                detail: "Connected to Postgres — sessions are captured to durable storage"
-                    .to_owned(),
-                fix: String::new(),
-            }
-        } else {
-            CapabilityRow {
-                id: "persistence",
-                label: "Persistence",
-                state: CapabilityState::Degraded,
-                detail: "Persistence is enabled but the database is unreachable — captures are \
-                         failing"
-                    .to_owned(),
-                fix: "Check that Postgres is reachable at the configured MIKE_DATABASE_URL"
-                    .to_owned(),
-            }
-        }
-    } else {
-        CapabilityRow {
-            id: "persistence",
-            label: "Persistence",
-            state: CapabilityState::Off,
-            detail: "Persistence is disabled (MIKE_PERSIST_ENABLED=0) — running ephemeral, \
-                     in-memory only"
-                .to_owned(),
-            fix: "Set MIKE_PERSIST_ENABLED=1 and configure MIKE_DATABASE_URL".to_owned(),
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "capabilities_rerank_tests.rs"]
 mod capabilities_rerank_tests;
 
 #[cfg(test)]
 mod weasel_capability_tests {
-    use std::sync::Arc;
 
     use super::*;
     use crate::feature_toggles::FeatureToggles;
@@ -305,17 +267,17 @@ mod weasel_capability_tests {
                 .is_empty(),
             "the boot config must hold no forbidden words for these tests to mean anything"
         );
-        state.feature_toggle_overlay.store(Arc::new(FeatureToggles {
+        state.in_force.set_toggles(FeatureToggles {
             weasel_intercept: true,
             ..FeatureToggles::default()
-        }));
+        });
         let mut overlay = SettingsOverlay::default();
         overlay
             .features
             .update::<crate::features_settings::WeaselOverlay>(|o| {
                 o.forbidden_words = words.iter().map(|w| (*w).to_owned()).collect();
             });
-        state.settings_overlay.store(Arc::new(overlay));
+        state.in_force.set_settings(overlay);
         Ok(state)
     }
 
@@ -324,6 +286,7 @@ mod weasel_capability_tests {
             .capabilities
             .iter()
             .find(|row| row.id == "weasel_intercept")
+            .map(|out| &out.row)
             .ok_or_else(|| anyhow::anyhow!("capabilities response must carry a weasel row"))
     }
 

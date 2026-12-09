@@ -8,7 +8,7 @@ use crate::change_record::ChangeKind;
 use crate::store::persistence::change_record::code_scan::{NewCodeScan, NewFinding};
 use mike_base::code_notes::Delivered;
 
-fn finding(rule: &str, fingerprint: &str) -> NewFinding {
+pub(super) fn finding(rule: &str, fingerprint: &str) -> NewFinding {
     NewFinding {
         rule_id: rule.to_owned(),
         severity: "warning".to_owned(),
@@ -19,10 +19,11 @@ fn finding(rule: &str, fingerprint: &str) -> NewFinding {
         fix: None,
         fingerprint: fingerprint.to_owned(),
         rule_source: "builtin".to_owned(),
+        kept: None,
     }
 }
 
-fn scan_of(event_id: i64, present: &[&str], added: Vec<NewFinding>) -> NewCodeScan {
+pub(super) fn scan_of(event_id: i64, present: &[&str], added: Vec<NewFinding>) -> NewCodeScan {
     NewCodeScan {
         change_event_id: event_id,
         checkout: CHECKOUT.to_owned(),
@@ -112,7 +113,7 @@ async fn a_scan_records_findings_closes_fixed_ones_and_delivers_to_the_author() 
         .record_code_scan(&scan_of(*e1, &["fp-a", "fp-b"], added))
         .await?
         .context("first scan not recorded")?;
-    assert_eq!(first_scan.fixed, 0);
+    assert!(first_scan.fixed.is_empty());
     let again = f
         .handle
         .fleet()
@@ -135,7 +136,7 @@ async fn a_scan_records_findings_closes_fixed_ones_and_delivers_to_the_author() 
         .record_code_scan(&scan_of(*e2, &["fp-b"], Vec::new()))
         .await?
         .context("second scan not recorded")?;
-    assert_eq!(second_scan.fixed, 1, "fp-a is gone from the file");
+    assert_eq!(second_scan.fixed.len(), 1, "fp-a is gone from the file");
 
     let (summary, rules) = f.handle.fleet().code_scan_summary(since).await?;
     assert_eq!(
@@ -188,13 +189,13 @@ async fn a_skipped_scan_closes_nothing_and_a_deleted_file_supersedes() -> anyhow
         .record_code_scan(&skipped)
         .await?
         .context("skipped")?;
-    assert_eq!(recorded.fixed, 0);
+    assert!(recorded.fixed.is_empty());
     let superseded = f
         .handle
         .fleet()
         .supersede_deleted_paths(CHECKOUT, &["src/a.rs".to_owned()])
         .await?;
-    assert_eq!(superseded, 1);
+    assert_eq!(superseded.len(), 1);
     let rows = f
         .handle
         .fleet()
@@ -222,7 +223,7 @@ async fn told(handle: &crate::store::persistence::PersistHandle) -> anyhow::Resu
         .map(|id| Delivered {
             finding_id: *id,
             request_id: None,
-            via: mike_base::code_notes::VIA_PUSH,
+            via: "push",
         })
         .collect();
     handle
@@ -334,6 +335,53 @@ async fn a_told_finding_still_there_at_commit_is_ignored_until_it_is_fixed() -> 
     Ok(())
 }
 
+#[tokio::test]
+async fn a_reason_written_beside_the_code_keeps_the_finding_with_that_reason() -> anyhow::Result<()>
+{
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let pool = f.handle.pool();
+    let project_id = project(pool).await?;
+    let ids = f
+        .handle
+        .fleet()
+        .insert_change_events(&[
+            event(project_id, ChangeKind::Edit, &["src/a.rs"]),
+            event(project_id, ChangeKind::Edit, &["src/a.rs"]),
+        ])
+        .await?;
+    f.handle
+        .fleet()
+        .record_code_scan(&scan_of(
+            ids[0],
+            &["fp-k"],
+            vec![finding("rust-unsafe", "fp-k")],
+        ))
+        .await?;
+    let reason = "the pointer comes from the arena two lines up";
+    let mut marked = scan_of(ids[1], &[], Vec::new());
+    marked.kept = vec![("fp-k".to_owned(), reason.to_owned())];
+    let mut fresh = finding("rust-unsafe", "fp-n");
+    fresh.kept = Some(reason.to_owned());
+    marked.added = vec![fresh];
+    let recorded = f.handle.fleet().record_code_scan(&marked).await?;
+    assert_eq!(recorded.map(|r| r.fixed.len()), Some(1));
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT outcome, answer, answer_reason FROM workspace.code_findings WHERE checkout = $1 ORDER BY id",
+    )
+    .bind(CHECKOUT)
+    .fetch_all(pool)
+    .await?;
+    let kept = (
+        "kept".to_owned(),
+        Some("kept".to_owned()),
+        Some(reason.to_owned()),
+    );
+    assert_eq!(rows, vec![kept.clone(), kept]);
+    Ok(())
+}
+
 async fn session_uuid(pool: &sqlx::PgPool, id: i64) -> anyhow::Result<uuid::Uuid> {
     Ok(
         sqlx::query_scalar("SELECT session_uuid FROM sessions.sessions WHERE id = $1")
@@ -377,5 +425,57 @@ async fn a_delivered_finding_gets_its_reply_read_once_after_a_minute() -> anyhow
     .fetch_one(pool)
     .await?;
     assert_eq!((reply, read), (None, true));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_new_file_is_matched_to_the_file_it_was_moved_from() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let project_id = project(f.handle.pool()).await?;
+    let file = |path: &str, before: Option<&str>, after: Option<&str>| {
+        let mut e = event(project_id, ChangeKind::ShellChange, &[path]);
+        e.before_sha = before.map(str::to_owned);
+        e.after_sha = after.map(str::to_owned);
+        e
+    };
+    let mut long_ago = file("old/lone.rs", Some("eee"), None);
+    long_ago.at -= Duration::hours(1);
+    let events = vec![
+        long_ago,
+        file("new/same.rs", None, Some("aaa")),
+        file("new/edited.rs", None, Some("bbb")),
+        file("new/lone.rs", None, Some("ccc")),
+        file("old/other_name.rs", Some("aaa"), None),
+        file("old/edited.rs", Some("ddd"), None),
+    ];
+    let ids = f.handle.fleet().insert_change_events(&events).await?;
+    let mut found = Vec::new();
+    for id in &ids[1..4] {
+        found.push(f.handle.fleet().code_scan_moved_from(*id).await?);
+    }
+    assert_eq!(
+        found,
+        [Some("aaa".to_owned()), Some("ddd".to_owned()), None]
+    );
+    f.db.cleanup().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_checkout_never_scanned_starts_before_the_changes_of_the_last_minute()
+-> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let project_id = project(f.handle.pool()).await?;
+    let mut old = event(project_id, ChangeKind::ShellChange, &["old.rs"]);
+    old.at = Utc::now() - Duration::minutes(10);
+    let mut new = event(project_id, ChangeKind::ShellChange, &["new.rs"]);
+    new.at = Utc::now();
+    let ids = f.handle.fleet().insert_change_events(&[old, new]).await?;
+    assert_eq!(f.handle.fleet().code_scan_cursor(CHECKOUT).await?, ids[0]);
+    f.db.cleanup().await?;
     Ok(())
 }

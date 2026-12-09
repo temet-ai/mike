@@ -1,14 +1,12 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
 use crate::logged::ok_or_warn;
+use crate::mike_state::InForce;
 use crate::settings::SettingsOverlay;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::PersistHandle;
@@ -16,6 +14,12 @@ use crate::store::persistence::PersistHandle;
 use super::live_judge::{LiveJudge, announce_bundle, judge_and_promote, load_live_bundle};
 use super::live_shared::LiveJudgeShared;
 use super::turn_sweep::reserve_claim_batch;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("judge_worker:immediate", Cadence::Event { backstop: None });
+
+const WAITING_EVERY: Duration = Duration::from_secs(60);
 
 const PER_SESSION_LIMIT: i64 = 5;
 
@@ -23,8 +27,8 @@ pub struct ImmediateJudge {
     pub persist: PersistHandle,
     pub llm: OpenRouterClient,
     pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: Arc<ArcSwap<FeatureToggles>>,
-    pub settings: Arc<ArcSwap<SettingsOverlay>>,
+    pub toggles: InForce,
+    pub settings: InForce,
     pub shared: LiveJudgeShared,
     pub judge_cfg: crate::config::steerer::JudgeConfig,
     pub shutdown: CancellationToken,
@@ -66,8 +70,8 @@ impl ImmediateJudge {
             return None;
         };
         let target = immediate_target(
-            self.toggles.load().judge_worker,
-            &self.settings.load(),
+            self.toggles.toggles().judge_worker,
+            &self.settings.settings(),
             human_prompt,
         )?;
         Some((session_id.clone(), target))
@@ -107,7 +111,7 @@ impl ImmediateJudge {
         llm: &'a OpenRouterClient,
         bundle: &'a super::live_judge::LiveBundle,
     ) -> LiveJudge<'a> {
-        let overlay = self.settings.load();
+        let overlay = self.settings.settings();
         LiveJudge {
             persist: &self.persist,
             llm,
@@ -122,7 +126,7 @@ impl ImmediateJudge {
             jev: crate::llm::decisions::point::Decider::for_point(
                 llm,
                 &self.persist,
-                self.toggles.load().decisions,
+                self.toggles.toggles().decisions,
                 &overlay,
                 crate::analysis::judge::jev::POINT,
             ),
@@ -153,7 +157,7 @@ impl ImmediateJudge {
         breaker: &mut CircuitBreaker,
     ) -> Option<usize> {
         let llm = crate::llm::key::keyed_client(&self.llm, &self.key_slot)?;
-        let bundle = load_live_bundle(&self.persist, target.bundle_id).await?;
+        let bundle = load_live_bundle(&self.persist, &self.shared, target.bundle_id).await?;
         announce_bundle(&self.persist, &self.shared, &bundle).await;
         let reservation =
             reserve_claim_batch(&llm, false, i64::try_from(ids.len()).unwrap_or(1)).ok()?;
@@ -165,7 +169,12 @@ impl ImmediateJudge {
         )
     }
 
-    async fn on_event(&self, event: ProxyEvent, breaker: &mut CircuitBreaker) -> bool {
+    async fn on_event(
+        &self,
+        event: ProxyEvent,
+        breaker: &mut CircuitBreaker,
+        record: &WorkerRecord,
+    ) -> bool {
         let Some((session_uuid, target)) = self.target_for(&event) else {
             return false;
         };
@@ -174,6 +183,7 @@ impl ImmediateJudge {
             .holds_llm_role(crate::llm::LlmRole::JudgeWorker, Duration::ZERO)
             .await
         {
+            record.skipped(Skip::LeaseHeldElsewhere);
             return false;
         }
         tokio::select! {
@@ -181,7 +191,11 @@ impl ImmediateJudge {
             _ = self.shutdown.cancelled() => return true,
             _ = tokio::time::sleep(target.delay) => {}
         }
-        self.judge_session(&session_uuid, target, breaker).await;
+        record.started();
+        let judged = self.judge_session(&session_uuid, target, breaker).await;
+        record
+            .ran(Ran::scheduled(judged == 0, DueReason::Scheduled))
+            .await;
         false
     }
 
@@ -191,26 +205,39 @@ impl ImmediateJudge {
             Duration::from_secs(self.judge_cfg.circuit_breaker_cooldown_base_secs),
             Duration::from_secs(self.judge_cfg.circuit_breaker_cooldown_max_secs),
         );
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         loop {
             let received = tokio::select! {
                 biased;
                 _ = self.shutdown.cancelled() => return,
                 received = rx.recv() => received,
+                () = tokio::time::sleep(WAITING_EVERY) => {
+                    record.waiting();
+                    continue;
+                }
             };
-            match received {
-                Ok(event) => {
-                    if self.on_event(event, &mut breaker).await {
-                        return;
-                    }
-                }
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    tracing::warn!(
-                        skipped,
-                        "immediate judge: event bus lagged; the sweep catches the skipped turns"
-                    );
-                }
-                Err(broadcast::error::RecvError::Closed) => return,
+            if self.on_received(received, &mut breaker, &record).await {
+                return;
             }
+        }
+    }
+
+    async fn on_received(
+        &self,
+        received: Result<ProxyEvent, broadcast::error::RecvError>,
+        breaker: &mut CircuitBreaker,
+        record: &WorkerRecord,
+    ) -> bool {
+        match received {
+            Ok(event) => self.on_event(event, breaker, record).await,
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(
+                    skipped,
+                    "immediate judge: event bus lagged; the sweep catches the skipped turns"
+                );
+                false
+            }
+            Err(broadcast::error::RecvError::Closed) => true,
         }
     }
 }

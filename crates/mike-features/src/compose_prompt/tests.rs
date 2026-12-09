@@ -111,15 +111,6 @@ fn passthrough_on_non_3_block_shape() {
             ]),
             2,
         ),
-        (
-            json!([
-                {"type": "text", "text": "a"},
-                {"type": "text", "text": "b"},
-                {"type": "text", "text": "c"},
-                {"type": "text", "text": "d"},
-            ]),
-            4,
-        ),
     ] {
         let body = json!({"system": system});
         let raw = encode_body(&body);
@@ -135,6 +126,31 @@ fn passthrough_on_non_3_block_shape() {
                 assert_eq!(prompt_sha256.is_some(), expected_len > 0);
             }
             other => panic!("len={expected_len}: expected UnknownShape, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn classify_four_block_claude_code_shape_passes_through_without_unknown_shape() {
+    let svc = svc(Arc::new(CompositionCache::empty()), true);
+    for global_index in [None, Some(2), Some(3)] {
+        let blocks: Vec<serde_json::Value> = (0..4)
+            .map(|i| {
+                let text = format!("block {i}");
+                if Some(i) == global_index {
+                    json!({"type": "text", "text": text, "cache_control": {"type": "ephemeral", "scope": "global"}})
+                } else {
+                    json!({"type": "text", "text": text})
+                }
+            })
+            .collect();
+        let body = json!({"system": blocks});
+        let raw = encode_body(&body);
+        match svc.classify_and_compose(&raw, &raw, Some(&test_class())) {
+            ComposeOutcome::Passthrough { prompt_sha256 } => {
+                assert!(prompt_sha256.is_some(), "global={global_index:?}");
+            }
+            other => panic!("global={global_index:?}: expected Passthrough, got {other:?}"),
         }
     }
 }
@@ -188,11 +204,13 @@ fn classify_and_compose_shas_pre_filter_text_not_filter_rewritten_text() {
             trigger_token: None,
             inject_text: None,
             project_path: None,
+            project_id: None,
+            project_uuid: None,
             style_override: false,
             title: None,
         }],
     };
-    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, "") {
+    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, None) {
         FilterOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         FilterOutcome::Unchanged => {
             panic!("setup: filter rule must fire to exercise a real rewrite")
@@ -229,7 +247,7 @@ fn classify_and_compose_shas_pre_filter_text_not_filter_rewritten_text() {
 fn classify_and_compose_unchanged_when_no_filter_rule_fires() {
     let pre_filter_body = three_block_body();
     let cfg = FilterConfig { rules: vec![] };
-    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, "") {
+    let post_filter_body = match filter::apply_request_filter(&pre_filter_body, &cfg, None) {
         FilterOutcome::Unchanged => pre_filter_body.clone(),
         FilterOutcome::Rewrote { .. } => {
             panic!("setup: no rules registered, nothing should fire")

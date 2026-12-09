@@ -27,7 +27,7 @@ pub struct FileWriteSummaryRow {
 
 #[derive(Debug, Clone)]
 pub struct FileWriteFilter<'a> {
-    pub project: Option<&'a str>,
+    pub project_id: Option<i64>,
     pub from: Option<DateTime<Utc>>,
     pub to: Option<DateTime<Utc>>,
     pub path: Option<&'a str>,
@@ -45,10 +45,9 @@ fn push_session_filter(qb: &mut QueryBuilder<Postgres>, filter: &FileWriteFilter
 
 fn push_write_filters(qb: &mut QueryBuilder<Postgres>, filter: &FileWriteFilter<'_>) {
     push_session_filter(qb, filter);
-    if let Some(project) = filter.project {
-        qb.push(" AND p.project_path ILIKE '%' || ")
-            .push_bind(project.to_owned())
-            .push(" || '%'");
+    if let Some(project_id) = filter.project_id {
+        qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
     }
     if let Some(from) = filter.from {
         qb.push(" AND u.created_at >= ").push_bind(from);

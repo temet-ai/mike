@@ -123,7 +123,7 @@ impl super::DecisionStore<'_> {
         started_at: DateTime<Utc>,
         report: &Value,
     ) -> Result<i64, PersistError> {
-        let machine = self.0.llm_machine_uuid().await;
+        let machine = self.0.host_machine();
         crate::metrics::time_db("insert_decision_loop_run", async move {
             Ok(sqlx::query_scalar::<_, i64>(
                 "INSERT INTO decisions.loop_runs (started_at, finished_at, machine_uuid, report)

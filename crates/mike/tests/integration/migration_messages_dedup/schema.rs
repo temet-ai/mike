@@ -9,7 +9,7 @@ const EXPECTED_INDEXES: &[(&str, &str)] = &[
     ("messages", "messages_pkey"),
     ("requests", "messages_pkey"),
     ("messages", "idx_messages_last_seen"),
-    ("requests", "idx_request_messages_message_id"),
+    ("requests", "idx_request_messages_message_request"),
 ];
 
 #[tokio::test]

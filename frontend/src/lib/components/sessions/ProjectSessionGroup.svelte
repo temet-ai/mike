@@ -7,6 +7,8 @@
 		isUngrouped: boolean;
 		name: string;
 		path: string;
+		/** A machine's or named project's `machine:<uuid>` key is not a folder, so no path line. */
+		pathHidden?: boolean;
 		sessions: SessionSummary[];
 		colorClass: string;
 	}
@@ -16,13 +18,16 @@
 	import { ChevronDown } from '@lucide/svelte';
 	import { disclose } from '$lib/components/ui/motion';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import PinToggle from '$lib/components/shared/PinToggle.svelte';
 	import SessionTableHead from './SessionTableHead.svelte';
-	import SessionRow, { type DetailMetrics } from './SessionRow.svelte';
+	import { folderName } from '$lib/sessionName';
+	import SessionRow from './SessionRow.svelte';
+	import type { DetailMetrics } from './sessionRowTypes';
 	import type { ProxyEvent } from '$lib/types';
 
 	interface Props {
-		group: ProjectGroupRow;
+		group: Omit<ProjectGroupRow, 'project'>;
 		now: number;
 		collapsed: boolean;
 		onToggleCollapse: () => void;
@@ -80,7 +85,9 @@
 		{#if !group.isUngrouped && group.path}
 			<a
 				class="ssn-project-name ssn-project-name--link"
-				href={resolve(`projects/${encodeURIComponent(group.path)}` as const)}
+				href={resolve(
+					projectHref(group.sessions.find((s) => s.project_uuid)?.project_uuid, group.path)
+				)}
 			>
 				{group.name}
 			</a>
@@ -95,7 +102,7 @@
 			aria-label="{collapsed ? 'Expand' : 'Collapse'} {group.name}"
 			onclick={onToggleCollapse}
 		>
-			{#if group.path}
+			{#if group.path && !group.pathHidden}
 				<span class="ssn-project-path">{group.path}</span>
 			{/if}
 			<span class="ssn-project-fill"></span>
@@ -132,6 +139,7 @@
 								onHoverIntent={onRowHoverIntent}
 								onHoverCancel={onRowHoverCancel}
 								{onTogglePin}
+								groupNames={[group.name, folderName(group.path)]}
 							/>
 						{/each}
 					</div>

@@ -57,13 +57,13 @@ async fn session_toggles_freeze_at_first_sight_new_sessions_see_flips() -> anyho
         reminders: true,
         ..FeatureToggles::default()
     };
-    state.feature_toggle_overlay.store(Arc::new(flipped));
+    state.in_force.set_toggles(flipped);
 
     let mut new_settings = SettingsOverlay::default();
     new_settings
         .features
         .update::<RemindersOverlay>(|o| o.max_lessons_to_inject = 99);
-    state.settings_overlay.store(Arc::new(new_settings));
+    state.in_force.set_settings(new_settings);
 
     let a_second = state.resolve_session_toggles("session-A");
     assert!(

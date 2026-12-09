@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::conversation::EarlierTurns;
+use crate::conversation::ContinuedReply;
 use crate::extract::request::TurnOrigin;
 use crate::feature_toggles::ResolvedToggles;
 use crate::filter::FilterConfig;
@@ -28,8 +28,9 @@ pub struct StageBody {
     filter_applied: bool,
     firing_rule_ids: Vec<i64>,
     injected_lesson_ids: Vec<i64>,
+    injected_topics: Vec<String>,
     manifest: ManifestBuilder,
-    earlier: EarlierTurns,
+    reply: ContinuedReply,
 }
 
 impl StageBody {
@@ -41,18 +42,19 @@ impl StageBody {
             filter_applied: false,
             firing_rule_ids: Vec::new(),
             injected_lesson_ids: Vec::new(),
+            injected_topics: Vec::new(),
             manifest: ManifestBuilder::new(original_sha256),
-            earlier: EarlierTurns::whole_body(),
+            reply: ContinuedReply::none(),
         }
     }
 
-    pub fn with_earlier(mut self, earlier: EarlierTurns) -> Self {
-        self.earlier = earlier;
+    pub fn with_reply(mut self, reply: ContinuedReply) -> Self {
+        self.reply = reply;
         self
     }
 
-    pub fn earlier(&self) -> &EarlierTurns {
-        &self.earlier
+    pub fn continued_reply(&self) -> &ContinuedReply {
+        &self.reply
     }
 
     pub fn body(&self) -> &Bytes {
@@ -77,6 +79,10 @@ impl StageBody {
 
     pub fn injected_lesson_ids(&self) -> &[i64] {
         &self.injected_lesson_ids
+    }
+
+    pub fn injected_topics(&self) -> &[String] {
+        &self.injected_topics
     }
 
     pub fn rewrite(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
@@ -114,6 +120,11 @@ impl StageBody {
         self.manifest.record_unchanged_with(unchanged);
     }
 
+    fn stamp_duration_since(&mut self, first: usize, started: std::time::Instant) {
+        let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        self.manifest.stamp_duration_since(first, micros);
+    }
+
     pub fn rewrite_forwarded_only(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
         self.manifest.record_applied(stage);
         self.body = new_bytes;
@@ -145,6 +156,14 @@ impl StageBody {
         }
     }
 
+    pub fn merge_topics(&mut self, topics: impl IntoIterator<Item = String>) {
+        for topic in topics {
+            if !self.injected_topics.contains(&topic) {
+                self.injected_topics.push(topic);
+            }
+        }
+    }
+
     pub fn into_parts(self) -> StageBodyParts {
         StageBodyParts {
             original: self.original,
@@ -153,8 +172,9 @@ impl StageBody {
             filter_applied: self.filter_applied,
             firing_rule_ids: self.firing_rule_ids,
             injected_lesson_ids: self.injected_lesson_ids,
+            injected_topics: self.injected_topics,
             manifest: self.manifest,
-            earlier: self.earlier,
+            reply: self.reply,
         }
     }
 
@@ -166,8 +186,9 @@ impl StageBody {
             filter_applied: parts.filter_applied,
             firing_rule_ids: parts.firing_rule_ids,
             injected_lesson_ids: parts.injected_lesson_ids,
+            injected_topics: parts.injected_topics,
             manifest: parts.manifest,
-            earlier: parts.earlier,
+            reply: parts.reply,
         }
     }
 }
@@ -179,8 +200,9 @@ pub struct StageBodyParts {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
+    pub injected_topics: Vec<String>,
     pub manifest: ManifestBuilder,
-    pub earlier: EarlierTurns,
+    pub reply: ContinuedReply,
 }
 
 pub struct StageContext<'a> {
@@ -189,7 +211,8 @@ pub struct StageContext<'a> {
     pub filter_cfg: &'a FilterConfig,
     pub lesson_snapshot: &'a LessonSnapshot,
     pub session_id: &'a str,
-    pub project_path: &'a str,
+    pub cwd: &'a str,
+    pub project_id: Option<i64>,
     pub turn_origin: &'a TurnOrigin,
     pub request_id: RequestId,
     pub is_tool_loop: bool,
@@ -213,7 +236,7 @@ pub fn is_session_own_lane(ctx: &StageContext<'_>) -> bool {
     ) && !ctx.has_agent_id
 }
 
-pub const STAGE_ORDER: [&str; 20] = [
+pub const STAGE_ORDER: [&str; 17] = [
     "filter",
     "reminder_on_token",
     "lazy_sections",
@@ -230,10 +253,7 @@ pub const STAGE_ORDER: [&str; 20] = [
     "steerer",
     "repeated_notices",
     "read_dedup",
-    "file_read_compression",
-    "shell_output_compression",
-    "proxy_tools",
-    "context_focus_question",
+    "correction_thread",
 ];
 
 pub fn registry(lessons: &dyn LessonHooks) -> Vec<Box<dyn RequestStage>> {
@@ -271,21 +291,21 @@ pub fn stages_after_steerer() -> Vec<Box<dyn RequestStage>> {
     vec![
         Box::new(crate::repeated_notices::stage::RepeatedNoticesStage),
         Box::new(crate::read_dedup::stage::ReadDedupStage),
-        Box::new(crate::compress::stage::FileReadCompressionStage),
-        Box::new(crate::compress::shell_stage::ShellOutputCompressionStage),
-        Box::new(crate::proxy_tools::stage::ProxyToolsStage),
-        Box::new(crate::context_focus::stage::ContextFocusStage),
+        Box::new(crate::weasel_intercept::thread_stage::CorrectionThreadStage),
     ]
 }
 
+pub mod held;
+
 pub async fn run(stages: &[Box<dyn RequestStage>], ctx: &StageContext<'_>, body: &mut StageBody) {
-    if is_session_own_lane(ctx) && !ctx.is_tool_loop {
-        crate::explained::observe_body(ctx.session_id, body.body());
-    }
     for stage in stages {
-        if stage.enabled(ctx) {
-            stage.apply(ctx, body).await;
+        if !stage.enabled(ctx) {
+            continue;
         }
+        let first = body.manifest.stage_count();
+        let started = std::time::Instant::now();
+        stage.apply(ctx, body).await;
+        body.stamp_duration_since(first, started);
     }
 }
 

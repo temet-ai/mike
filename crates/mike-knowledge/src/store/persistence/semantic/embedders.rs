@@ -1,7 +1,23 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use uuid::Uuid;
 
 use super::super::PersistError;
+use crate::store::models::RowChangedTable;
+use crate::store::persistence::feed_memo::{Memo, Scope};
+
+const SEMANTIC_EMBEDDERS: &[RowChangedTable] = &[RowChangedTable::SemanticEmbedders];
+
+struct CurrentEmbedderMemo(Memo<Option<EmbedderRow>>);
+
+impl Default for CurrentEmbedderMemo {
+    fn default() -> Self {
+        Self(Memo::new(Scope {
+            tables: SEMANTIC_EMBEDDERS,
+            per_session: &[],
+        }))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EmbedderRow {
@@ -43,6 +59,23 @@ pub struct VerifySample {
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn current_semantic_embedder(self) -> Result<Option<EmbedderRow>, PersistError> {
+        if self.feed_memos.fed_feed().is_none() {
+            return self.read_current_semantic_embedder().await;
+        }
+        let current = self.memo::<CurrentEmbedderMemo>();
+        let Some(memo) = self.feed_memos.bound(&current.0) else {
+            return self.read_current_semantic_embedder().await;
+        };
+        if let Some(found) = memo.get(Uuid::nil()) {
+            return Ok(found);
+        }
+        let ticket = memo.ticket();
+        let found = self.read_current_semantic_embedder().await?;
+        memo.remember(Uuid::nil(), ticket, found.clone());
+        Ok(found)
+    }
+
+    async fn read_current_semantic_embedder(self) -> Result<Option<EmbedderRow>, PersistError> {
         crate::metrics::time_db("current_semantic_embedder", async move {
             Ok(sqlx::query_as!(
                 EmbedderRow,
@@ -55,6 +88,11 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             .await?)
         })
         .await
+    }
+
+    fn semantic_embedders_changed(self) {
+        self.feed_memos
+            .record(RowChangedTable::SemanticEmbedders, None);
     }
 
     pub async fn list_semantic_embedders(self) -> Result<Vec<EmbedderRow>, PersistError> {
@@ -73,7 +111,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 
     pub async fn insert_semantic_embedder(self, e: &NewEmbedder<'_>) -> Result<i64, PersistError> {
-        crate::metrics::time_db("insert_semantic_embedder", async move {
+        let inserted = crate::metrics::time_db("insert_semantic_embedder", async move {
             let mut tx = self.pool.begin().await?;
             sqlx::query!(
                 "UPDATE memory.semantic_embedders SET status = 'retired' WHERE status = 'current'"
@@ -101,11 +139,13 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             tx.commit().await?;
             Ok(id)
         })
-        .await
+        .await;
+        self.semantic_embedders_changed();
+        inserted
     }
 
     pub async fn touch_semantic_embedder(self, id: i64, url: &str) -> Result<(), PersistError> {
-        crate::metrics::time_db("touch_semantic_embedder", async move {
+        let touched = crate::metrics::time_db("touch_semantic_embedder", async move {
             sqlx::query!(
                 "UPDATE memory.semantic_embedders
                     SET last_checked_at = now(),
@@ -119,7 +159,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             .await?;
             Ok(())
         })
-        .await
+        .await;
+        self.semantic_embedders_changed();
+        touched
     }
 
     pub async fn set_semantic_copy_window(
@@ -128,7 +170,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         from: DateTime<Utc>,
         verify: &serde_json::Value,
     ) -> Result<bool, PersistError> {
-        crate::metrics::time_db("set_semantic_copy_window", async move {
+        let set = crate::metrics::time_db("set_semantic_copy_window", async move {
             let r = sqlx::query!(
                 "UPDATE memory.semantic_embedders
                     SET copy_valid_from = $2, copy_verify = $3
@@ -141,7 +183,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             .await?;
             Ok(r.rows_affected() > 0)
         })
-        .await
+        .await;
+        self.semantic_embedders_changed();
+        set
     }
 
     pub async fn semantic_verify_sample(
@@ -187,7 +231,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self,
         embedder_key: &str,
     ) -> Result<Option<PruneReport>, PersistError> {
-        crate::metrics::time_db("prune_semantic_embedder", async move {
+        let pruned = crate::metrics::time_db("prune_semantic_embedder", async move {
             let mut tx = self.pool.begin().await?;
             let status = sqlx::query_scalar!(
                 "SELECT status FROM memory.semantic_embedders WHERE embedder_key = $1 FOR UPDATE",
@@ -244,6 +288,12 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                 retired: true,
             }))
         })
-        .await
+        .await;
+        self.semantic_embedders_changed();
+        pruned
     }
 }
+
+#[cfg(test)]
+#[path = "embedders_tests.rs"]
+mod embedders_tests;

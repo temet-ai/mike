@@ -5,8 +5,10 @@ pub mod assemble;
 pub mod capture_classification;
 pub mod capture_retry;
 pub mod capture_support;
+mod capture_write_memo;
 pub mod change_log;
 pub mod change_record;
+pub mod client_stages;
 pub mod composition_usage;
 #[cfg(test)]
 pub mod connect_existing_tests;
@@ -14,21 +16,31 @@ pub mod content_search;
 pub mod conversation_reads;
 pub mod dispatch_instances;
 #[cfg(test)]
+pub mod dispatch_instances_pairing_tests;
+#[cfg(test)]
 pub mod dispatch_instances_tests;
 pub mod error;
 pub mod feature_toggles;
 pub mod feed_memo;
 pub mod file_writes;
 pub mod flow_capture_admission;
+pub mod fresh_marks;
+pub mod generation_memo;
+pub mod held_blocks;
 pub mod id_cache;
 pub mod id_resolvers;
 pub mod judge_ownership;
 pub mod keyset;
 pub mod llm_calls;
 pub mod location_lifecycle;
+pub mod location_memo;
 pub mod location_move;
+pub mod machine_home;
 pub mod machine_merge;
 pub mod memo_slot;
+pub mod message_repair;
+#[cfg(test)]
+mod message_repair_tests;
 pub mod messages;
 pub mod meta;
 pub mod migrations;
@@ -41,6 +53,7 @@ pub mod pool_classes;
 pub mod primary_activity;
 pub mod project_identity;
 pub mod project_placement;
+pub mod project_state;
 pub mod prompt_classification;
 pub mod reconstruct;
 pub mod rehydrate;
@@ -66,7 +79,11 @@ pub mod request_write_tests_author_kind;
 #[cfg(test)]
 pub mod request_write_tests_dedup;
 #[cfg(test)]
-pub mod request_write_tests_patches;
+pub mod request_write_tests_message_reuse;
+#[cfg(test)]
+pub mod request_write_tests_replay;
+#[cfg(test)]
+pub mod request_write_tests_sent_body;
 #[cfg(test)]
 pub mod request_write_tests_session_prompt_lane;
 #[cfg(test)]
@@ -75,6 +92,7 @@ pub mod request_write_tool_io;
 pub mod request_write_worker_producer;
 pub mod retention;
 pub mod runtime;
+pub mod sent_content;
 pub mod session_analyzer_overrides;
 pub mod session_diagnostics_reads;
 pub mod session_ids;
@@ -84,13 +102,20 @@ pub mod session_latest_tests;
 pub mod session_locks;
 pub mod session_machine;
 pub mod session_overview;
+pub mod session_parent;
 pub mod session_projects;
 pub mod session_prompt_lane_backfill;
 pub mod session_prompt_repair;
 pub mod session_request_reads;
+pub mod session_state;
+#[cfg(test)]
+#[path = "session_state_sql_db_tests.rs"]
+mod session_state_sql_db_tests;
 pub mod session_titles;
+pub mod session_tree;
 pub mod settings;
 pub mod startup_health;
+pub mod state;
 pub mod system_prompt_backfill;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod test_support;
@@ -100,19 +125,22 @@ pub mod tool_use_stats;
 pub mod tools;
 pub mod turn_lifecycle;
 pub mod turn_origin_repair;
+pub mod unresolved_session_backfill;
 pub mod work_items;
 pub mod work_items_backfill;
 pub mod worker_leases;
+#[cfg(test)]
+mod worker_repair_migration_tests;
 pub mod workspace;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use tokio::sync::RwLock;
 
+pub use capture_write_memo::CaptureWriteCounts;
 pub use error::PersistError;
 pub use operator_turns::JudgeCandidateRow;
 pub use rehydrate::SessionSummaryRow;
@@ -224,16 +252,6 @@ impl PersistHandle {
         Ok(())
     }
 
-    pub async fn latest_capture_write_at(&self) -> Result<Option<DateTime<Utc>>, PersistError> {
-        crate::metrics::time_db("latest_capture_write_at", async move {
-            let ts = sqlx::query_scalar!("SELECT MAX(created_at) FROM requests.requests")
-                .fetch_one(&self.pool)
-                .await?;
-            Ok(ts)
-        })
-        .await
-    }
-
     pub async fn preflight(&self) -> Result<(), PersistError> {
         if !self.schema_exists().await? {
             return Err(PersistError::DataDir(
@@ -265,45 +283,23 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let first = PersistHandle::connect(&db.database_url).await?;
+        let first = db.persist().await?;
         assert!(
             first.schema_exists().await?,
             "mike schema must exist after migrations"
         );
 
-        const FORGOTTEN_VERSION: i64 = 20260908000001;
-        const DROP_VERSION_COLUMNS: &str = "ALTER TABLE system_prompts.session_prompts DROP COLUMN cc_release, DROP COLUMN cc_build";
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = $1")
-            .bind(FORGOTTEN_VERSION)
-            .execute(first.pool())
-            .await?;
-        sqlx::query("DROP INDEX IF EXISTS system_prompts.idx_session_prompts_lane_persona_version")
-            .execute(first.pool())
-            .await?;
-        sqlx::query(DROP_VERSION_COLUMNS)
-            .execute(first.pool())
+        let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+            .fetch_one(first.pool())
             .await?;
 
         let second = PersistHandle::connect(&db.database_url).await?;
-        let reapplied: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM _sqlx_migrations WHERE version = $1)")
-                .bind(FORGOTTEN_VERSION)
-                .fetch_one(second.pool())
-                .await?;
-        assert!(
-            reapplied,
-            "connect must re-apply a migration missing from the ledger"
-        );
-        let column_back: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
-             WHERE table_schema = 'system_prompts' AND table_name = 'session_prompts' \
-             AND column_name = 'cc_release')",
-        )
-        .fetch_one(second.pool())
-        .await?;
-        assert!(
-            column_back,
-            "the re-applied migration must recreate cc_release"
+        let applied_again: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+            .fetch_one(second.pool())
+            .await?;
+        assert_eq!(
+            applied, applied_again,
+            "a second connect applies nothing more"
         );
         db.cleanup().await?;
         Ok(())
@@ -362,7 +358,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         handle.preflight().await?;
         db.cleanup().await?;
         Ok(())
@@ -373,7 +369,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
 
         assert!(
             handle.latest_capture_write_at().await?.is_none(),
@@ -397,6 +393,21 @@ mod tests {
         assert_eq!(
             latest, max_created_at,
             "latest_capture_write_at must equal the true MAX(created_at)"
+        );
+
+        test_util::seed_session_turns(&handle.pool, &session_b, project_id, 1).await?;
+        assert_eq!(
+            handle.latest_capture_write_at().await?,
+            Some(latest),
+            "once known, the value is kept, not read again"
+        );
+        let later = latest + chrono::Duration::seconds(5);
+        handle.note_capture_write(later);
+        handle.note_capture_write(latest);
+        assert_eq!(
+            handle.latest_capture_write_at().await?,
+            Some(later),
+            "a committed capture moves it forward, never back"
         );
 
         db.cleanup().await?;

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, proxy_began_at, sighted_at, report_id FROM state.session_contexts\n          WHERE session_id = $1 AND began_at > now() - interval '30 days'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_contexts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "proxy_began_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_contexts",
+            "name": "proxy_began_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sighted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_contexts",
+            "name": "sighted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "report_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_contexts",
+            "name": "report_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4dbf87e90f8f3c8373d8bcfa5cc677d50e26d24bcb9c2ab4c52767ec48c05229"
+}

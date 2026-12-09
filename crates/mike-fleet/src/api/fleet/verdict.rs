@@ -260,7 +260,7 @@ pub mod delivery_tests {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let (acceptance, worker) = (Uuid::new_v4(), Uuid::new_v4());
         for session in [acceptance, worker] {
             persist

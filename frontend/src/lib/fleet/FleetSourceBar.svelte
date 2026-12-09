@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { List, NotebookText, Waypoints, FolderGit2, X } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { roleTokens } from './roleTokens';
 	import type { FleetProjectSummary } from './types';
 
@@ -88,7 +89,12 @@
 		{#if selectedProject}
 			<a
 				class="fleet-topbar__project-link"
-				href={resolve(`projects/${encodeURIComponent(selectedProject)}` as const)}
+				href={resolve(
+					projectHref(
+						projects.find((p) => p.project_path === selectedProject)?.project_uuid,
+						selectedProject
+					)
+				)}
 				aria-label="View project page for {selectedProject}"
 				title="View project page"
 				data-slot="fleet-project-open"
@@ -145,9 +151,9 @@
 			</span>
 		</label>
 		{#if showNoMatchHint}
-			<span class="fleet-topbar__no-match" data-slot="fleet-search-no-match"
-				>no match in this view</span
-			>
+			<span class="fleet-topbar__no-match" data-slot="fleet-search-no-match">
+				no match in this view
+			</span>
 		{:else if showMatchCountHint}
 			<span class="fleet-topbar__match-count" data-slot="fleet-search-match-count">
 				{searchMatchCount} match{searchMatchCount === 1 ? '' : 'es'}
@@ -222,15 +228,15 @@
 							tokens.border
 						)}
 					>
-						<span class="fleet-cluster-chip__icon" style:color={tokens.fg}
-							><Icon size={12} aria-hidden="true" /></span
-						>
+						<span class="fleet-cluster-chip__icon" style:color={tokens.fg}>
+							<Icon size={12} aria-hidden="true" />
+						</span>
 						<span class="fleet-cluster-chip__label">{tokens.label}</span>
 						<span class="fleet-cluster-chip__count">{cluster.count}</span>
 						{#if cluster.errorCount > 0}
-							<span class="fleet-cluster-chip__errors"
-								>{cluster.errorCount} error{cluster.errorCount === 1 ? '' : 's'}</span
-							>
+							<span class="fleet-cluster-chip__errors">
+								{cluster.errorCount} error{cluster.errorCount === 1 ? '' : 's'}
+							</span>
 						{/if}
 					</button>
 				</span>
@@ -266,7 +272,7 @@
 		align-items: center;
 		gap: 6px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.fleet-topbar__field select {
@@ -276,7 +282,7 @@
 		padding: 4px 8px;
 		color: var(--text-1);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.fleet-topbar__project-link {
 		display: inline-flex;
@@ -312,7 +318,7 @@
 		padding: 4px 24px 4px 8px;
 		color: var(--text-1);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.fleet-topbar__search::placeholder {
 		color: var(--text-faint);
@@ -351,7 +357,7 @@
 	.fleet-topbar__no-match,
 	.fleet-topbar__match-count {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -372,7 +378,7 @@
 		color: var(--text-2);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		font-weight: 600;
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		padding: 8px 16px;
 		cursor: pointer;
 		transition:

@@ -1,4 +1,6 @@
+use dashmap::DashSet;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::wire::genuine::{CLASSIFIER_VERSION, CaptureRule, PromptClass};
@@ -36,7 +38,30 @@ pub fn capture_rule_code(rule: CaptureRule) -> &'static str {
     }
 }
 
+#[derive(Default)]
+pub struct MissedClassifications {
+    sessions: DashSet<Uuid>,
+}
+
+impl MissedClassifications {
+    pub fn mark(&self, session: Uuid) {
+        self.sessions.insert(session);
+    }
+
+    pub fn take(&self, session: Uuid) -> bool {
+        self.sessions.remove(&session).is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty()
+    }
+}
+
 impl PersistHandle {
+    pub fn classification_missed(&self, session: Uuid) {
+        self.memo::<MissedClassifications>().mark(session);
+    }
+
     pub async fn write_prompt_classification(
         &self,
         request_id: i64,

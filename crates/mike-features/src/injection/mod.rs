@@ -2,28 +2,27 @@ pub mod admission;
 pub mod policy;
 
 #[cfg(test)]
+mod delivery_point_tests;
+#[cfg(test)]
 pub mod gate_tests;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use dashmap::DashMap;
+use chrono::{DateTime, Utc};
 
+use crate::state_store::{MemoKind, MemoView, Read};
 use crate::store::RequestStore;
-use crate::store::models::{ReminderSource, SELF_IDENTITY_ID_LINE, SystemReminder};
-use crate::wire::manifest::sha256_hex;
+use crate::store::models::{ReminderSource, RequestId, SELF_IDENTITY_ID_LINE, SystemReminder};
 
-pub use admission::{ALREADY_IN_REQUEST, Admission, DUPLICATE_CONTENT};
+pub use admission::{ALREADY_HELD, ALREADY_IN_REQUEST, Admission};
 pub use policy::{InjectionPolicy, RepeatRule, policy_for};
-
-const SWEEP_THRESHOLD: usize = 1000;
 
 const STALE_AFTER: Duration = Duration::from_secs(5 * 60);
 
+static WOKE: MemoView<DateTime<Utc>> = MemoView::new(MemoKind::Wake);
+
 #[derive(Default)]
-pub struct InjectionGate {
-    delivered: DashMap<String, Instant>,
-    woke: DashMap<String, Instant>,
-}
+pub struct InjectionGate;
 
 impl InjectionGate {
     pub fn admit(&self, session_id: &str, reminder: &SystemReminder) -> Admission {
@@ -36,23 +35,10 @@ impl InjectionGate {
         reminder: &SystemReminder,
         body_bytes: &[u8],
     ) -> Admission {
-        let policy = policy_for(&reminder.source);
-        match policy.repeat {
-            RepeatRule::OncePerSessionPerContent => {
-                if self
-                    .delivered
-                    .contains_key(&content_key(session_id, &policy, &reminder.payload))
-                {
-                    return Admission::Suppressed(DUPLICATE_CONTENT);
-                }
-            }
-            RepeatRule::WhenAbsentFromRequest => {
-                if marker_present_in_request(reminder, body_bytes) {
-                    return Admission::Suppressed(ALREADY_IN_REQUEST);
-                }
-            }
-            RepeatRule::Always => {}
+        if let Some(reason) = suppression(session_id, reminder, body_bytes) {
+            return Admission::Suppressed(reason);
         }
+        let policy = policy_for(&reminder.source);
         if !policy.may_wake {
             return Admission::DeliverAppendOnly;
         }
@@ -64,18 +50,8 @@ impl InjectionGate {
         }
     }
 
-    pub fn record_delivery(&self, session_id: &str, reminder: &SystemReminder) -> bool {
-        let policy = policy_for(&reminder.source);
-        if policy.repeat != RepeatRule::OncePerSessionPerContent {
-            return true;
-        }
-        sweep_stale(&self.delivered);
-        self.delivered
-            .insert(
-                content_key(session_id, &policy, &reminder.payload),
-                Instant::now(),
-            )
-            .is_none()
+    pub fn record_delivery(&self, session_id: &str, reminder: &SystemReminder) {
+        crate::held_blocks::note_sent(session_id, &reminder.payload);
     }
 
     pub fn record_wake(&self, session_id: &str, reminder: &SystemReminder) {
@@ -83,25 +59,70 @@ impl InjectionGate {
         if policy.min_wake_interval.is_none() {
             return;
         }
-        sweep_stale(&self.woke);
-        self.woke
-            .insert(wake_key(session_id, &policy), Instant::now());
+        remember_wake(session_id, &policy, Utc::now());
     }
 
     fn woke_within(&self, session_id: &str, policy: &InjectionPolicy, window: Duration) -> bool {
-        self.woke
-            .get(&wake_key(session_id, policy))
-            .is_some_and(|last| last.elapsed() < window)
+        match WOKE.get(session_id, policy.source_kind) {
+            Read::Unknown => true,
+            Read::Known(last) => last.is_some_and(|at| {
+                Utc::now()
+                    .signed_duration_since(*at)
+                    .to_std()
+                    .is_ok_and(|age| age < window)
+            }),
+        }
     }
 
     #[cfg(test)]
     fn backdate_wake(&self, session_id: &str, reminder: &SystemReminder, age: Duration) {
         let policy = policy_for(&reminder.source);
-        self.woke.insert(
-            wake_key(session_id, &policy),
-            Instant::now() - age - Duration::from_secs(1),
-        );
+        let at = Utc::now() - age - Duration::from_secs(1);
+        remember_wake(session_id, &policy, at);
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Suppressed(&'static str),
+    NoUserTurn,
+}
+
+pub fn suppression(
+    session_id: &str,
+    reminder: &SystemReminder,
+    body_bytes: &[u8],
+) -> Option<&'static str> {
+    match policy_for(&reminder.source).repeat {
+        RepeatRule::OncePerSessionPerContent => held(session_id, reminder).then_some(ALREADY_HELD),
+        RepeatRule::WhenAbsentFromRequest => {
+            if marker_present_in_request(reminder, body_bytes) {
+                Some(ALREADY_IN_REQUEST)
+            } else {
+                held(session_id, reminder).then_some(ALREADY_HELD)
+            }
+        }
+        RepeatRule::Always => None,
+    }
+}
+
+pub fn append(
+    session_id: &str,
+    reminder: &SystemReminder,
+    body_bytes: &[u8],
+    request_id: RequestId,
+) -> Result<Vec<u8>, Refusal> {
+    if let Some(reason) = suppression(session_id, reminder, body_bytes) {
+        return Err(Refusal::Suppressed(reason));
+    }
+    let appended = crate::reminders::appender::append_block_to_last_user_message(
+        body_bytes,
+        &reminder.payload,
+        request_id,
+    )
+    .ok_or(Refusal::NoUserTurn)?;
+    crate::held_blocks::note_sent(session_id, &reminder.payload);
+    Ok(appended)
 }
 
 pub fn enqueue_if_admitted(
@@ -137,21 +158,10 @@ fn marker_present_in_request(reminder: &SystemReminder, body_bytes: &[u8]) -> bo
     std::str::from_utf8(body_bytes).is_ok_and(|body| body.contains(id_line))
 }
 
-fn content_key(session_id: &str, policy: &InjectionPolicy, payload: &str) -> String {
-    format!(
-        "{session_id}\u{1f}{}\u{1f}{}",
-        policy.source_kind,
-        sha256_hex(payload.as_bytes())
-    )
+fn held(session_id: &str, reminder: &SystemReminder) -> bool {
+    crate::held_blocks::holds_text(session_id, &reminder.payload) == Some(true)
 }
 
-fn wake_key(session_id: &str, policy: &InjectionPolicy) -> String {
-    format!("{session_id}\u{1f}{}", policy.source_kind)
-}
-
-fn sweep_stale(map: &DashMap<String, Instant>) {
-    if map.len() <= SWEEP_THRESHOLD {
-        return;
-    }
-    map.retain(|_, last| last.elapsed() < STALE_AFTER);
+fn remember_wake(session_id: &str, policy: &InjectionPolicy, at: DateTime<Utc>) {
+    WOKE.put(session_id, policy.source_kind, at, Some(at + STALE_AFTER));
 }

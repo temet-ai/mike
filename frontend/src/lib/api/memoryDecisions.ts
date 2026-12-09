@@ -42,6 +42,7 @@ export interface ConsolidationAction {
 	lesson_id: number | null;
 	lesson_uuid: string;
 	project_id: number | null;
+	project_uuid?: string | null;
 	project_path: string | null;
 	session_id: number | null;
 	session_uuid: string | null;
@@ -204,6 +205,7 @@ export interface ArchivedLesson {
 	id: number;
 	uuid: string;
 	project_id: number | null;
+	project_uuid?: string | null;
 	project_path: string | null;
 	kind: string;
 	text: string;
@@ -242,7 +244,9 @@ export async function restoreLesson(id: number): Promise<LessonDto> {
 			if (errBody && typeof errBody.error === 'string' && errBody.error.length > 0) {
 				message = errBody.error;
 			}
-		} catch {}
+		} catch {
+			// The error response has no JSON body; keep the message built from the status.
+		}
 		throw new ApiError(message, res.status, path);
 	}
 	void invalidateApiCache('/api/memory/decisions');

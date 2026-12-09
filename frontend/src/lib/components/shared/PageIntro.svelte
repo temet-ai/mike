@@ -1,14 +1,18 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
+	import { resolveAppPath } from '$lib/resolveHref';
 
 	interface Props {
 		title: string;
 		description?: string;
 		children?: Snippet;
 		actions?: Snippet;
-		learnMoreHref?: string;
+		/** A help page, such as `/help/guides/retention` or `/help/glossary#agent-registry`. */
+		learnMoreHref?: `/help/${string}`;
 		learnMoreLabel?: string;
 		level?: 'h1' | 'h2';
+		hint?: string;
 	}
 
 	const {
@@ -18,19 +22,25 @@
 		actions,
 		learnMoreHref,
 		learnMoreLabel = 'Learn more →',
-		level = 'h2'
+		level = 'h2',
+		hint
 	}: Props = $props();
 </script>
 
 {#snippet intro()}
 	<header class="page-intro" data-slot="page-intro">
-		<svelte:element
-			this={level}
-			class="pi-title text-[var(--text-strong)]"
-			data-slot="page-intro-title"
-		>
-			{title}
-		</svelte:element>
+		<div class="pi-titleline">
+			<svelte:element
+				this={level}
+				class="pi-title text-[var(--text-strong)]"
+				data-slot="page-intro-title"
+			>
+				{title}
+			</svelte:element>
+			{#if hint}
+				<TitleHint text={hint} {title} />
+			{/if}
+		</div>
 		{#if children}
 			<p class="pi-lede" data-slot="page-intro-lede">
 				{@render children()}
@@ -41,16 +51,14 @@
 			</p>
 		{/if}
 		{#if learnMoreHref}
-			<!-- eslint-disable svelte/no-navigation-without-resolve -- learnMoreHref accepts any internal /help route (guide or glossary-hash) from a closed but varied set of callers; no single resolve() overload branch covers all shapes -->
 			<a
 				class="pi-learn-more"
 				data-motion="hover"
-				href={learnMoreHref}
+				href={resolveAppPath(learnMoreHref)}
 				data-slot="page-intro-learn-more"
 			>
 				{learnMoreLabel}
 			</a>
-			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
 	</header>
 {/snippet}
@@ -85,6 +93,12 @@
 		gap: var(--space-2);
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.pi-titleline {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
 	}
 	.pi-title {
 		margin: 0;

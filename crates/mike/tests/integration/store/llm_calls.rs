@@ -70,7 +70,7 @@ async fn insert_and_sum_today_round_trips_and_is_zero_on_empty_table() -> anyhow
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let empty_total = handle.sum_todays_llm_spend_usd().await?;
     assert_eq!(empty_total, 0.0);
@@ -93,7 +93,7 @@ async fn spend_rollups_group_correctly_and_respect_since_until_bounds() -> anyho
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     insert_minimal_call(&handle, "steerer", Some(0.02)).await?;
     insert_minimal_call(&handle, "steerer", Some(0.03)).await?;
@@ -145,7 +145,7 @@ async fn insert_llm_call_round_trips_full_request_body_and_stores_null_when_abse
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let body = serde_json::json!({
         "model": "openai/gpt-5.6-luna",
@@ -412,7 +412,7 @@ async fn rollup_backed_queries_match_a_raw_aggregate_across_two_days_and_two_ste
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let today = Utc::now();
     let yesterday = today - chrono::Duration::days(1);

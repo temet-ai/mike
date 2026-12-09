@@ -22,8 +22,10 @@ impl PersistHandle {
                    JOIN memory.turn_outcomes o ON o.id = t.outcome_id
                   WHERE true",
             );
-            if let Some(project_path) = project {
-                query.push(" AND p.project_path = ").push_bind(project_path);
+            if let Some(project_id) = self.project_filter(project).await? {
+                query
+                    .push(" AND COALESCE(p.merged_into_id, p.id) = ")
+                    .push_bind(project_id);
             }
             if let Some(since) = since {
                 query.push(" AND t.created_at >= ").push_bind(since);

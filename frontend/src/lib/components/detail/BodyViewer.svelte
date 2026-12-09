@@ -78,7 +78,9 @@
 				copied = false;
 				copyTimer = null;
 			}, 1500);
-		} catch {}
+		} catch {
+			// The clipboard is unavailable or refused; nothing is copied.
+		}
 	}
 </script>
 
@@ -114,8 +116,10 @@
 								'rendered'
 									? 'bg-[var(--surface-2)] text-[var(--text-strong)]'
 									: 'text-[var(--text-2)] hover:text-[var(--text-strong)]'}"
-								onclick={() => (activeView = 'rendered')}>Rendered</button
+								onclick={() => (activeView = 'rendered')}
 							>
+								Rendered
+							</button>
 						{/snippet}
 					</Tooltip>
 					<Tooltip text="Raw bytes captured (one per line).">
@@ -128,8 +132,10 @@
 								class="rounded-r-[2px] px-2 py-0.5 uppercase tracking-wider {effectiveView === 'raw'
 									? 'bg-[var(--surface-2)] text-[var(--text-strong)]'
 									: 'text-[var(--text-2)] hover:text-[var(--text-strong)]'}"
-								onclick={() => (activeView = 'raw')}>Raw JSON</button
+								onclick={() => (activeView = 'raw')}
 							>
+								Raw JSON
+							</button>
 						{/snippet}
 					</Tooltip>
 				</div>
@@ -139,8 +145,10 @@
 					type="button"
 					class="rounded-[2px] border border-[var(--border-default)] px-2 py-0.5 text-label uppercase tracking-wider text-[var(--text-1)] hover:border-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--text-strong)]"
 					title={copyTitle}
-					onclick={handleCopy}>{copied ? 'Copied' : 'Copy'}</button
+					onclick={handleCopy}
 				>
+					{copied ? 'Copied' : 'Copy'}
+				</button>
 			{/if}
 		</div>
 	</div>
@@ -165,8 +173,9 @@
 						>
 							<span
 								class="inline-block self-start rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-2)] px-2 py-0.5 text-caption font-semibold uppercase tracking-wider text-[var(--text-1)]"
-								>{message.role}</span
 							>
+								{message.role}
+							</span>
 							{#if message.blocks.length === 0}
 								<p class="text-[var(--text-faint)] italic">(empty)</p>
 							{:else}

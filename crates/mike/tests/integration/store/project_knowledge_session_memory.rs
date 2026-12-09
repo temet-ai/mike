@@ -154,7 +154,7 @@ async fn memory() -> anyhow::Result<Option<Memory>> {
         return Ok(None);
     };
     let db = test_db.acquire().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let suffix = Uuid::new_v4().simple().to_string();
     let path = format!("/test/session-memory-{suffix}");
     let other_path = format!("/test/session-memory-other-{suffix}");
@@ -417,8 +417,8 @@ async fn index_on_machine(handle: &PersistHandle, path: &str) -> anyhow::Result<
         .knowledge()
         .register_project_location(&LocationInput {
             project: path.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "machine".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: format!("/work/{}", Uuid::new_v4()),
         })
         .await?;
@@ -465,7 +465,7 @@ async fn lesson_title_is_its_first_line() -> anyhow::Result<()> {
     let project = memory
         .handle
         .knowledge()
-        .resolve_knowledge_project(&memory.path)
+        .select_knowledge_project(&memory.path)
         .await?
         .id;
     memory

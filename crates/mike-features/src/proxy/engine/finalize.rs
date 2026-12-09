@@ -27,10 +27,7 @@ pub async fn finalize_and_respond(
         injected_reminders,
         observed_composition_applied,
         composed_system_text,
-        project_path,
         carrier_eligible,
-        proxy_tools_declared,
-        context_focus_asked,
         ..
     } = pipeline;
     let ForwardOutcome {
@@ -95,9 +92,6 @@ pub async fn finalize_and_respond(
         streaming_model,
         resp_headers,
         is_sse_response,
-        project_path,
-        proxy_tools_declared,
-        context_focus_asked,
     })
     .await
 }

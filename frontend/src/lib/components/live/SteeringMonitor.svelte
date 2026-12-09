@@ -5,8 +5,7 @@
 	import type { LiveInterventionEvent, LiveSteeringStore } from '$lib/state/liveSteering.svelte';
 	import { VERDICT_LABELS } from '$lib/steering';
 	import type { Verdict } from '$lib/steering';
-	import { Button } from '$lib/components/ui/button';
-	import { Radio, Activity, ArrowRight, ChevronUp, ChevronDown } from '@lucide/svelte';
+	import { Activity, ChevronUp, ChevronDown } from '@lucide/svelte';
 
 	interface Props {
 		now: number;
@@ -33,14 +32,9 @@
 	let expanded = $state(new Set<number>());
 
 	function toggleRow(key: number): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- `next` is a plain local copy, mutated then reassigned wholesale to `expanded` below; never mutated in place, so plain reactivity already tracks it.
-		const next = new Set(expanded);
-		if (next.has(key)) {
-			next.delete(key);
-		} else {
-			next.add(key);
-		}
-		expanded = next;
+		expanded = new Set(
+			expanded.has(key) ? [...expanded].filter((v) => v !== key) : [...expanded, key]
+		);
 	}
 
 	function relativeTime(ms: number): string {
@@ -85,12 +79,14 @@
 	function displayName(ev: LiveInterventionEvent): string {
 		return ev.steererDisplayName ?? ev.steererName ?? 'unknown';
 	}
+	const nothingEnrolled = $derived(store.awaitingFirstEvent && store.enrolledSessionCount === 0);
 </script>
 
 <div
 	class="sm-panel"
+	class:sm-panel--bare={nothingEnrolled}
 	data-slot="steering-monitor"
-	data-augmented-ui="tl-clip tr-clip br-clip bl-clip border"
+	data-augmented-ui={nothingEnrolled ? undefined : 'tl-clip tr-clip br-clip bl-clip border'}
 >
 	{#if wsDown}
 		<div class="sm-ws-banner" role="alert">
@@ -99,19 +95,23 @@
 		</div>
 	{/if}
 
-	<div class="sm-header">
-		<span class="sm-live-dot" class:sm-live-dot--down={wsDown} aria-hidden="true"></span>
-		<span class="sm-title-backing">
-			<span class="sm-title" data-augmented-ui="tl-clip br-clip border">
-				Live steering monitor
+	{#if !nothingEnrolled}
+		<div class="sm-header">
+			{#if !store.awaitingFirstEvent}
+				<span class="sm-live-dot" class:sm-live-dot--down={wsDown} aria-hidden="true"></span>
+			{/if}
+			<span class="sm-title-backing">
+				<span class="sm-title" data-augmented-ui="tl-clip br-clip border">
+					Live steering monitor
+				</span>
 			</span>
-		</span>
-		<span class="sm-enrolled-backing">
-			<span class="sm-enrolled-badge" data-augmented-ui="tl-clip br-clip border">
-				{store.enrolledSessionCount} session{store.enrolledSessionCount === 1 ? '' : 's'} enrolled
+			<span class="sm-enrolled-backing">
+				<span class="sm-enrolled-badge" data-augmented-ui="tl-clip br-clip border">
+					{store.enrolledSessionCount} session{store.enrolledSessionCount === 1 ? '' : 's'} enrolled
+				</span>
 			</span>
-		</span>
-	</div>
+		</div>
+	{/if}
 
 	{#if perSteerer.length > 0}
 		<div class="sm-steerer-strip">
@@ -147,22 +147,10 @@
 
 	{#if store.awaitingFirstEvent}
 		{#if store.enrolledSessionCount === 0}
-			<div class="sm-empty-state">
-				<div class="sm-empty-state__icon" aria-hidden="true">
-					<Radio size={28} />
-				</div>
-				<h3 class="sm-empty-state__heading">No sessions enrolled for steering</h3>
-				<p class="sm-empty-state__body">
-					Enrol a session in a steerer to start receiving live intervention events here.
-				</p>
-				<Button variant="outline" href={resolve('/steering?tab=fleet')}>
-					<span>Go to Fleet</span>
-					<ArrowRight class="size-3.5" aria-hidden="true" />
-				</Button>
-				<a href={resolve('/help/guides/steering-concepts')} class="sm-empty-state__learn">
-					What does an event look like?
-				</a>
-			</div>
+			<p class="sm-empty">
+				No sessions enrolled for steering.
+				<a class="sm-empty__link" href={resolve('/steering?tab=fleet')}>Enrol one in Fleet</a>
+			</p>
 		{:else}
 			<div class="sm-awaiting">
 				<div class="sm-awaiting__icon" aria-hidden="true">
@@ -184,13 +172,7 @@
 				{@const isExpanded = expanded.has(ev.key)}
 				{@const isFired = ev.verdict === 'fired'}
 				{@const accent = verdictAccent(ev.verdict)}
-				<div class="sm-feed-row" role="listitem">
-					<div
-						class="sm-rail"
-						style="background: {isFired ? 'var(--status-success-fg)' : 'var(--border-subtle)'};"
-						aria-hidden="true"
-					></div>
-
+				<div class="sm-feed-row" class:sm-feed-row--fired={isFired} role="listitem">
 					<div class="sm-row-collapsed">
 						<button
 							type="button"
@@ -282,6 +264,13 @@
 		gap: 12px;
 		height: 100%;
 		min-height: 0;
+	}
+
+	/* Nothing enrolled is a plain line under the tabs, not a framed panel. */
+	.sm-panel--bare {
+		background: none;
+		padding: var(--space-2) var(--space-5);
+		height: auto;
 	}
 
 	.sm-ws-banner {
@@ -420,48 +409,11 @@
 		margin: 0;
 	}
 
-	.sm-empty-state {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		justify-content: center;
-		gap: 10px;
-		padding: 40px 16px;
-		text-align: center;
-	}
-
-	.sm-empty-state__icon {
-		color: var(--text-3);
-		margin-bottom: 4px;
-	}
-
-	.sm-empty-state__heading {
-		margin: 0;
-		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		font-size: 14px;
-		color: var(--text-strong);
-	}
-
-	.sm-empty-state__body {
-		margin: 0;
-		font-size: var(--text-xs, 12px);
-		color: var(--text-2);
-		line-height: 1.5;
-		max-width: 280px;
-	}
-
-	.sm-empty-state__learn {
-		font-size: var(--text-label);
-		color: var(--text-3);
+	.sm-empty__link {
+		margin-left: 8px;
+		color: var(--status-info-fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;
-		transition: color 0.15s;
-	}
-
-	.sm-empty-state__learn:hover {
-		color: var(--text-1);
 	}
 
 	.sm-awaiting {
@@ -504,15 +456,11 @@
 		flex-direction: column;
 		border-bottom: 1px solid var(--border-subtle);
 	}
+	.sm-feed-row--fired {
+		background: var(--status-success-bg);
+	}
 	.sm-feed-row:last-child {
 		border-bottom: none;
-	}
-
-	.sm-rail {
-		position: absolute;
-		inset-block: 4px;
-		left: 0;
-		width: 3px;
 	}
 
 	.sm-row-collapsed {
@@ -520,7 +468,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 8px 12px 8px 20px;
+		padding: 8px 12px;
 		text-align: left;
 	}
 
@@ -655,7 +603,7 @@
 		border: 1px solid var(--border-subtle);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;

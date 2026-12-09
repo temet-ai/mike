@@ -88,7 +88,12 @@
 		},
 		{ key: 'tools', label: 'Tools', icon: Wrench, title: 'Expand all tool cards' },
 		{ key: 'errors', label: 'Errors', icon: AlertTriangle, title: 'Only turns that errored' },
-		{ key: 'dispatch', label: 'Sub-agents', icon: GitBranch, title: 'Only turns with a sub-agent' }
+		{
+			key: 'dispatch',
+			label: 'Agent turns',
+			icon: GitBranch,
+			title: 'Only the turns that dispatched an agent; the number counts those turns'
+		}
 	];
 
 	function roleCount(key: RoleFilter): number | null {
@@ -150,14 +155,15 @@
 <div bind:this={sentinelEl} class="cb-sentinel" aria-hidden="true"></div>
 <header class="cb" class:docked data-slot="timeline-command-bar" bind:clientHeight={barHeight}>
 	<div class="cb__meta">
-		<span class="panel-hd">Requests</span>
 		<span class="cb__chip" class:cb__chip--live={isLive}>
 			{isLive ? 'live' : 'idle'}
 		</span>
 		<span class="cb__dot">·</span>
-		<span>{requestCount} request{requestCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">
+			{requestCount.toLocaleString()} request{requestCount === 1 ? '' : 's'}
+		</span>
 		<span class="cb__dot">·</span>
-		<span>{turnCount} turn{turnCount === 1 ? '' : 's'}</span>
+		<span class="cb__count">{turnCount.toLocaleString()} turn{turnCount === 1 ? '' : 's'}</span>
 	</div>
 
 	<div class="cb__search">
@@ -199,8 +205,9 @@
 					onclick={() => (isTools ? toggleToolMenu() : setRole(r.key))}
 				>
 					<r.icon size={12} aria-hidden="true" />
-					<span class="cb__seg-label">{isTools && tool !== 'all' ? `Tools: ${tool}` : r.label}</span
-					>
+					<span class="cb__seg-label">
+						{isTools && tool !== 'all' ? `Tools: ${tool}` : r.label}
+					</span>
 					{#if count !== null && count > 0}
 						<span class="cb__seg-count">{count}</span>
 					{/if}
@@ -326,7 +333,7 @@
 
 	.cb__meta {
 		display: flex;
-		flex-shrink: 0;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2, 8px);
 		font-family: var(--font-mono);
@@ -335,6 +342,9 @@
 		color: var(--text-3);
 	}
 
+	.cb__count {
+		white-space: nowrap;
+	}
 	.cb__dot {
 		color: var(--text-faint);
 	}
@@ -554,6 +564,7 @@
 		outline: none;
 	}
 	.cb__jump-submit {
+		position: relative;
 		display: flex;
 		height: 22px;
 		width: 22px;
@@ -566,6 +577,12 @@
 		transition:
 			color var(--dur-1) var(--ease-snap),
 			border-color var(--dur-1) var(--ease-snap);
+	}
+	/* A 32px hit area around the 22px button. */
+	.cb__jump-submit::after {
+		content: '';
+		position: absolute;
+		inset: -5px;
 	}
 	.cb__jump-submit:hover {
 		border-color: var(--border-strong);
@@ -610,6 +627,12 @@
 		color: var(--text-1);
 	}
 
+	/* On a phone the toolbar scrolls with the page: stuck under the top bar it would take a third of the screen. */
+	@media (max-width: 37.499rem) {
+		.cb {
+			position: static;
+		}
+	}
 	.cb.docked {
 		background: var(--surface-card);
 		box-shadow:

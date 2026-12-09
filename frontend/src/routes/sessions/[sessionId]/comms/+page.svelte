@@ -36,6 +36,7 @@
 
 	const sessionId = $derived(page.params.sessionId ?? '');
 	const threadIdentities = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const map = new Map<string, ParticipantIdentityDto>();
 		for (const t of comms.threads) {
 			for (const p of t.participant_identities ?? []) {
@@ -357,7 +358,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -390,7 +391,7 @@
 	.comms-unavailable {
 		margin: 0 24px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -431,7 +432,7 @@
 	.comms-empty-note {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-2);
 	}

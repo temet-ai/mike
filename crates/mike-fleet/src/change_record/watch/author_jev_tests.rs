@@ -26,10 +26,12 @@ fn edit(session: i64, text: &str) -> EditCall {
 fn run(session: i64) -> ShellRun {
     ShellRun {
         session_id: session,
+        tool_use_id: session * 10,
         started: Utc::now(),
         finished: None,
         names_checkout: false,
         command: None,
+        cwd: None,
     }
 }
 

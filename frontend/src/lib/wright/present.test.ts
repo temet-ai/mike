@@ -9,6 +9,7 @@ import { mergeInPlace, withHeld } from './feed';
 import { hashWithoutPair, pairTokenFromHash } from './pairing';
 import {
 	dayLabel,
+	evidenceFigures,
 	describeSteer,
 	findingEvidenceRef,
 	fixVerdict,
@@ -19,7 +20,9 @@ import {
 	followupTooltip,
 	problemLinks,
 	problemTitle,
-	repairSteps
+	repairSteps,
+	resourceDisplay,
+	groupProblemsByKind
 } from './present';
 
 describe('pairing fragment', () => {
@@ -65,11 +68,42 @@ describe('problem links', () => {
 	});
 });
 
+describe('resource display', () => {
+	const cut = `query 123: ${'x'.repeat(120)}`;
+	it('shows the full statement when it is there', () => {
+		expect(resourceDisplay('SELECT 1', cut)).toEqual({ text: 'SELECT 1', title: 'SELECT 1' });
+	});
+	it('marks a cut query resource with an ellipsis and says the rest was not kept', () => {
+		const shown = resourceDisplay(null, cut);
+		expect(shown.text).toBe(`${cut}…`);
+		expect(shown.title).toContain('was not kept');
+	});
+	it('leaves a short or non-query resource alone', () => {
+		expect(resourceDisplay(null, 'query 1: SELECT 1').text).toBe('query 1: SELECT 1');
+		expect(resourceDisplay(null, 'blocked_dialog').text).toBe('blocked_dialog');
+	});
+});
+
+describe('problem groups', () => {
+	it('groups by check, hoists shared figures and drops zeros', () => {
+		const mk = (id: number, check: string, ev: Record<string, unknown>) =>
+			({ id, check_name: check, latest_evidence: ev }) as never;
+		const groups = groupProblemsByKind([
+			mk(1, 'idle_polls', { window_hours: 0.5, calls: 3, base_calls: 0 }),
+			mk(2, 'slow_queries', { calls: 1 }),
+			mk(3, 'idle_polls', { window_hours: 0.5, calls: 4 })
+		]);
+		expect(groups.map((g) => g.check)).toEqual(['idle_polls', 'slow_queries']);
+		expect(groups[0]!.shared).toEqual(['last 30 min']);
+		expect(groups[1]!.shared).toEqual([]);
+	});
+});
+
 describe('fix verdict', () => {
 	const remedy: WrightRemedy = {
-		name: 'close_orphan_launch',
-		kind: 'tidy',
-		action: 'close_orphan_launch',
+		name: 'tell_undelivered_senders',
+		kind: 'notice',
+		action: 'notify_undelivered_sender',
 		check_name: 'x',
 		enabled: true,
 		daily_limit: 5,
@@ -128,13 +162,90 @@ describe('repair steps', () => {
 describe('steers and evidence refs', () => {
 	it('describes the closed set of steers', () => {
 		expect(
-			describeSteer({ type: 'pause_remedy', name: 'close_orphan_launch', until: 'tomorrow' })
+			describeSteer({ type: 'pause_remedy', name: 'tell_undelivered_senders', until: 'tomorrow' })
 		).toMatchObject({
 			icon: 'pause',
-			title: 'Paused: Close orphan launch',
+			title: 'Paused: Tell undelivered senders',
 			detail: 'Until tomorrow'
 		});
 		expect(describeSteer({ type: 'surprise' }).icon).toBe('other');
+		expect(describeSteer({ type: 'pause_remedy', name: 'x' }).links).toEqual([]);
+	});
+
+	it('describes pinning, unpinning and the order of a cause, linking its row', () => {
+		expect(describeSteer({ kind: 'pin_cause', cause_id: 19 })).toEqual({
+			icon: 'pin',
+			title: 'Pin cause 19',
+			detail: 'A pinned cause comes before every unpinned one.',
+			links: [{ text: 'Cause 19', href: '#cause-19' }]
+		});
+		expect(describeSteer({ kind: 'unpin_cause', cause_id: 19 }).title).toBe('Unpin cause 19');
+		expect(
+			describeSteer({ kind: 'set_cause_priority', cause_id: 19, priority: 12.5 })
+		).toMatchObject({
+			icon: 'order',
+			title: 'Set the order of cause 19',
+			detail: 'Ranked as 12.5 instead of by the formula.'
+		});
+		expect(
+			describeSteer({ kind: 'set_cause_priority', cause_id: 19, priority: null })
+		).toMatchObject({
+			title: 'Reset the order of cause 19',
+			detail: 'The formula decides its place again.'
+		});
+	});
+
+	it('describes a merge and a separate, naming every cause', () => {
+		expect(describeSteer({ kind: 'merge_causes', into: 19, cause_ids: [298, 307] })).toMatchObject({
+			icon: 'merge',
+			title: 'Merge causes 298 and 307 into 19',
+			links: [
+				{ text: 'Cause 19', href: '#cause-19' },
+				{ text: 'Cause 298', href: '#cause-298' },
+				{ text: 'Cause 307', href: '#cause-307' }
+			]
+		});
+		expect(describeSteer({ kind: 'merge_causes', into: 19, cause_ids: [298] }).title).toBe(
+			'Merge cause 298 into 19'
+		);
+		expect(describeSteer({ kind: 'merge_causes', into: 1, cause_ids: [2, 3, 4] }).title).toBe(
+			'Merge causes 2, 3 and 4 into 1'
+		);
+		// A merge id is not a cause id, so there is no row to link.
+		expect(describeSteer({ kind: 'separate_merge', merge_id: 5 })).toMatchObject({
+			icon: 'separate',
+			title: 'Separate merge 5',
+			links: []
+		});
+	});
+
+	it('describes grouping and ungrouping', () => {
+		expect(
+			describeSteer({ kind: 'group_causes', name: 'slow memory queries', cause_ids: [19, 318] })
+		).toMatchObject({
+			icon: 'group',
+			title: 'Put causes 19 and 318 in the group slow memory queries',
+			links: [
+				{ text: 'Cause 19', href: '#cause-19' },
+				{ text: 'Cause 318', href: '#cause-318' }
+			]
+		});
+		expect(describeSteer({ kind: 'group_causes', name: 'mail', cause_ids: [7] }).title).toBe(
+			'Put cause 7 in the group mail'
+		);
+		expect(describeSteer({ kind: 'ungroup_causes', cause_ids: [19, 318] }).title).toBe(
+			'Take causes 19 and 318 out of their group'
+		);
+		expect(describeSteer({ kind: 'ungroup_causes', cause_ids: [19] }).title).toBe(
+			'Take cause 19 out of its group'
+		);
+	});
+
+	it('still reads a cause steer whose ids are missing or malformed', () => {
+		expect(describeSteer({ kind: 'pin_cause' })).toMatchObject({ title: 'Pin causes', links: [] });
+		expect(
+			describeSteer({ kind: 'group_causes', name: 'x', cause_ids: [19, 'a', null] }).title
+		).toBe('Put cause 19 in the group x');
 	});
 
 	it('links sessions, requests and problems, and leaves files as labels', () => {
@@ -202,11 +313,23 @@ describe('follow-ups', () => {
 		const f = followupFixture({
 			state: 'handed_off',
 			attempts: 2,
-			fixer_machine: 'omit',
+			fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+			fixer_machine_name: 'omit',
 			handed_off_at: null
 		});
 		expect(followupLine(f, limits)).toBe('omit, attempt 2 of 3.');
 		expect(followupLine(f, null)).toBe('omit, attempt 2.');
+	});
+
+	it('names an unnamed fixer machine by its short uuid', () => {
+		const f = followupFixture({
+			state: 'handed_off',
+			attempts: 1,
+			fixer_machine_uuid: '5e7a1c90-3b2d-4f68-9a41-d2c8e6b0f317',
+			fixer_machine_name: null,
+			handed_off_at: null
+		});
+		expect(followupLine(f, null)).toBe('5e7a1c90, attempt 1.');
 	});
 
 	it('writes the state line for each state', () => {
@@ -234,5 +357,78 @@ describe('follow-ups', () => {
 		expect(followupTooltip('open', limits)).toContain('at most 3 a day');
 		expect(followupTooltip('filed', limits)).toContain('at most 2 a day');
 		expect(followupTooltip('open')).not.toContain('at most');
+	});
+});
+
+describe('evidenceFigures', () => {
+	it('names a figure once, keeps the window one, groups thousands and leads with four', () => {
+		const figures = evidenceFigures({
+			blocks_per_call: 1099607,
+			window_blocks_per_call: 1099607,
+			calls: 28,
+			window_calls: 28,
+			max_ms: 4655.7,
+			mean_ms: 3278.5,
+			mean_ms_since_counted: 3278.5,
+			window_mean_ms: 3278.5,
+			rows_per_call: 13
+		});
+		expect(figures.slice(0, 4)).toEqual(['mean 3.3 s', 'max 4.7 s', '28 calls', '13 rows a call']);
+		expect(figures).toHaveLength(5);
+		expect(figures).toContain('1,099,607 blocks a call');
+	});
+});
+
+describe('evidenceFigures calls', () => {
+	it('says the all-time count is the count in all, not a second count of calls', () => {
+		const figures = evidenceFigures({ window_calls: 118, calls: 5061, calls_per_hour: 141.6 });
+		expect(figures).toContain('118 calls');
+		expect(figures).toContain('5,061 in all');
+		expect(figures.filter((f) => f.endsWith('calls'))).toEqual(['118 calls']);
+	});
+});
+
+describe('evidenceFigures wording', () => {
+	it('says a repair stopped by its reason, and left-undone against its total', () => {
+		expect(
+			evidenceFigures({ repair_id: 98, state: 'gate_failed', reason: 'measured as regression' })
+		).toEqual(['measured as regression']);
+		expect(evidenceFigures({ left_undone: 1841, total: 2164 })).toEqual([
+			'1,841 of 2,164 left undone'
+		]);
+		expect(resourceDisplay(null, '98', 'wright_repairs', { state: 'gate_failed' }).text).toBe(
+			'Repair 98 · gate failed'
+		);
+	});
+});
+
+describe('evidenceFigures units', () => {
+	it('puts the value first and joins failures with their sessions', () => {
+		expect(evidenceFigures({ calls_per_hour: 60, rows: 511, total_ms: 166652 })).toEqual([
+			'60 calls an hour',
+			'511 rows',
+			'total 2 min 47 s'
+		]);
+		expect(evidenceFigures({ failures: 20, sessions: 20, window_hours: 24 })).toEqual([
+			'20 failures in 20 sessions',
+			'last 24 h'
+		]);
+		expect(evidenceFigures({ reads_per_write: 177, left_undone: 9 })).toEqual([
+			'177 reads per write',
+			'9 left undone'
+		]);
+	});
+});
+
+describe('evidenceFigures windows and lessons', () => {
+	it('writes every window key one way', () => {
+		expect(evidenceFigures({ window_minutes: 60 })).toEqual(['last 60 min']);
+		expect(evidenceFigures({ window_hours: 72 })).toEqual(['last 72 h']);
+		expect(evidenceFigures({ window: '24 hours' })).toEqual(['last 24 h']);
+		expect(evidenceFigures({ window_days: 14 })).toEqual(['last 14 days']);
+	});
+
+	it('says lessons and of_lessons as one figure', () => {
+		expect(evidenceFigures({ lessons: 53, of_lessons: 267 })).toEqual(['53 of 267 lessons']);
 	});
 });

@@ -47,11 +47,11 @@
 			collapseStore.toggle(agentOpenKey(agentId));
 			return;
 		}
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy-mutate-reassign pattern: `next` is a throwaway local, never read while being mutated; reactivity comes from replacing `expandedAgentsLocal` below, not from in-place mutation
-		const next = new Set(expandedAgentsLocal);
-		if (next.has(agentId)) next.delete(agentId);
-		else next.add(agentId);
-		expandedAgentsLocal = next;
+		expandedAgentsLocal = new Set(
+			expandedAgentsLocal.has(agentId)
+				? [...expandedAgentsLocal].filter((v) => v !== agentId)
+				: [...expandedAgentsLocal, agentId]
+		);
 	}
 
 	let allRuns = $state<WorkflowRunDto[]>([]);
@@ -157,9 +157,9 @@
 			{:else if errorMessage}
 				<span class="wf-header__title wf-header__title--error">Workflow (error)</span>
 			{:else if run === null}
-				<span class="wf-header__title wf-header__title--missing"
-					>Workflow run (req #{parentRequestId})</span
-				>
+				<span class="wf-header__title wf-header__title--missing">
+					Workflow run (req #{parentRequestId})
+				</span>
 			{:else}
 				<span class="wf-header__title">{runLabel(run)}</span>
 				{#if run.phases.length > 0}
@@ -247,16 +247,14 @@
 										{/if}
 										<span class="wf-agent-id" title={agent.agent_id}>{agent.agent_id}</span>
 										{#if agent.gaps_count > 0}
-											<span class="wf-gaps" aria-label="{agent.gaps_count} gaps"
-												>{agent.gaps_count} gap{agent.gaps_count === 1 ? '' : 's'}</span
-											>
+											<span class="wf-gaps" aria-label="{agent.gaps_count} gaps">
+												{agent.gaps_count} gap{agent.gaps_count === 1 ? '' : 's'}
+											</span>
 										{/if}
 										{#if agent.request_ids.length > 0}
-											<span class="wf-req-count"
-												>{agent.request_ids.length} req{agent.request_ids.length === 1
-													? ''
-													: 's'}</span
-											>
+											<span class="wf-req-count">
+												{agent.request_ids.length} req{agent.request_ids.length === 1 ? '' : 's'}
+											</span>
 										{/if}
 									</div>
 									{#if agent.summary}
@@ -276,8 +274,10 @@
 																	`sessions/${encodeURIComponent(sessionId)}/requests/${rid}` as `sessions/${string}/requests/${string}`
 																)}
 																class="wf-req-link"
-																aria-label="Open request #{rid}">#{rid}</a
+																aria-label="Open request #{rid}"
 															>
+																#{rid}
+															</a>
 														{/each}
 													</span>
 												</div>
@@ -453,7 +453,7 @@
 
 	.wf-status {
 		padding: 12px 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -468,7 +468,7 @@
 
 	.wf-description {
 		padding: 8px 16px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		border-bottom: 1px solid var(--border-subtle);
 		white-space: pre-wrap;
@@ -487,7 +487,6 @@
 		gap: 6px;
 		padding: 8px 12px 8px 14px;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--border-subtle);
 	}
 
 	.wf-agent-row:last-child {
@@ -595,7 +594,7 @@
 	}
 
 	.wf-agent-summary {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -689,7 +688,7 @@
 
 	.wf-transcript__empty {
 		padding: 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}

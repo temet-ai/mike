@@ -35,7 +35,7 @@ async fn knowledge_search_preserves_project_scope_and_filters() -> anyhow::Resul
 #[tokio::test]
 async fn knowledge_location_registration_forwards_machine_identity() -> anyhow::Result<()> {
     let server = MockServer::start().await;
-    let args = json!({"project":"p", "machine_uuid":"m", "machine_name":"Mac", "root_path":"/Users/dev/app"});
+    let args = json!({"project":"p", "machine_uuid":"m", "root_path":"/Users/dev/app"});
     Mock::given(method("POST"))
         .and(path("/api/knowledge/locations"))
         .and(body_json(&args))

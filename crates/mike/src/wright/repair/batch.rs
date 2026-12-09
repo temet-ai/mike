@@ -1,12 +1,12 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::Path;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 
 use super::batch_land::{BatchEnd, land};
 use super::port::RepairEngineer;
 use super::runner::CommandRunner;
-use super::worktree::{self, batch_branch};
+use super::worktree::{self, BATCH_BRANCH};
 use super::{RepairContext, batch_states};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::wright::FixBatchRow;
@@ -33,6 +33,17 @@ where
     Ok(closed.len())
 }
 
+pub(super) async fn limited<R, E, B>(
+    ctx: &RepairContext<R, E, B>,
+) -> Result<Option<DateTime<Utc>>, PersistError> {
+    let until = ctx.persist.web().wright_engineer_blocked_until().await?;
+    Ok(until.filter(|until| *until > Utc::now()))
+}
+
+fn needs_engineer(row: &FixBatchRow) -> bool {
+    row.state == batch_states::GATING && row.gate_exit.is_some_and(|exit| exit != 0)
+}
+
 pub(super) async fn land_due<R, E, B>(
     ctx: &RepairContext<R, E, B>,
 ) -> Result<Vec<(i64, BatchEnd)>, PersistError>
@@ -45,8 +56,12 @@ where
         .web()
         .wright_fix_batches_to_land(ctx.machine)
         .await?;
+    let waiting = due.iter().any(needs_engineer) && limited(ctx).await?.is_some();
     let mut ended = Vec::new();
     for row in due {
+        if waiting && needs_engineer(&row) {
+            continue;
+        }
         if ctx.stopping() && !ended.is_empty() {
             break;
         }
@@ -68,15 +83,23 @@ where
     if older.is_some_and(|batch| batch.day < today) {
         return Ok(None);
     }
-    let branch = batch_branch(today);
-    let path = ctx.repo.batch_dir(today);
+    let shared = ctx.repo.batch_dir().display().to_string();
+    let landing = web.wright_fix_batches_to_land(ctx.machine).await?;
+    if landing
+        .iter()
+        .any(|batch| batch.day < today && batch.worktree == shared)
+    {
+        return Ok(None);
+    }
     let row = web
-        .ensure_wright_fix_batch(today, &branch, &path.display().to_string(), ctx.machine)
+        .ensure_wright_fix_batch(today, BATCH_BRANCH, &shared, ctx.machine)
         .await?;
     if row.state != batch_states::OPEN {
         return Ok(None);
     }
-    match worktree::open_batch(&ctx.runner, &ctx.repo, &path, &branch, &row.branch).await {
+    let path = Path::new(&row.worktree);
+    let first = row.branches.first().unwrap_or(&row.branch);
+    match worktree::open_batch(&ctx.runner, &ctx.repo, path, first, &row.branch).await {
         Ok(_) => Ok(Some(row)),
         Err(reason) => {
             tracing::warn!(batch = row.id, %reason, "wright repair: today's batch worktree could not be opened");

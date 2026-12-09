@@ -18,7 +18,7 @@ fn malformed_tags_are_ignored() {
 fn held_tags_carry_the_revision_when_the_tag_has_one() {
     let body = b"[lesson:12 rev:3] a [lesson:7] b [lesson:12 rev:3] again [lesson:12 rev:4] c";
     assert_eq!(
-        held_lesson_tags(body, &crate::conversation::WHOLE_BODY),
+        held_lesson_tags(body),
         vec![
             HeldTag {
                 id: 12,
@@ -40,11 +40,8 @@ fn held_tags_carry_the_revision_when_the_tag_has_one() {
 #[test]
 fn malformed_revisions_are_ignored() {
     assert!(
-        held_lesson_tags(
-            b"[lesson:5 rev:] [lesson:5 rev:x] [lesson:5 rev:2 [lesson:5 rev]",
-            &crate::conversation::WHOLE_BODY
-        )
-        .is_empty()
+        held_lesson_tags(b"[lesson:5 rev:] [lesson:5 rev:x] [lesson:5 rev:2 [lesson:5 rev]")
+            .is_empty()
     );
 }
 
@@ -112,27 +109,23 @@ fn already_present_names_routed_and_held_lessons() {
     let mut snapshot = snapshot();
     if let Some(lesson) = snapshot
         .by_project
-        .get_mut("/repo")
+        .get_mut(&1)
         .and_then(|lessons| lessons.get_mut(1))
     {
         lesson.route = LessonRoute::Covered;
     }
-    assert_eq!(already_present_ids(&snapshot, "s1", "/repo"), vec![2]);
+    assert_eq!(already_present_ids(&snapshot, "s1", Some(1)), vec![2]);
     snapshot.relevance.holdings().hold("s1", &[(1, 1)]);
-    assert_eq!(already_present_ids(&snapshot, "s1", "/repo"), vec![1, 2]);
-    assert_eq!(already_present_ids(&snapshot, "s2", "/repo"), vec![2]);
+    assert_eq!(already_present_ids(&snapshot, "s1", Some(1)), vec![1, 2]);
+    assert_eq!(already_present_ids(&snapshot, "s2", Some(1)), vec![2]);
 }
 
 #[test]
 fn tagged_in_body_maps_tags_to_held_revisions() {
     let snapshot = snapshot();
-    let whole = &crate::conversation::WHOLE_BODY;
     let body = b"{\"text\":\"[lesson:1 rev:1] a [lesson:2 rev:9] b [lesson:77] c\"}";
-    assert_eq!(
-        tagged_in_body(&snapshot, "s1", "/repo", body, whole),
-        vec![(1, 1)]
-    );
-    assert!(tagged_in_body(&snapshot, "s1", "/repo", b"{}", whole).is_empty());
+    assert_eq!(tagged_in_body(&snapshot, Some(1), body), vec![(1, 1)]);
+    assert!(tagged_in_body(&snapshot, Some(1), b"{}").is_empty());
 }
 
 #[test]
@@ -142,15 +135,12 @@ fn client_held_keeps_only_versions_that_match_the_current_text() {
     let mut versions: std::collections::HashMap<i64, String> =
         given.iter().map(|l| (l.id, l.revision.clone())).collect();
     versions.insert(2, "obsolete".into());
-    assert_eq!(
-        client_held(&snapshot, "s1", "/repo", &versions),
-        vec![(1, 1)]
-    );
+    assert_eq!(client_held(&snapshot, Some(1), &versions), vec![(1, 1)]);
 }
 
 fn snapshot() -> LessonSnapshot {
     LessonSnapshot::from_pairs([(
-        "/repo".to_owned(),
+        1,
         vec![
             (
                 "correction".to_owned(),
@@ -168,7 +158,7 @@ fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'
     PromptLessons {
         snapshot,
         session_id: "s1",
-        project_path: "/repo",
+        project_id: Some(1),
         prompt: "",
         held,
         held_versions: None,
@@ -183,8 +173,14 @@ fn lessons_for_a_prompt_carry_their_ids_and_are_given_once() {
     let snapshot = snapshot();
     let first = select_for_prompt(request(&snapshot, &[]));
     assert_eq!(first.len(), 2);
+    assert_eq!(select_for_prompt(request(&snapshot, &[])).len(), 2);
+    snapshot
+        .relevance
+        .holdings()
+        .hold("s1", &[(first[0].id, first[0].rev)]);
     let second = select_for_prompt(request(&snapshot, &[]));
-    assert!(second.is_empty());
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id, first[1].id);
 }
 
 #[test]
@@ -192,7 +188,6 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
     let snapshot = snapshot();
     let first = select_for_prompt(request(&snapshot, &[]));
     let versions = first.iter().map(|l| (l.id, l.revision.clone())).collect();
-    snapshot.relevance.forget_session("s1");
     let mut held = request(&snapshot, &[]);
     held.held_versions = Some(&versions);
     assert!(select_for_prompt(held).is_empty());
@@ -200,7 +195,7 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
     let mut refresh = request(&snapshot, &[]);
     refresh.held_versions = Some(&stale);
     assert_eq!(select_for_prompt(refresh).len(), 2);
-    snapshot.relevance.forget_session("s1");
+    snapshot.relevance.holdings().forget("s1");
     assert_eq!(select_for_prompt(request(&snapshot, &[])).len(), 2);
 }
 
@@ -208,7 +203,7 @@ fn changed_revision_and_compaction_can_refresh_retained_lessons() {
 fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -> anyhow::Result<()>
 {
     let snapshot = LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![
             (
                 "database migration rollout",
@@ -218,7 +213,7 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
             ("CSS animation timing", Some("motion"), true),
         ],
     );
-    let topics = catalog_for_prompt(&snapshot, "s1", "/repo", "review database migration");
+    let topics = catalog_for_prompt(&snapshot, "s1", Some(1), "review database migration");
     assert_eq!(topics, ["database-migrations"]);
     Ok(())
 }
@@ -226,10 +221,10 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
 #[test]
 fn a_prompt_matching_no_topic_names_none() {
     let snapshot = LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![("CSS animation timing", Some("motion"), true)],
     );
-    assert!(catalog_for_prompt(&snapshot, "s1", "/repo", "rename the config field").is_empty());
+    assert!(catalog_for_prompt(&snapshot, "s1", Some(1), "rename the config field").is_empty());
 }
 
 #[test]
@@ -237,7 +232,7 @@ fn lessons_the_client_holds_are_not_sent_again() {
     let snapshot = snapshot();
     let all = select_for_prompt(request(&snapshot, &[]));
     let fresh = LessonSnapshot::from_pairs([(
-        "/repo".to_owned(),
+        1,
         vec![
             (
                 "correction".to_owned(),
@@ -274,7 +269,7 @@ fn delivered_texts(snapshot: &LessonSnapshot) -> Vec<String> {
 #[test]
 fn topiced_lesson_without_an_installed_skill_is_delivered_in_content_only_mode() {
     let snapshot = LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![
             ("untopiced lesson", None, false),
             ("topiced lesson with no skill", Some("deploys"), false),
@@ -289,7 +284,7 @@ fn topiced_lesson_without_an_installed_skill_is_delivered_in_content_only_mode()
 #[test]
 fn topiced_lesson_with_an_installed_skill_is_withheld_in_content_only_mode() {
     let snapshot = LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![
             ("untopiced lesson", None, false),
             ("topiced lesson with a skill", Some("migrations"), true),
@@ -305,7 +300,7 @@ fn topiced_lesson_with_an_installed_skill_is_withheld_in_content_only_mode() {
 #[test]
 fn withheld_topiced_lesson_is_delivered_when_content_only_is_off() {
     let snapshot = LessonSnapshot::from_topic_fixtures(
-        "/repo",
+        1,
         vec![("topiced lesson with a skill", Some("migrations"), true)],
     );
     let delivered = select_for_prompt(request(&snapshot, &[]));

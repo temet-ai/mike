@@ -63,6 +63,17 @@ impl RequestStore {
     }
 
     async fn ensure_stub_row(ctx: &SnapshotContext, request_id: RequestId) -> bool {
+        if ctx.req.capture_writes.stub_row {
+            if let Err(e) = ctx.persist.write_terminal_backstop(&ctx.req).await {
+                tracing::warn!(
+                    request_id = %request_id,
+                    session_id = %ctx.req.session_id,
+                    error = %e,
+                    "the terminal retry of failed live writes failed; the snapshot still runs"
+                );
+            }
+            return true;
+        }
         match ctx
             .persist
             .insert_request_initial(&ctx.req, true, IdMode::Ensure)
@@ -153,9 +164,11 @@ impl RequestStore {
 
     fn spawn_embed_for_closed_turn(ctx: &SnapshotContext, turn_id: i64) {
         let Some((service, permits)) = ctx.embedding.clone() else {
+            ctx.persist.note_turn_embed_owed();
             return;
         };
         if !service.is_available() {
+            ctx.persist.note_turn_embed_owed();
             return;
         }
         match permits.try_acquire_owned() {
@@ -175,6 +188,7 @@ impl RequestStore {
                 });
             }
             Err(_) => {
+                ctx.persist.note_turn_embed_owed();
                 tracing::debug!(
                     session_id = %ctx.req.session_id,
                     turn_id,
@@ -196,3 +210,7 @@ impl RequestStore {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "terminal_snapshot_tests.rs"]
+mod tests;

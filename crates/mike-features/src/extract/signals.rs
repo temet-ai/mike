@@ -6,6 +6,7 @@ use super::request::{self, TurnOrigin, TurnType};
 use crate::extract::headers::{is_sensitive_header, mask_header_value};
 use crate::proxy::handler::{MAX_HEADER_BYTES, MAX_HEADERS};
 use crate::state::AppState;
+use crate::store::persistence::session_tree::RequestPlace;
 use crate::types::RequestParams;
 
 #[derive(Debug, Clone)]
@@ -26,8 +27,35 @@ pub struct RequestSignals {
     pub dropped_header_count: usize,
     pub dropped_header_bytes: usize,
     pub claude_code_agent_id: Option<String>,
-    pub project_path: String,
+    pub cwd: String,
+    pub place: Option<RequestPlace>,
     pub mutation_exempt: bool,
+}
+
+impl RequestSignals {
+    pub fn project_id(&self) -> Option<i64> {
+        self.place.map(|place| place.project_id)
+    }
+}
+
+pub fn session_place(state: &AppState, session_id: &str, cwd: &str) -> Option<RequestPlace> {
+    if let Some(place) = state.session_places.place(session_id) {
+        return Some(place);
+    }
+    if cwd.is_empty() {
+        return None;
+    }
+    let found = state.persist()?.location_index().locate(cwd, None)?;
+    let place = RequestPlace {
+        project_id: found.project_id,
+        location_uuid: Some(found.location_uuid),
+    };
+    state.session_places.set_place(session_id.to_owned(), place);
+    Some(place)
+}
+
+pub fn session_project(state: &AppState, session_id: &str, cwd: &str) -> Option<i64> {
+    session_place(state, session_id, cwd).map(|place| place.project_id)
 }
 
 struct BasicFields {
@@ -126,8 +154,8 @@ impl RequestSignals {
 
         let (request_headers, dropped_header_count, dropped_header_bytes) =
             capture_request_headers(parts);
-        let project_path =
-            derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
+        let cwd = derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
+        let place = session_place(state, &session_id, &cwd);
         let mutation_exempt = crate::extract::headers::is_mutation_exempt_client(&parts.headers);
 
         Ok(Self {
@@ -147,7 +175,8 @@ impl RequestSignals {
             dropped_header_count,
             dropped_header_bytes,
             claude_code_agent_id,
-            project_path,
+            cwd,
+            place,
             mutation_exempt,
         })
     }
@@ -323,14 +352,10 @@ fn extract_claude_code_agent_id(parts: &Parts) -> Option<String> {
 }
 
 fn derive_project_signals(json_body: Option<&Value>, system_prompt: Option<&str>) -> String {
-    let mut message_sources: Vec<&str> = Vec::new();
-    if let Some(b) = json_body {
-        message_sources.extend(request::collect_project_scan_sources(b));
-    }
-    request::extract_project(request::ProjectSignals {
+    request::extract_project(request::ProjectSignals::from_request(
         system_prompt,
-        message_sources,
-    })
+        json_body,
+    ))
     .unwrap_or_default()
 }
 

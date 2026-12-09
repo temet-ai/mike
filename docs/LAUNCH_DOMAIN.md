@@ -2,7 +2,7 @@
 title: Launch Domain
 status: active
 created: 2026-09-17
-updated: 2026-11-06
+updated: 2026-12-08
 summary: mike's own terminal launcher — the TerminalBackend trait and its adapters, the mike spawn CLI verbs, the spawn_session/list_launches/kill_session MCP tools, how a launch's lifecycle is observed, and how mike runs a fleet of launched sessions.
 ---
 
@@ -91,7 +91,7 @@ Eight verbs, all in `crates/mike-launch/src/launch/cli/`:
 
 | Verb | Does |
 |---|---|
-| `open <folder> [placement] [flags] [claude args]` | Opens a terminal surface in `folder` and starts `claude` in it with a preassigned session id. |
+| `open <folder> [placement] [flags] [agent args]` | Opens a terminal surface with a preassigned Mike session id. Defaults to Claude; `--runtime codex` selects a fresh interactive Codex session. |
 | `kill --session <uuid>` | Closes the surface hosting `<uuid>`, and only that one; a second call is an exit-0 no-op. |
 | `list [--run <id>]` | One line per surface the backend hosts, joined against the ledger's open launches, newest launch first; unmatched surfaces follow in surface-ref order. `--run` scopes to one run's seats. |
 | `doctor` | Runs every dependency check for a launch (backend, sidecar, CA certificate, the `claude` binary, the inspect API, the database) with the remedy beside each failure. |
@@ -107,6 +107,7 @@ argument kept in order; a literal `--` forwards the rest verbatim. The shared fl
 
 | Flag | Verbs | What it does |
 |---|---|---|
+| `--runtime <claude\|codex>` | open | Selects the runtime; defaults to Claude. Codex uses its own arguments, compact hook/telemetry setup and model proxy route, without Claude Remote Control. Provider arguments after `--` are passed verbatim. |
 | `--tab` | open, warm, fork | Tab placement — what a launch gets when no placement flag is given. Mutually exclusive with `--split`. |
 | `--split <l\|r\|u\|d>` | open, warm, fork | Split placement in that direction. A backend without split support ignores it and reports what it actually did in the launch's `actual_placement`. |
 | `--panel` | open, warm, fork | Panel placement. Unlike `--split`, it may be combined with `--tab`. |
@@ -135,6 +136,13 @@ argument kept in order; a literal `--` forwards the rest verbatim. The shared fl
 
 The legacy `-m <model>` and `-p`/`--prompt` forms are rejected with a usage error rather than
 being passed through to claude.
+
+Codex uses the same backend selection as Claude. Herdr starts it with
+`agent start --kind codex`. Its native thread ID is resolved through Mike's inspect
+API for list, find and kill; it is not interpreted as a Mike UUID. Until that binding
+has been observed, `kill --session` cannot confirm the pane's identity and leaves it
+open. The final close check resolves the current thread again to protect a replacement
+session in the same pane.
 
 When `open`, `warm`, `fork` or `spawn_session` names a recorded `fleet-<slug>-<8 hex digits>`
 run and supplies a role or seat, it inherits the fleet's effective seat settings before opening:
@@ -338,6 +346,29 @@ process under it can still take on the order of ten to twenty seconds to exit af
 is gone, so `list_launches`/`mike spawn list` reporting the surface closed is not by itself proof
 the process has too.
 
+### How a session ends
+
+A session's end is recorded on its own row, `sessions.sessions.ended_at` and `ended_reason`, and read
+through the view `sessions.session_lifecycle`, which also says whether it is `active`, `open`, `idle` or
+`ended` (temet-ai/mike#626; [`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state)). To find out
+why a launched session stopped, read `ended_reason` from the view rather than the launch's
+`close_reason`: the launch row says why the surface closed, the session row says what ended the
+session. Every writer below records its reason only when the view does not already read the session as
+ended, so the first reason of an end is kept, and a later request, heartbeat or registration reopens the
+session with no write. A writer that also releases the session's workspace registration ends the
+session first, in the same transaction or statement, so its own reason shows instead of `released`.
+
+| `ended_reason` | Written by | When |
+|---|---|---|
+| `released` | `end_workspace_registration` (`store/persistence/workspace/registration.rs`) | The session's SessionEnd hook ends its registration. The view also shows `released`, with no reason stored, when a binary from before #626 released the registration after the session's last activity |
+| `reaped_dead_pid` | The workspace reaper (`workspace_reaper.rs`, `workspace/reap_end.sql`) | The pid registered on this boot is no longer running |
+| `lease_lapsed` | The workspace reaper | The registration's lease expired more than `LAPSED_LEASE_GRACE` (24 hours) ago |
+| `lapsed` | The hourly `session_lifecycle_sweep` (`session_state/sweep.rs`) | Nothing (request, heartbeat or lease renewal) has been seen from the session for 24 hours |
+| `killed` | `kill::execute` (`launch/cli/kill.rs`), through the launch ledger's close (`record_launch_closed_ending`, or `POST /api/launch-ledger/launches/{id}/closed` with `ended: "killed"` when the CLI has no database connection) | `DELETE /api/launches/{session}`, `mike spawn kill` or MCP `kill_session` closed the session's surface; also the fleet's own kills through `kill_for_server` |
+| `launch_closed` | `record_launch_closed.sql` and `record_fleet_launch_closure.sql` (a launch closed without a kill, `mike fleet stop` included), and the gone-launch closure (`close_gone_launches`, `launch/gone_closure.rs`, run by the mailbox reaper) | The launch was recorded closed for any other reason, or closed because its session's registration was released or the session went quiet |
+| `budget_released` | `end_runtime_workspace_registration` (`store/persistence/runtime/identity_budget.rs`) | The runtime gives up a session's registration. Nothing calls it at this commit |
+| `runtime_ended` | `observation_write::apply` through `follow_runtime_lifecycle` (`store/persistence/session_state/record.rs`); migration `20261213100011` for Codex sessions recorded before #626 | A Codex observation reports the session's lifecycle as ended or failed. A later observation that reports it running clears this end |
+
 ## 4. Storage
 
 The `launch` Postgres schema (`launches`, `templates`, `runs`, `backend_validations`) is the
@@ -470,11 +501,11 @@ Named gate failures are matched against files committed at the gate's SHA and ro
 
 `POST /api/fleets/{fleet}/commit` (tool `fleet_commit`, command `mike fleet commit -m ...` in a launched pane, which knows its session from `MIKE_SESSION_ID` and its run from `MIKE_RUN_ID`) commits a seat's work without the shared index (`launch/fleet/commit.rs`). It takes the changed files the seat's task owns, excluding foreign-owned files even when the change record attributes them to that seat; an explicitly named file may override ownership with a warning, and a named folder skips foreign-owned files. It never refuses on a judgement. These come back as `warnings`: a path outside the task's files, a check failing in the committed files, the definition's `commit_check` failing on them (`commit_check.rs`: the declared command run with the committed files of the declared endings as arguments), and a committed `.rs` file that adds `mod <name>;` while neither `<name>.rs` nor `<name>/mod.rs` is in the commit's tree (`commit_modules.rs`).
 
-The commit is built from the current head plus only those paths in a private index under one lock per repository; `.git/hooks/pre-commit` runs against that index (only that file: a hook kept elsewhere through `core.hooksPath` is not run, because in a shared tree it would scan every seat's unfinished files). The commit carries a `Fleet-Seat` trailer, the branch moves only if the head is still the one read, the real index is refreshed for those paths, and mike pushes, merging first if the push is rejected. `commit_verify.rs` says how the commit was verified: it is proven when a declared reusable operation has already passed at the commit's own tree state and execution-policy identity; otherwise the `Fleet-Verified` trailer says it is not yet proven and mike checks it once it lands. A `result` note for the seat records the message, each file's added and deleted lines, how it was verified and the warnings (`commit_note.rs`).
+The commit is built from the current head plus only those paths in a private index under one lock per repository. The commit carries a `Fleet-Seat` trailer, the branch moves only if the head is still the one read, the real index is refreshed for those paths, and mike pushes, merging first if the push is rejected. `commit_verify.rs` says how the commit was verified: it is proven when a declared reusable operation has already passed at the commit's own tree state and execution-policy identity; otherwise the `Fleet-Verified` trailer says it is not yet proven and mike checks it once it lands. A `result` note for the seat records the message, each file's added and deleted lines, how it was verified and the warnings (`commit_note.rs`).
 
 The server often has no credentials for the remote, so a failed push comes back as `push_error` with git's own words, and the caller (the MCP bridge in the seat's session, or `mike fleet commit` in its pane) pushes from its own environment. When that push is refused because the remote holds commits the checkout does not, the caller fetches, asks `POST /api/fleets/{fleet}/integrate`, which merges `origin/<branch>` into the checkout under the commit lock and aborts the merge if it would touch a file a seat has not committed, then pushes again (`launch/fleet/push.rs`). Every launched process also carries `MIKE_SESSION_ID`, `MIKE_RUN_ID` and `MIKE_SEAT`.
 
-`define_fleet` accepts a linked git worktree as the fleet's `repo`; its seats launch there, commit hooks come from the main checkout's git directory, and the answer's `at_ready.notes` says once that the worktree lacks the main checkout's untracked project files. At ready mike runs `git push --dry-run origin <branch>`; when that fails for want of credentials and `gh` is logged in, it sets the checkout's `credential.https://github.com.helper` to `!gh auth git-credential` and tries once more, and a fleet that still cannot push does not go ready (`at_ready.machine` gives git's words). The once-only record of mike's own mail is the table `launch.told`, so a restart does not repeat a notice.
+`define_fleet` accepts a linked git worktree as the fleet's `repo`; its seats launch there, and the answer's `at_ready.notes` says once that the worktree lacks the main checkout's untracked project files. At ready mike runs `git push --dry-run origin <branch>`; when that fails for want of credentials and `gh` is logged in, it sets the checkout's `credential.https://github.com.helper` to `!gh auth git-credential` and tries once more, and a fleet that still cannot push does not go ready (`at_ready.machine` gives git's words). The once-only record of mike's own mail is the table `launch.told`, so a restart does not repeat a notice.
 
 ### The reference seat
 
@@ -506,7 +537,7 @@ Each fleet's pass runs the steps in `STEPS` (`launch/fleet/tick.rs`, called from
 
 Three model calls do what control seats did (`launch/fleet/leaves/`, prompts compiled in from `.claude/fleet/leaves/`). Each takes a typed input and returns an answer that must fit a strict schema (every property in `required`, no additional properties, because the transport refuses any other shape); an answer that does not fit is `LeafError::Invalid`, and a call the budget refuses is `LeafError::Refused`. The judge and the problem-solver run on the steerer's model and key (`leaves::model`, an OpenRouter client); without them a report is answered as unjudged and stays awaiting.
 
-- **The judge** decides product fit from the diff, the typed report, the task's brief, the criteria and open obligations, not from the worker's summary, and is called only after the floor passed (`LeafError::FloorNotPassed` otherwise). Its verdict is `pass`, `fail` or `check`: a `fail` carries `needed`, the one thing the worker must do next, which `verdict_recorded` records. `check` asks the checker one bounded question per missing fact, once, and the judge must then pass or fail. The `judge` step (`leaves/judge_pass.rs`) judges a task's newest `report_filed` with no `verdict_recorded`, once its `floor_passed` is recorded when the task declares `done_when`, at most two reports a tick and oldest first, inside the turn judge's share of the LLM governor's rate limit. A call the governor refuses is tried next tick; any other failure counts, and after five the seat is told once and the report waits until it is filed again. A `fleet_report` goes to an acceptance seat instead when the run's record seats one. The judge's `verdict_recorded` events are the task's acceptance in `mike fleet status` (`acceptance.rs`), and the seat is mailed the verdict with what a fail needs.
+- **The judge** decides product fit from the diff, the typed report, the task's brief, the criteria and open obligations, not from the worker's summary, and is called only after the floor passed (`LeafError::FloorNotPassed` otherwise). Its verdict is `pass`, `fail` or `check`: a `fail` carries `needed`, the one thing the worker must do next, which `verdict_recorded` records. `check` asks the checker one bounded question per missing fact, once, and the judge must then pass or fail. The `judge` step (`leaves/judge_pass.rs`) judges a task's newest `report_filed` with no `verdict_recorded`, once its `floor_passed` is recorded when the task declares `done_when`, at most two reports a tick and oldest first, inside the turn judge's share of the LLM governor's rate limit. A call the governor refuses is tried next tick; any other failure counts, and after five the seat is told once and the report waits until it is filed again. A `fleet_report` goes to an acceptance seat instead when the run's record seats one. The judge's `verdict_recorded` events are the task's acceptance in `mike fleet status` (`acceptance.rs`), and the seat is mailed a fail with what it needs; a pass is not mailed.
 - **The problem-solver** is handed a dossier (`solver.rs`) for one problem and decides it.
 
 A problem is opened by one of twelve triggers (`problems.rs`: `red_baseline`, `unowned_failure`, `unestablished`, `worker_question`, `disputed_fail`, `criterion_failed_thrice`, `stalled_seat`, `criterion_amended`, `budget_exhausted`, `all_seats_idle`, `environment_fault`, `predating_gate_failure`) and appends `problem_opened`. A decision is one of eleven kinds (`record_fault`, `instruct_seats`, `patch_definition`, `new_task`, `waive_obligation`, `amend_ruling`, `accept_substitute_proof`, `disregard_receipt`, `rerun_targeted`, `change_setting`, `escalate`) with a reason and the evidence read, and appends `problem_decided`. The solver is bounded: 3 decisions per problem, 40 turns and 60 minutes per problem, 20 problems per run; the third decision on a problem appends `problem_escalated`. The `problems` step calls `leaves::pass` (`leaves/pass.rs`), which hands each active problem's dossier to a `Solver` (`ModelSolver` in production) and appends the resulting events. `POST /api/fleets/{fleet}/decide` and the `fleet_decide` MCP tool (`crates/mike-mcp/src/tools/fleet_decide.rs`) record a manual decision and refuse a kind outside the eleven.
@@ -514,6 +545,12 @@ A problem is opened by one of twelve triggers (`problems.rs`: `red_baseline`, `u
 **Without control seats.** A fleet opens no coordinator, acceptance or observer session; the retrospective is on by default (`retrospective.enabled`, `retrospective.rs`). The tick's `close` step stops a running fleet through `shutdown::stop` once the status says every task is accepted and the run's record seats no coordinator or acceptance session. Setting `retrospective.enabled` schedules an independent retrospective after closure and replaces an in-run analyst with automatic tripwires; its default cannot edit code, and is described in the project's `.claude/fleet/observer-retro.md`. Its `MIKE_MCP_PROFILE=retrospective` server exposes the inspection and work-thread tools in `RETROSPECTIVE_TOOLS` (`crates/mike-mcp/src/profiles.rs`), rejects unlisted calls and binds its writes to the trusted process session. File changes by a retrospective require the definition's explicit bounded `write` authorization and a separate branch.
 
 **What the retrospective does and how it ends.** The definition's `retrospective` block says how it runs, with these defaults: `model` `sonnet`; `questions`, four fixed ones (effort split between real work and fleet machinery, instructions used or found noisy or contradictory, what was missing, the roughly ten-line system prompt the seat would want); `thread` `fleet-runs`; `issues_repo` `temet-ai/mike` (`null` files no issues). The session reads the run record, debriefs each worker seat with `claude -p --resume <seat-session> --fork-session --tools ""` asking those questions, adds one `finding` entry to the project's `thread` (creating it when absent) and files a GitHub issue for each fault in mike. Its tools are `Read`, `Glob`, `Grep` and `Bash` limited to `claude -p --resume`, `gh issue create|list|view` and the work-thread tools. When the session's process has ended, `retrospective_worker::cleanup` counts its captured requests (`fleet_seat_rows` for the retrospective run) and its `finding` entries on the thread (`retrospective_outcome.rs`): no requests, or no finding, sets the job's `problem`, the phase is `failed`, never `finished`, and the fleet's `created_by` session is mailed the reason. The next `define_fleet` answer in that project carries the newest five findings of the thread in `at_ready.previous_runs` (summary and `thread#ord` reference) with a line asking the author to say what the definition changes in answer (`api/fleet/previous_runs.rs`).
+
+**Retrospective launch, recovery and cleanup.** Before closing a run, mike durably saves `retrospective_job` in its definition: source host and run, final definition and roster, independent run/session IDs, phase, attempt count, next attempt time and any problem. The original fleet becomes `done` without waiting for retrospective analysis. The supervisor starts the saved job only after that transition on its recorded host; restarting that proxy resumes pending work. A renamed host requires inspecting and updating the saved host before retrying.
+
+Claims use the definition's compare-and-swap revision and a three-minute lease. Before any retry, the supervisor reads the existing launch by session ID. A known running or already-finished launch is never relaunched. A failed launch record alone does not prove that its process never started: prompt delivery can fail after startup. Without positive exit evidence, that job becomes `blocked` and retains its original session and checkout. Three attempts, exponential backoff and a shared circuit breaker bound transient admission failures before a launch is recorded. The launch ledger and terminal backend are not one transaction: a crash before the launch is recorded can cause an at-least-once retry, so write-capable work must check existing findings and changes before repeating them. An uncertain recorded launch or exhausted uncertain retry becomes `blocked`, with its problem visible in `retrospective_job`; inspect that session before authorizing a retry.
+
+The source checkout stays protected while the retrospective needs it. After a known process exit or a permanent pre-launch admission failure, normal guarded cleanup runs. Ambiguous or still-running processes retain the checkout. They do not keep the original fleet open. Findings are session notes tagged `fleet:<fleet id>` and `retrospective`; the independent run remains inspectable after cleanup. `finished` means the retrospective process ended, not that its recommendations passed a gate.
 
 ### Questions, tasks added during a run, and carry-over
 

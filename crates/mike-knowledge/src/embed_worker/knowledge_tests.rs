@@ -21,8 +21,11 @@ pub async fn source(handle: &PersistHandle, project: &str) -> anyhow::Result<Uui
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "test".into(),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             root_path: "/work".into(),
         })
         .await?;
@@ -64,7 +67,7 @@ async fn project_knowledge_semantic_worker_scope_revision_and_retry() -> anyhow:
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Semantic", Uuid::new_v4())
@@ -178,6 +181,7 @@ pub async fn embedding_server() -> (MockServer, EmbeddingService) {
         url: server.uri(),
         model: "test-model".into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     (server, service)
 }
@@ -214,6 +218,7 @@ async fn verify_retry(
         url: server.uri(),
         model: "new-model".into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     assert_eq!(
         handle

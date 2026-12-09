@@ -77,13 +77,24 @@
 <Story
 	name="Sequence"
 	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+		const wide = canvasElement.querySelector<HTMLElement>('[data-frame="wide"]')!;
+		const narrow = canvasElement.querySelector<HTMLElement>('[data-frame="narrow"]')!;
+		const canvas = within(wide);
+
+		// Narrow frame: the command takes the whole call cell on its own line and the request number is still shown.
+		const narrowCard = narrow.querySelector<HTMLElement>('[data-slot="timeline-tool-call"]')!;
+		const target = narrowCard.querySelector<HTMLElement>('.tcc-call__target')!;
+		const callCell = narrowCard.querySelector<HTMLElement>('.tcc-call')!;
+		await expect(target.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+			callCell.getBoundingClientRect().width * 0.95
+		);
+		await expect(within(narrow).getByText(/^#/)).toBeInTheDocument();
 
 		expect(canvas.getAllByText('Bash').length).toBeGreaterThan(0);
 		expect(canvas.getAllByText('Read').length).toBeGreaterThan(0);
 		expect(canvas.getAllByText('Edit').length).toBeGreaterThan(0);
 		expect(canvas.getByText('WebFetch')).toBeInTheDocument();
-		expect(canvas.getByText('mcp__mike__list_requests')).toBeInTheDocument();
+		expect(canvas.getAllByText('mike · list requests').length).toBeGreaterThan(0);
 		expect(canvas.getByText('SomeUnknownTool')).toBeInTheDocument();
 
 		expect(
@@ -120,6 +131,7 @@
 >
 	<div
 		style="display: flex; flex-direction: column; gap: 12px; max-width: 720px; padding: 16px; background: var(--surface-bg);"
+		data-frame="wide"
 	>
 		<ToolCallCard name="Bash" input={bashInput} operation="exec" />
 		<ToolCallCard name="Read" input={readInput} operation="read" />
@@ -134,6 +146,15 @@
 			running={false}
 			dim={false}
 			onOpenDrawer={onOpenDrawerSpy}
+		/>
+	</div>
+	<div style="width: 22.5rem; padding: 16px; background: var(--surface-bg);" data-frame="narrow">
+		<ToolCallCard
+			tool={denseToolUse}
+			requestNumber={7}
+			maxBytes={38000}
+			running={false}
+			dim={false}
 		/>
 	</div>
 </Story>

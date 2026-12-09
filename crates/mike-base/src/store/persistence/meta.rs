@@ -2,33 +2,6 @@ use std::time::Duration;
 
 use sqlx::postgres::types::PgInterval;
 
-use super::{PersistError, PersistHandle};
-
-impl PersistHandle {
-    pub async fn upsert_project_returning_id(
-        &self,
-        project_path: &str,
-    ) -> Result<i64, PersistError> {
-        let project_path = project_path.to_owned();
-        crate::metrics::time_db("upsert_project_returning_id", async move {
-            let now = chrono::Utc::now();
-            let project_id: i64 = sqlx::query_scalar(
-                "INSERT INTO projects.projects
-                     (project_path, display_name, first_seen, last_seen)
-                 VALUES ($1, $1, $2, $2)
-                 ON CONFLICT (project_path) DO SELECT
-                 RETURNING COALESCE(merged_into_id, id)",
-            )
-            .bind(&project_path)
-            .bind(now)
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(project_id)
-        })
-        .await
-    }
-}
-
 pub fn pg_interval_to_humantime(interval: PgInterval) -> Option<String> {
     let total_micros = (interval.months as i128) * 30 * 24 * 3_600 * 1_000_000
         + (interval.days as i128) * 24 * 3_600 * 1_000_000

@@ -158,9 +158,9 @@ pub async fn get_calibration(State(state): State<AppState>) -> Response {
         )
             .into_response();
     };
-    let toggle_on = state.feature_toggle_overlay.load().decisions;
+    let toggle_on = state.in_force.toggles().decisions;
     let has_key = state.decision_env().is_some();
-    let overlay = state.settings_overlay.load();
+    let overlay = state.in_force.settings();
     let since = Utc::now() - decisions_loop::WINDOW;
     let result = async {
         let scored = scores(persist, since).await?;

@@ -10,6 +10,7 @@ use super::usage::{LlmRole, LlmUsageSink, ROLE_COUNT, RoleSpend};
 use crate::settings::SettingsOverlay;
 
 pub mod limits;
+pub mod persist;
 pub mod reservation;
 pub mod window;
 
@@ -21,6 +22,7 @@ pub mod spend_tests;
 mod tests;
 
 pub use limits::{LimitSource, LimiterLimits};
+pub use persist::restore;
 pub use reservation::Reservation;
 use window::RoleWindow;
 
@@ -193,10 +195,10 @@ impl CallLimiter {
 
     pub fn install_runtime(
         &self,
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
+        in_force: crate::mike_state::InForce,
         sink: Option<Arc<dyn LlmUsageSink>>,
     ) {
-        self.source.store(Arc::new(LimitSource::Overlay(overlay)));
+        self.source.store(Arc::new(LimitSource::InForce(in_force)));
         self.set_spend_source(sink);
     }
 
@@ -247,8 +249,26 @@ impl CallLimiter {
         if let Some(refusal) = self.spend_refusal_for(role, &limits) {
             return Err(self.refuse_spend(role, refusal));
         }
+        self.admit_calls_at(role, reservation, &limits, now)
+    }
+
+    pub fn admit_unbilled(
+        &self,
+        role: LlmRole,
+        reservation: Option<&Reservation>,
+    ) -> Result<(), LlmError> {
+        self.admit_calls_at(role, reservation, &self.limits(), Instant::now())
+    }
+
+    fn admit_calls_at(
+        &self,
+        role: LlmRole,
+        reservation: Option<&Reservation>,
+        limits: &LimiterLimits,
+        now: Instant,
+    ) -> Result<(), LlmError> {
         let mut state = self.lock_state();
-        state.prepare(&limits, now);
+        state.prepare(limits, now);
         if reservation.is_some_and(|r| r.consume(role, state.epochs())) {
             return Ok(());
         }
@@ -380,7 +400,12 @@ impl CallLimiter {
 pub fn global_limiter() -> Arc<CallLimiter> {
     static GLOBAL: OnceLock<Arc<CallLimiter>> = OnceLock::new();
     GLOBAL
-        .get_or_init(|| Arc::new(CallLimiter::with_limits(LimiterLimits::compiled_defaults())))
+        .get_or_init(|| {
+            persist::saved(
+                CallLimiter::with_limits(LimiterLimits::compiled_defaults()),
+                "global",
+            )
+        })
         .clone()
 }
 
@@ -388,9 +413,10 @@ pub fn decisions_limiter(overlay: &SettingsOverlay) -> Arc<CallLimiter> {
     static DECISIONS: OnceLock<Arc<CallLimiter>> = OnceLock::new();
     let limiter = DECISIONS
         .get_or_init(|| {
-            Arc::new(CallLimiter::with_limits(LimiterLimits::for_decisions(
-                overlay,
-            )))
+            persist::saved(
+                CallLimiter::with_limits(LimiterLimits::for_decisions(overlay)),
+                "decisions",
+            )
         })
         .clone();
     limiter
@@ -426,11 +452,8 @@ impl LlmUsageSink for DecisionSpend {
     }
 }
 
-pub fn install_runtime(
-    overlay: Arc<ArcSwap<SettingsOverlay>>,
-    sink: Option<Arc<dyn LlmUsageSink>>,
-) {
-    global_limiter().install_runtime(overlay, sink);
+pub fn install_runtime(in_force: crate::mike_state::InForce, sink: Option<Arc<dyn LlmUsageSink>>) {
+    global_limiter().install_runtime(in_force, sink);
 }
 
 #[cfg(any(test, feature = "test-seams"))]

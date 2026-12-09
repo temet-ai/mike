@@ -2,6 +2,7 @@
 	import { getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { projectGraphHref, projectHref } from '$lib/projectHref';
 	import { UnfoldHorizontal } from '@lucide/svelte';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -63,18 +64,14 @@
 		if (id != null) void load(project.project_path, id);
 	}
 
-	const graphHref = $derived(
-		resolve(
-			`projects/${encodeURIComponent(project.project_path)}/graph` as `projects/${string}/graph`
-		)
-	);
+	const graphHref = $derived(resolve(projectGraphHref(project.project_uuid, project.project_path)));
 
 	function goToSession(id: string): void {
 		void goto(resolve(`sessions/${encodeURIComponent(id)}` as `sessions/${string}`));
 	}
 
-	function goToProject(path: string): void {
-		void goto(resolve(`projects/${encodeURIComponent(path)}` as `projects/${string}`));
+	function goToProject(projectUuid: string | null | undefined, path: string): void {
+		void goto(resolve(projectHref(projectUuid, path)));
 	}
 </script>
 
@@ -89,9 +86,9 @@
 	>
 		{#snippet headerActions()}
 			{#if data && data.centroid.present}
-				<span class="pep-meta"
-					>{data.nodes.length} of {data.centroid.session_count} sessions plotted</span
-				>
+				<span class="pep-meta">
+					{data.nodes.length} of {data.centroid.session_count} sessions plotted
+				</span>
 			{/if}
 			<a
 				href={graphHref}
@@ -102,52 +99,50 @@
 				<UnfoldHorizontal size={13} aria-hidden="true" />
 			</a>
 		{/snippet}
-		{#snippet children()}
-			<div class="pep-body">
-				{#if project.project_id == null}
-					<p class="pep-empty" data-slot="project-embedding-unavailable">
-						No session map available for this project yet.
-					</p>
-				{:else if loading && !data}
-					<div class="pep-skeleton" aria-hidden="true">
-						<div class="pep-skel-row"></div>
-						<div class="pep-skel-row pep-skel-row--short"></div>
+		<div class="pep-body">
+			{#if project.project_id == null}
+				<p class="pep-empty" data-slot="project-embedding-unavailable">
+					No session map available for this project yet.
+				</p>
+			{:else if loading && !data}
+				<div class="pep-skeleton" aria-hidden="true">
+					<div class="pep-skel-row"></div>
+					<div class="pep-skel-row pep-skel-row--short"></div>
+				</div>
+			{:else if error}
+				<LoadErrorBanner
+					title="Couldn't load the session map"
+					detail={error}
+					hint="The project embedding-graph endpoint may not be reachable yet."
+					onRetry={retry}
+				/>
+			{:else if data && !data.centroid.present}
+				<p class="pep-empty" data-slot="project-embedding-empty">
+					No embedded sessions for this project yet.
+				</p>
+			{:else if data}
+				<EmbeddingGraph {store} mode="compact" onOpenSession={goToSession} />
+				{#if data.sibling_projects.length > 0}
+					<div class="pep-siblings">
+						<span class="pep-siblings__label">Similar projects</span>
+						<ul class="pep-siblings__list">
+							{#each data.sibling_projects as sibling (sibling.project_id)}
+								<li>
+									<button
+										type="button"
+										class="pep-siblings__link"
+										onclick={() => goToProject(sibling.project_uuid, sibling.project_path)}
+									>
+										{sibling.project_path}
+										<span class="pep-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>
+									</button>
+								</li>
+							{/each}
+						</ul>
 					</div>
-				{:else if error}
-					<LoadErrorBanner
-						title="Couldn't load the session map"
-						detail={error}
-						hint="The project embedding-graph endpoint may not be reachable yet."
-						onRetry={retry}
-					/>
-				{:else if data && !data.centroid.present}
-					<p class="pep-empty" data-slot="project-embedding-empty">
-						No embedded sessions for this project yet.
-					</p>
-				{:else if data}
-					<EmbeddingGraph {store} mode="compact" onOpenSession={goToSession} />
-					{#if data.sibling_projects.length > 0}
-						<div class="pep-siblings">
-							<span class="pep-siblings__label">Similar projects</span>
-							<ul class="pep-siblings__list">
-								{#each data.sibling_projects as sibling (sibling.project_id)}
-									<li>
-										<button
-											type="button"
-											class="pep-siblings__link"
-											onclick={() => goToProject(sibling.project_path)}
-										>
-											{sibling.project_path}
-											<span class="pep-siblings__pct">{Math.round(sibling.similarity * 100)}%</span>
-										</button>
-									</li>
-								{/each}
-							</ul>
-						</div>
-					{/if}
 				{/if}
-			</div>
-		{/snippet}
+			{/if}
+		</div>
 	</SectionCard>
 </div>
 
@@ -212,7 +207,7 @@
 		display: block;
 		margin-bottom: var(--space-2, 8px);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
@@ -236,7 +231,7 @@
 		background: transparent;
 		border: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 		text-align: left;
 		cursor: pointer;

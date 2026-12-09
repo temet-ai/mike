@@ -7,7 +7,7 @@ WITH injections AS MATERIALIZED (
     JOIN memory.lessons l ON l.id = i.lesson_id
     LEFT JOIN projects.projects p ON p.id = l.project_id
     WHERE i.injected_at >= $2 AND i.injected_at < $3
-      AND p.project_path = $1
+      AND COALESCE(p.merged_into_id, p.id) = $1
 ), counts AS (
     SELECT i.lesson_id, count(*) AS recorded_injections,
            count(*) FILTER (WHERE t.id IS NULL OR NOT i.primary_lane) AS unattributed_injections

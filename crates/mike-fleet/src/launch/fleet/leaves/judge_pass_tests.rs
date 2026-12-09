@@ -155,7 +155,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (dir, repo) = scratch_repo().await?;
     let sha = git(&repo, &["rev-parse", "HEAD"], None)
         .await
@@ -313,12 +313,6 @@ async fn the_pass_judges_a_filed_report_from_its_note_and_then_has_nothing_pendi
     let model = Canned::new(vec![answer]);
     assert_eq!(f.judge(&model).await?.len(), 1);
     assert_eq!(f.verdicts().await?, 1);
-    assert!(
-        f.inbox()
-            .await?
-            .iter()
-            .any(|b| b.starts_with("[mike judge] PASS task P1"))
-    );
     assert!(
         f.judge(&model).await?.is_empty(),
         "a judged report is not judged again"

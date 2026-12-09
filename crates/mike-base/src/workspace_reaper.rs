@@ -1,12 +1,21 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
+use crate::change_feed::{ChangeFeed, Generation};
+use crate::session_state::EndReason;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::workspace::ReapCandidate;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 use crate::workspace::boot_id::CURRENT_BOOT_ID;
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("workspace_reaper", Cadence::Every(Duration::from_secs(120)));
 
 pub fn spawn_workspace_reaper(
     persist: Option<PersistHandle>,
+    feed: ChangeFeed,
     shutdown: CancellationToken,
     live_config: std::sync::Arc<crate::config::live::LiveConfig>,
     tracker: &tokio_util::task::TaskTracker,
@@ -17,12 +26,18 @@ pub fn spawn_workspace_reaper(
     };
     let Some(boot_id) = CURRENT_BOOT_ID.clone() else {
         log_not_spawning_no_boot_id();
+        crate::worker_state::declined(Some(&persist), WORKER, Skip::NoBootId);
         return;
     };
 
     log_spawned(reap_interval(&live_config).as_secs(), &boot_id);
 
-    tracker.spawn(run_reaper_loop(persist, boot_id, shutdown, live_config));
+    let reaper = Reaper {
+        persist,
+        feed,
+        boot_id,
+    };
+    tracker.spawn(run_reaper_loop(reaper, shutdown, live_config));
 }
 
 fn reap_interval(live_config: &crate::config::live::LiveConfig) -> Duration {
@@ -43,12 +58,19 @@ fn log_spawned(interval_secs: u64, boot_id: &str) {
     tracing::info!(interval_secs, boot_id = %boot_id, "workspace_reaper: spawned");
 }
 
-async fn run_reaper_loop(
+struct Reaper {
     persist: PersistHandle,
+    feed: ChangeFeed,
     boot_id: String,
+}
+
+async fn run_reaper_loop(
+    reaper: Reaper,
     shutdown: CancellationToken,
     live_config: std::sync::Arc<crate::config::live::LiveConfig>,
 ) {
+    let record = crate::worker_state::record(Some(&reaper.persist), WORKER).await;
+    let mut held = HeldCandidates::default();
     let mut wait = Duration::ZERO;
     loop {
         tokio::select! {
@@ -59,57 +81,149 @@ async fn run_reaper_loop(
                 break;
             }
             _ = tokio::time::sleep(wait) => {
-                sweep_once(&persist, &boot_id).await;
+                recorded_tick(&reaper, &mut held, &record).await;
                 wait = reap_interval(&live_config);
             }
         }
     }
 }
 
-const LAPSED_LEASE_GRACE: chrono::Duration = chrono::Duration::hours(24);
+async fn recorded_tick(
+    reaper: &Reaper,
+    held: &mut HeldCandidates,
+    record: &crate::worker_state::WorkerRecord,
+) {
+    record.started();
+    match tick(reaper, held).await {
+        Ok(reaped) => {
+            record
+                .ran(Ran::scheduled(!reaped, DueReason::Scheduled))
+                .await
+        }
+        Err(error) => {
+            record
+                .failed(error, Ran::scheduled(false, DueReason::Scheduled))
+                .await;
+        }
+    }
+}
+
+async fn tick(reaper: &Reaper, held: &mut HeldCandidates) -> Result<bool, &'static str> {
+    if held.needs_read(&reaper.feed, Instant::now()) {
+        let since = reaper.feed.generation();
+        match read_candidates(&reaper.persist, &reaper.boot_id).await {
+            Some(candidates) => held.replace(candidates, since, Instant::now()),
+            None => return Err("fetch_reap_candidates failed"),
+        }
+    }
+    let dead = held.dead(is_process_alive);
+    if dead.is_empty() {
+        return Ok(false);
+    }
+    if reap_and_log(&reaper.persist, &dead).await {
+        held.forget(&dead);
+        return Ok(true);
+    }
+    Err("reap_dead_registrations failed")
+}
+
+pub const LAPSE_RECHECK: Duration = Duration::from_secs(3600);
+
+const WATCHED: [RowChangedTable; 1] = [RowChangedTable::WorkspaceSessionRegistrations];
+
+#[derive(Debug, Default)]
+pub struct HeldCandidates {
+    candidates: Vec<ReapCandidate>,
+    since: Generation,
+    read_at: Option<Instant>,
+}
+
+impl HeldCandidates {
+    pub fn needs_read(&self, feed: &ChangeFeed, now: Instant) -> bool {
+        let Some(read_at) = self.read_at else {
+            return true;
+        };
+        !feed.is_fed()
+            || feed.changed_since(&WATCHED, self.since)
+            || now.saturating_duration_since(read_at) >= LAPSE_RECHECK
+    }
+
+    pub fn replace(&mut self, candidates: Vec<ReapCandidate>, since: Generation, now: Instant) {
+        self.candidates = candidates;
+        self.since = since;
+        self.read_at = Some(now);
+    }
+
+    pub fn dead(&self, alive: impl Fn(i32) -> bool) -> Vec<(i64, EndReason)> {
+        let mut dead: Vec<(i64, EndReason)> = self
+            .candidates
+            .iter()
+            .filter_map(|c| {
+                if c.pid.is_some_and(|pid| !alive(pid)) {
+                    Some((c.session_id, EndReason::ReapedDeadPid))
+                } else if c.lapsed {
+                    Some((c.session_id, EndReason::LeaseLapsed))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        dead.sort_unstable_by_key(|(id, _)| *id);
+        dead.dedup_by_key(|(id, _)| *id);
+        dead
+    }
+
+    pub fn forget(&mut self, reaped: &[(i64, EndReason)]) {
+        self.candidates.retain(|c| {
+            reaped
+                .binary_search_by_key(&c.session_id, |(id, _)| *id)
+                .is_err()
+        });
+    }
+}
+
+pub const LAPSED_LEASE_GRACE: chrono::Duration = chrono::Duration::hours(24);
 
 pub async fn sweep_once(persist: &PersistHandle, boot_id: &str) {
-    let mut dead = dead_candidate_ids(persist, boot_id).await;
-    dead.extend(lapsed_registration_ids(persist).await);
-    dead.sort_unstable();
-    dead.dedup();
+    let dead = dead_candidate_ids(persist, boot_id).await;
     if dead.is_empty() {
         return;
     }
-    reap_and_log(persist, &dead).await;
+    let _ = reap_and_log(persist, &dead).await;
 }
 
-async fn lapsed_registration_ids(persist: &PersistHandle) -> Vec<i64> {
+async fn dead_candidate_ids(persist: &PersistHandle, boot_id: &str) -> Vec<(i64, EndReason)> {
+    let Some(candidates) = read_candidates(persist, boot_id).await else {
+        return Vec::new();
+    };
+    let mut held = HeldCandidates::default();
+    held.replace(candidates, 0, Instant::now());
+    held.dead(is_process_alive)
+}
+
+async fn read_candidates(persist: &PersistHandle, boot_id: &str) -> Option<Vec<ReapCandidate>> {
     let lapsed_before = chrono::Utc::now() - LAPSED_LEASE_GRACE;
-    match persist.fetch_lapsed_registration_ids(lapsed_before).await {
-        Ok(ids) => ids,
+    match persist.fetch_reap_candidates(boot_id, lapsed_before).await {
+        Ok(c) => Some(c),
         Err(e) => {
-            tracing::warn!(error = %e, "workspace_reaper: fetch_lapsed_registration_ids failed");
-            Vec::new()
+            tracing::warn!(error = %e, "workspace_reaper: fetch_reap_candidates failed");
+            None
         }
     }
 }
 
-async fn dead_candidate_ids(persist: &PersistHandle, boot_id: &str) -> Vec<i64> {
-    let candidates = match persist.fetch_reap_candidates(boot_id).await {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(error = %e, "workspace_reaper: fetch_reap_candidates failed");
-            return Vec::new();
-        }
-    };
-    candidates
-        .into_iter()
-        .filter(|c| !is_process_alive(c.pid))
-        .map(|c| c.session_id)
-        .collect()
-}
-
-async fn reap_and_log(persist: &PersistHandle, dead: &[i64]) {
+async fn reap_and_log(persist: &PersistHandle, dead: &[(i64, EndReason)]) -> bool {
     match persist.reap_dead_registrations(dead).await {
-        Ok(outcome) if outcome.reaped > 0 => log_reaped(outcome.reaped),
-        Ok(_) => {}
-        Err(e) => log_reap_failed(&e),
+        Ok(outcome) => {
+            if outcome.reaped > 0 {
+                log_reaped(outcome.reaped);
+            }
+            true
+        }
+        Err(e) => {
+            log_reap_failed(&e);
+            false
+        }
     }
 }
 
@@ -140,17 +254,6 @@ pub fn is_process_alive(_pid: i32) -> bool {
     true
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use super::is_process_alive;
-
-    #[test]
-    fn is_process_alive_true_for_own_pid() {
-        assert!(is_process_alive(std::process::id() as i32));
-    }
-
-    #[test]
-    fn is_process_alive_false_for_an_unused_pid() {
-        assert!(!is_process_alive(i32::MAX - 1));
-    }
-}
+#[cfg(test)]
+#[path = "workspace_reaper_tests.rs"]
+mod workspace_reaper_tests;

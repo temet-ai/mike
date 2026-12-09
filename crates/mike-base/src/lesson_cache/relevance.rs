@@ -14,11 +14,10 @@ use super::snapshot::{InjectableLesson, LessonSnapshot};
 mod relevance_tests;
 
 const QUERY_CAPACITY: usize = 128;
-const SESSION_CAPACITY: usize = 1024;
 const MAX_QUERY_BYTES: usize = 8192;
 const ABSOLUTE_FLOOR: f32 = 0.05;
 const RELATIVE_FLOOR: f32 = 0.5;
-const RESEND_AFTER_REQUESTS: u64 = 40;
+const SEMANTIC_FLOOR: f32 = 0.40;
 
 #[derive(Debug, Default)]
 pub struct LessonRelevance {
@@ -32,8 +31,6 @@ struct State {
     pending: VecDeque<(String, String, String)>,
     queries: HashMap<String, Vec<f32>>,
     documents: HashMap<i64, Vec<f32>>,
-    delivered: HashMap<String, HashMap<String, u64>>,
-    requests: HashMap<String, u64>,
     vectors_key: Option<VectorsKey>,
     outcomes: outcome::Outcomes,
 }
@@ -46,13 +43,6 @@ pub struct VectorsKey {
 }
 
 impl LessonRelevance {
-    pub fn forget_session(&self, session: &str) {
-        if let Ok(mut state) = self.state.try_lock() {
-            state.delivered.remove(session);
-            state.requests.remove(session);
-        }
-    }
-
     pub fn holdings(&self) -> &SessionHoldings {
         &self.holdings
     }
@@ -75,7 +65,7 @@ impl LessonRelevance {
             .iter()
             .copied()
             .filter(|lesson| lesson.agent_id.is_none())
-            .filter(|lesson| !already_delivered(state.as_deref(), session, lesson))
+            .filter(|lesson| !self.holdings.holds(session, lesson.id, lesson.revision))
             .map(|lesson| {
                 (
                     lesson,
@@ -102,20 +92,6 @@ impl LessonRelevance {
         chosen.into_iter().map(|(lesson, _)| lesson).collect()
     }
 
-    pub fn observe_request(&self, session: &str) {
-        let Ok(mut state) = self.state.try_lock() else {
-            return;
-        };
-        if state.requests.len() >= SESSION_CAPACITY
-            && !state.requests.contains_key(session)
-            && let Some(oldest) = state.requests.keys().next().cloned()
-        {
-            state.requests.remove(&oldest);
-            state.delivered.remove(&oldest);
-        }
-        *state.requests.entry(session.to_owned()).or_default() += 1;
-    }
-
     pub fn query_ready(&self, session: &str, query: &str) -> bool {
         let Ok(mut state) = self.state.try_lock() else {
             return false;
@@ -125,22 +101,12 @@ impl LessonRelevance {
         state.queries.contains_key(&key)
     }
 
-    pub fn delivered(&self, session: &str, lessons: &[&InjectableLesson]) {
-        let Ok(mut state) = self.state.try_lock() else {
-            return;
-        };
-        if state.delivered.len() >= SESSION_CAPACITY
-            && !state.delivered.contains_key(session)
-            && let Some(key) = state.delivered.keys().next().cloned()
-        {
-            state.delivered.remove(&key);
+    pub async fn query_to_embed(&self, query: &str) -> Option<(String, String)> {
+        let key = fingerprint(query);
+        if query.is_empty() || self.state.lock().await.queries.contains_key(&key) {
+            return None;
         }
-        let now = state.requests.get(session).copied().unwrap_or_default();
-        let delivered = state.delivered.entry(session.to_owned()).or_default();
-        if delivered.len() >= 256 {
-            delivered.retain(|_, at| now.saturating_sub(*at) < RESEND_AFTER_REQUESTS);
-        }
-        delivered.extend(lessons.iter().map(|lesson| (lesson_key(lesson), now)));
+        Some((key, newest_chunks(query)))
     }
 
     pub async fn replace_outcomes(&self, rows: Vec<LessonOutcome>) {
@@ -217,27 +183,19 @@ fn queue_query(state: &mut State, session: &str, key: &str, query: &str) {
     {
         return;
     }
+    state
+        .pending
+        .push_back((session.to_owned(), key.to_owned(), newest_chunks(query)));
+}
+
+fn newest_chunks(query: &str) -> String {
     let mut chunks: Vec<_> = crate::analysis::embeddings::chunk_text(query, MAX_QUERY_BYTES / 8)
         .into_iter()
         .rev()
         .take(8)
         .collect();
     chunks.reverse();
-    state
-        .pending
-        .push_back((session.to_owned(), key.to_owned(), chunks.join("\n")));
-}
-
-fn already_delivered(state: Option<&State>, session: &str, lesson: &InjectableLesson) -> bool {
-    let Some(state) = state else {
-        return false;
-    };
-    let now = state.requests.get(session).copied().unwrap_or_default();
-    state
-        .delivered
-        .get(session)
-        .and_then(|keys| keys.get(&lesson_key(lesson)))
-        .is_some_and(|at| now.saturating_sub(*at) < RESEND_AFTER_REQUESTS)
+    chunks.join("\n")
 }
 
 fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
@@ -246,17 +204,6 @@ fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {
     }
     let best = ranked.first().map_or(0.0, |(_, relevance)| *relevance);
     ABSOLUTE_FLOOR.max(best * RELATIVE_FLOOR)
-}
-
-fn lesson_key(lesson: &InjectableLesson) -> String {
-    format!(
-        "{}:{}",
-        lesson.id,
-        fingerprint(&format!(
-            "{}:{}:{:?}",
-            lesson.kind, lesson.text, lesson.topic
-        ))
-    )
 }
 
 fn fingerprint(text: &str) -> String {
@@ -311,9 +258,12 @@ fn score(
     let lexical = matching / total.max(1.0) / (1.0 + words.len() as f32 / 40.0);
     let semantic = state
         .and_then(|s| Some((s.queries.get(key)?, s.documents.get(&lesson.id)?)))
-        .map(|(query, document)| cosine(query, document))
-        .unwrap_or(0.0);
-    let matched = lexical + if semantic >= 0.55 { semantic } else { 0.0 };
+        .map(|(query, document)| cosine(query, document));
+    let matched = match semantic {
+        Some(meaning) if meaning >= SEMANTIC_FLOOR => lexical + meaning,
+        Some(_) => 0.0,
+        None => lexical,
+    };
     matched * state.map_or(1.0, |s| s.outcomes.weight(lesson.id))
 }
 

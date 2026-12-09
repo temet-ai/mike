@@ -13,5 +13,6 @@ pub use spec::{
     WORDS_MAX_CHARS, WordsSpec,
 };
 pub use types::{
-    ConditionError, ConditionFilter, ConditionRow, Fired, NewCondition, SessionPresence,
+    ConditionError, ConditionFilter, ConditionRow, Fired, ListedCondition, NewCondition,
+    SessionPresence,
 };

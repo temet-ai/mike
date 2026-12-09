@@ -8,6 +8,7 @@ pub mod guard_seam;
 pub mod jev_note;
 pub mod judgement;
 pub mod log;
+pub mod note_gate_seam;
 pub mod record;
 pub mod rollout;
 pub mod steps;
@@ -98,34 +99,34 @@ pub enum StepOutcome {
 
 pub struct Exit {
     step: StepOutcome,
-    resolution: Resolution,
+    resolution: Box<Resolution>,
 }
 
 impl Exit {
     fn not_judged(step: StepOutcome, reason: Abstention) -> Self {
         Self {
             step,
-            resolution: Resolution::Pass(TurnJudgement::not_judged(reason)),
+            resolution: Box::new(Resolution::Pass(TurnJudgement::not_judged(reason))),
         }
     }
 
     fn judged(verdict: SteererVerdict, reason: Abstention) -> Self {
         Self {
             step: StepOutcome::Continue,
-            resolution: Resolution::Pass(TurnJudgement {
+            resolution: Box::new(Resolution::Pass(TurnJudgement {
                 verdict: Some(verdict),
                 abstention: Some(reason),
-            }),
+            })),
         }
     }
 
     fn would_fire(verdict: SteererVerdict) -> Self {
         Self {
             step: StepOutcome::Continue,
-            resolution: Resolution::WouldFire(TurnJudgement {
+            resolution: Box::new(Resolution::WouldFire(TurnJudgement {
                 verdict: Some(verdict),
                 abstention: None,
-            }),
+            })),
         }
     }
 }
@@ -142,7 +143,7 @@ async fn dispatch_rows(window: &EvalWindow<'_>, steerer: &Steerer) -> Vec<uuid::
         return Vec::new();
     };
     let questions = vec![window.eval_inputs.question.clone()];
-    let bundle_id = window.ctx.settings.load().bundles.steerer(steerer.id);
+    let bundle_id = window.ctx.settings.settings().bundles.steerer(steerer.id);
     recorder.dispatch(steerer, &questions, bundle_id).await
 }
 
@@ -169,14 +170,14 @@ async fn fire_steerer(
     match record_and_broadcast(&fire, nudge_message).await {
         Some((uuid, reminder)) => Exit {
             step: StepOutcome::Fired(uuid, reminder),
-            resolution: Resolution::Fired {
+            resolution: Box::new(Resolution::Fired {
                 intervention: uuid,
                 judgement,
-            },
+            }),
         },
         None => Exit {
             step: StepOutcome::Continue,
-            resolution: Resolution::Pass(judgement),
+            resolution: Box::new(Resolution::Pass(judgement)),
         },
     }
 }
@@ -193,6 +194,12 @@ async fn fire_after_precheck(
         verifier_seam::run(window, steerer, resolved, nudge_message, rows, context).await;
     if let Some(held) = precheck.as_ref().filter(|p| p.holds()) {
         held.mark(false).await;
+        return Exit::would_fire(resolved.verdict.clone());
+    }
+    if !note_gate_seam::verifier_admits(window, steerer, nudge_message).await {
+        if let Some(sent) = precheck {
+            sent.mark(false).await;
+        }
         return Exit::would_fire(resolved.verdict.clone());
     }
     let exit = fire_steerer(window, steerer, resolved, nudge_message).await;
@@ -267,7 +274,7 @@ async fn evaluate_one_steerer(
     }
     let rows = dispatch_rows(window, steerer).await;
     let exit = judge_past_gate(window, steerer, state, &rows).await;
-    resolve_exit(window.recorder.as_ref(), &rows, exit.resolution).await;
+    resolve_exit(window.recorder.as_ref(), &rows, *exit.resolution).await;
     exit.step
 }
 
@@ -281,7 +288,7 @@ async fn build_recorder<'a>(
     Some(Recorder {
         persist,
         scope,
-        retain_pass_verdicts: ctx.settings.load().steerer_retain_pass_verdicts,
+        retain_pass_verdicts: ctx.settings.settings().steerer_retain_pass_verdicts,
     })
 }
 

@@ -6,7 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::compose_prompt::PromptClassKey;
-use crate::filter::{FilterConfig, FilterKind, FilterRule, project_scope_matches};
+use crate::filter::{FilterConfig, FilterKind, FilterRule, rule_applies};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -54,13 +54,10 @@ pub struct PromptShaping {
     compositions: Vec<ShapingComposition>,
 }
 
-fn applicable<'a>(cfg: &'a FilterConfig, project: &'a str) -> impl Iterator<Item = &'a FilterRule> {
-    cfg.rules.iter().filter(move |r| {
-        r.enabled
-            && r.project_path
-                .as_deref()
-                .is_none_or(|p| project_scope_matches(p, project))
-    })
+fn applicable(cfg: &FilterConfig, project_id: Option<i64>) -> impl Iterator<Item = &FilterRule> {
+    cfg.rules
+        .iter()
+        .filter(move |r| rule_applies(r, project_id))
 }
 
 fn shaping_rule(rule: &FilterRule) -> Option<ShapingRule> {
@@ -103,7 +100,7 @@ fn class_name(key: &PromptClassKey) -> String {
     }
 }
 
-pub fn build(state: &AppState, project: &str) -> PromptShaping {
+pub fn build(state: &AppState, project_id: Option<i64>) -> PromptShaping {
     let cfg = state.filter_config.load();
     let mut compositions: Vec<ShapingComposition> = state
         .composer
@@ -121,8 +118,12 @@ pub fn build(state: &AppState, project: &str) -> PromptShaping {
         .collect();
     compositions.sort_by_key(|c| c.id);
     PromptShaping {
-        filter_rules: applicable(&cfg, project).filter_map(shaping_rule).collect(),
-        lazy_sections: applicable(&cfg, project).filter_map(shaping_lazy).collect(),
+        filter_rules: applicable(&cfg, project_id)
+            .filter_map(shaping_rule)
+            .collect(),
+        lazy_sections: applicable(&cfg, project_id)
+            .filter_map(shaping_lazy)
+            .collect(),
         compositions,
     }
 }
@@ -136,7 +137,26 @@ pub async fn get_prompt_shaping(
         return Err(StatusCode::BAD_REQUEST);
     }
     crate::api::client_serves::require_client_serves(&state, "client_serves_prompt_shaping")?;
-    Ok(Json(build(&state, &query.project)))
+    let project_id = session_project(&state, &id, &query.project).await;
+    Ok(Json(build(&state, project_id)))
+}
+
+async fn session_project(state: &AppState, session: &str, selector: &str) -> Option<i64> {
+    if let Some(id) = state.session_places.get(session) {
+        return Some(id);
+    }
+    let selector = selector.trim();
+    let persist = state.persist().filter(|_| !selector.is_empty())?;
+    match persist
+        .select_project_id(selector, persist.host_machine())
+        .await
+    {
+        Ok(id) => Some(id),
+        Err(selection) => {
+            tracing::debug!(%selection, "prompt shaping: the project matches none; global rules only");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

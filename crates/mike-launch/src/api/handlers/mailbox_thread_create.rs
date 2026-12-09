@@ -18,6 +18,8 @@ pub struct PostThreadBody {
     #[serde(default, alias = "from", alias = "from_session_uuid")]
     pub from_session_id: Option<String>,
     #[serde(default)]
+    pub unsigned: bool,
+    #[serde(default)]
     pub project_path: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
@@ -48,6 +50,11 @@ pub async fn post_thread(
     };
 
     let (subject, trimmed_body) = validate_thread_body(&body).map_err(|e| *e)?;
+    if let Some(refusal) =
+        crate::api::handlers::missing_sender(body.from_session_id.as_deref(), body.unsigned)
+    {
+        return Err(refusal);
+    }
     let (from_session_uuid, created_by_session_id) =
         resolve_thread_sender(handle, body.from_session_id.as_deref()).await?;
     let notify_uuids = parse_notify_uuids(&body.notify).map_err(|e| *e)?;
@@ -243,14 +250,22 @@ async fn resolve_project_id_by_path(
     let Some(path) = project_path.map(str::trim).filter(|p| !p.is_empty()) else {
         return Ok(None);
     };
-    handle.find_project_id_by_path(path).await.map_err(|e| {
-        tracing::warn!(error = %e, project = path, "post_thread: project_path resolution failed");
-        mailbox_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "database_error",
-            "failed to resolve project".to_string(),
-        )
-    })
+    match handle.select_project_id(path, handle.host_machine()).await {
+        Ok(id) => Ok(Some(id)),
+        Err(crate::store::persistence::project_state::Selection::Db(e)) => {
+            tracing::warn!(error = %e, project = path, "post_thread: project resolution failed");
+            Err(mailbox_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "database_error",
+                "failed to resolve project".to_string(),
+            ))
+        }
+        Err(other) => Err(mailbox_error(
+            StatusCode::BAD_REQUEST,
+            "unknown_project",
+            other.to_string(),
+        )),
+    }
 }
 
 async fn insert_post_only_message(

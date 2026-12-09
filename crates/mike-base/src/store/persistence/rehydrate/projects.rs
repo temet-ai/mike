@@ -82,8 +82,7 @@ pub async fn list_project_counts(pool: &PgPool) -> Result<Vec<ProjectCountsRow>,
 
 pub async fn count_projects(pool: &PgPool) -> Result<i64, PersistError> {
     let n = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "count!" FROM projects.projects WHERE project_path <> $1 AND merged_into_id IS NULL"#,
-        crate::store::persistence::SENTINEL_PROJECT_PATH,
+        r#"SELECT COUNT(*) AS "count!" FROM projects.projects WHERE id <> projects.sentinel_id() AND merged_into_id IS NULL"#,
     )
     .fetch_one(pool)
     .await?;

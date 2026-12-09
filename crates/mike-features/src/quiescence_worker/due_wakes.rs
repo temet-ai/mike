@@ -136,8 +136,8 @@ impl WakeJev {
                 Decider::for_point(
                     &keyed,
                     ctx.persist,
-                    ctx.toggles.load().decisions,
-                    &ctx.settings.load(),
+                    ctx.toggles.toggles().decisions,
+                    &ctx.settings.settings(),
                     wake_recheck::POINT,
                 )
             });

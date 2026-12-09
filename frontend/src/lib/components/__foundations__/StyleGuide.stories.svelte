@@ -84,9 +84,9 @@
 {#snippet missing(name: string)}
 	<div class="sg-missing" data-testid="missing-{name.toLowerCase()}">
 		<span class="machine sg-name">{name}</span>
-		<span
-			>No component yet. Build it under <code>lib/components/ui/</code> before a page uses it.</span
-		>
+		<span>
+			No component yet. Build it under <code>lib/components/ui/</code> before a page uses it.
+		</span>
 	</div>
 {/snippet}
 
@@ -117,9 +117,9 @@
 					<Tabs.Trigger value="log">Log</Tabs.Trigger>
 					<Tabs.Trigger value="config">Config</Tabs.Trigger>
 				</Tabs.List>
-				<Tabs.Content value="requests" class="pt-3"
-					>14:02:37.114 GET /v1/stream 200 412ms</Tabs.Content
-				>
+				<Tabs.Content value="requests" class="pt-3">
+					14:02:37.114 GET /v1/stream 200 412ms
+				</Tabs.Content>
 				<Tabs.Content value="log" class="pt-3">88 lines</Tabs.Content>
 				<Tabs.Content value="config" class="pt-3">3 keys</Tabs.Content>
 			</Tabs.Root>

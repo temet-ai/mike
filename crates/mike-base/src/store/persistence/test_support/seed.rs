@@ -189,3 +189,31 @@ pub async fn session_pinned(pool: &PgPool, session_id: &str) -> anyhow::Result<b
     .await?;
     Ok(pinned)
 }
+
+pub async fn seed_machine(pool: &PgPool, machine: uuid::Uuid) -> anyhow::Result<uuid::Uuid> {
+    sqlx::query(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name)
+         VALUES ($1, 'test-' || $1::uuid::text, 'test-' || $1::uuid::text)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(machine)
+    .execute(pool)
+    .await?;
+    Ok(machine)
+}
+
+pub async fn seed_named_machine(
+    pool: &PgPool,
+    machine: uuid::Uuid,
+    name: &str,
+) -> anyhow::Result<uuid::Uuid> {
+    sqlx::query(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name) VALUES ($1, $2, $2)
+         ON CONFLICT (machine_uuid) DO NOTHING",
+    )
+    .bind(machine)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    Ok(machine)
+}

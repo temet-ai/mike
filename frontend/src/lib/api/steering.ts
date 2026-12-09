@@ -384,6 +384,8 @@ export async function revertIntervention(
 export interface VerifierCounts {
 	fired: number;
 	delivered: number;
+	/** Live evaluations run; absent from servers older than this field. */
+	evaluated?: number;
 }
 
 export async function getVerifierCounts(sessionId: string): Promise<VerifierCounts | null> {

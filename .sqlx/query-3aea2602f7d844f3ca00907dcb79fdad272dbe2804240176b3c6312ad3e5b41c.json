@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH facts AS (\n             UPDATE sessions.sessions s\n                SET kind = CASE WHEN $3::text IS NOT NULL\n                                 AND sessions.kind_rule_supersedes($3, s.kind_rule)\n                                THEN $2 ELSE s.kind END,\n                    kind_rule = CASE WHEN $3::text IS NOT NULL\n                                      AND sessions.kind_rule_supersedes($3, s.kind_rule)\n                                     THEN $3 ELSE s.kind_rule END,\n                    seat_role = coalesce(s.seat_role, $4),\n                    client = coalesce(s.client, $5),\n                    client_version = coalesce(s.client_version, $6),\n                    permission_mode = coalesce(s.permission_mode, $7),\n                    parent_session_id = coalesce(\n                        s.parent_session_id,\n                        (SELECT p.id FROM sessions.sessions p\n                          WHERE p.session_uuid = $8 AND p.id <> s.id))\n              WHERE s.id = $1\n          RETURNING s.id, s.first_seen\n         )\n         INSERT INTO state.session_contexts (session_id, began_at, cause, reported_by)\n         SELECT f.id, f.first_seen, 'first', 'first_sight'\n           FROM facts f\n          WHERE $9",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3aea2602f7d844f3ca00907dcb79fdad272dbe2804240176b3c6312ad3e5b41c"
+}

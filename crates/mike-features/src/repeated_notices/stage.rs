@@ -20,7 +20,10 @@ impl RequestStage for RepeatedNoticesStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        let remembered = memory::seen_by(ctx.session_id);
+        let Some(remembered) = memory::seen_by(ctx.session_id) else {
+            body.record_unchanged(STAGE, STAGE, "repeated_notices_state_unknown");
+            return;
+        };
         let Some(scanned) = scan_body(body.body(), remembered) else {
             forget_when_the_history_holds_none(ctx.session_id, remembered, body.body());
             body.record_unchanged(STAGE, STAGE, "repeated_notices_none");

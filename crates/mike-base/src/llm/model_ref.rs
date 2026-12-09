@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{claude, codex};
+use super::{agy, claude, codex};
 
 pub const OPENROUTER_PREFIX: &str = "openrouter/";
 pub const LOCAL_PREFIX: &str = "local/";
@@ -11,10 +11,17 @@ pub enum Provider {
     Claude,
     Codex,
     Local,
+    Agy,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 4] = [Self::OpenRouter, Self::Claude, Self::Codex, Self::Local];
+    pub const ALL: [Provider; 5] = [
+        Self::OpenRouter,
+        Self::Claude,
+        Self::Codex,
+        Self::Local,
+        Self::Agy,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -22,6 +29,7 @@ impl Provider {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Local => "local",
+            Self::Agy => "agy",
         }
     }
 
@@ -31,6 +39,7 @@ impl Provider {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
             Self::Local => "Local server",
+            Self::Agy => "Antigravity",
         }
     }
 
@@ -40,6 +49,7 @@ impl Provider {
             Self::Claude => claude::MODEL_PREFIX,
             Self::Codex => codex::MODEL_PREFIX,
             Self::Local => LOCAL_PREFIX,
+            Self::Agy => agy::MODEL_PREFIX,
         }
     }
 
@@ -76,7 +86,12 @@ impl ModelRef {
     }
 
     pub fn parse(stored: &str) -> Self {
-        for provider in [Provider::Claude, Provider::Codex, Provider::Local] {
+        for provider in [
+            Provider::Claude,
+            Provider::Codex,
+            Provider::Local,
+            Provider::Agy,
+        ] {
             if let Some(name) = stored
                 .strip_prefix(provider.prefix())
                 .filter(|name| !name.is_empty())
@@ -107,7 +122,7 @@ impl ModelRef {
 
     pub fn format(&self) -> String {
         match self.provider {
-            Provider::Claude | Provider::Codex | Provider::Local => {
+            Provider::Claude | Provider::Codex | Provider::Local | Provider::Agy => {
                 format!("{}{}", self.provider.prefix(), self.model)
             }
             Provider::OpenRouter if explicit_openrouter_name(&self.model) => {
@@ -293,9 +308,12 @@ mod tests {
     #[test]
     fn provider_names_and_prefixes_are_distinct() {
         let names: Vec<&str> = Provider::ALL.iter().map(|p| p.as_str()).collect();
-        assert_eq!(names, vec!["openrouter", "claude", "codex", "local"]);
+        assert_eq!(names, vec!["openrouter", "claude", "codex", "local", "agy"]);
         let prefixes: Vec<&str> = Provider::ALL.iter().map(|p| p.prefix()).collect();
-        assert_eq!(prefixes, vec!["openrouter/", "claude/", "codex/", "local/"]);
+        assert_eq!(
+            prefixes,
+            vec!["openrouter/", "claude/", "codex/", "local/", "agy/"]
+        );
     }
 
     #[test]
@@ -304,5 +322,14 @@ mod tests {
         assert!(!Provider::Claude.needs_openrouter_key());
         assert!(!Provider::Codex.needs_openrouter_key());
         assert!(!Provider::Local.needs_openrouter_key());
+        assert!(!Provider::Agy.needs_openrouter_key());
+    }
+
+    #[test]
+    fn parse_agy_ref_keeps_the_model_after_the_prefix() {
+        let parsed = ModelRef::parse("agy/gemini-4-hydrogen-low");
+        assert_eq!(parsed.provider, Provider::Agy);
+        assert_eq!(parsed.model, "gemini-4-hydrogen-low");
+        assert_eq!(parsed.format(), "agy/gemini-4-hydrogen-low");
     }
 }

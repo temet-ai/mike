@@ -1,11 +1,8 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-
 use super::SettingsOverlay;
 use crate::llm::{LiveSettingsSource, LlmRuntimeSettings};
-
-pub type SharedSettingsOverlay = Arc<ArcSwap<SettingsOverlay>>;
+use crate::mike_state::InForce;
 
 fn effort_or_shared(role_effort: &str, shared_effort: &str) -> String {
     match role_effort {
@@ -86,19 +83,19 @@ pub fn resolve_shared_llm_settings(overlay: &SettingsOverlay) -> LlmRuntimeSetti
 }
 
 fn live_source(
-    overlay: &SharedSettingsOverlay,
+    in_force: &InForce,
     resolve: fn(&SettingsOverlay) -> LlmRuntimeSettings,
 ) -> LiveSettingsSource {
-    let overlay = overlay.clone();
-    Arc::new(move || resolve(&overlay.load()))
+    let in_force = in_force.clone();
+    Arc::new(move || resolve(&in_force.settings()))
 }
 
-pub fn session_judge_live_source(overlay: &SharedSettingsOverlay) -> LiveSettingsSource {
-    live_source(overlay, resolve_session_judge_llm_settings)
+pub fn session_judge_live_source(in_force: &InForce) -> LiveSettingsSource {
+    live_source(in_force, resolve_session_judge_llm_settings)
 }
 
-pub fn steerer_live_source(overlay: &SharedSettingsOverlay) -> LiveSettingsSource {
-    live_source(overlay, resolve_steerer_llm_settings)
+pub fn steerer_live_source(in_force: &InForce) -> LiveSettingsSource {
+    live_source(in_force, resolve_steerer_llm_settings)
 }
 
 #[cfg(test)]
@@ -106,8 +103,8 @@ mod tests {
     use super::*;
     use crate::llm::OpenRouterClient;
 
-    fn shared(overlay: SettingsOverlay) -> SharedSettingsOverlay {
-        Arc::new(ArcSwap::from_pointee(overlay))
+    fn shared(overlay: SettingsOverlay) -> InForce {
+        InForce::new(crate::feature_toggles::FeatureToggles::default(), overlay)
     }
 
     fn client() -> anyhow::Result<OpenRouterClient> {
@@ -148,10 +145,10 @@ mod tests {
             Some("none".to_owned())
         );
 
-        overlay.store(Arc::new(SettingsOverlay {
+        overlay.set_settings(SettingsOverlay {
             steerer_reasoning_effort: "high".to_owned(),
             ..SettingsOverlay::default()
-        }));
+        });
 
         assert_eq!(
             llm.effective_settings().map(|s| s.reasoning_effort),

@@ -143,13 +143,13 @@
 	}
 
 	.wb-other-row__title {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-strong);
 		overflow-wrap: break-word;
 	}
 
 	.wb-other-row__meta {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -173,7 +173,7 @@
 	.wb-other-row__delete {
 		flex-shrink: 0;
 		padding: 2px 7px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 		background: transparent;
 		border: 1px solid transparent;
@@ -195,13 +195,13 @@
 		gap: 4px;
 	}
 	.wb-other-row__confirm-label {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--status-danger-fg);
 	}
 	.wb-other-row__confirm-btn {
 		height: 20px;
 		padding: 0 7px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);

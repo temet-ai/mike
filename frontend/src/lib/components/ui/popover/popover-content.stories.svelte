@@ -148,13 +148,13 @@
 				<Popover.Content class="w-[22rem]">
 					<form class="space-y-3">
 						<fieldset class="space-y-3 border-0 p-0">
-							<legend class="text-[var(--text-strong)] text-sm font-semibold"
-								>Edit filter rule</legend
-							>
+							<legend class="text-[var(--text-strong)] text-sm font-semibold">
+								Edit filter rule
+							</legend>
 							<div class="space-y-1">
-								<label for="content-story-rule-kind" class="text-[var(--text-2)] text-xs"
-									>Rule kind</label
-								>
+								<label for="content-story-rule-kind" class="text-[var(--text-2)] text-xs">
+									Rule kind
+								</label>
 								<select
 									id="content-story-rule-kind"
 									class="w-full rounded-md border border-[var(--border-default)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[var(--text-1)] text-sm outline-none focus:ring-1 focus:ring-[var(--status-info-fg)]"
@@ -164,9 +164,9 @@
 								</select>
 							</div>
 							<div class="space-y-1">
-								<label for="content-story-rule-value" class="text-[var(--text-2)] text-xs"
-									>Match value</label
-								>
+								<label for="content-story-rule-value" class="text-[var(--text-2)] text-xs">
+									Match value
+								</label>
 								<input
 									id="content-story-rule-value"
 									type="text"
@@ -210,20 +210,23 @@
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								>Copy request ID</button
 							>
+								Copy request ID
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								>Export as JSON</button
 							>
+								Export as JSON
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--status-danger-fg)] text-sm hover:bg-[var(--surface-2)]"
-								>Delete session</button
 							>
+								Delete session
+							</button>
 						</li>
 					</ul>
 				</Popover.Content>
@@ -336,7 +339,7 @@
 <Story
 	name="DataSlotAttribute"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		const contentEl = document.querySelector('[data-slot="popover-content"]');
 		await expect(
 			contentEl,
@@ -396,7 +399,7 @@
 <Story
 	name="ClickCloseButton"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		const contentBefore = document.querySelector('[data-slot="popover-content"]');
 		await expect(
 			contentBefore,
@@ -450,7 +453,7 @@
 <Story
 	name="EscapeKeyCloses"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		const contentBefore = document.querySelector('[data-slot="popover-content"]');
 		await expect(contentBefore, 'popover content must be mounted before Escape key').toBeTruthy();
 
@@ -492,7 +495,7 @@
 <Story
 	name="FormSubmission"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		formSubmissionSubmitSpy.mockClear();
 		const saveBtn = document.querySelector('[data-slot="popover-content"] button[type="submit"]');
 		await expect(saveBtn, 'submit button must be in document').toBeTruthy();
@@ -521,13 +524,13 @@
 						}}
 					>
 						<fieldset class="space-y-3 border-0 p-0">
-							<legend class="text-[var(--text-strong)] text-sm font-semibold"
-								>Edit filter rule</legend
-							>
+							<legend class="text-[var(--text-strong)] text-sm font-semibold">
+								Edit filter rule
+							</legend>
 							<div class="space-y-1">
-								<label for="content-form-submit-value" class="text-[var(--text-2)] text-xs"
-									>Match value</label
-								>
+								<label for="content-form-submit-value" class="text-[var(--text-2)] text-xs">
+									Match value
+								</label>
 								<input
 									id="content-form-submit-value"
 									type="text"
@@ -554,7 +557,7 @@
 <Story
 	name="MenuItemClick"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		menuItemClickCopyIdSpy.mockClear();
 		const firstItem = document.querySelector('[data-slot="popover-content"] ul button');
 		await expect(firstItem, 'first menu item button must be in document').toBeTruthy();
@@ -579,20 +582,24 @@
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								onclick={menuItemClickCopyIdSpy}>Copy request ID</button
+								onclick={menuItemClickCopyIdSpy}
 							>
+								Copy request ID
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-								>Export as JSON</button
 							>
+								Export as JSON
+							</button>
 						</li>
 						<li>
 							<button
 								class="w-full rounded px-2 py-1.5 text-left text-[var(--status-danger-fg)] text-sm hover:bg-[var(--surface-2)]"
-								>Delete session</button
 							>
+								Delete session
+							</button>
 						</li>
 					</ul>
 				</Popover.Content>
@@ -645,7 +652,7 @@
 <Story
 	name="RefBinding"
 	tags={['interactive']}
-	play={async ({ canvasElement }) => {
+	play={async () => {
 		const contentEl = document.querySelector('[data-slot="popover-content"]');
 		await expect(
 			contentEl,
@@ -736,14 +743,16 @@
 							<li>
 								<button
 									class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-									>Copy ID</button
 								>
+									Copy ID
+								</button>
 							</li>
 							<li>
 								<button
 									class="w-full rounded px-2 py-1.5 text-left text-[var(--text-1)] text-sm hover:bg-[var(--surface-2)]"
-									>Export JSON</button
 								>
+									Export JSON
+								</button>
 							</li>
 						</ul>
 					</Popover.Content>

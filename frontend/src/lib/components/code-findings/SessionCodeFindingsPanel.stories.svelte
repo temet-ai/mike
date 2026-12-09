@@ -52,7 +52,7 @@
 		const canvas = within(canvasElement);
 		await waitFor(() => expect(canvas.getByText('1 open')).toBeInTheDocument());
 		await expect(canvas.queryByText('scripts/deploy-proxy.sh')).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole('button', { name: /code findings/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^code findings/i }));
 
 		await waitFor(() => expect(canvas.getByText('scripts/deploy-proxy.sh')).toBeInTheDocument());
 		for (const label of [

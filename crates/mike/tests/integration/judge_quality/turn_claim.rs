@@ -3,7 +3,6 @@ use super::fixtures::{bootstrap_project_session, seed_unjudged_operator_turn};
 use crate::test_db;
 
 use chrono::Utc;
-use mike::store::persistence::PersistHandle;
 use sqlx::postgres::PgPoolOptions;
 use test_db::TestDb;
 use uuid::Uuid;
@@ -15,7 +14,7 @@ async fn claim_unjudged_turns_orders_newest_first() -> anyhow::Result<()> {
     };
     let db_handle = test_db.acquire_isolated().await?;
 
-    let persist = PersistHandle::connect(&db_handle.database_url).await?;
+    let persist = db_handle.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&db_handle.database_url)

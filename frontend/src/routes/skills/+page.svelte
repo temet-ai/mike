@@ -25,10 +25,9 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 
 	function go(uuid: string, order: ListOrder): void {
 		const sort = sortQuery(order);
-		void goto(
-			`${resolve('/skills')}?project=${encodeURIComponent(uuid)}${sort ? `&${sort}` : ''}`,
-			{ reset: false }
-		);
+		void goto(resolve(`/skills?project=${encodeURIComponent(uuid)}${sort ? `&${sort}` : ''}`), {
+			reset: false
+		});
 	}
 
 	function choose(uuid: string): void {
@@ -81,11 +80,11 @@ artifacts/2026-10-14/learned-skills-ui/design.md.
 					{#each data.projects as p (p.project_uuid)}
 						<Tabs.Trigger value={p.project_uuid} class="sk-proj">
 							<span class="sk-proj-name">{p.display_name}</span>
-							<span class="sk-proj-meta"
-								>{p.shipped} of {p.skill_cap} shipped, {modeWord(p.mode)}{p.waiting > 0
+							<span class="sk-proj-meta">
+								{p.shipped} of {p.skill_cap} shipped, {modeWord(p.mode)}{p.waiting > 0
 									? `, ${p.waiting} waiting on you`
-									: ''}</span
-							>
+									: ''}
+							</span>
 						</Tabs.Trigger>
 					{/each}
 				</Tabs.List>

@@ -1,16 +1,18 @@
 use crate::store::persistence::web_repo::WebPersist as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::feature_toggles::FeatureToggles;
+use crate::change_feed::{ChangeFeed, Generation};
+use crate::mike_state::InForce;
 use crate::state::AppState;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec, find_or_open};
 
+pub(crate) mod already_fixed;
 pub(crate) mod attempt;
 pub(crate) mod batch;
 pub(crate) mod batch_blame;
@@ -32,9 +34,15 @@ pub(crate) mod runner;
 pub(crate) mod worktree;
 
 #[cfg(test)]
+mod already_fixed_tests;
+#[cfg(test)]
 mod batch_refusal_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(test)]
+mod branch_reuse_tests;
+#[cfg(test)]
+mod effect_tests;
 #[cfg(test)]
 mod fixtures_tests;
 #[cfg(test)]
@@ -49,6 +57,8 @@ mod policy_tests;
 mod refusal_tests;
 #[cfg(test)]
 mod scratch_tests;
+#[cfg(test)]
+mod shared_worktree_tests;
 #[cfg(test)]
 mod states_tests;
 
@@ -70,7 +80,8 @@ pub(crate) mod states {
     pub(crate) const LANDED: &str = "landed";
     pub(crate) const DEPLOYED: &str = "deployed";
     pub(crate) const HEALTHY: &str = "healthy";
-    pub(crate) const ALL: [&str; 10] = [
+    pub(crate) const INEFFECTIVE: &str = "ineffective";
+    pub(crate) const ALL: [&str; 11] = [
         EDITING,
         PREPARED,
         GATING,
@@ -81,6 +92,7 @@ pub(crate) mod states {
         LANDED,
         DEPLOYED,
         HEALTHY,
+        INEFFECTIVE,
     ];
 }
 
@@ -96,8 +108,10 @@ pub(crate) mod batch_states {
 
 const TICK: Duration = Duration::from_secs(2 * 60);
 const TOGGLE_POLL: Duration = Duration::from_secs(15);
+const FOLLOW_BACKSTOP: Duration = Duration::from_secs(10 * 60);
 const BACKOFF_FIRST: Duration = Duration::from_secs(5 * 60);
 const BACKOFF_MAX: Duration = Duration::from_secs(4 * 60 * 60);
+pub const WORKER: WorkerSpec = WorkerSpec::new("wright_repair", Cadence::Every(TICK));
 
 pub(crate) struct RepairContext<R, E, B> {
     pub(crate) persist: PersistHandle,
@@ -122,6 +136,8 @@ pub(crate) struct TickReport {
     pub(crate) batches: Vec<(i64, BatchEnd)>,
     pub(crate) deployed: Vec<i64>,
     pub(crate) healthy: Vec<i64>,
+    pub(crate) ineffective: Vec<i64>,
+    pub(crate) following: bool,
 }
 
 async fn is_fix_host<R, E, B>(ctx: &RepairContext<R, E, B>) -> Result<bool, PersistError> {
@@ -161,6 +177,46 @@ where
 pub(crate) async fn tick<R, E, B>(
     ctx: &RepairContext<R, E, B>,
     claims_open: bool,
+    follow_due: bool,
+) -> Result<TickReport, PersistError>
+where
+    R: CommandRunner,
+    E: RepairEngineer,
+    B: LiveBuild,
+{
+    let record = find_or_open(Some(&ctx.persist), WORKER).await;
+    let fix_host = match is_fix_host(ctx).await {
+        Ok(fix_host) => fix_host,
+        Err(e) => return Err(failed(&record, e).await),
+    };
+    if fix_host {
+        record.started();
+    }
+    match tick_work(ctx, fix_host, claims_open, follow_due).await {
+        Ok(report) if fix_host => {
+            let ran = Ran::scheduled(report == TickReport::default(), DueReason::Scheduled);
+            record.ran(ran).await;
+            Ok(report)
+        }
+        Ok(report) => {
+            record.skipped(Skip::NotFixHost);
+            Ok(report)
+        }
+        Err(e) => Err(failed(&record, e).await),
+    }
+}
+
+async fn failed(record: &WorkerRecord, error: PersistError) -> PersistError {
+    let ran = Ran::scheduled(false, DueReason::Scheduled);
+    record.failed(&error.to_string(), ran).await;
+    error
+}
+
+async fn tick_work<R, E, B>(
+    ctx: &RepairContext<R, E, B>,
+    fix_host: bool,
+    claims_open: bool,
+    follow_due: bool,
 ) -> Result<TickReport, PersistError>
 where
     R: CommandRunner,
@@ -168,13 +224,51 @@ where
     B: LiveBuild,
 {
     let mut report = TickReport::default();
-    if is_fix_host(ctx).await? {
+    if fix_host {
         host_work(ctx, claims_open, &mut report).await?;
     }
-    let followed = follow::follow(ctx).await?;
-    report.deployed = followed.deployed;
-    report.healthy = followed.healthy;
+    if follow_due || report.attempted.is_some() || !report.batches.is_empty() {
+        let followed = follow::follow(ctx).await?;
+        report.deployed = followed.deployed;
+        report.healthy = followed.healthy;
+        report.ineffective = followed.ineffective;
+        report.following = followed.pending;
+    }
     Ok(report)
+}
+
+#[derive(Default)]
+struct FollowGate {
+    quiet_since: Option<Generation>,
+    pending_since: Option<Instant>,
+}
+
+const FOLLOW_WAKES: &[RowChangedTable] = &[
+    RowChangedTable::WrightRepairs,
+    RowChangedTable::WrightProblems,
+];
+
+impl FollowGate {
+    fn due(&self, feed: Option<&ChangeFeed>, now: Instant) -> bool {
+        let Some(since) = self.quiet_since else {
+            return true;
+        };
+        let backstop = self
+            .pending_since
+            .is_some_and(|at| now.duration_since(at) >= FOLLOW_BACKSTOP);
+        backstop || feed.is_none_or(|feed| feed.changed_since(FOLLOW_WAKES, since))
+    }
+
+    fn note(
+        &mut self,
+        feed: Option<&ChangeFeed>,
+        before: Option<Generation>,
+        report: &TickReport,
+        now: Instant,
+    ) {
+        self.quiet_since = before.filter(|_| feed.is_some());
+        self.pending_since = report.following.then_some(now);
+    }
 }
 
 struct Backoff {
@@ -240,9 +334,11 @@ async fn live_context(
             return None;
         }
     };
-    let identity = crate::machine_identity::load_default().await.ok();
-    let machine = identity.as_ref().map(|m| m.machine_uuid);
-    let machine_name = identity.map(|m| m.machine_name);
+    let machine = persist.host_machine();
+    let machine_name = match machine {
+        Some(machine) => persist.machine_name(machine).await.ok().flatten(),
+        None => None,
+    };
     Some(RepairContext {
         persist: persist.clone(),
         runner: ProcessRunner,
@@ -262,15 +358,16 @@ struct Worker {
     ctx: Option<LiveContext>,
     recovered: bool,
     backoff: Backoff,
+    gate: FollowGate,
 }
 
 impl Worker {
-    async fn iteration(&mut self) {
+    async fn iteration(&mut self, record: &WorkerRecord) {
         if self.ctx.is_none() {
             self.ctx = live_context(&self.persist, &mut self.engineer, &self.shutdown).await;
         }
         let Some(ctx) = self.ctx.as_ref() else {
-            return;
+            return record.skipped(Skip::NoCheckout);
         };
         if !self.recovered {
             self.recovered = recovered(ctx).await;
@@ -278,7 +375,7 @@ impl Worker {
                 return;
             }
         }
-        run_tick(ctx, &mut self.backoff).await;
+        run_tick(ctx, &mut self.backoff, &mut self.gate).await;
     }
 }
 
@@ -295,9 +392,15 @@ async fn recovered(ctx: &LiveContext) -> bool {
     }
 }
 
-async fn run_tick(ctx: &LiveContext, backoff: &mut Backoff) {
-    match tick(ctx, backoff.open(Instant::now())).await {
+async fn run_tick(ctx: &LiveContext, backoff: &mut Backoff, gate: &mut FollowGate) {
+    let feed = ctx.persist.feed_memos.fed_feed();
+    let before = feed.map(ChangeFeed::generation);
+    let due = gate.due(feed, Instant::now());
+    match tick(ctx, backoff.open(Instant::now()), due).await {
         Ok(report) => {
+            if due {
+                gate.note(feed, before, &report, Instant::now());
+            }
             backoff.note(report.attempted.map(|(_, end)| end), Instant::now());
             log_tick(&report);
         }
@@ -325,27 +428,27 @@ fn log_tick(report: &TickReport) {
         || !report.batches.is_empty()
         || !report.deployed.is_empty()
         || !report.healthy.is_empty()
+        || !report.ineffective.is_empty()
     {
         tracing::info!(
             attempted = ?report.attempted,
             batches = ?report.batches,
             deployed = ?report.deployed,
             healthy = ?report.healthy,
+            ineffective = ?report.ineffective,
             "wright repair: tick"
         );
     }
 }
 
-async fn run(
-    mut worker: Worker,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn run(mut worker: Worker, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&worker.persist), WORKER).await;
     loop {
-        let pause = if toggles.load().wright {
-            worker.iteration().await;
+        let pause = if toggles.toggles().wright {
+            worker.iteration(&record).await;
             TICK
         } else {
+            record.skipped(Skip::ToggleOff);
             TOGGLE_POLL
         };
         tokio::select! {
@@ -367,11 +470,16 @@ pub fn spawn_wright_repair_worker(state: &AppState) {
         ctx: None,
         recovered: false,
         backoff: Backoff::new(),
+        gate: FollowGate::default(),
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     state.tracker.spawn(run(worker, toggles, state.shutdown()));
     tracing::info!(
         tick_secs = TICK.as_secs(),
         "wright repair: worker spawned; it idles while the wright toggle is off"
     );
 }
+
+#[cfg(test)]
+#[path = "follow_gate_tests.rs"]
+mod follow_gate_tests;

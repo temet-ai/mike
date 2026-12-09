@@ -3,8 +3,7 @@ use serde::Deserialize;
 const MARKER: &[u8] = b"claude.ai/code/session_";
 const OWN_LINE: &str = "Claude-Session: https://claude.ai/code/session_";
 const ATTRIBUTION_OPENING: &str = "Attribution for git commits and pull requests";
-const REMINDER_OPEN: &str = "<system-reminder>";
-const REMINDER_CLOSE: &str = "</system-reminder>";
+use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN as REMINDER_OPEN};
 const MAX_ID_SCAN_LEN: usize = 128;
 
 #[derive(Deserialize)]

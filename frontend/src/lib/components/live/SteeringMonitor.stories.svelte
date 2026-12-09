@@ -83,11 +83,6 @@
 
 				<div class="sm-feed" role="list" aria-label="Live steering interventions">
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -107,9 +102,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>Refocus</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									Refocus
+								</span>
 								<a href={resolve('sessions/abc123#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">12s ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▼</span>
@@ -123,11 +118,6 @@
 					</div>
 
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -147,9 +137,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>Refocus</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									Refocus
+								</span>
 								<a href={resolve('sessions/def456#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">3m ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▼</span>
@@ -158,11 +148,6 @@
 					</div>
 
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -182,9 +167,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>Refocus</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									Refocus
+								</span>
 								<a href={resolve('sessions/ghi789#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">18m ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▼</span>
@@ -193,7 +178,6 @@
 					</div>
 
 					<div class="sm-feed-row" role="listitem">
-						<div class="sm-rail" style="background: var(--border-subtle);" aria-hidden="true"></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -248,11 +232,6 @@
 
 				<div class="sm-feed" role="list" aria-label="Live steering interventions">
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -272,9 +251,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>MemoryKeeper</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									MemoryKeeper
+								</span>
 								<a href={resolve('sessions/abc123#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">2m ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▼</span>
@@ -283,11 +262,6 @@
 					</div>
 
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -307,9 +281,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>Refocus</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									Refocus
+								</span>
 								<a href={resolve('sessions/def456#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">5m ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▼</span>
@@ -322,7 +296,6 @@
 					</div>
 
 					<div class="sm-feed-row" role="listitem">
-						<div class="sm-rail" style="background: var(--border-subtle);" aria-hidden="true"></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -346,7 +319,6 @@
 					</div>
 
 					<div class="sm-feed-row" role="listitem">
-						<div class="sm-rail" style="background: var(--border-subtle);" aria-hidden="true"></div>
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -394,12 +366,6 @@
 
 				<div class="sm-feed" role="list" aria-label="Live steering interventions">
 					<div class="sm-feed-row sm-feed-row--fired" role="listitem">
-						<div
-							class="sm-rail"
-							style="background: var(--status-steering-fg);"
-							aria-hidden="true"
-						></div>
-
 						<div class="sm-row-collapsed">
 							<button
 								type="button"
@@ -419,9 +385,9 @@
 									></span>
 									fired
 								</span>
-								<span class="sm-steerer-label" style="color: var(--status-steering-fg);"
-									>Refocus</span
-								>
+								<span class="sm-steerer-label" style="color: var(--status-steering-fg);">
+									Refocus
+								</span>
 								<a href={resolve('sessions/abc123#steering')} class="sm-session-link">session →</a>
 								<span class="sm-row-time">12s ago</span>
 								<span class="sm-expand-cue" aria-hidden="true">▲</span>
@@ -594,14 +560,6 @@ Please continue from where you left off with the Rust CLI implementation, specif
 		border-radius: 6px;
 		background: color-mix(in srgb, var(--surface-card) 60%, transparent 40%);
 		overflow: hidden;
-	}
-
-	.sm-rail {
-		position: absolute;
-		inset-block: 4px;
-		left: 0;
-		width: 3px;
-		border-radius: 0 2px 2px 0;
 	}
 
 	.sm-row-collapsed {

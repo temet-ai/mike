@@ -2,7 +2,7 @@
 title: Release content and source exposure review
 status: draft
 created: 2026-10-13
-updated: 2026-11-06
+updated: 2026-11-20
 summary: Redacted local PUBLIC01/PUBLIC02 inventory and hash-pinned source-export dry runs, the one-shot public tree export and what it did and did not catch, with explicit human approval and coverage limits.
 ---
 
@@ -168,10 +168,8 @@ The licence is MIT with no CLA. Pushing is the operator's step and is not script
 
 The private word list lives outside the repository: `~/.config/mike-dev/private-words.txt`
 (or `$MIKE_PRIVATE_WORDS`), one case-insensitive extended regex per line. The same list
-drives `scripts/private-words-check`, which the pre-commit hook runs on staged lines and
-file names and the commit-msg hook runs on the message. Do not write a listed word into
-any tracked file, including this one; a script that has to name one writes it as a regex
-with a bracketed letter. The checks are reinstalled with `scripts/db-code-graders/install-hooks.sh`.
+drives `scripts/private-words-check` and `scripts/check-user-guide`. A script that has to
+name a listed word writes it as a regex with a bracketed letter.
 
 Fixtures, stories and tests use invented names. The replacement map, so a later fixture
 stays consistent:
@@ -390,4 +388,4 @@ The acceptance policy is `docs/RELEASE_ACCEPTANCE_MATRIX.md`, pinned by reposito
 None of those checks builds the exported tree. The first public tag, `v0.1.0-alpha.1`,
 did not compile: `EXCLUDE` removed `.claude` files that the `mike` crate embeds with
 `include_str!`/`include_bytes!`. The fix turns the export into an allowlist (`KEEP`) and
-refuses when an embedded file is left out. Build an exported tree before pushing it.
+refuses when an embedded file is left out.

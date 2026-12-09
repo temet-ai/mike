@@ -28,12 +28,16 @@ pub struct SessionPageFilter<'a> {
     pub date_from: Option<DateTime<Utc>>,
     pub date_to: Option<DateTime<Utc>>,
     pub search: Option<&'a str>,
-    pub project: Option<&'a str>,
+    pub project_id: Option<i64>,
     pub machine: Option<&'a str>,
     pub min_request_count: Option<i64>,
 }
 
-fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilter<'a>) {
+fn push_page_where<'a>(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &SessionPageFilter<'a>,
+    machine: Option<Option<uuid::Uuid>>,
+) {
     let mut sep = " WHERE ";
     if let Some(from) = filter.date_from {
         qb.push(sep).push("s.last_seen >= ").push_bind(from);
@@ -51,24 +55,29 @@ fn push_page_where<'a>(qb: &mut QueryBuilder<Postgres>, filter: &SessionPageFilt
             .push_bind(search)
             .push(" OR s.title ILIKE '%' || ")
             .push_bind(search)
-            .push(" || '%')");
+            .push(" || '%' OR (length(")
+            .push_bind(search)
+            .push(") >= 4 AND s.session_uuid::text LIKE lower(")
+            .push_bind(search)
+            .push(") || '%'))");
         sep = " AND ";
     }
-    if let Some(project) = filter.project {
+    if let Some(project_id) = filter.project_id {
         qb.push(sep)
-            .push("p.project_path ILIKE '%' || ")
-            .push_bind(project)
-            .push(" || '%'");
+            .push("COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
         sep = " AND ";
     }
-    if let Some(machine) = filter.machine {
-        qb.push(sep)
-            .push("(s.machine_uuid = sessions.try_uuid(")
-            .push_bind(machine)
-            .push(") OR s.machine_uuid IN (SELECT m.machine_uuid FROM projects.machines m WHERE m.name ILIKE '%' || ")
-            .push_bind(machine)
-            .push(" || '%'))");
-        sep = " AND ";
+    match machine {
+        Some(Some(machine)) => {
+            qb.push(sep).push("s.machine_uuid = ").push_bind(machine);
+            sep = " AND ";
+        }
+        Some(None) => {
+            qb.push(sep).push("FALSE");
+            sep = " AND ";
+        }
+        None => {}
     }
     if let Some(min) = filter.min_request_count.filter(|m| *m > 0) {
         qb.push(sep)
@@ -88,8 +97,14 @@ pub async fn list_sessions_page(
     limit: usize,
     order: SortOrder,
 ) -> Result<Vec<SessionSummaryRow>, PersistError> {
+    let machine = match filter.machine {
+        Some(machine) => {
+            Some(crate::machine_state::named::machine_by_name_or_uuid(pool, machine).await?)
+        }
+        None => None,
+    };
     let mut qb = QueryBuilder::<Postgres>::new(RANKED_HEAD_SQL);
-    push_page_where(&mut qb, &filter);
+    push_page_where(&mut qb, &filter, machine);
     qb.push(" ORDER BY s.last_seen ")
         .push(order.sql())
         .push(" LIMIT ")
@@ -129,3 +144,7 @@ pub async fn list_sessions_paginated(
     };
     list_sessions_page(pool, filter, offset, limit, order).await
 }
+
+#[cfg(test)]
+#[path = "session_summary_db_tests.rs"]
+mod session_summary_db_tests;

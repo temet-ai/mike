@@ -32,8 +32,8 @@ async fn location(handle: &PersistHandle, project: &str) -> anyhow::Result<Uuid>
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "desktop".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: "/work/app".into(),
         })
         .await?;
@@ -95,7 +95,7 @@ async fn project_knowledge_locations_and_revision_scope() -> anyhow::Result<()> 
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
 
     let unique = Uuid::new_v4();
@@ -117,8 +117,8 @@ async fn project_knowledge_locations_and_revision_scope() -> anyhow::Result<()> 
         knowledge_db
             .register_project_location(&LocationInput {
                 project: project_b.clone(),
-                machine_uuid: machine,
-                machine_name: "desktop".into(),
+                machine_uuid: mike::store::test_support::seed_machine(knowledge_db.pool(), machine)
+                    .await?,
                 root_path: "/work/app".into(),
             })
             .await
@@ -247,7 +247,7 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let p = seed_project(handle.pool(), "/test/lesson-origin").await?;
     let target = seed_project(handle.pool(), "/test/lesson-target").await?;
@@ -261,7 +261,7 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
     .await?;
     let loc = location(&handle, "/test/lesson-target").await?;
     let note = seed_notebook(&handle, session).await?;
-    knowledge_db.bind_session_location(session, loc).await?;
+    handle.place_session_at(session, loc).await?;
     let note_ref = format!("note:{}", note);
     assert!(
         knowledge_db
@@ -286,14 +286,6 @@ async fn project_knowledge_notebook_binding_and_lesson_round_trip() -> anyhow::R
             .resolve_lesson_project(&session.to_string(), "/remote/other-path")
             .await?,
         target
-    );
-    assert_eq!(
-        knowledge_db
-            .lesson_session_projects()
-            .await?
-            .get(&session.to_string())
-            .map(String::as_str),
-        Some("/test/lesson-target")
     );
     assert_lesson_file_round_trip(&handle, loc, target).await?;
 
@@ -332,7 +324,7 @@ async fn project_knowledge_work_thread_search_and_read_are_project_scoped() -> a
         return Ok(());
     };
     let db = test_db.acquire().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let knowledge_db = handle.knowledge();
     let launch_db = handle.launch();
     let suffix = Uuid::new_v4().simple().to_string();

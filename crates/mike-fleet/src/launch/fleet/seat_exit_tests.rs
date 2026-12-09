@@ -47,21 +47,33 @@ async fn a_seat_whose_session_ended_is_exited_and_a_live_one_is_not() -> anyhow:
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let ended = Uuid::new_v4();
     let live = Uuid::new_v4();
     register(&handle, ended).await?;
     register(&handle, live).await?;
     handle.end_workspace_registration(ended, None).await?;
     let run = "fleet-seat-exit";
-    assert_eq!(observe(&handle, run, &seat(Some(ended))).await?, Some(true));
-    assert_eq!(observe(&handle, run, &seat(Some(live))).await?, None);
+    assert_eq!(
+        observe(&handle, "127.0.0.1:1", run, &seat(Some(ended))).await?,
+        Some(true)
+    );
+    assert_eq!(
+        observe(&handle, "127.0.0.1:1", run, &seat(Some(live))).await?,
+        None
+    );
     let mut never_opened = seat(Some(ended));
     never_opened.opened = false;
-    assert_eq!(observe(&handle, run, &never_opened).await?, None);
-    assert_eq!(observe(&handle, run, &seat(None)).await?, None);
     assert_eq!(
-        observe(&handle, run, &seat(Some(Uuid::new_v4()))).await?,
+        observe(&handle, "127.0.0.1:1", run, &never_opened).await?,
+        None
+    );
+    assert_eq!(
+        observe(&handle, "127.0.0.1:1", run, &seat(None)).await?,
+        None
+    );
+    assert_eq!(
+        observe(&handle, "127.0.0.1:1", run, &seat(Some(Uuid::new_v4()))).await?,
         None
     );
     db.cleanup().await?;
@@ -106,7 +118,7 @@ async fn a_never_opened_launch_closes_when_its_session_ended_even_with_requests(
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let run = "fleet-unopened";
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'herdr')")
         .bind(run)

@@ -2,6 +2,7 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::collections::HashSet;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
@@ -23,6 +24,12 @@ pub struct BuildReport {
     pub directives: u64,
     pub last_turn: i64,
     pub egress_blocked: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DirectiveBuild {
+    pub found: usize,
+    pub embedded: u64,
 }
 
 pub struct Builder<'a> {
@@ -153,15 +160,28 @@ impl Builder<'_> {
     }
 
     pub async fn build_batch(&self, window: &SemanticWindow) -> Result<BuildReport, SemanticError> {
+        self.build_batch_since(window, None).await
+    }
+
+    pub async fn build_batch_since(
+        &self,
+        window: &SemanticWindow,
+        facts_built_from: Option<DateTime<Utc>>,
+    ) -> Result<BuildReport, SemanticError> {
         let turns = self
             .persist
             .knowledge()
-            .turns_needing_semantic_items(&self.embedder.embedder_key, BUILDER_VERSION, window)
+            .turns_needing_semantic_items_since(
+                &self.embedder.embedder_key,
+                BUILDER_VERSION,
+                window,
+                facts_built_from,
+            )
             .await?;
         self.build_turns(&turns).await
     }
 
-    pub async fn build_directives(&self, limit: i64) -> Result<u64, SemanticError> {
+    pub async fn build_directives(&self, limit: i64) -> Result<DirectiveBuild, SemanticError> {
         let rows = self
             .persist
             .knowledge()
@@ -171,11 +191,15 @@ impl Builder<'_> {
             .iter()
             .filter_map(|d| directive_item(d, self.embedder))
             .collect();
-        match self.embed_and_insert(planned).await {
-            Ok(n) => Ok(n),
-            Err(SemanticError::EgressBlocked) => Ok(0),
-            Err(e) => Err(e),
-        }
+        let embedded = match self.embed_and_insert(planned).await {
+            Ok(n) => n,
+            Err(SemanticError::EgressBlocked) => 0,
+            Err(e) => return Err(e),
+        };
+        Ok(DirectiveBuild {
+            found: rows.len(),
+            embedded,
+        })
     }
 
     pub async fn ensure_turn_items(&self, turn_id: i64) -> Result<BuildReport, SemanticError> {

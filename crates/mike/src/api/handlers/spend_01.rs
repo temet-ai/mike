@@ -259,7 +259,7 @@ pub async fn get_llm_spend(
             acc
         });
 
-    let settings = state.settings_overlay.load();
+    let settings = state.in_force.settings();
     let ceiling_usd = settings.llm_daily_spend_ceiling_usd;
     let alert_fraction = settings.llm_spend_alert_fraction;
     let ceiling_enabled = ceiling_usd > 0.0;

@@ -24,10 +24,10 @@ const MAX_FILES: usize = 30;
 
 pub const YES_AT: f64 = 0.7;
 pub const NO_AT: f64 = 0.3;
+pub const APPLIES_AT: f64 = 0.5;
 
 const CARD_TAGS: [&str; 3] = ["[thread:", "[entry:", "[keeper:"];
-const REMINDER_OPEN: &str = "<system-reminder";
-const REMINDER_CLOSE: &str = "</system-reminder>";
+use crate::wire::system_reminder::{CLOSE as REMINDER_CLOSE, OPEN_PREFIX as REMINDER_OPEN};
 const CHANNEL_OPEN: &str = "<channel ";
 const CHANNEL_CLOSE: &str = "</channel>";
 
@@ -117,22 +117,26 @@ pub fn state(item: &PendingVerdict) -> Value {
 }
 
 pub fn verdict_of(acted: f64, subject: f64, reaction: Option<&str>) -> Option<(&'static str, f64)> {
+    let corrected = reaction == Some("corrected");
     if acted >= YES_AT {
-        return Some(("used", acted));
+        return Some(if corrected && subject >= YES_AT {
+            ("came_back", acted * subject)
+        } else {
+            ("used", acted)
+        });
     }
     if acted > NO_AT {
         return None;
     }
     let not_acted = 1.0 - acted;
-    if reaction != Some("corrected") {
-        return Some(("ignored", not_acted));
-    }
-    if subject >= YES_AT {
+    if corrected && subject >= YES_AT {
         Some(("corrected_anyway", not_acted * subject))
-    } else if subject <= NO_AT {
-        Some(("ignored", not_acted * (1.0 - subject)))
-    } else {
+    } else if corrected && subject > NO_AT {
         None
+    } else if subject >= APPLIES_AT {
+        Some(("ignored", not_acted * subject))
+    } else {
+        Some(("not_applicable", not_acted * (1.0 - subject)))
     }
 }
 
@@ -169,6 +173,7 @@ pub struct JevJudge<'a, J> {
     decider: Decider,
     model: String,
     tripped: AtomicBool,
+    inner_refused: AtomicBool,
     last_was_jev: AtomicBool,
 }
 
@@ -180,8 +185,22 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
             decider: env.decider(POINT)?,
             model: env.model(),
             tripped: AtomicBool::new(false),
+            inner_refused: AtomicBool::new(false),
             last_was_jev: AtomicBool::new(false),
         })
+    }
+
+    async fn ask_inner(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
+        if self.inner_refused.load(Ordering::Relaxed) {
+            return Err(JudgeError::RateLimited(
+                "the model refused earlier in this pass".to_owned(),
+            ));
+        }
+        let outcome = self.inner.judge(item, user).await;
+        if matches!(outcome, Err(JudgeError::RateLimited(_))) {
+            self.inner_refused.store(true, Ordering::Relaxed);
+        }
+        outcome
     }
 
     async fn ask(&self, item: &PendingVerdict) -> Outcome {
@@ -251,6 +270,10 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         }
     }
 
+    fn decides_without_model(&self) -> bool {
+        !self.tripped.load(Ordering::Relaxed) && self.decider.applies()
+    }
+
     async fn judge(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
         if self.tripped.load(Ordering::Relaxed) {
@@ -261,7 +284,7 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
                 self.last_was_jev.store(true, Ordering::Relaxed);
                 Ok(answer)
             }
-            Outcome::Unsure | Outcome::Model => self.inner.judge(item, user).await,
+            Outcome::Unsure | Outcome::Model => self.ask_inner(item, user).await,
         }
     }
 }

@@ -11,7 +11,7 @@ use super::block_writer::{
 use super::response_hook::{CompletedResponse, ResponseHook};
 use crate::in_flight::InFlightRegistry;
 use crate::store::RequestStore;
-use crate::store::models::{ProxyEvent, RequestId};
+use crate::store::models::{ProxyEvent, RequestId, is_fallback};
 use crate::store::persistence::PersistHandle;
 
 pub struct StoreUpdaterSpawnArgs {
@@ -147,7 +147,10 @@ async fn write_completed_tool_call(
     blocks
         .write_tool_use_block(&ctx.block_target, &tc.tool_id)
         .await;
-    write_tool_use_row(
+    if is_fallback(ctx.block_target.request_id.as_u64()) {
+        return;
+    }
+    let mut written = write_tool_use_row(
         ctx.block_target.persist,
         ctx.request_id_i64,
         ctx.request_created_at,
@@ -158,7 +161,14 @@ async fn write_completed_tool_call(
     if tc.name == "Agent" {
         let subagent_name = extract_subagent_type(&tc.input_json)
             .unwrap_or_else(|| DEFAULT_SUBAGENT_TYPE.to_string());
-        write_agent_dispatch_row(ctx.block_target.persist, &tc.tool_id, &subagent_name).await;
+        written &=
+            write_agent_dispatch_row(ctx.block_target.persist, &tc.tool_id, &subagent_name).await;
+    }
+    if !written {
+        let mut s = ctx.block_target.store.write().await;
+        s.update(&ctx.block_target.request_id, |req| {
+            req.capture_writes.tool_use_failed = true;
+        });
     }
 }
 
@@ -251,6 +261,7 @@ async fn handle_non_terminal_exit(ctx: &UpdaterLoopCtx<'_>, blocks: &mut BlockAc
     crate::store::RequestStore::close_aborted_request_in_db(
         ctx.block_target.store,
         ctx.block_target.request_id,
+        crate::store::persistence::request_lifecycle_close::AbortCause::StreamCutShort,
     )
     .await;
 }

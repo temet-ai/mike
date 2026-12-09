@@ -4,6 +4,7 @@
 	import IncomingMailboxMessage from './IncomingMailboxMessage.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 	import type { MailboxMessage } from '$lib/api/mailbox';
+	import type { DeliveryInfo } from './timelineTurnView';
 
 	const SESSION_ID = 'sess-11111111-2222-3333-4444-555555555555';
 	const SENDER_ID = 'sess-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -41,6 +42,40 @@
 		status: 'pending'
 	};
 
+	const JOB_WHAT: Record<string, string> = {
+		b3tr9opx0: 'Start the SPA dev server',
+		b1mdfwbo1: 'Run the Storybook tests',
+		b9kk2q7z1: 'Build the frontend'
+	};
+	const COPY_BODY = (job: string): string =>
+		`[mike work registry] Background job ${job} (${JOB_WHAT[job]}) is still running.`;
+	const COPIES: DeliveryInfo[] = [
+		{
+			job: 'b3tr9opx0',
+			at: '2026-07-02T13:56:05Z',
+			reply: 'Both servers are in use. Neither is hung.'
+		},
+		{ job: 'b1mdfwbo1', at: '2026-07-02T17:33:25Z', reply: '' }
+	].map(({ job, at, reply }) => ({
+		message: { ...DELIVERED, message_uuid: `m-${job}`, body: COPY_BODY(job) },
+		bandId: job === 'b3tr9opx0' ? 2791 : 2816,
+		firstRequest: job === 'b3tr9opx0' ? 2791 : 2816,
+		lastRequest: job === 'b3tr9opx0' ? 2815 : 2833,
+		at,
+		wireText: COPY_BODY(job),
+		reply
+	}));
+
+	const SAME_TIME_JOBS = ['b3tr9opx0', 'b1mdfwbo1', 'b9kk2q7z1'];
+	const SAME_TIME: DeliveryInfo[] = SAME_TIME_JOBS.map((job) => ({
+		message: { ...DELIVERED, message_uuid: `m-${job}`, body: COPY_BODY(job) },
+		bandId: 4579,
+		firstRequest: 4579,
+		lastRequest: 4581,
+		at: '2026-07-02T20:48:00Z',
+		wireText: COPY_BODY(job),
+		reply: ''
+	}));
 	const { Story } = defineMeta({
 		title: 'Shell/IncomingMailboxMessage',
 		component: IncomingMailboxMessage,
@@ -54,9 +89,11 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Incoming message')).toBeInTheDocument();
+		await expect(canvas.getByText('16:53 SAST, 2 Jul')).toBeInTheDocument();
+		await expect(canvas.getByText('turn 02')).toBeInTheDocument();
 		await expect(canvas.getByText(/Heads-up: the shared ledger helper moved/)).toBeInTheDocument();
 		await expect(canvas.queryByText(/Second line proves/)).not.toBeInTheDocument();
-		await expect(canvas.getAllByText('click message to expand').length).toBe(2);
+		await expect(canvas.queryByText('click message to expand')).toBeNull();
 
 		const deliveredToggle = canvas.getByRole('button', { name: /expand incoming message/i });
 		await expect(deliveredToggle).toHaveAttribute('aria-expanded', 'false');
@@ -100,6 +137,63 @@
 				now={STATIC_NOW}
 				turnIndex={null}
 				query=""
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Repeated notice naming two jobs"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText('2 notices · 2 jobs')).toBeInTheDocument();
+		await expect(canvas.getByText(/15:56 to 19:33 SAST, 2 Jul/)).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
+		await waitFor(() => expect(canvas.getByText(/Both servers are in use/)).toBeVisible());
+		// The body names its own job; only the other job is listed under it.
+		await expect(canvas.getAllByText(/· job b/)).toHaveLength(1);
+		await expect(canvas.queryByText(/· job b3tr9opx0 \(Start the SPA dev server\)/)).toBeNull();
+		await expect(canvas.getByText(/· job b1mdfwbo1 \(Run the Storybook tests\)/)).toBeVisible();
+	}}
+>
+	{#snippet template()}
+		<div style="max-width: 640px; background: var(--surface-bg); padding: 16px;">
+			<IncomingMailboxMessage
+				message={COPIES[0]!.message}
+				variant="delivered"
+				sessionId={SESSION_ID}
+				now={STATIC_NOW}
+				turnIndex={null}
+				query=""
+				deliveries={COPIES}
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Folded notices sharing one time and request range"
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('3 notices · 3 jobs')).toBeInTheDocument();
+		// The shared time and range are in the header once.
+		await expect(canvas.getAllByText(/4579/)).toHaveLength(1);
+		await userEvent.click(canvas.getByRole('button', { name: /expand incoming message/i }));
+		await waitFor(() => expect(canvas.getAllByText(/^job b/)).toHaveLength(2));
+		await expect(canvas.queryByText(/^job b3tr9opx0/)).toBeNull();
+		await expect(canvas.queryAllByText(/#4579/)).toHaveLength(1);
+		await expect(canvas.queryAllByText(/SAST/)).toHaveLength(1);
+	}}
+>
+	{#snippet template()}
+		<div style="max-width: 640px; background: var(--surface-bg); padding: 16px;">
+			<IncomingMailboxMessage
+				message={SAME_TIME[0]!.message}
+				variant="delivered"
+				sessionId={SESSION_ID}
+				now={STATIC_NOW}
+				turnIndex={null}
+				query=""
+				deliveries={SAME_TIME}
 			/>
 		</div>
 	{/snippet}

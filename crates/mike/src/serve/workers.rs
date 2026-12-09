@@ -43,18 +43,9 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
         state.injected_replay.clone(),
     );
 
-    crate::reminders::code_findings_push::Pusher {
-        deps: state.push_deps(),
-        notes: state.code_notes.clone(),
-        toggles: state.feature_toggle_overlay.clone(),
-    }
-    .spawn(&state.tracker, state.shutdown());
-
     crate::steerer::reply_label::demotion::spawn_steerer_demotion(state);
 
     crate::judge_worker::spawn_session_judge_worker(state);
-
-    crate::judge_worker::spawn_session_end_shadow(state);
 
     crate::mailbox_reaper::spawn_mailbox_reaper(state);
 
@@ -76,8 +67,15 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::workspace_reaper::spawn_workspace_reaper(
         state.persist().cloned(),
+        state.change_feed.clone(),
         state.shutdown(),
         state.live_config.clone(),
+        &state.tracker,
+    );
+
+    crate::session_state::sweep::spawn_session_lifecycle_sweep(
+        state.persist().cloned(),
+        state.shutdown(),
         &state.tracker,
     );
 
@@ -97,6 +95,7 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     crate::seat_memory_worker::spawn_seat_memory_worker(state);
 
     crate::cache_breaks::spawn_cache_break_scanner(state);
+    crate::cache_breaks::thread_protocol::spawn_delta_correction(state);
 
     crate::wright::watch::spawn_wright_worker(state);
     crate::wright::remedies::spawn_remedies_worker(state);
@@ -106,6 +105,8 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     crate::wright::conversation::spawn_conversation_worker(state);
 
     crate::api::handlers::spawn_health_refresher(state);
+
+    crate::machine_probe::spawn(state);
 
     crate::db_cost::spawn_db_cost_monitor(state);
 

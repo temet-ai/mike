@@ -306,8 +306,10 @@
 						<span
 							class="se-tooltip-mock"
 							aria-hidden="true"
-							title="Human-readable label for this steerer.">?</span
+							title="Human-readable label for this steerer."
 						>
+							?
+						</span>
 					</label>
 					<input
 						id="c-display-name"
@@ -354,8 +356,10 @@
 						<span
 							class="se-tooltip-mock"
 							aria-hidden="true"
-							title="Whether this steerer evaluates enrolled sessions.">?</span
+							title="Whether this steerer evaluates enrolled sessions."
 						>
+							?
+						</span>
 					</label>
 					<button type="button" class="se-toggle" aria-pressed="false" aria-label="Enable steerer">
 						<span class="se-toggle__track" aria-hidden="true">
@@ -375,8 +379,10 @@
 						<span
 							class="se-tooltip-mock"
 							aria-hidden="true"
-							title="How forceful the steerer's messages are.">?</span
+							title="How forceful the steerer's messages are."
 						>
+							?
+						</span>
 					</label>
 					<select id="c-authority" class="se-select">
 						<option value="supply_context" selected>supply context — adds background info</option>
@@ -391,8 +397,10 @@
 						<span
 							class="se-tooltip-mock"
 							aria-hidden="true"
-							title="Whether the steerer nudges or takes the wheel.">?</span
+							title="Whether the steerer nudges or takes the wheel."
 						>
+							?
+						</span>
 					</label>
 					<select id="c-mode" class="se-select">
 						<option value="augment" selected>augment — adds alongside existing context</option>
@@ -706,8 +714,10 @@
 						<span
 							class="se-label__help-icon"
 							aria-hidden="true"
-							title="Human-readable label shown in the Fleet table and Monitor feed.">?</span
+							title="Human-readable label shown in the Fleet table and Monitor feed."
 						>
+							?
+						</span>
 					</label>
 					<input id="e-display-name" type="text" class="se-input" value="Refocus" />
 				</div>
@@ -725,8 +735,10 @@
 						<span
 							class="se-label__help-icon"
 							aria-hidden="true"
-							title="Whether this steerer evaluates enrolled sessions.">?</span
+							title="Whether this steerer evaluates enrolled sessions."
 						>
+							?
+						</span>
 					</label>
 					<button type="button" class="se-toggle" aria-pressed="true" aria-label="Disable steerer">
 						<span class="se-toggle__track" aria-hidden="true">
@@ -747,8 +759,9 @@
 							class="se-label__help-icon"
 							aria-hidden="true"
 							title="How forceful the steerer's messages are. supply context &lt; redirect &lt; command (binding)."
-							>?</span
 						>
+							?
+						</span>
 					</label>
 					<div class="se-tooltip-bubble" aria-hidden="true" role="presentation">
 						How forceful the steerer's messages are. Ranges from context-only (weakest) to binding
@@ -768,8 +781,9 @@
 							class="se-label__help-icon"
 							aria-hidden="true"
 							title="Whether the steerer nudges (augment) or overrides the next turn (drive)."
-							>?</span
 						>
+							?
+						</span>
 					</label>
 					<select id="e-mode" class="se-select">
 						<option value="augment" selected>augment — adds alongside existing context</option>
@@ -788,8 +802,9 @@
 							class="se-label__help-icon"
 							aria-hidden="true"
 							title="OpenRouter model for drift detection. Smaller models (gpt-5.6-luna, gemini-3.5-flash-lite) are sufficient for most steering."
-							>?</span
 						>
+							?
+						</span>
 					</label>
 					<div class="se-model-row">
 						<input id="e-model" type="text" class="se-input" value="openai/gpt-5.6-luna" readonly />
@@ -804,8 +819,9 @@
 							class="se-label__help-icon"
 							aria-hidden="true"
 							title="Score (0–1) the drift detector must reach before firing. Higher = less sensitive."
-							>?</span
 						>
+							?
+						</span>
 						<span class="se-label__note">0.0 – 1.0 · fires when score ≥ threshold</span>
 					</label>
 					<input
@@ -825,8 +841,10 @@
 						<span
 							class="se-label__help-icon"
 							aria-hidden="true"
-							title="Minimum turns after a fire before this steerer can fire again.">?</span
+							title="Minimum turns after a fire before this steerer can fire again."
 						>
+							?
+						</span>
 						<span class="se-label__note">turns · minimum gap between fires</span>
 					</label>
 					<input
@@ -846,8 +864,9 @@
 							class="se-label__help-icon"
 							aria-hidden="true"
 							title="Evaluation order when multiple steerers watch the same session. Lower numbers run first."
-							>?</span
 						>
+							?
+						</span>
 						<span class="se-label__note">lower = evaluated first</span>
 					</label>
 					<input
@@ -2811,8 +2830,9 @@
 								<div class="gf-radio-title">
 									Augment <span
 										style="font-size: 10px; font-weight: 400; color: var(--status-success-fg);"
-										>Recommended</span
 									>
+										Recommended
+									</span>
 								</div>
 								<div class="gf-radio-desc">
 									Adds the correction alongside the session's existing context. Claude generates the
@@ -3213,8 +3233,8 @@
 						<div class="ai-row">
 							<div class="ai-row-field">Prompt anchor</div>
 							<div class="ai-row-value">
-								Stay within crates/mike-features/src/steerer/ and implement the Phase 13 steering fleet
-								backend. Do not touch frontend/ or migration files.
+								Stay within crates/mike-features/src/steerer/ and implement the Phase 13 steering
+								fleet backend. Do not touch frontend/ or migration files.
 							</div>
 							<div class="ai-row-rationale">
 								Combines your intent with the session's observed focus on steerer/. Narrows scope so
@@ -3633,8 +3653,8 @@
 						<div class="gf-summary-row">
 							<span class="gf-summary-key">Thread anchor</span>
 							<span class="gf-summary-val gf-summary-val--prompt">
-								Implement the Phase 13 steering backend. Stay within crates/mike-features/src/steerer/. Do
-								not touch frontend or migration files.
+								Implement the Phase 13 steering backend. Stay within
+								crates/mike-features/src/steerer/. Do not touch frontend or migration files.
 							</span>
 						</div>
 						<div class="gf-summary-row">
@@ -3835,27 +3855,26 @@
 						<li>
 							<a class="link-row" href={resolve('/help/guides/getting-started')}>
 								<span class="link-title">Get Claude Code talking to the proxy</span>
-								<span class="link-desc"
-									>Point ANTHROPIC_BASE_URL at the proxy, confirm requests land in the SPA.</span
-								>
+								<span class="link-desc">
+									Point ANTHROPIC_BASE_URL at the proxy, confirm requests land in the SPA.
+								</span>
 							</a>
 						</li>
 						<li>
 							<a class="link-row" href={resolve('/help/guides/inspecting-requests')}>
 								<span class="link-title">Inspect a captured request</span>
-								<span class="link-desc"
-									>Walk through the request detail view: messages, system prompt, response,
-									findings.</span
-								>
+								<span class="link-desc">
+									Walk through the request detail view: messages, system prompt, response, findings.
+								</span>
 							</a>
 						</li>
 						<li>
 							<a class="link-row" href={resolve('/help/guides/filter-rules')}>
 								<span class="link-title">Rewrite outbound system prompts</span>
-								<span class="link-desc"
-									>Add, edit, and order filter rules — drop, replace, or append spans of the system
-									block.</span
-								>
+								<span class="link-desc">
+									Add, edit, and order filter rules — drop, replace, or append spans of the system
+									block.
+								</span>
 							</a>
 						</li>
 						<li>
@@ -3864,9 +3883,9 @@
 									How steering works
 									<span class="badge-new" aria-label="new guide">new</span>
 								</span>
-								<span class="link-desc"
-									>What steerers are, the lifecycle, authority and mode explained with examples.</span
-								>
+								<span class="link-desc">
+									What steerers are, the lifecycle, authority and mode explained with examples.
+								</span>
 							</a>
 						</li>
 					</ul>
@@ -3881,17 +3900,17 @@
 						<li>
 							<a class="link-row" href={resolve('/help/guides/steering-concepts')}>
 								<span class="link-title">How steering works</span>
-								<span class="link-desc"
-									>What steerers are, the lifecycle, authority, and mode explained.</span
-								>
+								<span class="link-desc">
+									What steerers are, the lifecycle, authority, and mode explained.
+								</span>
 							</a>
 						</li>
 						<li>
 							<a class="link-row" href={resolve('/sessions')}>
 								<span class="link-title">Session Steering section</span>
-								<span class="link-desc"
-									>Open a session to see its steerer enrolments and firing history.</span
-								>
+								<span class="link-desc">
+									Open a session to see its steerer enrolments and firing history.
+								</span>
 							</a>
 						</li>
 						<li>
@@ -3918,9 +3937,9 @@
 						<li>
 							<a class="link-row" href={resolve('/help')}>
 								<span class="link-title">Help index</span>
-								<span class="link-desc"
-									>Landing page — how-to guides, glossary, and external docs.</span
-								>
+								<span class="link-desc">
+									Landing page — how-to guides, glossary, and external docs.
+								</span>
 							</a>
 						</li>
 						<li>

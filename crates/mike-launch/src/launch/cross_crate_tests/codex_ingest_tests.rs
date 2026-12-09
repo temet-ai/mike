@@ -11,6 +11,7 @@ fn source() -> ObserveSource {
         codex_version: Some("0.167.1".into()),
         hook_boundary: true,
         codex_home: None,
+        spawn_session: None,
     }
 }
 
@@ -18,7 +19,7 @@ async fn database() -> anyhow::Result<Option<(test_support::TestDbHandle, Persis
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     Ok(Some((db, persist)))
 }
 

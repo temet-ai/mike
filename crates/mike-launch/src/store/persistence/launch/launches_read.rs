@@ -11,6 +11,14 @@ fn list_launches_builder(filter: &LaunchListFilter) -> QueryBuilder<Postgres> {
         builder.push(keyword).push("l.run_id = ").push_bind(run_id);
         keyword = " AND ";
     }
+    if let Some(prefix) = &filter.run_id_prefix {
+        builder
+            .push(keyword)
+            .push("starts_with(l.run_id, ")
+            .push_bind(prefix)
+            .push(")");
+        keyword = " AND ";
+    }
     if filter.open_only {
         builder.push(keyword).push("l.closed_at IS NULL");
         keyword = " AND ";
@@ -27,7 +35,43 @@ fn list_launches_builder(filter: &LaunchListFilter) -> QueryBuilder<Postgres> {
     builder
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSeatRow {
+    pub kind: Option<String>,
+    pub seat_role: Option<String>,
+    pub run_id: Option<String>,
+    pub seat: Option<String>,
+    pub template_id: Option<i64>,
+}
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
+    pub async fn session_seat_row(
+        self,
+        session_uuid: Uuid,
+    ) -> Result<Option<SessionSeatRow>, PersistError> {
+        crate::metrics::time_db("launch_session_seat_row", async move {
+            Ok(sqlx::query_as!(
+                SessionSeatRow,
+                r#"SELECT s.kind AS "kind?", s.seat_role AS "seat_role?",
+                          la.run_id AS "run_id?", la.seat AS "seat?",
+                          la.template_id AS "template_id?"
+                     FROM (SELECT $1::uuid AS session_uuid) q
+                     LEFT JOIN sessions.sessions s ON s.session_uuid = q.session_uuid
+                     LEFT JOIN LATERAL (
+                          SELECT l.run_id, l.seat, l.template_id
+                            FROM launch.launches l
+                           WHERE l.session_uuid = q.session_uuid
+                           ORDER BY (l.closed_at IS NULL) DESC, l.created_at DESC, l.id DESC
+                           LIMIT 1
+                     ) la ON TRUE"#,
+                session_uuid,
+            )
+            .fetch_optional(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     pub async fn find_launch_by_session(
         self,
         session_uuid: Uuid,
@@ -106,5 +150,24 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             Ok(seen)
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_id_prefix_filters_in_sql() {
+        let filter = LaunchListFilter {
+            run_id_prefix: Some("rule-audit-".to_owned()),
+            open_only: true,
+            ..LaunchListFilter::default()
+        };
+        let sql = list_launches_builder(&filter).sql().as_str().to_owned();
+        assert!(
+            sql.contains(" WHERE starts_with(l.run_id, $1) AND l.closed_at IS NULL"),
+            "{sql}"
+        );
     }
 }

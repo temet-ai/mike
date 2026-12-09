@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionDisplayName } from '$lib/sessionName';
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { Switch } from '$lib/components/ui/switch';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -139,13 +141,19 @@
 	let scroller = $state<HTMLElement | undefined>();
 	let bar = $state<ReturnType<typeof EvalDecisionBar> | undefined>();
 
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const detailCache = new Map<number, Promise<Loaded>>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const detailDone = new Map<number, Loaded>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const factsCache = new Map<number, Promise<OperatorTurnFactsDto>>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const factsDone = new Map<number, OperatorTurnFactsDto>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const sessionStarted = new Set<string>();
 	const sessions = new SvelteMap<string, SessionData>();
 	const rowInfo = new SvelteMap<number, RowInfo>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const seenSessions = new Set<string>();
 	let queueToken = 0;
 	let openToken = 0;
@@ -219,9 +227,11 @@
 	);
 	const turnHref = $derived.by(() => {
 		if (!sessionUuid) return null;
-		const base = resolve(`sessions/${encodeURIComponent(sessionUuid)}` as `sessions/${string}`);
+		const path = `sessions/${encodeURIComponent(sessionUuid)}` as const;
 		const start = knownFacts?.start_request_id;
-		return start ? `${base}?request=${start}` : base;
+		return start
+			? resolve(`${path}?request=${start}` as `sessions/${string}?${string}`)
+			: resolve(path as `sessions/${string}`);
 	});
 	const startedAt = $derived(formatWhen(knownFacts?.created_at));
 	const answeredBy = $derived.by(() => {
@@ -319,6 +329,7 @@
 		if (sessionUuid) writeFold(sessionUuid, open);
 	}
 
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const sessionPromises = new Map<
 		string,
 		{ summary: Promise<SessionSummary>; turns: Promise<OperatorTurnDto[]> }
@@ -529,7 +540,7 @@
 		const search = paramsFor(filters, selected).toString();
 		untrack(() => {
 			try {
-				replaceState(`${page.url.pathname}${search ? `?${search}` : ''}`, {});
+				replaceState(resolvedPathWithSearch(page.url.pathname, search ? `?${search}` : ''), {});
 			} catch {
 				return;
 			}
@@ -651,7 +662,7 @@
 			const found = fetchSession(uuid);
 			const [summary, turns] = await Promise.all([found.summary, found.turns]);
 			rowInfo.set(turn, {
-				title: summary.title ?? 'Untitled session',
+				title: sessionDisplayName(summary),
 				position: turnPosition(turns, turn)
 			});
 		} catch (e) {
@@ -678,11 +689,11 @@
 		<header class="jd-head">
 			<div class="jd-title-row">
 				<h1 class="jd-h1">Review labels</h1>
-				<span class="jd-runs"
-					><Button variant="outline" href={resolve('/sessions/labelling/accuracy')}
-						>Labelling accuracy</Button
-					></span
-				>
+				<span class="jd-runs">
+					<Button variant="outline" href={resolve('/sessions/labelling/accuracy')}>
+						Labelling accuracy
+					</Button>
+				</span>
 			</div>
 			{#if runTitle}
 				<p class="jd-run-words" data-testid="run-words">
@@ -691,8 +702,10 @@
 						href={resolve(
 							`sessions/labelling/accuracy/${data.runId}` as `sessions/labelling/accuracy/${string}`
 						)}
-						data-testid="run-link">{runTitle}</a
+						data-testid="run-link"
 					>
+						{runTitle}
+					</a>
 				</p>
 			{/if}
 			{#if data.run}
@@ -733,27 +746,27 @@
 						{#each MODE_TABS as tab (tab.value)}
 							<Tooltip text={tab.help}>
 								{#snippet child({ props })}
-									<Tabs.Trigger {...props} value={tab.value}
-										>{tab.label}{#if tabCount(tab.value) !== null}<span class="jd-count"
-												>{tabCount(tab.value)}</span
-											>{/if}</Tabs.Trigger
-									>
+									<Tabs.Trigger {...props} value={tab.value}>
+										{tab.label}{#if tabCount(tab.value) !== null}<span class="jd-count">
+												{tabCount(tab.value)}
+											</span>{/if}
+									</Tabs.Trigger>
 								{/snippet}
 							</Tooltip>
 						{/each}
 					</Tabs.List>
 				</Tabs.Root>
 				<div class="jd-progress" data-testid="review-progress">
-					<span
-						>{#if queueState === 'loading' && queue.length === 0}Loading turns{:else}<strong
-								>{reviewed}</strong
-							>
+					<span>
+						{#if queueState === 'loading' && queue.length === 0}Loading turns{:else}<strong>
+								{reviewed}
+							</strong>
 							of <strong>{total}</strong>
-							reviewed{/if}</span
-					>
-					<span class="jd-track" aria-hidden="true"
-						><span class="jd-fill" style:width={`${percent}%`}></span></span
-					>
+							reviewed{/if}
+					</span>
+					<span class="jd-track" aria-hidden="true">
+						<span class="jd-fill" style:width={`${percent}%`}></span>
+					</span>
 				</div>
 				<div class="jd-tools">
 					<Tooltip
@@ -771,11 +784,11 @@
 							</label>
 						{/snippet}
 					</Tooltip>
-					<span class="jd-hidden jd-quiet" role="status" data-testid="hidden-confident"
-						>{hiddenConfident > 0
+					<span class="jd-hidden jd-quiet" role="status" data-testid="hidden-confident">
+						{hiddenConfident > 0
 							? `${hiddenConfident} confident pre-label${hiddenConfident === 1 ? '' : 's'} hidden`
-							: ''}</span
-					>
+							: ''}
+					</span>
 					<Tooltip text="Previous turn in this list · k">
 						{#snippet child({ props })}
 							<Button
@@ -784,9 +797,9 @@
 								aria-label="Previous"
 								disabled={!canPrevious}
 								onclick={() => step(-1)}
-								><ChevronLeft aria-hidden="true" /><span class="jd-pager-text">Previous</span
-								></Button
 							>
+								<ChevronLeft aria-hidden="true" /><span class="jd-pager-text">Previous</span>
+							</Button>
 						{/snippet}
 					</Tooltip>
 					<Tooltip text="Next turn in this list · j">
@@ -797,16 +810,17 @@
 								aria-label="Next"
 								disabled={!canNext}
 								onclick={() => step(1)}
-								><span class="jd-pager-text">Next</span><ChevronRight aria-hidden="true" /></Button
 							>
+								<span class="jd-pager-text">Next</span><ChevronRight aria-hidden="true" />
+							</Button>
 						{/snippet}
 					</Tooltip>
 					<Popover.Root bind:open={keysOpen}>
 						<Popover.Trigger>
 							{#snippet child({ props })}
-								<Button {...props} variant="ghost" size="icon" aria-label="Keyboard shortcuts"
-									><Keyboard aria-hidden="true" /></Button
-								>
+								<Button {...props} variant="ghost" size="icon" aria-label="Keyboard shortcuts">
+									<Keyboard aria-hidden="true" />
+								</Button>
 							{/snippet}
 						</Popover.Trigger>
 						<Popover.Content side="bottom" align="end" class="jd-keys">
@@ -823,21 +837,23 @@
 					</Popover.Root>
 					<Tooltip text="Every turn in this list and the label you chose">
 						{#snippet child({ props })}
-							<Button {...props} variant="ghost" onclick={() => (sheetOpen = true)}
-								><List aria-hidden="true" />All turns</Button
-							>
+							<Button {...props} variant="ghost" onclick={() => (sheetOpen = true)}>
+								<List aria-hidden="true" />All turns
+							</Button>
 						{/snippet}
 					</Tooltip>
 					<Popover.Root bind:open={filtersOpen}>
 						<Popover.Trigger>
 							{#snippet child({ props })}
-								<Button {...props} variant="ghost"
-									><ListFilter aria-hidden="true" /><span class="jd-swap"
-										><span class:jd-off={filterCount > 0}>Filters</span><span
-											class:jd-off={filterCount === 0}>Filters · {filterCount}</span
-										></span
-									></Button
-								>
+								<Button {...props} variant="ghost">
+									<ListFilter aria-hidden="true" /><span class="jd-swap">
+										<span class:jd-off={filterCount > 0}>Filters</span><span
+											class:jd-off={filterCount === 0}
+										>
+											Filters · {filterCount}
+										</span>
+									</span>
+								</Button>
 							{/snippet}
 						</Popover.Trigger>
 						<Popover.Content side="bottom" align="end" class="jd-filters">
@@ -884,13 +900,13 @@
 					</p>
 					<div class="jd-done-actions">
 						{#if otherLeft}
-							<Button variant="outline" onclick={() => setMode(otherMode)}
-								>{ROW_LABEL[otherMode]} · {otherLeft} left</Button
-							>
+							<Button variant="outline" onclick={() => setMode(otherMode)}>
+								{ROW_LABEL[otherMode]} · {otherLeft} left
+							</Button>
 						{/if}
-						<Button variant="outline" href={resolve('/sessions/labelling/accuracy')}
-							>Labelling accuracy</Button
-						>
+						<Button variant="outline" href={resolve('/sessions/labelling/accuracy')}>
+							Labelling accuracy
+						</Button>
 					</div>
 					<p class="jd-quiet">To look at one again, open All turns.</p>
 					{#if status}
@@ -899,8 +915,10 @@
 							{#if status.goBack !== undefined}{@const back = status.goBack}<button
 									type="button"
 									class="jd-link"
-									onclick={() => void open(back, null, true)}>Go back</button
-								>{/if}
+									onclick={() => void open(back, null, true)}
+								>
+									Go back
+								</button>{/if}
 						</p>
 					{/if}
 				</div>

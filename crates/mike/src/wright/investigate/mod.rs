@@ -15,6 +15,7 @@ pub(crate) mod finding;
 mod finish;
 pub(crate) mod home;
 mod launch;
+mod login;
 pub(crate) mod process;
 pub(crate) mod reconcile;
 mod record;
@@ -35,6 +36,8 @@ mod brief_tests;
 mod context_tests;
 #[cfg(test)]
 mod finding_tests;
+#[cfg(test)]
+mod login_tests;
 #[cfg(test)]
 mod reconcile_tests;
 #[cfg(test)]
@@ -214,7 +217,7 @@ pub(crate) async fn start_run(
     ctx: &EngineerContext,
     req: RunRequest,
 ) -> Result<RunHandle, StartRefused> {
-    if !ctx.toggles.load().wright {
+    if !ctx.toggles.toggles().wright {
         return Err(StartRefused::Disabled);
     }
     if let Some(reason) = admission::machine_busy(&ctx.paths.locks()) {

@@ -27,6 +27,6 @@ fn brief_mail_is_an_ordinary_mailbox_reminder_from_no_session() {
     );
     assert_eq!(
         reminder.payload,
-        "<system-reminder>\nMail from mike: Your task brief from mike (launch 7).\n\nFix the defects.\n</system-reminder>"
+        "<system-reminder source=\"proxy-mail\">\nMail from mike: Your task brief from mike (launch 7).\n\nFix the defects.\n</system-reminder>"
     );
 }

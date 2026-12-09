@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.knowledge_sources s\n            SET root_path = x.root_path, root_kind = COALESCE(k.root_kind, 'absolute'),\n                rel_root = k.rel_root, memory_base = k.memory_base\n           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS x(location_uuid, name, root_path)\n          CROSS JOIN LATERAL memory.classify_knowledge_root(x.location_uuid, x.root_path) k\n          WHERE s.location_uuid = x.location_uuid AND s.name = x.name\n            AND s.root_path <> x.root_path",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4e18ccd831d814a0a1388fde52354d8b0f9ec0c9668d0b7d0601f57d20efa4a"
+}

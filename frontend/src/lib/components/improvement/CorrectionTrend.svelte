@@ -157,7 +157,7 @@ listed as links under the chart.
 					<p class="ct-warn-lead">
 						<span class="ct-warn-tag">Judge changed</span>
 						The judge changed during these weeks. A different judge can label the same kind of turn differently,
-						so a rise or fall across a change may come from the judge, not from Claude.{#if latestChanged}{' '}The
+						so a rise or fall across a change may come from the judge, not from Claude. {#if latestChanged}The
 							latest week is one of them, so compare it with the week before with care.{/if}
 					</p>
 					<ul class="ct-warn-list">
@@ -183,9 +183,9 @@ listed as links under the chart.
 							<text class="ct-axis" x="-8" y={y(t)} dy="0.32em" text-anchor="end">{t}%</text>
 						{/each}
 						{#each xTicks as i (i)}
-							<text class="ct-axis" x={x(i)} y={plotH + 18} text-anchor="middle"
-								>{lastDayLabel(weekly[i]!.weekEnd)}</text
-							>
+							<text class="ct-axis" x={x(i)} y={plotH + 18} text-anchor="middle">
+								{lastDayLabel(weekly[i]!.weekEnd)}
+							</text>
 						{/each}
 						{#each changes as { p, i } (p.weekEnd)}
 							{@const cx = i === 0 ? x(0) : (x(i - 1) + x(i)) / 2}
@@ -215,9 +215,9 @@ listed as links under the chart.
 							{/if}
 						{/each}
 						{#if latest}
-							<text class="ct-end" x={x(lastIndex) + 8} y={y(shareValue(latest) ?? 0)} dy="0.32em"
-								>{sharePct(latest)}</text
-							>
+							<text class="ct-end" x={x(lastIndex) + 8} y={y(shareValue(latest) ?? 0)} dy="0.32em">
+								{sharePct(latest)}
+							</text>
 						{/if}
 						{#each placedMarkers as { m, i } (m.date + m.href)}
 							<rect
@@ -230,7 +230,7 @@ listed as links under the chart.
 							/>
 						{/each}
 						{#each weekly as p, i (p.weekEnd)}
-							<!-- svelte-ignore a11y_no_noninteractive_tabindex -- each week takes keyboard focus so keyboard readers get the same tooltip pointer readers get; the table below carries the same values -->
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex (each week takes keyboard focus so keyboard readers get the same tooltip pointer readers get; the table below carries the same values) -->
 							<rect
 								class="ct-hit"
 								x={hitLeft(i)}
@@ -258,9 +258,9 @@ listed as links under the chart.
 						<div class="ct-tip-when">{weekLabel(activePoint.weekEnd)}</div>
 						{#if activePoint.n > 0}
 							<div class="ct-tip-value">
-								<span class="ct-key" aria-hidden="true"></span><strong
-									>{sharePct(activePoint)}</strong
-								>
+								<span class="ct-key" aria-hidden="true"></span><strong>
+									{sharePct(activePoint)}
+								</strong>
 								labelled Corrected
 							</div>
 							<div>{activePoint.k} of {activePoint.n} turns</div>
@@ -282,19 +282,20 @@ listed as links under the chart.
 				{/if}
 			</div>
 			<p class="ct-legend">
-				Dots are weeks, dated by their last day.{#if changes.length > 0}{' '}A thin vertical line
-					marks a change of judge.{/if}{#if placedMarkers.length > 0}{' '}A grey diamond on the
-					bottom line marks a lesson or directive decision.{/if}
+				Dots are weeks, dated by their last day. {#if changes.length > 0}A thin vertical line marks
+					a change of judge.{/if}
+				{#if placedMarkers.length > 0}A grey diamond on the bottom line marks a lesson or directive
+					decision.{/if}
 			</p>
 			<details class="ct-table-wrap">
 				<summary>Show the numbers</summary>
 				<table class="ct-table">
 					<thead>
-						<tr
-							><th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col"
-								>Turns labelled</th
-							><th scope="col">Judge</th></tr
-						>
+						<tr>
+							<th scope="col">Week</th><th scope="col">Labelled Corrected</th><th scope="col">
+								Turns labelled
+							</th><th scope="col">Judge</th>
+						</tr>
 					</thead>
 					<tbody>
 						{#each weekly as p (p.weekEnd)}
@@ -303,9 +304,8 @@ listed as links under the chart.
 								<td class="ct-num">{p.n > 0 ? `${sharePct(p)} (${p.k})` : '—'}</td>
 								<td class="ct-num">{p.n}</td>
 								<td>
-									{p.judges.map((j) => j.name).join(', ') || '—'}{#if judgeChanged(p)}{' '}<span
-											class="ct-changed-note">· changed</span
-										>{/if}
+									{p.judges.map((j) => j.name).join(', ') || '—'}
+									{#if judgeChanged(p)}<span class="ct-changed-note">· changed</span>{/if}
 								</td>
 							</tr>
 						{/each}
@@ -351,7 +351,6 @@ listed as links under the chart.
 	.ct-warn {
 		margin: 0 0 var(--space-3);
 		padding: var(--space-2) var(--space-3);
-		border-left: 2px solid var(--status-warning-border);
 		background: var(--status-warning-bg);
 		font-size: var(--text-sm);
 		color: var(--text-1);
@@ -389,13 +388,13 @@ listed as links under the chart.
 	.ct-axis {
 		fill: var(--text-3);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.ct-end {
 		fill: var(--text-1);
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}

@@ -90,7 +90,7 @@ impl Harness {
         )?;
         let head = git_in(repo.path(), &["rev-parse", "HEAD"])?;
         let repo_path = repo.path().to_string_lossy().to_string();
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         for n in [ACCEPTANCE, 2, 3, WORKER, OTHER] {
             persist
                 .launch()

@@ -94,8 +94,12 @@ pub(crate) async fn list_file_writes(
         .unwrap_or(FILE_WRITES_DEFAULT_LIMIT)
         .clamp(1, FILE_WRITES_MAX_LIMIT);
 
+    let project_id = handle
+        .project_filter(params.project.as_deref())
+        .await
+        .map_err(crate::web_base::persist_error_response)?;
     let filter = crate::store::persistence::file_writes::FileWriteFilter {
-        project: params.project.as_deref(),
+        project_id,
         from: parse_bound(params.from.as_ref(), "from")
             .map_err(|m| (StatusCode::BAD_REQUEST, m).into_response())?,
         to: parse_bound(params.to.as_ref(), "to")

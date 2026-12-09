@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::RemindersOutcome;
 use super::git_read_hint::{
     GitReadHintStage, hand_over, hint_reminder, is_git_read_command, last_turn_read_git,
@@ -62,19 +60,19 @@ fn last_turn_read_git_reports_message_count_for_a_git_read() {
     assert_eq!(
         last_turn_read_git(
             &body_after_bash("git status"),
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         Some(3)
     );
     assert_eq!(
         last_turn_read_git(
             &body_after_bash("git commit -m x"),
-            &crate::conversation::WHOLE_BODY
+            &crate::conversation::NO_REPLY
         ),
         None
     );
     assert_eq!(
-        last_turn_read_git(b"not json", &crate::conversation::WHOLE_BODY),
+        last_turn_read_git(b"not json", &crate::conversation::NO_REPLY),
         None
     );
 }
@@ -85,7 +83,7 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
     let first = hint_reminder(
         "hint-window-a",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
     let RemindersOutcome::Appended { reminder_text, .. } = first else {
@@ -96,28 +94,36 @@ fn hint_is_appended_after_a_git_read_then_withheld_inside_the_window() {
     let second = hint_reminder(
         "hint-window-a",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
-    assert!(matches!(second, RemindersOutcome::Unchanged));
+    assert!(matches!(second, RemindersOutcome::Suppressed { .. }));
 }
 
 #[test]
 fn hint_returns_only_after_a_compaction() {
     let body = body_after_bash("git status");
+    let session = uuid::Uuid::new_v4().to_string();
     let hint = || {
         hint_reminder(
-            "hint-window-b",
+            &session,
             &body,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             RequestId::next(),
         )
     };
-    crate::explained::observe("hint-window-b", 500);
-    assert!(matches!(hint(), RemindersOutcome::Appended { .. }));
-    crate::explained::observe("hint-window-b", 900);
-    assert!(matches!(hint(), RemindersOutcome::Unchanged));
-    crate::explained::observe("hint-window-b", 4);
+    let RemindersOutcome::Appended { body: sent, .. } = hint() else {
+        panic!("expected the hint on the first git read");
+    };
+    crate::held_blocks::observe(&session, 500, &body, &sent);
+    assert!(matches!(hint(), RemindersOutcome::Suppressed { .. }));
+    let compacted = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": "This session is being continued from a previous conversation."}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 600, &compacted, &compacted);
     assert!(matches!(hint(), RemindersOutcome::Appended { .. }));
 }
 
@@ -127,7 +133,7 @@ fn no_hint_after_a_state_changing_git_command() {
     let outcome = hint_reminder(
         "hint-window-c",
         &body,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
         RequestId::next(),
     );
     assert!(matches!(outcome, RemindersOutcome::Unchanged));
@@ -136,9 +142,9 @@ fn no_hint_after_a_state_changing_git_command() {
 async fn enabled_with_change_record(on: bool) -> anyhow::Result<bool> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record = on;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     let resolved: ResolvedToggles = (*state.resolve_session_toggles("hint-test")).clone();
     let filter_cfg = FilterConfig::default();
     let snapshot = LessonSnapshot::default();
@@ -150,7 +156,8 @@ async fn enabled_with_change_record(on: bool) -> anyhow::Result<bool> {
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id: "hint-test",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -167,10 +174,10 @@ async fn stage_runs_on_a_tool_loop_request_only_with_change_record_on() -> anyho
 async fn state_with(change_record: bool, served: bool) -> anyhow::Result<crate::state::AppState> {
     let state =
         crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
-    let mut toggles = (**state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*state.in_force.toggles()).clone();
     toggles.change_record = change_record;
     toggles.client_serves_git_read_hint = served;
-    state.feature_toggle_overlay.store(Arc::new(toggles));
+    state.in_force.set_toggles(toggles);
     Ok(state)
 }
 
@@ -186,7 +193,8 @@ async fn reason_after_git_read(state: &crate::state::AppState, session_id: &str)
         lesson_snapshot: &snapshot,
         turn_origin: &origin,
         session_id,
-        project_path: "proj",
+        cwd: "proj",
+        project_id: None,
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -220,6 +228,40 @@ async fn a_client_handed_the_hint_gives_it_and_the_stage_stands_aside() -> anyho
         "git_read_hint_injected",
         "a session whose client was not handed it still gets mike's"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn hand_over_while_the_root_holds_the_hint_gives_the_client_nothing_to_place()
+-> anyhow::Result<()> {
+    let state = state_with(true, true).await?;
+    let session = uuid::Uuid::new_v4().to_string();
+    let Some(fresh) = hand_over(&state, &session).await else {
+        anyhow::bail!("the client was not handed the hint");
+    };
+    let carried = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": format!("go\n{}", fresh.text)}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 700, &carried, &carried);
+    let Some(held) = hand_over(&state, &session).await else {
+        anyhow::bail!("the stage was not handed over");
+    };
+    assert_eq!(
+        held.text, "",
+        "the session holds it, so a restarted client or a re-create gives it again only after a compaction"
+    );
+    let compacted = serde_json::json!({
+        "thread": {"type": "create"},
+        "messages": [{"role": "user", "content": "This session is being continued from a previous conversation."}]
+    })
+    .to_string()
+    .into_bytes();
+    crate::held_blocks::observe(&session, 701, &compacted, &compacted);
+    let after_compaction = hand_over(&state, &session).await.map(|b| b.text);
+    assert_eq!(after_compaction, Some(fresh.text));
     Ok(())
 }
 
@@ -260,40 +302,25 @@ fn continue_body_after_bash_result() -> anyhow::Result<Vec<u8>> {
 }
 
 #[test]
-fn last_turn_read_git_continue_body_with_earlier_assistant_matches_full_body() -> anyhow::Result<()>
-{
-    let first = serde_json::json!({"role": "user", "content": [{"type": "text", "text": "go"}]});
-    let earlier =
-        crate::compress::history::earlier_from_messages(&[first, bash_call("git status")])?;
+fn last_turn_read_git_continue_body_reads_the_continued_reply() -> anyhow::Result<()> {
     let body = continue_body_after_bash_result()?;
-    let full = body_after_bash("git status");
+    let reading = crate::conversation::ContinuedReply::from_value(&bash_call("git status"));
+    assert_eq!(last_turn_read_git(&body, &reading), Some(2));
     assert_eq!(
-        super::git_read_hint::last_turn_read_git(&body, &earlier),
-        last_turn_read_git(&full, &crate::conversation::WHOLE_BODY)
-    );
-    assert_eq!(
-        last_turn_read_git(&body, &crate::conversation::WHOLE_BODY),
+        last_turn_read_git(&body, &crate::conversation::NO_REPLY),
         None
     );
-
-    let writing = crate::compress::history::earlier_from_messages(&[bash_call("git commit -m x")])?;
-    assert_eq!(
-        super::git_read_hint::last_turn_read_git(&body, &writing),
-        None
-    );
+    let writing = crate::conversation::ContinuedReply::from_value(&bash_call("git commit -m x"));
+    assert_eq!(last_turn_read_git(&body, &writing), None);
     Ok(())
 }
 
 #[test]
-fn hint_continue_body_with_earlier_git_read_is_appended_like_full_body() -> anyhow::Result<()> {
-    let earlier = crate::compress::history::earlier_from_messages(&[bash_call("git diff")])?;
+fn hint_continue_body_with_git_read_in_continued_reply_is_appended() -> anyhow::Result<()> {
+    let reply = crate::conversation::ContinuedReply::from_value(&bash_call("git diff"));
     let body = continue_body_after_bash_result()?;
-    let outcome = super::git_read_hint::hint_reminder(
-        "hint-window-thread",
-        &body,
-        &earlier,
-        RequestId::next(),
-    );
+    let outcome =
+        super::git_read_hint::hint_reminder("hint-window-thread", &body, &reply, RequestId::next());
     assert!(matches!(outcome, RemindersOutcome::Appended { .. }));
     Ok(())
 }

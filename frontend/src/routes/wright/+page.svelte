@@ -1,10 +1,11 @@
 <!--
 @component
 Wright: what is wrong in mike now and what was wrong before, what Wright did about each, what a
-fix changed, and the conversation beside it. Design: artifacts/2026-10-16/resident/PAGE_SPEC.md;
+fix changed, with the conversation on top and the queues below it. Design: artifacts/2026-10-16/resident/PAGE_SPEC.md;
 API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 -->
 <script lang="ts">
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,7 +15,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import WrightActionRow from '$lib/components/wright/WrightActionRow.svelte';
 	import WrightBand from '$lib/components/wright/WrightBand.svelte';
-	import WrightCauseRow from '$lib/components/wright/WrightCauseRow.svelte';
+	import WrightTriage, { type TriageView } from '$lib/components/wright/WrightTriage.svelte';
 	import WrightConversation from '$lib/components/wright/WrightConversation.svelte';
 	import WrightNote from '$lib/components/wright/WrightNote.svelte';
 	import WrightFixRow from '$lib/components/wright/WrightFixRow.svelte';
@@ -29,12 +30,41 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		readOperatorToken,
 		storeOperatorToken
 	} from '$lib/wright/pairing';
-	import { causeState } from '$lib/wright/causes';
-	import { FOLLOWUP_FILTERS, groupByDay } from '$lib/wright/present';
+	import { causeBadge, causeState, commonCauseState } from '$lib/wright/causes';
+	import {
+		FOLLOWUP_FILTERS,
+		commonState,
+		dayAndTime,
+		followupBadge,
+		groupByDay,
+		groupProblemsByKind
+	} from '$lib/wright/present';
 	import { createWrightStore } from '$lib/wright/store.svelte';
 	import { proxyEvents } from '$lib/ws.svelte';
 
 	const store = createWrightStore();
+
+	const TRIAGE_VIEW_KEY = 'mike:wright:triage-view';
+	/** Ranked or By area: remembered in this browser only. */
+	let triageView = $state<TriageView>('ranked');
+
+	function readTriageView(): void {
+		try {
+			const saved = localStorage.getItem(TRIAGE_VIEW_KEY);
+			if (saved === 'ranked' || saved === 'area') triageView = saved;
+		} catch {
+			// Storage blocked: the queue opens on Ranked.
+		}
+	}
+
+	function rememberTriageView(view: TriageView): void {
+		triageView = view;
+		try {
+			localStorage.setItem(TRIAGE_VIEW_KEY, view);
+		} catch {
+			// The choice lasts until the page is closed.
+		}
+	}
 
 	let token = $state<string | null>(null);
 	let requestedProblem = $state<number | null>(null);
@@ -42,21 +72,32 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	const problems = $derived<WrightProblem[]>([...store.open.rows, ...store.earlier.rows]);
 	const problemById = (id: number): WrightProblem | undefined => problems.find((p) => p.id === id);
-	/** The representative problem of a cause: from the lists, or fetched when its row was opened. */
-	const causeProblem = (id: number): WrightProblem | undefined =>
-		problemById(id) ?? store.fetchedProblems[id];
 	const waitingCauses = $derived(
 		store.causes.rows.filter((c) => causeState(c, store.waitedHours) === 'waiting').length
 	);
+	/** The queue's usual state is named here once; only the rows that differ carry a badge. */
+	const commonCause = $derived(commonCauseState(store.causes.rows, store.waitedHours));
 	const causeMeta = $derived(
-		`${waitingCauses > 0 ? `${waitingCauses} waiting · ` : ''}${store.causes.rows.length} ${store.causes.rows.length === 1 ? 'cause' : 'causes'}`
+		`${waitingCauses > 0 ? `${waitingCauses} waiting · ` : commonCause !== null ? `${store.causes.rows.filter((c) => causeState(c, store.waitedHours) === commonCause).length} ${causeBadge(commonCause).label.toLowerCase()} · ` : ''}${store.causes.rows.length} ${store.causes.rows.length === 1 ? 'cause' : 'causes'}`
 	);
+	/** When the open problems were last seen, if most share it: the section's count says it once. */
+	const commonSeen = $derived(commonState(store.open.rows.map((p) => dayAndTime(p.last_seen_at))));
+	const openMeta = $derived(
+		`${store.open.total ?? store.open.rows.length} open${commonSeen !== null ? ` · checked ${commonSeen.replace(/^Today /, '')}` : ''}`
+	);
+	const commonFollowup = $derived(commonState(store.followups.rows.map((f) => f.state)));
 	const stuckFollowups = $derived(store.followups.rows.filter((f) => f.state === 'stuck').length);
-	const followupMeta = $derived(
-		stuckFollowups > 0
-			? `${stuckFollowups} stuck · ${store.followups.rows.length} listed`
-			: `${store.followups.rows.length} listed`
-	);
+	const followupMeta = $derived.by(() => {
+		const rows = store.followups.rows;
+		const parts: string[] = [];
+		if (stuckFollowups > 0 && commonFollowup !== 'stuck') parts.push(`${stuckFollowups} stuck`);
+		if (commonFollowup !== null) {
+			const n = rows.filter((f) => f.state === commonFollowup).length;
+			parts.push(`${n} ${followupBadge(commonFollowup).label.toLowerCase()}`);
+		}
+		parts.push(`${rows.length} listed`);
+		return parts.join(' · ');
+	});
 	const actionDays = $derived(groupByDay(store.actions.rows, (a) => a.created_at));
 
 	function readHash(): void {
@@ -68,7 +109,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		const pairToken = pairTokenFromHash(window.location.hash);
 		if (pairToken !== null) {
 			storeOperatorToken(pairToken);
-			const clean = `${window.location.pathname}${window.location.search}${hashWithoutPair(window.location.hash)}`;
+			const { pathname, search, hash } = window.location;
+			const clean = resolvedPathWithSearch(pathname, `${search}${hashWithoutPair(hash)}`);
 			try {
 				replaceState(clean, {});
 			} catch {
@@ -80,6 +122,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 
 	onMount(() => {
 		takePairing();
+		readTriageView();
 		readHash();
 		void store.loadAll();
 		const stop = store.startLive();
@@ -110,7 +153,14 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	});
 </script>
 
-{#snippet problemList(feed: Feed<WrightProblem>, empty: string, onMore: () => void)}
+{#snippet problemList(
+	feed: Feed<WrightProblem>,
+	empty: string,
+	onMore: () => void,
+	unmarked: 'open' | 'healthy',
+	seen: string | null = null,
+	grouped: boolean = false
+)}
 	{#if feed.status === 'loading'}
 		<WrightNote>Loading.</WrightNote>
 	{:else if feed.status === 'error'}
@@ -124,55 +174,27 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	{:else if feed.rows.length === 0}
 		<WrightNote>{empty}</WrightNote>
 	{:else}
-		<ul class="wr-rows" role="list">
-			{#each feed.rows as problem (problem.id)}
-				<WrightProblemRow
-					{problem}
-					requestOpen={requestedProblem === problem.id}
-					onOpen={(id) => void store.loadDetail(id)}
-				>
-					<WrightProblemDetail
+		{#each grouped ? groupProblemsByKind(feed.rows) : [null] as group (group?.check ?? '')}
+			{#if group !== null}
+				<p class="machine wr-subday">
+					<span>{group.title}</span> · {group.rows.length}{group.shared.length > 0
+						? ` · ${group.shared.join(' · ')}`
+						: ''}{group.lastSeen !== null && group.lastSeen !== seen
+						? ` · last seen ${group.lastSeen.replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}`
+						: ''}
+				</p>
+			{/if}
+			<ul class="wr-rows" role="list" aria-label={group?.title}>
+				{#each group?.rows ?? feed.rows as problem (problem.id)}
+					<WrightProblemRow
 						{problem}
-						detail={store.details[problem.id]}
-						undo={store.undo}
-						onUndo={(id) => void store.undoAction(id)}
-						onMore={(which) => void store.moreDetail(problem.id, which)}
-						onRetry={() => void store.loadDetail(problem.id)}
-					/>
-				</WrightProblemRow>
-			{/each}
-		</ul>
-		{#if feed.cursor !== null}
-			<Button variant="outline" size="sm" disabled={feed.loadingMore} onclick={onMore}>
-				Load more
-			</Button>
-		{/if}
-	{/if}
-{/snippet}
-
-{#snippet causeList()}
-	{#if store.causes.status === 'loading'}
-		<WrightNote>Loading.</WrightNote>
-	{:else if store.causes.status === 'missing'}
-		<WrightNote>Not in the running mike yet.</WrightNote>
-	{:else if store.causes.status === 'error'}
-		<LoadErrorBanner
-			title="Could not load the triage queue"
-			detail={store.causes.error ?? ''}
-			onRetry={() => void store.loadAll()}
-		/>
-	{:else if store.causes.rows.length === 0}
-		<WrightNote>Nothing to triage. Every open problem has an answer.</WrightNote>
-	{:else}
-		<ul class="wr-rows" role="list">
-			{#each store.causes.rows as cause (cause.cause_id)}
-				{@const problem = causeProblem(cause.problem_id)}
-				<WrightCauseRow
-					{cause}
-					waitedHours={store.waitedHours}
-					onOpen={(id) => void store.loadDetail(id)}
-				>
-					{#if problem !== undefined}
+						unmarkedState={unmarked}
+						commonLastSeen={group?.lastSeen ?? seen}
+						grouped={group !== null}
+						sharedFigures={group?.shared ?? []}
+						requestOpen={requestedProblem === problem.id}
+						onOpen={(id) => void store.loadDetail(id)}
+					>
 						<WrightProblemDetail
 							{problem}
 							detail={store.details[problem.id]}
@@ -181,13 +203,62 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 							onMore={(which) => void store.moreDetail(problem.id, which)}
 							onRetry={() => void store.loadDetail(problem.id)}
 						/>
-					{:else}
-						<WrightNote>Loading.</WrightNote>
-					{/if}
-				</WrightCauseRow>
-			{/each}
-		</ul>
+					</WrightProblemRow>
+				{/each}
+			</ul>
+		{/each}
+		{#if feed.cursor !== null}
+			<Button variant="outline" size="sm" disabled={feed.loadingMore} onclick={onMore}>
+				Load more
+			</Button>
+		{/if}
 	{/if}
+{/snippet}
+
+{#snippet problemDetail(problem: WrightProblem)}
+	<WrightProblemDetail
+		{problem}
+		detail={store.details[problem.id]}
+		undo={store.undo}
+		onUndo={(id) => void store.undoAction(id)}
+		onMore={(which) => void store.moreDetail(problem.id, which)}
+		onRetry={() => void store.loadDetail(problem.id)}
+	/>
+{/snippet}
+
+{#snippet causeList()}
+	<WrightTriage
+		causes={store.causes.rows}
+		status={store.causes.status}
+		error={store.causes.error}
+		waitedHours={store.waitedHours}
+		groups={store.groups}
+		maxAttempts={store.maxAttempts}
+		causeProblems={store.causeProblems}
+		evidenceOf={(id) =>
+			(
+				store.open.rows.find((p) => p.id === id) ??
+				store.earlier.rows.find((p) => p.id === id) ??
+				store.fetchedProblems[id]
+			)?.latest_evidence}
+		{paired}
+		busy={store.triageBusy}
+		actionError={store.triageError}
+		initialView={triageView}
+		onView={rememberTriageView}
+		onClearError={store.clearTriageError}
+		onRetry={() => void store.loadAll()}
+		onPin={(id, pinned) => store.pinCause(id, pinned)}
+		onMove={(id, priority) => store.moveCause(id, priority)}
+		onMerge={(rootId, ids) => store.mergeCauses(rootId, ids)}
+		onSeparate={(mergeId) => store.separateMerge(mergeId)}
+		onGroup={(ids, target) => store.groupCauses(ids, target)}
+		onOpenCause={(cause) => void store.loadCauseProblems(cause.cause_id)}
+		onRetryProblems={(id) => void store.loadCauseProblems(id)}
+		onShowHeldProblems={(id) => store.showHeldCauseProblems(id)}
+		onOpenProblem={(id) => void store.loadDetail(id)}
+		problem={problemDetail}
+	/>
 {/snippet}
 
 {#snippet followupList()}
@@ -210,7 +281,11 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 	{:else}
 		<ul class="wr-rows" role="list">
 			{#each store.followups.rows as followup (followup.id)}
-				<WrightFollowupRow {followup} limits={store.followupLimits} />
+				<WrightFollowupRow
+					{followup}
+					limits={store.followupLimits}
+					unmarkedState={commonFollowup}
+				/>
 			{/each}
 		</ul>
 		{#if store.followups.cursor !== null}
@@ -273,14 +348,17 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<WrightBand
 						id="open"
 						label="Open now"
-						meta="{store.open.total ?? store.open.rows.length} open"
+						meta={openMeta}
 						held={store.open.held.length}
 						onShowHeld={store.showHeldOpen}
 					>
 						{@render problemList(
 							store.open,
 							'Nothing open. Wright checks every hour, and straight away when something fails.',
-							() => void store.moreOpen()
+							() => void store.moreOpen(),
+							'open',
+							commonSeen,
+							true
 						)}
 					</WrightBand>
 
@@ -316,7 +394,8 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						{@render problemList(
 							store.earlier,
 							'Nothing has healed yet.',
-							() => void store.moreEarlier()
+							() => void store.moreEarlier(),
+							'healthy'
 						)}
 					</WrightBand>
 
@@ -330,10 +409,10 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 						{#if store.actions.status === 'loading'}
 							<WrightNote>Loading.</WrightNote>
 						{:else if store.actions.status === 'missing'}
-							<WrightNote
-								>Not in the running mike yet. Wright's known fixes appear here once they are
-								deployed.</WrightNote
-							>
+							<WrightNote>
+								Not in the running mike yet. Wright's known fixes appear here once they are
+								deployed.
+							</WrightNote>
 						{:else if store.actions.status === 'error'}
 							<LoadErrorBanner
 								title="Could not load what Wright did"
@@ -372,7 +451,7 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 					<WrightBand
 						id="fixes"
 						label="Known fixes"
-						meta={`${store.remedies.rows.length}`}
+						meta={`${store.remedies.rows.length} ${store.remedies.rows.length === 1 ? 'fix' : 'fixes'}`}
 						defaultOpen={false}
 					>
 						{#if store.remedies.status === 'loading'}
@@ -386,9 +465,9 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 								onRetry={() => void store.loadAll()}
 							/>
 						{:else if store.remedies.rows.length === 0}
-							<WrightNote
-								>None yet. Wright adds one each time it solves a problem that will come back.</WrightNote
-							>
+							<WrightNote>
+								None yet. Wright adds one each time it solves a problem that will come back.
+							</WrightNote>
 						{:else}
 							<ul class="wr-rows" role="list">
 								{#each store.remedies.rows as remedy (remedy.name)}
@@ -418,16 +497,14 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		padding: var(--space-5) var(--space-6) var(--space-8);
 	}
 
+	/* The conversation on top, everything Wright is doing below it, each the full page width. */
 	.wr-body {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(22rem, 4fr);
-		gap: var(--space-5);
-		align-items: start;
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-6);
 	}
 
 	.wr-convo {
-		position: sticky;
-		top: var(--space-4);
 		min-width: 0;
 	}
 
@@ -457,22 +534,17 @@ API: artifacts/2026-11-14/wright/BUILD_PLAN.md.
 		inline-size: 14rem;
 	}
 
+	/* A group heading is never larger than the section label above it. */
 	.wr-subday {
 		margin: var(--space-2) 0 0;
+		font-size: var(--text-xs);
+		font-weight: 400;
 		color: var(--text-3);
 	}
 
 	@container (max-width: 860px) {
 		.wr {
 			padding: var(--space-4) var(--space-4) var(--space-6);
-		}
-
-		.wr-body {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.wr-convo {
-			position: static;
 		}
 	}
 </style>

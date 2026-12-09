@@ -8,7 +8,7 @@ use crate::work_items::attention::Attention;
 
 fn attention(subject: &str) -> Attention {
     Attention {
-        kind: "stalled_wait",
+        kind: "agent_silent",
         subject: subject.to_owned(),
         since: Utc::now(),
         message: format!("{subject} has not moved"),
@@ -30,7 +30,7 @@ async fn a_recorded_but_undelivered_item_comes_back_on_the_next_pass() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())
@@ -65,7 +65,7 @@ async fn delivery_inserts_the_message_and_marks_the_item_in_one_step() -> anyhow
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())
@@ -102,7 +102,7 @@ async fn a_retry_after_a_lost_marker_does_not_send_the_mail_twice() -> anyhow::R
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())
@@ -155,7 +155,7 @@ async fn delivery_to_an_item_that_is_gone_sends_nothing_and_says_so() -> anyhow:
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let message_uuid = Uuid::from_u128(0xdead);
 
     assert!(
@@ -176,7 +176,7 @@ async fn a_failed_delivery_is_counted_against_the_item() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())
@@ -217,7 +217,7 @@ async fn repeated_passes_mail_once_and_a_give_up_stays_visible() -> anyhow::Resu
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())
@@ -298,7 +298,7 @@ async fn a_stale_or_resolved_item_keeps_its_disposition_and_reason() -> anyhow::
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let session = persist
         .launch()
         .ensure_session_exists(&Uuid::new_v4().to_string())

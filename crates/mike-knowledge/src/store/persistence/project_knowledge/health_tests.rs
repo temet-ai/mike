@@ -13,8 +13,11 @@ async fn location(handle: &PersistHandle, project: &str, root: &str) -> anyhow::
         .knowledge()
         .register_project_location(&LocationInput {
             project: project.into(),
-            machine_uuid: Uuid::new_v4(),
-            machine_name: root.trim_start_matches('/').replace('/', "-"),
+            machine_uuid: crate::store::persistence::test_support::seed_machine(
+                handle.pool(),
+                Uuid::new_v4(),
+            )
+            .await?,
             root_path: root.into(),
         })
         .await?;
@@ -63,7 +66,7 @@ async fn source_health_reports_fresh_silent_and_failed_locations() -> anyhow::Re
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/health-a").await?;
     seed_project(handle.pool(), "/test/health-other").await?;
     let fresh = location(&handle, "/test/health-a", "/work/fresh").await?;
@@ -148,7 +151,7 @@ async fn source_health_keeps_a_failure_after_a_later_successful_scan() -> anyhow
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/health-retry").await?;
     let loc = location(&handle, "/test/health-retry", "/work/retry").await?;
     let src = source(&handle, loc, "artifacts").await?;
@@ -183,7 +186,7 @@ async fn source_health_rejects_unknown_sources_and_empty_failures() -> anyhow::R
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/health-errors").await?;
     let loc = location(&handle, "/test/health-errors", "/work/errors").await?;
     let src = source(&handle, loc, "artifacts").await?;
@@ -231,7 +234,7 @@ async fn lesson_health_counts_pending_and_conflicted_per_location() -> anyhow::R
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/health-lessons").await?;
     let other = seed_project(handle.pool(), "/test/health-lessons-other").await?;
     let a = location(&handle, "/test/health-lessons", "/work/a").await?;
@@ -338,7 +341,7 @@ async fn missing_root_is_recorded_once_and_ignored_for_unregistered_sources() ->
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_project(handle.pool(), "/test/health-missing").await?;
     let loc = location(&handle, "/test/health-missing", "/work/missing").await?;
     source(&handle, loc, "docs").await?;
@@ -415,7 +418,7 @@ async fn search_and_read_report_freshness_from_the_source_scan_state() -> anyhow
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = "/test/health-freshness";
     seed_project(handle.pool(), project).await?;
     let loc = location(&handle, project, "/work/freshness").await?;

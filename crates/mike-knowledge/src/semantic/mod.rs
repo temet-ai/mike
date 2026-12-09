@@ -10,17 +10,23 @@ pub mod drift_job;
 pub mod egress;
 pub mod embedder;
 pub mod facets;
+pub mod floor_watch;
 pub mod floors;
 pub mod floors_job;
 pub mod knowledge_state;
 pub mod neighbours;
 pub mod retrieve;
 pub mod sections;
+pub mod source_steps;
 pub mod tag_decide;
 pub mod tag_job;
 pub mod tagger;
+pub mod turn_sweep;
 pub mod worker;
 
+#[cfg(test)]
+#[path = "tests/drift_job_tests.rs"]
+pub mod drift_job_tests;
 #[cfg(test)]
 #[path = "tests/facets_tests.rs"]
 pub mod facets_tests;

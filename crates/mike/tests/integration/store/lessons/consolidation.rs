@@ -35,7 +35,7 @@ async fn claim_promote_find_archive_consolidation_chain() -> anyhow::Result<()> 
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

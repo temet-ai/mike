@@ -38,19 +38,4 @@ pub use stop_facts::post_stop_facts;
 pub use tree::{commit_fleet, get_fleet_results, integrate_fleet};
 pub use verdict::record_verdict;
 
-use axum::Json;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use serde::Serialize;
-
 const DEFAULT_WINDOW_HOURS: i32 = 24;
-
-#[derive(Serialize)]
-struct FleetErrorBody {
-    error: &'static str,
-    message: String,
-}
-
-fn fleet_error(status: StatusCode, error: &'static str, message: String) -> Response {
-    (status, Json(FleetErrorBody { error, message })).into_response()
-}

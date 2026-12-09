@@ -25,8 +25,9 @@ pub struct SessionPollDeps<'a> {
     pub embedding: &'a EmbeddingService,
     pub key_slot: &'a crate::llm::key::OpenRouterKeySlot,
     pub config: &'a SessionJudgeConfig,
-    pub toggles: &'a std::sync::Arc<arc_swap::ArcSwap<crate::feature_toggles::FeatureToggles>>,
-    pub settings: &'a std::sync::Arc<arc_swap::ArcSwap<crate::settings::SettingsOverlay>>,
+    pub toggles: &'a crate::mike_state::InForce,
+    pub settings: &'a crate::mike_state::InForce,
+    pub v3_configs: &'a crate::judge_worker::session_end::live::ConfigMemo,
 }
 
 pub async fn run_poll(
@@ -57,8 +58,8 @@ pub async fn run_poll(
     let jev = crate::llm::decisions::point::Decider::for_point(
         &llm,
         deps.persist,
-        deps.toggles.load().decisions,
-        &deps.settings.load(),
+        deps.toggles.toggles().decisions,
+        &deps.settings.settings(),
         super::jev::POINT,
     );
     let rubric_version = i32::try_from(deps.config.rubric_version).unwrap_or(1);
@@ -118,8 +119,8 @@ async fn run_v3_poll(
     let jev = crate::llm::decisions::point::Decider::for_point(
         &llm,
         deps.persist,
-        deps.toggles.load().decisions,
-        &deps.settings.load(),
+        deps.toggles.toggles().decisions,
+        &deps.settings.settings(),
         super::jev::POINT,
     );
     let poll = crate::judge_worker::session_end::live::LivePoll {
@@ -133,6 +134,7 @@ async fn run_v3_poll(
         turn_judge_live_bundle_id: runtime.turn_judge_live_bundle_id,
         turn_confidence_threshold: runtime.turn_confidence_threshold,
         jev: jev.as_ref(),
+        config_memo: deps.v3_configs.clone(),
     };
     let judged = poll.run(breaker).await;
     if i64::try_from(judged).unwrap_or(0) < batch {

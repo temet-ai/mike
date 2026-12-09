@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions\n                     SET last_seen   = GREATEST(last_seen, $2),\n                         last_status = 'Pending',\n                         client = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')\n                                       THEN coalesce($4, client) ELSE client END,\n                         client_version = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')\n                                               THEN coalesce($5, client_version) ELSE client_version END,\n                         model = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')\n                                      THEN coalesce($6, model) ELSE model END,\n                         request_facts_at = CASE WHEN $3 AND $2 > coalesce(request_facts_at, '-infinity')\n                                                 THEN $2 ELSE request_facts_at END\n                     WHERE id = $1\n                       AND (last_status IS DISTINCT FROM 'Pending' OR last_seen < $2\n                            OR ($3 AND $2 > coalesce(request_facts_at, '-infinity')))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b197b58c42003eb8903063eac80041ec7babdf27f59d0875ec938e1ed62577cc"
+}

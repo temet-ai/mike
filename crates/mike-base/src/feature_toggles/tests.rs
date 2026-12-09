@@ -12,9 +12,7 @@ fn feature_toggles_mutation_and_egress_default_off() {
     assert!(!t.judge_worker);
     assert!(!t.session_judge);
     assert!(!t.agent_lessons);
-    assert!(!t.file_read_compression);
     assert!(!t.self_identity_reminder);
-    assert!(!t.proxy_tools);
     assert!(!t.workspace_briefing);
 }
 
@@ -82,10 +80,8 @@ fn get_toggle_enabled_roundtrips() {
         judge_worker: true,
         session_judge: true,
         agent_lessons: false,
-        file_read_compression: true,
         retention_sweep: true,
         channel_link_sweep: true,
-        proxy_tools: false,
         workspace_capture_registration: true,
         self_identity_reminder: false,
         workspace_briefing: true,
@@ -101,7 +97,6 @@ fn get_toggle_enabled_roundtrips() {
         decisions: false,
         side_calls: false,
         directive_proposer: false,
-        session_end_shadow: false,
         judge_lessons: false,
         change_record: true,
         change_record_tail: false,
@@ -117,7 +112,6 @@ fn get_toggle_enabled_roundtrips() {
         ("steerer", true),
         ("db_resync", false),
         ("agent_lessons", false),
-        ("file_read_compression", true),
         ("retention_sweep", true),
         ("channel_link_sweep", true),
         ("workspace_capture_registration", true),
@@ -207,29 +201,6 @@ fn set_toggle_enabled_db_resync_round_trips() -> anyhow::Result<()> {
 }
 
 #[test]
-fn set_toggle_enabled_file_read_compression_round_trips() -> anyhow::Result<()> {
-    let t = FeatureToggles::default();
-    assert_eq!(get_toggle_enabled(&t, "file_read_compression"), Some(false));
-
-    let on = set_toggle_enabled(&t, "file_read_compression", true).ok_or_else(|| {
-        anyhow::anyhow!("set_toggle_enabled must return Some for file_read_compression")
-    })?;
-    assert_eq!(get_toggle_enabled(&on, "file_read_compression"), Some(true));
-    assert_eq!(get_toggle_enabled(&t, "file_read_compression"), Some(false));
-
-    let off = set_toggle_enabled(&on, "file_read_compression", false).ok_or_else(|| {
-        anyhow::anyhow!("set_toggle_enabled must return Some for file_read_compression")
-    })?;
-    assert_eq!(
-        get_toggle_enabled(&off, "file_read_compression"),
-        Some(false)
-    );
-    assert!(!off.reminders);
-    assert!(!off.steerer);
-    Ok(())
-}
-
-#[test]
 fn set_toggle_enabled_produces_new_value() -> anyhow::Result<()> {
     let t = FeatureToggles::default();
     let updated = set_toggle_enabled(&t, "reminders", true)
@@ -253,7 +224,6 @@ fn toggle_meta_covers_all_keys() {
     assert_eq!(
         keys,
         vec![
-            "codex_diagnostic_capture",
             "agent_lessons",
             "change_record",
             "change_record_tail",
@@ -264,22 +234,18 @@ fn toggle_meta_covers_all_keys() {
             "client_serves_mail",
             "client_serves_memory_keeper",
             "client_serves_prompt_shaping",
-            "client_serves_proxy_tools",
             "client_serves_recall",
             "client_serves_reminders",
             "client_serves_self_identity",
             "client_serves_weasel_guard",
             "client_serves_workspace_briefing",
             "code_findings",
-            "code_findings_push",
             "code_scan",
             "conditions",
-            "context_focus_question",
             "db_resync",
             "decisions",
             "directive_proposer",
             "dossier_builder",
-            "file_read_compression",
             "fleet_auto_start",
             "harvester",
             "judge_lessons",
@@ -291,7 +257,6 @@ fn toggle_meta_covers_all_keys() {
             "mod_lesson_delivery",
             "native_peer_mail",
             "prompt_assistant",
-            "proxy_tools",
             "recall_injector",
             "reminder_on_token",
             "reminders",
@@ -300,10 +265,8 @@ fn toggle_meta_covers_all_keys() {
             "seat_memory_index",
             "semantic_context",
             "self_identity_reminder",
-            "session_end_shadow",
             "session_judge",
             "side_calls",
-            "shell_output_compression",
             "steerer",
             "turn_guard",
             "weasel_intercept",
@@ -319,7 +282,6 @@ fn toggle_workers_apply_immediately_in_both_directions() {
     for key in [
         "judge_worker",
         "session_judge",
-        "session_end_shadow",
         "steerer",
         "turn_guard",
         "lesson_worker",
@@ -391,10 +353,8 @@ fn overlay_with_mixed_toggles() -> FeatureToggles {
         judge_worker: true,
         session_judge: true,
         agent_lessons: true,
-        file_read_compression: false,
         retention_sweep: true,
         channel_link_sweep: true,
-        proxy_tools: true,
         workspace_capture_registration: false,
         self_identity_reminder: false,
         workspace_briefing: false,
@@ -410,7 +370,6 @@ fn overlay_with_mixed_toggles() -> FeatureToggles {
         decisions: false,
         side_calls: false,
         directive_proposer: false,
-        session_end_shadow: false,
         judge_lessons: false,
         change_record: false,
         change_record_tail: true,
@@ -423,7 +382,6 @@ fn assert_resolved_flags(resolved: &ResolvedToggles) {
     assert!(resolved.recall_injector);
     assert!(!resolved.weasel_intercept);
     assert!(resolved.agent_lessons);
-    assert!(!resolved.file_read_compression);
     assert!(!resolved.workspace_capture_registration);
     assert!(!resolved.self_identity_reminder);
     assert!(!resolved.workspace_briefing);

@@ -53,19 +53,19 @@
 		await waitFor(() => expect(canvas.getByText('1,710')).toBeVisible());
 		await expect(canvas.getByText('640 µs')).toBeVisible();
 		await expect(canvas.getByText('48 ms')).toBeVisible();
-		await expect(canvas.getByText(/Scanning on, telling sessions on, pushing off\./)).toBeVisible();
+		await expect(canvas.getByText(/Scanning on, telling sessions on\./)).toBeVisible();
 		await expect(requested[0]).toContain('hours=168');
 		await expect(canvas.getByRole('table', { name: 'Rules that fired' })).toBeVisible();
 		await expect(canvas.getByText('4 rules · 171 found')).toBeVisible();
 
 		await expect(canvas.queryByRole('table', { name: 'Rule catalogue' })).toBeNull();
-		await userEvent.click(canvas.getByRole('button', { name: /rule catalogue/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^rule catalogue/i }));
 		await waitFor(() =>
 			expect(canvas.getByRole('table', { name: 'Rule catalogue' })).toBeVisible()
 		);
 		await expect(canvas.getByText('Grammars: bash, python, rust, typescript.')).toBeVisible();
 
-		await userEvent.click(canvas.getByRole('button', { name: /checkouts and project rules/i }));
+		await userEvent.click(canvas.getByRole('button', { name: /^checkouts and project rules/i }));
 		await waitFor(() =>
 			expect(canvas.getByRole('table', { name: 'Checkouts and project rules' })).toBeVisible()
 		);

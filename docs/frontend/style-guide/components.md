@@ -33,6 +33,7 @@ Props:
 
 - `variant?: ButtonVariant`
 - `size?: ButtonSize`
+- `href?: ResolvedPathname | ExternalHref`
 
 Story: UI/Button
 
@@ -48,6 +49,7 @@ Props:
 
 - `variant?: ButtonVariant`
 - `size?: ButtonSize`
+- `href?: ResolvedPathname | ExternalHref`
 
 Story: UI/Button
 
@@ -238,9 +240,9 @@ Props:
 - `detail?: string`
 - `hint?: string`
 - `onRetry?: () => void`
-- `backHref?: string`
+- `backHref?: ResolvedPathname`
 - `backLabel?: string`
-- `docsHref?: string`
+- `docsHref?: ResolvedPathname | ExternalHref`
 - `docsLabel?: string`
 - `message?: string`
 
@@ -409,9 +411,10 @@ Props:
 - `description?: string`
 - `children?: Snippet`
 - `actions?: Snippet`
-- `learnMoreHref?: string`
+- `learnMoreHref?: `/help/${string}``
 - `learnMoreLabel?: string`
 - `level?: 'h1' | 'h2'`
+- `hint?: string`
 
 Story: Shared/PageIntro
 
@@ -437,7 +440,7 @@ See it: `scripts/story-shot --shot shared overviewband`
 
 Props:
 
-- `group: ProjectGroupRow`
+- `group: Omit<ProjectGroupRow, 'project'>`
 - `now: number`
 - `collapsed: boolean`
 - `onToggleCollapse: () => void`
@@ -481,6 +484,7 @@ Props:
 - `onHoverIntent: (sessionId: string) => void`
 - `onHoverCancel: (sessionId: string) => void`
 - `onTogglePin: (session: SessionSummary) => void`
+- `groupNames?: readonly (string | null | undefined)[]`
 - `matchInfo?: SessionMatchInfo | null`
 - `matchExpanded?: boolean`
 - `onToggleMatchExpand?: (sessionId: string) => void`
@@ -507,10 +511,6 @@ Story: Home/PulseStrip
 
 See it: `scripts/story-shot --shot home pulsestrip`
 
-### Task cards
-
-`frontend/src/lib/components/home/HomeLaunchpad.svelte`
-
 ### Live sessions band
 
 `frontend/src/lib/components/home/NowBand.svelte`
@@ -533,7 +533,7 @@ Props:
 
 - `accent: DestinationGroupAccent`
 - `title: string`
-- `purpose: string`
+- `columns?: 2 | 3 | 4`
 - `children: Snippet`
 
 Story: Home/DestinationGroup
@@ -548,12 +548,9 @@ Props:
 
 - `group: DestinationGroupAccent`
 - `tag: string`
-- `whatItIs: string`
-- `why: [string, string]`
-- `stat?: LiveStat`
-- `openHref: DestinationOpenHref`
+- `stat: LiveStat`
+- `href: NavHref`
 - `howItWorksHref?: DestinationHowItWorksHref`
-- `children?: Snippet`
 
 Story: Home/DestinationCard
 
@@ -616,6 +613,7 @@ Props:
 - `title: string`
 - `current: string`
 - `lede?: Snippet`
+- `hint?: string`
 - `loadErrors?: (string | null)[]`
 - `onRetry?: () => void`
 - `wide?: boolean`
@@ -637,6 +635,7 @@ Props:
 - `badge?: string`
 - `badgeVariant?: 'session' | 'restart'`
 - `description?: Snippet`
+- `help?: string`
 - `action?: Snippet`
 - `testId?: string`
 - `children: Snippet`
@@ -657,6 +656,9 @@ Props:
 - `error?: string | null`
 - `onSave?: (key: string, value: SettingValue) => void`
 - `compact?: boolean`
+- `baseApplies?: string`
+- `hideScope?: boolean`
+- `title?: string`
 
 Story: Routes/Settings/detail/SettingRow
 

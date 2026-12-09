@@ -3,6 +3,7 @@ use chrono::{Duration, Utc};
 use serde_json::json;
 
 use super::{NewGrade, NewTuningRun, TuningOutcome};
+use crate::rerank_nightly::grade::GRADER;
 use crate::store::persistence::search_events::fixture_tests::Fixture;
 
 async fn finalise(fixture: &Fixture, event: i64, used: &[&str]) -> anyhow::Result<()> {
@@ -27,6 +28,7 @@ fn grade<'a>(event_id: i64, candidates: &'a serde_json::Value, used: &'a [String
         first_ten: &FIRST_TEN,
         turn_prompt: None,
         relevant_references: &[],
+        grader: GRADER,
     }
 }
 
@@ -69,7 +71,7 @@ async fn ungraded_search_events_returns_every_finalised_event_with_a_session() -
     let events = fixture
         .handle
         .knowledge()
-        .ungraded_search_events(100)
+        .ungraded_search_events(100, GRADER)
         .await?;
 
     let ids: Vec<i64> = events.iter().map(|e| e.event_id).collect();
@@ -112,7 +114,7 @@ async fn insert_search_grade_removes_the_event_from_the_ungraded_list_and_ignore
     let ungraded = fixture
         .handle
         .knowledge()
-        .ungraded_search_events(100)
+        .ungraded_search_events(100, GRADER)
         .await?;
     assert!(ungraded.iter().all(|e| e.event_id != event));
     let stored = fixture
@@ -121,6 +123,86 @@ async fn insert_search_grade_removes_the_event_from_the_ungraded_list_and_ignore
         .search_grades_since(Utc::now() - Duration::hours(1))
         .await?;
     assert_eq!(stored.iter().filter(|g| g.event_id == event).count(), 1);
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn ungraded_search_events_lists_an_older_graders_grade_and_a_new_grade_replaces_it()
+-> anyhow::Result<()> {
+    let fixture = Fixture::boot(2).await?;
+    let event = fixture
+        .record(Some(fixture.session), "regraded query", &["lesson:a"])
+        .await?;
+    finalise(&fixture, event, &["lesson:a"]).await?;
+    let candidates = json!([]);
+    let used = vec!["lesson:a".to_owned()];
+    let older = NewGrade {
+        grader: GRADER - 1,
+        ..grade(event, &candidates, &used)
+    };
+    fixture
+        .handle
+        .knowledge()
+        .insert_search_grade(&older)
+        .await?;
+
+    let listed = fixture
+        .handle
+        .knowledge()
+        .ungraded_search_events(100, GRADER)
+        .await?;
+    let first_ten = json!([{"reference": "lesson:a", "position": 1, "query_score": 0.4,
+        "turn_score": null, "relevant": true}]);
+    let relevant = vec!["lesson:a".to_owned()];
+    let newer = NewGrade {
+        first_ten: &first_ten,
+        relevant_references: &relevant,
+        ..grade(event, &candidates, &used)
+    };
+    fixture
+        .handle
+        .knowledge()
+        .insert_search_grade(&newer)
+        .await?;
+    fixture
+        .handle
+        .knowledge()
+        .insert_search_grade(&older)
+        .await?;
+
+    assert!(listed.iter().any(|e| e.event_id == event));
+    let (stored_grader, stored_relevant): (i16, Vec<String>) = sqlx::query_as(
+        "SELECT grader, relevant_references FROM memory.search_grades WHERE event_id = $1",
+    )
+    .bind(event)
+    .fetch_one(fixture.handle.pool())
+    .await?;
+    assert_eq!(stored_grader, GRADER);
+    assert_eq!(stored_relevant, relevant);
+    let after = fixture
+        .handle
+        .knowledge()
+        .ungraded_search_events(100, GRADER)
+        .await?;
+    assert!(after.iter().all(|e| e.event_id != event));
+    fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn ungraded_search_events_leaves_out_a_listing_without_a_query() -> anyhow::Result<()> {
+    let fixture = Fixture::boot(2).await?;
+    let listing = fixture
+        .record(Some(fixture.session), "  ", &["lesson:a"])
+        .await?;
+    finalise(&fixture, listing, &[]).await?;
+
+    let events = fixture
+        .handle
+        .knowledge()
+        .ungraded_search_events(100, GRADER)
+        .await?;
+
+    assert!(events.iter().all(|e| e.event_id != listing));
     fixture.cleanup().await
 }
 
@@ -200,4 +282,27 @@ async fn insert_search_tuning_runs_writes_every_row_and_marks_the_window_tuned()
     .await?;
     assert_eq!(rows, vec![(true, 31), (false, 31)]);
     fixture.cleanup().await
+}
+
+#[tokio::test]
+async fn a_tuning_pass_counts_as_the_last_rerank_pass() -> anyhow::Result<()> {
+    let fixture = Fixture::boot(1).await?;
+    let ran_at = Utc::now() + Duration::days(500);
+    let key = format!("search.ranking.trace_{}", fixture.session);
+    fixture
+        .handle
+        .knowledge()
+        .insert_search_tuning_runs(TuningOutcome::Changed, &[run(&key, true)], 3, ran_at)
+        .await?;
+    let newest = fixture
+        .handle
+        .knowledge()
+        .newest_rerank_pass_trace_at()
+        .await?;
+    assert_eq!(
+        newest.map(|at| at.timestamp()),
+        Some(ran_at.timestamp()),
+        "a tuning pass with no graded search still marks the worker as having run"
+    );
+    Ok(())
 }

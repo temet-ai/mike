@@ -4,9 +4,6 @@
 	import SessionMechanismsInventory from './SessionMechanismsInventory.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 	import type {
-		AuthorityCode,
-		ModeCode,
-		FilterRuleKind,
 		SteererRow,
 		GraderRow,
 		FilterRuleRow,
@@ -371,7 +368,7 @@
 				<div class="spc-page-below">
 					<div class="spc-placeholder">Overview / session summary · dashboard grid</div>
 					<div class="spc-placeholder spc-placeholder--tall">
-						AgentsSteerersBand · turn timeline · request stream
+						Steerers · turn timeline · request stream
 					</div>
 				</div>
 			</div>
@@ -403,7 +400,7 @@
 
 				<div class="spc-page-below">
 					<div class="spc-placeholder">Overview / session summary · dashboard grid</div>
-					<div class="spc-placeholder">AgentsSteerersBand · turn timeline · request stream</div>
+					<div class="spc-placeholder">Steerers · turn timeline · request stream</div>
 				</div>
 			</div>
 		</div>

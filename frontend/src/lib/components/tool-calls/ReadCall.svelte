@@ -52,7 +52,7 @@
 	}
 	.read-call__path {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;

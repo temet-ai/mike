@@ -14,6 +14,7 @@
 
 	const PROJECT_PATH = '/Users/vimes/projects/temet/temet-proxy';
 	const PROJECT_ID = 12;
+	const PROJECT_UUID = '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a5b';
 	const S1 = 'd1111111-2222-4333-8444-555555555555';
 	const S2 = 'd2222222-3333-4444-8555-666666666666';
 
@@ -27,6 +28,7 @@
 			pinned: false,
 			custom_name: null,
 			project_id: PROJECT_ID,
+			project_uuid: PROJECT_UUID,
 			...overrides
 		};
 	}
@@ -61,6 +63,7 @@
 		sibling_projects: [
 			{
 				project_id: 7,
+				project_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a6c',
 				project_path: '/Users/vimes/projects/temet/temet-aide',
 				similarity: 0.64
 			}
@@ -188,10 +191,7 @@
 		expect(canvasElement.querySelector('#pep-body')).toBeNull();
 
 		const expandLink = canvas.getByRole('link', { name: 'Open full session map for this project' });
-		await expect(expandLink).toHaveAttribute(
-			'href',
-			`/projects/${encodeURIComponent(PROJECT_PATH)}/graph`
-		);
+		await expect(expandLink).toHaveAttribute('href', `/projects/${PROJECT_UUID}/graph`);
 
 		await userEvent.click(toggle);
 		await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));

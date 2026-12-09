@@ -22,7 +22,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "/tmp/maintenance-budget").await?;
     Ok(Some(Fixture {
         db,
@@ -103,6 +103,7 @@ fn embedding() -> EmbeddingService {
         url: "http://127.0.0.1:1".to_owned(),
         model: "test".to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     })
 }
 

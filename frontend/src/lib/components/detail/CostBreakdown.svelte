@@ -64,8 +64,9 @@
 			<tr>
 				<th
 					class="pb-2 text-left text-caption font-medium uppercase tracking-kpi text-[var(--text-3)]"
-					>Category</th
 				>
+					Category
+				</th>
 				<th
 					class="pb-2 text-right text-caption font-medium uppercase tracking-kpi text-[var(--text-3)]"
 				>
@@ -120,34 +121,34 @@
 					<td class="pt-2 text-left font-semibold text-[var(--text-1)]">Total</td>
 					<td class="pt-2 text-right font-mono tabular-nums text-[var(--text-3)]">—</td>
 					<td></td>
-					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-3)]"
-						>—</td
-					>
+					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-3)]">
+						—
+					</td>
 				</tr>
 			{:else}
 				{#each rows as row (row.key)}
 					<tr>
 						<td class="py-1.5 text-left text-[var(--text-2)]">{row.label}</td>
-						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-1)]"
-							>{formatCount(row.tokens)}</td
-						>
-						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-3)]"
-							>{row.rateText}</td
-						>
-						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-1)]"
-							>{formatCostAmount(row.cost)}</td
-						>
+						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-1)]">
+							{formatCount(row.tokens)}
+						</td>
+						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-3)]">
+							{row.rateText}
+						</td>
+						<td class="py-1.5 text-right font-mono tabular-nums text-[var(--text-1)]">
+							{formatCostAmount(row.cost)}
+						</td>
 					</tr>
 				{/each}
 				<tr style:border-top="1px solid var(--border-default)">
 					<td class="pt-2 text-left font-semibold text-[var(--text-1)]">Total</td>
-					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-1)]"
-						>{formatCount(totalTokens)}</td
-					>
+					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-1)]">
+						{formatCount(totalTokens)}
+					</td>
 					<td></td>
-					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-1)]"
-						>{formatCostAmount(totalCost)}</td
-					>
+					<td class="pt-2 text-right font-mono font-semibold tabular-nums text-[var(--text-1)]">
+						{formatCostAmount(totalCost)}
+					</td>
 				</tr>
 			{/if}
 		</tbody>

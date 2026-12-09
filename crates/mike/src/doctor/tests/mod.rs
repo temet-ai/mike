@@ -106,6 +106,7 @@ fn healthy() -> Observed {
         launch_backend: "herdr".to_string(),
         code_scan: Some(healthy_code_scan()),
         features: healthy_features(),
+        state: None,
     }
 }
 
@@ -113,7 +114,6 @@ fn healthy_code_scan() -> CodeScanFacts {
     CodeScanFacts {
         scanning: true,
         delivering: false,
-        pushing: false,
         grammars: vec!["bash".to_string(), "rust".to_string()],
         rules: Some(BuiltinRules {
             count: 42,
@@ -135,11 +135,7 @@ fn healthy_features() -> FeatureFacts {
             claude_on_service_path: Some(PathBuf::from("/home/ada/.local/bin/claude")),
             openrouter_key_variable: None,
         },
-        codex: CodexFacts {
-            on_path: false,
-            home: Some(PathBuf::from("/home/ada/.codex")),
-            hooks_installed: false,
-        },
+        codex: CodexFacts { on_path: false },
         prompt_assistant: PromptAssistantFacts {
             enabled: true,
             addr: "127.0.0.1:9985".to_string(),

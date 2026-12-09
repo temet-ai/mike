@@ -23,9 +23,15 @@ pub mod finalize;
 pub mod guards;
 pub mod mutation_stages;
 pub mod request_pipeline;
-pub mod workspace_location;
 pub mod workspace_register;
-pub mod workspace_repo;
+pub mod wright_engineer;
+
+#[cfg(test)]
+mod held_context_db_tests;
+#[cfg(test)]
+mod state_memos;
+#[cfg(test)]
+mod state_prime;
 
 pub use finalize::finalize_and_respond;
 pub use request_pipeline::run_request_pipeline;
@@ -141,7 +147,7 @@ pub async fn accept(state: &AppState, req: Request<Body>) -> Result<AcceptOutcom
     workspace_register::maybe_register_workspace_session(
         state,
         &signals.session_id,
-        &signals.project_path,
+        &wright_engineer::registration_path(&parts.headers, &signals.cwd),
         session_toggles.workspace_capture_registration,
     );
 
@@ -168,10 +174,7 @@ pub struct PipelineResult {
     pub injected_reminders: Vec<SystemReminder>,
     pub observed_composition_applied: bool,
     pub composed_system_text: Option<String>,
-    pub project_path: String,
     pub carrier_eligible: bool,
-    pub proxy_tools_declared: bool,
-    pub context_focus_asked: bool,
 }
 
 pub enum PipelineOutcome {

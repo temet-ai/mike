@@ -282,8 +282,10 @@
 						<span
 							class="spc-chip"
 							class:spc-chip-instructions={block.kind === 'instructions'}
-							class:spc-chip-other={block.kind === 'other'}>{block.label}</span
+							class:spc-chip-other={block.kind === 'other'}
 						>
+							{block.label}
+						</span>
 						<span class="spc-meta">
 							{block.charCount.toLocaleString()} chars · {formatTokens(block.estTokens)}
 						</span>
@@ -332,6 +334,7 @@
 
 <style>
 	.spc-card {
+		container: spc / inline-size;
 		--edge: 6px;
 		--aug-tl: var(--edge);
 		background: var(--surface-card);
@@ -341,6 +344,8 @@
 	}
 	.spc-card-hd {
 		display: flex;
+		flex-wrap: wrap;
+		white-space: nowrap;
 		align-items: center;
 		gap: 6px;
 		padding: 12px 12px 10px;
@@ -354,7 +359,7 @@
 		background: var(--surface-2);
 		box-shadow: inset 0 0 0 1px var(--border-subtle);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -364,27 +369,6 @@
 	}
 	.spc-block:first-of-type {
 		border-top: none;
-	}
-	.spc-block::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 0;
-		bottom: 0;
-		width: 2px;
-		background: var(--spc-rail-color, var(--border-subtle));
-	}
-	.spc-block--billing {
-		--spc-rail-color: var(--data-teal-fg);
-	}
-	.spc-block--identity {
-		--spc-rail-color: var(--status-info-fg);
-	}
-	.spc-block--instructions {
-		--spc-rail-color: var(--role-tool-fg);
-	}
-	.spc-block--other {
-		--spc-rail-color: var(--border-default);
 	}
 	.spc-row {
 		display: flex;
@@ -398,7 +382,7 @@
 		border: none;
 		cursor: pointer;
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.spc-row:hover {
 		color: var(--text-2);
@@ -423,8 +407,12 @@
 
 	.spc-row-wrap {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		min-width: 0;
+	}
+	/* The badge and the two buttons sit top-right beside the tag, whatever the row's height. */
+	.spc-row-wrap > :not(.spc-row) {
+		margin-top: 5px;
 	}
 	.spc-row-wrap > .spc-row {
 		flex: 1;
@@ -466,7 +454,7 @@
 		padding: 1px 6px;
 		border-radius: 2px;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		white-space: nowrap;
@@ -504,7 +492,7 @@
 		align-items: baseline;
 		gap: 0;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		white-space: nowrap;
 	}
 	.spc-pair-k {
@@ -527,7 +515,7 @@
 
 	.spc-identity-quote {
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-1);
 		overflow-wrap: anywhere;
@@ -538,7 +526,7 @@
 	.spc-meta {
 		margin-left: auto;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-faint);
 		white-space: nowrap;
 	}
@@ -546,7 +534,7 @@
 	.spc-raw-toggle {
 		margin-left: auto;
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: nowrap;
 		letter-spacing: 0.04em;
@@ -571,6 +559,26 @@
 	.spc-block--instructions .spc-meta {
 		color: var(--text-2);
 	}
+	/* In a narrow card an instruction row is two lines: tag and badges, then the size, flush left. */
+	@container spc (max-width: 36rem) {
+		.spc-meta {
+			flex: 1 0 100%;
+			margin-left: 0;
+			padding-left: 18px;
+		}
+		/* The quote drops under its tag and lines up with it. */
+		.spc-identity-quote {
+			flex: 1 0 100%;
+			padding-left: 18px;
+		}
+	}
+	/* No hover on touch: the filter and JSON buttons are always visible. */
+	@media (pointer: coarse) {
+		.spc-filter-link,
+		.spc-json-toggle {
+			opacity: 1;
+		}
+	}
 
 	.spc-body {
 		border-top: 1px solid var(--border-subtle);
@@ -580,7 +588,7 @@
 		margin: 0;
 		padding: 8px 12px 10px;
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		color: var(--text-strong);
 		white-space: pre-wrap;
@@ -608,7 +616,7 @@
 		background: transparent;
 		color: var(--text-3);
 		font-family: var(--font-mono-condensed);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 		cursor: pointer;

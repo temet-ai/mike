@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { toolDisplayName } from '$lib/components/tool-calls/toolSummary';
+	import type { SessionRunState } from '$lib/session-flow/sessionRunState';
 	import { tick, untrack, getContext } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Filter, SearchX } from '@lucide/svelte';
-	import type { OperatorTurnDto, RequestSummary, ToolUseDto, ToolUsesResponse } from '$lib/types';
+	import type { OperatorTurnDto, RequestSummary, ToolUseDto } from '$lib/types';
 	import { isAtBottom } from '$lib/scroll-utils';
 	import {
 		resetForRoute,
@@ -39,6 +41,8 @@
 	import {
 		assertNeverTimelineRow,
 		buildTimelineRows,
+		groupWireDeliveries,
+		foldDeliveryCards,
 		dispatchCountOf,
 		findTurnForRequestId,
 		mergeMailboxRows,
@@ -48,6 +52,9 @@
 		timelineRowKey,
 		turnCollapseKey,
 		turnVisible,
+		assignToolCallsToTurns,
+		agentsRunningByTurn,
+		type AgentLookup,
 		type TimelineRow,
 		type RoleFilter
 	} from './timelineTurnView';
@@ -58,6 +65,10 @@
 		scrollContainer: HTMLElement | undefined;
 		onRequestActivate?: (requestId: number) => void;
 		requestIdFilter?: ReadonlySet<number> | null;
+		/** Which agent made each request, from the session flow; null until the flow has loaded. */
+		agentLookup?: AgentLookup | null;
+		/** What the session is doing now, shared with the board and the metrics tile. */
+		runState?: SessionRunState | null;
 	}
 
 	let {
@@ -65,7 +76,9 @@
 		now,
 		scrollContainer,
 		onRequestActivate,
-		requestIdFilter = null
+		requestIdFilter = null,
+		agentLookup = null,
+		runState = null
 	}: Props = $props();
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -268,9 +281,25 @@
 			.forEach((t, i) => m.set(t.turn_id, i + 1));
 		return m;
 	});
-	function turnIndexOf(turn: OperatorTurnDto): number {
-		return turnIndexById.get(turn.turn_id) ?? 1;
-	}
+
+	/** No request has started or finished for a while, so a request still marked in flight was never closed. */
+	const SESSION_QUIET_MS = 10 * 60 * 1000;
+	const sessionQuiet = $derived.by(() => {
+		let latest = 0;
+		for (const b of bands) {
+			latest = Math.max(
+				latest,
+				Date.parse(b.created_at) || 0,
+				b.completed_at ? Date.parse(b.completed_at) || 0 : 0
+			);
+		}
+		return latest > 0 && now - latest > SESSION_QUIET_MS;
+	});
+
+	/** A turn that began before the newest one cannot still be streaming: the session moved on. */
+	const newestTurnStart = $derived(
+		operatorTurns.reduce((max, t) => Math.max(max, t.start_request_id), 0)
+	);
 
 	const latestTurnId = $derived(
 		operatorTurns.filter((t) => !isEventPromptKind(t.prompt_kind)).at(-1)?.turn_id ?? null
@@ -349,6 +378,7 @@
 	});
 
 	let sessionToolUses = $state<ToolUseDto[]>([]);
+	let toolUsesLoaded = $state(false);
 	let toolUsesLoadError = $state<string | null>(null);
 	let toolUsesSessionId: string | null = null;
 	async function loadAllToolUses(sid: string): Promise<void> {
@@ -356,6 +386,7 @@
 			const rows = await loadSessionToolUses(sid);
 			if (detailStore.currentId !== sid) return;
 			sessionToolUses = rows;
+			toolUsesLoaded = true;
 			toolUsesLoadError = null;
 		} catch (err) {
 			toolUsesLoadError = err instanceof ApiError ? err.message : String(err);
@@ -376,47 +407,54 @@
 			if (sid === toolUsesSessionId) return;
 			toolUsesSessionId = sid;
 			sessionToolUses = [];
+			toolUsesLoaded = false;
 			toolUsesLoadError = null;
 			if (sid) void loadAllToolUses(sid);
 		});
 	});
 
-	const toolUsesByTurnId = $derived.by((): Map<number, ToolUseDto[]> => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local: built fresh and returned each recompute, never read by anything else while being mutated
-		const m = new Map<number, ToolUseDto[]>();
-		for (const t of sessionToolUses) {
-			const turn = findTurnForId(t.request_id);
-			if (!turn) continue;
-			const arr = m.get(turn.turn_id);
-			if (arr) arr.push(t);
-			else m.set(turn.turn_id, [t]);
-		}
-		for (const arr of m.values()) arr.sort((a, b) => a.request_id - b.request_id || a.ord - b.ord);
-		return m;
-	});
+	const toolAssignment = $derived(
+		assignToolCallsToTurns(
+			sessionToolUses,
+			findTurnForId,
+			agentLookup,
+			(id) => bandsById.get(id)?.dispatch_request_id ?? null
+		)
+	);
+	const toolUsesByTurnId = $derived(toolAssignment.own);
 
 	const toolCountsAll = $derived.by((): Map<string, number> => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local: built fresh and returned each recompute, never read by anything else while being mutated
 		const m = new Map<string, number>();
-		for (const t of sessionToolUses) {
-			if (findTurnForId(t.request_id) === null) continue;
-			m.set(t.tool_name, (m.get(t.tool_name) ?? 0) + 1);
-		}
+		for (const calls of toolUsesByTurnId.values())
+			for (const t of calls) m.set(t.tool_name, (m.get(t.tool_name) ?? 0) + 1);
 		return m;
 	});
 	const toolOptions = $derived(
 		[...toolCountsAll.entries()]
 			.sort((a, b) => a[0].localeCompare(b[0]))
-			.map(([name, count]) => ({ value: name, label: `${name} (${count})` }))
+			.map(([name, count]) => ({ value: name, label: `${toolDisplayName(name)} (${count})` }))
 	);
 
-	const timelineBuild = $derived(buildTimelineRows(bands, findTurnForId));
+	const timelineBuild = $derived(
+		buildTimelineRows(bands, findTurnForId, (id) => agentLookup?.agentOfRequest.has(id) ?? false)
+	);
+	const agentsRunningOf = $derived(
+		agentsRunningByTurn(agentLookup, runState?.runningAgentKeys ?? [], findTurnForId)
+	);
 	const mailboxMerge = $derived(
 		mergeMailboxRows(timelineBuild.rows, inboxMessages, findTurnForId, bands)
 	);
 	const anchorForRequestId = $derived(timelineBuild.anchorForRequestId);
 	const steerMerge = $derived(mergeSteerRows(mailboxMerge.rows, firedSteers, anchorForRequestId));
-	const timelineRows = $derived(steerMerge.rows);
+	const timelineRows = $derived(
+		groupWireDeliveries(
+			steerMerge.rows,
+			(turn) =>
+				(toolUsesByTurnId.get(turn.turn_id)?.length ?? 0) > 0 ||
+				(toolAssignment.agents.get(turn.turn_id)?.length ?? 0) > 0
+		)
+	);
 
 	function resolveAnchorId(rid: number): number | null {
 		const turn = findTurnForId(rid);
@@ -461,6 +499,7 @@
 					if (!filtering && !requestIdFilter) out.push(row);
 					break;
 				case 'mailbox':
+				case 'delivery':
 					out.push(row);
 					break;
 				case 'steer':
@@ -497,11 +536,9 @@
 
 	let hkOpen = $state<Set<number>>(new Set());
 	function toggleHk(anchorId: number): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- copy-mutate-reassign pattern: `next` is a throwaway local, never read while being mutated; reactivity comes from replacing `hkOpen` below, not from in-place mutation
-		const next = new Set(hkOpen);
-		if (next.has(anchorId)) next.delete(anchorId);
-		else next.add(anchorId);
-		hkOpen = next;
+		hkOpen = new Set(
+			hkOpen.has(anchorId) ? [...hkOpen].filter((v) => v !== anchorId) : [...hkOpen, anchorId]
+		);
 	}
 
 	let flashAnchorId = $state<number | null>(null);
@@ -791,7 +828,9 @@
 		{dispatchTurnCount}
 		requestCount={headerRequestCount}
 		turnCount={turnIndexById.size}
-		isLive={bands.some((b) => b.status === 'Pending' || b.status === 'Streaming')}
+		isLive={runState !== null
+			? runState.kind !== 'idle'
+			: bands.some((b) => b.status === 'Pending' || b.status === 'Streaming')}
 		{onJump}
 		onExpandAll={expandAll}
 		onCollapseAll={collapseAll}
@@ -835,10 +874,10 @@
 					{#if loadingOlder}
 						<span class="session-timeline__older-status__txt">Loading earlier requests…</span>
 					{:else if olderCeilingReached}
-						<span class="session-timeline__older-status__txt"
-							>The most recent {loadedRequestCount.toLocaleString('en-US')} requests are loaded. Earlier
-							ones are not shown here.</span
-						>
+						<span class="session-timeline__older-status__txt">
+							The most recent {loadedRequestCount.toLocaleString('en-US')} requests are loaded. Earlier
+							ones are not shown here.
+						</span>
 					{:else}
 						<span class="session-timeline__older-status__txt">Scroll up for earlier requests</span>
 					{/if}
@@ -875,7 +914,7 @@
 					</div>
 				{/if}
 				{#each visibleRows as row (timelineRowKey(row))}
-					{#if row.kind === 'turn' && isEventPromptKind(row.turn.prompt_kind)}
+					{#if row.kind === 'turn' && isEventPromptKind(row.turn.prompt_kind) && row.turn.prompt_kind !== 'teammate-message'}
 						<SessionEventRow
 							turn={row.turn}
 							requestRange={{ first: row.firstRequestNumber, last: row.lastRequestNumber }}
@@ -884,11 +923,14 @@
 					{:else if row.kind === 'turn'}
 						<TurnCard
 							turn={row.turn}
-							index={turnIndexOf(row.turn)}
-							isFirst={row.turn.start_request_number === 1}
+							index={turnIndexById.get(row.turn.turn_id) ?? null}
 							toolCalls={toolUsesByTurnId.get(row.turn.turn_id) ?? []}
+							agentCalls={toolAssignment.agents.get(row.turn.turn_id) ?? []}
+							ledgerLoaded={toolUsesLoaded}
 							ledgerUnavailable={toolUsesLoadError !== null}
-							live={row.live}
+							live={row.live && !sessionQuiet && row.turn.start_request_id >= newestTurnStart}
+							stalled={row.live && (sessionQuiet || row.turn.start_request_id < newestTurnStart)}
+							agentsRunning={agentsRunningOf.get(row.turn.turn_id) ?? 0}
 							{now}
 							defaultExpanded={defaultExpandedFor(row.turn)}
 							query={lowerQuery}
@@ -917,9 +959,22 @@
 							variant={row.variant}
 							sessionId={detailStore.currentId ?? ''}
 							{now}
-							turnIndex={row.turn ? turnIndexOf(row.turn) : null}
+							turnIndex={row.turn ? (turnIndexById.get(row.turn.turn_id) ?? null) : null}
 							query={lowerQuery}
 						/>
+					{:else if row.kind === 'delivery'}
+						{#each foldDeliveryCards(row) as fold, i (fold.message.message_uuid)}
+							<IncomingMailboxMessage
+								message={fold.message}
+								variant="delivered"
+								sessionId={detailStore.currentId ?? ''}
+								{now}
+								turnIndex={fold.turn ? (turnIndexById.get(fold.turn.turn_id) ?? null) : null}
+								query={lowerQuery}
+								deliveries={fold.copies}
+								showWire={i === 0}
+							/>
+						{/each}
 					{:else if row.kind === 'steer'}
 						<SteerMarker intervention={row.intervention} {sessionBasePath} {now} />
 					{:else}
@@ -953,7 +1008,7 @@
 	}
 
 	.session-timeline__hint {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 		padding: 16px;
@@ -968,13 +1023,13 @@
 	.session-timeline__older-status__txt {
 		color: var(--text-3);
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
 	}
 	.session-timeline__sentinel-error {
 		color: var(--status-danger-fg);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono);
 		text-align: center;
 		max-width: 80%;

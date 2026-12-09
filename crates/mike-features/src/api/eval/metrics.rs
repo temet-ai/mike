@@ -112,7 +112,7 @@ fn page(
     Ok((limit, offset))
 }
 
-fn rates_filter(q: RatesQuery, limit: i64, offset: i64) -> RatesFilter {
+fn rates_filter(q: RatesQuery, project_id: Option<i64>, limit: i64, offset: i64) -> RatesFilter {
     let latest = q
         .latest
         .unwrap_or(q.from_day.is_none() && q.to_day.is_none() && q.rollup_id.is_none());
@@ -129,7 +129,7 @@ fn rates_filter(q: RatesQuery, limit: i64, offset: i64) -> RatesFilter {
         label_split: q.label_split,
         label_source: q.label_source,
         scope: q.scope,
-        project: q.project,
+        project_id,
         window_days: q.window_days,
         steerer_id: q.steerer_id,
         question: q.question,
@@ -159,7 +159,11 @@ pub async fn get_eval_rates(
     let Some(persist) = state.persist() else {
         return unavailable();
     };
-    let filter = rates_filter(query, limit, offset);
+    let project_id = match persist.project_filter(query.project.as_deref()).await {
+        Ok(project_id) => project_id,
+        Err(e) => return crate::web_base::persist_error_response(e),
+    };
+    let filter = rates_filter(query, project_id, limit, offset);
     let rollup = match persist.eval().newest_eval_rollup().await {
         Ok(rollup) => rollup,
         Err(e) => {

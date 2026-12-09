@@ -95,18 +95,24 @@ Every button is always present and is disabled when it does not apply, so the ro
 		<Button
 			variant="default"
 			disabled={busy || proposal.decision === 'accepted'}
-			onclick={() => onDecide('accept')}>Accept</Button
+			onclick={() => onDecide('accept')}
 		>
+			Accept
+		</Button>
 		<Button
 			variant="outline"
 			disabled={busy || proposal.decision === 'declined'}
-			onclick={() => onDecide('decline')}>Decline</Button
+			onclick={() => onDecide('decline')}
 		>
+			Decline
+		</Button>
 		<Button
 			variant="ghost"
 			disabled={busy || proposal.decision === null}
-			onclick={() => onDecide('clear')}>Undo decision</Button
+			onclick={() => onDecide('clear')}
 		>
+			Undo decision
+		</Button>
 	</div>
 	<p class="pr-outcome" aria-live="polite" data-error={error !== null}>
 		{error ?? proposalOutcome(proposal, target)}

@@ -214,8 +214,9 @@
 													<span
 														class="ts"
 														title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}
-														>{formatRelative(session.last_seen, now)}</span
 													>
+														{formatRelative(session.last_seen, now)}
+													</span>
 												</span>
 											</div>
 											<div class="meta">
@@ -350,7 +351,7 @@
 		border: 0;
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		cursor: pointer;
@@ -393,7 +394,7 @@
 		border: 0;
 		color: var(--text-3);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		cursor: pointer;
@@ -480,6 +481,5 @@
 	:global(.session-item.session-item--live) {
 		--status-warning-fg: var(--green-live);
 		--status-warning-border: var(--green-live-border);
-		box-shadow: inset 2px 0 0 0 var(--status-warning-fg);
 	}
 </style>

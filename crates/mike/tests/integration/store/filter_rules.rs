@@ -1,6 +1,5 @@
 use chrono::{DateTime, Utc};
 use mike::filter::{FilterAction, FilterKind, FilterRule, RuleSource};
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
 use crate::test_db::TestDb;
@@ -12,7 +11,7 @@ async fn insert_filter_rule_does_not_inherit_updated_at_as_created_at() -> anyho
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let rule_id = uuid::Uuid::new_v4();
     let stale_updated_at = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2020, 1, 1, 0, 0, 0)
@@ -33,6 +32,8 @@ async fn insert_filter_rule_does_not_inherit_updated_at_as_created_at() -> anyho
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };
@@ -74,7 +75,7 @@ async fn insert_filter_rule_does_not_seed_composition_row() -> anyhow::Result<()
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let overrides_before: i64 =
         sqlx::query_scalar!("SELECT COUNT(*)::BIGINT FROM overrides.overrides")
@@ -97,6 +98,8 @@ async fn insert_filter_rule_does_not_seed_composition_row() -> anyhow::Result<()
         trigger_token: None,
         inject_text: None,
         project_path: None,
+        project_id: None,
+        project_uuid: None,
         style_override: false,
         title: None,
     };

@@ -22,7 +22,7 @@ async fn unique_id_prefix_resolves_to_the_session() -> anyhow::Result<()> {
 
     let resp = client
         .post(format!("{inspect_url}/api/sessions/44e5d7ab/message"))
-        .json(&json!({"message": "hello via short id"}))
+        .json(&json!({"message": "hello via short id", "unsigned": true}))
         .send()
         .await?;
     let status = resp.status();
@@ -174,7 +174,7 @@ async fn full_uuid_send_unchanged_and_404_carries_hint() -> anyhow::Result<()> {
     let unknown = uuid::Uuid::new_v4();
     let resp = client
         .post(format!("{inspect_url}/api/sessions/{unknown}/message"))
-        .json(&json!({"message": "anyone?"}))
+        .json(&json!({"message": "anyone?", "unsigned": true}))
         .send()
         .await?;
     let status = resp.status();

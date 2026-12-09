@@ -93,10 +93,19 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     ) -> Result<(i64, i64), PersistError> {
         crate::metrics::time_db("fetch_live_precision_window", async move {
             let row = sqlx::query!(
-                r#"WITH labelled AS (
+                r#"WITH went_live AS (
+                       SELECT max(pr.decided_at) AS at
+                         FROM steering.question_promotions pr
+                         JOIN steering.question_policies p ON p.id = pr.policy_id
+                        WHERE p.steerer_id = $1 AND p.question = $2
+                          AND pr.to_mode IN ('append', 'wake')
+                   ),
+                   labelled AS (
                        SELECT e.outcome_label
                          FROM steering.evaluations e
+                        CROSS JOIN went_live
                         WHERE e.steerer_id = $1 AND e.question = $2 AND e.mode = 'live'
+                          AND e.dispatched_at >= coalesce(went_live.at, '-infinity'::timestamptz)
                           AND e.status = 'resolved_correction'
                           AND e.outcome_label IN ('right', 'wrong')
                           AND (e.arm = 'holdback'

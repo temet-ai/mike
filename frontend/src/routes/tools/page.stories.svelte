@@ -15,7 +15,7 @@
 			use_id: overrides.use_id,
 			wire_tool_use_id: `tool_use_${overrides.use_id}`,
 			request_id: overrides.request_id ?? 1000 + overrides.use_id,
-			session_id: overrides.session_id ?? '01J9X4QF7H8K2N3P5R6T7V8W9A',
+			session_id: overrides.session_id ?? 'story-session-a',
 			project: overrides.project !== undefined ? overrides.project : '/Users/dev/temet-proxy',
 			tool_name: overrides.tool_name ?? 'Bash',
 			created_at: overrides.created_at ?? '2026-06-17T10:00:00Z',
@@ -53,7 +53,7 @@
 			tool_name: 'Bash',
 			input: { command: 'cargo nextest run --all' },
 			project: '/Users/dev/temet-proxy',
-			session_id: '01J9X4QF7H8K2N3P5R6T7V8W9A',
+			session_id: 'story-session-a',
 			created_at: '2026-06-17T10:09:00Z'
 		}),
 		buildRow({
@@ -61,7 +61,7 @@
 			tool_name: 'Task',
 			input: { description: 'Investigate failing integration tests' },
 			project: '/Users/dev/other-project',
-			session_id: '01J9X4QF7H8K2N3P5R6T7V8W9B',
+			session_id: 'story-session-b',
 			created_at: '2026-06-17T10:08:00Z'
 		}),
 		buildRow({
@@ -74,7 +74,7 @@
 				new_string: 'new'
 			},
 			project: '/Users/dev/temet-proxy',
-			session_id: '01J9X4QF7H8K2N3P5R6T7V8W9A',
+			session_id: 'story-session-a',
 			is_error: true,
 			result_id: 501,
 			error_content: 'String to replace not found in file.',
@@ -87,7 +87,7 @@
 			tool_name: 'Bash',
 			input: { command: 'echo no project' },
 			project: null,
-			session_id: '01J9X4QF7H8K2N3P5R6T7V8W9C',
+			session_id: 'story-session-c',
 			created_at: '2026-06-17T10:02:00Z'
 		}),
 		buildRow({
@@ -95,7 +95,7 @@
 			tool_name: 'Read',
 			input: { file_path: '/Users/dev/other-project/src/lib.rs' },
 			project: '/Users/dev/other-project',
-			session_id: '01J9X4QF7H8K2N3P5R6T7V8W9B',
+			session_id: 'story-session-b',
 			created_at: '2026-06-17T10:00:00Z'
 		})
 	];
@@ -300,7 +300,7 @@
 		const names = Array.from(canvasElement.querySelectorAll('.tpg-name')).map((el) =>
 			el.textContent?.trim()
 		);
-		await expect(names).toEqual(['temet-proxy', 'other-project', 'Ungrouped']);
+		await expect(names).toEqual(['temet-proxy', 'other-project', 'No project']);
 
 		const counts = Array.from(canvasElement.querySelectorAll('.tpg-counts')).map((el) =>
 			el.textContent?.trim()
@@ -387,7 +387,9 @@
 
 		const checkbox = await waitFor(
 			() => {
-				const el = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+				const el = canvasElement.querySelector<HTMLInputElement>(
+					'.tu-filters input[type="checkbox"]'
+				);
 				if (!el) throw new Error('errors-only checkbox not yet rendered');
 				return el;
 			},
@@ -428,7 +430,10 @@
 		await expect(toolUsesCalls().length).toBe(2);
 		const lastCallUrl = String(toolUsesCalls().at(-1)?.[0]);
 		await expect(lastCallUrl).not.toContain('errors_only=true');
-		await waitFor(() => expect(count).not.toHaveTextContent('errors only'));
+		// With default filters the scope line is gone.
+		await waitFor(() =>
+			expect(canvasElement.querySelector('.filter-scope-status__scope')).toBeNull()
+		);
 	}}
 >
 	{#snippet template()}
@@ -486,7 +491,7 @@
 
 		await userEvent.click(cleanDisclose!);
 		await waitFor(() => {
-			if (firstGroup.querySelectorAll('.tpg-pre').length < 3) {
+			if (firstGroup.querySelectorAll('.tpg-input').length < 1) {
 				throw new Error('clean row input not yet rendered');
 			}
 		});
@@ -670,7 +675,9 @@
 		});
 		globalThis.fetch = onFetch as unknown as typeof fetch;
 
-		const selects = canvasElement.querySelectorAll<HTMLSelectElement>('.tu-filter__select');
+		const selects = canvasElement.querySelectorAll<HTMLSelectElement>(
+			'.tu-filters [data-slot="select"] select'
+		);
 		const [projectSelect, toolSelect, timeSelect] = Array.from(selects);
 		await waitFor(() => {
 			if (!canvasElement.querySelector('option[value="/Users/dev/other-project"]')) {
@@ -688,7 +695,9 @@
 		const dirtyNotice = canvasElement.querySelector('.filter-scope-status__dirty');
 		await expect(dirtyNotice).toHaveTextContent('Selection changed');
 
-		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+		const checkbox = canvasElement.querySelector<HTMLInputElement>(
+			'.tu-filters input[type="checkbox"]'
+		);
 		await expect(checkbox).toBeTruthy();
 		await userEvent.click(checkbox!);
 
@@ -766,7 +775,9 @@
 			},
 			{ timeout: 4000 }
 		);
-		const checkbox = canvasElement.querySelector<HTMLInputElement>('.tu-checkbox');
+		const checkbox = canvasElement.querySelector<HTMLInputElement>(
+			'.tu-filters input[type="checkbox"]'
+		);
 		await expect(checkbox?.checked).toBe(true);
 
 		const onClearFetch = fn(async (input: RequestInfo | URL) => {

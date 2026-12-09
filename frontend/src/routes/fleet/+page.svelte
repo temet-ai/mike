@@ -519,7 +519,7 @@
 		background: var(--surface-card);
 		color: var(--text-2);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-decoration: none;
 		transition: color 0.14s;
 	}

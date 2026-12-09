@@ -2,12 +2,15 @@ use bytes::Bytes;
 
 use crate::extract::request::TurnOrigin;
 use crate::features_settings::RemindersOverlay;
+use crate::held_blocks::BlockKey;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
+use crate::reminders::session_lessons_query::captured_prompts;
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
 use crate::wire::manifest::AppliedStage;
+use crate::wire::system_reminder::Producer;
 
 const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
     stage: "session_lessons",
@@ -17,34 +20,50 @@ const SESSION_LESSONS_CODES: StageManifestCodes = StageManifestCodes {
     source_finding_ids_are_lesson_ids: true,
 };
 
+const QUERY_PROMPTS: usize = 3;
+
 pub struct SessionLessonsStage;
 
-fn hold(ctx: &StageContext<'_>, route: &'static str, lessons: &[(i64, i32)]) {
-    let fresh = ctx
-        .lesson_snapshot
-        .relevance
-        .holdings()
-        .hold(ctx.session_id, lessons);
-    spawn_record_holdings(ctx.state, ctx.session_id, route, fresh);
+fn hold(
+    ctx: &StageContext<'_>,
+    route: &'static str,
+    lessons: &[(i64, i32)],
+    carrier: Option<&BlockKey>,
+) {
+    let holdings = ctx.lesson_snapshot.relevance.holdings();
+    let fresh = match carrier {
+        Some(key) => holdings.hold_carried(ctx.session_id, lessons, key),
+        None => holdings.hold(ctx.session_id, lessons),
+    };
+    spawn_record_holdings(ctx.state, ctx.session_id, route, fresh, carrier);
+}
+
+fn lessons_block(reminder_text: &str) -> Option<BlockKey> {
+    crate::held_blocks::scan::blocks_in(reminder_text)
+        .into_iter()
+        .find(|key| key.source == Producer::Lessons.source())
 }
 
 fn record_injected(ctx: &StageContext<'_>, outcome: &RemindersOutcome) {
     let (RemindersOutcome::Appended {
-        source_finding_ids, ..
+        source_finding_ids,
+        reminder_text,
+        ..
     }
     | RemindersOutcome::DeliveredOutOfBand {
-        source_finding_ids, ..
+        source_finding_ids,
+        reminder_text,
+        ..
     }) = outcome
     else {
         return;
     };
     let given = crate::lesson_delivery::revisions_of(
         ctx.lesson_snapshot,
-        ctx.session_id,
-        ctx.project_path,
+        ctx.project_id,
         source_finding_ids,
     );
-    hold(ctx, "proxy", &given);
+    hold(ctx, "proxy", &given, lessons_block(reminder_text).as_ref());
 }
 
 fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
@@ -54,18 +73,13 @@ fn record_already_present(ctx: &StageContext<'_>, body: &mut StageBody) {
     ) {
         return;
     }
-    let tagged = crate::lesson_delivery::tagged_in_body(
-        ctx.lesson_snapshot,
-        ctx.session_id,
-        ctx.project_path,
-        body.body(),
-        body.earlier(),
-    );
-    hold(ctx, "body", &tagged);
+    let tagged =
+        crate::lesson_delivery::tagged_in_body(ctx.lesson_snapshot, ctx.project_id, body.body());
+    hold(ctx, "body", &tagged, None);
     let present = crate::lesson_delivery::already_present_ids(
         ctx.lesson_snapshot,
         ctx.session_id,
-        ctx.project_path,
+        ctx.project_id,
     );
     if present.is_empty() {
         return;
@@ -93,7 +107,7 @@ impl RequestStage for SessionLessonsStage {
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
         if crate::lesson_delivery::client_holds_lessons(
-            ctx.state.feature_toggle_overlay.load().mod_lesson_delivery,
+            ctx.state.in_force.toggles().mod_lesson_delivery,
             ctx.lesson_snapshot,
             ctx.session_id,
         ) {
@@ -104,17 +118,15 @@ impl RequestStage for SessionLessonsStage {
             );
             return;
         }
-        if ctx.state.feature_toggle_overlay.load().mod_lesson_delivery
-            && ctx
-                .lesson_snapshot
-                .relevance
-                .holdings()
-                .is_declared(ctx.session_id)
+        let holdings = ctx.lesson_snapshot.relevance.holdings();
+        if ctx.state.in_force.toggles().mod_lesson_delivery && holdings.is_declared(ctx.session_id)
         {
-            tracing::warn!(
-                session_id = %ctx.session_id,
-                "lessons: the session's client declared lessons but never reached /api/lessons/for-prompt"
-            );
+            if holdings.note_unreachable(ctx.session_id) {
+                tracing::warn!(
+                    session_id = %ctx.session_id,
+                    "lessons: the session's client declared lessons but never reached /api/lessons/for-prompt"
+                );
+            }
             body.record_unchanged(
                 "session_lessons",
                 "session_lessons",
@@ -134,11 +146,12 @@ impl RequestStage for SessionLessonsStage {
             .state
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
+        let captured = captured_prompts(ctx, QUERY_PROMPTS).await;
         let outcome = apply_session_lessons_with_floor(
             SessionLessonsRequest {
                 body_bytes: body.body(),
                 session_id: ctx.session_id,
-                project_path: ctx.project_path,
+                project_id: ctx.project_id,
                 is_tool_loop: ctx.is_tool_loop,
                 turn_origin: ctx.turn_origin,
                 snapshot: ctx.lesson_snapshot,
@@ -147,7 +160,7 @@ impl RequestStage for SessionLessonsStage {
                 request_id: ctx.request_id,
                 push_deps: &push_deps,
             },
-            body.earlier(),
+            &captured,
             floor.as_ref(),
         )
         .await;
@@ -171,6 +184,9 @@ impl RequestStage for SessionLessonsStage {
             "lessons injected <system-reminder> block at session start"
         );
         body.merge_lesson_ids(injected_lesson_ids);
+        body.merge_topics(crate::recall_injector::client_topics::proxy_note_topics(
+            &reminder_text,
+        ));
         body.rewrite(
             new_bytes.clone(),
             AppliedStage {

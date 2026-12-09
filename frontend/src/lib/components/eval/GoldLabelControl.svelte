@@ -191,12 +191,12 @@
 <section class="glc" aria-label={regionLabel}>
 	<div class="glc-head">
 		<span class="glc-title machine">Your label</span>
-		{#if verdict}
+		{#if verdict && context !== 'session_summary'}
 			<span class="glc-judge">
 				<span>Judge</span>
-				<Badge variant={OUTCOME_BADGE[verdictOutcome] ?? 'chip-muted'}
-					>{wordFor(verdictOutcome)}</Badge
-				>
+				<Badge variant={OUTCOME_BADGE[verdictOutcome] ?? 'chip-muted'}>
+					{wordFor(verdictOutcome)}
+				</Badge>
 				{#if verdictMeta}<span class="glc-meta">{verdictMeta}</span>{/if}
 			</span>
 		{/if}
@@ -234,9 +234,10 @@
 			class="glc-status"
 			data-kind={status.kind}
 			role={status.kind === 'error' ? 'alert' : status.kind === 'ok' ? 'status' : undefined}
-			>{status.text}{#if status.kind === 'ok' && saved?.via === 'note' && notebookHref}
-				<a class="glc-link" href={notebookHref}>session notebook</a>{/if}</span
 		>
+			{status.text}{#if status.kind === 'ok' && saved?.via === 'note' && notebookHref}
+				<a class="glc-link" href={notebookHref}>session notebook</a>{/if}
+		</span>
 	</div>
 	{#if shownNotes.length > 0}
 		<div class="glc-notes">
@@ -245,9 +246,9 @@
 				{#each shownNotes as saved_note (saved_note.note_uuid)}
 					<li class="glc-note-row">
 						<p class="glc-note-body">{saved_note.body}</p>
-						<time class="glc-faint" datetime={saved_note.created_at}
-							>{new Date(saved_note.created_at).toLocaleString()}</time
-						>
+						<time class="glc-faint" datetime={saved_note.created_at}>
+							{new Date(saved_note.created_at).toLocaleString()}
+						</time>
 					</li>
 				{/each}
 			</ul>

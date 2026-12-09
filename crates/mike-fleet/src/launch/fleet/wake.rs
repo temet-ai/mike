@@ -88,7 +88,12 @@ async fn record(
     session: Uuid,
     unread: i64,
 ) {
-    let Ok(Some(project_id)) = persist.find_project_id_by_path(&def.repo).await else {
+    let Ok(Some(project_id)) = persist
+        .fleet()
+        .find_fleet_by_run(run)
+        .await
+        .map(|row| row.and_then(|row| row.project_id))
+    else {
         return;
     };
     let session_id = persist

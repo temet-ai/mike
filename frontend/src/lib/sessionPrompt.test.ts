@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { operatorPromptText } from './sessionPrompt';
+import { operatorPromptText, promptHeadline } from './sessionPrompt';
 
 describe('operatorPromptText', () => {
 	it('unwraps the title-gen envelope to the operator prompt', () => {
@@ -77,5 +77,65 @@ describe('operatorPromptText — relay envelopes', () => {
 		expect(operatorPromptText('<session>fix the retry backoff</session>\nWrite the title...')).toBe(
 			'fix the retry backoff'
 		);
+	});
+});
+
+describe('operatorPromptText — system-reminder wrappers', () => {
+	it('uses the relayed message inside a reminder', () => {
+		const raw =
+			'<system-reminder id="f17c8e5e21bdff73">\nAnother Claude session sent a message while you were working:\n<cross-session-message from="x" from-name="y">\nA correction to your brief.\n</cross-session-message>\n\nThis came from another Claude session.\n</system-reminder>';
+		expect(operatorPromptText(raw)).toBe('A correction to your brief.');
+	});
+
+	it('uses the operator text that follows a reminder', () => {
+		expect(operatorPromptText('<system-reminder>ctx</system-reminder>\nFix the board')).toBe(
+			'Fix the board'
+		);
+	});
+
+	it('uses the reminder text without its tags when nothing else is there', () => {
+		expect(operatorPromptText('<system-reminder id="a">Plain note')).toBe('Plain note');
+	});
+});
+
+describe('promptHeadline', () => {
+	it('names a skill start after the skill folder, never its body heading', () => {
+		const raw =
+			'Base directory for this skill: /home/unit/.claude/skills/plain-writing\n\n# Plain writing\n\nDawid calls the default';
+		expect(promptHeadline(raw)).toBe('plain-writing skill');
+		expect(
+			promptHeadline(
+				'Base directory for this skill: /x/plugins/ask-kit/0.9/plugin/skills/ask-kit-improve/\n\n# Improving kits'
+			)
+		).toBe('ask-kit-improve skill');
+	});
+	it('takes the first operator line without a heading marker', () => {
+		expect(promptHeadline('<command-name>/x</command-name>\n## Fix the retry\nmore')).toBe(
+			'Fix the retry'
+		);
+		expect(promptHeadline('Fix the retry backoff\nsecond')).toBe('Fix the retry backoff');
+	});
+	it('ends at the first sentence and drops backticks', () => {
+		expect(
+			promptHeadline('Where is the `about` parameter set? I need the `ask` tool docs for kits.')
+		).toBe('Where is the about parameter set?');
+	});
+	it('cuts one long line at a word break with an ellipsis', () => {
+		const long =
+			'investigate why the nightly build of the proxy keeps failing on the arm machine when the cache is cold and the disk is nearly full';
+		const out = promptHeadline(long);
+		expect(out.endsWith('…')).toBe(true);
+		expect(out.length).toBeLessThanOrEqual(81);
+		expect(long.startsWith(out.slice(0, -1))).toBe(true);
+		expect(out).not.toMatch(/\s…$/);
+	});
+	it('keeps an abbreviation inside its sentence', () => {
+		expect(promptHeadline('Use e.g. the cache page to check hits')).toBe(
+			'Use e.g. the cache page to check hits'
+		);
+	});
+	it('is empty when the prompt names nothing', () => {
+		expect(promptHeadline(null)).toBe('');
+		expect(promptHeadline('')).toBe('');
 	});
 });

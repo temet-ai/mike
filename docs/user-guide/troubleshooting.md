@@ -11,7 +11,7 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 | Is mike up, and is it saving history? | <http://localhost:9989/api/health>. Check the storage mode and write status under `persistence`; see [Check that history is being saved](#check-that-history-is-being-saved). |
 | Foreground output | The terminal running `mike serve`. |
 | Background service logs | `logs/proxy.log` and `logs/sidecar.log` in the state folder (`~/.local/state/mike`; `mike config path --state` prints it). |
-| What settings mike started with | `mike print-config`, and `mike --config <FILE> print-config --paths` for the folders. |
+| What settings mike started with | `mike print-config`, and `mike --config <FILE> print-config --paths` for the folders. Its `SETTINGS IN FORCE` section shows the settings version each machine has loaded; `mike print-config --machine <name>` lists another machine's keys. |
 | Which release you run | `mike --version` and `mike-mcp --version`. They should match. |
 
 ## Common problems
@@ -31,11 +31,13 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 | A remembered lesson is missing from search | See [Find a missing lesson](#find-a-missing-lesson). |
 | A scheduled job is late, failing or stuck on queued | See [Check a scheduled job](#check-a-scheduled-job). |
 | A feature is on but nothing happens | See [A feature does nothing](#a-feature-does-nothing). |
-| A setting did not take effect | Settings marked *Applies to new sessions* leave running sessions alone. Listener, database and folder settings apply only after mike restarts. |
+| A setting did not take effect | Settings marked *Applies to new sessions* leave running sessions alone, and restarting mike does not change that: a session keeps the values of its first request for 30 days. Start a new session. Listener, database and folder settings apply only after mike restarts; until then `mike doctor` lists them as a pending restart. |
 | A command says the database history does not match the program | See [The program and the database disagree](#the-program-and-the-database-disagree). |
+| `mike doctor` warns about the config listener, settings, a restart, the migration ledger, worker roles or worker records | See [`mike doctor` reports a state finding](#mike-doctor-reports-a-state-finding). |
 | `mike claude-code shell` refuses a name | The name is already a command on your path, a shell word, or not made of letters, digits, `_` and `-`. Pass another with `--name`. |
 | The background services stop when you log out (Linux) | Run `sudo loginctl enable-linger $USER` once. mike never runs `sudo`. |
 | `mike service install` refuses | A development stack, or another program, is already answering on one of mike's ports. Stop it first. |
+| On macOS, after you upgrade mike, `mike service status` shows a service `loaded but not running (spawn scheduled)` and `launchctl print gui/$(id -u)/ai.temet.mike.forward` says `last exit code = 78: EX_CONFIG` | macOS recorded a code requirement for the mike program that was installed when you logged in, and it refuses to start the upgraded one. Run `mike service restart`. It registers both services again, which clears the requirement. |
 | A request hangs | Anthropic is often rate-limiting. Open the request in the web UI and check its status; mike passes `429` and `529` answers and their retry headers through unchanged. |
 | `mike: command not found` | Check `brew --prefix` is on your path, or for mise run `mise use -g github:temet-ai/mike@<version>` again and open a new shell. |
 | mike will not run on Linux, citing the C library | mike needs glibc 2.35 or newer, on x86_64 or ARM64. |
@@ -174,7 +176,7 @@ Do not expect that release to show these controls. On a build that includes them
    this job; inspect that machine's mike rather than trying to force a local run.
    **no scripts** means this installation cannot run the job here. Read the detail:
    it may lack a required script or need a mike source checkout. On source builds
-   including the direct-command fallback described below, the five built-in jobs
+   including the direct-command fallback described below, the four built-in jobs
    can launch without their wrapper scripts. A launched command may still need helper files; check the running build and the command’s output before applying that advice.
 2. Read the bar as a window in which the job may **start**, not its expected duration.
    The line beneath it represents the last run. Schedules use UTC; the extra **local**
@@ -203,11 +205,10 @@ the prerequisites for that job. A manual run does not change the regular schedul
 
 On source builds including [the direct-command fallback](https://github.com/temet-ai/mike/pull/300),
 these jobs can run without wrapper scripts: learning promotion (`mike learning promote`),
-weekly learning audit (`mike learning-audit`), file-read compressor loop
-(`mike compressor-loop`), lesson relation detector (`mike detect-lesson-relations`) and
-decisions loop (`mike decisions loop`). A discovered checkout or package script still
-wins. Otherwise the scheduler uses its own running binary, not a different `mike` on your
-shell's path. Learning promotion, learning audit and compressor loop no longer need
+weekly learning audit (`mike learning-audit`), lesson relation detector
+(`mike detect-lesson-relations`) and decisions loop (`mike decisions loop`). A discovered
+checkout or package script still wins. Otherwise the scheduler uses its own running binary,
+not a different `mike` on your shell's path. Learning promotion and learning audit no longer need
 Python; installing Python is not a universal fix. Lesson file commit, weekly usage audit
 and daily memory review still need a mike source checkout and their scripts.
 
@@ -230,9 +231,27 @@ already running. These are shared settings, not a pause local to this browser. I
 cannot establish what happened, preserve the job name, machine, timestamps and redacted
 error for [a problem report](#report-a-problem). Do not attach captured text or credentials.
 
+## `mike doctor` reports a state finding
+
+With a database, `mike doctor` reads what the running mike on this machine has recorded about itself. Each of these is a warning, not a failure. When there is nothing to report it prints one line, `Mike state`, with `Listener connected, settings current, no flagged roles or missing workers`.
+
+| Finding | What it means | What to do |
+|---|---|---|
+| **Config listener**: `The config listener is connecting` or `is backing_off` | mike cannot hear setting changes from the database as they happen, so it checks for them every 30 seconds instead. It keeps trying to reconnect. | Usually nothing: it reconnects by itself. If it stays, run `mike database check` and read the log for `db_listener` lines. |
+| **Settings in force**: `This machine's loaded settings are behind the current generation` | A setting or toggle changed and this mike has not loaded it yet. | Run `mike doctor` again after a minute. If it is still behind, the config listener is usually down too; restarting mike loads the settings at once. |
+| **Restart pending**: `Settings that apply on restart changed: …` | The named settings apply only when mike starts, and they changed since this one started. | Restart mike (`mike service restart`) to apply them. |
+| **Migration ledger**: `The shared database's migration ledger is ahead of this build` | A newer mike, on this or another machine, has already updated the database. | Install the newest release on this machine. `mike migrate-check` lists each machine's build against the database. |
+| **Worker roles**: `Roles that need a look: <role> stopped` | The machine holding the role is up, but its worker has stopped reporting. | Restart mike on that machine and read its log for the worker. |
+| **Worker roles**: `… holder_down` | The machine holding the role is down. | Start mike there. Another machine that can run the role takes it over once the old lease runs out. |
+| **Worker roles**: `… held_by_nobody` | No machine holds the role. | Check that the role's switch is on and that a machine can run its model: `mike machine list` shows what each machine can run, and the Workers page under Settings shows each role. |
+| **Worker roles**: `… retired` | An older mike holds a role that the current release no longer has. | Install the current release on the machine that holds it. |
+| **Worker records**: `Expected workers without a record from this boot, or records nobody expects: missing <worker>` | A background worker this release should run has written nothing since mike started. | Read the log for the worker's name, then restart mike. A worker that chose not to start (for example, no model configured) is not listed. |
+| **Worker records**: `… unexpected <worker>` | A worker wrote a record that this release does not list in its expected workers. | This is a fault in the release. [Report it](#report-a-problem) with the worker's name. |
+| **Mike state** with an error, such as `state.mike_now could not be read` | The database does not have this release's changes yet, or did not answer. | Start `mike serve` of this release once, which applies them, or see [The database will not start](#the-database-will-not-start). |
+
 ## The program and the database disagree
 
-mike refuses to run most commands when the database has changes this version does not know, or when its record of past changes differs from the program's. `mike migrate-check` says which. Use the release that wrote the data, or the newer one; only `mike serve` of a version that knows the database applies its changes. Never edit the database's record of changes by hand. If an upgrade went wrong, restore your [backup](backup-and-recovery.md) into a fresh copy with the release that made it.
+mike refuses to run most commands when the database has changes this version does not know, or when its record of past changes differs from the program's. `mike migrate-check` says which. It also lists every machine that runs mike against this database, under `Machine builds against the ledger:`, with its build and the newest change it knows; a line ending `the ledger is AHEAD of this build` is a machine that needs the newer release. Use the release that wrote the data, or the newer one; only `mike serve` of a version that knows the database applies its changes. Never edit the database's record of changes by hand. If an upgrade went wrong, restore your [backup](backup-and-recovery.md) into a fresh copy with the release that made it.
 
 ## Wright has not resolved a problem
 
@@ -330,8 +349,8 @@ If the operator chooses to pause `change_record`, it requests the watcher to sto
 the supervisor's next settings check; an in-progress scan may finish first. The tradeoff is a gap in
 new change history and dependent fleet evidence and code scans. It is not a disk
 cleanup: existing objects and database records remain. Nor does it cancel queued
-feedback. `code_scan` controls scanning, `code_findings` controls findings delivery,
-and `code_findings_push` controls proactive delivery; turning off a feedback switch
+feedback. `code_scan` controls scanning and `code_findings` controls findings delivery;
+turning off a feedback switch
 is not the same as stopping the file watcher.
 
 ### Newer watcher behavior

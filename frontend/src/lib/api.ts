@@ -43,6 +43,9 @@ import type {
 	RequestDeltasPayload,
 	RequestStreamBlocksPayload,
 	RequestSummary,
+	RuntimeCaptureBody,
+	RuntimeCaptureDirection,
+	RuntimeCapturePage,
 	SessionDetail,
 	SessionHead,
 	SessionProjectAssignmentResponse,
@@ -106,10 +109,11 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 	throw lastErr;
 }
 
-async function rawGetJson<T>(path: string): Promise<T> {
+async function rawGetJson<T>(path: string, cache?: RequestCache): Promise<T> {
 	return withRetry(async () => {
 		const res = await fetch(path, {
-			headers: { accept: 'application/json' }
+			headers: { accept: 'application/json' },
+			...(cache ? { cache } : {})
 		});
 		if (!res.ok) {
 			throw new ApiError(`GET ${path} failed: ${res.status} ${res.statusText}`, res.status, path);
@@ -397,12 +401,13 @@ export function assignSessionProject(
 	});
 }
 
+/** `project` is the project's uuid, or its path when the row has no uuid. */
 export function patchProjectPin(
-	path: string,
+	project: string,
 	pinned: boolean
 ): Promise<{ project_path: string; pinned: boolean }> {
 	return patchJson<{ pinned: boolean }, { project_path: string; pinned: boolean }>(
-		`/api/projects/${encodeURIComponent(path)}/pin`,
+		`/api/projects/${encodeURIComponent(project)}/pin`,
 		{ pinned }
 	).then((res) => {
 		void invalidateApiCache('/api/sessions');
@@ -447,17 +452,20 @@ export function getTimeSpent(params: TimeSpentParams = {}): Promise<TimeSpentDto
 	return rawGetJson<TimeSpentDto>(`/api/time_spent${suffix}`);
 }
 
+/** `project` is the project's uuid, or its path when the row has no uuid. */
 export function patchProjectName(
-	path: string,
+	project: string,
 	customName: string | null
 ): Promise<{ project_path: string; custom_name: string | null }> {
 	return patchJson<
 		{ custom_name: string | null },
 		{ project_path: string; custom_name: string | null }
-	>(`/api/projects/${encodeURIComponent(path)}/name`, { custom_name: customName }).then((res) => {
-		void invalidateApiCache('/api/sessions');
-		return res;
-	});
+	>(`/api/projects/${encodeURIComponent(project)}/name`, { custom_name: customName }).then(
+		(res) => {
+			void invalidateApiCache('/api/sessions');
+			return res;
+		}
+	);
 }
 
 export interface ProjectMergeResponse {
@@ -467,12 +475,13 @@ export interface ProjectMergeResponse {
 	sessions_moved: number;
 }
 
+/** `project` is the source project's uuid, or its path when the row has no uuid. */
 export function mergeProjectInto(
-	path: string,
+	project: string,
 	intoProjectUuid: string
 ): Promise<ProjectMergeResponse> {
 	return postJson<{ into_project_uuid: string }, ProjectMergeResponse>(
-		`/api/projects/${encodeURIComponent(path)}/merge`,
+		`/api/projects/${encodeURIComponent(project)}/merge`,
 		{ into_project_uuid: intoProjectUuid }
 	).then((res) => {
 		void invalidateApiCache('/api/sessions');
@@ -535,6 +544,45 @@ export function getSession(id: string, params: GetSessionParams = {}): Promise<S
 
 export function getSessionHead(id: string): Promise<SessionHead> {
 	return getJson<SessionHead>(`/api/sessions/${encodeURIComponent(id)}/head`);
+}
+
+export function getRuntimeCaptures(sessionId: string, offset = 0): Promise<RuntimeCapturePage> {
+	return rawGetJson<RuntimeCapturePage>(
+		`/api/sessions/${encodeURIComponent(sessionId)}/runtime-captures?limit=20&offset=${offset}`,
+		'no-store'
+	);
+}
+
+export function runtimeCaptureBodyUrl(
+	sessionId: string,
+	exchangeId: string,
+	direction: RuntimeCaptureDirection
+): `/api/${string}` {
+	return `/api/sessions/${encodeURIComponent(sessionId)}/runtime-captures/${encodeURIComponent(exchangeId)}/body/${direction}`;
+}
+
+export async function getRuntimeCaptureBody(
+	sessionId: string,
+	exchangeId: string,
+	direction: RuntimeCaptureDirection,
+	signal?: AbortSignal
+): Promise<RuntimeCaptureBody> {
+	const path = runtimeCaptureBodyUrl(sessionId, exchangeId, direction);
+	// Complete bodies stay out of the persistent API cache; downloads use the same byte stream.
+	return withRetry(async () => {
+		const response = await fetch(path, { cache: 'no-store', signal });
+		if (!response.ok) {
+			throw new ApiError(
+				`GET ${path} failed: ${response.status} ${response.statusText}`,
+				response.status,
+				path
+			);
+		}
+		return {
+			bytes: await response.arrayBuffer(),
+			complete: response.headers.get('x-mike-capture-complete') === 'true'
+		};
+	});
 }
 
 export interface SessionValidationStatusDto {

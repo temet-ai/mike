@@ -4,6 +4,7 @@ import type { ChipRect } from '$lib/board/types';
 import {
 	buildActorKeyMaps,
 	buildBoardLayout,
+	BOARD_W,
 	deriveConnections,
 	MIKE_OUT_PAIRS,
 	type BoardLayoutResult
@@ -84,7 +85,7 @@ describe('buildBoardLayout — position stability', () => {
 		expect(rectsByKey(selected.chips)).toEqual(rectsByKey(unselected.chips));
 	});
 
-	it('appends a chip and moves nothing else when an agent joins within the reserved 8-row grid', () => {
+	it('appends a chip and moves nothing else when an agent joins within the reserved 3-row grid', () => {
 		const before = layoutFor(miniDataset(3), 5_000);
 		const after = layoutFor(miniDataset(4), 5_000);
 		expect(after.chips.length).toBe(before.chips.length + 1);
@@ -95,11 +96,87 @@ describe('buildBoardLayout — position stability', () => {
 		}
 	});
 
-	it('reserves the fixed 3x8 grid capacity regardless of a smaller roster', () => {
+	it("puts the tools section under the roster's own lowest agent row, not a reserved block", () => {
 		const small = layoutFor(miniDataset(3), 5_000);
 		const full = layoutFor(fleetDataset(), peakMs);
-		expect(small.H).toBe(full.H);
-		expect(rectsByKey(small.chips).get('shell')).toEqual(rectsByKey(full.chips).get('shell'));
+		const smallShell = rectsByKey(small.chips).get('shell')!;
+		const fullShell = rectsByKey(full.chips).get('shell')!;
+		expect(smallShell.y).toBeLessThan(fullShell.y);
+		const lowestAgent = Math.max(
+			...small.chips.filter((c) => /^w\d+$/.test(c.key)).map((c) => c.y + c.h)
+		);
+		const toolsHead = small.sections.find((s) => s.key === 'tools')!;
+		// Three rows stay reserved: the tools head follows them, not the old block of eight.
+		expect(toolsHead.y - lowestAgent).toBeLessThan(170);
+	});
+});
+
+describe('buildBoardLayout — tools count while tool records are unloaded', () => {
+	it('says not loaded instead of 0, and counts once the tools type is exhausted', () => {
+		const unloaded = layoutFor(miniDataset(3), 5_000).sections.find((s) => s.key === 'tools')!;
+		expect(unloaded.count).toBeUndefined();
+		expect(unloaded.summary).toBe('NOT LOADED');
+		const base = miniDataset(3);
+		const loaded = layoutFor(
+			normalizeFlowDataset({
+				sessionId: FLOW_SESSION_ID,
+				actors: [...base.actors.values()],
+				activities: [...base.activities.values()],
+				relationships: [],
+				coverage: [flowCoverage(), flowCoverage({ component: 'tools' })]
+			}),
+			5_000
+		).sections.find((s) => s.key === 'tools')!;
+		expect(loaded.count).toBeDefined();
+		expect(loaded.summary).not.toBe('NOT LOADED');
+	});
+});
+
+describe('buildBoardLayout — wide enough for the text floor', () => {
+	it.each([3, 33])(
+		'gives every mike-column node 150px and keeps nodes inside their column with %i agents',
+		(n) => {
+			const layout = layoutFor(miniDataset(n), 5_000);
+			for (const chip of layout.chips.filter((c) => c.kind === 'service')) {
+				expect(chip.w, chip.key).toBeGreaterThanOrEqual(150);
+			}
+			const strip = layout.columns.find((c) => c.key === 'strip')!;
+			for (const chip of layout.chips.filter((c) => c.kind === 'service')) {
+				expect(chip.x, chip.key).toBeGreaterThanOrEqual(strip.x);
+				expect(chip.x + chip.w, chip.key).toBeLessThanOrEqual(strip.x + strip.w);
+			}
+			const outside = layout.columns.find((c) => c.key === 'outside')!;
+			expect(outside.x + outside.w).toBeLessThanOrEqual(BOARD_W);
+		}
+	);
+
+	it('holds the tool chips and agent chips to two-line text height', () => {
+		const layout = layoutFor(miniDataset(33), 5_000);
+		for (const chip of layout.chips.filter((c) => c.kind === 'tool' || c.kind === 'agent')) {
+			expect(chip.h, chip.key).toBeGreaterThanOrEqual(52);
+		}
+	});
+});
+
+describe('buildBoardLayout — column frames', () => {
+	it('ends each column at its own lowest content plus the foot pad', () => {
+		const layout = layoutFor(fleetDataset(), peakMs);
+		for (const column of layout.columns) {
+			const lowest = Math.max(
+				...layout.chips
+					.filter((c) => c.x >= column.x && c.x < column.x + column.w)
+					.map((c) => c.y + c.h),
+				...layout.sections.filter((s) => s.columnKey === column.key).map((s) => s.y + 18),
+				20
+			);
+			expect(column.bottom, column.key).toBe(lowest + 20);
+			expect(column.bottom, column.key).toBeLessThanOrEqual(layout.H);
+		}
+	});
+
+	it('gives a column with fewer chips a shorter frame than the stage', () => {
+		const layout = layoutFor(miniDataset(3), 5_000);
+		expect(layout.columns.some((c) => c.bottom < layout.H)).toBe(true);
 	});
 });
 
@@ -123,7 +200,7 @@ describe('buildBoardLayout — fleet fixture content', () => {
 		const agentChips = layout.chips.filter((c) => /^w\d+$/.test(c.key));
 		expect(agentChips).toHaveLength(0);
 		const group = layout.chips.find((c) => c.key === 'agents')!;
-		expect(group.sub).toBe('24 OF 24 · 21 IN FLIGHT · 1 ERROR · 2 IDLE');
+		expect(group.sub).toBe('21 RUNNING · 1 FAILED');
 	});
 
 	it('produces a BoardInput the router accepts without throwing, expanded and collapsed', () => {

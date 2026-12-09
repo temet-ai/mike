@@ -1,3 +1,5 @@
+pub mod bundle_memo;
+mod claim_gate;
 pub mod immediate;
 pub mod jev_turn;
 pub mod live_backlog;
@@ -16,6 +18,8 @@ pub mod turn_sweep_log;
 pub mod v2_judge;
 
 #[cfg(test)]
+mod judge_queue_notify_tests;
+#[cfg(test)]
 pub mod live_backlog_tests;
 #[cfg(test)]
 pub mod ownership_test_model;
@@ -26,7 +30,6 @@ pub mod ownership_tests;
 #[cfg(test)]
 pub mod turn_sweep_tests;
 
-pub use session_end::shadow::spawn_session_end_shadow;
 pub use session_poll::spawn_session_judge_worker;
 pub use spawn::spawn_judge_worker;
 

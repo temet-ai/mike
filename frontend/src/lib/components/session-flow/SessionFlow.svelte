@@ -8,7 +8,9 @@
 		FlowSeekHandler,
 		FlowSelection
 	} from '$lib/session-flow/types';
-	import type { FlowLiveMark } from '$lib/session-flow/sessionFlowStore.svelte';
+	import type { FlowLiveMark, FlowPartialLoad } from '$lib/session-flow/sessionFlowStore.svelte';
+	import type { AgentStatusEvidenceStore } from '$lib/session-flow/agentStatusEvidence.svelte';
+	import { BOARD_W } from '$lib/session-flow/boardLayout';
 	export interface SessionFlowProps {
 		title?: string | null;
 		dataset: FlowDataset;
@@ -18,8 +20,10 @@
 		availability: SessionFlowAvailability | null;
 		loading?: boolean;
 		error?: Error | null;
-		stale?: boolean;
-		staleReasons?: readonly string[];
+		/** Set when a browser limit stopped some record types short. */
+		partial?: FlowPartialLoad | null;
+		/** The agent-status reads, when the page shares them with its other panels; otherwise this flow reads its own. */
+		agentStatus?: AgentStatusEvidenceStore;
 		followId: string | null;
 		collapsedIds: ReadonlySet<string>;
 		brush: FlowBounds | null;
@@ -35,6 +39,7 @@
 </script>
 
 <script lang="ts">
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { Button } from '$lib/components/ui/button';
@@ -44,7 +49,12 @@
 	import FlowBoardViewport from './FlowBoardViewport.svelte';
 	import FlowFilterBand from './FlowFilterBand.svelte';
 	import FlowDetailBand from './FlowDetailBand.svelte';
-	import { buildAgentIdentities } from '$lib/session-flow/grouping';
+	import {
+		agentCountSummary,
+		buildAgentIdentities,
+		dispatchesLoaded
+	} from '$lib/session-flow/grouping';
+	import { createAgentStatusEvidence } from '$lib/session-flow/agentStatusEvidence.svelte';
 	import { defaultLegend } from '$lib/session-flow/legendEntries';
 
 	let {
@@ -56,8 +66,8 @@
 		availability,
 		loading = false,
 		error = null,
-		stale = false,
-		staleReasons = [],
+		partial = null,
+		agentStatus: sharedAgentStatus,
 		followId,
 		collapsedIds,
 		brush,
@@ -79,21 +89,32 @@
 	const coordinator = $derived(
 		[...dataset.actors.values()].find((actor) => actor.kind === 'session')
 	);
+	/** The coordinator's own name; the generic "Session" label says nothing beyond the page header. */
+	const namedCoordinator = $derived(
+		coordinator && coordinator.label.trim().toLowerCase() !== 'session' ? coordinator.label : null
+	);
 	const peer = $derived([...dataset.actors.values()].find((actor) => actor.kind === 'peer'));
-	const agentIdentityCount = $derived(buildAgentIdentities(dataset).length);
+	const agentIdentities = $derived(buildAgentIdentities(dataset));
+	const agentCounts = $derived(agentCountSummary(agentIdentities, dispatchesLoaded(dataset)));
+	const ownAgentStatus = createAgentStatusEvidence();
+	const agentStatus = $derived(sharedAgentStatus ?? ownAgentStatus);
+	$effect(() => {
+		if (sharedAgentStatus === undefined) ownAgentStatus.sync(dataset, agentIdentities);
+	});
 	const timelineHref = $derived.by(() => {
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('view', 'requests');
 		const query = params.toString();
-		return query ? `${page.url.pathname}?${query}` : page.url.pathname;
+		return resolvedPathWithSearch(page.url.pathname, query ? `?${query}` : '');
 	});
 
 	let groupWidth = $state(0);
 	const memberInnerWidth = $derived(Math.max(0, groupWidth - 24));
 	const boardCollapsed = $derived(collapsedIds.has('agents'));
 
-	const BOARD_STAGE_W = 1372;
+	const BOARD_STAGE_W = BOARD_W;
 	let boardHeight = $state(0);
+	let focusRequest = $state<{ x: number; y: number; w: number; h: number; n: number } | null>(null);
 
 	let filterActive = $state<Set<string>>(defaultLegend());
 </script>
@@ -104,8 +125,10 @@
 			{#if onRetry}<Button
 					variant="outline"
 					class="h-auto min-h-8 max-w-full whitespace-normal break-words"
-					onclick={onRetry}>Retry loading flow</Button
-				>{/if}
+					onclick={onRetry}
+				>
+					Retry loading flow
+				</Button>{/if}
 		</div>{/if}
 	{#if unavailable}
 		<p class="flow-status">
@@ -121,15 +144,15 @@
 			</p>{/if}
 
 		<FlowHeaderBand
-			sessionId={dataset.sessionId}
 			peerId={peer?.id ?? null}
 			startedAt={dataset.bounds ? new Date(dataset.bounds.startMs).toISOString() : null}
-			agentCount={agentIdentityCount}
-			title={title ?? coordinator?.label ?? null}
+			agentCount={agentCounts.count}
+			agentsLabel={agentCounts.label}
+			agentsNote={agentCounts.note}
+			title={title ?? namedCoordinator}
 			{timelineHref}
 			{loading}
-			{stale}
-			{staleReasons}
+			{partial}
 		/>
 
 		<FlowPlayerBand
@@ -149,7 +172,7 @@
 
 		<div class="flow-board-row">
 			<div class="flow-board-card edge" data-design="funk" aria-label="Board">
-				<FlowBoardViewport naturalWidth={BOARD_STAGE_W} naturalHeight={boardHeight}>
+				<FlowBoardViewport naturalWidth={BOARD_STAGE_W} naturalHeight={boardHeight} {focusRequest}>
 					<SessionFlowBoard
 						{dataset}
 						{scene}
@@ -162,6 +185,9 @@
 						{overlay}
 						stageW={BOARD_STAGE_W}
 						bind:naturalHeight={boardHeight}
+						bind:focusRequest
+						agentEvidence={agentStatus.evidence}
+						sessionName={title ?? namedCoordinator}
 					/>
 				</FlowBoardViewport>
 			</div>
@@ -170,6 +196,7 @@
 				<FlowDetailBand
 					{dataset}
 					{selection}
+					agentEvidence={agentStatus.evidence}
 					{title}
 					{followId}
 					{onSelect}
@@ -209,15 +236,5 @@
 		min-width: 0;
 		border-top: var(--hairline) solid var(--border-subtle);
 		background: var(--surface-card);
-	}
-	@media (min-width: 860px) {
-		.flow-board-row {
-			grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
-			align-items: stretch;
-		}
-		.flow-selected-pane {
-			border-top: 0;
-			border-left: var(--hairline) solid var(--border-subtle);
-		}
 	}
 </style>

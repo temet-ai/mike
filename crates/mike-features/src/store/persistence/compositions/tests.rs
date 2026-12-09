@@ -1,6 +1,5 @@
 use super::*;
 use crate::compose_prompt::PromptClassKey;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::wire::composition::CompositionMode;
 
@@ -11,7 +10,7 @@ async fn load_prompt_compositions_seeds_from_db() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let blocks = serde_json::json!([
         {"text": "billing-header"},

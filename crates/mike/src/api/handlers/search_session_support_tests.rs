@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 use super::*;
@@ -23,7 +22,7 @@ pub(crate) async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/find-text-{}", Uuid::new_v4());
     let project_id: i64 = sqlx::query_scalar(
         "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen) \
@@ -79,7 +78,7 @@ impl Fixture {
             "INSERT INTO requests.requests (
                 session_id, project_id, method_id, path, is_streaming, message_count,
                 is_tool_loop, status_id, params, last_user_message, human_prompt,
-                turn_type_id, turn_origin_id, request_body, created_at
+                turn_type_id, turn_origin_id, request_envelope, created_at
              )
              SELECT $1, $2, rm.id, '/v1/messages', false, 0, false, rs.id, '{}'::jsonb,
                     '', '', rtt.id, rto.id, $3, $4
@@ -91,7 +90,9 @@ impl Fixture {
         )
         .bind(self.session_db_id)
         .bind(self.project_id)
-        .bind(body.as_bytes())
+        .bind(crate::store::persistence::reconstruct::strip_bulk_arrays(
+            body.as_bytes(),
+        ))
         .bind(created_at)
         .fetch_one(self.pool()?)
         .await?;

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH k AS (\n    SELECT turn_id, as_of FROM unnest($1::bigint[], $2::timestamptz[]) AS k(turn_id, as_of)\n),\nspan AS (\n    SELECT k.turn_id, k.as_of, t.id AS span_turn_id\n      FROM k\n      JOIN memory.operator_turns o ON o.id = k.turn_id\n     CROSS JOIN LATERAL (\n           SELECT coalesce(max(a.id), k.turn_id) AS anchor\n             FROM memory.operator_turns a\n            WHERE a.session_id = o.session_id\n              AND a.id <= k.turn_id\n              AND (a.opened_by IS NULL OR a.opened_by = 'operator')\n       ) ask\n      JOIN memory.operator_turns t\n        ON t.session_id = o.session_id AND t.id BETWEEN ask.anchor AND k.turn_id\n)\nSELECT span.turn_id AS \"turn_id!\", u.id AS \"use_id!\", u.created_at AS \"at!\", u.tool_name AS \"tool_name!\",\n       coalesce(u.input, '{}'::jsonb) AS \"input!\",\n       (r.id IS NOT NULL) AS \"has_result!\"\n  FROM span\n  JOIN requests.requests q ON q.operator_turn_id = span.span_turn_id\n  JOIN tools.uses u ON u.request_id = q.id AND u.created_at <= span.as_of\n  LEFT JOIN tools.results r ON r.tool_use_id = u.id AND r.created_at <= span.as_of\n ORDER BY span.turn_id, u.created_at, u.request_id, u.ord\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "use_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tools.uses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tools.uses",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tool_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tools.uses",
+            "name": "tool_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "input!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "has_result!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "9699fc67f9a54f9ab8302b756c88a94069912d50ba8ea5ce1adda49d46a2b3d3"
+}

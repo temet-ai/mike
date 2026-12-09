@@ -28,7 +28,8 @@ async fn session_lessons_enabled_requires_toggle_and_primary_turn() -> anyhow::R
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -41,7 +42,8 @@ async fn session_lessons_enabled_requires_toggle_and_primary_turn() -> anyhow::R
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -54,7 +56,8 @@ async fn session_lessons_enabled_requires_toggle_and_primary_turn() -> anyhow::R
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: Some(1),
         is_tool_loop: true,
         subagent_persona: None,
     });
@@ -68,7 +71,8 @@ async fn session_lessons_enabled_requires_toggle_and_primary_turn() -> anyhow::R
         lesson_snapshot: &snapshot,
         turn_origin: &subagent,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -87,7 +91,7 @@ async fn session_lessons_apply_injects_from_snapshot_and_records_manifest() -> a
         .update::<crate::features_settings::RemindersOverlay>(|o| o.inject_lessons = true);
     let filter_cfg = FilterConfig::default();
     let snapshot = LessonSnapshot::from_pairs([(
-        "my-project".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -101,7 +105,8 @@ async fn session_lessons_apply_injects_from_snapshot_and_records_manifest() -> a
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "session-lessons-stage-apply-test",
-        project_path: "my-project",
+        cwd: "my-project",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -136,7 +141,8 @@ async fn session_lessons_apply_leaves_body_untouched_when_snapshot_empty() -> an
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "session-lessons-stage-empty-test",
-        project_path: "unseeded-project",
+        cwd: "unseeded-project",
+        project_id: Some(2),
         is_tool_loop: false,
         subagent_persona: None,
     });
@@ -171,7 +177,8 @@ async fn session_lessons_enabled_only_on_session_own_lane_without_agent_id() -> 
         lesson_snapshot: &snapshot,
         turn_origin: origin,
         session_id: "s",
-        project_path: "proj",
+        cwd: "proj",
+        project_id: Some(1),
         is_tool_loop: false,
         subagent_persona: None,
     };

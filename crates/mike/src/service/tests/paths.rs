@@ -216,7 +216,10 @@ fn the_install_calls_follow_what_is_loaded_and_whether_the_file_changed() {
             &Activity::Stopped("waiting".to_string()),
             false
         )),
-        ["launchctl kickstart gui/501/ai.temet.mike.proxy"]
+        [
+            "launchctl bootout gui/501/ai.temet.mike.proxy".to_string(),
+            format!("launchctl bootstrap gui/501 {plist}")
+        ]
     );
     let linux = manager(Platform::Systemd, home);
     assert_eq!(
@@ -233,6 +236,39 @@ fn the_install_calls_follow_what_is_loaded_and_whether_the_file_changed() {
             "systemctl --user enable --now mike.service",
             "systemctl --user restart mike.service"
         ]
+    );
+}
+
+#[test]
+fn launchd_restart_and_start_register_a_loaded_job_again_and_never_kickstart_it() {
+    let mac = manager(Platform::Launchd, Path::new("/home/ada"));
+    let plist = "/home/ada/Library/LaunchAgents/ai.temet.mike.forward.plist";
+    let shown = |calls: Vec<crate::db_provision::Call>| -> Vec<String> {
+        calls.iter().map(crate::db_provision::Call::shown).collect()
+    };
+    let again = [
+        "launchctl bootout gui/501/ai.temet.mike.forward".to_string(),
+        format!("launchctl bootstrap gui/501 {plist}"),
+    ];
+    let running = Activity::Running { pid: Some(5) };
+    let stuck = Activity::Stopped("spawn scheduled".to_string());
+    assert_eq!(
+        shown(mac.restart_calls(ServiceKind::Sidecar, &running)),
+        again
+    );
+    assert_eq!(
+        shown(mac.restart_calls(ServiceKind::Sidecar, &stuck)),
+        again
+    );
+    assert_eq!(
+        shown(mac.restart_calls(ServiceKind::Sidecar, &Activity::NotLoaded)),
+        [format!("launchctl bootstrap gui/501 {plist}")]
+    );
+    assert_eq!(shown(mac.start_calls(ServiceKind::Sidecar, &stuck)), again);
+    assert!(mac.start_calls(ServiceKind::Sidecar, &running).is_empty());
+    assert_eq!(
+        shown(mac.start_calls(ServiceKind::Sidecar, &Activity::NotLoaded)),
+        [format!("launchctl bootstrap gui/501 {plist}")]
     );
 }
 

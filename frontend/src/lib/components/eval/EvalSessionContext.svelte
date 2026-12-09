@@ -12,6 +12,7 @@ one frame with hairline seams.
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import EvalQuote from './EvalQuote.svelte';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { formatClock, formatDate, formatWhen } from './evalReview';
 	import type { TurnPosition } from './evalReview';
 
@@ -109,10 +110,10 @@ one frame with hairline seams.
 				<p class="esc-quiet">Loading the session</p>
 			{:else}
 				<div class="esc-title-row">
-					<h3 class="esc-title">{summary.title ?? 'Untitled session'}</h3>
-					<a class="esc-link" href={sessionHref} data-testid="open-session"
-						>Open the session<ArrowUpRight size={12} aria-hidden="true" /></a
-					>
+					<h3 class="esc-title">{sessionDisplayName(summary)}</h3>
+					<a class="esc-link" href={sessionHref} data-testid="open-session">
+						Open the session<ArrowUpRight size={12} aria-hidden="true" />
+					</a>
 				</div>
 				{#if summary.project ?? summary.cwd}<p class="esc-path">
 						{summary.project ?? summary.cwd}
@@ -132,12 +133,12 @@ one frame with hairline seams.
 					aria-expanded={earlierOpen}
 					onclick={() => (earlierOpen = !earlierOpen)}
 				>
-					<DisclosureMarker open={earlierOpen} size={10} /><span
-						>Turns 1 to {position.index - 2}</span
-					>
+					<DisclosureMarker open={earlierOpen} size={10} /><span>
+						Turns 1 to {position.index - 2}
+					</span>
 				</button>
 				{#if earlierOpen}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -- a scroll container must take focus so the keyboard can scroll it -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (a scroll container must take focus so the keyboard can scroll it) -->
 					<ol
 						class="esc-earlier"
 						tabindex="0"
@@ -163,9 +164,9 @@ one frame with hairline seams.
 											[turn.turn_id]: !(lastOpen[turn.turn_id] ?? false)
 										})}
 								>
-									<DisclosureMarker open={lastOpen[turn.turn_id] ?? false} size={10} /><span
-										>Its last message</span
-									>
+									<DisclosureMarker open={lastOpen[turn.turn_id] ?? false} size={10} /><span>
+										Its last message
+									</span>
 								</button>
 								{#if lastOpen[turn.turn_id]}{@render lastMessage(turn, i + 1, false)}{/if}
 							</li>

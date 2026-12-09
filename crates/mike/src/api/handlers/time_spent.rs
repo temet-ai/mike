@@ -189,8 +189,14 @@ pub(crate) async fn get_time_spent(
         return Err(persist_unavailable_response());
     };
     let filter = TimeSpentFilter {
-        project: resolved.project.as_deref(),
-        project_path: resolved.project_path.as_deref(),
+        project_id: handle
+            .project_filter(resolved.project.as_deref())
+            .await
+            .map_err(crate::web_base::persist_error_response)?,
+        project_path_id: handle
+            .project_filter(resolved.project_path.as_deref())
+            .await
+            .map_err(crate::web_base::persist_error_response)?,
         from: resolved.from,
         to: resolved.to,
         include_subagents: resolved.include_subagents,

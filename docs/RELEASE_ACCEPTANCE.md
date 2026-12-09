@@ -71,6 +71,20 @@ NOT_RUN. Direct host execution of that profile fails closed, as detailed below.
 
 ## Explicit optional journeys
 
+`scripts/release-journey-code-findings --candidate DIR --output NEW_DIR --real-claude /abs/claude` (token in
+`CLAUDE_CODE_OAUTH_TOKEN`, for example through `with-claude-token`) proves issue #222 on a fresh install of the
+candidate: `mike setup --mode docker` and `mike features recommended`, then one real Claude Code session
+edits a file that matches a rule, the database shows the finding delivered to that session on a later request
+(its manifest has an applied `code_findings` stage with `duration_us`), the session fixes the line, and the
+finding reads `fixed`. `NEW_DIR` must be outside the checkout, the candidate and any temporary path the change
+watcher skips (`/tmp`, `$TMPDIR`, `/scratchpad/`), for example under `~/.local/state/mike-journeys/`. It needs the
+network and Docker with Compose, removes only its own database container, volume and network, and moves no case.
+`--real-claude` must be the real `claude` binary, not a wrapper that needs the operator's HOME or mise.
+For an aarch64 machine such as infra, `scripts/build-local-release aarch64-unknown-linux-gnu --sha COMMIT` builds the
+archives on x86_64; a directory holding its `manifest-aarch64-unknown-linux-gnu.json` as `manifest.json` beside the
+two archives and their `.sha256` files is the candidate. Copy that directory and the checkout's `scripts/release/` and
+`scripts/release-journey-code-findings` to the machine and pass the token on the ssh connection's standard input.
+
 `--trial-journey` additionally exercises an owned foreground trial process,
 synchronized synthetic SSE, inspect metadata, packaged HTTP assets/deep links,
 raw access-boundary reads/upgrades, the installed MCP stdio companion, and safe doctor/support JSON. Trial cannot

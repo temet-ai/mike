@@ -12,7 +12,6 @@ use super::port::{LiveBuild, RepairEngineer, RepairJob, RepairRun};
 use super::runner::ProcessRunner;
 use super::scratch_tests::{CHECK_NAME, Scratch, ScratchGh, write};
 use super::worktree::RepoLayout;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 use crate::store::persistence::wright::{FixBatchRow, ProblemRow, RepairRow};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
@@ -121,7 +120,7 @@ impl Bench {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let scratch = Arc::new(Scratch::create()?);
         let repo = RepoLayout::discover(&ProcessRunner, &scratch.root).await?;
         let ctx = RepairContext {
@@ -247,6 +246,31 @@ impl Bench {
         self.defect_in("src/calc.sh").await
     }
 
+    pub(super) async fn age(&self, problem: i64, hours: i32) -> anyhow::Result<()> {
+        sqlx::query(
+            "WITH p AS (
+                 UPDATE wright.problems
+                    SET healthy_at = healthy_at - make_interval(hours => $2)
+                  WHERE id = $1 RETURNING id
+             ), e AS (
+                 UPDATE wright.episodes
+                    SET opened_at = opened_at - make_interval(hours => $2)
+                  WHERE problem_id = $1 AND closed_at IS NOT NULL RETURNING id
+             )
+             UPDATE wright.repairs
+                SET created_at = created_at - make_interval(hours => $2),
+                    prepared_at = prepared_at - make_interval(hours => $2),
+                    landed_at = landed_at - make_interval(hours => $2),
+                    deployed_at = deployed_at - make_interval(hours => $2)
+              WHERE problem_id = $1",
+        )
+        .bind(problem)
+        .bind(hours)
+        .execute(self.ctx.persist.pool())
+        .await?;
+        Ok(())
+    }
+
     pub(super) async fn problem_state(&self, id: i64) -> anyhow::Result<ProblemRow> {
         self.ctx
             .persist
@@ -270,11 +294,11 @@ impl Bench {
     }
 
     pub(super) fn batch_dir(&self) -> PathBuf {
-        self.ctx.repo.batch_dir(Utc::now().date_naive())
+        self.ctx.repo.batch_dir()
     }
 
     pub(super) fn batch_branch(&self) -> String {
-        super::worktree::batch_branch(Utc::now().date_naive())
+        super::worktree::BATCH_BRANCH.to_owned()
     }
 
     pub(super) async fn batches(&self) -> anyhow::Result<Vec<FixBatchRow>> {
@@ -330,24 +354,13 @@ impl Bench {
             .day
             .pred_opt()
             .ok_or_else(|| anyhow::anyhow!("no day before {}", row.day))?;
-        let branch = super::worktree::batch_branch(day);
-        let path = self.ctx.repo.batch_dir(day).display().to_string();
-        sh(&self.scratch.root, &["branch", "-m", &row.branch, &branch])?;
-        sh(
-            &self.scratch.root,
-            &["worktree", "move", &row.worktree, &path],
-        )?;
-        sqlx::query(
-            "UPDATE wright.fix_batches
-                SET day = $2, branch = $3, branches = ARRAY[$3::text], worktree = $4
-              WHERE id = $1",
-        )
-        .bind(batch)
-        .bind(day)
-        .bind(&branch)
-        .bind(&path)
-        .execute(self.ctx.persist.pool())
-        .await?;
+        let path = self.ctx.repo.batch_dir().display().to_string();
+        sqlx::query("UPDATE wright.fix_batches SET day = $2, worktree = $3 WHERE id = $1")
+            .bind(batch)
+            .bind(day)
+            .bind(&path)
+            .execute(self.ctx.persist.pool())
+            .await?;
         Ok(())
     }
 
@@ -373,10 +386,13 @@ impl Bench {
 
     pub(super) async fn handed_off_followup(&self, number: i32) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
-            "INSERT INTO wright.followups (kind, owning_part, title, body, state, issue_number,
-                                          fixer_session, fixer_machine, filed_at, handed_off_at)
-             VALUES ('code_defect', $2, 'a fixer works on it', 'body', 'handed_off', $1,
-                     gen_random_uuid(), 'omit', now(), now())
+            "WITH m AS (INSERT INTO projects.machines (machine_uuid, name)
+                        VALUES (gen_random_uuid(), 'fixer-' || $1::text) RETURNING machine_uuid)
+             INSERT INTO wright.followups (kind, owning_part, title, body, state, issue_number,
+                                          fixer_session, fixer_machine_uuid, filed_at, handed_off_at)
+             SELECT 'code_defect', $2, 'a fixer works on it', 'body', 'handed_off', $1,
+                    gen_random_uuid(), m.machine_uuid, now(), now()
+               FROM m
              RETURNING id",
         )
         .bind(number)

@@ -3,6 +3,7 @@ use super::PENDING_BATCH;
 use crate::store::persistence::PersistError;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 pub struct KnowledgeEmbeddingSource {
@@ -115,26 +116,93 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 
     pub async fn reconcile_knowledge_items(self) -> Result<i64, PersistError> {
-        let changed = sqlx::query_scalar!(
-            r#"SELECT COALESCE(sum(memory.reconcile_knowledge_items(k.kind)), 0)::bigint AS "changed!"
-                 FROM memory.knowledge_kinds k WHERE k.enabled"#
+        let kinds = sqlx::query_scalar!(
+            "SELECT k.kind FROM memory.knowledge_kinds k WHERE k.enabled ORDER BY k.kind"
         )
-        .fetch_one(self.pool())
+        .fetch_all(self.pool())
         .await?;
+        let mut changed = 0;
+        for kind in &kinds {
+            changed += sqlx::query_scalar!(
+                r#"SELECT memory.reconcile_knowledge_items($1) AS "changed!""#,
+                kind
+            )
+            .fetch_one(self.pool())
+            .await?;
+        }
         if changed > 0 {
             self.forget_knowledge_coverage();
         }
+        sqlx::query!(
+            "INSERT INTO memory.knowledge_upkeep (id, reconciled_at) VALUES (1, now())
+             ON CONFLICT (id) DO UPDATE SET reconciled_at = EXCLUDED.reconciled_at"
+        )
+        .execute(self.pool())
+        .await?;
         Ok(changed)
+    }
+
+    pub async fn next_knowledge_embedding_due(self) -> Result<Option<DateTime<Utc>>, PersistError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT min(i.ready_at) AS "next_ready_at"
+                 FROM memory.knowledge_items i
+                 JOIN memory.knowledge_kinds k ON k.kind = i.kind AND k.enabled
+                WHERE i.needs_embedding"#
+        )
+        .fetch_one(self.pool())
+        .await?)
+    }
+
+    pub async fn knowledge_reconciled_age(self) -> Result<Option<Duration>, PersistError> {
+        let age = sqlx::query_scalar!(
+            r#"SELECT GREATEST(EXTRACT(EPOCH FROM now() - reconciled_at), 0)::float8 AS "age_secs!"
+                 FROM memory.knowledge_upkeep
+                WHERE id = 1"#
+        )
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(age.map(|secs| Duration::try_from_secs_f64(secs).unwrap_or(Duration::MAX)))
+    }
+
+    pub async fn keep_unchanged_knowledge_embedding(
+        self,
+        source: &KnowledgeEmbeddingSource,
+        model: &str,
+        hash: &str,
+    ) -> Result<bool, PersistError> {
+        let mut tx = self.pool().begin().await?;
+        let kept = sqlx::query_scalar!(
+            r#"UPDATE memory.knowledge_embedding_state s
+                  SET reference = $4, project_id = $5
+                WHERE s.item_id = $1 AND s.model_key = $2 AND s.source_hash = $3
+                  AND s.completed_at IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM memory.knowledge_embedding_chunks c WHERE c.state_id = s.id)
+               RETURNING s.id"#,
+            source.item_id,
+            model,
+            hash,
+            &source.reference,
+            source.project_id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+        if kept {
+            mark_item_embedded(&mut tx, source, model).await?;
+        }
+        tx.commit().await?;
+        Ok(kept)
     }
 
     pub async fn save_knowledge_embeddings(
         self,
         source: &KnowledgeEmbeddingSource,
         model: &str,
+        hash: &str,
         chunks: Value,
     ) -> Result<(), PersistError> {
         let mut tx = self.pool().begin().await?;
-        let state_id = upsert_embedding_state(&mut tx, source, model).await?;
+        let state_id = upsert_embedding_state(&mut tx, source, model, hash).await?;
         replace_embedding_chunks(&mut tx, state_id, chunks).await?;
         mark_item_embedded(&mut tx, source, model).await?;
         tx.commit().await?;
@@ -194,20 +262,23 @@ async fn upsert_embedding_state(
     tx: &mut Tx<'_>,
     source: &KnowledgeEmbeddingSource,
     model: &str,
+    hash: &str,
 ) -> Result<i64, PersistError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO memory.knowledge_embedding_state
              (item_id, source_kind, source_id, reference, project_id, model_key, completed_at,
-              name, label, search_tsv)
+              name, label, search_tsv, source_hash)
          SELECT $1::bigint, k.kind, $3::bigint, $4::text, $5::bigint, $6::text, now(),
                 $7::text, $8::text,
-                CASE WHEN k.built_in THEN NULL ELSE to_tsvector('english', $9::text || ' ' || $10::text) END
+                CASE WHEN k.built_in THEN NULL ELSE to_tsvector('english', $9::text || ' ' || $10::text) END,
+                $11::text
            FROM memory.knowledge_kinds k
           WHERE k.kind = $2::text
          ON CONFLICT (item_id) DO UPDATE SET
              reference = EXCLUDED.reference, project_id = EXCLUDED.project_id,
              model_key = EXCLUDED.model_key, completed_at = now(), attempts = 0, last_error = NULL,
-             name = EXCLUDED.name, label = EXCLUDED.label, search_tsv = EXCLUDED.search_tsv
+             name = EXCLUDED.name, label = EXCLUDED.label, search_tsv = EXCLUDED.search_tsv,
+             source_hash = EXCLUDED.source_hash
          RETURNING id",
         source.item_id,
         &source.source_kind,
@@ -218,7 +289,8 @@ async fn upsert_embedding_state(
         &source.name,
         &source.label,
         &source.header,
-        &source.body
+        &source.body,
+        hash
     )
     .fetch_one(&mut **tx)
     .await?)

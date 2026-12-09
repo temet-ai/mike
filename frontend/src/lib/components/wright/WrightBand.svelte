@@ -38,11 +38,11 @@
 			<span class="machine wright-band__label">{label}</span>
 			<span class="band-hd__meta">{meta}</span>
 		</button>
-		<span class="wright-band__new">
-			{#if held > 0 && onShowHeld}
+		{#if held > 0 && onShowHeld}
+			<span class="wright-band__new">
 				<Button variant="ghost" size="sm" onclick={onShowHeld}>{held} new</Button>
-			{/if}
-		</span>
+			</span>
+		{/if}
 	</div>
 	{#if open}
 		<div class="band-body" id="wright-band-{id}">
@@ -61,7 +61,6 @@
 	.wright-band__new {
 		align-self: center;
 		flex: none;
-		inline-size: 5rem;
 		margin-right: var(--space-3);
 		display: inline-flex;
 		justify-content: flex-end;

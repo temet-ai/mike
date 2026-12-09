@@ -1,7 +1,59 @@
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
 use super::PendingEmbeddingRow;
 use crate::store::persistence::{PersistError, PersistHandle};
 
+/// Whether this process may have left a closed turn unembedded since the embed
+/// drain last looked. A turn closed through a request's terminal write is embedded
+/// right away; this is set when that did not happen (no embedding service, the
+/// semaphore was full, the call failed) and when a turn closes another way (an
+/// aborted request, a session end, the idle reap). Starts true so the first drain
+/// after a start looks.
+struct TurnEmbedsOwed(AtomicBool);
+
+impl Default for TurnEmbedsOwed {
+    fn default() -> Self {
+        Self(AtomicBool::new(true))
+    }
+}
+
+static TURN_WRITE_HANDLE_EPOCHS: AtomicU64 = AtomicU64::new(0);
+
+struct TurnCountWrites(AtomicU64);
+
+impl Default for TurnCountWrites {
+    fn default() -> Self {
+        Self(AtomicU64::new(
+            TURN_WRITE_HANDLE_EPOCHS.fetch_add(1 << 32, Ordering::Relaxed),
+        ))
+    }
+}
+
 impl PersistHandle {
+    pub fn note_turn_embed_owed(&self) {
+        self.memo::<TurnEmbedsOwed>()
+            .0
+            .store(true, Ordering::Release);
+        self.note_turn_count_write();
+    }
+
+    pub fn note_turn_count_write(&self) {
+        self.memo::<TurnCountWrites>()
+            .0
+            .fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn turn_count_writes(&self) -> u64 {
+        self.memo::<TurnCountWrites>().0.load(Ordering::Acquire)
+    }
+
+    /// Clears the flag and says whether it was set.
+    pub fn take_turn_embed_owed(&self) -> bool {
+        self.memo::<TurnEmbedsOwed>()
+            .0
+            .swap(false, Ordering::AcqRel)
+    }
+
     pub async fn get_turn_for_embedding(
         &self,
         turn_id: i64,
@@ -56,6 +108,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(())
         })
         .await
@@ -82,6 +135,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(result.rows_affected())
         })
         .await
@@ -103,6 +157,7 @@ impl PersistHandle {
             )
             .execute(&self.pool)
             .await?;
+            self.note_turn_count_write();
             Ok(result.rows_affected())
         })
         .await

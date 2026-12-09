@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::store::persistence::location_lifecycle::{CheckoutMarks, CheckoutRow};
 use crate::store::persistence::location_move::LocationMove;
 use crate::store::persistence::{PersistError, PersistHandle};
-use crate::workspace::git_repo::{RepoIdentity, repo_identity};
+use crate::workspace::git_repo::{RepoIdentity, off_request_threads, repo_identity};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Seen {
@@ -50,15 +50,38 @@ pub async fn watch_checkouts(
     machine: Uuid,
 ) -> Result<Vec<LocationMove>, PersistError> {
     let rows = persist.checkout_rows(machine).await?;
-    let seen: Vec<Seen> = rows.iter().map(Seen::of).collect();
+    let Some(seen) = look(&rows).await else {
+        return Ok(Vec::new());
+    };
     persist
         .record_checkout_marks(machine, &marks(&rows, &seen))
         .await?;
+    if !any_vanished_main(&rows, &seen) {
+        return Ok(Vec::new());
+    }
+    let rows = persist.read_checkout_rows(machine).await?;
+    let Some(seen) = look(&rows).await else {
+        return Ok(Vec::new());
+    };
     let mut moves = Vec::new();
     for (location, root) in automatic_moves(&rows, &seen) {
         moves.push(persist.move_location(location, &root).await?);
     }
     Ok(moves)
+}
+
+async fn look(rows: &[CheckoutRow]) -> Option<Vec<Seen>> {
+    let reading = rows.to_vec();
+    off_request_threads("checkout presence", move || {
+        reading.iter().map(Seen::of).collect::<Vec<Seen>>()
+    })
+    .await
+}
+
+fn any_vanished_main(rows: &[CheckoutRow], seen: &[Seen]) -> bool {
+    rows.iter()
+        .zip(seen)
+        .any(|(row, seen)| vanished_main(row, seen))
 }
 
 pub(super) fn marks(rows: &[CheckoutRow], seen: &[Seen]) -> CheckoutMarks {
@@ -68,10 +91,20 @@ pub(super) fn marks(rows: &[CheckoutRow], seen: &[Seen]) -> CheckoutMarks {
         if let Some(identity) = &seen.identity {
             let main_root = (identity.main_root != identity.checkout_root)
                 .then(|| identity.main_root.to_string_lossy().into_owned());
-            marks.classify(row.location_uuid, main_root);
+            if parent_in(rows, row, main_root.as_deref()) != row.parent_location_uuid {
+                marks.classify(row.location_uuid, main_root);
+            }
         }
     }
     marks
+}
+
+fn parent_in(rows: &[CheckoutRow], row: &CheckoutRow, main_root: Option<&str>) -> Option<Uuid> {
+    let main_root = main_root?;
+    rows.iter()
+        .find(|other| other.root_path.trim_end_matches('/') == main_root)
+        .map(|other| other.location_uuid)
+        .filter(|parent| *parent != row.location_uuid)
 }
 
 pub(super) fn automatic_moves(rows: &[CheckoutRow], seen: &[Seen]) -> Vec<(Uuid, String)> {
@@ -140,3 +173,7 @@ fn contains(outer: &CheckoutRow, inner: &CheckoutRow) -> bool {
 #[cfg(test)]
 #[path = "checkout_watch_db_tests.rs"]
 mod db_tests;
+
+#[cfg(test)]
+#[path = "checkout_watch_tests.rs"]
+mod tests;

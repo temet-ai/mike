@@ -1,5 +1,6 @@
 import { patchProjectPin, patchProjectName, mergeProjectInto, createProject } from '$lib/api';
 import type { FleetProjectWithCounts } from './types';
+import { projectSelector } from '$lib/projectHref';
 
 export interface ProjectListAccess {
 	get: () => FleetProjectWithCounts[];
@@ -13,10 +14,11 @@ export async function renameProject(
 ): Promise<void> {
 	const idx = list.get().findIndex((p) => p.project_path === path);
 	if (idx === -1) return;
-	const previous = list.get()[idx]!.custom_name;
+	const row = list.get()[idx]!;
+	const previous = row.custom_name;
 	list.set(list.get().map((p, i) => (i === idx ? { ...p, custom_name: customName } : p)));
 	try {
-		const res = await patchProjectName(path, customName);
+		const res = await patchProjectName(projectSelector(row.project_uuid, path), customName);
 		list.set(
 			list.get().map((p) => (p.project_path === path ? { ...p, custom_name: res.custom_name } : p))
 		);
@@ -33,7 +35,8 @@ export async function mergeProject(
 	path: string,
 	intoProjectUuid: string
 ): Promise<string> {
-	const res = await mergeProjectInto(path, intoProjectUuid);
+	const source = list.get().find((p) => p.project_path === path);
+	const res = await mergeProjectInto(projectSelector(source?.project_uuid, path), intoProjectUuid);
 	list.set(
 		list
 			.get()
@@ -54,7 +57,10 @@ export async function createProjectFor(
 ): Promise<string> {
 	const source = list.get().find((p) => p.project_path === path);
 	const created = await createProject(name);
-	const res = await mergeProjectInto(path, created.project_uuid);
+	const res = await mergeProjectInto(
+		projectSelector(source?.project_uuid, path),
+		created.project_uuid
+	);
 	const joined: FleetProjectWithCounts = {
 		project_path: res.target_path,
 		project_uuid: res.target_uuid,
@@ -77,10 +83,11 @@ export async function togglePin(
 ): Promise<void> {
 	const idx = list.get().findIndex((p) => p.project_path === path);
 	if (idx === -1) return;
-	const previous = list.get()[idx]!.pinned;
+	const row = list.get()[idx]!;
+	const previous = row.pinned;
 	list.set(list.get().map((p, i) => (i === idx ? { ...p, pinned: next } : p)));
 	try {
-		const res = await patchProjectPin(path, next);
+		const res = await patchProjectPin(projectSelector(row.project_uuid, path), next);
 		list.set(list.get().map((p) => (p.project_path === path ? { ...p, pinned: res.pinned } : p)));
 	} catch {
 		list.set(list.get().map((p) => (p.project_path === path ? { ...p, pinned: previous } : p)));

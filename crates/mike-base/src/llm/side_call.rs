@@ -8,10 +8,15 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use super::link_state::{self, SIDE_CALL_FALLBACK};
 use super::model_ref::{ModelRef, Provider};
+use super::openrouter::note_credit_outcome;
 use super::provider::local::LOCAL_BUSY;
+use super::saved_breaker::SavedBreaker;
 use super::{LlmError, OpenRouterClient};
 use crate::circuit_breaker::CircuitBreaker;
+use crate::machine_state::{Capabilities, Verdict};
+use crate::state_store::LinkRow;
 
 #[cfg(test)]
 #[path = "side_call_tests.rs"]
@@ -28,21 +33,25 @@ const USAGE_LIMIT_MARKERS: [&str; 3] = ["usage limit", "limit reached", "rate_li
 struct Link {
     client: OpenRouterClient,
     provider: Provider,
-    breaker: Mutex<CircuitBreaker>,
+    breaker: Mutex<SavedBreaker>,
     local_gate: Option<Semaphore>,
 }
 
 impl Link {
     fn new(client: OpenRouterClient) -> Self {
         let provider = ModelRef::parse(client.model()).provider;
-        Self {
-            client,
-            provider,
-            breaker: Mutex::new(CircuitBreaker::new(
+        let breaker = SavedBreaker::new(
+            link_state::side_call_key(client.model()),
+            CircuitBreaker::new(
                 BREAKER_THRESHOLD,
                 BREAKER_BASE_COOLDOWN,
                 BREAKER_MAX_COOLDOWN,
-            )),
+            ),
+        );
+        Self {
+            client,
+            provider,
+            breaker: Mutex::new(breaker),
             local_gate: (provider == Provider::Local).then(|| Semaphore::new(1)),
         }
     }
@@ -80,6 +89,25 @@ impl Link {
     }
 }
 
+fn saved_fallback_calls() -> VecDeque<Instant> {
+    link_state::get(SIDE_CALL_FALLBACK)
+        .map(|row| {
+            row.recent_calls
+                .into_iter()
+                .filter_map(link_state::instant)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_fallback_calls(calls: &VecDeque<Instant>) {
+    let row = LinkRow {
+        recent_calls: calls.iter().copied().map(link_state::wall).collect(),
+        ..LinkRow::default()
+    };
+    link_state::save(SIDE_CALL_FALLBACK, row);
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SideCallOutcome<T> {
     pub value: T,
@@ -88,6 +116,7 @@ pub struct SideCallOutcome<T> {
 
 pub struct SideCallChain {
     links: Vec<Link>,
+    left_out: Vec<String>,
     max_fallback_calls_per_hour: u32,
     fallback_calls: Mutex<VecDeque<Instant>>,
     escalate_after: Duration,
@@ -113,8 +142,9 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::CeilingExceeded { .. }
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
-        | LlmError::UsageLimited { .. } => true,
-        LlmError::Http { status } => matches!(status, 500..=599 | 401 | 403 | 404 | 429),
+        | LlmError::UsageLimited { .. }
+        | LlmError::OutOfCredit { .. } => true,
+        LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
     }
 }
 
@@ -138,8 +168,13 @@ fn is_usage_limit(error: &LlmError) -> bool {
         .any(|marker| text.contains(marker))
 }
 
-fn nothing_available(links: usize) -> LlmError {
-    let missing = if links == 0 {
+fn nothing_available(links: usize, left_out: &[String]) -> LlmError {
+    let missing = if links == 0 && !left_out.is_empty() {
+        format!(
+            "this machine can run no model in the chain: {}",
+            left_out.join("; ")
+        )
+    } else if links == 0 {
         "no model in the chain could be built".to_owned()
     } else {
         format!(
@@ -157,8 +192,9 @@ impl SideCallChain {
     pub fn new(clients: Vec<OpenRouterClient>) -> Self {
         Self {
             links: clients.into_iter().map(Link::new).collect(),
+            left_out: Vec::new(),
             max_fallback_calls_per_hour: DEFAULT_MAX_FALLBACK_CALLS_PER_HOUR,
-            fallback_calls: Mutex::new(VecDeque::new()),
+            fallback_calls: Mutex::new(saved_fallback_calls()),
             escalate_after: DEFAULT_ESCALATE_AFTER,
         }
     }
@@ -176,9 +212,29 @@ impl SideCallChain {
 
     pub fn from_models(
         models: &[String],
+        capabilities: &Capabilities,
         build: impl Fn(&str) -> Option<OpenRouterClient>,
     ) -> Self {
-        Self::new(models.iter().filter_map(|model| build(model)).collect())
+        let mut left_out = Vec::new();
+        let clients = models
+            .iter()
+            .filter(|model| match capabilities.can_run_stored(model) {
+                Verdict::No(reason) => {
+                    tracing::debug!(model = %model, %reason, "side-call chain: this machine cannot run the model; leaving it out");
+                    left_out.push(format!("{model}: {reason}"));
+                    false
+                }
+                _ => true,
+            })
+            .filter_map(|model| build(model))
+            .collect();
+        let mut chain = Self::new(clients);
+        chain.left_out = left_out;
+        chain
+    }
+
+    pub fn left_out(&self) -> &[String] {
+        &self.left_out
     }
 
     pub fn len(&self) -> usize {
@@ -205,6 +261,7 @@ impl SideCallChain {
             return false;
         }
         calls.push_back(now);
+        save_fallback_calls(&calls);
         true
     }
 
@@ -222,9 +279,13 @@ impl SideCallChain {
     }
 
     fn note_failure(link: &Link, error: &LlmError) {
-        if is_local_busy(error) || is_limiter_refusal(error) {
+        if is_local_busy(error)
+            || is_limiter_refusal(error)
+            || matches!(error, LlmError::OutOfCredit { .. })
+        {
             return;
         }
+        crate::machine_state::nudge_after_failure(link.provider, error);
         if link.provider == Provider::Claude && is_usage_limit(error) {
             link.trip_for_max_cooldown();
             return;
@@ -333,7 +394,7 @@ impl SideCallChain {
                 Some(Err(error)) => return Err(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| nothing_available(self.links.len())))
+        Err(last_error.unwrap_or_else(|| nothing_available(self.links.len(), &self.left_out)))
     }
 
     async fn attempt<T: DeserializeOwned>(
@@ -346,6 +407,7 @@ impl SideCallChain {
             .client
             .attempt_verdict::<T>(ask.system, ask.user, ask.schema)
             .await;
+        note_credit_outcome(link.provider, &link.client.credit_scope(), &result);
         Some(match result {
             Ok((value, _usage)) => {
                 link.record(true);

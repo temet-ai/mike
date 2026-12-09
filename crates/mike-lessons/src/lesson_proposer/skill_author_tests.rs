@@ -4,7 +4,7 @@ use crate::store::persistence::lessons::skill_live::{RetiredNumbers, RetiredReas
 fn target() -> DraftTarget {
     DraftTarget {
         project_id: 7,
-        project_path: "/mnt/data/projects/temet/temet-proxy".to_owned(),
+        project_name: "temet-proxy".to_owned(),
         folder: "database-migrations".to_owned(),
         topic: "database-migrations".to_owned(),
         agent_id: None,

@@ -59,8 +59,6 @@ mod embed_drain;
 mod embedding_graph_api;
 #[path = "e2e/embeddings_recall.rs"]
 mod embeddings_recall;
-#[path = "e2e/file_read_compression.rs"]
-mod file_read_compression;
 #[path = "e2e/filter_rule_firing_counts_api.rs"]
 mod filter_rule_firing_counts_api;
 #[path = "e2e/filter_rules_api.rs"]
@@ -119,8 +117,6 @@ mod persistence_session_summary;
 mod phase18_new_endpoints;
 #[path = "e2e/prompt_kind_18_1b.rs"]
 mod prompt_kind_18_1b;
-#[path = "e2e/proxy_declared_tool_loop.rs"]
-mod proxy_declared_tool_loop;
 #[path = "e2e/recall_api.rs"]
 mod recall_api;
 #[path = "e2e/recall_injection.rs"]
@@ -175,6 +171,8 @@ mod verifier_input_budget;
 mod volatile_lines_api;
 #[path = "e2e/weasel_intercept_evidence.rs"]
 mod weasel_intercept_evidence;
+#[path = "e2e/write_path_injected_blocks.rs"]
+mod write_path_injected_blocks;
 #[path = "e2e/write_path_messages_bridge.rs"]
 mod write_path_messages_bridge;
 #[path = "e2e/write_path_tool_results.rs"]

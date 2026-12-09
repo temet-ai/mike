@@ -24,6 +24,7 @@ function mockFlowStore(activeSessionId: string | null): SessionFlowStore & {
 		error: null,
 		stale: false,
 		staleReasons: [],
+		partial: null,
 		overlay: [],
 		overlayHistoryUnavailable: false,
 		invalidations,

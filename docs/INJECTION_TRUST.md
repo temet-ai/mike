@@ -1,12 +1,12 @@
 ---
-title: "Injection trust: what Claude Code keeps and what it acts on"
+title: "Injection trust in Claude Code and Codex"
 status: active
 created: 2026-09-29
-updated: 2026-11-15
-summary: Which routes mike has into a session (proxy injection, the mike channel, Remote Control pushes, mod prompts, hook context) keep their text in the session's history and which Claude Code frames as something to act on, as measured on Claude Code 2.1.283 to 2.1.311.
+updated: 2026-12-04
+summary: Source framing, transcript persistence, and delivery evidence for Mike context in Claude Code and Codex.
 ---
 
-# Injection trust: what Claude Code keeps and what it acts on
+# Injection trust in Claude Code and Codex
 
 mike puts text in front of Claude Code sessions by several routes: proxy
 injection into the request body, the mike MCP channel, and Remote Control
@@ -39,6 +39,29 @@ that needs a session to *do* something mike tells it.
 the tether mod, have the mod submit it. Use the channel
 for information, and proxy injection for context that only has to hold for one
 request.
+
+## Codex proxy context and native idle notices
+
+Codex uses a separate provider adapter in `mike-codex`. Mike appends context as a
+Responses user input message with explicit external Mike/peer framing. The body
+and any embedded role tags remain quoted data within the session's existing task
+and permissions. This is request-local context; Mike does not write it into the
+native transcript. Existing reminder admission and mail redelivery policy govern
+subsequent requests.
+
+The host stores the original and outgoing request separately, sharing unchanged
+chunks. A `mailbox.capture_deliveries` row records an accepted outgoing request.
+`verify_session_message` and receipts expose that capture reference. Delivery
+alone is not evidence that the model read or acted on the content; explicit
+`ack_session_message` remains a separate action.
+
+For an idle ordinary terminal, Mike queues a static notice with `codex queue
+--thread … --message …`, without `--resume`. The notice identifies Mike as an
+external source, contains no peer body and grants no operator approval. Native
+Codex 0.171.0 and 0.172.0 picked up this notice from an idle `--no-daemon` TUI in
+isolated local-upstream probes on 2026-11-24. The proxy supplies mail on the next
+eligible model request. Queue exit success establishes only that a notice was
+queued; it does not establish receipt or reading.
 
 ## 1. Claude Code does not keep proxy-injected text
 
@@ -275,9 +298,12 @@ leaves the request unchanged (`session_lessons_held_by_client` in the transforma
 manifest). The set of client sessions is marked before the route does anything that can
 wait, kept under its own lock, and rebuilt at startup from `memory.lesson_delivery_arms`
 (sessions whose client called in the last seven days), so a deploy does not send them back
-to proxy injection. The route answers in well under tether's 300 ms budget when the client
-sends `"card": false` (tether does: it shows no memory-keeper card, and choosing one is a
-model call). tether also declares, with `"lessons"` in the `serves` of
+to proxy injection. tether waits 600 ms for the route, which asks Jev the `lesson_supply`
+question about the lessons it picked (about 500 ms) and writes that decision's row after it
+has answered (`llm/decisions/deferred.rs`: retried, and logged as an error when it cannot be
+written). An answer after the wait reaches the running turn through tether's push stream
+rather than the next prompt. The client sends `"card": false` (tether shows no memory-keeper
+card, and choosing one is a model call). tether also declares, with `"lessons"` in the `serves` of
 `POST /api/sessions/{id}/context`, that it delivers the session's lessons
 (`memory.lesson_delivery_arms.declared_at`, rebuilt at startup). A declared session whose
 client never reached the lesson route is a client failure, not a proxy fallback: the stage
@@ -300,10 +326,10 @@ hook for this refresh path to run. Retention is bounded by the existing relevanc
 budgets; it does not remove older lesson text from a retained transcript.
 
 When the recall injector withholds a lesson because its procedure is installed as a skill,
-the mod arm can receive up to three relevant topic pointers. These identify a skill to load;
+the client can receive up to three relevant topic pointers. These identify a skill to load;
 they do not establish that it was loaded or followed. Selection downweights terms shared
-by many candidate lessons and accounts for lesson length. Both mechanisms remain behind
-the existing delivery toggles and holdback.
+by many candidate lessons and accounts for lesson length. Both mechanisms are behind the
+delivery toggles; no session is held back from either.
 
 `GET /api/improvement/actions?include_exposures=true` (or the existing
 `get_improvement_effects` tool with `include_exposures`) returns separate measurement
@@ -355,6 +381,49 @@ the call is refused from a `command.run` hook ("it would wait on the turn this
 hook is holding"), and it works from `turn.complete`; a first prompt that
 starts with `/goal` arms it too. The judge reads only the conversation, so a
 goal whose evidence lives in a note or a file is never met.
+
+## Writing a `<system-reminder>` block
+
+Build every block with `wire::system_reminder::block(Producer::…, body)` in
+`crates/mike-base/src/wire/system_reminder.rs`. Use `inline_block` only for the
+steering note, which has no newlines. The `Producer` enum lists every part of mike
+that writes a block. Each block names its producer in a `source=` attribute, so a
+block in a captured request can be traced to the code that wrote it:
+
+| Producer | `source` |
+|---|---|
+| `AgentLessons` | `proxy-agent-lessons` |
+| `ChangeRecordTail` | `proxy-change-record-tail` |
+| `CodeFindings` | `proxy-code-findings` |
+| `Diagnostics` | `proxy-reminders` |
+| `GitReadHint` | `proxy-git-read-hint` |
+| `HookAnswer` | `proxy-hook-answer` |
+| `LazySection` | `proxy-lazy-section` |
+| `Lessons` | `proxy-lessons` |
+| `Mail` | `proxy-mail` |
+| `MemoryKeeper` | `memory-keeper` |
+| `MemoryNote` | `proxy-memory-note` |
+| `Recall` | `proxy-recall` |
+| `SelfIdentity` | `proxy-self-identity` |
+| `Steering` | `proxy-steering` |
+| `WorkspaceBriefing` | `proxy-workspace-briefing` |
+| `WorkspaceIdentity` | `proxy-workspace-identity` |
+| `WorkspaceProtocol` | `proxy-workspace-protocol` |
+
+To find every place that writes one kind of block, search for its `Producer::`
+variant.
+
+Read blocks with the same module. `blocks(text)` returns each block with its
+`source` (`None` for Claude Code's own bare blocks), its body and its byte span.
+`whole(text)` reads text that is exactly one block. `without_blocks` and
+`without_closed_blocks` remove blocks from text, and `open_tag_len` and `find_open`
+match an opening tag with or without attributes. A reader that trusts only Claude
+Code's harness, such as the working-directory scan in `extract/request/project_scan.rs`,
+keeps the blocks whose `source` is `None`. A test in `system_reminder_tests.rs`
+fails when a non-test Rust file writes the tag by hand.
+
+The SPA and the fleet-comms mod match the opening tag with
+`<system-reminder(?:\s[^>]*)?>`, so they read bare and sourced blocks alike.
 
 ## Checking a route yourself
 

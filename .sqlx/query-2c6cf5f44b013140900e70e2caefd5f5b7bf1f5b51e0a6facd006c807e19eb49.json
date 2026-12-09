@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                       CASE\n                           WHEN l.lifecycle = 'ended' THEN 'ended'\n                           WHEN r.registered_at < $2\n                                AND NOT EXISTS (SELECT 1 FROM requests.requests rq\n                                                 WHERE rq.session_id = s.id)\n                                AND NOT EXISTS (SELECT 1 FROM runtime.session_facts f\n                                                 WHERE f.session_id = s.id) THEN 'uncaptured'\n                           WHEN l.lifecycle IN ('active', 'open') THEN 'live'\n                           ELSE 'stale'\n                       END AS \"liveness!\"\n                   FROM workspace.session_registrations r\n                   JOIN sessions.sessions s ON s.id = r.session_id\n                   JOIN sessions.session_lifecycle l ON l.session_id = s.id\n                  WHERE s.session_uuid = $1\n                  ORDER BY r.registered_at DESC\n                  LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "liveness!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2c6cf5f44b013140900e70e2caefd5f5b7bf1f5b51e0a6facd006c807e19eb49"
+}

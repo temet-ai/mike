@@ -24,7 +24,7 @@ async fn recent_channel_link_counts_counts_settled_channels_of_the_last_day() ->
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     channel(&handle, 60, true).await?;
     channel(&handle, 120, true).await?;

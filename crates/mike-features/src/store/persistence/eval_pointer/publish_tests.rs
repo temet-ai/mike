@@ -61,7 +61,7 @@ async fn a_publication_moves_the_pointer_and_retires_the_old_bundle_together() -
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let old = bundle(&persist, "live", "old").await?;
     let new = bundle(&persist, "candidate", "new").await?;
     set_pointer(&persist, old).await?;
@@ -81,7 +81,7 @@ async fn a_cancelled_publication_leaves_the_old_pointer_and_bundle() -> anyhow::
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let old = bundle(&persist, "live", "old").await?;
     let new = bundle(&persist, "candidate", "new").await?;
     set_pointer(&persist, old).await?;
@@ -104,7 +104,7 @@ async fn a_worker_whose_lease_lapsed_cannot_overwrite_a_newer_publication() -> a
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let first = bundle(&persist, "live", "first").await?;
     let stale = bundle(&persist, "candidate", "stale").await?;
     let newer = bundle(&persist, "candidate", "newer").await?;
@@ -112,14 +112,22 @@ async fn a_worker_whose_lease_lapsed_cannot_overwrite_a_newer_publication() -> a
     let timeout = Duration::from_secs(180);
     let slow = Uuid::new_v4();
     let fast = Uuid::new_v4();
-    assert!(persist.claim_llm_worker_lease(ROLE, slow, timeout).await?);
+    assert!(
+        persist
+            .claim_llm_worker_lease(ROLE, slow, timeout, &[])
+            .await?
+    );
     sqlx::query(
         "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = $1",
     )
     .bind(ROLE)
     .execute(persist.pool())
     .await?;
-    assert!(persist.claim_llm_worker_lease(ROLE, fast, timeout).await?);
+    assert!(
+        persist
+            .claim_llm_worker_lease(ROLE, fast, timeout, &[])
+            .await?
+    );
     let cancel = CancellationToken::new();
     let claim = |machine| LeaseClaim {
         role: ROLE,

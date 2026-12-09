@@ -1,28 +1,18 @@
--- Refreshes memory.seat_memory_items from memory.seat_memory(project).
--- $1, $2, $3: the highest launch, fleet event and mail ids the previous refresh saw. Only the
--- projects with a launch, fleet event or received mail above them are recomputed and pruned;
--- all three NULL recomputes every project with launches (the worker's backstop sweep). The
--- marks to pass next time come back in the last three columns.
-WITH bounds AS (
-    SELECT $1::bigint AS launch_after, $2::bigint AS event_after, $3::bigint AS message_after
-), seat_projects AS (
-    SELECT DISTINCT s.project_id
-      FROM launch.launches l
-      JOIN sessions.sessions s ON s.session_uuid = l.session_uuid
-     CROSS JOIN bounds sc
-     WHERE s.project_id IS NOT NULL
-       AND (sc.launch_after IS NULL
-            OR l.id > sc.launch_after
-            OR l.run_id IN (SELECT e.run_id FROM launch.fleet_events e WHERE e.id > sc.event_after)
-            OR l.session_uuid IN (SELECT e.session_uuid FROM launch.fleet_events e
-                                   WHERE e.id > sc.event_after AND e.session_uuid IS NOT NULL)
-            OR s.id IN (SELECT m.to_session_id FROM mailbox.messages m
-                         WHERE m.id > sc.message_after AND m.to_session_id IS NOT NULL))
+-- Refreshes memory.seat_memory_items from memory.seat_memory(uuid[]) for the seat sessions
+-- memory.seat_sessions_touched($1, $2, $3) returns: $1, $2 are the highest launch and fleet
+-- event ids the previous refresh saw, $3 its time mark. Only those sessions' items are pruned.
+-- The time mark handed back is a minute before this statement's start, so a turn whose
+-- transaction commits after this snapshot is still seen next time. All three NULL recomputes
+-- every seat session (the worker's daily sweep). The marks to pass next time come back in the
+-- last three columns.
+WITH seat_sessions AS MATERIALIZED (
+    SELECT t.session_uuid
+      FROM memory.seat_sessions_touched($1::bigint, $2::bigint, $3::timestamptz) t
 ), fresh AS MATERIALIZED (
     SELECT DISTINCT ON (sm.project_id, sm.item_kind, sm.source_ref, sm.session_uuid) sm.*
-      FROM seat_projects p
-     CROSS JOIN LATERAL memory.seat_memory(p.project_id) sm
-     WHERE sm.session_uuid IS NOT NULL AND sm.source_ref IS NOT NULL AND sm.text IS NOT NULL
+      FROM (SELECT array_agg(k.session_uuid) AS sessions FROM seat_sessions k) keys
+     CROSS JOIN LATERAL memory.seat_memory(keys.sessions) sm
+     WHERE keys.sessions IS NOT NULL AND sm.session_uuid IS NOT NULL AND sm.source_ref IS NOT NULL AND sm.text IS NOT NULL
      ORDER BY sm.project_id, sm.item_kind, sm.source_ref, sm.session_uuid, sm.at
 ), changed AS (
     SELECT f.*
@@ -51,10 +41,16 @@ WITH bounds AS (
            repeat_count = EXCLUDED.repeat_count, report_filed = EXCLUDED.report_filed,
            verdict_accepted = EXCLUDED.verdict_accepted, refreshed_at = now()
     RETURNING 1
-), removed AS (
+), removed_scoped AS (
     DELETE FROM memory.seat_memory_items i
-     WHERE ((SELECT sc.launch_after FROM bounds sc) IS NULL
-            OR i.project_id IN (SELECT p.project_id FROM seat_projects p))
+     WHERE i.session_uuid IN (SELECT k.session_uuid FROM seat_sessions k)
+       AND NOT EXISTS (SELECT 1 FROM fresh f
+                        WHERE f.project_id = i.project_id AND f.item_kind = i.item_kind
+                          AND f.source_ref = i.source_ref AND f.session_uuid = i.session_uuid)
+    RETURNING 1
+), removed_all AS (
+    DELETE FROM memory.seat_memory_items i
+     WHERE $1::bigint IS NULL
        AND NOT EXISTS (SELECT 1 FROM fresh f
                         WHERE f.project_id = i.project_id AND f.item_kind = i.item_kind
                           AND f.source_ref = i.source_ref AND f.session_uuid = i.session_uuid)
@@ -62,7 +58,7 @@ WITH bounds AS (
 )
 SELECT (SELECT count(*) FROM fresh) AS "items!",
        (SELECT count(*) FROM written) AS "written!",
-       (SELECT count(*) FROM removed) AS "removed!",
+       ((SELECT count(*) FROM removed_scoped) + (SELECT count(*) FROM removed_all)) AS "removed!",
        (SELECT COALESCE(max(l.id), 0) FROM launch.launches l) AS "launch_mark!",
        (SELECT COALESCE(max(e.id), 0) FROM launch.fleet_events e) AS "event_mark!",
-       (SELECT COALESCE(max(m.id), 0) FROM mailbox.messages m) AS "message_mark!"
+       now() - interval '1 minute' AS "turn_mark!"

@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::{seed_host_location, seed_host_location_at};
 
 use super::support::register;
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ async fn register_briefs_the_second_session_about_the_first() -> anyhow::Result<
     };
 
     let client = reqwest::Client::new();
-    let project_root = format!("/tmp/workspace-e2e-{}", uuid::Uuid::new_v4());
+    let (project_root, _) = seed_host_location(&handle.pool, "workspace-e2e").await?;
     let session_a = uuid::Uuid::new_v4();
     let session_b = uuid::Uuid::new_v4();
 
@@ -85,7 +86,7 @@ async fn end_then_roster_shows_ended_and_second_end_404s() -> anyhow::Result<()>
     };
 
     let client = reqwest::Client::new();
-    let project_root = format!("/tmp/workspace-e2e-{}", uuid::Uuid::new_v4());
+    let (project_root, _) = seed_host_location(&handle.pool, "workspace-e2e").await?;
     let session = uuid::Uuid::new_v4();
 
     let (status, body) =
@@ -230,6 +231,7 @@ async fn register_with_absolute_cwd_matches_capture_project_row() -> anyhow::Res
     let unique = uuid::Uuid::new_v4();
     let absolute_cwd = format!("/Users/tester-{unique}/projects/temet/temet-proxy-{unique}");
     let canonical_project_path = absolute_cwd.clone();
+    seed_host_location_at(&handle.pool, &absolute_cwd).await?;
 
     let session = uuid::Uuid::new_v4();
     let (status, body) =

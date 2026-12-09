@@ -5,6 +5,8 @@
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
+	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
+	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
 	import type { DetailMetrics } from '$lib/components/sessions/sessionRowTypes';
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import type { ProxyEvent, SessionSummary } from '$lib/types';
@@ -26,6 +28,7 @@
 		'ssn-chip--5'
 	];
 
+	const naming = createProjectNaming();
 	const noDetail = new Map<string, DetailMetrics>();
 
 	function latestWsEventForSession(sessionId: string): ProxyEvent | null {
@@ -55,14 +58,14 @@
 	const activeGroups = $derived.by((): ProjectGroupRow[] => {
 		return groupByProject(activeSessions).map((group, idx) => {
 			const isUngrouped = group.sessions[0]?.project === null;
-			const segs = isUngrouped ? [] : group.project.split('/').filter(Boolean);
-			const name = isUngrouped ? 'Ungrouped' : (segs[segs.length - 1] ?? group.project);
+			const name = isUngrouped ? 'Ungrouped' : naming.groupName(group.project);
 			return {
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
 				name,
 				path: isUngrouped ? '' : group.project,
+				pathHidden: isPseudoProjectPath(group.project),
 				sessions: group.sessions,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'
@@ -134,7 +137,7 @@
 					isProjectLoadingMore={false}
 					projectLoadMoreError={null}
 					onLoadMoreForProject={() => {}}
-					showColumnHeader={false}
+					showColumnHeader={true}
 				/>
 			{/each}
 		</div>

@@ -13,7 +13,10 @@ pub async fn resolve_backend(
     explicit: Option<BackendId>,
     caller: &CallerTerminal,
 ) -> Result<(BackendChoice, Box<dyn TerminalBackend>), LaunchError> {
-    backend_choice::resolve(&state.config().launch, explicit, caller).await
+    let (choice, mut backend) =
+        backend_choice::resolve(&state.config().launch, explicit, caller).await?;
+    backend.set_inspect_addr(&state.config().inspect_listen_addr);
+    Ok((choice, backend))
 }
 
 pub async fn configured_backend(
@@ -32,13 +35,14 @@ pub async fn build_runner<'a>(
     Ok(Runner {
         backend,
         ledger: Ledger::new(state.persist().cloned())
-            .with_mail_briefs(state.feature_toggle_overlay.load().launch_brief)
+            .with_mail_briefs(state.in_force.toggles().launch_brief)
             .with_queue(super::queue::LocalQueue::default_dir()),
         config: launch,
         proxy: resolve_proxy_env(launch, cwd.as_deref()),
         trust: TrustGate::from_home()?,
         briefs_dir: brief::default_briefs_dir()?,
         inspect_addr: Some(state.config().inspect_listen_addr.clone()),
+        proxy_addr: Some(state.config().proxy_listen_addr.clone()),
         mcp_server: super::mcp_preflight::find_server(),
         backend_reason: None,
     })

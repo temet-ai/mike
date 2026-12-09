@@ -9,7 +9,7 @@
 		SteeringVocabularyItem
 	} from '$lib/api/steering';
 	import { OUTCOME_TIP, PRECHECK_QUESTION, outcomePhrase } from '$lib/steeringTimeline';
-	import { formatRelative } from '$lib/time';
+	import { formatLocalClock, formatRelative } from '$lib/time';
 	import PrecheckAnswers from './PrecheckAnswers.svelte';
 	import FilesChangedCard from './files-changed-card/FilesChangedCard.svelte';
 	import {
@@ -124,11 +124,7 @@
 	function formatTime(ts: string | null): string {
 		if (!ts) return '—';
 		try {
-			return new Date(ts).toLocaleTimeString(undefined, {
-				hour: '2-digit',
-				minute: '2-digit',
-				second: '2-digit'
-			});
+			return formatLocalClock(Date.parse(ts));
 		} catch {
 			return ts;
 		}
@@ -242,9 +238,9 @@
 					<Tooltip>
 						<TooltipTrigger>
 							{#snippet child({ props })}
-								<span class="iv-row__precheck iv-tip-trigger" {...props}
-									>{precheck.verdict.score.toFixed(2)}</span
-								>
+								<span class="iv-row__precheck iv-tip-trigger" {...props}>
+									{precheck.verdict.score.toFixed(2)}
+								</span>
 							{/snippet}
 						</TooltipTrigger>
 						<TooltipContent>Pre-check score</TooltipContent>
@@ -254,9 +250,9 @@
 					<Tooltip>
 						<TooltipTrigger>
 							{#snippet child({ props })}
-								<span class="iv-row__outcome iv-tip-trigger" data-tone={outcome.tone} {...props}
-									>{outcome.text}</span
-								>
+								<span class="iv-row__outcome iv-tip-trigger" data-tone={outcome.tone} {...props}>
+									{outcome.text}
+								</span>
 							{/snippet}
 						</TooltipTrigger>
 						<TooltipContent>{OUTCOME_TIP}</TooltipContent>
@@ -339,16 +335,20 @@
 						`${sessionBasePath.slice(1)}/requests/${row.sent_request_id}` as `sessions/${string}/requests/${string}`
 					)}
 					class="iv-row__link"
-					onclick={(e) => e.stopPropagation()}>#{row.sent_request_id}</a
+					onclick={(e) => e.stopPropagation()}
 				>
+					#{row.sent_request_id}
+				</a>
 				{#if row.trigger_request_id !== null}
 					(triggered by <a
 						href={resolve(
 							`${sessionBasePath.slice(1)}/requests/${row.trigger_request_id}` as `sessions/${string}/requests/${string}`
 						)}
 						class="iv-row__link"
-						onclick={(e) => e.stopPropagation()}>#{row.trigger_request_id}</a
-					>)
+						onclick={(e) => e.stopPropagation()}
+					>
+						#{row.trigger_request_id}
+					</a>)
 				{/if}
 			</p>
 		{/if}
@@ -550,14 +550,14 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		flex-shrink: 0;
 	}
 
 	.iv-chip--sm {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		padding: 0 4px;
 	}
 
@@ -581,13 +581,13 @@
 	.iv-row__confidence,
 	.iv-row__precheck {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.iv-row__time {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -597,7 +597,7 @@
 
 	.iv-row__outcome {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.iv-row__outcome[data-tone='correct'] {
@@ -629,7 +629,7 @@
 	.iv-row__link-line {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-align: left;
 	}
@@ -660,7 +660,7 @@
 		padding: 6px 10px;
 		border-radius: 2px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.iv-banner--amber {
@@ -690,7 +690,7 @@
 	.iv-section__label {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -717,7 +717,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -733,7 +733,7 @@
 
 	.iv-roundtrip__link {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		text-decoration: underline;
 		text-decoration-color: var(--border-default);
@@ -749,7 +749,7 @@
 		flex-wrap: wrap;
 		gap: 12px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -771,7 +771,7 @@
 		border-radius: 2px;
 		background: transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		cursor: pointer;
 	}
@@ -787,7 +787,7 @@
 
 	.iv-revert-error {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 

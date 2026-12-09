@@ -2,7 +2,7 @@
 title: The change record
 status: active
 created: 2026-10-05
-updated: 2026-11-06
+updated: 2026-12-05
 summary: One record of what happened in a checkout, with who made each change and the content before it, the five answers a session reads from it, the lines added to answers it already gets and to the start of a turn, the two toggles that switch it on, and what it does not see.
 ---
 
@@ -65,9 +65,15 @@ before and after, so the state before a change can be shown later, committed or 
 
 ### The watcher
 
-For every checkout in which a session made a request in the last 30 minutes, mike runs a
-watcher. It asks which checkouts are being worked in every 30 seconds, starts one watcher for
-each, and stops one when nobody has worked there for 30 minutes. It is not limited to fleets.
+For every checkout in which a session made a request, or edited a file, in the last 30
+minutes, mike runs a watcher. It is not limited to fleets. mike asks which checkouts are being
+worked in when a change notice says the answer could have moved: a request from a session that
+was not in the last answer, an edit tool call, a checkout location or a session's location
+changing, or a listener reconnect. Requests of sessions already in the answer do not ask
+again. It also asks when the oldest watched checkout's newest request turns 30 minutes old, and
+stops that checkout's watcher then if nobody has worked there since. It starts one watcher for
+each new checkout. A watcher that ended on its own is started again at the next answer. Without
+a change feed it asks every 30 seconds.
 
 - **File notifications.** The operating system tells the watcher a file changed (inotify here,
   FSEvents on the Mac). It waits about 300 ms to collect a burst, leaves out what git ignores
@@ -79,8 +85,20 @@ each, and stops one when nobody has worked there for 30 minutes. It is not limit
   failing that the one session that had a shell command running; failing that nobody, with the
   candidates listed in the event's detail.
 - **Commits and pushes.** The watcher also watches the branch refs. A new commit is one event
-  with the commit's paths, and its author comes from the commit's `Fleet-Seat` trailer or else
-  the session whose shell ran `git commit`. A moved remote ref is one `push` event.
+  with the commit's paths, and a moved remote ref is one `push` event. Linked worktrees share
+  their refs with the main checkout, so every watched checkout of the repository records the
+  move, and each names the same author (`watch/author_ref.rs`). The author comes from the
+  commit's `Fleet-Seat` trailer. Failing that, it is the session whose running shell command ran
+  a git command that moves that kind of ref (`commit`, `rebase`, `merge`, `pull`, `cherry-pick`,
+  `reset` and the like for a branch; `push`, `fetch`, `pull` for a remote ref). The folder git
+  ran in is read from the command's `cd` and `git -C` (`watch/git_calls.rs`), else the session's
+  folder. A command that ran git in the worktree holding the branch, or the worktree whose `HEAD`
+  is the pushed commit, comes first. A command that said it ran git in another worktree, or
+  outside the repository, is not counted. The event's detail names the tool call
+  (`named_by_tool_use_id`). When several sessions ran such a git command from equally likely
+  places, the decision model is asked as for files. When no command ran one (a script that
+  commits), the older rule applies: the one session with a shell running, or the one whose
+  command names the checkout.
 - **The backstop.** Notifications can be missed. Every 30 seconds the watcher compares one
   `git status --porcelain=v2 -z` with what it knows and records the difference. When
   notifications cannot start at all, it makes the same comparison every 2 seconds.
@@ -175,7 +193,8 @@ at which commit, and its paths are the failing files.
 
 With `code_scan` on (the default) and `change_record` on, each file change event is scanned
 with ast-grep by the machine that recorded it, using the rules built into `crates/mike-code/rules/`
-and the checkout's own rules.
+and the checkout's own rules. A built-in rule holds in any repository; one project's style
+(comments, file length, naming) belongs in that project's rules. mike's own are in `code-rules/`.
 
 - **Languages.** Rust, TypeScript/TSX (`.js` and `.jsx` too), Bash (and extensionless scripts
   by shebang), Python, Go, C, C++, Java, Kotlin, Lua, Ruby, Swift, Elixir and Zig. OCaml, Gleam,
@@ -196,23 +215,26 @@ and the checkout's own rules.
   added: a file's older findings are not repeated). Its session is the change event's session.
   `rule_source` is `builtin` or `project`. `outcome` is `open`, `fixed` (a later scan of the
   file no longer has it), `fixed_by_other` (that later change was another session's),
-  `ignored` (the session was told and the finding was still there when the path was
+  `kept` or `not_mine` (the session answered with `mike findings` and the answer was
+  accepted, see `code_scan/answer.rs`; or a comment `mike-keep: <rule> <reason>` of at least five
+  words sits on the flagged line or the line above it, see `mike-code/src/keep.rs`: the finding is
+  stored as `kept` with that reason and is never sent, in every checkout the line reaches; an
+  error-level finding is never kept by a comment), `ignored` (the session was told and the finding was still there when the path was
   committed, or 30 minutes after it was told; a later fix still moves it to `fixed`) or
-  `superseded` (the file was deleted). `reply` holds the session's answer on the request that
-  delivered the finding, copied whole a minute after delivery: when a session keeps flagged code
-  it says why here, which is where a rule's false positives show.
-- With `code_findings` on, the stage of that name adds up to three of the session's open
-  warnings and errors from the last hour to its next request, tool loops included, and sets
-  `delivered_request_id` with `delivered_via = 'request'`. Hints are recorded and never
-  delivered.
-- With `code_findings_push` on too (the default), findings the session has not taken 8 s after
-  they are ready (its turn has ended) are pushed to it over Remote Control, five at most per
-  push, as a message asking it to fix them or say why not. They are recorded with
-  `delivered_via = 'push'` against the session's next captured request, or with no request if
-  none comes within 10 minutes. A session with no Remote Control stream gets them on its next
-  request instead, and they are not offered for a push again.
+  `superseded` (the file was deleted). `reply` holds the text of the session's answer on the request that
+  delivered the finding, a minute after delivery, when that request is the session's own turn
+  (or a subagent's); a side call such as a status summary leaves it empty. The answer may be
+  about something else: it is what the session said next, not a verdict on the rule.
+- With `code_findings` on, the stage of that name adds one note to the session's next request,
+  tool loops included: its open warnings and errors from the last hour, grouped by file and rule
+  (eight groups, then a count). It waits until nothing was added for 20 s, and a session gets at
+  most one note in five minutes. Nothing is pushed and no session is woken. Hints are recorded
+  and never delivered.
+- **Code git brought in.** A finding already present in a version of the file that was committed
+  outside this worktree (a merge, rebase, pull or checkout) is not the session's and is not
+  recorded. Commits made here are told apart by the worktree's `HEAD` reflog.
 - `GET /api/code-findings?hours=24&session=<uuid>&limit=200` returns whether scanning,
-  delivering and pushing are on, the grammars, the built-in rule catalogue (each rule's
+  and delivering are on, the grammars, the built-in rule catalogue (each rule's
   language, severity and the lesson or instruction it replaces), each checkout's project rules
   and load error, the watched checkouts, the session's counts when `session` is given, the
   summary (scans, skipped, failed, added, fixed, median and longest scan), per-rule counts

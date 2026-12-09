@@ -30,7 +30,7 @@ pub struct PromptClassModelCount {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PromptClassScope<'a> {
     pub model: Option<&'a str>,
-    pub project_path: Option<&'a str>,
+    pub project_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

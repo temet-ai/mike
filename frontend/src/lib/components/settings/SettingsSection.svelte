@@ -1,5 +1,7 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import type { Snippet } from 'svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 
 	interface Props {
 		title: string;
@@ -8,6 +10,7 @@
 		badge?: string;
 		badgeVariant?: 'session' | 'restart';
 		description?: Snippet;
+		help?: string;
 		action?: Snippet;
 		testId?: string;
 		children: Snippet;
@@ -20,6 +23,7 @@
 		badge,
 		badgeVariant = 'session',
 		description,
+		help,
 		action,
 		testId,
 		children
@@ -36,15 +40,20 @@
 	data-reveal
 >
 	<div class="cfg-sec-head">
-		<svelte:element this={level} class="cfg-sec-title" id={headingId}>
-			{#if id}
-				<a href="#{id}" class="cfg-sec-anchor">{title}</a>
-			{:else}
-				{title}
+		<span class="cfg-sec-titleline">
+			<svelte:element this={level} class="cfg-sec-title" id={headingId}>
+				{#if id}
+					<a href="#{id}" class="cfg-sec-anchor">{title}</a>
+				{:else}
+					{title}
+				{/if}
+			</svelte:element>
+			{#if help}
+				<TitleHint text={help} label="About {title}" size={13} />
 			{/if}
-		</svelte:element>
+		</span>
 		{#if badge}
-			<span class="cfg-sec-badge cfg-sec-badge--{badgeVariant}">{badge}</span>
+			<AppliesTag data-variant={badgeVariant}>{badge}</AppliesTag>
 		{/if}
 		<span class="cfg-sec-fill"></span>
 		{#if action}
@@ -73,6 +82,12 @@
 		background: var(--surface-card);
 		padding: var(--hairline);
 		scroll-margin-top: var(--space-8);
+	}
+	.cfg-sec-titleline {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
 	}
 	.cfg-sec-head {
 		display: flex;
@@ -106,27 +121,6 @@
 	.cfg-sec-anchor:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
 		outline-offset: 2px;
-	}
-	.cfg-sec-badge {
-		display: inline-flex;
-		align-items: center;
-		padding: var(--space-1) var(--space-2);
-		border-radius: var(--r-tol);
-		font-family: var(--font-machine);
-		font-size: var(--text-xs);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		overflow-wrap: anywhere;
-	}
-	.cfg-sec-badge--session {
-		background: var(--status-info-bg);
-		color: var(--status-info-fg);
-		border: var(--hairline) solid var(--status-info-border);
-	}
-	.cfg-sec-badge--restart {
-		background: var(--status-warning-bg);
-		color: var(--status-warning-fg);
-		border: var(--hairline) solid var(--status-warning-border);
 	}
 	.cfg-sec-fill {
 		flex: 1 1 auto;

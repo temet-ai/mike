@@ -54,6 +54,7 @@ pub(crate) fn service(url: &str) -> EmbeddingService {
         url: url.to_owned(),
         model: "nomic-embed-text-v1.5".to_owned(),
         chunk_max_chars: 1024,
+        allow_remote: false,
     })
 }
 

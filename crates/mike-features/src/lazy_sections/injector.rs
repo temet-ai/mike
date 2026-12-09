@@ -1,14 +1,14 @@
 use serde_json::{Value, json};
 
-use crate::conversation::EarlierTurns;
+use crate::conversation::ContinuedReply;
 
 pub fn inject_after_trigger(
     messages: &mut [Value],
-    earlier: &EarlierTurns,
+    reply: &ContinuedReply,
     token: &str,
     reminder_text: &str,
 ) -> bool {
-    let Some(first_after) = first_index_after_trigger(messages, earlier, token) else {
+    let Some(first_after) = first_index_after_trigger(messages, reply, token) else {
         return false;
     };
     append_to_first_user(&mut messages[first_after..], reminder_text)
@@ -16,7 +16,7 @@ pub fn inject_after_trigger(
 
 fn first_index_after_trigger(
     messages: &[Value],
-    earlier: &EarlierTurns,
+    reply: &ContinuedReply,
     token: &str,
 ) -> Option<usize> {
     if token.is_empty() {
@@ -25,8 +25,8 @@ fn first_index_after_trigger(
     if messages.iter().any(is_assistant) {
         return latest_trigger_index(messages, token).map(|idx| idx + 1);
     }
-    let last = earlier.last_with_role("assistant")?;
-    assistant_text_contains(&last, token).then_some(0)
+    let last = reply.value()?;
+    assistant_text_contains(last, token).then_some(0)
 }
 
 fn is_assistant(msg: &Value) -> bool {
@@ -110,7 +110,7 @@ mod tests {
         ]))?;
         assert!(inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -135,7 +135,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -156,7 +156,7 @@ mod tests {
         ]))?;
         assert!(inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -181,7 +181,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -198,7 +198,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -216,7 +216,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -233,7 +233,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -252,7 +252,7 @@ mod tests {
         let before = messages.clone();
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             TOKEN,
             REMINDER
         ));
@@ -268,7 +268,7 @@ mod tests {
         ]))?;
         assert!(!inject_after_trigger(
             &mut messages,
-            &crate::conversation::WHOLE_BODY,
+            &crate::conversation::NO_REPLY,
             "",
             REMINDER
         ));

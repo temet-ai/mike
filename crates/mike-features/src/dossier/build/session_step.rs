@@ -1,4 +1,3 @@
-use crate::store::persistence::dossier_repo::DossierPersist as _;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
@@ -8,10 +7,11 @@ use super::assemble::{Derived, FreshSources, RowInputs, assemble_row};
 use super::load_step::{Fresh, Loaded, max_request_id, needs_fresh};
 use super::resolve::{ResolveContext, TurnRow, resolve_selective};
 use super::session_class::{
-    ClassResult, LaneSummary, LaunchFacts, SessionClassInput, classify as classify_session,
-    probe_candidate,
+    LaneSummary, LaunchFacts, SessionClassInput, kind_evidence, probe_candidate,
 };
 use crate::dossier::probe_point::Candidate;
+use crate::session_state::kind::classify;
+use crate::store::persistence::session_state::StoredKind;
 use crate::store::persistence::turn_facts::{SessionRecord, TurnFactsRow, TurnRecord};
 use crate::wire::genuine::PromptKind;
 use crate::wire::genuine::stream::{StreamMessage, effective_kinds};
@@ -19,6 +19,23 @@ use crate::wire::genuine::stream::{StreamMessage, effective_kinds};
 pub struct SessionRows {
     pub rows: Vec<TurnFactsRow>,
     pub skipped_stale: u64,
+    pub found_kind: Option<StoredKind>,
+}
+
+pub fn found_kind(
+    record: &SessionRecord,
+    stream: &[StreamMessage],
+    now: DateTime<Utc>,
+) -> StoredKind {
+    let (kind, rule) = classify(&kind_evidence(&class_input(record, stream, now)));
+    StoredKind { kind, rule }
+}
+
+pub fn effective_kind(record: &SessionRecord, found: StoredKind) -> StoredKind {
+    StoredKind::after(
+        StoredKind::of(record.kind.as_deref(), record.kind_rule.as_deref()),
+        found,
+    )
 }
 
 fn turn_rows(turns: &[&TurnRecord]) -> Vec<TurnRow> {
@@ -58,13 +75,14 @@ fn class_input(
         launches: serde_json::from_value::<Vec<LaunchFacts>>(record.launches.clone())
             .unwrap_or_default(),
         project_path: record.project_path.clone(),
+        cwd: record.cwd.clone(),
+        flow: record.flow,
         first_prompt: record.first_prompt.clone(),
         lanes: LaneSummary {
             primary_without_agent_id: record.primary_without_agent_id,
             agent_id_requests: record.agent_id_requests,
             workflow_agent_requests: record.workflow_agent_requests,
         },
-        role: record.role.clone(),
         later_genuine_turn_id: later_genuine_turn_id(stream, now),
     }
 }
@@ -145,6 +163,7 @@ pub fn build_session_rows(
     let mut out = SessionRows {
         rows: Vec::new(),
         skipped_stale: 0,
+        found_kind: None,
     };
     let Some(record) = loaded.sessions.get(&session_id) else {
         return out;
@@ -168,7 +187,9 @@ pub fn build_session_rows(
         .map(|turn| turn.turn_id)
         .collect();
     let resolved = resolve_selective(&ctx, &turn_rows(&turns), &new_rows);
-    let class: ClassResult = classify_session(&class_input(record, stream, now));
+    let found = found_kind(record, stream, now);
+    out.found_kind = Some(found);
+    let kind = effective_kind(record, found);
     for turn in &turns {
         let Some(turn_resolved) = resolved.iter().find(|r| r.turn_id == turn.turn_id) else {
             continue;
@@ -187,28 +208,9 @@ pub fn build_session_rows(
             resolved: turn_resolved,
             existing: loaded.existing.get(&turn.turn_id),
             derived,
-            class: &class,
+            kind,
             now,
         }));
     }
     out
-}
-
-pub async fn classify_session_as_of(
-    persist: &crate::store::persistence::PersistHandle,
-    session_id: i64,
-    as_of: DateTime<Utc>,
-) -> Result<Option<ClassResult>, crate::store::persistence::PersistError> {
-    let (streams, _) =
-        super::load_step::load_streams_and_turns(persist, &[session_id], as_of).await?;
-    let records = persist
-        .dossier()
-        .load_session_records(&[session_id])
-        .await?;
-    let Some(record) = records.iter().find(|r| r.session_id == session_id) else {
-        return Ok(None);
-    };
-    let empty = Vec::new();
-    let stream = streams.get(&session_id).unwrap_or(&empty);
-    Ok(Some(classify_session(&class_input(record, stream, as_of))))
 }

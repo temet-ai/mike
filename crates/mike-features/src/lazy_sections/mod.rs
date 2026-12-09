@@ -5,8 +5,9 @@ pub mod stage;
 use bytes::Bytes;
 use serde_json::Value;
 
-use crate::conversation::EarlierTurns;
-use crate::filter::{FilterConfig, FilterKind, FilterRule, project_scope_matches};
+use crate::conversation::ContinuedReply;
+use crate::conversation::reply::message_has_thinking;
+use crate::filter::{FilterConfig, FilterKind, FilterRule, rule_applies};
 
 #[derive(Debug)]
 pub enum LazySectionsOutcome {
@@ -21,21 +22,18 @@ pub enum LazySectionsOutcome {
     },
 }
 
-fn active_lazy_rules<'a>(cfg: &'a FilterConfig, project_path: &str) -> Vec<&'a FilterRule> {
+fn active_lazy_rules(cfg: &FilterConfig, project_id: Option<i64>) -> Vec<&FilterRule> {
     cfg.rules
         .iter()
         .filter(|r| {
             matches!(r.kind, FilterKind::LazySection | FilterKind::InjectReminder)
-                && r.enabled
-                && r.project_path
-                    .as_deref()
-                    .is_none_or(|p| project_scope_matches(p, project_path))
+                && rule_applies(r, project_id)
         })
         .collect()
 }
 
-pub fn has_active_rules(cfg: &FilterConfig, project_path: &str) -> bool {
-    !active_lazy_rules(cfg, project_path).is_empty()
+pub fn has_active_rules(cfg: &FilterConfig, project_id: Option<i64>) -> bool {
+    !active_lazy_rules(cfg, project_id).is_empty()
 }
 
 #[derive(Default)]
@@ -74,7 +72,7 @@ fn reminder_body_for_rule(
 fn apply_rule(
     rule: &FilterRule,
     value: &mut Value,
-    earlier: &EarlierTurns,
+    reply: &ContinuedReply,
     tally: &mut RewriteTally,
 ) {
     let (Some(text), Some(token)) = (rule.text.as_deref(), rule.trigger_token.as_deref()) else {
@@ -87,7 +85,7 @@ fn apply_rule(
         return;
     };
     let reminder = wrap_reminder(token, &reminder_body);
-    if injector::inject_after_trigger(messages, earlier, token, &reminder) {
+    if injector::inject_after_trigger(messages, reply, token, &reminder) {
         tally.injected = true;
         tally.record_firing(rule.id);
     }
@@ -96,10 +94,10 @@ fn apply_rule(
 pub fn apply_lazy_sections(
     raw: &[u8],
     cfg: &FilterConfig,
-    project_path: &str,
-    earlier: &EarlierTurns,
+    project_id: Option<i64>,
+    reply: &ContinuedReply,
 ) -> LazySectionsOutcome {
-    let active = active_lazy_rules(cfg, project_path);
+    let active = active_lazy_rules(cfg, project_id);
     if active.is_empty() {
         return LazySectionsOutcome::Unchanged;
     }
@@ -112,7 +110,7 @@ pub fn apply_lazy_sections(
         return LazySectionsOutcome::Unchanged;
     }
 
-    if has_thinking_blocks(&value, earlier) {
+    if has_thinking_blocks(&value, reply) {
         tracing::debug!(
             "lazy sections skipped: thinking blocks present in messages (R1 signature guard)"
         );
@@ -121,7 +119,7 @@ pub fn apply_lazy_sections(
 
     let mut tally = RewriteTally::default();
     for rule in active {
-        apply_rule(rule, &mut value, earlier, &mut tally);
+        apply_rule(rule, &mut value, reply, &mut tally);
     }
 
     if tally.firing_rule_ids.is_empty() {
@@ -181,7 +179,10 @@ fn strip_section(body: &mut Value, heading: &str, stub: &str) -> Option<String> 
 fn wrap_reminder(token: &str, body: &str) -> String {
     match bare_tag_name(token) {
         Some(tag) => format!("<{tag}>\n{body}\n</{tag}>"),
-        None => format!("<system-reminder>\n{body}\n</system-reminder>"),
+        None => crate::wire::system_reminder::block(
+            crate::wire::system_reminder::Producer::LazySection,
+            body,
+        ),
     }
 }
 
@@ -194,32 +195,11 @@ fn bare_tag_name(token: &str) -> Option<&str> {
     ok.then_some(inner)
 }
 
-fn message_has_thinking(message: &Value) -> bool {
-    message
-        .get("content")
+pub fn has_thinking_blocks(body: &Value, reply: &ContinuedReply) -> bool {
+    body.get("messages")
         .and_then(Value::as_array)
-        .is_some_and(|blocks| {
-            blocks.iter().any(|b| {
-                matches!(
-                    b.get("type").and_then(Value::as_str),
-                    Some("thinking") | Some("redacted_thinking")
-                )
-            })
-        })
-}
-
-pub fn has_thinking_blocks(body: &Value, earlier: &EarlierTurns) -> bool {
-    let in_body = body
-        .get("messages")
-        .and_then(Value::as_array)
-        .is_some_and(|msgs| msgs.iter().any(message_has_thinking));
-    in_body
-        || earlier.raw().any(|m| {
-            m.get().contains("thinking")
-                && serde_json::from_str::<Value>(m.get())
-                    .ok()
-                    .is_some_and(|v| message_has_thinking(&v))
-        })
+        .is_some_and(|msgs| msgs.iter().any(message_has_thinking))
+        || reply.has_thinking()
 }
 
 #[cfg(test)]

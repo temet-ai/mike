@@ -6,7 +6,6 @@ use super::seed::{seed_launch, seed_run, seed_session};
 use super::{Fixture, fixture, new_fleet};
 use crate::change_feed::ChangeFeed;
 use crate::store::models::RowChangedTable;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::{FleetHeaderRow, FleetRow};
 use crate::store::persistence::test_support::{seed_fleet_running, seed_project};
 
@@ -38,7 +37,7 @@ async fn session_fleet_lookup_with_a_feed_is_served_from_memory_until_the_feed_m
     };
     let feed = ChangeFeed::new();
     f.handle.attach_change_feed(feed.clone());
-    let other_machine = PersistHandle::connect(&f.db.database_url).await?;
+    let other_machine = f.db.persist().await?;
     let session = known_session(&f).await?;
     let (run, running) = running_fleet(&f, "memo").await?;
 
@@ -113,7 +112,7 @@ async fn session_fleet_lookup_for_a_session_without_a_known_row_does_not_remembe
         return Ok(());
     };
     f.handle.attach_change_feed(ChangeFeed::new());
-    let other_machine = PersistHandle::connect(&f.db.database_url).await?;
+    let other_machine = f.db.persist().await?;
     let (run, running) = running_fleet(&f, "unknown").await?;
     let session = Uuid::new_v4();
 

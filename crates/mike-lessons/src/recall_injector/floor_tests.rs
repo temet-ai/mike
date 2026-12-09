@@ -24,7 +24,7 @@ fn push_deps() -> PushDeps {
     PushDeps {
         persist: None,
         remote_control_streams: ReplyStreams::default(),
-        gate: Arc::new(crate::injection::InjectionGate::default()),
+        gate: Arc::new(crate::injection::InjectionGate),
         store: Arc::new(tokio::sync::RwLock::new(crate::store::RequestStore::new(
             crate::store::retention::RetentionPolicy::default(),
         ))),
@@ -32,7 +32,7 @@ fn push_deps() -> PushDeps {
 }
 
 struct Seeded {
-    path: String,
+    project_id: i64,
     ids: [i64; 2],
 }
 
@@ -56,7 +56,7 @@ async fn seed(persist: &PersistHandle) -> anyhow::Result<Seeded> {
             .await?;
         *slot = row.id;
     }
-    Ok(Seeded { path, ids })
+    Ok(Seeded { project_id, ids })
 }
 
 fn env(persist: &PersistHandle, server: &wiremock::MockServer) -> anyhow::Result<DecisionEnv> {
@@ -76,7 +76,7 @@ fn env(persist: &PersistHandle, server: &wiremock::MockServer) -> anyhow::Result
 
 async fn recalled(
     persist: &PersistHandle,
-    path: &str,
+    project_id: i64,
     decisions: Option<&DecisionEnv>,
 ) -> anyhow::Result<RecallOutcome> {
     let raw = serde_json::to_vec(&json!({
@@ -94,7 +94,7 @@ async fn recalled(
     Ok(apply_recall_injection_with(
         RecallInjectionRequest {
             raw: &raw,
-            project_path: path,
+            project_id: Some(project_id),
             persist: &persist,
             cfg: &cfg,
             request_id: RequestId::next(),
@@ -102,7 +102,7 @@ async fn recalled(
             push_deps: &push_deps(),
         },
         decisions,
-        &crate::conversation::WHOLE_BODY,
+        &crate::conversation::NO_REPLY,
     )
     .await)
 }
@@ -121,9 +121,9 @@ async fn recall_with_the_point_off_injects_every_lesson() -> anyhow::Result<()> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
-    let text = injected_text(recalled(&persist, &seeded.path, None).await?)?;
+    let text = injected_text(recalled(&persist, seeded.project_id, None).await?)?;
     assert!(text.contains(FIRST) && text.contains(SECOND));
     persist.pool().close().await;
     db.cleanup().await
@@ -134,12 +134,12 @@ async fn recall_with_the_point_on_injects_only_lessons_at_the_floor() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.9), (second, 0.1)])).await;
     let env = env(&persist, &server)?;
-    let text = injected_text(recalled(&persist, &seeded.path, Some(&env)).await?)?;
+    let text = injected_text(recalled(&persist, seeded.project_id, Some(&env)).await?)?;
     assert!(text.contains(FIRST) && !text.contains(SECOND));
     let bodies = asked_bodies(&server).await;
     assert_eq!(bodies.len(), 1);
@@ -153,12 +153,12 @@ async fn recall_with_every_lesson_below_the_floor_declines() -> anyhow::Result<(
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.1), (second, 0.2)])).await;
     let env = env(&persist, &server)?;
-    let outcome = recalled(&persist, &seeded.path, Some(&env)).await?;
+    let outcome = recalled(&persist, seeded.project_id, Some(&env)).await?;
     assert!(matches!(
         outcome,
         RecallOutcome::Declined("recall_lessons_below_floor")
@@ -172,11 +172,11 @@ async fn recall_with_a_failing_call_injects_every_lesson() -> anyhow::Result<()>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
     let server = stub(500, json!({})).await;
     let env = env(&persist, &server)?;
-    let text = injected_text(recalled(&persist, &seeded.path, Some(&env)).await?)?;
+    let text = injected_text(recalled(&persist, seeded.project_id, Some(&env)).await?)?;
     assert!(text.contains(FIRST) && text.contains(SECOND));
     persist.pool().close().await;
     db.cleanup().await

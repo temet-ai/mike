@@ -1,10 +1,14 @@
 mod drain;
 pub(crate) mod listener_policy;
 mod listeners;
+mod machine_join;
 mod observability_tasks;
 mod shutdown;
 mod startup_sequence;
+pub(crate) mod state_boot;
+mod state_live;
 pub(crate) mod tracing_init;
+pub(crate) mod worker_specs;
 mod workers;
 
 use anyhow::Context;
@@ -32,22 +36,42 @@ pub async fn run(overrides: CliOverrides) -> anyhow::Result<()> {
         .await
         .context("failed to initialize app state")?;
     crate::lesson_delivery::hooks::install(&state);
+    crate::recall_injector::recall_topics::start(&state).await;
     if shutdown.is_cancelled() {
         let drained = drain_tracker(state.tracker(), TRACKER_DRAIN_TIMEOUT).await;
         tracing_init::flush_otel(tracing_guards.otel_provider);
         return drained.into_result(TRACKER_DRAIN_TIMEOUT);
     }
+    let persist = state.persist().cloned();
+    machine_join::join_then(persist.as_ref(), machine_join::join_host, || {
+        serve_joined(state, control, owner, tracing_guards)
+    })
+    .await
+}
+
+async fn serve_joined(
+    state: AppState,
+    control: Option<crate::stack::ControlServer>,
+    owner: crate::stack::DaemonOwner,
+    tracing_guards: tracing_init::TracingGuards,
+) -> anyhow::Result<()> {
     let background = state.on_pool_class(PoolClass::Background);
-    startup_sequence::run_startup_sequence(&background).await;
+    let boot_id = startup_sequence::run_startup_sequence(&background).await;
+    machine_join::start_heartbeat(&background, boot_id).await;
+    state_live::start(&background).await;
     workers::spawn_background_workers_unless_smoke_run(&background);
     let observability = observability_tasks::spawn_observability_tasks(&background);
     let task_tracker = state.tracker();
 
     let service_token = state.service_token().clone();
-    let targets = listeners::bind_and_log(state).await?;
+    let persist = state.persist().cloned();
+    let targets =
+        machine_join::bind_when_joined(persist.as_ref(), || listeners::bind_and_log(state)).await?;
     announce_ownership(control.as_ref(), &service_token, &targets, &owner)?;
 
-    shutdown::serve_until_shutdown(targets).await?;
+    let served = shutdown::serve_until_shutdown(targets).await;
+    state_boot::stop_writer();
+    served?;
 
     log_shutting_down();
 

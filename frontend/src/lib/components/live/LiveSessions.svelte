@@ -3,7 +3,12 @@
 	import type { SessionListStore } from '$lib/stores/sessions.svelte';
 	import { shortSessionId } from '$lib/format';
 	import { formatDuration, formatRelative, parseIso } from '$lib/time';
-	import { deriveSessionActivity } from '$lib/sessionActivity';
+	import { sessionDisplayName } from '$lib/sessionName';
+	import {
+		deriveSessionActivity,
+		sessionLifecycle,
+		sessionLifecycleLabel
+	} from '$lib/sessionActivity';
 	import StreamingIndicator from '$lib/components/shared/StreamingIndicator.svelte';
 
 	interface Props {
@@ -64,8 +69,9 @@
 				{@const session = entry.s}
 				{@const status = entry.status}
 				{@const isLive = entry.isLive}
-				{@const hasTitle = typeof session.title === 'string' && session.title.length > 0}
 				{@const shortId = shortSessionId(session.id)}
+				{@const name = sessionDisplayName(session)}
+				{@const hasTitle = name !== shortId}
 				{@const avg = session.avg_latency_ms}
 				{@const lastSeenIso = isoForLabel(session.last_seen)}
 				<li role="listitem">
@@ -82,13 +88,13 @@
 						<div class="ls-body">
 							<div class="ls-top">
 								{#if hasTitle}
-									<span class="ls-name ls-name--title">{session.title}</span>
+									<span class="ls-name ls-name--title" title={name}>{name}</span>
 								{:else}
 									<span class="ls-name ls-name--mono">{shortId}</span>
 								{/if}
-								<span class="ls-ts" title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}
-									>{formatRelative(session.last_seen, now)}</span
-								>
+								<span class="ls-ts" title={lastSeenIso ? `Last activity: ${lastSeenIso}` : ''}>
+									{formatRelative(session.last_seen, now)}
+								</span>
 							</div>
 							<div class="ls-meta">
 								{#if hasTitle}
@@ -104,10 +110,21 @@
 								</span>
 								{#if avg !== null && avg !== undefined}
 									<span class="ls-sep">·</span>
-									<span title="Session-wide average request latency">avg {formatDuration(avg)}</span
-									>
+									<span title="Session-wide average request latency">
+										avg {formatDuration(avg)}
+									</span>
 								{/if}
 								<span class="ls-sep">·</span>
+								{#if sessionLifecycle(session)}
+									<span
+										class="ls-lifecycle ls-lifecycle--{sessionLifecycle(session)}"
+										data-lifecycle={sessionLifecycle(session)}
+										title="Session state: active (a request in the last 15 minutes), open (still registered, no recent request), idle (no request or heartbeat in 15 minutes), or ended with its reason."
+									>
+										{sessionLifecycleLabel(session)}
+									</span>
+									<span class="ls-sep">·</span>
+								{/if}
 								<span title={statusTooltip(status.kind)} class="ls-status ls-status--{status.kind}">
 									{status.label.toLowerCase()}
 								</span>
@@ -143,7 +160,7 @@
 		flex: 0 0 auto;
 		margin: 0;
 		padding: 12px 20px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
@@ -159,7 +176,7 @@
 
 	.ls-empty {
 		padding: 16px 20px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -191,7 +208,6 @@
 		border-radius: 2px;
 	}
 	.ls-row--live {
-		box-shadow: inset 2px 0 0 0 var(--interactive-active-border);
 		background: var(--interactive-active-bg);
 	}
 	.ls-row--live:hover {
@@ -227,18 +243,21 @@
 		overflow-wrap: anywhere;
 	}
 	.ls-name--title {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 500;
 		font-family: var(--font-sans);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.ls-name--mono {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.ls-ts {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}
@@ -248,7 +267,7 @@
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -263,6 +282,16 @@
 	}
 
 	.ls-sep {
+		color: var(--text-faint);
+	}
+
+	.ls-lifecycle--active {
+		color: var(--text-strong);
+	}
+	.ls-lifecycle--open {
+		color: var(--text-2);
+	}
+	.ls-lifecycle--ended {
 		color: var(--text-faint);
 	}
 

@@ -19,5 +19,5 @@ SELECT l.id AS "lesson_id!", l.text AS "text!", ls.code AS "stage!", lsrc.code A
   LEFT JOIN latest aft ON aft.dimension_value = l.id::text AND aft.population = 'after'
  WHERE lsrc.code IN ('judge', 'directive', 'operator')
    AND (ls.code IN ('daily', 'long_term') OR (ls.code = 'raw' AND lsrc.code = 'operator'))
-   AND p.project_path = $1
+   AND COALESCE(p.merged_into_id, p.id) = $1
  ORDER BY l.created_at DESC

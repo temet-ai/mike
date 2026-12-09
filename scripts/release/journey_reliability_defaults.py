@@ -31,7 +31,6 @@ WORKER_CONDITIONS = {
     "quiescence_worker::spawn_quiescence_worker": "compiled_feature_disabled",
     "steerer::reply_label::demotion::spawn_steerer_demotion": "owned_database_without_operator_steerers",
     "judge_worker::spawn_session_judge_worker": "compiled_feature_disabled",
-    "judge_worker::spawn_session_end_shadow": "compiled_feature_disabled",
     "mailbox_reaper::spawn_mailbox_reaper": "owned_database_without_operator_mail",
     "work_registry_worker::spawn_work_registry_worker": "owned_database_without_operator_work_items_or_file_paths",
     "eval_metrics::spawn_eval_metrics_worker": "owned_database_and_compiled_settings",
@@ -63,8 +62,8 @@ WORKER_CONDITIONS = {
 # GET /api/scheduled-jobs ids whose script the archive ships (script_assets.SCRIPTS), and
 # the ones that are checkout-only. An installed mike runs the first; it marks the second
 # "unavailable" because they need a source checkout.
-SHIPPED_JOB_IDS = ("learning_promote", "learning_audit", "compressor_loop", "lesson_relations")
-CHECKOUT_ONLY_JOB_IDS = ("lessons_commit", "usage_audit", "memory_review")
+SHIPPED_JOB_IDS = ("learning_promote", "learning_audit", "lesson_relations")
+CHECKOUT_ONLY_JOB_IDS = ("lessons_commit", "usage_audit", "memory_review", "kit_reviews")
 
 
 def validate_scheduled_jobs(value):

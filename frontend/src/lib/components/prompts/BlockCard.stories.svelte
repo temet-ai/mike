@@ -96,7 +96,7 @@ Security:
 	});
 
 	const RAIL_BODY =
-		'You are Claude, an AI assistant built by Anthropic. This block is identical across the three rail-role stories so the only changing variable is the 3px left-rail accent color.';
+		'You are Claude, an AI assistant built by Anthropic. This block is identical across the three rail-role stories so the only changing variable is the role.';
 
 	const RAIL_VOLATILE = buildCard({
 		label: 'block[0]',

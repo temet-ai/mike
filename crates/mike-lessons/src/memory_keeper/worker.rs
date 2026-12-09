@@ -1,25 +1,29 @@
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
 use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
-use super::health::{self, LastPass};
 use super::rebuild::{PassReport, merge, rebuild};
 use super::refresh::refresh;
 use super::snapshot::KeeperCache;
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
-use crate::feature_toggles::live_gate::wait_until_on;
+use crate::feature_toggles::live_gate::wait_until_on_recorded;
+use crate::mike_state::InForce;
 use crate::state::AppState;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::WorkThreadError;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
-pub const LEASE_ROLE: &str = "memory_keeper_cards";
+pub const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::MEMORY_KEEPER_CARDS;
 pub const TICK: Duration = Duration::from_secs(10);
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("memory_keeper", Cadence::Every(TICK)).role(LEASE_ROLE);
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
+const BUSY_BACKSTOP: chrono::Duration = chrono::Duration::seconds(600);
+const BUSY_SOURCES_CURRENT: &str = "memory_keeper.busy_sources_current";
+const BUSY_SOURCES: [RowChangedTable; 1] = [RowChangedTable::ThreadCardBusySources];
 const BREAKER_THRESHOLD: u32 = 3;
 const BREAKER_COOLDOWN_BASE: Duration = Duration::from_secs(30);
 const BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(600);
@@ -36,6 +40,7 @@ pub struct Keeper {
     generation: Option<i64>,
     next_sweep: Instant,
     breaker: CircuitBreaker,
+    record: WorkerRecord,
 }
 
 impl Keeper {
@@ -48,19 +53,28 @@ impl Keeper {
                 BREAKER_COOLDOWN_BASE,
                 BREAKER_COOLDOWN_MAX,
             ),
+            record: WorkerRecord::detached(WORKER),
         }
+    }
+
+    pub fn with_record(mut self, record: WorkerRecord) -> Self {
+        self.record = record;
+        self
     }
 
     pub async fn tick(&mut self, persist: &PersistHandle, now: Instant) -> TickOutcome {
         if !persist.holds_worker_role(LEASE_ROLE, TICK).await {
             self.generation = None;
-            health::record(LastPass::NotLeader { at: Utc::now() });
+            persist.forget_fresh(BUSY_SOURCES_CURRENT);
+            self.record.skipped(Skip::LeaseHeldElsewhere);
             return TickOutcome::NotLeader;
         }
         if self.breaker.should_skip(now) {
+            self.record.skipped(Skip::BreakerOpen);
             return TickOutcome::CircuitOpen;
         }
         let sweep = self.next_sweep <= now;
+        self.record.started();
         let result = self.pass(persist, sweep).await;
         self.breaker.record(result.is_ok(), now);
         match result {
@@ -69,14 +83,14 @@ impl Keeper {
                     self.next_sweep = now + SWEEP_EVERY;
                 }
                 log_pass(&report, sweep);
+                let ran = Ran::scheduled(report.rebuilt == 0, DueReason::Scheduled);
+                self.record.ran(ran).await;
                 TickOutcome::Built(report)
             }
             Err(error) => {
                 tracing::warn!(error = %error, "memory_keeper: card pass failed; cards keep their previous text");
-                health::record(LastPass::Failed {
-                    at: Utc::now(),
-                    error: error.to_string(),
-                });
+                let ran = Ran::scheduled(false, DueReason::Scheduled);
+                self.record.failed(&error.to_string(), ran).await;
                 TickOutcome::Failed
             }
         }
@@ -92,7 +106,9 @@ impl Keeper {
         if self.generation != Some(generation) {
             dirty.extend(persist.launch().thread_cards_behind_their_threads().await?);
         }
-        if sweep {
+        let busy = sweep && !persist.is_fresh(BUSY_SOURCES_CURRENT, &BUSY_SOURCES, Utc::now());
+        let ticket = persist.fresh_ticket();
+        if busy {
             dirty.extend(
                 persist
                     .launch()
@@ -102,16 +118,18 @@ impl Keeper {
         }
         let report = rebuild(persist, &merge(dirty)).await?;
         self.generation = Some(generation);
+        if busy {
+            persist.mark_fresh(
+                BUSY_SOURCES_CURRENT,
+                ticket,
+                Some(Utc::now() + BUSY_BACKSTOP),
+            );
+        }
         Ok(report)
     }
 }
 
 fn log_pass(report: &PassReport, sweep: bool) {
-    health::record(LastPass::Built {
-        at: Utc::now(),
-        rebuilt: report.rebuilt,
-        written: report.written,
-    });
     if report.rebuilt > 0 {
         tracing::debug!(
             rebuilt = report.rebuilt,
@@ -153,7 +171,7 @@ pub fn spawn_memory_keeper(state: &AppState) {
     let Some(persist) = spawnable(state) else {
         return;
     };
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let cache = state.keeper_snapshot.clone();
     state
         .tracker
@@ -163,16 +181,15 @@ pub fn spawn_memory_keeper(state: &AppState) {
 
 async fn run(
     persist: PersistHandle,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
+    toggles: InForce,
     cache: KeeperCache,
     shutdown: CancellationToken,
 ) {
-    let mut keeper = Keeper::new(Instant::now());
-    while wait_until_on(&toggles, |t| t.memory_keeper, &shutdown).await {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
+    let mut keeper = Keeper::new(Instant::now()).with_record(record.clone());
+    while wait_until_on_recorded(&toggles, |t| t.memory_keeper, &shutdown, &record).await {
         log_toggled_on();
-        health::set_running(true);
         let alive = work_while_on(&persist, &toggles, &cache, &shutdown, &mut keeper).await;
-        health::set_running(false);
         if !alive {
             return;
         }
@@ -182,12 +199,12 @@ async fn run(
 
 async fn work_while_on(
     persist: &PersistHandle,
-    toggles: &ArcSwap<FeatureToggles>,
+    toggles: &InForce,
     cache: &KeeperCache,
     shutdown: &CancellationToken,
     keeper: &mut Keeper,
 ) -> bool {
-    while toggles.load().memory_keeper {
+    while toggles.toggles().memory_keeper {
         keeper.tick(persist, Instant::now()).await;
         refresh_snapshot(persist, cache).await;
         tokio::select! {

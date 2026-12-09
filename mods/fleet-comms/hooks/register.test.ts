@@ -1285,6 +1285,12 @@ test("a mail row shows the letter without mike's delivery wrapper, and its sende
     now,
   );
   expect(first).toEqual({ body: "okay", from: "09051656", at: localClock(now.getUTCHours(), now.getUTCMinutes(), now) });
+  expect(
+    letterOf(
+      '<system-reminder source="proxy-mail">\nMail from judge-backlog (session 09051656-aaaa-4bbb-8ccc-000000000001): okay\n</system-reminder>',
+      now,
+    ),
+  ).toMatchObject({ body: "okay", from: "09051656" });
   expect(letterOf("Mail from session 09051656-aaaa-4bbb-8ccc-000000000001: okay", now).from).toBe("09051656");
   expect(letterOf("Mail from alpha (1a2b3c4d-0000-4000-8000-000000000001): go", now).from).toBe("1a2b3c4d");
   expect(letterOf("Mail from an unknown sender: hi", now)).toMatchObject({ body: "hi", from: "anonymous" });

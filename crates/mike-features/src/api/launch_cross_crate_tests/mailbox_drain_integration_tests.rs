@@ -1,4 +1,3 @@
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
 use super::mailbox_drain_support_tests::{drain_primary_turn, seed_session};
@@ -11,7 +10,7 @@ async fn drain_never_injects_a_dead_lettered_mailbox_row_regardless_of_redeliver
         else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(2)
             .connect(&db.database_url)
@@ -38,12 +37,12 @@ async fn drain_never_injects_a_dead_lettered_mailbox_row_regardless_of_redeliver
         let mut state =
             crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 mailbox_redelivery: redelivery_enabled,
                 ..crate::feature_toggles::FeatureToggles::default()
-            },
-        ));
+            });
         let session_uuid_str = to_uuid.to_string();
         {
             let mut store = state.store.write().await;

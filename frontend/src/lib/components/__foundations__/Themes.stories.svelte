@@ -152,8 +152,9 @@
 							></div>
 							<span
 								style="font-family:'JetBrains Mono Variable',monospace;font-size:11px;letter-spacing:0.1em;color:var(--text-strong);font-weight:600"
-								>{theme.label}</span
 							>
+								{theme.label}
+							</span>
 						</div>
 						<span style="font-size:10px;color:var(--text-3)">{theme.desc}</span>
 					</div>
@@ -164,9 +165,9 @@
 								class="flex-1 flex flex-col items-center py-3 gap-1"
 								style="background:var({s.token});border-right:1px solid var(--border-subtle)"
 							>
-								<span style="font-size:9px;color:var(--text-3);letter-spacing:0.06em"
-									>{s.label}</span
-								>
+								<span style="font-size:9px;color:var(--text-3);letter-spacing:0.06em">
+									{s.label}
+								</span>
 							</div>
 						{/each}
 					</div>
@@ -192,20 +193,24 @@
 					>
 						<span
 							style="color:var(--text-strong);font-size:13px;font-family:'JetBrains Mono Variable',monospace"
-							>text-strong — body</span
 						>
+							text-strong — body
+						</span>
 						<span
 							style="color:var(--text-1);font-size:12px;font-family:'JetBrains Mono Variable',monospace"
-							>text-1 — body default</span
 						>
+							text-1 — body default
+						</span>
 						<span
 							style="color:var(--text-2);font-size:11px;font-family:'JetBrains Mono Variable',monospace"
-							>text-2 — secondary</span
 						>
+							text-2 — secondary
+						</span>
 						<span
 							style="color:var(--text-3);font-size:10px;font-family:'JetBrains Mono Variable',monospace"
-							>text-3 — muted / labels</span
 						>
+							text-3 — muted / labels
+						</span>
 					</div>
 
 					<div
@@ -235,26 +240,31 @@
 					>
 						<span
 							style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-success-bg);color:var(--status-success-fg);border:1px solid var(--status-success-border)"
-							><span
-								style="width:5px;height:5px;border-radius:50%;background:var(--status-success-fg)"
-							></span>Active</span
 						>
+							<span
+								style="width:5px;height:5px;border-radius:50%;background:var(--status-success-fg)"
+							></span>Active
+						</span>
 						<span
 							style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-warning-bg);color:var(--status-warning-fg);border:1px solid var(--status-warning-border)"
-							>Warning</span
 						>
+							Warning
+						</span>
 						<span
 							style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-danger-bg);color:var(--status-danger-fg);border:1px solid var(--status-danger-border)"
-							>Error</span
 						>
+							Error
+						</span>
 						<span
 							style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-info-bg);color:var(--status-info-fg);border:1px solid var(--status-info-border)"
-							>Analyzed</span
 						>
+							Analyzed
+						</span>
 						<span
 							style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-muted-bg);color:var(--text-3);border:1px solid var(--status-muted-border)"
-							>Muted</span
 						>
+							Muted
+						</span>
 
 						<div
 							style="margin-left:auto;padding:5px 14px;border-radius:var(--r-tol);font-size:var(--text-xs);font-family:var(--font-machine);background:var(--primary);color:var(--primary-foreground);font-weight:600;cursor:default"
@@ -342,13 +352,15 @@
 							<div class="h-6 w-6 rounded flex-shrink-0" style="background:var({t.label})"></div>
 							<span
 								style="color:var(--text-strong);font-size:11px;font-family:'JetBrains Mono Variable',monospace"
-								>{t.label}</span
 							>
+								{t.label}
+							</span>
 							<span style="color:var(--text-2);font-size:11px">{t.desc}</span>
 							<span
 								style="color:var(--text-3);font-size:9px;margin-left:auto;font-family:'JetBrains Mono Variable',monospace"
-								>{resolvedTokens[t.label] ?? '…'}</span
 							>
+								{resolvedTokens[t.label] ?? '…'}
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -409,8 +421,9 @@
 							<div class="h-6 w-6 rounded flex-shrink-0" style="background:var({t.label})"></div>
 							<span
 								style="color:var(--text-strong);font-size:11px;font-family:'JetBrains Mono Variable',monospace"
-								>{t.label}</span
 							>
+								{t.label}
+							</span>
 							<span style="color:var(--text-2);font-size:11px">{t.desc}</span>
 						</div>
 					{/each}
@@ -477,8 +490,9 @@
 							<div class="h-6 w-6 rounded flex-shrink-0" style="background:var({t.label})"></div>
 							<span
 								style="color:var(--text-strong);font-size:11px;font-family:'JetBrains Mono Variable',monospace"
-								>{t.label}</span
 							>
+								{t.label}
+							</span>
 							<span style="color:var(--text-2);font-size:11px">{t.desc}</span>
 						</div>
 					{/each}
@@ -639,8 +653,9 @@
 						></div>
 						<span
 							style="font-family:'JetBrains Mono Variable',monospace;font-size:10px;color:var(--text-3);letter-spacing:0.12em"
-							>CLAUDE PROXY INSPECTOR</span
 						>
+							CLAUDE PROXY INSPECTOR
+						</span>
 						<div class="ml-auto flex items-center gap-2">
 							<div
 								style="padding:2px 10px;border-radius:4px;font-size:10px;font-family:'JetBrains Mono Variable',monospace;background:var(--interactive-active-fg);color:var(--surface-sidebar);font-weight:600"
@@ -683,10 +698,11 @@
 							<div class="flex items-center gap-3">
 								<span
 									style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-success-bg);color:var(--status-success-fg);border:1px solid var(--status-success-border)"
-									><span
-										style="width:5px;height:5px;border-radius:50%;background:var(--status-success-fg)"
-									></span>Complete</span
 								>
+									<span
+										style="width:5px;height:5px;border-radius:50%;background:var(--status-success-fg)"
+									></span>Complete
+								</span>
 								<span style="color:var(--text-3);font-size:10px">1.24s · 4,812 tokens</span>
 							</div>
 							<p style="color:var(--text-2);font-size:11px">{theme.desc}</p>
@@ -733,13 +749,15 @@
 							<div class="h-4 w-4 rounded flex-shrink-0" style="background:var({tok})"></div>
 							<span
 								style="color:var(--text-1);font-size:10px;font-family:'JetBrains Mono Variable',monospace;flex:1"
-								>{tok}</span
 							>
+								{tok}
+							</span>
 							<span
 								style="color:var(--text-3);font-size:9px;font-family:'JetBrains Mono Variable',monospace"
-								>{(themeId ? (perThemeTokens[themeId] ?? resolvedTokens) : resolvedTokens)[tok] ??
-									'…'}</span
 							>
+								{(themeId ? (perThemeTokens[themeId] ?? resolvedTokens) : resolvedTokens)[tok] ??
+									'…'}
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -769,39 +787,47 @@
 			</span>
 			<span
 				style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-warning-bg);color:var(--status-warning-fg);border:1px solid var(--status-warning-border)"
-				>Warning</span
 			>
+				Warning
+			</span>
 			<span
 				style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-danger-bg);color:var(--status-danger-fg);border:1px solid var(--status-danger-border)"
-				>Error</span
 			>
+				Error
+			</span>
 			<span
 				style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-info-bg);color:var(--status-info-fg);border:1px solid var(--status-info-border)"
-				>Analyzed</span
 			>
+				Analyzed
+			</span>
 			<span
 				style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;background:var(--status-muted-bg);color:var(--text-3);border:1px solid var(--status-muted-border)"
-				>Muted</span
 			>
+				Muted
+			</span>
 		</div>
 
 		<div class="flex items-center gap-2 flex-wrap mb-4">
 			<span
 				style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:var(--text-label,11px);font-weight:500;background:var(--status-success-bg);color:var(--status-success-fg);box-shadow:inset 0 0 0 1px var(--status-success-border)"
-				>complete</span
 			>
+				complete
+			</span>
 			<span
 				style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:var(--text-label,11px);font-weight:500;background:var(--status-warning-bg);color:var(--status-warning-fg);box-shadow:inset 0 0 0 1px var(--status-warning-border)"
-				>streaming</span
 			>
+				streaming
+			</span>
 			<span
 				style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:var(--text-label,11px);font-weight:500;background:var(--status-danger-bg);color:var(--status-danger-fg);box-shadow:inset 0 0 0 1px var(--status-danger-border)"
-				>error</span
 			>
+				error
+			</span>
 			<span
 				style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:var(--text-label,11px);font-weight:500;background:var(--status-muted-bg);color:var(--text-3);box-shadow:inset 0 0 0 1px var(--status-muted-border)"
-				>unknown</span
 			>
+				unknown
+			</span>
 		</div>
 
 		<div class="flex items-center gap-3 flex-wrap mb-4">
@@ -829,12 +855,14 @@
 			<div class="flex items-center justify-between mb-2">
 				<span
 					style="color:var(--text-strong);font-size:12px;font-family:'JetBrains Mono Variable',monospace;font-weight:600"
-					>POST /v1/messages</span
 				>
+					POST /v1/messages
+				</span>
 				<span
 					style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:var(--text-label,11px);font-weight:500;background:var(--status-success-bg);color:var(--status-success-fg);box-shadow:inset 0 0 0 1px var(--status-success-border)"
-					>complete</span
 				>
+					complete
+				</span>
 			</div>
 			<div class="flex items-center gap-3">
 				<span style="color:var(--text-3);font-size:10px">2026-06-16 14:23:01</span>

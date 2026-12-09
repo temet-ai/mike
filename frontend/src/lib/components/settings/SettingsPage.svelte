@@ -9,6 +9,7 @@
 		title: string;
 		current: string;
 		lede?: Snippet;
+		hint?: string;
 		loadErrors?: (string | null)[];
 		onRetry?: () => void;
 		wide?: boolean;
@@ -19,6 +20,7 @@
 		title,
 		current,
 		lede,
+		hint,
 		loadErrors = [],
 		onRetry,
 		wide = false,
@@ -35,7 +37,7 @@
 		{#if lede}
 			<PageIntro {title} level="h1">{@render lede()}</PageIntro>
 		{:else}
-			<PageIntro {title} level="h1" />
+			<PageIntro {title} level="h1" {hint} />
 		{/if}
 		<SettingsNavigation {current} />
 		{#if failures.length > 0}
@@ -62,5 +64,13 @@
 	}
 	.settings-page[data-wide] {
 		max-width: 1100px;
+	}
+	@media (min-width: 1500px) {
+		.settings-page {
+			max-width: 1240px;
+		}
+		.settings-page[data-wide] {
+			max-width: 1480px;
+		}
 	}
 </style>

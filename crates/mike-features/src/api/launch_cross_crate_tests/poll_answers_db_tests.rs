@@ -70,11 +70,12 @@ async fn session_messages_poll_answers_from_the_change_feed() -> anyhow::Result<
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(handle.clone());
     state.poll_answers.freeze_clock(1_800_000_000);
     state.spawn_change_feed();
+    crate::mike_state::listener::set(crate::mike_state::listener::ListenerState::Connected);
     let (own, other, peer) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     for session in [own, other, peer] {
         seed_session(&handle, session).await?;

@@ -4,7 +4,6 @@
 	import { buildMockSessionListStore } from '$lib/test-support/storyMocks';
 	import { buildSessionSummary, buildDetailMetrics } from '$lib/components/__fixtures__/session';
 	import PulseStrip from '$lib/components/home/PulseStrip.svelte';
-	import HomeLaunchpad from '$lib/components/home/HomeLaunchpad.svelte';
 	import NowBand from '$lib/components/home/NowBand.svelte';
 	import DestinationGroup from '$lib/components/home/DestinationGroup.svelte';
 	import DestinationCard from '$lib/components/home/DestinationCard.svelte';
@@ -141,8 +140,6 @@
 				activeStreams={2}
 				activeSessionsCount={2}
 			/>
-			{@render plate('Task cards', '$lib/components/home/HomeLaunchpad.svelte')}
-			<HomeLaunchpad />
 			{@render plate('Live sessions band', '$lib/components/home/NowBand.svelte')}
 			<div use:seamMarkersAction>
 				<NowBand sessionStore={buildMockSessionListStore({ sessions: LIVE })} now={NOW} />
@@ -150,53 +147,35 @@
 			{@render plate('Destination group', '$lib/components/home/DestinationGroup.svelte')}
 			{@render plate('Destination card', '$lib/components/home/DestinationCard.svelte')}
 			<div use:seamMarkersAction>
-				<DestinationGroup
-					accent="insight"
-					title="Insight"
-					purpose="Understand the traffic — what was captured, explained."
-				>
+				<DestinationGroup accent="insight" columns={2} title="Insight">
 					<DestinationCard
 						group="insight"
-						tag="Sessions"
-						whatItIs="Every session captured, searchable and replayable."
-						why={['Reopen a session from last week', 'Search across sessions for a prompt']}
-						stat={{ value: '812+', label: 'sessions stored' }}
-						openHref="/sessions"
-						howItWorksHref="/help/guides/inspecting-requests"
+						tag="Prompts"
+						stat={{ value: '7', label: 'classes' }}
+						href="/prompts"
+						howItWorksHref="/help/guides/anomalies"
 					/>
 					<DestinationCard
 						group="insight"
 						tag="Tools"
-						whatItIs="Tool-call traffic: usage, errors and per-session drill-downs."
-						why={['Find the tool that fails most', 'Replay a failing call']}
-						openHref="/tools"
+						stat={{ value: '48', label: 'names seen' }}
+						href="/tools"
 					/>
 				</DestinationGroup>
-				<DestinationGroup
-					accent="levers"
-					title="Levers"
-					purpose="Change the traffic — these act on requests as they pass through."
-				>
+				<DestinationGroup accent="levers" columns={2} title="Levers">
 					<DestinationCard
 						group="levers"
 						tag="Filters"
-						whatItIs="Rewrite rules applied to requests before they reach Anthropic."
-						why={['Strip a leaked secret', 'Dry-run a rule before enabling it']}
-						openHref="/filter/workbench"
+						stat={{ value: '9', label: 'on' }}
+						href="/filter/workbench"
 					/>
 				</DestinationGroup>
-				<DestinationGroup
-					accent="system"
-					title="System"
-					purpose="Keep it running — memory, configuration, and help."
-				>
+				<DestinationGroup accent="system" columns={2} title="System">
 					<DestinationCard
 						group="system"
-						tag="Settings"
-						whatItIs="Runtime feature toggles."
-						why={['Flip a feature without a restart', 'Check what the boot config resolved to']}
-						stat={{ value: 'All', label: 'toggles on' }}
-						openHref="/settings"
+						tag="Skills"
+						stat={{ value: '27', label: 'waiting on you' }}
+						href="/skills"
 					/>
 				</DestinationGroup>
 			</div>

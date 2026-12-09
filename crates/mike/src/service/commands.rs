@@ -1,11 +1,9 @@
-use std::time::Duration;
-
 use clap::{Args, Subcommand};
 
 use super::endpoints::Endpoints;
 use super::environment::{self, Inputs};
 use super::error::ServiceError;
-use super::exec::Context;
+use super::exec::{Context, RETRY_PAUSE};
 use super::files::Presence;
 use super::guard::address_answers;
 use super::health::{self, Timing};
@@ -16,8 +14,6 @@ use super::status::{self, UnitFacts};
 use super::{install, restart, uninstall};
 use crate::config::{CliOverrides, ProxyConfig};
 use crate::db_provision::SystemRunner;
-
-const RETRY_PAUSE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Args)]
 pub struct ServiceArgs {

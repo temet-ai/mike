@@ -25,7 +25,6 @@ export interface FlowMarker {
 }
 
 const COLLISION_PITCH_PX = 40;
-export const MAX_MARKER_ROWS = 3;
 const LABEL_CHAR_PX = 6.6;
 
 function labelWidthPx(label: string): number {
@@ -206,10 +205,8 @@ export function buildMarkers(dataset: FlowDataset, width: number): readonly Flow
 	return markers.map((marker) => {
 		const [left, right] = markerLabelExtent(marker.x, marker.label, width);
 		let row = lastRightByRow.findIndex((lastRight) => left - lastRight >= COLLISION_PITCH_PX);
-		if (row === -1) {
-			if (lastRightByRow.length < MAX_MARKER_ROWS) row = lastRightByRow.length;
-			else row = lastRightByRow.indexOf(Math.min(...lastRightByRow));
-		}
+		// A label that would touch another opens a new row; labels never overlap, however narrow the board.
+		if (row === -1) row = lastRightByRow.length;
 		lastRightByRow[row] = Math.max(lastRightByRow[row] ?? -Infinity, right);
 		return { ...marker, row };
 	});

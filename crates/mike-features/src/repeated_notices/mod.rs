@@ -47,8 +47,7 @@ pub const NOTICES: [Notice; 3] = [
     },
 ];
 
-const BLOCK_OPEN: &str = "<system-reminder";
-const BLOCK_CLOSE: &str = "</system-reminder";
+use crate::wire::system_reminder::{CLOSE_PREFIX as BLOCK_CLOSE, OPEN_PREFIX as BLOCK_OPEN};
 const PUSHED_LEAD_IN: &str = "Another Claude session sent a message";
 const DELIVERY_LEAD_INS: [&str; 2] = ["A message arrived from ", PUSHED_LEAD_IN];
 

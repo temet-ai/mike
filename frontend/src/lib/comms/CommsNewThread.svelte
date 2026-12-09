@@ -171,9 +171,9 @@
 	</button>
 
 	{#if open}
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -- onkeydown only catches
-		     Escape bubbling up from the form's own focusable controls (inputs, textarea, buttons);
-		     the <form> is never itself a focus or click target. -->
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions (onkeydown only catches
+		     Escape bubbling up from the form's own focusable controls [inputs, textarea, buttons];
+		     the <form> is never itself a focus or click target.) -->
 		<form
 			class="new-thread__form"
 			data-augmented-ui="tl-clip br-clip border"
@@ -247,9 +247,9 @@
 						<option value="">Select a peer</option>
 						{#each peers as peer (peer.sessionId)}
 							{@const tokens = roleTokens(peer.identity.role)}
-							<option value={peer.sessionId}
-								>{peer.identity.label ?? tokens.label} · {shortSessionId(peer.sessionId)}</option
-							>
+							<option value={peer.sessionId}>
+								{peer.identity.label ?? tokens.label} · {shortSessionId(peer.sessionId)}
+							</option>
 						{/each}
 						<option value={CUSTOM_RECIPIENT}>Other (enter manually)</option>
 					</select>
@@ -324,7 +324,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 
@@ -353,7 +353,7 @@
 
 	.notify-picker {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -363,7 +363,7 @@
 		list-style: none;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 
@@ -379,7 +379,7 @@
 		margin: 4px 0 0;
 		text-transform: none;
 		letter-spacing: normal;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 400;
 		color: var(--text-3);
 	}
@@ -405,7 +405,7 @@
 		padding: 2px 7px;
 		background: var(--surface-2);
 		color: var(--text-1);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.notify-chip button {
@@ -440,7 +440,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.notify-picker__add {
@@ -469,14 +469,14 @@
 	.new-thread__notice {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 	}
 
 	.new-thread__error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -492,7 +492,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 

@@ -10,11 +10,13 @@
 </script>
 
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import type { FeatureDto, SettingValue } from '$lib/api/settings';
 	import { FEATURE_COPY } from '$lib/settings/featureCopy';
 	import FeatureToggleRow from './FeatureToggleRow.svelte';
 	import SettingRow from './SettingRow.svelte';
 	import SettingsSection from './SettingsSection.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 
 	interface Props {
 		features: FeatureDto[];
@@ -40,8 +42,10 @@
 </script>
 
 <SettingsSection title="Decisions" id="decisions" testId="decisions-settings">
-	{#snippet description()}
-		Applies to the next decision; nothing needs a restart.
+	{#snippet action()}
+		<Tooltip text="A change applies to the next decision; nothing needs a restart.">
+			<AppliesTag>Next decision</AppliesTag>
+		</Tooltip>
 	{/snippet}
 	{#if feature !== null}
 		<FeatureToggleRow

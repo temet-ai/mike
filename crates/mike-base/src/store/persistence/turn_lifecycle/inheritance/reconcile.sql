@@ -1,4 +1,4 @@
-WITH parent AS MATERIALIZED (
+WITH RECURSIVE parent AS MATERIALIZED (
   SELECT DISTINCT u.request_id FROM tools.uses u
   WHERE u.wire_tool_use_id = ANY($1::text[])
     AND u.tool_name IN ('Agent', 'Task', 'spawn_session', 'mcp__mike__spawn_session')
@@ -29,5 +29,12 @@ WITH parent AS MATERIALIZED (
            ELSE block.value END AS value) payload
       JOIN sessions.sessions s ON s.session_uuid::text = payload.value #>> '{launch,session}'
       WHERE du.tool_name IN ('spawn_session', 'mcp__mike__spawn_session')))
+), nested AS (
+  SELECT c.id FROM cand c
+  UNION
+  SELECT r.id FROM nested n
+   JOIN tools.uses u ON u.request_id = n.id
+   JOIN agents.dispatches d ON d.tool_use_id = u.id AND d.worker_producer_id IS NOT NULL
+   JOIN requests.requests r ON r.session_id = u.session_id AND r.claude_code_agent_id = d.worker_producer_id AND r.operator_turn_id IS NULL
 )
-SELECT DISTINCT c.id FROM cand c
+SELECT DISTINCT n.id FROM nested n

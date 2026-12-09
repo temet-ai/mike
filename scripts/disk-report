@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# disk-report — free disk and Claude Code session leftovers on each development machine,
+# for the morning report (scripts/morning-report.md) and for anyone asking where the disk
+# went. For each machine it prints the free space on its data volumes, when its build sweep
+# (cargo-sweep-all, which runs scripts/leftover-sweep first) last ran, and
+# leftover-sweep --dry-run: what has piled up since that run and the idle worktrees it keeps
+# because they hold uncommitted work. It reads only and removes nothing.
+#
+#   scripts/disk-report [--detail] [host:checkout ...]
+#
+# Without --detail each machine gets its free space, its sweep and one summary line;
+# --detail adds a line for every worktree and scratchpad folder that would go or is kept.
+#
+# Default machines: this one, mac:projects/temet/mike, infra:projects/mike and
+# deus:projects/temet/mike (checkouts relative to the remote home). A line starting
+# "PROBLEM" needs fixing: a volume under DISK_REPORT_FLOOR_GB (default 30, the build sweep's
+# floor) or a build sweep that has not run for 12 hours. Exit status 1 when any machine has one.
+set -u
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+floor="${DISK_REPORT_FLOOR_GB:-30}"
+detail=0
+hosts=()
+for arg in "$@"; do
+  case "${arg}" in
+    --detail) detail=1 ;;
+    *) hosts+=("${arg}") ;;
+  esac
+done
+(( ${#hosts[@]} )) || hosts=(":${root}" mac:projects/temet/mike infra:projects/mike deus:projects/temet/mike)
+
+# Runs on the machine itself with the checkout as $1 and the floor as $2.
+read -r -d '' probe <<'PROBE'
+checkout="$1" floor="$2" host="$(hostname -s 2>/dev/null || hostname)" seen=" "
+case "${checkout}" in /*) ;; *) checkout="${HOME}/${checkout}" ;; esac
+for path in / /mnt/data /System/Volumes/Data "${HOME}"; do
+  [ -d "${path}" ] || continue
+  df -Pk "${path}" 2>/dev/null | awk 'NR == 2 { print $6, int($4 / 1048576), $5 }'
+done | while read -r mount free pct; do
+  case "${seen}" in *" ${mount} "*) continue ;; esac
+  seen="${seen}${mount} "
+  if [ "${free}" -lt "${floor}" ]; then
+    echo "PROBLEM ${host}: ${mount} has ${free}G free (${pct} used), under the ${floor}G floor"
+  else
+    echo "${host}: ${mount} ${free}G free (${pct} used)"
+  fi
+done
+log=""
+for candidate in "${checkout}/.deploy/cargo-sweep.log" "${HOME}/.local/state/mike/cargo-sweep/sweep.log"; do
+  [ -f "${candidate}" ] && { [ -z "${log}" ] || [ "${candidate}" -nt "${log}" ]; } && log="${candidate}"
+done
+if [ -z "${log}" ]; then
+  if systemctl --user is-enabled -q mike-dev-cargo-sweep.timer 2>/dev/null ||
+    launchctl print "gui/$(id -u)/com.dawiddutoit.cargo-sweep" >/dev/null 2>&1; then
+    echo "${host}: build sweep installed; it has not run yet"
+  else
+    echo "PROBLEM ${host}: no build sweep installed (scripts/install-dev-timers, or scripts/install-cargo-sweep on a Mac)"
+  fi
+elif [ -z "$(find "${log}" -mmin -720 2>/dev/null)" ]; then
+  echo "PROBLEM ${host}: the build sweep has not run for 12 hours; last line of ${log}: $(tail -n 1 "${log}" | cut -c1-19)"
+else
+  echo "${host}: build sweep last ran $(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} ' "${log}" | tail -n 1 | cut -c1-19)"
+fi
+if [ -n "${log}" ]; then
+  last="$(grep 'leftover-sweep: .* worktree(s) (' "${log}" | tail -n 1)"
+  if [ -n "${last}" ]; then echo "${host}: last sweep run: ${last#*leftover-sweep: * }"; fi
+fi
+PROBE
+
+status=0
+for entry in "${hosts[@]}"; do
+  host="${entry%%:*}" checkout="${entry#*:}"
+  if [[ -z "${host}" ]]; then
+    out="$(bash -c "${probe}" probe "${checkout}" "${floor}"; "${root}/scripts/leftover-sweep" --dry-run)"
+  else
+    out="$(ssh -o ConnectTimeout=10 -o BatchMode=yes "${host}" bash -s -- "${checkout}" "${floor}" <<< "${probe}" &&
+      ssh -o ConnectTimeout=10 -o BatchMode=yes "${host}" bash -s -- --dry-run < "${root}/scripts/leftover-sweep")" ||
+      out="${out:-}"$'\n'"PROBLEM ${host}: could not be reached or the report failed there"
+  fi
+  if (( detail )); then
+    printf '%s\n' "${out}" | sed 's/^leftover-sweep: //'
+  else
+    printf '%s\n' "${out}" | grep -Ev '^leftover-sweep: [^ ]+ (would remove worktree|removed worktree|kept) ' | sed 's/^leftover-sweep: //'
+  fi
+  grep -q '^PROBLEM' <<< "${out}" && status=1
+done
+exit "${status}"

@@ -40,6 +40,13 @@ pub struct WiringArgs {
         help = "Wiring rules (default: .mike/structural/wiring.yml in the repository)"
     )]
     pub rules: Option<PathBuf>,
+    #[arg(
+        long = "fail-on",
+        value_name = "KIND",
+        value_parser = parse_kind,
+        help = "Exit with an error when a reported finding is of this kind (repeatable)"
+    )]
+    pub fail_on: Vec<Kind>,
 }
 
 #[derive(Serialize)]
@@ -59,17 +66,53 @@ pub fn run(args: StructuralArgs) -> Result<()> {
         .unwrap_or_else(|| root.join(RULES_PATH));
     let rules_text = std::fs::read_to_string(&rules_path)
         .with_context(|| format!("cannot read the wiring rules {}", rules_path.display()))?;
-    match &wiring.range {
-        Some(range) => {
-            let findings = introduced_by(&root, range, &rules_text)?;
-            print_report(range, true, &findings, wiring.json)
-        }
+    let (scope, findings) = match &wiring.range {
+        Some(range) => (range.as_str(), introduced_by(&root, range, &rules_text)?),
         None => {
             let files = snapshot::working_tree(&root)?;
             let rules = WiringRules::from_yaml(&rules_text)?;
-            print_report("whole tree", false, &check(&rules, &files), wiring.json)
+            ("whole tree", check(&rules, &files))
         }
+    };
+    print_report(scope, wiring.range.is_some(), &findings, wiring.json)?;
+    refuse_failing_kinds(&findings, &wiring.fail_on)
+}
+
+fn parse_kind(text: &str) -> Result<Kind, String> {
+    Kind::ALL
+        .into_iter()
+        .find(|kind| kind.as_str() == text)
+        .ok_or_else(|| {
+            let names: Vec<&str> = Kind::ALL.iter().map(|kind| kind.as_str()).collect();
+            format!(
+                "unknown kind {text:?}; expected one of {}",
+                names.join(", ")
+            )
+        })
+}
+
+fn refuse_failing_kinds(findings: &[WiringFinding], fail_on: &[Kind]) -> Result<()> {
+    let failing: Vec<String> = findings
+        .iter()
+        .filter(|finding| fail_on.contains(&finding.kind))
+        .map(|finding| {
+            format!(
+                "{} {}:{} {}",
+                finding.kind.as_str(),
+                finding.path,
+                finding.line,
+                finding.name
+            )
+        })
+        .collect();
+    if failing.is_empty() {
+        return Ok(());
     }
+    bail!(
+        "{} wiring finding(s) of a --fail-on kind: {}",
+        failing.len(),
+        failing.join("; ")
+    )
 }
 
 fn introduced_by(root: &Path, range: &str, rules_text: &str) -> Result<Vec<WiringFinding>> {

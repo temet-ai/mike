@@ -1,14 +1,10 @@
-<script module lang="ts">
-	import type { DetailMetrics, SessionMatchInfo } from './sessionRowTypes';
-	// eslint-disable-next-line no-import-assign -- false positive: re-exporting an imported type from a `<script module>` block trips this rule regardless of syntax (bare, `from`-form, or aliased all reproduce it) since the type-only export is erased at runtime and never actually reassigns the import binding.
-	export type { DetailMetrics, SessionMatchInfo };
-</script>
-
 <script lang="ts">
+	import type { DetailMetrics, SessionMatchInfo } from './sessionRowTypes';
 	import { ChevronDown, Inbox } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import { deriveSessionActivity } from '$lib/sessionActivity';
+	import { deriveSessionActivity, sessionLifecycleLabel } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
+	import { sessionDisplayName } from '$lib/sessionName';
 	import { operatorPromptText } from '$lib/sessionPrompt';
 	import { formatClockLabel, formatClockAbsolute, formatCount } from '$lib/time';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
@@ -25,6 +21,8 @@
 		onHoverIntent: (sessionId: string) => void;
 		onHoverCancel: (sessionId: string) => void;
 		onTogglePin: (session: SessionSummary) => void;
+		/** The names the surrounding group heading already shows; an untitled row named after one stays unnamed. */
+		groupNames?: readonly (string | null | undefined)[];
 		matchInfo?: SessionMatchInfo | null;
 		matchExpanded?: boolean;
 		onToggleMatchExpand?: (sessionId: string) => void;
@@ -38,6 +36,7 @@
 		onHoverIntent,
 		onHoverCancel,
 		onTogglePin,
+		groupNames = [],
 		matchInfo = null,
 		matchExpanded = false,
 		onToggleMatchExpand
@@ -47,11 +46,22 @@
 	const activity = $derived(deriveSessionActivity(s, wsEvent, now));
 	const status = $derived(activity.status);
 	const isLive = $derived(activity.isLive);
+	/** The server's lifecycle word (active, open, idle, or "ended (reason)"), not derived from the last request. */
+	const lifecycleLabel = $derived(sessionLifecycleLabel(s));
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
-	const hasPrompt = $derived(prompt.length > 0);
-	const headline = $derived(hasTitle ? (s.title ?? '') : hasPrompt ? prompt : shortSessionId(s.id));
-	const headlineIsId = $derived(!hasTitle && !hasPrompt);
+	/** The session's one name (title, else its folder), the same as the palette and the page header. */
+	const displayName = $derived(sessionDisplayName(s));
+	/** No title or prompt headline, and the folder name would only repeat the id column or the group heading. */
+	const nameIsRedundant = $derived(
+		!hasTitle && (displayName === shortSessionId(s.id) || groupNames.includes(displayName))
+	);
+	/** An unnamed row shows its first prompt line; with no prompt either, a muted "untitled". */
+	const headline = $derived(nameIsRedundant ? '' : displayName);
+	const headlineIsPlaceholder = $derived(nameIsRedundant);
+	const headlineText = $derived(headline || 'untitled');
+	/** Only a row that needs a look carries a status square: error, streaming or live. */
+	const showStatusDot = $derived(status.kind !== 'complete' || isLive);
 	const pendingInboxCount = $derived(s.pending_inbox_count ?? 0);
 	const dm = $derived(detail);
 	const dmReady = $derived(dm !== undefined && !dm.loading && !dm.error);
@@ -92,22 +102,35 @@
 	<a
 		href={resolve(`sessions/${encodeURIComponent(s.id)}` as const)}
 		class="ssn-row"
-		aria-label={`${headline}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
+		aria-label={`${headlineText}, ${lifecycleLabel ?? status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
 	>
-		<Tooltip text={status.label}>
-			{#snippet child({ props })}
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<span
-					{...props}
-					class="ssn-dot ssn-dot--{status.kind}"
-					class:ssn-dot--live={isLive}
-					aria-hidden="true"
-					tabindex={-1}
-				></span>
-			{/snippet}
-		</Tooltip>
+		{#if showStatusDot}
+			<Tooltip text={status.label}>
+				{#snippet child({ props })}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<span
+						{...props}
+						class="ssn-dot ssn-dot--{status.kind}"
+						class:ssn-dot--live={isLive}
+						aria-hidden="true"
+						tabindex={-1}
+					></span>
+				{/snippet}
+			</Tooltip>
+		{:else}
+			<span class="ssn-dot-slot" aria-hidden="true"></span>
+		{/if}
 		<span class="ssn-headline">
-			<span class="ssn-headline-text" class:ssn-headline-text--id={headlineIsId}>{headline}</span>
+			<span class="ssn-headline-text" class:ssn-headline-text--placeholder={headlineIsPlaceholder}>
+				{headlineText}
+			</span>
+			<span
+				class="ssn-lifecycle ssn-lifecycle--{activity.lifecycle ?? 'unknown'}"
+				data-lifecycle={activity.lifecycle ?? undefined}
+				title={lifecycleLabel ?? undefined}
+			>
+				{lifecycleLabel ?? ''}
+			</span>
 			{#if pendingInboxCount > 0}
 				<Tooltip
 					text={`${pendingInboxCount} pending ${pendingInboxCount === 1 ? 'message' : 'messages'} waiting for delivery to this session`}
@@ -121,15 +144,17 @@
 				</Tooltip>
 			{/if}
 		</span>
-		<span class="ssn-req"
-			>{formatCount(s.request_count)}<span class="ssn-req-unit">{' req'}</span></span
-		>
-		<span class="ssn-clock ssn-clock--first" title={formatClockAbsolute(s.first_seen)}
-			><span class="ssn-clock-label">{'Started '}</span>{formatClockLabel(s.first_seen, now)}</span
-		>
-		<span class="ssn-clock ssn-clock--last" title={formatClockAbsolute(s.last_seen)}
-			><span class="ssn-clock-label">{'Active '}</span>{formatClockLabel(s.last_seen, now)}</span
-		>
+		<span class="ssn-req">
+			{formatCount(s.request_count)} <span class="ssn-req-unit">req</span>
+		</span>
+		<span class="ssn-clock ssn-clock--first" title={formatClockAbsolute(s.first_seen)}>
+			<span class="ssn-clock-label">Started</span>
+			{formatClockLabel(s.first_seen, now)}
+		</span>
+		<span class="ssn-clock ssn-clock--last" title={formatClockAbsolute(s.last_seen)}>
+			<span class="ssn-clock-label">Active</span>
+			{formatClockLabel(s.last_seen, now)}
+		</span>
 		<span class="ssn-id-cell">
 			<span class="ssn-id-text">{shortSessionId(s.id)}</span>
 			<span class="ssn-id-text-full">{s.id}</span>
@@ -152,17 +177,18 @@
 				<span>STATUS <b class="ssn-detail-{status.kind}">{status.label}</b></span>
 				<span>IN <b>{dmReady ? formatCount(dm?.inTokens ?? null) : '—'}</b></span>
 				<span>OUT <b>{dmReady ? formatCount(dm?.outTokens ?? null) : '—'}</b></span>
-				<span
-					>CACHE <b class="ssn-detail-cache"
-						>{dmReady && dm?.cachePct !== null ? `${dm?.cachePct}%` : '—'}</b
-					></span
-				>
-				<span
-					>COST
-					<b title={costTitle}>{dmReady ? dm?.costStr : '—'}</b
-					>{#if dmReady && dm?.costEstimated && dm.costStr !== '—'}
-						<i class="ssn-detail-cost-note">estimate</i>{/if}</span
-				>
+				<span>
+					CACHE <b class="ssn-detail-cache">
+						{dmReady && dm?.cachePct !== null ? `${dm?.cachePct}%` : '—'}
+					</b>
+				</span>
+				<span>
+					COST
+					<b title={costTitle}>
+						{dmReady ? dm?.costStr : '—'}
+					</b>{#if dmReady && dm?.costEstimated && dm.costStr !== '—'}
+						<i class="ssn-detail-cost-note">estimate</i>{/if}
+				</span>
 				<span>STOP <b class="ssn-detail-{status.kind}">{stopDisplay}</b></span>
 			</div>
 		</div>
@@ -235,18 +261,6 @@
 		background: var(--surface-2);
 	}
 
-	.ssn-row-wrap::before {
-		content: '';
-		position: absolute;
-		inset-block: 0;
-		left: 0;
-		width: 2px;
-		background: linear-gradient(180deg, var(--data-teal-fg), var(--data-teal-border));
-		opacity: var(--rev);
-		transform: scaleY(var(--rev));
-		transform-origin: center;
-		pointer-events: none;
-	}
 	.ssn-row {
 		display: grid;
 		grid-template-columns: 14px minmax(0, 1fr) 70px 110px 110px 190px;
@@ -269,8 +283,11 @@
 		justify-self: center;
 		flex-shrink: 0;
 	}
-	.ssn-dot--complete {
-		background: var(--status-success-fg);
+	.ssn-dot-slot {
+		width: 7px;
+		height: 7px;
+		justify-self: center;
+		flex-shrink: 0;
 	}
 	.ssn-dot--error {
 		background: var(--status-danger-fg);
@@ -298,12 +315,34 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.ssn-headline-text--id {
-		font-family: var(--font-mono);
+	/* A session with no title: its first prompt line, faint; the id is in its own column. */
+	.ssn-headline-text--placeholder {
 		font-weight: 400;
 		color: var(--text-3);
 	}
+	/* A fixed-width slot, so a state change repaints the word and moves nothing. */
+	.ssn-lifecycle {
+		flex: 0 0 24ch;
+		order: 2;
+		margin-left: auto;
+		text-align: right;
+		font-size: var(--text-label);
+		color: var(--text-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ssn-lifecycle--active {
+		color: var(--status-success-fg);
+	}
+	.ssn-lifecycle--open {
+		color: var(--text-2);
+	}
+	.ssn-lifecycle--ended {
+		color: var(--text-faint);
+	}
 	.ssn-mail-badge {
+		order: 1;
 		flex-shrink: 0;
 		font-variant-numeric: tabular-nums;
 	}
@@ -367,7 +406,8 @@
 			align-items: start;
 			padding: var(--space-2, 8px) var(--space-4, 16px);
 		}
-		.ssn-dot {
+		.ssn-dot,
+		.ssn-dot-slot {
 			grid-area: dot;
 			margin-top: 5px;
 		}

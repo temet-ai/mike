@@ -17,52 +17,11 @@ pub(super) async fn boot_proxy(
     database_url: &str,
     mailbox_stale_minutes: i64,
 ) -> anyhow::Result<(String, CancellationToken)> {
-    let tmp = tempfile::TempDir::new()?;
-    let toml_path = tmp.path().join("config.toml");
-    std::fs::write(
-        &toml_path,
-        format!(
-            "persist_enabled = true\ndatabase_url = \"{database_url}\"\nmailbox_stale_minutes = {mailbox_stale_minutes}\n"
-        ),
-    )?;
-
-    let base = figment::Figment::from(figment::providers::Serialized::defaults(
-        ProxyConfig::default(),
-    ))
-    .merge(figment::providers::Toml::file(&toml_path));
-    let mut config: ProxyConfig = base
-        .extract()
-        .map_err(|e| anyhow::anyhow!("mailbox staleness e2e proxy config extract: {e}"))?;
-    config.proxy_listen_addr = "127.0.0.1:0".to_string();
-    config.inspect_listen_addr = "127.0.0.1:0".to_string();
-    config.upstream_url = "http://127.0.0.1:1".to_string();
-
-    let state = AppState::new(config).await?;
-    let shutdown = state.shutdown();
-
-    let proxy_listener = TcpListener::bind("127.0.0.1:0").await?;
-    let proxy_app = proxy_router(state.clone());
-    let proxy_shutdown = shutdown.clone();
-    tokio::spawn(async move {
-        axum::serve(proxy_listener, proxy_app)
-            .with_graceful_shutdown(async move { proxy_shutdown.cancelled().await })
-            .await
-            .ok();
-    });
-
-    let inspect_listener = TcpListener::bind("127.0.0.1:0").await?;
-    let inspect_addr: SocketAddr = inspect_listener.local_addr()?;
-    let inspect_app = inspect_router_on(state.clone(), inspect_listener.local_addr()?);
-    let inspect_shutdown = shutdown.clone();
-    tokio::spawn(async move {
-        axum::serve(inspect_listener, inspect_app)
-            .with_graceful_shutdown(async move { inspect_shutdown.cancelled().await })
-            .await
-            .ok();
-    });
-    tokio::task::yield_now().await;
-
-    Ok((format!("http://{inspect_addr}"), shutdown))
+    boot_proxy_with_toml(
+        database_url,
+        &format!("mailbox_stale_minutes = {mailbox_stale_minutes}\n"),
+    )
+    .await
 }
 
 pub(super) async fn seed_session(pool: &PgPool, session_uuid: uuid::Uuid) -> anyhow::Result<()> {
@@ -89,12 +48,26 @@ pub(super) async fn boot_proxy_with_delivery_ttl(
     mailbox_stale_minutes: i64,
     mailbox_delivery_ttl_minutes: i64,
 ) -> anyhow::Result<(String, CancellationToken)> {
+    boot_proxy_with_toml(
+        database_url,
+        &format!(
+            "mailbox_stale_minutes = {mailbox_stale_minutes}\nmailbox_delivery_ttl_minutes = {mailbox_delivery_ttl_minutes}\n"
+        ),
+    )
+    .await
+}
+
+async fn boot_proxy_with_toml(
+    database_url: &str,
+    mailbox_settings: &str,
+) -> anyhow::Result<(String, CancellationToken)> {
     let tmp = tempfile::TempDir::new()?;
     let toml_path = tmp.path().join("config.toml");
     std::fs::write(
         &toml_path,
         format!(
-            "persist_enabled = true\ndatabase_url = \"{database_url}\"\nmailbox_stale_minutes = {mailbox_stale_minutes}\nmailbox_delivery_ttl_minutes = {mailbox_delivery_ttl_minutes}\n"
+            "persist_enabled = true\ndatabase_url = \"{database_url}\"\nmailbox_send_answer_ms = {}\n{mailbox_settings}",
+            crate::db_helpers::MAIL_WRITER_ANSWER_MS
         ),
     )?;
 
@@ -175,7 +148,7 @@ pub(super) async fn queue_message(
 ) -> anyhow::Result<uuid::Uuid> {
     let resp = client
         .post(format!("{inspect_url}/api/sessions/{to_session}/message"))
-        .json(&json!({"message": message}))
+        .json(&json!({"message": message, "unsigned": true}))
         .send()
         .await?;
     anyhow::ensure!(

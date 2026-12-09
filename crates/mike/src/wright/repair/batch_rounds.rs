@@ -1,11 +1,13 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use serde_json::json;
 
+use super::batch::limited;
 use super::batch_blame::attribute;
 use super::batch_git::{self, Commit, locate, trailer_id};
 use super::batch_land::{BatchEnd, Gated, Lander, Lost, split_fixes};
+use super::batch_mail::tell_operator;
 use super::feedback::{OUTPUT_TAIL, tail_of};
-use super::land::Candidate;
+use super::land::{Candidate, Landed};
 use super::perf::{PERF_BRIEF, Perf};
 use super::port::{RepairEngineer, RepairJob, RepairRun};
 use super::prepare::{changed_files, refusal};
@@ -95,6 +97,41 @@ where
     R: CommandRunner,
     E: RepairEngineer,
 {
+    pub(super) async fn hold(
+        &self,
+        to: &'static str,
+        reason: String,
+    ) -> Result<BatchEnd, PersistError> {
+        let (ctx, id) = (self.ctx, self.row.id);
+        let branches = self.parked_branches().await;
+        let current = branches
+            .last()
+            .map_or(self.current_branch(), String::as_str);
+        self.advance(BatchUpdate {
+            to,
+            from: &[batch_states::CLOSED, batch_states::GATING],
+            branch: Some(current.to_owned()),
+            branches: Some(branches.clone()),
+            reason: Some(reason.clone()),
+            ..BatchUpdate::default()
+        })
+        .await?;
+        tracing::warn!(batch = id, state = to, %reason, "wright repair: the day's batch was not landed");
+        tell_operator(&ctx.persist, &self.row, to, &reason, current).await;
+        Ok(BatchEnd::Held)
+    }
+
+    async fn parked_branches(&self) -> Vec<String> {
+        let (ctx, id) = (self.ctx, self.row.id);
+        match worktree::park_held(&ctx.runner, &ctx.repo, id, &self.branches).await {
+            Ok(parked) => parked,
+            Err(e) => {
+                tracing::warn!(batch = id, error = %e, "wright repair: the held batch's branch could not be moved aside");
+                self.branches.clone()
+            }
+        }
+    }
+
     pub(super) async fn settle_refusal(
         &mut self,
         cand: Candidate,
@@ -135,6 +172,7 @@ where
                 not_started: None,
                 failure: None,
                 perf,
+                ..
             } => Ok(perf),
             RepairRun {
                 failure: Some(why), ..
@@ -157,7 +195,14 @@ where
         }
         let perf = match self.run_round(round, output).await? {
             Ok(perf) => perf,
-            Err(why) => return Ok(self.round_failed(round, &why)),
+            Err(why) => {
+                if let Some(until) = limited(self.ctx).await? {
+                    let reason =
+                        format!("{why}; the batch waits for the Claude limit until {until}");
+                    return Ok(Round::Stop(self.stalled(&reason).await?));
+                }
+                return Ok(self.round_failed(round, &why));
+            }
         };
         let Some(sha) = self.commit_round_change(round, cand, &perf).await else {
             return Ok(Round::Idle);
@@ -325,6 +370,7 @@ where
             .into_iter()
             .map(|(fix, _)| Lost {
                 fix,
+                rebuild: false,
                 reason: "reverted from the day's branch: the push hook's output names its files"
                     .to_owned(),
             })
@@ -373,5 +419,21 @@ where
             }
             other => Ok(other),
         }
+    }
+
+    pub(super) async fn settle_merged(
+        &self,
+        merged: &[(BatchFix, String)],
+        main: &str,
+    ) -> Result<BatchEnd, PersistError> {
+        self.remap(merged).await?;
+        let note = format!(
+            "every fix of the day is already on main {main}, merged there by another branch, so there was nothing to gate"
+        );
+        let landed = Landed {
+            merge_sha: main.to_owned(),
+            note: Some(note),
+        };
+        self.finish(landed).await
     }
 }

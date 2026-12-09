@@ -99,15 +99,19 @@ the guard added in full, the full outcome sentence and a link to the turn. Used 
 					size="sm"
 					disabled={busy}
 					aria-busy={busy && clicked === 'right'}
-					onclick={() => void label('right')}>Right</Button
+					onclick={() => void label('right')}
 				>
+					Right
+				</Button>
 				<Button
 					variant="outline"
 					size="sm"
 					disabled={busy}
 					aria-busy={busy && clicked === 'wrong'}
-					onclick={() => void label('wrong')}>Wrong</Button
+					onclick={() => void label('wrong')}
 				>
+					Wrong
+				</Button>
 			{:else}
 				<span class="gwb-later">Ask once judged</span>
 			{/if}
@@ -115,9 +119,9 @@ the guard added in full, the full outcome sentence and a link to the turn. Used 
 	</div>
 	<p class="gwb-src">
 		<span>{wake.arm === 'wake' ? 'Woke the model' : 'Added a note to the reply'}</span>
-		{#if showSession}<span
-				>· in <a class="gwb-link" href={wake.sessionHref}>{wake.sessionTitle}</a></span
-			>{/if}
+		{#if showSession}<span>
+				· in <a class="gwb-link" href={wake.sessionHref}>{wake.sessionTitle}</a>
+			</span>{/if}
 		{#if when}<span>· {when}</span>{/if}
 		{#if repeats > 0}<span>· {repeats + 1} times in one turn, one answer covers all</span>{/if}
 		{#if tag}<span class="gwb-tag"><Badge variant={tag.variant}>{tag.text}</Badge></span>{/if}
@@ -137,9 +141,9 @@ the guard added in full, the full outcome sentence and a link to the turn. Used 
 				</EvalQuote>
 				<p class="gwb-outcome">{outcomeText}</p>
 				<div class="gwb-links">
-					<a class="gwb-link" href={wake.turnHref}
-						>Open the turn<ArrowUpRight size={12} aria-hidden="true" /></a
-					>
+					<a class="gwb-link" href={wake.turnHref}>
+						Open the turn<ArrowUpRight size={12} aria-hidden="true" />
+					</a>
 				</div>
 			</div>
 		</div>

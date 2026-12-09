@@ -13,6 +13,7 @@ pub async fn embed_turn(
     turn_id: i64,
 ) -> Result<(), PersistError> {
     if !embedding_service.is_available() {
+        handle.note_turn_embed_owed();
         return Ok(());
     }
     let Some(row) = handle.get_turn_for_embedding(turn_id).await? else {
@@ -20,11 +21,20 @@ pub async fn embed_turn(
     };
     let has_text =
         !row.user_prompt.trim().is_empty() || !row.final_assistant_text.trim().is_empty();
-    let outcome = embed_and_write_chunks(handle, embedding_service, vec![row]).await?;
-    if outcome.written > 0 || !has_text {
-        handle.mark_turns_embedded(&[turn_id]).await?;
+    let outcome = embed_and_write_chunks(handle, embedding_service, vec![row]).await;
+    match outcome {
+        Ok(outcome) if outcome.written > 0 || !has_text => {
+            handle.mark_turns_embedded(&[turn_id]).await
+        }
+        Ok(_) => {
+            handle.note_turn_embed_owed();
+            Ok(())
+        }
+        Err(error) => {
+            handle.note_turn_embed_owed();
+            Err(error)
+        }
     }
-    Ok(())
 }
 
 pub struct EmbedWriteOutcome {
@@ -263,7 +273,10 @@ pub async fn record_prompt_kind_classification(
         return None;
     }
     let persist = persist?;
-    let db_id = input.session_db_id?;
+    let Some(db_id) = input.session_db_id else {
+        mark_missed(persist, input.session_id);
+        return None;
+    };
     let class = classify_prompt(&PromptInput {
         text: input.human_prompt,
         last_user_message: Some(input.last_user_message),
@@ -282,6 +295,7 @@ pub async fn record_prompt_kind_classification(
             error = %e,
             "prompt_kind classification write failed (non-fatal)"
         );
+        mark_missed(persist, input.session_id);
         return None;
     }
     Some(RecordedPrompt {
@@ -289,6 +303,12 @@ pub async fn record_prompt_kind_classification(
         request_id,
         session_db_id: db_id,
     })
+}
+
+fn mark_missed(persist: &PersistHandle, session_id: &str) {
+    if let Ok(session) = uuid::Uuid::parse_str(session_id) {
+        persist.classification_missed(session);
+    }
 }
 
 #[cfg(test)]

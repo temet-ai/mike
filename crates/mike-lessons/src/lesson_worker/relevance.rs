@@ -8,6 +8,8 @@ use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::outcome;
 
+const EMBED_NOW_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 async fn refresh_outcomes(
     relevance: &LessonRelevance,
     persist: &PersistHandle,
@@ -50,6 +52,36 @@ pub async fn refresh(
     };
     let pending = relevance.take_pending(&model, changed).await;
     embed_pending_queries(relevance, service, &model, pending).await;
+}
+
+pub async fn embed_now(
+    relevance: &LessonRelevance,
+    service: &EmbeddingService,
+    query: &str,
+) -> bool {
+    if query.is_empty() || !service.is_available() {
+        return false;
+    }
+    let Some((key, text)) = relevance.query_to_embed(query).await else {
+        return true;
+    };
+    let model = format!("{}:{}", service.url(), service.model_name());
+    let Some(vector) = embed_in_time(service, &text).await else {
+        return false;
+    };
+    let current = format!("{}:{}", service.url(), service.model_name());
+    relevance.cache_query(&current, &model, key, vector).await
+}
+
+async fn embed_in_time(service: &EmbeddingService, text: &str) -> Option<Vec<f32>> {
+    tokio::time::timeout(EMBED_NOW_TIMEOUT, service.embed_query(text))
+        .await
+        .map_err(|_| "no answer in time".to_owned())
+        .and_then(|answer| answer.map_err(|error| error.to_string()))
+        .inspect_err(|error| {
+            tracing::warn!(%error, "prompt not embedded; matching lessons by words");
+        })
+        .ok()
 }
 
 async fn load_changed_vectors(

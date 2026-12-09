@@ -2,20 +2,18 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect } from 'storybook/test';
 	import WorkersPage from './+page.svelte';
-	import { userEvent, waitFor, within } from 'storybook/test';
 	import type { FeatureDto, SettingMeta, SyncStatusDto } from '$lib/api/settings';
 	import type { OpenRouterUsageDto } from '$lib/api/usage';
 	import type { WorkersPageData } from './+page';
+	import type { HealthWorkerRecord } from '$lib/types';
 	import { ALARMS, BUNDLES } from '$lib/test-support/judgesFixtures';
 
 	const FEATURES: FeatureDto[] = [
 		{ key: 'lesson_worker', enabled: true, scope: 'global', applies: 'live_disable' },
 		{ key: 'harvester', enabled: true, scope: 'global', applies: 'immediate' },
 		{ key: 'retention_sweep', enabled: true, scope: 'global', applies: 'live_disable' },
-		{ key: 'codex_diagnostic_capture', enabled: false, scope: 'global', applies: 'immediate' },
 		{ key: 'db_resync', enabled: true, scope: 'global', applies: 'on_restart' }
 	];
-	const featureWrites: { key: string; enabled: boolean }[] = [];
 
 	const OPENROUTER_USAGE: OpenRouterUsageDto = {
 		configured: true,
@@ -175,6 +173,34 @@
 	};
 	const ALARM_LIST = [UNCLAIMED_ALARM, ...ALARMS];
 
+	/**
+	 * This machine's worker records: the lesson worker's last pass failed, the retention sweep is off
+	 * until the next restart while its switch is on, and the resync worker waits for its next pass.
+	 */
+	const WORKERS: HealthWorkerRecord[] = [
+		{
+			worker: 'lesson_worker',
+			role: null,
+			status: 'failing',
+			reason: null,
+			last_finished_at: '2026-12-08T03:00:00Z'
+		},
+		{
+			worker: 'retention_sweep',
+			role: null,
+			status: 'off',
+			reason: 'disabled_setting',
+			last_finished_at: '2026-12-07T04:00:00Z'
+		},
+		{
+			worker: 'resync_worker',
+			role: null,
+			status: 'idle',
+			reason: null,
+			last_finished_at: '2026-12-08T06:10:00Z'
+		}
+	];
+
 	function buildData(): WorkersPageData {
 		return {
 			features: FEATURES,
@@ -185,7 +211,8 @@
 			syncStatusError: null,
 			alarms: { total: ALARM_LIST.length, limit: 100, offset: 0, alarms: ALARM_LIST },
 			alarmsError: null,
-			bundles: BUNDLES
+			bundles: BUNDLES,
+			workers: WORKERS
 		};
 	}
 
@@ -209,10 +236,11 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					enabled = JSON.parse(init.body).enabled ?? true;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = FEATURES.find((f) => f.key === key);
-			featureWrites.push({ key, enabled });
 			return json({
 				key,
 				enabled,
@@ -226,7 +254,9 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					value = JSON.parse(init.body).value;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = SETTINGS.find((s) => s.key === key);
 			if (existing)
@@ -263,7 +293,6 @@
 	name="Default"
 	loaders={[
 		async () => {
-			featureWrites.length = 0;
 			globalThis.fetch = fetchStub as typeof globalThis.fetch;
 			return {};
 		}
@@ -313,20 +342,24 @@
 		await expect(retentionSwitch).not.toBeNull();
 		await expect(retentionSwitch?.getAttribute('aria-checked')).toBe('true');
 
-		const captureSwitch = within(canvasElement).getByRole('switch', {
-			name: 'Enable Codex diagnostic capture'
-		});
-		await expect(captureSwitch).not.toBeChecked();
-		await expect(canvasElement.textContent).toContain('4 MiB/exchange, 32 MiB/session and 256 MiB');
-		await expect(canvasElement.textContent).toContain('normal activity remains available when off');
-		await userEvent.click(captureSwitch);
-		await waitFor(() => expect(captureSwitch).toBeChecked());
-		await expect(featureWrites).toContainEqual({ key: 'codex_diagnostic_capture', enabled: true });
-		await expect(canvasElement.textContent).toContain('Complete or refused');
-		await expect(canvasElement.textContent).toContain('Existing evidence expires');
-		await userEvent.click(captureSwitch);
-		await waitFor(() => expect(captureSwitch).not.toBeChecked());
-		await expect(featureWrites).toContainEqual({ key: 'codex_diagnostic_capture', enabled: false });
+		const marks = new Map(
+			[...canvasElement.querySelectorAll<HTMLElement>('[data-slot="worker-card-status"]')].map(
+				(mark) => [mark.textContent?.trim(), mark.getAttribute('data-tone')]
+			)
+		);
+		// The harvester keeps no worker record, so three of the four cards carry a mark.
+		await expect([...marks.entries()]).toEqual([
+			['failing', 'danger'],
+			['off until restart', 'quiet'],
+			['idle', 'quiet']
+		]);
+		// The mark sits on the title's line, after the title, apart from the switch and its hint.
+		const status = canvasElement.querySelector('[data-slot="worker-card-status"]') as HTMLElement;
+		await expect(status.closest('.wc-actions')).toBeNull();
+		const title = status.closest('section')?.querySelector('.panel-hd') as HTMLElement;
+		await expect(status.getBoundingClientRect().left).toBeGreaterThan(
+			title.getBoundingClientRect().right
+		);
 
 		await expect(canvasElement.textContent).toContain('Relation detector');
 		await expect(canvasElement.textContent).toContain('Lesson relations: enabled');

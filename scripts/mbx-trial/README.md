@@ -22,11 +22,8 @@ the test binaries goes through the store and nextest only runs them. `build` wit
 `MIKE_BUILD_IDENTITY=git` (`make install`, the release scripts) stays on plain cargo,
 which embeds the commit through build.rs; the deploy build stamps it instead (below).
 Every uncached subcommand stays on plain cargo, because mbx runs what it does not cache
-as plain cargo inside its own directory. Agents check and test through `scripts/cx
-check` and `scripts/cx test` (a project hook refuses raw cargo builds), a deploy runs
-once per landed change, not after each step, and heavy builds queue one at a time on
-the machine's build lock, at the lowest priority on half the processors
-(`scripts/lib/heavy-build.sh`). Plain cargo is refused
+as plain cargo inside its own directory. Heavy builds take a turn through the machine-wide build gate
+and run at low priority on half the processors (temet-work's build gate, through `scripts/lib/heavy-build.sh`). Plain cargo is refused
 in an `mbx-*` directory, and `MIKE_BUILD_CACHE=cargo` forces plain cargo. What
 follows describes the explicit form, `MIKE_BUILD_CACHE=mbx` with a named directory,
 which the default uses under the hood.
@@ -91,9 +88,10 @@ cannot interfere with desktop work.
 
 ## Deploy builds
 
-`scripts/deploy-proxy.sh` builds mike through mbx into `target/mbx-deploy`, under
-`nice -n 19 ionice -c 3`, and skips the build when the live binary was deployed from
-HEAD and reports it (`.deploy/mike.deployed.commit` and `.deploy/mike.deployed.profile`).
+`scripts/deploy-proxy.sh` checks out the HEAD it started from in `.claude/worktrees/deploy`
+and builds mike there through mbx into `target/mbx-deploy`, as a deploy build of the build gate
+(temet-work's gate through `scripts/lib/heavy-build.sh`: its own slot, `build-deploy.slice`, nice 10).
+It skips the build when the live binary was deployed from HEAD and reports it (`.deploy/mike.deployed.commit` and `.deploy/mike.deployed.profile`).
 The identity problem is solved outside the cached units: `crates/mike-base`
 (`change_log/build.rs`) holds a 256-byte slot that opens with
 `MIKE-BUILD-STAMP-SLOT-V1:`, and `current_build()` reads it with a volatile read.
@@ -108,11 +106,31 @@ and checks without a cutover; `MIKE_DEPLOY_BUILD_CACHE=cargo` returns to plain c
 
 `scripts/test-cx-build-cache` checks this without building anything.
 
+## 23 November 2026: a deploy shipped a binary without its newest migration
+
+Commit f39a107ea added one migration file. The deploy restored crate `mike` from the store
+(`1 hits, 1 misses`), the binary reported the right commit, and it embedded the migrations of the
+commit before. `sqlx::migrate!` reads the folder itself; on stable Rust it cannot tell rustc it
+did, so rustc's dep-info lists only the files it `include_str!`s, and a new file changes no
+input mbx keys the crate on. Plain cargo was not affected: `rerun-if-changed` on the folder
+reruns the build script, and cargo then recompiles the crate. `crates/mike/build.rs` now hashes every file in the folder, by
+name and bytes (`crates/mike/src/migrations_digest.rs`), and passes it to the compile as
+`MIKE_MIGRATIONS_DIGEST`; `crates/mike/src/embedded_migrations.rs`, which holds the
+`migrate!`, reads it with `env!`, so the digest is an input of the crate's key.
+
+`mike --list-embedded-migrations` prints the digest and the embedded versions, and
+`scripts/lib/migration-guard.sh` compares them with the source's files. `deploy-proxy.sh`
+refuses a staged binary that differs and rebuilds when the live binary reports HEAD but not
+HEAD's migrations; `deploy-archive-build.sh` and `deploy-release-build` refuse such a build
+before anything is installed. `scripts/test-migration-guard` checks the guard.
+
 ## Infra deploy builds
 
-infra (aarch64) never builds Rust. `scripts/deploy-infra [--sha <commit>]` builds one
-commit on omit, copies the archives to `infra:~/mike-deploy/<short>/` and runs
-`scripts/deploy-release-build --local` there (`--build-only` stops after the build). It
+infra (aarch64) never builds Rust; deus builds the ARM64 deploy. `scripts/deploy-infra
+[--sha <commit>]`, run on omit, queues the commit on deus and returns; deus runs
+`scripts/deploy-arm-local`, which builds natively (with its own mbx, cargo-zigbuild and
+zig, on all four processors), installs the build on deus, copies the archives to
+`infra:~/mike-deploy/<short>/` and runs `scripts/deploy-release-build --local` there. It
 builds with `scripts/build-local-release aarch64-unknown-linux-gnu --deploy`, which differs
 from a release build in three ways, and only for a deploy:
 
@@ -120,7 +138,7 @@ from a release build in three ways, and only for a deploy:
   (thin LTO);
 - through mbx into `target/mbx-deploy-<target>` of the `deploy-<target>` worktree, via
   cargo-zigbuild with `CARGO` set to the cargo shim (`mbx_cargo_shim`), on half the
-  processors under the build lock, where a release runs one job on plain cargo;
+  processors, where a release runs one job on plain cargo;
 - `SOURCE_DATE_EPOCH` is kept out of the compile, because `build_identity.rs` reruns on
   it. mike compiles with the fixed `mbx-build` identity and is stamped with the commit;
   mike-mcp has no stamp slot and no workspace dependency, so it compiles with the commit's
@@ -168,15 +186,11 @@ the first two. What is left is the crates above the change, which no cache can s
   stops when available memory falls under 5 GB.
 - `two-at-once.sh` starts the same two builds together and records both times and
   the lowest available memory; it stops when a `STOP` file appears in its output
-  folder or memory falls under 5 GB. Run it once, when no seat is building. It
-  decides whether two builds in one checkout, each in its own directory, finish
-  sooner and stay within memory compared with the same two queued behind one
-  lock; if they do, seats can be moved to their own directories.
+  folder or memory falls under 5 GB.
 
 ## 6 October 2026: why the first build did not store crate `mike`
 
-**Cause found in mbx's documentation, not yet proven by a recorded build.**
-mbx's default `learned_incremental = true` (docs/incremental.md in
+**Cause.** mbx's default `learned_incremental = true` (docs/incremental.md in
 jdx/mr-boxington) compiles a workspace crate whose source has changed since the
 checkout's last recorded build with private incremental state, and never stores
 that result in the shared store. In a fleet checkout crate `mike` always counts
@@ -207,32 +221,9 @@ each time, `MBX_SUMMARY=full`; cheap enough to run whatever the memory):
 So the edited crate is stored only with the setting off: with the default, a
 restore starts at the fourth build (the pattern seen for crate `mike`), with the
 setting off at the third build, one build earlier, and the edit build itself
-is stored. This establishes the mechanism and the fix on mbx 1.22.0; it does not
-replace the build of crate `mike` below, which was never completed.
+is stored.
 
-**Proof on crate `mike`: not recorded.** On 6 October four attempts at a fresh-store, two-build
-proof (`CARGO_BUILD_JOBS=2` to 6, `MBX_CACHE_DIR` in a scratch folder) were
-stopped by the script's own guard (available memory fell to 4.8 to 5.0 GB while
-other seats built) and two more failed on other seats' uncommitted files. A
-last attempt (`CARGO_BUILD_JOBS=2`, guard lowered to 1.5 GB, fresh store) built
-every dependency and reached `Compiling mike`, then was ended at 347 s when
-available memory fell to 1.3 GB; it wrote no stats report, so it says nothing
-about crate `mike`. What is established without a completed build: the 5 October
-reports (build 1 stored dependencies only; build 2 compiled `mike` in 1m 8s),
-mbx's documented rule, and that the opt-in now turns that rule off. Nothing has
-been tried and ruled out; the cause is neither confirmed nor excluded. To record
-it once the machine has room:
-
-```
-CARGO_BUILD_JOBS=2 MBX_CACHE_DIR=<empty folder> OUT=<folder> scripts/mbx-trial/one-build.sh
-```
-
-Pass if the second build's report lists crate `mike` as a hit (restored) and
-not under `slowest uncached crates`. If it is still compiled, the cause above
-is ruled out and the next suspects are the compile key differing between the
-two directories and the store being written only on a clean build.
-
-### Recorded on crate `mike`, 6 October, after the fleet
+### Recorded on crate `mike`, 6 October
 
 Run by the lead on `main` at 52bf4b83, nothing else building, 14 GB or more
 available, `CARGO_BUILD_JOBS=6`, a fresh `MBX_CACHE_DIR` each time.

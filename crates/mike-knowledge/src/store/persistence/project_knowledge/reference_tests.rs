@@ -32,7 +32,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = "/r/reference/home";
     let home = seed_project(handle.pool(), project).await?;
     let other = seed_project(handle.pool(), "/r/reference/other").await?;

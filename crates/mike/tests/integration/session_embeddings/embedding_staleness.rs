@@ -84,7 +84,8 @@ async fn list_sessions_needing_embedding_detects_missing_and_stale_sessions() ->
     let (z_pk, _z_uuid) = seed_session(&pool, project_id, Some("Z"), now).await?;
     set_session_overview(&pool, z_pk, "z has no chunks yet", now).await?;
 
-    let all = knowledge_db.list_sessions_needing_embedding(10).await?;
+    let needing = |limit| knowledge_db.list_sessions_needing_embedding(limit, "test-model");
+    let all = needing(10).await?;
     let ids: Vec<Uuid> = all.iter().map(|c| c.session_id).collect();
     assert_eq!(
         ids,
@@ -115,7 +116,7 @@ async fn list_sessions_needing_embedding_detects_missing_and_stale_sessions() ->
          overview signal is what makes it stale"
     );
 
-    let limited = knowledge_db.list_sessions_needing_embedding(2).await?;
+    let limited = needing(2).await?;
     let limited_ids: Vec<Uuid> = limited.iter().map(|c| c.session_id).collect();
     assert_eq!(limited_ids, vec![m_uuid, s_uuid]);
 

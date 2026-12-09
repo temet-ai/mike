@@ -202,8 +202,10 @@
 					x={band.x + band.w / 2}
 					y={SVG_HEIGHT - 4}
 					class="machine flow-lanes__gap-label"
-					text-anchor="middle">{band.label}</text
+					text-anchor="middle"
 				>
+					{band.label}
+				</text>
 			{/if}
 		{/each}
 		{#if brushRect}
@@ -236,8 +238,9 @@
 		{/if}
 		{#each lanes as lane, i (lane.id)}
 			{@const rowY = i * ROW_H}
-			<text x="0" y={rowY + ROW_H / 2 + 3} class="machine flow-lanes__label">{laneLabel(lane)}</text
-			>
+			<text x="0" y={rowY + ROW_H / 2 + 3} class="machine flow-lanes__label">
+				{laneLabel(lane)}
+			</text>
 			<line
 				x1={LABEL_GUTTER_PX}
 				x2={LABEL_GUTTER_PX + width}
@@ -303,11 +306,11 @@
 		height: 100%;
 	}
 	.flow-lanes__label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		fill: var(--text-3);
 	}
 	.flow-lanes__gap-label {
-		font-size: 8px;
+		font-size: max(8px, var(--text-floor, 0px));
 		fill: var(--text-3);
 	}
 	.flow-lanes:focus-visible {

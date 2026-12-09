@@ -1,27 +1,9 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { resolveStatic } from '$lib/resolveHref';
-	import { ArrowRight } from '@lucide/svelte';
+	import { resolveStatic, type StaticHref } from '$lib/resolveHref';
+	import type { NavHref } from '$lib/components/shell/destinationNav';
 
-	export type DestinationGroupAccent = 'levers' | 'insight' | 'system';
+	export type DestinationGroupAccent = 'overview' | 'levers' | 'insight' | 'system';
 
-	type DestinationOpenHref =
-		| '/sessions'
-		| '/analysis'
-		| '/prompts'
-		| '/agents'
-		| '/tools'
-		| '/diagnostics'
-		| '/projects'
-		| '/filter/workbench'
-		| '/memory'
-		| '/skills'
-		| '/steering'
-		| '/steerers'
-		| '/fleet'
-		| '/diagnostics/memory'
-		| '/settings'
-		| '/help';
 	type DestinationHowItWorksHref =
 		| '/help/guides/inspecting-requests'
 		| '/help/guides/anomalies'
@@ -35,18 +17,22 @@
 
 	interface Props {
 		group: DestinationGroupAccent;
+		/** The sidebar's name for the page. */
 		tag: string;
-		whatItIs: string;
-		why: [string, string];
-		stat?: LiveStat;
-		openHref: DestinationOpenHref;
+		stat: LiveStat;
+		/** The page the whole card opens. */
+		href: NavHref;
 		howItWorksHref?: DestinationHowItWorksHref;
-		children?: Snippet;
 	}
 
-	const { group, tag, whatItIs, why, stat, openHref, howItWorksHref }: Props = $props();
+	const { group, tag, stat, href, howItWorksHref }: Props = $props();
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
+		overview: {
+			fg: 'var(--status-success-fg)',
+			bg: 'var(--status-success-bg)',
+			border: 'var(--status-success-border)'
+		},
 		levers: {
 			fg: 'var(--status-danger-fg)',
 			bg: 'var(--status-danger-bg)',
@@ -64,11 +50,7 @@
 		}
 	};
 	const accent = $derived(ACCENT_VAR[group]);
-
-	// The Diagnostics card links to `/diagnostics`, which has no page of its own (only
-	// `/diagnostics/memory`, `/agent-dispatches` and `/tool-errors` exist), so Kit 3's typed
-	// `resolve()` rejects it. It is left as it was, an unresolved link.
-	const openLink = $derived(openHref === '/diagnostics' ? openHref : resolveStatic(openHref));
+	const openLink = $derived(resolveStatic(href as StaticHref));
 </script>
 
 <div
@@ -78,39 +60,19 @@
 	data-augmented-ui="tl-clip br-clip border"
 	style="--acc-fg: {accent.fg}; --acc-bg: {accent.bg}; --acc-border: {accent.border}; --aug-border-bg: linear-gradient(135deg, {accent.fg} 0%, {accent.border} 35%, var(--border-default) 70%);"
 >
-	<span class="dc-tag-backing">
-		<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
-	</span>
-	<div class="dc-rule" aria-hidden="true"></div>
-	<p class="dc-what">{whatItIs}</p>
-	<ul class="dc-why">
-		{#each why as bullet (bullet)}
-			<li>{bullet}</li>
-		{/each}
-	</ul>
-	{#if stat}
-		<p class="dc-stat"><strong>{stat.value}</strong> {stat.label}</p>
-	{/if}
-	<div class="dc-learn">
-		<!-- eslint-disable svelte/no-navigation-without-resolve -- both hrefs are parameterless routes (openLink is resolveStatic() of openHref, apart from the page-less /diagnostics); resolve() cannot take a union this wide -->
-		<a
-			class="dc-learn-link dc-learn-link--open"
-			data-motion="hover"
-			href={openLink}
-			aria-label={`Open ${tag}`}
-		>
-			Open <ArrowRight class="dc-open-arrow size-3" data-motion="hover" aria-hidden="true" />
+	<a class="dc-main" href={openLink}>
+		<span class="dc-tag-backing">
+			<span class="dc-tag" data-augmented-ui="tl-clip br-clip border">{tag}</span>
+		</span>
+		<span class="dc-stat">
+			<strong>{stat.value}</strong><span class="dc-stat-label">{stat.label}</span>
+		</span>
+	</a>
+	{#if howItWorksHref}
+		<a class="dc-how" href={resolveStatic(howItWorksHref)} aria-label={`How ${tag} works`}>
+			How it works
 		</a>
-		{#if howItWorksHref}
-			<a
-				class="dc-learn-link"
-				data-motion="hover"
-				href={resolveStatic(howItWorksHref)}
-				aria-label={`How ${tag} works`}>How it works</a
-			>
-		{/if}
-		<!-- eslint-enable svelte/no-navigation-without-resolve -->
-	</div>
+	{/if}
 </div>
 
 <style>
@@ -123,6 +85,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
+		position: relative;
 		min-width: 0;
 		background: var(--surface-card);
 		padding: calc(var(--edge-tl) + var(--space-1)) calc(var(--edge-br) + var(--space-1))
@@ -130,10 +93,6 @@
 	}
 	.dc:focus-within {
 		transform: translateY(calc(-1 * var(--space-1)));
-	}
-	.dc-learn-link:hover :global(.dc-open-arrow),
-	.dc-learn-link:focus-visible :global(.dc-open-arrow) {
-		transform: translateX(var(--space-1));
 	}
 	.dc:hover,
 	.dc:focus-within {
@@ -165,89 +124,58 @@
 		background: linear-gradient(0deg, var(--acc-bg), var(--acc-bg)), var(--surface-card);
 	}
 
-	.dc-rule {
-		height: 1px;
-		background: linear-gradient(90deg, var(--acc-border), transparent);
-	}
-
-	.dc-what {
-		margin: 0;
-		font-size: var(--text-xs, 0.75rem);
-		line-height: 1.5;
-		color: var(--text-1);
-	}
-
-	.dc-why {
-		margin: 0;
-		padding: 0;
-		list-style: none;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.dc-why li {
-		position: relative;
-		padding-left: 14px;
-		font-size: var(--text-label);
-		line-height: 1.5;
-		color: var(--text-2);
-	}
-	.dc-why li::before {
-		content: '';
-		position: absolute;
-		left: 0;
-		top: 0.45em;
-		width: 6px;
-		height: 6px;
-		background: var(--acc-fg);
-		clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
-	}
-
 	.dc-stat {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
 		margin: 0;
 		font-size: var(--text-label);
 		color: var(--text-2);
 		font-variant-numeric: tabular-nums;
 	}
 	.dc-stat strong {
+		font-family: var(--font-display, 'Syne Variable', sans-serif);
+		font-size: var(--text-2xl);
+		line-height: var(--leading-tight);
 		color: var(--text-strong);
-		font-weight: 700;
+		font-weight: var(--weight-display);
 	}
 
-	.dc-learn {
-		margin-top: auto;
-		padding-top: 4px;
+	.dc-main {
 		display: flex;
+		flex-direction: row;
 		align-items: center;
-		gap: var(--space-3);
-		flex-wrap: wrap;
-		border-top: 1px solid var(--border-subtle);
-	}
-	.dc-learn-link {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
-		min-height: var(--control-h);
-		font-size: var(--text-label);
-		color: var(--text-3);
+		gap: var(--space-4);
+		flex: 1 1 auto;
+		color: inherit;
 		text-decoration: none;
 		outline: none;
 	}
-	.dc-learn-link:hover,
-	.dc-learn-link:focus-visible {
-		color: var(--text-strong);
-	}
-	.dc-learn-link:focus-visible {
+	.dc-main:focus-visible {
 		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
 		border-radius: 2px;
 	}
-	.dc-learn-link--open {
-		color: var(--acc-fg);
-		font-weight: 600;
+	.dc-how {
+		position: absolute;
+		top: var(--space-2);
+		right: var(--space-2);
+		font-size: var(--text-label);
+		color: var(--text-3);
+		text-decoration: none;
+		opacity: 0;
+		outline: none;
 	}
-	.dc-learn-link--open:hover,
-	.dc-learn-link--open:focus-visible {
-		color: var(--acc-fg);
+	.dc:hover .dc-how,
+	.dc:focus-within .dc-how {
+		opacity: 1;
+	}
+	.dc-how:hover,
+	.dc-how:focus-visible {
+		color: var(--text-strong);
 		text-decoration: underline;
+	}
+	.dc-how:focus-visible {
+		box-shadow: 0 0 0 2px var(--interactive-focus-ring);
+		border-radius: 2px;
 	}
 </style>

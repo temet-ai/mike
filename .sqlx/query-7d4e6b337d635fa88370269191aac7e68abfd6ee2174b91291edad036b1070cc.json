@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT dck.code AS \"kind!\", d.ord AS \"ord!\", drr.code AS \"reason?\",\n                  d.predecessor_request_id, d.session_id\n             FROM requests.deltas d\n             JOIN requests.delta_change_kinds dck ON dck.id = d.change_kind_id\n             LEFT JOIN requests.delta_removed_reasons drr ON drr.id = d.removed_reason_id\n            WHERE d.request_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.delta_change_kinds",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ord!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "requests.deltas",
+            "name": "ord"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reason?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.delta_removed_reasons",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "predecessor_request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.deltas",
+            "name": "predecessor_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "requests.deltas",
+            "name": "session_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "7d4e6b337d635fa88370269191aac7e68abfd6ee2174b91291edad036b1070cc"
+}

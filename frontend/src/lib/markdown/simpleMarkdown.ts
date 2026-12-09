@@ -96,3 +96,17 @@ export function parseSimpleMarkdown(source: string): MdBlock[] {
 	}
 	return blocks;
 }
+
+/** One line of plain text for a preview: XML-style tags (`<analysis>`), markdown marks (`**`, backticks, heading hashes, a leading list
+ *  marker, link syntax) are dropped and the words kept. Whitespace runs, newlines included, become one space. */
+export function plainPreview(source: string): string {
+	return source
+		.replace(/<\/?[a-z][\w:-]*(?:\s[^<>]*)?\/?>/gi, ' ')
+		.replace(/^\s*(?:#{1,6}\s+|[-*]\s+|\d+\.\s+)/gm, '')
+		.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+		.replace(/`([^`]+)`/g, '$1')
+		.replace(/\*\*([^*]+)\*\*/g, '$1')
+		.replace(/```/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+}

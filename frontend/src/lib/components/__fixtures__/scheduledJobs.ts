@@ -1,8 +1,10 @@
 import type {
+	RoleStatus,
 	ScheduledJob,
 	ScheduledJobGroup,
 	ScheduledJobWindow,
-	ScheduledJobsResponse
+	ScheduledJobsResponse,
+	WorkerStatus
 } from '$lib/api/scheduledJobs';
 
 /** A Friday morning, after the night's jobs have run. */
@@ -109,18 +111,18 @@ const SPECS: Spec[] = [
 		fix: 'Check that claude is logged in on this machine and that the proxy answers.'
 	},
 	{
-		id: 'compressor_loop',
-		label: 'File-read compressor loop',
+		id: 'kit_reviews',
+		label: 'Daily kit reviews',
 		description:
-			"Compares sessions that got shortened file reads with those that did not and adjusts the compressor's settings.",
-		schedule: 'daily, once between 04:30 and 06:59 UTC',
-		group: 'measurement',
-		window: win('day', [4, 5, 6], 30),
-		lastStart: '2026-11-13T04:30:00Z',
-		minutes: 9,
-		next: '2026-11-14T04:30:00Z',
-		enabled_key: 'compressor_loop.enabled',
-		fix: 'Check that psql and the inspect API answer.'
+			'Updates the ask-kit kits, labels new lookups, and has a Claude Code session review each of the three kits with the most open questions in a git worktree.',
+		schedule: 'daily, once between 02:15 and 04:59 UTC (04:15 to 06:59 in Johannesburg)',
+		group: 'learning_and_memory',
+		window: win('day', [2, 3, 4], 15),
+		lastStart: '2026-11-13T02:15:00Z',
+		minutes: 55,
+		next: '2026-11-14T02:15:00Z',
+		enabled_key: 'kit_reviews.enabled',
+		fix: 'Check that ask-kit 0.8.0 or newer and claude are on this machine and that the proxy answers.'
 	},
 	{
 		id: 'usage_audit',
@@ -165,6 +167,13 @@ const SPECS: Spec[] = [
 	}
 ];
 
+/** The jobs no worker lease covers; they report this machine's worker record instead of a role. */
+export const UNLEASED_JOBS: readonly string[] = [
+	'learning_promote',
+	'lessons_commit',
+	'kit_reviews'
+];
+
 const MIN = 60_000;
 const DAY = 86_400_000;
 
@@ -189,6 +198,7 @@ function build(spec: Spec, now: number): ScheduledJob {
 		schedule: spec.schedule,
 		scope: 'this_machine',
 		owner_machine_uuid: null,
+		owner_machine_name: null,
 		enabled: true,
 		state: 'ok',
 		last_started_at: new Date(start).toISOString(),
@@ -204,16 +214,19 @@ function build(spec: Spec, now: number): ScheduledJob {
 		fix: '',
 		group: spec.group,
 		window: spec.window,
-		enabled_key: spec.enabled_key
+		enabled_key: spec.enabled_key,
+		...(UNLEASED_JOBS.includes(spec.id)
+			? { role_status: null, worker_status: 'idle', worker_status_reason: null }
+			: { role_status: 'running', worker_status: null, worker_status_reason: null })
 	};
 }
 
-/** The nine real jobs, healthy as of `now` (NOW_DAY by default); no run is later than `now`. */
+/** The real jobs, healthy as of `now` (NOW_DAY by default); no run is later than `now`. */
 export function realJobs(now: number = NOW_DAY): ScheduledJob[] {
 	return SPECS.map((spec) => build(spec, now));
 }
 
-/** One of the nine, with changes. */
+/** One of the real jobs, with changes. */
 export function realJob(
 	id: string,
 	overrides: Partial<ScheduledJob> = {},
@@ -224,7 +237,7 @@ export function realJob(
 	return { ...build(spec, now), ...overrides };
 }
 
-/** The nine jobs with some replaced by id. */
+/** The real jobs with some replaced by id. */
 export function realJobsWith(
 	changes: Record<string, Partial<ScheduledJob>>,
 	now: number = NOW_DAY
@@ -236,4 +249,52 @@ export const iso = (ms: number): string => new Date(ms).toISOString();
 
 export function response(jobs: ScheduledJob[]): ScheduledJobsResponse {
 	return { machine_uuid: THIS_MACHINE, machine_name: 'omit', jobs };
+}
+
+/** Every role status a leased job can report, in the order the stories show them. */
+export const ROLE_STATUSES: readonly RoleStatus[] = [
+	'running',
+	'quiet_on_schedule',
+	'off',
+	'stopped',
+	'holder_down',
+	'held_by_nobody',
+	'retired',
+	'build_predates_state'
+];
+
+/** Every worker status an unleased job can report, each with the reason the server would send. */
+export const WORKER_STATUSES: readonly (readonly [WorkerStatus, string | null])[] = [
+	['declined', 'no_checkout'],
+	['off', 'disabled_setting'],
+	['not_started', null],
+	['running', null],
+	['idle', null]
+];
+
+/**
+ * One job per role status and per worker status: the real jobs first, then copies of a leased and an
+ * unleased job named for the status they carry, for the statuses left over.
+ */
+export function workerStatusJobs(now: number = NOW_DAY): ScheduledJob[] {
+	const jobs = realJobs(now);
+	const leased = jobs.filter((job) => !UNLEASED_JOBS.includes(job.id));
+	const unleased = jobs.filter((job) => UNLEASED_JOBS.includes(job.id));
+	const roleJobs = ROLE_STATUSES.map((status, i): ScheduledJob => {
+		const base = leased[i] ?? {
+			...leased[0]!,
+			id: `role_${status}`,
+			label: `Leased job, role ${status.replace(/_/g, ' ')}`
+		};
+		return { ...base, role_status: status, worker_status: null, worker_status_reason: null };
+	});
+	const workerJobs = WORKER_STATUSES.map(([status, reason], i): ScheduledJob => {
+		const base = unleased[i] ?? {
+			...unleased[0]!,
+			id: `worker_${status}`,
+			label: `Unleased job, worker ${status.replace(/_/g, ' ')}`
+		};
+		return { ...base, role_status: null, worker_status: status, worker_status_reason: reason };
+	});
+	return [...roleJobs, ...workerJobs];
 }

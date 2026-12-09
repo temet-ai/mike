@@ -42,8 +42,11 @@
 			'rule fleet-seat-v1'
 		);
 		await expect(canvasElement.textContent).toContain('unverified claim');
-		const link = canvasElement.querySelector('a[href="/api/sessions/s-1/verdicts"]');
-		await expect(link).not.toBeNull();
+		// The history opens in the page; no link goes to raw JSON.
+		await expect(canvasElement.querySelector('a[href*="/api/"]')).toBeNull();
+		await expect(
+			canvasElement.querySelector('button[aria-haspopup="dialog"]')?.textContent?.trim()
+		).toBe('verdict history');
 	}}
 >
 	{#snippet template()}

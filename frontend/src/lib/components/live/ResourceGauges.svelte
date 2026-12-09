@@ -150,7 +150,6 @@
 	}
 
 	.lp-gauge--alert {
-		border-left: 2px solid var(--status-warning-fg);
 		padding-left: 8px;
 	}
 
@@ -162,7 +161,7 @@
 	}
 
 	.lp-gauge-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -182,12 +181,12 @@
 	}
 
 	.lp-gauge-of {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.lp-gauge-pct {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		margin-left: auto;
 	}
@@ -230,7 +229,7 @@
 	}
 
 	.lp-sparkline-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -244,7 +243,7 @@
 
 	.lp-breakdown-hd {
 		display: block;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
@@ -282,7 +281,7 @@
 		display: inline-flex;
 		align-items: baseline;
 		gap: 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		min-width: 0;
 	}
 

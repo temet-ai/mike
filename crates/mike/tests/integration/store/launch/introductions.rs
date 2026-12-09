@@ -107,7 +107,7 @@ async fn slow_commands_of_working_seats_are_read_and_a_repeat_is_recorded_once()
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     handle
         .launch()
@@ -204,7 +204,7 @@ async fn a_closed_first_seats_captured_result_is_readable_without_contacting_it(
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle
         .launch()
         .upsert_run(&NewRun {
@@ -332,7 +332,7 @@ async fn results_route_raw_capture_is_unknown_and_cross_crate_changes_during_exe
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle
         .launch()
         .upsert_run(&NewRun {

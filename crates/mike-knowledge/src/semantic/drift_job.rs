@@ -96,8 +96,19 @@ impl DriftRun<'_> {
     }
 
     pub async fn day(&self, day: NaiveDate) -> Result<Vec<DriftLine>, SemanticError> {
+        let recorded = if self.write {
+            self.persist
+                .knowledge()
+                .recorded_drift_streams(day, &self.embedder.embedder_key, DRIFT_VERSION)
+                .await?
+        } else {
+            Vec::new()
+        };
         let mut lines = Vec::new();
-        for stream in STREAMS {
+        for stream in STREAMS
+            .into_iter()
+            .filter(|s| !recorded.iter().any(|r| r.as_str() == *s))
+        {
             lines.push(self.stream_day(stream, day).await?);
         }
         Ok(lines)

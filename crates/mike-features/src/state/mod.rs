@@ -25,12 +25,15 @@ pub mod launch_state;
 pub mod lesson_hooks;
 pub mod mail_push;
 #[cfg(test)]
+mod project_state_db_tests;
+#[cfg(test)]
 mod tests;
 
 pub use construction_services::fold_db_settings;
 
 #[cfg(any(test, feature = "test-seams"))]
 pub mod test_seams;
+pub mod toggle_freeze;
 #[cfg(any(test, feature = "test-seams"))]
 pub use test_seams::register_in_flight_for_tests;
 
@@ -71,20 +74,13 @@ pub struct AppState {
     pub session_toggle_cache: SessionToggleCache,
 
     pub channel_link_attempted: Arc<crate::channel_link_sweep::link::ChannelLinkProgress>,
-    pub sessions_with_mike_tools: Arc<crate::proxy_tools::session::SessionsWithMikeTools>,
 
     pub injection_gate: Arc<crate::injection::InjectionGate>,
 
     pub workspace_registration_cells:
         Arc<dashmap::DashMap<String, Arc<tokio::sync::OnceCell<RegisteredWorkspaceSession>>>>,
 
-    pub workspace_briefing_delivered: Arc<dashmap::DashSet<String>>,
-
-    pub workspace_briefing_served: Arc<dashmap::DashSet<String>>,
-
-    pub self_identity_served: Arc<dashmap::DashSet<String>>,
-
-    pub change_record_tail_served: Arc<dashmap::DashSet<String>>,
+    pub workspace_roster_deliveries: Arc<crate::api::workspace::RosterDeliveries>,
 
     pub model_catalogue: Arc<crate::steerer::model_catalogue::ModelCatalogue>,
 

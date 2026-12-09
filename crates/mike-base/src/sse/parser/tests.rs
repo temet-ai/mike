@@ -67,10 +67,9 @@ async fn run_parser_all_events(chunks: Vec<Bytes>) -> anyhow::Result<Vec<ProxyEv
 }
 
 #[tokio::test]
-async fn run_parser_returning_reply_streamed_tool_use_reaches_next_request_chain()
+async fn run_parser_returning_reply_streamed_tool_use_is_the_next_request_continued_reply()
 -> anyhow::Result<()> {
     use crate::store::RequestStore;
-    use crate::store::models::{ThreadKind, ThreadLink};
     let mut store = RequestStore::new(crate::store::tests::small_policy(10));
     let mut req = crate::store::tests::make_test_request(None, "stream");
     req.request_body = Some(Bytes::from_static(
@@ -112,19 +111,15 @@ async fn run_parser_returning_reply_streamed_tool_use_reaches_next_request_chain
     let reply = run_parser_returning_reply(parser_rx, id, event_tx, store_tx)
         .await
         .ok_or_else(|| anyhow::anyhow!("no reply assembled"))?;
-    store.remember_reply(id, &reply);
+    store.remember_reply(&reply);
 
-    let link = ThreadLink {
-        kind: ThreadKind::Continue,
-        previous_message_id: Some("msg_9".to_string()),
-        predecessor: Some(id),
-        predecessor_instance: None,
-    };
-    let earlier = store.earlier_turns(Some(&link));
-    let values = earlier.values();
-    assert_eq!(values.len(), 2);
-    assert_eq!(values[1]["content"][0]["id"], "toolu_1");
-    assert_eq!(values[1]["content"][0]["input"]["command"], "cargo build");
+    let next = br#"{"thread":{"type":"continue","previous_message_id":"msg_9"},"messages":[]}"#;
+    let continued = store.continued_reply(next);
+    let reply = continued
+        .value()
+        .ok_or_else(|| anyhow::anyhow!("the streamed reply must be found by its message id"))?;
+    assert_eq!(reply["content"][0]["id"], "toolu_1");
+    assert_eq!(reply["content"][0]["input"]["command"], "cargo build");
     Ok(())
 }
 

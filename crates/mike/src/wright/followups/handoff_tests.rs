@@ -5,7 +5,7 @@ use super::fakes_tests::{
 };
 use super::handoff::{Handoff, hand_off};
 use super::runner::Program;
-use crate::store::persistence::wright::FollowupLimitsPatch;
+use crate::store::persistence::wright::{Fixer, FollowupLimitsPatch};
 
 fn sessions() -> FakeSessions {
     FakeSessions { ended: None }
@@ -161,19 +161,43 @@ async fn handoff_quiet_remote_machine_spawns_fixer_in_the_days_worktree() -> any
         prompt.contains("do not push, open a pull request or merge"),
         "{prompt}"
     );
-    let row = sqlx::query_as::<_, (String, Option<Uuid>, Option<String>)>(
-        "SELECT state, fixer_session, fixer_machine FROM wright.followups WHERE id = $1",
+    let row = sqlx::query_as::<_, (String, Option<Uuid>, Option<Uuid>)>(
+        "SELECT state, fixer_session, fixer_machine_uuid FROM wright.followups WHERE id = $1",
     )
     .bind(id)
     .fetch_one(env.persist.pool())
     .await?;
     assert_eq!(
         row,
-        (
-            "handed_off".to_owned(),
-            Some(session),
-            Some("infra".to_owned())
-        )
+        ("handed_off".to_owned(), Some(session), Some(env.infra))
     );
+    env.db.cleanup().await
+}
+
+#[tokio::test]
+async fn handoff_to_a_fixer_with_no_machine_row_is_refused_before_any_spawn() -> anyhow::Result<()>
+{
+    let env = Env::boot().await?;
+    let limits = env
+        .limits(FollowupLimitsPatch {
+            fixers: Some(vec![Fixer {
+                machine: "ghost".to_owned(),
+                host: Some("ghost".to_owned()),
+                folder: Some("/srv/mike".to_owned()),
+            }]),
+            fix_host: Some("ghost".to_owned()),
+            ..FollowupLimitsPatch::default()
+        })
+        .await?;
+    env.open_batch().await?;
+    let waiting = env.filed("launch", 57).await?;
+    let runner = FakeRunner::new().on(Program::Ssh, "loadavg", ok(QUIET_PROBE));
+    let ctx = env.ctx(runner, sessions());
+    let Err(error) = hand_off(&ctx, &limits).await else {
+        anyhow::bail!("a fixer machine with no row must be refused");
+    };
+    assert!(error.to_string().contains("ghost"), "{error}");
+    assert!(ctx.runner.called(Program::Ssh, "spawn").is_empty());
+    assert_eq!(env.state_of(waiting).await?.0, "filed");
     env.db.cleanup().await
 }

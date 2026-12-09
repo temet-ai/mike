@@ -62,7 +62,7 @@ async fn a_running_job_with_an_output_file_is_listed_and_closed_once() -> anyhow
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = session_with_a_request(&handle).await?;
     launch(
         &handle,
@@ -131,7 +131,7 @@ async fn running_items_close_as_unknown_only_once_their_session_went_quiet() -> 
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = session_with_a_request(&handle).await?;
     launch(
         &handle,

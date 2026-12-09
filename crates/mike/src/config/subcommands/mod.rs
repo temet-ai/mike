@@ -7,7 +7,6 @@ mod args;
 mod backfill_flow_admission;
 mod backfill_predecessors;
 mod backfill_session_prompts;
-mod compressor_loop;
 mod decisions;
 mod decisions_import;
 mod decisions_replay;
@@ -28,12 +27,19 @@ mod learning;
 mod learning_audit;
 mod lesson_injections;
 mod lesson_relations;
+mod machine;
+mod machine_render;
 mod migrate;
+mod migrate_builds;
 mod origin_backfill;
 mod print_config;
+mod print_config_state;
 mod reclaim_space;
+mod repair_repeated_messages;
 mod semantic;
 mod semantic_backtest;
+mod sent_content;
+mod session_projects;
 mod sidecar_origins;
 mod steer_questions;
 mod sweep;
@@ -55,6 +61,7 @@ pub enum ConfigCommand {
     BackfillRequestEnvelopes(BackfillRequestEnvelopesArgs),
     BackfillRequestSystemPrompts(BackfillRequestSystemPromptsArgs),
     CompactRequestBodies(CompactRequestBodiesArgs),
+    BackfillSentContent(BackfillSentContentArgs),
     ReclassifySystemPrompts(BackfillRequestSystemPromptsArgs),
     RepairSessionPrompts(RepairSessionPromptsArgs),
     RestampSidecarOrigins(RestampSidecarOriginsArgs),
@@ -64,6 +71,7 @@ pub enum ConfigCommand {
     DetectLessonRelations(DetectLessonRelationsArgs),
     ForgetRetractedMigrations,
     SweepOrphanedMessages(SweepOrphanedMessagesArgs),
+    RepairRepeatedMessages(RepairRepeatedMessagesArgs),
     VerifierReplay(VerifierReplayArgs),
     DossierBackfill(DossierBackfillArgs),
     DossierParity(DossierParityArgs),
@@ -83,8 +91,10 @@ pub enum ConfigCommand {
     #[command(subcommand)]
     Learning(learning::LearningCommand),
     LearningAudit(learning_audit::LearningAuditArgs),
+    #[command(subcommand)]
+    Machine(machine::MachineCommand),
     OriginBackfill(OriginBackfillArgs),
-    CompressorLoop(compressor_loop::CompressorLoopArgs),
+    ResolveSessionProjects(session_projects::ResolveSessionProjectsArgs),
 }
 
 pub async fn run(cmd: ConfigCommand, cli: CliOverrides) -> Result<()> {
@@ -112,6 +122,9 @@ pub async fn run(cmd: ConfigCommand, cli: CliOverrides) -> Result<()> {
         }
         ConfigCommand::CompactRequestBodies(args) => {
             envelopes::compact_request_bodies(args, cli).await
+        }
+        ConfigCommand::BackfillSentContent(args) => {
+            sent_content::backfill_sent_content(args, cli).await
         }
         ConfigCommand::ReclassifySystemPrompts(args) => {
             system_prompt_identity::reclassify_system_prompts(args, cli).await
@@ -142,6 +155,9 @@ async fn run_maintenance_command(cmd: ConfigCommand, cli: CliOverrides) -> Resul
         ConfigCommand::SweepOrphanedMessages(args) => {
             sweep::sweep_orphaned_messages(args, cli).await
         }
+        ConfigCommand::RepairRepeatedMessages(args) => {
+            repair_repeated_messages::repair_repeated_messages(args, cli).await
+        }
         ConfigCommand::VerifierReplay(args) => verifier_replay::verifier_replay(args, cli).await,
         cmd => run_judgement_command(cmd, cli).await,
     }
@@ -160,10 +176,19 @@ async fn run_judgement_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<
         ConfigCommand::Directives(command) => directives::run(command, cli).await,
         ConfigCommand::Learning(command) => learning::run(command, cli).await,
         ConfigCommand::LearningAudit(args) => learning_audit::learning_audit(args, cli).await,
+        cmd => run_machine_command(cmd, cli).await,
+    }
+}
+
+async fn run_machine_command(cmd: ConfigCommand, cli: CliOverrides) -> Result<()> {
+    match cmd {
+        ConfigCommand::Machine(command) => machine::run(command, cli).await,
         ConfigCommand::OriginBackfill(args) => origin_backfill::origin_backfill(args, cli).await,
-        ConfigCommand::CompressorLoop(args) => compressor_loop::compressor_loop(args, cli).await,
+        ConfigCommand::ResolveSessionProjects(args) => {
+            session_projects::resolve_session_projects(args, cli).await
+        }
         cmd => unreachable!(
-            "run_judgement_command received a variant run() should have handled directly: {cmd:?}"
+            "run_machine_command received a variant run() should have handled directly: {cmd:?}"
         ),
     }
 }

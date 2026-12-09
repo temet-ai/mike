@@ -95,9 +95,9 @@
 				<dt>Candidate distance</dt>
 				<dd>
 					{relation.candidate_distance.toFixed(4)}
-					<span class="lrc-evidence__hint"
-						>— nominated this pair for comparison only; it did not decide the kind or direction</span
-					>
+					<span class="lrc-evidence__hint">
+						— nominated this pair for comparison only; it did not decide the kind or direction
+					</span>
 				</dd>
 			{/if}
 			{#if relation.proposer_model}
@@ -242,7 +242,7 @@
 
 	.lrc-summary {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.lrc-summary strong {
@@ -276,7 +276,7 @@
 		margin: 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 	}

@@ -60,7 +60,7 @@ impl Watch<'_> {
     }
 
     async fn check(&mut self) -> Option<String> {
-        if !self.ctx.toggles.load().wright {
+        if !self.ctx.toggles.toggles().wright {
             return Some("the wright toggle was turned off".to_owned());
         }
         let paused = self.paused_since_last_poll();

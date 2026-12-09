@@ -22,13 +22,14 @@ pub mod tests_identity;
 pub mod tests_observation_boundaries;
 #[cfg(test)]
 pub mod tests_observation_retention;
+#[cfg(test)]
+mod tests_observation_session_row;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod tests_observation_support;
 
 pub use notification_targets::RuntimeNotificationTarget;
 pub use observation::{ObservationApplyOutcome, ObservationLimits};
 pub use observation_reads::RuntimeItemRow;
-pub use observation_reads::SessionObservationRow;
 pub use retention::RuntimeRetentionOutcome;
 
 use super::PersistError;
@@ -56,3 +57,4 @@ fn same_or_conflict<T: PartialEq>(
         "runtime {kind} conflicts with an existing identity or references a missing Mike session"
     )))
 }
+pub mod capture;

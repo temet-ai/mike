@@ -14,7 +14,7 @@ from journey_wire import exchange
 
 PROJECT_SQL = """SELECT coalesce(json_agg(rows),'[]'::json)::text FROM
  (SELECT p.id,p.project_uuid::text,p.project_path,l.location_uuid::text,
- l.machine_uuid::text,l.root_path,m.name AS machine_name
+ l.machine_uuid::text,l.root_path
  FROM projects.locations l JOIN projects.projects p ON p.id=l.project_id
  JOIN projects.machines m ON m.machine_uuid=l.machine_uuid LIMIT 2) rows"""
 REGISTRATIONS_SQL = """SELECT coalesce(json_agg(rows ORDER BY session_id),'[]'::json)::text FROM
@@ -67,7 +67,7 @@ def setup_project(port, project, budget):
             "NORMAL_DEFAULT_PROJECT_IDENTITY")
     location = setup_post(port, "/api/knowledge/locations", {
         "project": project["project_uuid"], "machine_uuid": project["machine_uuid"],
-        "machine_name": project["machine_name"], "root_path": project["root"]}, budget)
+        "root_path": project["root"]}, budget)
     import uuid
     require(isinstance(location, dict) and location.get("project_uuid") == project["project_uuid"]
             and location.get("project_path") == identity["project_path"]
@@ -84,8 +84,7 @@ def project_database(cluster, database, project):
     rows = read_rows(cluster, database, PROJECT_SQL)
     expected = {"id": project["id"], "project_uuid": project["project_uuid"],
                 "project_path": project["path"], "location_uuid": project["location_uuid"],
-                "machine_uuid": project["machine_uuid"], "root_path": project["root"],
-                "machine_name": project["machine_name"]}
+                "machine_uuid": project["machine_uuid"], "root_path": project["root"]}
     require(rows == [expected], "NORMAL_DEFAULT_PROJECT_DURABILITY")
     return {"owned_project_and_location_durable": True}
 

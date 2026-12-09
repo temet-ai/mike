@@ -90,9 +90,9 @@ impl MailboxEnvelope<'_> {
     }
 
     pub fn render_as(&self, sender: Option<&str>) -> String {
-        format!(
-            "<system-reminder>\n{}\n</system-reminder>",
-            self.letter_as(sender)
+        crate::wire::system_reminder::block(
+            crate::wire::system_reminder::Producer::Mail,
+            &self.letter_as(sender),
         )
     }
 
@@ -115,7 +115,7 @@ pub struct RedeliveryOutcome {
     pub attempted: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StoredMessageRow {
     pub message_uuid: uuid::Uuid,
     pub to_session_uuid: uuid::Uuid,
@@ -136,6 +136,13 @@ pub struct StoredMessageRow {
 }
 
 impl StoredMessageRow {
+    pub fn awaiting_delivery(&self) -> bool {
+        self.sent_at.is_none()
+            && self.channel_delivered_at.is_none()
+            && self.consumed_at.is_none()
+            && self.dead_lettered_at.is_none()
+    }
+
     pub fn with_activity(
         self,
         recipient_last_request_at: Option<DateTime<Utc>>,
@@ -173,7 +180,7 @@ pub struct MailboxMessageWithActivity {
     pub context_items: Vec<ContextItem>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecipientActivity {
     pub last_request_at: Option<DateTime<Utc>>,
     pub last_eligible_turn_at: Option<DateTime<Utc>>,

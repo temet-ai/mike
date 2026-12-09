@@ -407,6 +407,22 @@ async fn get_latest_evaluation_for_session_ignores_shadow_and_non_verifier_rows(
 }
 
 #[tokio::test]
+async fn count_verifier_evaluations_counts_live_rows_only() -> anyhow::Result<()> {
+    let Some(f) = seed_open_turn_fixture().await? else {
+        return Ok(());
+    };
+    resolved(&f, EvaluationMode::Live, false).await?;
+    resolved(&f, EvaluationMode::Shadow, true).await?;
+    let count = f
+        .handle
+        .steerer()
+        .count_verifier_evaluations_for_session(f.session.parse()?)
+        .await?;
+    assert_eq!(count, 1);
+    done(f).await
+}
+
+#[tokio::test]
 async fn get_turn_for_trigger_request_uses_request_turn_when_stamped() -> anyhow::Result<()> {
     let Some(f) = seed_open_turn_fixture().await? else {
         return Ok(());

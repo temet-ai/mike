@@ -42,7 +42,7 @@ async fn sweep_embeds_a_session_overview_with_its_topics_and_search_finds_it_by_
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Overviews", Uuid::new_v4())

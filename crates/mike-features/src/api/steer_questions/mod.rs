@@ -61,7 +61,7 @@ pub async fn get_steer_questions(State(state): State<AppState>) -> Response {
     };
     let req = StatusRequest {
         steerer_id: guard.id,
-        bundle_id: state.settings_overlay.load().bundles.steerer(guard.id),
+        bundle_id: state.in_force.settings().bundles.steerer(guard.id),
         verifier_id: verifier_id(persist).await,
         now: chrono::Utc::now(),
     };

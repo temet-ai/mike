@@ -69,20 +69,23 @@
 							class="thread-row__subject"
 							class:thread-row__subject--unread={t.unread_count > 0}
 							aria-hidden="true"
-							>{#if split}<Badge variant="tag-blue">{split.lead}</Badge><span class="sr-only"
-									>:
-								</span>
-								{split.rest}{:else}{t.subject}{/if}</span
 						>
+							{#if split}<Badge variant="tag-blue">{split.lead}</Badge><span class="sr-only">
+									:
+								</span>
+								{split.rest}{:else}{t.subject}{/if}
+						</span>
 					</button>
-					<span class="thread-row__time" aria-hidden="true"
-						>{formatRelative(t.last_message_at, now)}</span
-					>
+					<span class="thread-row__time" aria-hidden="true">
+						{formatRelative(t.last_message_at, now)}
+					</span>
 					<span class="thread-row__unread-slot" aria-hidden="true">
 						<span
 							class="thread-row__unread-count"
-							style:visibility={t.unread_count > 0 ? 'visible' : 'hidden'}>{t.unread_count}</span
+							style:visibility={t.unread_count > 0 ? 'visible' : 'hidden'}
 						>
+							{t.unread_count}
+						</span>
 					</span>
 				</div>
 
@@ -103,7 +106,6 @@
 									sessionUuid={p}
 									label={identity?.label ?? null}
 									role={identity?.role ?? null}
-									agentType={identity?.agent_type ?? null}
 									size="compact"
 								/>
 								<span class="sr-only">{label}</span>
@@ -119,9 +121,9 @@
 					{#if t.fleet && !split}
 						<span aria-hidden="true"><Badge variant="tag-blue">fleet {t.fleet.slug}</Badge></span>
 					{/if}
-					<span class="thread-row__count" aria-hidden="true"
-						>{describeMessageCount(t.message_count)}</span
-					>
+					<span class="thread-row__count" aria-hidden="true">
+						{describeMessageCount(t.message_count)}
+					</span>
 					{#if t.tags.length > 0}
 						<span class="thread-row__tags-text" aria-hidden="true">{t.tags.join(' · ')}</span>
 					{/if}
@@ -167,7 +169,6 @@
 			linear-gradient(0deg, var(--funk-cyan-dim), var(--funk-cyan-dim)), var(--surface-card);
 		--aug-br: var(--edge-sm);
 		--aug-border-all: 1px;
-		--aug-border-left: 2px;
 		--aug-border-bg: var(--funk-cyan-border);
 	}
 

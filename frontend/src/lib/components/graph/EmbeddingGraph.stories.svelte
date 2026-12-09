@@ -835,10 +835,7 @@
 			within(centreEl).getByText('A session with no neighbours yet')
 		).toBeInTheDocument();
 
-		const caption = canvasElement.querySelector(
-			'[data-slot="embedding-graph-caption"]'
-		) as HTMLElement;
-		await expect(within(caption).getByText('click a session to inspect it')).toBeInTheDocument();
+		await expect(canvasElement.querySelector('[data-slot="embedding-graph-caption"]')).toBeNull();
 	}}
 >
 	{#snippet template(args)}

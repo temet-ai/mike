@@ -143,7 +143,7 @@ async fn completion_seen_only_mid_conversation_finishes_the_running_item() -> an
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     send(
         &handle,
@@ -178,7 +178,7 @@ async fn resumed_agent_is_not_closed_by_its_earlier_completion() -> anyhow::Resu
     let Some(db) = test_util::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = uuid::Uuid::new_v4().to_string();
     send(
         &handle,

@@ -4,6 +4,7 @@
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { pinnedProjectOrder } from '$lib/stores/pinnedProjectOrder.svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import { formatRelative } from '$lib/time';
 	import CommsThreadFilters from './CommsThreadFilters.svelte';
 	import CommsThreadRows from './CommsThreadRows.svelte';
@@ -51,10 +52,9 @@
 	let collapsedKeys = $state<Set<string>>(new Set());
 
 	function toggleGroup(key: string): void {
-		const next = new Set(collapsedKeys);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		collapsedKeys = next;
+		collapsedKeys = new Set(
+			collapsedKeys.has(key) ? [...collapsedKeys].filter((v) => v !== key) : [...collapsedKeys, key]
+		);
 	}
 
 	function clearFilters(): void {
@@ -92,9 +92,9 @@
 			{#if hasActiveFilter}
 				<p class="thread-list__empty">
 					No threads match the current filters.
-					<button type="button" class="thread-list__clear-filters" onclick={clearFilters}
-						>Clear filters</button
-					>
+					<button type="button" class="thread-list__clear-filters" onclick={clearFilters}>
+						Clear filters
+					</button>
 				</p>
 			{:else}
 				<p class="thread-list__empty thread-list__empty--welcome">
@@ -121,20 +121,19 @@
 							{/if}
 							<span class="thread-group__name">{group.name}</span>
 							{#if group.path}<span class="thread-group__path">{group.path}</span>{/if}
-							<span class="thread-group__counts"
-								>{describeGroupCounts(group)} · updated {formatRelative(
-									group.lastMessageAt,
-									now
-								)}</span
-							>
+							<span class="thread-group__counts">
+								{describeGroupCounts(group)} · updated {formatRelative(group.lastMessageAt, now)}
+							</span>
 						</button>
 						{#if group.path}
 							<a
 								class="thread-group__open"
-								href={resolve(`projects/${encodeURIComponent(group.path)}` as `projects/${string}`)}
+								href={resolve(projectHref(group.projectUuid, group.path))}
 								aria-label={`Open project ${group.name}`}
-								title="Open the project"><ArrowUpRight size={12} aria-hidden="true" /></a
+								title="Open the project"
 							>
+								<ArrowUpRight size={12} aria-hidden="true" />
+							</a>
 						{/if}
 					</h2>
 					{#if !collapsed}

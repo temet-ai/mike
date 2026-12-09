@@ -1,4 +1,3 @@
-use crate::store::persistence::state_repo::StatePersist as _;
 use chrono::{Duration, TimeZone};
 
 use super::*;
@@ -13,7 +12,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = factory.acquire().await?;
-    Ok(Some(PersistHandle::connect(&db.database_url).await?))
+    Ok(Some(db.persist().await?))
 }
 
 #[tokio::test]

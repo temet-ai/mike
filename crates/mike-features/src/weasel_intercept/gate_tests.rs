@@ -89,11 +89,9 @@ fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|w| (*w).to_owned()).collect()
 }
 
-const ROSTER: &str = crate::proxy_tools::roster::TOOL_NAME;
-
 #[test]
 fn thinking_reaches_the_client_the_moment_it_arrives() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["forbidden-word"]), true);
+    let mut gate = StreamGate::new(&words(&["forbidden-word"]));
     assert_eq!(forwarded(gate.admit(message_start()))?.len(), 1);
     assert_eq!(forwarded(gate.admit(block_start(0, "thinking")))?.len(), 1);
     let delta = thinking(0, "let me work this out");
@@ -104,7 +102,7 @@ fn thinking_reaches_the_client_the_moment_it_arrives() -> anyhow::Result<()> {
 
 #[test]
 fn with_no_listed_phrase_text_is_not_held_at_all() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&[], true);
+    let mut gate = StreamGate::new(&[]);
     forwarded(gate.admit(block_start(0, "text")))?;
     let delta = text(0, "Hello");
     let raw = delta.raw.clone();
@@ -115,7 +113,7 @@ fn with_no_listed_phrase_text_is_not_held_at_all() -> anyhow::Result<()> {
 #[test]
 fn text_is_released_as_soon_as_it_can_no_longer_be_the_start_of_a_listed_phrase()
 -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["abcd"]), false);
+    let mut gate = StreamGate::new(&words(&["abcd"]));
     forwarded(gate.admit(block_start(0, "text")))?;
 
     let first = text(0, "0123456789");
@@ -136,7 +134,7 @@ fn text_is_released_as_soon_as_it_can_no_longer_be_the_start_of_a_listed_phrase(
 
 #[test]
 fn the_end_of_a_text_block_releases_what_was_held_before_it() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["forbidden-word"]), false);
+    let mut gate = StreamGate::new(&words(&["forbidden-word"]));
     forwarded(gate.admit(block_start(0, "text")))?;
     let delta = text(0, "short");
     let delta_raw = delta.raw.clone();
@@ -150,7 +148,7 @@ fn the_end_of_a_text_block_releases_what_was_held_before_it() -> anyhow::Result<
 
 #[test]
 fn a_reply_that_ends_releases_its_held_tail() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["forbidden-word"]), false);
+    let mut gate = StreamGate::new(&words(&["forbidden-word"]));
     forwarded(gate.admit(block_start(0, "text")))?;
     let delta = text(0, "tail");
     let raw = delta.raw.clone();
@@ -161,7 +159,7 @@ fn a_reply_that_ends_releases_its_held_tail() -> anyhow::Result<()> {
 
 #[test]
 fn a_listed_phrase_cuts_the_reply_and_no_part_of_it_was_sent() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["pre-existing"]), false);
+    let mut gate = StreamGate::new(&words(&["pre-existing"]));
     let mut sent: Vec<Bytes> = Vec::new();
     sent.extend(forwarded(gate.admit(message_start()))?);
     sent.extend(forwarded(gate.admit(block_start(0, "text")))?);
@@ -170,7 +168,7 @@ fn a_listed_phrase_cuts_the_reply_and_no_part_of_it_was_sent() -> anyhow::Result
     )?);
     sent.extend(forwarded(gate.admit(text(0, "and it is pre-")))?);
 
-    let Admit::Cut(Cut::Word {
+    let Admit::Cut(Cut {
         word, text, kept, ..
     }) = gate.admit(self::text(0, "existing in main."))
     else {
@@ -224,7 +222,7 @@ fn client_text(frames: &[Bytes]) -> anyhow::Result<String> {
 
 fn cut_on(gate: &mut StreamGate, frame: Frame) -> anyhow::Result<(String, Option<Bytes>)> {
     match gate.admit(frame) {
-        Admit::Cut(Cut::Word {
+        Admit::Cut(Cut {
             kept, kept_frame, ..
         }) => Ok((kept, kept_frame)),
         _ => anyhow::bail!("the phrase completed and must cut the reply"),
@@ -233,7 +231,7 @@ fn cut_on(gate: &mut StreamGate, frame: Frame) -> anyhow::Result<(String, Option
 
 #[test]
 fn word_cut_split_across_two_deltas_client_ends_exactly_before_the_word() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["pre-existing"]), false);
+    let mut gate = StreamGate::new(&words(&["pre-existing"]));
     let mut sent: Vec<Bytes> = Vec::new();
     sent.extend(forwarded(gate.admit(message_start()))?);
     sent.extend(forwarded(gate.admit(block_start(0, "text")))?);
@@ -260,7 +258,7 @@ fn word_cut_split_across_two_deltas_client_ends_exactly_before_the_word() -> any
 
 #[test]
 fn word_cut_inside_one_long_delta_client_receives_the_part_before_it() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["pre-existing"]), false);
+    let mut gate = StreamGate::new(&words(&["pre-existing"]));
     let mut sent: Vec<Bytes> = Vec::new();
     sent.extend(forwarded(gate.admit(block_start(0, "text")))?);
     sent.extend(forwarded(gate.admit(text(0, "Checking the logs. ")))?);
@@ -286,7 +284,7 @@ fn word_cut_inside_one_long_delta_client_receives_the_part_before_it() -> anyhow
 
 #[test]
 fn word_cut_at_the_start_of_a_delta_sends_no_extra_frame() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["robust"]), false);
+    let mut gate = StreamGate::new(&words(&["robust"]));
     let mut sent: Vec<Bytes> = Vec::new();
     sent.extend(forwarded(gate.admit(block_start(0, "text")))?);
     sent.extend(forwarded(gate.admit(text(0, "A plan that is ")))?);
@@ -301,43 +299,8 @@ fn word_cut_at_the_start_of_a_delta_sends_no_extra_frame() -> anyhow::Result<()>
 }
 
 #[test]
-fn a_roster_call_is_held_from_its_first_frame_and_answered_when_it_closes() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&[], true);
-    forwarded(gate.admit(message_start()))?;
-    forwarded(gate.admit(block_start(0, "text")))?;
-    forwarded(gate.admit(text(0, "Checking.")))?;
-    forwarded(gate.admit(block_stop(0)))?;
-
-    assert!(
-        forwarded(gate.admit(tool_start(1, "toolu_09", ROSTER)))?.is_empty(),
-        "the client must never see a tool it does not have"
-    );
-    assert!(forwarded(gate.admit(input_json(1, "{}")))?.is_empty());
-
-    let Admit::Cut(Cut::ToolCall { call, prelude }) = gate.admit(block_stop(1)) else {
-        anyhow::bail!("closing the roster call must hand it over to be answered");
-    };
-    assert_eq!(call.id, "toolu_09");
-    assert_eq!(call.name, ROSTER);
-    assert_eq!(call.input_json, "{}");
-    assert_eq!(
-        prelude.text, "Checking.",
-        "text before the call is part of the same assistant turn"
-    );
-    assert_eq!(
-        gate.stitch_point(),
-        StitchPoint {
-            open_block: None,
-            next_index: 1
-        },
-        "the answer's blocks continue after the one text block the client has"
-    );
-    Ok(())
-}
-
-#[test]
 fn a_call_to_one_of_the_clients_own_tools_streams_through() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&[], true);
+    let mut gate = StreamGate::new(&[]);
     assert_eq!(
         forwarded(gate.admit(tool_start(0, "toolu_10", "Read")))?.len(),
         1
@@ -351,18 +314,8 @@ fn a_call_to_one_of_the_clients_own_tools_streams_through() -> anyhow::Result<()
 }
 
 #[test]
-fn a_gate_that_answers_no_tool_calls_lets_a_roster_call_through() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["forbidden-word"]), false);
-    assert_eq!(
-        forwarded(gate.admit(tool_start(0, "toolu_11", ROSTER)))?.len(),
-        1
-    );
-    Ok(())
-}
-
-#[test]
 fn frames_the_gate_does_not_know_pass_through_in_order_behind_held_text() -> anyhow::Result<()> {
-    let mut gate = StreamGate::new(&words(&["forbidden-word"]), false);
+    let mut gate = StreamGate::new(&words(&["forbidden-word"]));
     forwarded(gate.admit(block_start(0, "text")))?;
     let delta = text(0, "held");
     let delta_raw = delta.raw.clone();

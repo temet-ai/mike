@@ -8,11 +8,11 @@ pub use launch_brief::QueuedLaunchBrief;
 
 pub mod launch_brief;
 pub mod ledger;
-pub mod project_lookup;
-pub use project_lookup::PathMatch;
 pub mod reap;
 pub mod registration;
+mod registration_place;
 pub mod roster;
+pub mod runtime_launch;
 pub mod side_call_roster;
 
 pub const HEARTBEAT_LEASE_MINUTES: i64 = 15;
@@ -38,12 +38,59 @@ pub struct RegisteredWorkspaceSession {
     pub project_resolution: String,
     pub registered_via: &'static str,
     pub lease_expires_at: DateTime<Utc>,
+    pub machine_uuid: uuid::Uuid,
+    pub location_uuid: Option<uuid::Uuid>,
+    pub root_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct RenewedHeartbeat {
     pub session_id: i64,
     pub lease_expires_at: DateTime<Utc>,
+}
+
+const KNOWN_LEASES_CAPACITY: usize = 20_000;
+
+/// Lease expiries this process wrote or read, by session row id. A session
+/// heartbeat renews its lease about once a minute; a Remote Control
+/// heartbeat reads this to see that the lease needs nothing from it.
+struct KnownLeases(crate::bounded_map::BoundedMap<i64, DateTime<Utc>>);
+
+impl Default for KnownLeases {
+    fn default() -> Self {
+        Self(crate::bounded_map::BoundedMap::new(KNOWN_LEASES_CAPACITY))
+    }
+}
+
+impl super::PersistHandle {
+    pub fn note_lease(&self, session_id: i64, expires_at: DateTime<Utc>) {
+        self.memo::<KnownLeases>().0.insert(session_id, expires_at);
+    }
+
+    pub fn known_lease(&self, session_id: i64) -> Option<DateTime<Utc>> {
+        self.memo::<KnownLeases>().0.get(&session_id)
+    }
+}
+
+/// Set when this process releases a workspace registration (session end, reap,
+/// runtime end). Launch gone-closure reads it to look again at once: a release
+/// is what lets a launch whose session was registered close.
+#[derive(Default)]
+struct RegistrationsReleased(std::sync::atomic::AtomicBool);
+
+impl super::PersistHandle {
+    pub fn note_registration_released(&self) {
+        self.memo::<RegistrationsReleased>()
+            .0
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Clears the mark and says whether a release happened since the last call.
+    pub fn take_registration_released(&self) -> bool {
+        self.memo::<RegistrationsReleased>()
+            .0
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -89,12 +136,16 @@ pub struct WorkspaceRosterRow {
     pub post_turn_summary_at: Option<DateTime<Utc>>,
     pub client_version: Option<String>,
     pub liveness_source: &'static str,
+    pub observation: Option<crate::store::persistence::runtime::SessionObservationRow>,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct ReapCandidate {
     pub session_id: i64,
-    pub pid: i32,
+    /// Set when the registration was started on this boot and names a process.
+    pub pid: Option<i32>,
+    /// The lease lapsed more than the grace period ago.
+    pub lapsed: bool,
 }
 
 #[derive(Debug, Clone, Copy)]

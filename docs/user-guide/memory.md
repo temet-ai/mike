@@ -163,8 +163,7 @@ already present or was injected. The request can continue while a database resto
 runs in the background; that does not guarantee recovery on the same request.
 Do not diagnose every repeated lesson as a new
 learning event, or treat a merged reader fix as proof that your live chain is complete.
-[Continued-thread limits](compression.md#continued-threads-recognizing-history-is-not-rewriting-it)
-also explain why this does not repair older per-turn change records.
+This also does not repair older per-turn change records.
 
 A route is not a file-write receipt. Routes are saved before generated files are reconciled,
 and a manually edited or unowned generated file is preserved as a conflict. A missing or
@@ -404,11 +403,10 @@ Current post-alpha.5 source builds support these five jobs on installed mike (Ho
 |---|---|
 | `learning_promote` | Runs `mike learning promote` hourly overnight. It writes the lessons that should always apply to `.claude/rules/mike-lessons.md` in your project folder, each tagged `[lesson:<id> rev:<n>]`, and installs skills there. Embedding-based coverage can leave out a lesson already represented in your own `CLAUDE.md`, `AGENTS.md` or rules files; see [lesson routes](#check-which-route-a-lesson-takes). |
 | `learning_audit` | Runs `mike learning-audit` weekly: reviews last week's sessions, lessons and tool use and writes a report under `artifacts/learning-audit`. |
-| `compressor_loop` | Compares sessions with and without shortened file reads and adjusts the [compressor](compression.md)'s settings, daily. |
 | `lesson_relations` | Finds lessons that repeat or contradict each other, daily, before consolidation. |
 | `decisions_loop` | Runs `mike decisions loop` to score decision points and record findings. Its hourly check runs only when no run has finished in the last 24 hours. |
 
-None of them needs Python or `psql`; they run mike's own commands. If a job fails, its row in the panel says what to check. `lessons_commit`, `memory_review` and `usage_audit` work on a mike source checkout. On an installed mike they show "needs a mike source checkout" and are not scheduled; that is expected, and nothing is wrong.
+None of them needs Python or `psql`; they run mike's own commands. If a job fails, its row in the panel says what to check. `lessons_commit`, `memory_review`, `kit_reviews` and `usage_audit` work on a mike source checkout. On an installed mike they show "needs a mike source checkout" and are not scheduled; that is expected, and nothing is wrong.
 
 `mike doctor` has a `scheduled_jobs` line that says how many jobs can run here and names the ones that need a checkout. A missing wrapper does not prevent the scheduler from launching the five jobs above when their built-in fallback is available; the command can still fail its own prerequisites. Other script-only jobs still need their scripts and, where indicated, a source checkout.
 

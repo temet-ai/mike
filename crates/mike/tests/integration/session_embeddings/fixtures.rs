@@ -119,18 +119,38 @@ pub(super) async fn seed_chunk(
     embedding: &[f32],
     embedded_at: DateTime<Utc>,
 ) -> anyhow::Result<i64> {
+    seed_chunk_of_model(
+        pool,
+        turn_id,
+        chunk_idx,
+        embedding,
+        embedded_at,
+        "test-model",
+    )
+    .await
+}
+
+pub(super) async fn seed_chunk_of_model(
+    pool: &PgPool,
+    turn_id: i64,
+    chunk_idx: i32,
+    embedding: &[f32],
+    embedded_at: DateTime<Utc>,
+    model: &str,
+) -> anyhow::Result<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO memory.operator_turn_chunks
             (turn_id, chunk_idx, chunk_role_id, chunk_text, chunk_embedding,
              embedding_model, embedded_at)
          VALUES ($1, $2, (SELECT id FROM memory.chunk_roles WHERE code = 'prompt'),
-                 'seed chunk text', $3::vector, 'test-model', $4)
+                 'seed chunk text', $3::vector, $5, $4)
          RETURNING id",
     )
     .bind(turn_id)
     .bind(chunk_idx)
     .bind(vec_literal(embedding))
     .bind(embedded_at)
+    .bind(model)
     .fetch_one(pool)
     .await?;
     Ok(id)

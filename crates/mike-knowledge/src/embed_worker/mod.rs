@@ -8,16 +8,22 @@ use crate::semantic::KnowledgeState;
 use crate::store::operator_turns::embed_closed_pending;
 use crate::store::persistence::PersistError;
 use crate::store::persistence::PersistHandle;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
+mod idle_reap;
 pub mod knowledge;
+mod knowledge_gate;
 pub mod knowledge_key;
 pub mod knowledge_report;
 pub mod knowledge_settings;
+mod vector_gate;
 pub mod vectors;
 
 pub use vectors::SessionVectorSweepOutcome;
 pub use vectors::refresh_session_embedding;
 
+#[cfg(test)]
+mod drain_gate_tests;
 #[cfg(test)]
 pub mod knowledge_counts_tests;
 #[cfg(test)]
@@ -29,17 +35,21 @@ pub mod knowledge_key_tests;
 #[cfg(test)]
 mod knowledge_lease_tests;
 #[cfg(test)]
+mod knowledge_reconcile_tests;
+#[cfg(test)]
 pub mod knowledge_report_tests;
 #[cfg(test)]
 pub mod knowledge_session_tests;
 #[cfg(test)]
 pub mod knowledge_tests;
 #[cfg(test)]
+pub mod knowledge_unchanged_tests;
+#[cfg(test)]
+mod knowledge_upkeep_tests;
+#[cfg(test)]
 pub mod knowledge_version_tests;
 #[cfg(test)]
 pub mod model_change_tests;
-
-const IDLE_TURN_THRESHOLD: Duration = Duration::from_secs(30 * 60);
 
 #[cfg(any(test, feature = "test-seams"))]
 pub async fn run_drain_once(state: &KnowledgeState) -> anyhow::Result<usize> {
@@ -56,7 +66,7 @@ pub async fn run_reap_once(state: &KnowledgeState) -> anyhow::Result<Vec<i64>> {
         return Ok(Vec::new());
     };
     Ok(persist
-        .reap_idle_open_turns(IDLE_TURN_THRESHOLD, chrono::Utc::now())
+        .reap_idle_open_turns(idle_reap::IDLE_TURN_THRESHOLD, chrono::Utc::now())
         .await?)
 }
 
@@ -79,11 +89,18 @@ const IDLE_BATCHES: usize = 8;
 
 const BACKFILL_INTERVAL: Duration = Duration::from_secs(300);
 
+/// How long the turn drain goes without looking when this process owes no
+/// embedding. Turns another machine closed and failed to embed are picked up
+/// within this, and that machine's own drain usually gets them first.
+const DRAIN_BACKSTOP: Duration = Duration::from_secs(600);
+
 const CIRCUIT_BREAKER_THRESHOLD: u32 = 3;
 
 const CIRCUIT_BREAKER_COOLDOWN_BASE: Duration = Duration::from_secs(300);
 
 const CIRCUIT_BREAKER_COOLDOWN_MAX: Duration = Duration::from_secs(3600);
+
+pub const WORKER: WorkerSpec = WorkerSpec::new("embed_backfill", Cadence::Every(TURN_INTERVAL));
 
 pub fn spawn_embed_backfill(state: &KnowledgeState) {
     let embedding = state.embedding_service();
@@ -104,6 +121,7 @@ pub fn spawn_embed_backfill(state: &KnowledgeState) {
 }
 
 async fn run(persist: PersistHandle, embedding: EmbeddingService, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     log_starting();
 
     let mut interval = tokio::time::interval(BACKFILL_INTERVAL);
@@ -113,6 +131,8 @@ async fn run(persist: PersistHandle, embedding: EmbeddingService, shutdown: Canc
     turns.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut breaker = new_breaker();
     let mut requeued_for: Option<String> = None;
+    let mut drain_gate = DrainGate::default();
+    let mut reap_at = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
@@ -123,15 +143,49 @@ async fn run(persist: PersistHandle, embedding: EmbeddingService, shutdown: Canc
                 return;
             }
 
+            _ = tokio::time::sleep_until(reap_at) => {
+                reap_at = tokio::time::Instant::now() + idle_reap::reap_when_due(&persist).await;
+            }
+
             _ = interval.tick() => {
-                run_one_tick(&persist, &embedding, &mut breaker).await;
+                if run_one_tick(&persist, &embedding, &mut breaker).await {
+                    record.ran(Ran::scheduled(false, DueReason::Scheduled)).await;
+                } else {
+                    record.skipped(Skip::BreakerOpen);
+                }
             }
 
             _ = turns.tick() => {
                 requeue_on_model_change(&persist, &embedding, &mut requeued_for).await;
-                drain_catchup(&persist, &embedding, &mut breaker, &shutdown).await;
+                if drain_gate.should_drain(&persist, Instant::now()) {
+                    drain_recorded(&persist, &embedding, &mut breaker, &shutdown, &record).await;
+                } else {
+                    record.waiting();
+                }
             }
         }
+    }
+}
+
+/// Decides whether a turn tick runs the drain. The drain's queue only grows when
+/// this process noted an owed embedding, or when another machine left one; the
+/// first is a flag and the second waits for the backstop.
+#[derive(Debug, Default)]
+pub struct DrainGate {
+    last: Option<Instant>,
+}
+
+impl DrainGate {
+    pub fn should_drain(&mut self, persist: &PersistHandle, now: Instant) -> bool {
+        let owed = persist.take_turn_embed_owed();
+        let due = self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= DRAIN_BACKSTOP);
+        if owed || due {
+            self.last = Some(now);
+            return true;
+        }
+        false
     }
 }
 
@@ -154,6 +208,7 @@ pub async fn requeue_on_model_change(
         Ok(turns) => {
             log_requeued(turns, &model);
             requeue_turns_without_chunks(persist).await;
+            persist.note_turn_embed_owed();
             *requeued_for = Some(model);
         }
         Err(error) => log_requeue_failed(&error),
@@ -202,18 +257,37 @@ fn log_shutdown_signalled() {
     tracing::debug!("embed_backfill: shutdown signalled, exiting");
 }
 
+async fn drain_recorded(
+    persist: &PersistHandle,
+    embedding: &EmbeddingService,
+    breaker: &mut CircuitBreaker,
+    shutdown: &CancellationToken,
+    record: &WorkerRecord,
+) {
+    let open = breaker.should_skip(Instant::now());
+    if !open {
+        record.started();
+    }
+    let written = drain_catchup(persist, embedding, breaker, shutdown).await;
+    if open {
+        record.skipped(Skip::BreakerOpen);
+    } else {
+        record
+            .ran(Ran::scheduled(written == 0, DueReason::Scheduled))
+            .await;
+    }
+}
+
 async fn run_one_tick(
     persist: &PersistHandle,
     embedding: &EmbeddingService,
     breaker: &mut CircuitBreaker,
-) {
+) -> bool {
     let now = Instant::now();
-
-    reap_idle_turns(persist).await;
 
     if breaker.should_skip(now) {
         log_breaker_open();
-        return;
+        return false;
     }
     if breaker.is_probing(now) {
         log_breaker_probing();
@@ -221,32 +295,10 @@ async fn run_one_tick(
 
     if breaker.should_skip(Instant::now()) {
         log_vector_refresh_skipped();
-        return;
+        return false;
     }
     refresh_vectors_and_log(persist, embedding, breaker).await;
-}
-
-async fn reap_idle_turns(persist: &PersistHandle) {
-    match persist
-        .reap_idle_open_turns(IDLE_TURN_THRESHOLD, chrono::Utc::now())
-        .await
-    {
-        Ok(reaped) if !reaped.is_empty() => log_reaped(reaped.len()),
-        Ok(_) => {}
-        Err(e) => log_reap_failed(&e),
-    }
-}
-
-fn log_reaped(count: usize) {
-    tracing::info!(
-        turns = count,
-        "embed_backfill: reaped {} idle open turn(s)",
-        count
-    );
-}
-
-fn log_reap_failed(e: &PersistError) {
-    tracing::warn!(error = %e, "embed_backfill: idle-turn reap failed — will retry next interval");
+    true
 }
 
 fn log_breaker_open() {
@@ -271,6 +323,7 @@ async fn embed_pending_turns(
             outcome.written
         }
         Err(e) => {
+            persist.note_turn_embed_owed();
             log_embed_sweep_failed(&e);
             0
         }
@@ -300,7 +353,7 @@ async fn refresh_vectors_and_log(
     embedding: &EmbeddingService,
     breaker: &mut CircuitBreaker,
 ) {
-    match vectors::refresh_session_vectors(persist, embedding).await {
+    match vector_gate::refresh_session_vectors_when_owed(persist, embedding).await {
         Ok(outcome) => {
             breaker.record(!outcome.any_call_failed, Instant::now());
             if outcome.overview_written > 0
@@ -378,6 +431,9 @@ async fn drain_catchup(
         if written == 0 || breaker.should_skip(Instant::now()) {
             break;
         }
+    }
+    if total > 0 || breaker.should_skip(Instant::now()) {
+        persist.note_turn_embed_owed();
     }
     total
 }

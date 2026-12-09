@@ -4,9 +4,9 @@
 	import ValidationStatusIndicator from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import type { ValidationState } from '$lib/components/shell/ValidationStatusIndicator.svelte';
 	import type { ModelBreakdownEntry, SessionTokenUsage } from '$lib/types';
-	import { formatCount, formatDuration, parseIso } from '$lib/time';
+	import { formatClockLabel, formatCount, formatDuration, parseIso } from '$lib/time';
 
-	export type StatusKind = 'ok' | 'live' | 'error' | 'muted';
+	export type StatusKind = 'ok' | 'live' | 'running' | 'error' | 'muted';
 
 	export interface AvgLatency {
 		ms: number;
@@ -96,11 +96,7 @@
 	});
 
 	function fmtClock(iso: string | null): string {
-		const d = parseIso(iso);
-		if (!d) return '—';
-		const hh = String(d.getHours()).padStart(2, '0');
-		const mm = String(d.getMinutes()).padStart(2, '0');
-		return `${hh}:${mm}`;
+		return formatClockLabel(iso, now);
 	}
 
 	const spanMs = $derived.by((): number | null => {
@@ -156,11 +152,11 @@
 					<span class="sm-none">no usage reported</span>
 				{:else}
 					<span class="sm-v sm-v--magenta">{formatCount(totalTokens)}</span>
-					<span class="sm-d"
-						>{formatCount(tokenUsage?.input_tokens ?? 0)} in · {formatCount(
+					<span class="sm-d">
+						{formatCount(tokenUsage?.input_tokens ?? 0)} in · {formatCount(
 							tokenUsage?.output_tokens ?? 0
-						)} out</span
-					>
+						)} out
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -172,11 +168,11 @@
 					<span class="sm-none">no usage reported</span>
 				{:else}
 					<span class="sm-v">{cacheShare}<span class="sm-u">%</span></span>
-					<span class="sm-d"
-						>{formatCount(tokenUsage?.cache_read_tokens ?? 0)} read · {formatCount(
+					<span class="sm-d">
+						{formatCount(tokenUsage?.cache_read_tokens ?? 0)} read · {formatCount(
 							tokenUsage?.cache_write_tokens ?? 0
-						)} written</span
-					>
+						)} written
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -185,16 +181,18 @@
 			<dt class="sm-k">
 				<Tooltip
 					text="First to last captured request in this session, and the elapsed time between them."
-					>Span</Tooltip
 				>
+					Span
+				</Tooltip>
 			</dt>
 			<dd class="sm-val">
-				<span class="sm-v sm-v--clock"
-					>{fmtClock(firstSeen)} <span class="sm-arr">→</span> {fmtClock(lastSeen)}</span
-				>
-				<span class="sm-d"
-					>{spanMs !== null && spanMs > 0 ? formatDuration(spanMs) : 'single instant'}</span
-				>
+				<span class="sm-v sm-v--clock">
+					{fmtClock(firstSeen)} <span class="sm-arr">→</span>
+					{fmtClock(lastSeen)}
+				</span>
+				<span class="sm-d">
+					{spanMs !== null && spanMs > 0 ? formatDuration(spanMs) : 'single instant'}
+				</span>
 			</dd>
 		</div>
 
@@ -202,18 +200,19 @@
 			<dt class="sm-k">
 				<Tooltip
 					text="Mean time from request sent to response complete, over the requests loaded here."
-					>Avg latency</Tooltip
 				>
+					Avg latency
+				</Tooltip>
 			</dt>
 			<dd class="sm-val">
 				{#if latency === null}
 					<span class="sm-none">no completed requests</span>
 				{:else}
 					<span class="sm-v">{latency.value}<span class="sm-u">{latency.unit}</span></span>
-					<span class="sm-d"
-						>{#if avgLatency?.partial}last{:else}over{/if}
-						{formatCount(avgLatency?.sampleCount ?? 0)} requests</span
-					>
+					<span class="sm-d">
+						{#if avgLatency?.partial}last{:else}over{/if}
+						{formatCount(avgLatency?.sampleCount ?? 0)} requests
+					</span>
 				{/if}
 			</dd>
 		</div>
@@ -223,16 +222,16 @@
 			<dd class="sm-val">
 				<span class="sm-v">{formatCount(operatorAsks)}</span>
 				{#if otherKinds.length > 0}
-					<span class="sm-d"
-						>{#each otherKinds as k, i (k.kind)}{i > 0 ? ' · ' : ''}{k.count}
-							{plural(k.count, KIND_LABELS[k.kind] ?? k.kind)}{/each}</span
-					>
+					<span class="sm-d">
+						{#each otherKinds as k, i (k.kind)}{i > 0 ? ' · ' : ''}{k.count}
+							{plural(k.count, KIND_LABELS[k.kind] ?? k.kind)}{/each}
+					</span>
 				{/if}
 			</dd>
 		</div>
 
 		<div class="sm-row">
-			<dt class="sm-k"><Tooltip slug="request-status">Last request</Tooltip></dt>
+			<dt class="sm-k"><Tooltip slug="request-status">Status</Tooltip></dt>
 			<dd class="sm-val sm-val--chips">
 				<span class="sm-chip-backing">
 					<span class="sm-chip sm-chip--{status.kind}" data-augmented-ui="tl-clip br-clip border">
@@ -311,6 +310,8 @@
 	.sm-card {
 		--edge: 10px;
 		min-width: 0;
+		display: flex;
+		flex-direction: column;
 	}
 
 	.sm-card-heading {
@@ -320,23 +321,27 @@
 		margin-bottom: 6px;
 	}
 
+	/* Two tiles a row, as in the agent pane's usage grid: each metric is a label over its value. */
 	.sm-rows {
 		margin: 0;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--hairline);
+		padding: var(--hairline);
+		background: var(--border-default);
 	}
 
 	.sm-row {
 		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 4px 0;
-		border-top: 1px solid var(--border-subtle);
-	}
-	.sm-row:first-of-type {
-		border-top: none;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+		min-width: 0;
+		padding: 6px 8px 7px;
+		background: var(--surface-2);
 	}
 	.sm-row--stack {
-		flex-direction: column;
+		grid-column: 1 / -1;
 		align-items: stretch;
 		gap: 4px;
 	}
@@ -347,7 +352,7 @@
 		gap: 4px;
 		flex: 0 0 auto;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: var(--track-machine, 0.08em);
 		color: var(--text-3);
@@ -382,14 +387,14 @@
 	.sm-val {
 		display: flex;
 		flex-direction: column;
-		align-items: flex-end;
+		align-items: flex-start;
 		gap: 1px;
 		margin: 0;
 		min-width: 0;
-		text-align: right;
+		text-align: left;
 	}
 	.sm-val--chips {
-		align-items: flex-end;
+		align-items: flex-start;
 	}
 	.sm-val--wrap {
 		flex-direction: row;
@@ -415,7 +420,7 @@
 	}
 	.sm-v--clock {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.sm-arr {
@@ -424,7 +429,7 @@
 	}
 	.sm-u {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 400;
 		color: var(--text-3);
 		margin-left: 1px;
@@ -432,7 +437,7 @@
 
 	.sm-d {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		line-height: 1.4;
 		color: var(--text-faint);
 		font-variant-numeric: tabular-nums;
@@ -441,7 +446,7 @@
 
 	.sm-none {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-faint);
 	}
 
@@ -459,7 +464,7 @@
 		gap: 4px;
 		padding: 2px 7px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.sm-chip--ok {
@@ -497,6 +502,11 @@
 	.sm-chip--live {
 		animation: sm-live-glow var(--dur-3) var(--ease-io) both;
 	}
+	.sm-chip--running {
+		background: linear-gradient(0deg, var(--surface-2), var(--surface-2)), var(--surface-card);
+		color: var(--signal-active);
+		--aug-border-bg: var(--signal-active);
+	}
 	.sm-chip--error {
 		background:
 			linear-gradient(0deg, var(--status-danger-bg), var(--status-danger-bg)), var(--surface-card);
@@ -523,7 +533,7 @@
 		gap: 4px;
 		padding: 1px 5px;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		--aug-border-bg: var(--border-default);
 	}
 	.sm-outcome--accepted {
@@ -580,7 +590,7 @@
 		gap: 10px;
 		padding: 2px 0;
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 	.sm-model-name {

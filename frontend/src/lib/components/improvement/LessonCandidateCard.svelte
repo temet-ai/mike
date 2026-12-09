@@ -10,6 +10,7 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from '$app/types';
 	import { ArrowUpRight } from '@lucide/svelte';
 	import { Button } from '$lib/components/ui/button';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
@@ -20,7 +21,7 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 
 	interface Props {
 		candidate: LessonCandidate;
-		detailHref: string;
+		detailHref: ResolvedPathname;
 		showSession?: boolean;
 		decision?: CandidateState;
 		busy: boolean;
@@ -134,20 +135,24 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 					variant="default"
 					disabled={locked}
 					aria-busy={saving === 'approve'}
-					onclick={() => void approve()}>Approve</Button
+					onclick={() => void approve()}
 				>
+					Approve
+				</Button>
 				<Button
 					size="sm"
 					variant="outline"
 					disabled={locked}
 					aria-expanded={rejecting}
 					aria-controls={bodyId}
-					onclick={toggleReject}>Reject</Button
+					onclick={toggleReject}
 				>
+					Reject
+				</Button>
 			{:else}
-				<span class="lcb-done" data-state={decision}
-					>{decision === 'approved' ? 'Approved' : 'Rejected'}</span
-				>
+				<span class="lcb-done" data-state={decision}>
+					{decision === 'approved' ? 'Approved' : 'Rejected'}
+				</span>
 			{/if}
 		</div>
 	</div>
@@ -156,19 +161,19 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 		{#if candidate.source === 'directive'}
 			<span>· from a directive you approved</span>
 		{:else if showSession}
-			<span
-				>· from your reply in <a class="lcb-link" href={candidate.sessionHref}
-					>{candidate.sessionTitle}</a
-				></span
-			>
+			<span>
+				· from your reply in <a class="lcb-link" href={candidate.sessionHref}>
+					{candidate.sessionTitle}
+				</a>
+			</span>
 		{:else}
 			<span>· from your reply</span>
 		{/if}
 		<span>· {day}</span>
-		<span class="lcb-count"
-			>{candidate.evidenceCount}
-			{candidate.evidenceCount === 1 ? 'correction' : 'corrections'}</span
-		>
+		<span class="lcb-count">
+			{candidate.evidenceCount}
+			{candidate.evidenceCount === 1 ? 'correction' : 'corrections'}
+		</span>
 	</p>
 	{#if open}
 		<div class="lcb-body" id={bodyId} transition:disclose>
@@ -184,8 +189,10 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 									disabled={locked}
 									aria-busy={saving === r.reason}
 									aria-expanded={r.reason === 'other' ? showOtherNote : undefined}
-									onclick={() => void reject(r.reason)}>{r.text}</Button
+									onclick={() => void reject(r.reason)}
 								>
+									{r.text}
+								</Button>
 							{/each}
 						</div>
 						{#if showOtherNote}
@@ -202,8 +209,10 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 									variant="default"
 									disabled={locked}
 									aria-busy={saving === 'other'}
-									onclick={() => void reject('other')}>Reject</Button
+									onclick={() => void reject('other')}
 								>
+									Reject
+								</Button>
 							</div>
 						{/if}
 					</fieldset>
@@ -228,12 +237,12 @@ it is and shows "Approved" or "Rejected" in the footprint the buttons held.
 					</p>
 				{/if}
 				<div class="lcb-links">
-					<a class="lcb-link" href={detailHref}
-						>Open the full lesson<ArrowUpRight size={12} aria-hidden="true" /></a
-					>
-					<a class="lcb-link" href={candidate.turnHref}
-						>Open the turn<ArrowUpRight size={12} aria-hidden="true" /></a
-					>
+					<a class="lcb-link" href={detailHref}>
+						Open the full lesson<ArrowUpRight size={12} aria-hidden="true" />
+					</a>
+					<a class="lcb-link" href={candidate.turnHref}>
+						Open the turn<ArrowUpRight size={12} aria-hidden="true" />
+					</a>
 				</div>
 			</div>
 		</div>

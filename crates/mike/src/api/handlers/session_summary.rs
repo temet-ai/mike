@@ -42,6 +42,9 @@ pub(crate) struct SessionSummary {
     #[serde(default)]
     pub(crate) project_id: Option<i64>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-export", ts(type = "string | null"))]
+    pub(crate) project_uuid: Option<uuid::Uuid>,
+    #[serde(default)]
     pub(crate) cwd: Option<String>,
     #[serde(default)]
     pub(crate) project_resolution: String,
@@ -74,18 +77,31 @@ pub(crate) struct SessionSummary {
         ts(type = "{ uuid: string; name: string | null } | null")
     )]
     pub(crate) machine: Option<crate::store::persistence::session_machine::MachineRef>,
+    #[serde(default)]
+    pub(crate) kind: Option<String>,
+    #[serde(default)]
+    pub(crate) lifecycle: Option<String>,
+    #[serde(default)]
+    pub(crate) ended_at: Option<String>,
+    #[serde(default)]
+    pub(crate) ended_reason: Option<String>,
 }
 
 impl SessionSummary {
     pub(crate) const FALLBACK_OMITTED_FIELDS: &'static [&'static str] = &[
         "ttl_override",
         "project_id",
+        "project_uuid",
         "cwd",
         "project_resolution",
         "narrative_overview",
         "narrative_overview_generated_at",
         "pending_inbox_count",
         "projects_touched",
+        "kind",
+        "lifecycle",
+        "ended_at",
+        "ended_reason",
     ];
 }
 
@@ -100,6 +116,7 @@ impl From<&SessionView> for SessionSummary {
             last_status: view.last_status.clone(),
             project: None,
             project_id: None,
+            project_uuid: None,
             cwd: None,
             project_resolution: "unresolved".to_string(),
             git_repo: None,
@@ -116,6 +133,10 @@ impl From<&SessionView> for SessionSummary {
             pending_inbox_count: 0,
             projects_touched: Vec::new(),
             machine: None,
+            kind: None,
+            lifecycle: None,
+            ended_at: None,
+            ended_reason: None,
             busy: !status_is_terminal(&view.last_status),
         }
     }
@@ -143,6 +164,7 @@ impl From<&SessionSummaryRow> for SessionSummary {
             last_status: row.last_status.clone().unwrap_or_default(),
             project,
             project_id: row.project_id,
+            project_uuid: row.project_uuid,
             cwd: row.cwd.clone(),
             project_resolution: row.project_resolution.clone(),
             git_repo: None,
@@ -162,6 +184,10 @@ impl From<&SessionSummaryRow> for SessionSummary {
                 row.machine_uuid,
                 row.machine_name.clone(),
             ),
+            kind: row.kind.clone(),
+            lifecycle: Some(row.lifecycle.clone()),
+            ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
+            ended_reason: row.ended_reason.clone(),
             busy: !status_is_terminal(&row.last_status.clone().unwrap_or_default()),
         }
     }

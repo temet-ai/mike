@@ -4,14 +4,33 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::provisioning::{
-    create_database_from_template, drop_database, ensure_run_db, guard_against_capture_instance,
-    guard_against_dev_db, prepare_template_db, run_db_name,
+    create_database_at_version, create_database_from_template, drop_database, ensure_run_db,
+    guard_against_capture_instance, guard_against_dev_db, prepare_template_db, run_db_name,
 };
 use super::url::replace_db_name;
 
 static BOOTSTRAP: OnceCell<Option<Arc<TestDbContext>>> = OnceCell::const_new();
 
 static RUN_DB_READY: OnceCell<String> = OnceCell::const_new();
+
+static RUN_DB_HOST: OnceCell<()> = OnceCell::const_new();
+
+async fn seed_host_identity(database_url: &str) -> anyhow::Result<()> {
+    use sqlx::Connection as _;
+    let host = crate::machine_identity::load_default().await?.machine_uuid;
+    let mut conn = sqlx::PgConnection::connect(database_url).await?;
+    sqlx::query!(
+        "INSERT INTO projects.machines (machine_uuid, name, host_name)
+         VALUES ($1, $2, $2)
+         ON CONFLICT DO NOTHING",
+        host,
+        format!("test-host-{host}"),
+    )
+    .execute(&mut conn)
+    .await?;
+    conn.close().await?;
+    Ok(())
+}
 
 #[derive(Debug)]
 struct TestDbContext {
@@ -48,6 +67,9 @@ impl TestDb {
             .await?
             .clone();
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
+        RUN_DB_HOST
+            .get_or_try_init(|| seed_host_identity(&database_url))
+            .await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
@@ -65,6 +87,7 @@ impl TestDb {
         let db_name = format!("claude_proxy_test_{}", Uuid::new_v4().simple());
         create_database_from_template(&self.ctx.admin_url, &db_name).await?;
         let database_url = replace_db_name(&self.ctx.admin_url, &db_name)?;
+        seed_host_identity(&database_url).await?;
         Ok(TestDbHandle {
             database_url,
             admin_url: self.ctx.admin_url.clone(),
@@ -72,6 +95,20 @@ impl TestDb {
             cleaned_up: false,
             shared: false,
         })
+    }
+
+    pub async fn acquire_at_version(&self, version: i64) -> anyhow::Result<TestDbHandle> {
+        let db_name = format!("claude_proxy_test_{}", Uuid::new_v4().simple());
+        let handle = TestDbHandle {
+            database_url: replace_db_name(&self.ctx.admin_url, &db_name)?,
+            admin_url: self.ctx.admin_url.clone(),
+            db_name,
+            cleaned_up: false,
+            shared: false,
+        };
+        create_database_at_version(&handle.admin_url, &handle.db_name, version).await?;
+        seed_host_identity(&handle.database_url).await?;
+        Ok(handle)
     }
 }
 
@@ -90,7 +127,19 @@ pub struct TestDbHandle {
     shared: bool,
 }
 
+pub const TEST_HOST_MACHINE: Uuid = Uuid::from_u128(0x0000_0000_0000_4630_8000_0000_0000_0630);
+
 impl TestDbHandle {
+    pub async fn persist(
+        &self,
+    ) -> Result<crate::store::persistence::PersistHandle, crate::store::persistence::PersistError>
+    {
+        join_test_machine(
+            crate::store::persistence::PersistHandle::connect(&self.database_url).await?,
+        )
+        .await
+    }
+
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
         if self.cleaned_up || self.shared {
             return Ok(());
@@ -99,6 +148,16 @@ impl TestDbHandle {
         self.cleaned_up = true;
         Ok(())
     }
+}
+
+pub async fn join_test_machine(
+    handle: crate::store::persistence::PersistHandle,
+) -> Result<crate::store::persistence::PersistHandle, crate::store::persistence::PersistError> {
+    let mut conn = handle.pool().acquire().await?;
+    super::sessions::ensure_test_machine(&mut conn).await?;
+    drop(conn);
+    handle.set_host_machine(TEST_HOST_MACHINE);
+    Ok(handle)
 }
 
 impl std::fmt::Debug for TestDbHandle {

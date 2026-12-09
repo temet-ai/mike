@@ -178,7 +178,7 @@ async fn list_model_usage_aggregates_by_model_and_honours_window() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     seed_model_usage_fixture(&handle).await?;
 
     let rows = handle.list_model_usage(7).await?;

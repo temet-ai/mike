@@ -56,12 +56,9 @@ pub async fn merge_legacy_identity(
     if legacy.machine_uuid == identity.machine_uuid {
         return Ok(None);
     }
+    let current_name = crate::machine_state::join::host_name().await;
     let report = persist
-        .merge_machine_identity(
-            legacy.machine_uuid,
-            identity.machine_uuid,
-            &identity.machine_name,
-        )
+        .merge_machine_identity(legacy.machine_uuid, identity.machine_uuid, &current_name)
         .await
         .map_err(|source| MergeError::Persist {
             legacy: legacy.machine_uuid,

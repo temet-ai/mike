@@ -7,9 +7,12 @@ use uuid::Uuid;
 
 use super::{RecallRequest, post_session_recall};
 use crate::config::ProxyConfig;
-use crate::recall_injector::{RecallInjectorConfig, answer_recall, is_served};
+use crate::recall_injector::{RecallInjectorConfig, answer_recall};
+
+fn is_served(id: &str) -> bool {
+    crate::client_stages::serves(id, crate::client_stages::RECALL)
+}
 use crate::state::AppState;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support;
 
 fn request(project: &str) -> Json<RecallRequest> {
@@ -75,13 +78,12 @@ async fn recall_unknown_project_answers_null_text() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
-    let project_path = format!("/tmp/recall-unknown-{}", Uuid::new_v4());
+    let handle = db.persist().await?;
     let cfg = RecallInjectorConfig {
         enabled: true,
         max_lessons_per_topic: 5,
     };
-    let answer = answer_recall(&handle, &project_path, &["deploy".to_owned()], &cfg).await;
+    let answer = answer_recall(&handle, Some(i64::MAX), &["deploy".to_owned()], &cfg).await;
     assert!(answer.text.is_none());
     assert!(answer.lesson_ids.is_empty());
     db.cleanup().await?;
@@ -94,11 +96,13 @@ async fn recall_while_the_pool_is_stalled_answers_in_budget_and_leaves_recall_to
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     state.persist = Some(handle.clone());
     let id = Uuid::new_v4().to_string();
+    let project = test_support::seed_project(handle.pool(), "/tmp/session-recall-stall").await?;
+    state.session_places.set(id.clone(), project);
     let stall = test_support::starve_pool(handle.pool(), Duration::from_secs(3)).await?;
     let started = Instant::now();
     let answer = post_session_recall(

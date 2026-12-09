@@ -32,6 +32,7 @@
 
 <script lang="ts">
 	import { Check, X, Circle, CircleDot, ChevronRight } from '@lucide/svelte';
+	import { formatDuration } from '$lib/time';
 
 	interface Props {
 		run: WorkflowRunModel;
@@ -85,14 +86,7 @@
 		return `${n} tok`;
 	}
 	function fmtDuration(ms: number | null | undefined): string | null {
-		if (ms == null) return null;
-		const s = Math.round(ms / 1000);
-		if (s < 60) return `${s}s`;
-		const m = Math.floor(s / 60);
-		const rem = s % 60;
-		if (m < 60) return `${m}m ${rem}s`;
-		const h = Math.floor(m / 60);
-		return `${h}h ${m % 60}m`;
+		return ms == null ? null : formatDuration(ms);
 	}
 	function agentMeta(a: WorkflowAgentModel): string {
 		return [
@@ -158,20 +152,28 @@
 					<div class="wfv-detail__status">
 						{#if selectedAgent.status === 'completed'}
 							<Check size={12} class="wfv-glyph wfv-glyph--ok" aria-hidden="true" /><span
-								class="wfv-st wfv-st--ok">Completed</span
+								class="wfv-st wfv-st--ok"
 							>
+								Completed
+							</span>
 						{:else if selectedAgent.status === 'failed'}
 							<X size={12} class="wfv-glyph wfv-glyph--err" aria-hidden="true" /><span
-								class="wfv-st wfv-st--err">Failed</span
+								class="wfv-st wfv-st--err"
 							>
+								Failed
+							</span>
 						{:else if selectedAgent.status === 'running'}
 							<CircleDot size={12} class="wfv-glyph wfv-glyph--run" aria-hidden="true" /><span
-								class="wfv-st wfv-st--run">Running</span
+								class="wfv-st wfv-st--run"
 							>
+								Running
+							</span>
 						{:else}
 							<Circle size={12} class="wfv-glyph wfv-glyph--pending" aria-hidden="true" /><span
-								class="wfv-st wfv-st--pending">Pending</span
+								class="wfv-st wfv-st--pending"
 							>
+								Pending
+							</span>
 						{/if}
 						<span class="wfv-dot">·</span>
 						<span class="wfv-model">{selectedAgent.model}</span>
@@ -228,9 +230,9 @@
 			</div>
 		{:else if selectedPhase}
 			<div class="wfv-box wfv-agents" role="group" aria-label={`${selectedPhase.name} agents`}>
-				<span class="wfv-box__title"
-					>{selectedPhase.name} · {selectedPhase.agents.length} agents</span
-				>
+				<span class="wfv-box__title">
+					{selectedPhase.name} · {selectedPhase.agents.length} agents
+				</span>
 				<div class="wfv-box__inner">
 					{#if selectedPhase.agents.length === 0}
 						<p class="wfv-empty">No agents dispatched in this phase yet.</p>
@@ -264,7 +266,7 @@
 <style>
 	.wfv {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: var(--surface-bg);
 		border: 1px solid var(--border-subtle);
@@ -321,7 +323,7 @@
 		gap: 4px;
 		padding: 0 6px;
 		background: var(--surface-bg);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.03em;
 		color: var(--text-3);
@@ -502,7 +504,7 @@
 		align-items: center;
 		gap: 8px;
 		color: var(--text-3);
-		font-size: 10.5px;
+		font-size: max(10.5px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 	.wfv-expand {
@@ -510,7 +512,7 @@
 		background: transparent;
 		cursor: pointer;
 		font: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--interactive-active-fg);
 		text-decoration: underline;
 		padding: 0;

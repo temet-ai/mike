@@ -2,7 +2,7 @@
 title: Preparing mike + mike-mcp release candidates
 status: active
 created: 2026-07-23
-updated: 2026-11-09
+updated: 2026-11-25
 summary: Where the 0.1.0-alpha.N release stands (0.1.0-alpha.5 is published), the release route (tag-triggered public repo workflow, Homebrew tap and mise, glibc 2.35 floor), archive preparation and verification; qualification and same-byte publication remain separate gates.
 ---
 
@@ -12,7 +12,7 @@ summary: Where the 0.1.0-alpha.N release stands (0.1.0-alpha.5 is published), th
 the cases a candidate is judged on.
 **A prepared candidate is not a qualified or published release.**
 
-## Where things stand (2026-11-08)
+## Where things stand
 
 - **Repositories.** `temet-ai/mike` is public. It was created on 2026-11-06 from a
   collapsed export of the private development repository (the public-export step,
@@ -26,7 +26,7 @@ the cases a candidate is judged on.
   read and write and `temet-ai/homebrew-mike` in its Repository access. On alpha.4 the tap
   was missing from its repositories, so the push failed with 403 and `publish` shows as
   failed although the release itself was published. The tap was added and the secret
-  replaced on 2026-11-07; the next tag is the first release to push with it. The formulas
+  replaced on 2026-11-07. The formulas
   of alpha.3 and alpha.4 were written by hand with `scripts/release/homebrew_alpha.py`.
   A real install and `brew test` of both alpha.4 formulas pass on Apple Silicon.
 - **mise needs two tools.** The `github:` backend takes one archive per tool, so `mike`
@@ -136,7 +136,7 @@ publishes only when every target builds, so a failure on one holds the alpha for
 three. It does not run the acceptance matrix: a published archive is an alpha, not a
 qualified release, and the tap formulas are not the qualified `homebrew.py`
 route below. The three real tag runs so far are described under
-[Where things stand](#where-things-stand-2026-11-06); alpha.3 is the first to reach `publish`.
+[Where things stand](#where-things-stand); alpha.3 is the first to reach `publish`.
 
 Preparation uses one Cargo build job and disables incremental compilation to
 keep native local verification resource-bounded. Ambient Cargo resource overrides
@@ -210,7 +210,7 @@ jobs, lesson sync and the Codex hook installer) under `share/mike/scripts/`, pac
 the same way. `scripts/release/script_assets.py` holds the one ship list
 (`SCRIPTS`); the manifest records it as `script_assets`, and `--verify` requires
 exactly that payload in the mike archive (a candidate without the key must carry
-none). Checkout-only jobs (`lessons-commit`, `memory-review`, `usage-audit.sh`) are
+none). Checkout-only jobs (`lessons-commit`, `memory-review`, `kit-reviews`, `usage-audit.sh`) are
 not shipped. `test_ship_list.py` fails when non-test Rust names a `scripts/` or
 `.claude/` path that is neither shipped nor allow-listed with a reason.
 The forward proxy is the `mike forward` subcommand in the Mike binary.
@@ -285,18 +285,25 @@ archives and their `.sha256` files, the same files the workflow uploads.
 
 `--deploy` builds the same archive shape for a deploy to our own machines, never for a
 release: profile `infra` through the mbx cache, in `.claude/worktrees/deploy-<target>`,
-into `target/local-deploys/`. `scripts/deploy-infra [--sha <commit>]` builds infra's
-archive that way, copies it to infra and installs it there
+into `target/local-deploys/`. `scripts/deploy-infra [--sha <commit>]`, run on omit,
+writes the commit to deus's `~/.local/state/mike/arm-deploy/wanted`, starts
+`scripts/deploy-arm-local` in deus's systemd user unit `mike-arm-deploy` and returns.
+deus builds the ARM64 archive natively that way on all four of its processors, installs
+it on deus, then copies it to infra and installs it there, then to ha (Home Assistant's
+SSH add-on, Alpine) with `scripts/deploy-ha`: it patches the binaries to load `/data/glibc`,
+runs the build's `migrate-check` there, and swaps them in with `scripts/ha-swap`, detached,
+rolling back when the services do not come up. An unreachable ha is logged and skipped. A
+commit asked for during a
+build is built next, and the ones in between are skipped
 ([`scripts/mbx-trial/README.md`](../scripts/mbx-trial/README.md#infra-deploy-builds)).
 
 | Target | Built on | How |
 |---|---|---|
 | `aarch64-apple-darwin` | an Apple Silicon Mac | natively |
 | `x86_64-unknown-linux-gnu` | omit (x86_64 Linux) | cargo-zigbuild at glibc 2.35 |
-| `aarch64-unknown-linux-gnu` | omit | cross-built with cargo-zigbuild at glibc 2.35; smoke-tested under qemu |
+| `aarch64-unknown-linux-gnu` | deus for deploys; omit for releases | cargo-zigbuild at glibc 2.35, so infra's glibc 2.36 runs what deus (2.41) builds; under qemu when built on omit |
 
-An ARM64 Linux machine (infra, a Raspberry Pi) never builds mike; the script
-refuses there. The compile runs under `nice -n 10` and takes no machine-wide lock. The ARM64 smoke tests need qemu-aarch64 registered
+The compile runs under `nice -n 10` and takes no machine-wide lock. The ARM64 smoke tests need qemu-aarch64 registered
 with binfmt; the script unpacks Ubuntu 22.04's ARM64 `libc6` and `libgcc-s1`
 packages, pinned by sha256, into `~/.cache/mike-release/` as qemu's sysroot. Node
 comes from mise or nvm at the `.nvmrc` version, and cargo-zigbuild needs zig on

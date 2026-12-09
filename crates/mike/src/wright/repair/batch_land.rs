@@ -2,7 +2,6 @@ use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::PathBuf;
 
 use super::batch_git::{self, Commit, locate};
-use super::batch_mail::tell_operator;
 use super::land::{
     self, Candidate, LandError, Landed, MAX_GATES, Merge, close_pr, gate, kept_output,
     merge_unless_moved, merged_commit, open_pr,
@@ -48,6 +47,7 @@ fn log_remove_failed(batch: i64, error: &str) {
 
 pub(super) struct Lost {
     pub(super) fix: BatchFix,
+    pub(super) rebuild: bool,
     pub(super) reason: String,
 }
 
@@ -83,12 +83,17 @@ pub(super) fn split_fixes(
             kept.push((fix, commit.sha.clone()));
             continue;
         }
-        let reason = if locate(dropped, &fix).is_some() {
+        let rebuild = locate(dropped, &fix).is_some();
+        let reason = if rebuild {
             format!("it conflicts with main {main}, so the rebase dropped it")
         } else {
             format!("no commit on the branch carries its trailer after the rebase onto main {main}")
         };
-        lost.push(Lost { fix, reason });
+        lost.push(Lost {
+            fix,
+            rebuild,
+            reason,
+        });
     }
     (kept, lost)
 }
@@ -237,30 +242,6 @@ where
         Ok(BatchEnd::Interrupted)
     }
 
-    pub(super) async fn hold(
-        &self,
-        to: &'static str,
-        reason: String,
-    ) -> Result<BatchEnd, PersistError> {
-        self.advance(BatchUpdate {
-            to,
-            from: &[batch_states::CLOSED, batch_states::GATING],
-            reason: Some(reason.clone()),
-            ..BatchUpdate::default()
-        })
-        .await?;
-        tracing::warn!(batch = self.row.id, state = to, %reason, "wright repair: the day's batch was not landed");
-        tell_operator(
-            &self.ctx.persist,
-            &self.row,
-            to,
-            &reason,
-            self.current_branch(),
-        )
-        .await;
-        Ok(BatchEnd::Held)
-    }
-
     pub(super) async fn drop_fixes(&self, lost: &[Lost]) -> Result<(), PersistError> {
         let web = self.ctx.persist.web();
         let mut followups = Vec::new();
@@ -271,6 +252,7 @@ where
                     to: states::DROPPED,
                     from: &[states::BATCHED],
                     reason: Some(item.reason.clone()),
+                    interrupted: item.rebuild,
                     ..RepairUpdate::default()
                 })
                 .await?;
@@ -321,14 +303,19 @@ where
             .wright_fix_batch_fixes(self.row.id)
             .await?;
         let (kept, lost) = split_fixes(fixes, &commits, &dropped, main);
+        let on_main = batch_git::fixes_on_main(runner, &self.path, main).await;
+        let (merged, lost) = batch_git::already_on_main(lost, &on_main);
         self.drop_fixes(&lost).await?;
+        if kept.is_empty() && !merged.is_empty() {
+            return Ok(Rebuilt::Stop(self.settle_merged(&merged, main).await?));
+        }
         if kept.is_empty() {
             let reason = "every fix of the day was dropped, so nothing is left to land".to_owned();
             return Ok(Rebuilt::Stop(
                 self.hold(batch_states::FAILED, reason).await?,
             ));
         }
-        self.remap(&kept).await?;
+        self.remap(&[kept, merged].concat()).await?;
         match batch_git::head(runner, &self.path).await {
             Ok(sha) => Ok(Rebuilt::Ready(Candidate {
                 branch: self.current_branch().to_owned(),
@@ -346,7 +333,10 @@ where
         if remote.is_none_or(|sha| sha == cand.sha) {
             return Ok(cand);
         }
-        let name = format!("{}-{}", self.base_branch(), self.branches.len() + 1);
+        let (runner, base) = (&self.ctx.runner, self.base_branch());
+        let name = batch_git::free_branch(runner, &self.path, base, self.branches.len() + 1)
+            .await
+            .map_err(|e| e.to_string())?;
         batch_git::switch_new(&self.ctx.runner, &self.path, &name)
             .await
             .map_err(|e| e.to_string())?;
@@ -447,7 +437,7 @@ where
         }
     }
 
-    async fn finish(&self, landed: Landed) -> Result<BatchEnd, PersistError> {
+    pub(super) async fn finish(&self, landed: Landed) -> Result<BatchEnd, PersistError> {
         self.note_landing(&landed).await?;
         let moved = self
             .ctx

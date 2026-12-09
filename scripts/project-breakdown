@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# project-breakdown — where the sessions first seen in a window sit, against where
+# the placement rule puts them: unresolved sessions by reason, and the misplaced count.
+# Runs the same SQL file as `mike project show --unresolved`, through psql as the
+# read-only mike_adhoc role, so it needs neither a mike binary nor its migrations.
+#
+# Usage: scripts/project-breakdown <machine name|machine uuid|all> <since> <until>
+#   scripts/project-breakdown omit '2026-12-06T18:00+02' '2026-12-07T18:00+02'
+# Env: PROJECT_BREAKDOWN_CONTAINER (default armitage-pg), PROJECT_BREAKDOWN_DB (default claude_proxy).
+set -euo pipefail
+
+if [[ $# -ne 3 ]]; then
+  sed -n '2,8p' "$0" >&2
+  exit 2
+fi
+machine="$1" since="$2" until="$3"
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+sql_file="$script_dir/../crates/mike-base/src/store/persistence/project_state/unresolved_breakdown.sql"
+container="${PROJECT_BREAKDOWN_CONTAINER:-armitage-pg}"
+database="${PROJECT_BREAKDOWN_DB:-claude_proxy}"
+
+psql_adhoc() {
+  docker exec -i -e PGOPTIONS='-c statement_timeout=120000 -c lock_timeout=2000' "$container" \
+    psql -U mike_adhoc -d "$database" -X -v ON_ERROR_STOP=1 "$@"
+}
+
+quote() { printf "'%s'" "${1//\'/\'\'}"; }
+
+if [[ "$machine" == "all" ]]; then
+  machine_arg="NULL"
+elif [[ "$machine" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+  machine_arg="$(quote "$machine")"
+else
+  uuid="$(psql_adhoc -At -c "SELECT machine_uuid FROM projects.machines WHERE name = $(quote "$machine")")"
+  if [[ -z "$uuid" || "$uuid" == *$'\n'* ]]; then
+    echo "project-breakdown: no single machine named '$machine'" >&2
+    exit 1
+  fi
+  machine_arg="$(quote "$uuid")"
+fi
+
+body="$(grep -v '^[[:space:]]*--' "$sql_file")"
+echo "machine=$machine since=$since until=$until"
+psql_adhoc <<SQL
+PREPARE breakdown(uuid, timestamptz, timestamptz) AS
+$body;
+EXECUTE breakdown($machine_arg, $(quote "$since"), $(quote "$until"));
+SQL

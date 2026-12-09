@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::call::{CallRequest, SYSTEM_PROMPT, ask_with_quorum, decide};
 use super::context::{ContextRequest, TurnContext, load_context};
-use super::exempt::{ExemptInput, exemption};
+use super::exempt::{ExemptInput, exemption, question_exemption};
 use super::gates::phrase_gates;
 use super::input::{InputParts, build_input};
 use super::metrics::{Interval, wilson};
@@ -77,8 +77,8 @@ async fn turn_context(req: &ReplayRequest<'_>, turn: &GuardReplayTurn) -> Option
     .ok()
 }
 
-fn exempt_of(ctx: &TurnContext, turn: &GuardReplayTurn) -> Option<String> {
-    exemption(&ExemptInput {
+fn exempt_input<'a>(ctx: &'a TurnContext, turn: &'a GuardReplayTurn) -> ExemptInput<'a> {
+    ExemptInput {
         agent_id: turn.agent_id.as_deref(),
         session_class: ctx
             .facts
@@ -87,7 +87,19 @@ fn exempt_of(ctx: &TurnContext, turn: &GuardReplayTurn) -> Option<String> {
             .map(|c| c.class),
         opened_by: turn.opened_by.as_deref(),
         open_prompt: turn.user_prompt.as_deref(),
-    })
+    }
+}
+
+fn exempt_of(ctx: &TurnContext, turn: &GuardReplayTurn) -> Option<String> {
+    exemption(&exempt_input(ctx, turn))
+}
+
+fn asked_of(ctx: &TurnContext, turn: &GuardReplayTurn) -> Vec<Question> {
+    let input = exempt_input(ctx, turn);
+    Question::ALL
+        .into_iter()
+        .filter(|q| question_exemption(&input, *q, false).is_none())
+        .collect()
 }
 
 fn tally_phrase(report: &mut GatesReport, text: &str, verifier_pattern: &str) {
@@ -106,6 +118,7 @@ fn tally(
     ctx: &TurnContext,
     turn: &GuardReplayTurn,
     req: &ReplayRequest<'_>,
+    asked: &[Question],
 ) {
     for trigger in [Trigger::TurnEnd, Trigger::Quiescence] {
         let g = gate_ctx(ctx, turn, req, trigger);
@@ -114,7 +127,7 @@ fn tally(
         } else {
             &[Question::UnbackedWait]
         };
-        for q in questions {
+        for q in questions.iter().filter(|q| asked.contains(q)) {
             let outcome = gate(*q, &g).outcome;
             let key = format!(
                 "{}:{}:{}",
@@ -157,9 +170,12 @@ pub async fn replay_gates(req: &ReplayRequest<'_>) -> Result<GatesReport, Persis
             };
             if let Some(reason) = exempt_of(&ctx, turn) {
                 *report.exempt.entry(reason).or_default() += 1;
+            }
+            let asked = asked_of(&ctx, turn);
+            if asked.is_empty() {
                 continue;
             }
-            tally(&mut report, &ctx, turn, req);
+            tally(&mut report, &ctx, turn, req, &asked);
         }
         window.after_turn = last;
         if !window.turn_ids.is_empty() || turns.len() < usize::try_from(window.limit).unwrap_or(0) {

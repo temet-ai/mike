@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 
 use super::{CallInsertParams, RemoteControlCall};
-use crate::store::persistence::PersistError;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 const LAST_SEEN_DEBOUNCE_SECS: i32 = 10;
 const TOUCH_ATTEMPTS: usize = 2;
@@ -112,6 +112,7 @@ impl<'a> ChannelTouch<'a> {
     ) -> Result<ChannelReading, PersistError> {
         for _ in 0..TOUCH_ATTEMPTS {
             if let Some(reading) = self.apply_once(&mut *conn).await? {
+                self.fill_session_version(&mut *conn).await?;
                 return Ok(reading);
             }
         }
@@ -119,6 +120,17 @@ impl<'a> ChannelTouch<'a> {
             "remote_control channel {} could not be resolved after {TOUCH_ATTEMPTS} attempts",
             self.cse_id
         )))
+    }
+
+    async fn fill_session_version(
+        &self,
+        conn: &mut sqlx::PgConnection,
+    ) -> Result<(), PersistError> {
+        let (Some(session), Some(version)) = (self.local_session_uuid, self.client_version) else {
+            return Ok(());
+        };
+        PersistHandle::fill_client_version(conn, session, version).await?;
+        Ok(())
     }
 
     async fn apply_once(

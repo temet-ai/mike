@@ -2,8 +2,9 @@
 	import { ChevronRight } from '@lucide/svelte';
 	import { GUIDES } from '$lib/help/guides';
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 
-	function guideHref(slug: string): string {
+	function guideHref(slug: string): ResolvedPathname {
 		switch (slug) {
 			case 'getting-started':
 				return resolve('/help/guides/getting-started');
@@ -35,8 +36,10 @@
 				Task-oriented walkthroughs for mike's major features. Each guide assumes mike is already
 				running; if you haven't set it up yet, start with <a
 					class="inline-link"
-					href={resolve('/help/guides/getting-started')}>Get Claude Code talking to mike</a
-				>.
+					href={resolve('/help/guides/getting-started')}
+				>
+					Get Claude Code talking to mike
+				</a>.
 			</p>
 			<p class="page-sub-meta">{GUIDES.length} guides</p>
 		</div>
@@ -45,7 +48,6 @@
 	<ul class="guide-list">
 		{#each GUIDES as guide (guide.slug)}
 			<li>
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- guideHref() resolves each known literal internally; the rule can't see through the function wrapper -->
 				<a
 					class="guide-row"
 					href={guideHref(guide.slug)}
@@ -56,14 +58,14 @@
 						<span class="row-desc">{guide.description}</span>
 						<span class="row-meta">
 							<span class="meta-pill-backing">
-								<span class="meta-pill" data-augmented-ui="tl-clip br-clip border"
-									>{guide.audience}</span
-								>
+								<span class="meta-pill" data-augmented-ui="tl-clip br-clip border">
+									{guide.audience}
+								</span>
 							</span>
 							<span class="meta-pill-backing">
-								<span class="meta-pill" data-augmented-ui="tl-clip br-clip border"
-									>{guide.duration}</span
-								>
+								<span class="meta-pill" data-augmented-ui="tl-clip br-clip border">
+									{guide.duration}
+								</span>
 							</span>
 						</span>
 					</div>

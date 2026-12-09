@@ -4,43 +4,7 @@
 	import SessionControlsPanel from './SessionControlsPanel.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 	import type { SessionSteeringRow, SessionEnrolmentRow } from '$lib/api/steering';
-	import type { AgentEntry } from '$lib/agentDispatches';
 	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
-
-	const AGENTS: AgentEntry[] = [
-		{
-			subagentType: 'rust-developer',
-			model: 'claude-sonnet-4-6',
-			description: 'Fix the mailbox delivery race in persistence/mailbox.rs.',
-			events: [
-				{
-					requestId: 2001,
-					createdAt: '2026-07-02T09:10:00Z',
-					outcome: 'completed',
-					description: 'Fix the mailbox delivery race in persistence/mailbox.rs.'
-				},
-				{
-					requestId: 2010,
-					createdAt: '2026-07-02T09:25:00Z',
-					outcome: 'error',
-					description: 'Add a regression test for the race.'
-				}
-			]
-		},
-		{
-			subagentType: 'general-purpose',
-			model: null,
-			description: 'Investigate why the /steering endpoint 404s for older sessions.',
-			events: [
-				{
-					requestId: 2020,
-					createdAt: '2026-07-02T09:40:00Z',
-					outcome: null,
-					description: 'Investigate why the /steering endpoint 404s for older sessions.'
-				}
-			]
-		}
-	];
 
 	const STORY_SESSION = 'sess-controls-11111111-2222-3333-4444-555555555555';
 	const STATIC_NOW = new Date('2026-07-02T12:00:00Z').getTime();
@@ -62,12 +26,38 @@
 		}
 	];
 
-	function stubSteeringFetch(): () => void {
+	/** Three steerers enrolled with the same mode and authority, none having fired. */
+	const SHARED_ENROLMENTS: SessionEnrolmentRow[] = [
+		'Verifier',
+		'Monitor over sleep',
+		'Turn guard'
+	].map((name, i) => ({
+		...ENROLMENTS[0]!,
+		enrolment_id: 600 + i,
+		steerer_id: 10 + i,
+		steerer_name: name.toLowerCase().replaceAll(' ', '-'),
+		steerer_display_name: name,
+		mode: 'drive',
+		authority: 'command'
+	}));
+
+	const ENROLLABLE = [
+		{ id: 21, display_name: 'Refocus', enabled: true },
+		{ id: 22, display_name: 'Memory keeper', enabled: true }
+	];
+
+	function stubSteeringFetch(enrolments: SessionEnrolmentRow[] = ENROLMENTS): () => void {
 		const orig = globalThis.fetch;
 		globalThis.fetch = (async (input: RequestInfo | URL) => {
 			const url = typeof input === 'string' ? input : input.toString();
+			if (url.includes('/api/steerers')) {
+				return new Response(JSON.stringify(ENROLLABLE), {
+					status: 200,
+					headers: { 'content-type': 'application/json' }
+				});
+			}
 			if (url.includes('/enrolments')) {
-				return new Response(JSON.stringify(ENROLMENTS), {
+				return new Response(JSON.stringify(enrolments), {
 					status: 200,
 					headers: { 'content-type': 'application/json' }
 				});
@@ -105,77 +95,76 @@
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText('Session controls')).toBeInTheDocument();
-		await expect(canvas.getByText(/1\/1 steerers/)).toBeInTheDocument();
-		await expect(canvas.getByText(/8 analyzers/)).toBeInTheDocument();
+		await waitFor(() => expect(canvas.getByText(/1 steerer/)).toBeInTheDocument());
 
-		const panelToggle = canvas.getByRole('button', { name: /session controls/i });
+		const panelToggle = canvas.getByRole('button', { name: /^session controls/i });
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
-		await expect(canvas.queryByText('Steering activity')).not.toBeInTheDocument();
+		await expect(canvas.queryByText('Steerers')).not.toBeInTheDocument();
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'true');
 
-		await waitFor(() => expect(canvas.getByText('Steering activity')).toBeInTheDocument());
-		await waitFor(() => expect(canvas.getByText('1 enrolled')).toBeInTheDocument());
+		await waitFor(() => expect(canvas.getByText('Steerers')).toBeInTheDocument());
 		await waitFor(() =>
 			expect(
 				canvas.getByRole('button', { name: /disenrol from verifiersteerer/i })
 			).toBeInTheDocument()
 		);
-
-		await waitFor(() => expect(canvas.getByText('Enrolled')).toBeInTheDocument());
-		await expect(canvas.getByText('enrolled — not fired yet')).toBeInTheDocument();
-		await expect(
-			canvas.queryByText('No steerers enrolled or active in this session.')
-		).not.toBeInTheDocument();
-
-		await expect(
-			canvas.queryByText('No sub-agents were dispatched in this session.')
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText('rust-developer')).toBeInTheDocument();
-		await expect(canvas.getByText('2 dispatches')).toBeInTheDocument();
-		await expect(canvas.getByText('general-purpose')).toBeInTheDocument();
-		await expect(canvas.getByText('1 dispatch')).toBeInTheDocument();
+		await expect(canvas.getByText('0 fired')).toBeInTheDocument();
+		await expect(canvas.getByText('augment · redirect')).toBeInTheDocument();
+		await expect(canvas.queryByText(/enrolled/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByText('unknown')).not.toBeInTheDocument();
-
-		const enrolToggle = canvas.getByRole('button', { name: /collapse verifiersteerer/i });
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'true');
-		const disenrolBtn = canvas.getByRole('button', { name: /disenrol from verifiersteerer/i });
-		await expect(disenrolBtn).toBeInTheDocument();
-		await userEvent.click(enrolToggle);
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'false');
-		await waitFor(() =>
-			expect(
-				canvas.queryByRole('button', { name: /disenrol from verifiersteerer/i })
-			).not.toBeInTheDocument()
-		);
-		await userEvent.click(enrolToggle);
-		await expect(enrolToggle).toHaveAttribute('aria-expanded', 'true');
 
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
-		await waitFor(() => expect(canvas.queryByText('Steering activity')).not.toBeInTheDocument());
+		await waitFor(() => expect(canvas.queryByText('Steerers')).not.toBeInTheDocument());
 		await userEvent.click(panelToggle);
 		await expect(panelToggle).toHaveAttribute('aria-expanded', 'true');
-		await expect(canvas.getByText('Steering activity')).toBeInTheDocument();
+		await expect(canvas.getByText('Steerers')).toBeInTheDocument();
 	}}
 >
 	{#snippet template()}
 		<CollapseStoreProvider>
-			{#snippet children()}
-				<div style="max-width: 760px; background: var(--surface-bg); padding: 16px;">
-					<SessionControlsPanel
-						sessionId={STORY_SESSION}
-						now={STATIC_NOW}
-						steerersEnrolled={1}
-						steerersTotal={1}
-						gradersActive={0}
-						rulesActive={0}
-						analyzersActive={8}
-						agents={AGENTS}
-						onJumpTo={() => {}}
-					/>
-				</div>
-			{/snippet}
+			<div style="max-width: 760px; background: var(--surface-bg); padding: 16px;">
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
+			</div>
+		</CollapseStoreProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="SharedValuesOnce"
+	loaders={[
+		async () => {
+			localStorage.clear();
+			const restore = stubSteeringFetch(SHARED_ENROLMENTS);
+			return { restore };
+		}
+	]}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() => expect(canvas.getByText(/3 steerers/)).toBeInTheDocument());
+		await userEvent.click(canvas.getByRole('button', { name: /^session controls/i }));
+
+		await waitFor(() =>
+			expect(canvas.getByText('drive · command · none fired')).toBeInTheDocument()
+		);
+		await expect(canvas.queryAllByText('0 fired')).toHaveLength(0);
+		await expect(canvas.queryAllByText('drive · command')).toHaveLength(0);
+
+		await userEvent.click(canvas.getByRole('button', { name: /enrol session in a steerer/i }));
+		const steerer = await canvas.findByRole('combobox', { name: 'Steerer' });
+		const authority = canvas.getByRole('combobox', { name: 'Authority' });
+		const mode = canvas.getByRole('combobox', { name: 'Mode' });
+		await expect(steerer.closest('[data-slot="select"]')).not.toBeNull();
+		const tops = [steerer, authority, mode].map((el) => Math.round(el.getBoundingClientRect().top));
+		await expect(new Set(tops).size).toBe(1);
+	}}
+>
+	{#snippet template()}
+		<CollapseStoreProvider>
+			<div style="max-width: 1100px; background: var(--surface-bg); padding: 16px;">
+				<SessionControlsPanel sessionId={STORY_SESSION} now={STATIC_NOW} verifierEnabled={false} />
+			</div>
 		</CollapseStoreProvider>
 	{/snippet}
 </Story>

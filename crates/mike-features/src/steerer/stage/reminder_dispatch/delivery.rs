@@ -1,4 +1,5 @@
 use super::requeue_reminder;
+use crate::injection::Refusal;
 use crate::reminders::inject::{InjectBookkeeping, inject_system_reminder};
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
@@ -13,26 +14,23 @@ pub async fn inject_or_requeue(
     bk: &mut InjectBookkeeping<'_>,
     injected_list: &mut Vec<SystemReminder>,
 ) -> Option<&'static str> {
-    if let Some(reason) = state
-        .injection_gate
-        .admit(session_id, &reminder)
-        .suppression_reason()
-    {
-        log_gate_dropped(session_id, &reminder, reason);
-        return Some(reason);
-    }
-
-    if inject_system_reminder(&reminder, bk) {
-        state.injection_gate.record_delivery(session_id, &reminder);
-        record_injected(
-            state,
-            session_id,
-            requeue_for_future_redelivery,
-            reminder,
-            injected_list,
-        )
-        .await;
-        return None;
+    match inject_system_reminder(session_id, &reminder, bk) {
+        Ok(()) => {
+            record_injected(
+                state,
+                session_id,
+                requeue_for_future_redelivery,
+                reminder,
+                injected_list,
+            )
+            .await;
+            return None;
+        }
+        Err(Refusal::Suppressed(reason)) => {
+            log_gate_dropped(session_id, &reminder, reason);
+            return Some(reason);
+        }
+        Err(Refusal::NoUserTurn) => {}
     }
 
     log_inject_failed(session_id, &reminder);

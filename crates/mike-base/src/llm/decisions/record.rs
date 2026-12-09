@@ -116,7 +116,7 @@ pub fn question_set_hash(questions: &Value) -> String {
 
 impl super::DecisionStore<'_> {
     pub async fn insert_decision_record(&self, row: RecordInsert<'_>) -> Result<i64, PersistError> {
-        let machine_uuid = self.0.llm_machine_uuid().await;
+        let machine_uuid = self.0.host_machine();
         let ctx = row.context;
         let s = &ctx.subject;
         let r = row.result;

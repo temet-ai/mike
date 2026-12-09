@@ -150,8 +150,9 @@
 						{data.has_more ? 'results so far' : data.items.length === 1 ? 'result' : 'results'}
 					</span>
 					<span>{data.retrieval_path === 'hybrid' ? 'text + semantic' : 'text search'}</span>
-					{#if data.embedding?.fallback}<span>semantic fallback: {data.embedding.fallback}</span
-						>{/if}
+					{#if data.embedding?.fallback}<span>
+							semantic fallback: {data.embedding.fallback}
+						</span>{/if}
 				</div>
 				{#if data.items.length === 0}
 					<p class="pk-muted">No current project knowledge matches this query.</p>
@@ -201,9 +202,9 @@
 				<h3>{selected.title ?? selected.reference}</h3>
 				{#if selected.path}<p>{selected.path}</p>{/if}
 			</div>
-			<button type="button" aria-label="Close source" onclick={() => (selected = null)}
-				><X size={16} /></button
-			>
+			<button type="button" aria-label="Close source" onclick={() => (selected = null)}>
+				<X size={16} />
+			</button>
 		</div>
 		{#if reading}<p class="pk-muted">
 				Reading retained source…
@@ -211,9 +212,9 @@
 		<div class="pk-drawer__meta">
 			<span>{selected.status ?? 'unclassified'}</span>
 			{#if selected.current === false}<span>historical revision</span>{/if}
-			{#if selected.freshness?.state === 'stale'}<span
-					>out of date: {selected.freshness.reasons.join('; ')}</span
-				>{/if}
+			{#if selected.freshness?.state === 'stale'}<span>
+					out of date: {selected.freshness.reasons.join('; ')}
+				</span>{/if}
 			{#if selected.content_hash}<span class="pk-hash">{selected.content_hash}</span>{/if}
 		</div>
 	</div>
@@ -236,7 +237,7 @@
 		background: var(--surface-1);
 		color: var(--text-strong);
 		padding: 7px 9px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-search button,
 	.pk-drawer__head button {
@@ -252,7 +253,7 @@
 	.pk-result__path,
 	.pk-drawer__meta {
 		color: var(--text-3);
-		font: 11px var(--font-mono, monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, monospace);
 	}
 	.pk-meta,
 	.pk-drawer__meta {
@@ -285,14 +286,14 @@
 	}
 	.pk-result__kind {
 		color: var(--status-info-fg);
-		font: 10px var(--font-mono, monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, monospace);
 		text-transform: uppercase;
 	}
 	.pk-result__title {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-result__path {
 		grid-column: 2;
@@ -306,11 +307,11 @@
 	.pk-more-error {
 		margin: 0;
 		color: var(--status-danger-fg);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-muted {
 		color: var(--text-3);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.pk-drawer {
 		position: fixed;
@@ -340,7 +341,7 @@
 	.pk-drawer p {
 		margin: 0;
 		color: var(--text-3);
-		font: 11px var(--font-mono, monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, monospace);
 	}
 	.pk-drawer pre {
 		min-height: 0;
@@ -348,7 +349,7 @@
 		overflow: auto;
 		white-space: pre-wrap;
 		color: var(--text-1);
-		font: 12px/1.55 var(--font-mono, monospace);
+		font: max(12px, var(--text-floor, 0px))/1.55 var(--font-mono, monospace);
 	}
 	.pk-drawer__meta {
 		border-top: 1px solid var(--border-default);

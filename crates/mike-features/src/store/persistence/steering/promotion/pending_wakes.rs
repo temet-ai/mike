@@ -2,6 +2,14 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use super::super::super::PersistError;
+use crate::store::models::RowChangedTable;
+
+const NO_PENDING_WAKES: &str = "steering.no_pending_wakes";
+const NO_DUE_WAKES: &str = "steering.no_due_wakes";
+const NO_STALE_WAKES: &str = "steering.no_stale_wakes";
+const STALE_WAKES_SEEN: &str = "steering.stale_wakes_seen";
+const STALE_RECHECK_SECS: i64 = 125;
+const INTERVENTIONS: &[RowChangedTable] = &[RowChangedTable::Interventions];
 
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct DueWakeRow {
@@ -44,6 +52,38 @@ pub struct WakeFinal {
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     pub async fn claim_due_wakes(self, limit: i64) -> Result<Vec<i64>, PersistError> {
+        self.claim_due_wakes_at(Utc::now(), limit).await
+    }
+
+    async fn claim_due_wakes_at(
+        self,
+        now: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<i64>, PersistError> {
+        if self.is_fresh(NO_DUE_WAKES, INTERVENTIONS, now) {
+            return Ok(Vec::new());
+        }
+        let ticket = self.fresh_ticket();
+        let claimed = self.claim_due_wakes_query(limit).await?;
+        if claimed.is_empty() {
+            let next_due = self.next_pending_deliver_after().await?;
+            self.mark_fresh(NO_DUE_WAKES, ticket, next_due);
+        }
+        Ok(claimed)
+    }
+
+    async fn next_pending_deliver_after(self) -> Result<Option<DateTime<Utc>>, PersistError> {
+        crate::metrics::time_db("next_pending_deliver_after", async move {
+            Ok(sqlx::query_scalar!(
+                "SELECT min(deliver_after) AS next_due FROM steering.interventions WHERE wake_state = 'pending'"
+            )
+            .fetch_one(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
+    async fn claim_due_wakes_query(self, limit: i64) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("claim_due_wakes", async move {
             Ok(sqlx::query_scalar!(
                 r#"WITH due AS (
@@ -68,6 +108,25 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     }
 
     pub async fn recover_stale_wakes(self) -> Result<Vec<i64>, PersistError> {
+        self.recover_stale_wakes_at(Utc::now()).await
+    }
+
+    async fn recover_stale_wakes_at(self, now: DateTime<Utc>) -> Result<Vec<i64>, PersistError> {
+        if self.is_fresh(NO_STALE_WAKES, INTERVENTIONS, now) {
+            return Ok(Vec::new());
+        }
+        let changed = !self.is_fresh(STALE_WAKES_SEEN, INTERVENTIONS, now);
+        let ticket = self.fresh_ticket();
+        let recovered = self.recover_stale_wakes_query().await?;
+        self.mark_fresh(STALE_WAKES_SEEN, ticket, None);
+        if recovered.is_empty() {
+            let recheck = changed.then(|| now + chrono::Duration::seconds(STALE_RECHECK_SECS));
+            self.mark_fresh(NO_STALE_WAKES, ticket, recheck);
+        }
+        Ok(recovered)
+    }
+
+    async fn recover_stale_wakes_query(self) -> Result<Vec<i64>, PersistError> {
         crate::metrics::time_db("recover_stale_wakes", async move {
             Ok(sqlx::query_scalar!(
                 r#"UPDATE steering.interventions
@@ -83,17 +142,24 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     }
 
     pub async fn disable_all_pending_wakes(self) -> Result<Vec<i64>, PersistError> {
-        crate::metrics::time_db("disable_all_pending_wakes", async move {
-            Ok(sqlx::query_scalar!(
+        if self.is_fresh(NO_PENDING_WAKES, INTERVENTIONS, Utc::now()) {
+            return Ok(Vec::new());
+        }
+        let ticket = self.fresh_ticket();
+        let disabled = crate::metrics::time_db("disable_all_pending_wakes", async move {
+            sqlx::query_scalar!(
                 r#"UPDATE steering.interventions
                       SET wake_state = 'disabled', wake_resolved_at = now(), expires_at = now()
                     WHERE wake_state = 'pending'
                    RETURNING id AS "id!""#,
             )
             .fetch_all(&self.pool)
-            .await?)
+            .await
+            .map_err(PersistError::from)
         })
-        .await
+        .await?;
+        self.mark_fresh(NO_PENDING_WAKES, ticket, None);
+        Ok(disabled)
     }
 
     pub async fn disable_pending_for_question(
@@ -240,3 +306,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "pending_wakes_tests.rs"]
+mod pending_wakes_tests;

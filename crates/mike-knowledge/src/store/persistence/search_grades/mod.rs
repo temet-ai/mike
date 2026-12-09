@@ -31,6 +31,7 @@ pub struct NewGrade<'a> {
     pub first_ten: &'a Value,
     pub turn_prompt: Option<&'a str>,
     pub relevant_references: &'a [String],
+    pub grader: i16,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,9 +74,11 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     pub async fn ungraded_search_events(
         self,
         limit: i64,
+        grader: i16,
     ) -> Result<Vec<UngradedEvent>, PersistError> {
         let rows = sqlx::query(include_str!("ungraded_events.sql")) // grader-allow: .sqlx entries cannot be written while the build is memory-blocked (operator note 8c8c8263); becomes query! with them
             .bind(limit)
+            .bind(grader)
             .fetch_all(self.pool())
             .await?;
         rows.iter().map(ungraded_event).collect()
@@ -91,6 +94,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
             .bind(grade.first_ten)
             .bind(grade.turn_prompt)
             .bind(grade.relevant_references)
+            .bind(grade.grader)
             .execute(self.pool())
             .await?;
         Ok(())
@@ -146,9 +150,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         )
     }
 
-    pub async fn newest_search_grade_at(self) -> Result<Option<DateTime<Utc>>, PersistError> {
+    pub async fn newest_rerank_pass_trace_at(self) -> Result<Option<DateTime<Utc>>, PersistError> {
         Ok(
-            sqlx::query_file_scalar!("src/store/persistence/search_grades/newest_grade.sql")
+            sqlx::query_scalar(include_str!("newest_pass_trace.sql")) // grader-allow: runtime query like tuned_since; no .sqlx entry needed
                 .fetch_one(self.pool())
                 .await?,
         )

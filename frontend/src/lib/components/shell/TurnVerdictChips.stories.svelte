@@ -85,8 +85,10 @@
 		const legacy = canvasElement.querySelector('[data-verdict-source="legacy"]');
 		await expect(legacy?.querySelector('[data-verdict-axis="reaction"]')).toBeNull();
 		await expect(canvasElement.textContent).toContain('not applicable');
-		const link = canvasElement.querySelector('a[href="/api/operator-turns/1/verdicts"]');
-		await expect(link).not.toBeNull();
+		// The first chip opens the verdict history in the page, not a raw JSON tab.
+		await expect(canvasElement.querySelector('a[href*="/api/"]')).toBeNull();
+		const opener = canvasElement.querySelector('button[aria-haspopup="dialog"]');
+		await expect(opener).not.toBeNull();
 	}}
 >
 	{#snippet template()}

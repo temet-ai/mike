@@ -65,6 +65,14 @@
 
 	$effect(() => backoff.cancel);
 
+	const tooltip = $derived(
+		[
+			'The profile this session ran under, the lessons, topics and skills it was given, and the record that each reached a request or was loaded.',
+			'Delivered means mike put the text into a request. It does not show that the model read it or followed it.',
+			...(data?.evidence_gaps.map((gap) => gap.detail) ?? [])
+		].join(' ')
+	);
+
 	function reload(): void {
 		backoff.reset();
 		void load(sessionId);
@@ -78,44 +86,42 @@
 	bordered={!grouped}
 	{sectionKey}
 	defaultCollapsed
-	titleTooltip="The profile this session ran under, the lessons, topics and skills it was given, and the record that each reached a request or was loaded."
+	titleTooltip={tooltip}
 >
 	{#snippet headerActions()}
 		{#if data}
-			<span class="sdl-meta" data-slot="session-delivery-summary"
-				>{data.lessons.length} lessons · {data.skills.length} skills · {data.topics.length} topics</span
-			>
+			<span class="sdl-meta" data-slot="session-delivery-summary">
+				{data.lessons.length} lessons · {data.skills.length} skills · {data.topics.length} topics
+			</span>
 		{/if}
 	{/snippet}
-	{#snippet children()}
-		<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
-		<div class="sdl-body" data-slot="session-delivery-panel">
-			{#if loading && !data}
-				<div class="sdl-skeleton" aria-hidden="true">
-					<div class="sdl-skel-row"></div>
-					<div class="sdl-skel-row sdl-skel-row--short"></div>
-				</div>
-			{/if}
-			{#if error}
-				<LoadErrorBanner
-					title="Couldn't load what was delivered"
-					detail={error}
-					hint="The session delivery endpoint may not be reachable yet."
-					onRetry={reload}
-				/>
-			{:else if data}
-				<SessionDeliveryProfile {data} />
-				<SessionDeliveryContent {sessionId} {data} />
-				<SessionDeliveryStages {sessionId} {data} />
-				<div class="sdl-foot">
-					<Button variant="ghost" size="sm" onclick={reload} disabled={loading}>
-						<RefreshCw size={12} aria-hidden="true" />
-						Reload
-					</Button>
-				</div>
-			{/if}
-		</div>
-	{/snippet}
+	<span class="sr-only" role="status" aria-live="polite">{statusAnnouncement}</span>
+	<div class="sdl-body" data-slot="session-delivery-panel">
+		{#if loading && !data}
+			<div class="sdl-skeleton" aria-hidden="true">
+				<div class="sdl-skel-row"></div>
+				<div class="sdl-skel-row sdl-skel-row--short"></div>
+			</div>
+		{/if}
+		{#if error}
+			<LoadErrorBanner
+				title="Couldn't load what was delivered"
+				detail={error}
+				hint="The session delivery endpoint may not be reachable yet."
+				onRetry={reload}
+			/>
+		{:else if data}
+			<SessionDeliveryProfile {data} />
+			<SessionDeliveryContent {sessionId} {data} />
+			<SessionDeliveryStages {sessionId} {data} />
+			<div class="sdl-foot">
+				<Button variant="ghost" size="sm" onclick={reload} disabled={loading}>
+					<RefreshCw size={12} aria-hidden="true" />
+					Reload
+				</Button>
+			</div>
+		{/if}
+	</div>
 </SectionCard>
 
 <style>

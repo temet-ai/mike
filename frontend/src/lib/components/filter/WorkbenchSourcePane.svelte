@@ -456,7 +456,7 @@
 	aria-label="System prompt"
 	data-slot="workbench-prompt-pane"
 >
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard-focusable scroll region (axe scrollable-region-focusable); carries role=region + aria-label -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard-focusable scroll region [axe scrollable-region-focusable]; carries role=region + aria-label) -->
 	<div
 		bind:this={paneEl}
 		class="wb-pane-scroll"
@@ -552,7 +552,6 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 12px;
-		border-left: 2px solid transparent;
 		padding-left: 6px;
 		margin-left: -8px;
 		transition:
@@ -561,7 +560,6 @@
 	}
 
 	.wb-para--highlight {
-		border-left-color: var(--funk-cyan);
 		background: var(--funk-cyan-dim);
 	}
 
@@ -610,7 +608,7 @@
 	}
 
 	.wb-block-dropped-banner {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--status-danger-fg);
@@ -658,7 +656,7 @@
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.4;
 		cursor: pointer;
 	}
@@ -678,7 +676,7 @@
 		background: transparent;
 		border: 1px solid var(--funk-magenta-border);
 		color: var(--funk-magenta);
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		cursor: pointer;
 		transition: opacity 120ms ease;
 	}
@@ -689,7 +687,7 @@
 	}
 
 	.wb-empty-hint {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		font-style: italic;
 	}

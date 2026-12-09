@@ -31,6 +31,7 @@ pub async fn embedding_service_returning(embedding: Vec<f32>) -> (MockServer, Em
         url: server.uri(),
         model: "test-model".to_string(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     (server, service)
 }
@@ -162,6 +163,7 @@ pub async fn seed_skip_cause_empty_embed_response(
         url: empty_server.uri(),
         model: "test-model".to_string(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let lesson_empty = handle
         .lessons()
@@ -197,6 +199,7 @@ pub async fn seed_skip_cause_embed_http_error(
         url: error_server.uri(),
         model: "test-model".to_string(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let lesson_err = handle
         .lessons()

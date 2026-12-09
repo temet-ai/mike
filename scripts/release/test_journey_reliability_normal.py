@@ -32,7 +32,6 @@ def project():
             "project_uuid": "11111111-1111-4111-8111-111111111111",
             "location_uuid": "22222222-2222-4222-8222-222222222222",
             "machine_uuid": "33333333-3333-4333-8333-333333333333",
-            "machine_name": "archive-synthetic-machine",
             "path": "mike:11111111-1111-4111-8111-111111111111"}
 
 
@@ -55,8 +54,7 @@ class FixtureTests(OfflineTests):
                 root / "runtime", endpoints, "recovery_fixture_0123456789abcdef_0", generated)
             self.assertIs(same, generated)
             self.assertEqual(machine, home / ".local/state/mike/machine.json")
-            self.assertEqual(json.loads(machine.read_text()), {
-                "machine_uuid": generated["machine_uuid"], "machine_name": "archive-synthetic-machine"})
+            self.assertEqual(json.loads(machine.read_text()), {"machine_uuid": generated["machine_uuid"]})
             self.assertEqual(machine.stat().st_mode & 0o777, 0o600)
             self.assertEqual(baseline.read_bytes(), b"")
             self.assertEqual(list(cwd.iterdir()), [])

@@ -69,8 +69,8 @@ pub async fn run(
     let decider = Decider::for_point(
         window.base_llm,
         persist,
-        window.ctx.toggles.load().decisions,
-        &window.ctx.settings.load(),
+        window.ctx.toggles.toggles().decisions,
+        &window.ctx.settings.settings(),
         POINT,
     )?;
     let input = FireInput {

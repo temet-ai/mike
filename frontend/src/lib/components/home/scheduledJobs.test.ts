@@ -7,10 +7,20 @@ import {
 	hoverSegments,
 	offsetMinutes,
 	runStrip,
+	sastText,
 	spanSegments,
 	windowShape
 } from './jobClock';
-import { groupJobs, jobStatus, relativeTime, rowView, runsOnAnotherMachine } from './scheduledJobs';
+import {
+	fixText,
+	groupJobs,
+	jobStatus,
+	namedCauseFix,
+	openAlarmCount,
+	relativeTime,
+	rowView,
+	runsOnAnotherMachine
+} from './scheduledJobs';
 
 const NOW = NOW_DAY;
 const at = (offsetMs: number): string => iso(NOW + offsetMs);
@@ -58,7 +68,7 @@ describe('jobStatus', () => {
 		});
 		const view = rowView(ranSince, ctx);
 		expect(view.status).toBe('ok');
-		expect(view.lastRan).toBe('ran 1m ago · by hand');
+		expect(view.lastRan).toBe('ran 1m ago · started by hand');
 	});
 
 	it('tells another machine apart from this one', () => {
@@ -70,17 +80,60 @@ describe('jobStatus', () => {
 });
 
 describe('rowView', () => {
-	it('reads last ran and next in local time', () => {
+	it("shows a leased job's role status and an unleased job's worker status, reason in plain words", () => {
+		const leased = rowView(job({ role_status: 'holder_down' }), ctx).worker;
+		expect(leased?.word).toBe('machine down');
+		expect(leased?.tone).toBe('danger');
+		// A healthy worker shows no mark; its words join the job mark's tooltip.
+		const quiet = rowView(job({ role_status: 'quiet_on_schedule' }), ctx);
+		expect(quiet.worker).toBeNull();
+		expect(quiet.statusTip).toBe(
+			'The last run succeeded and none is overdue. Its worker is up and waits for its next window.'
+		);
+		expect(rowView(job({ role_status: 'running' }), ctx).worker).toBeNull();
+		expect(rowView(job({ role_status: null, worker_status: 'idle' }), ctx).worker).toBeNull();
+		expect(rowView(job({ role_status: 'held_by_nobody' }), ctx).worker?.word).toBe(
+			'nobody holds it'
+		);
+		expect(rowView(job({ role_status: 'build_predates_state' }), ctx).worker?.word).toBe(
+			'older build'
+		);
+		const declined = rowView(
+			job({ role_status: null, worker_status: 'declined', worker_status_reason: 'no_checkout' }),
+			ctx
+		).worker;
+		expect(declined?.word).toBe('not started: no checkout');
+		expect(declined?.tone).toBe('info');
+		const off = rowView(
+			job({ role_status: null, worker_status: 'off', worker_status_reason: 'disabled_setting' }),
+			ctx
+		).worker;
+		expect(off?.word).toBe('worker off');
+		expect(off?.tip).toContain('turned off in settings');
+		// Under a job that is itself off, an off worker adds nothing.
+		expect(
+			rowView(job({ enabled: false, state: 'off', role_status: 'off' }), ctx).worker
+		).toBeNull();
+		expect(rowView(job({ role_status: null, worker_status: null }), ctx).worker).toBeNull();
+	});
+
+	it('reads a last run that exited non-zero as failing, whatever the schedule says', () => {
+		const view = rowView(job({ state: 'ok', last_exit_code: 1 }), ctx);
+		expect(view.status).toBe('failing');
+		expect(view.runDisabled).toBe(false);
+	});
+
+	it('reads last ran and next on the South African clock', () => {
 		const view = rowView(job(), ctx);
-		expect(view.lastRan).toBe('ran 3h ago · on schedule');
+		expect(view.lastRan).toBe('ran 3h ago');
 		expect(view.next).toBe('next 14:00 · in 2h');
 	});
 
 	it('reads a run stamped later than now as just now, never "ran in"', () => {
 		const future = job({ last_started_at: at(2 * 3_600_000) });
-		expect(rowView(future, ctx).lastRan).toBe('ran just now · on schedule');
+		expect(rowView(future, ctx).lastRan).toBe('ran just now');
 		const running = job({ running_since: at(5_000), last_started_at: at(5_000) });
-		expect(rowView(running, ctx).lastRan).toBe('started just now · on schedule');
+		expect(rowView(running, ctx).lastRan).toBe('started just now');
 	});
 
 	it('names the weekday for a weekly job', () => {
@@ -97,7 +150,7 @@ describe('rowView', () => {
 			next_run_at: at(-60_000)
 		});
 		const view = rowView(running, ctx);
-		expect(view.lastRan).toBe('started 20s ago · on schedule');
+		expect(view.lastRan).toBe('started 20s ago');
 		expect(view.next).toBe('next after this run');
 	});
 
@@ -119,6 +172,20 @@ describe('rowView', () => {
 		}
 	});
 
+	it('names the machine that owns a job run elsewhere', () => {
+		const owned = job({
+			scope: 'one_machine',
+			owner_machine_uuid: '3c997988-11ae-42ce-a56f-7338323be562',
+			owner_machine_name: 'infra'
+		});
+		const view = rowView(owned, { ...ctx, machineUuid: 'omit' });
+		expect(view.word).toBe('infra');
+		expect(view.statusTip).toBe(
+			'infra runs this job; this one does not. The machine that holds the role is up and its worker reports in.'
+		);
+		expect(view.runTip).toBe("infra runs this job. Run it from infra's mike.");
+	});
+
 	it('makes Run now the resolving action on an attention row', () => {
 		expect(rowView(job({ state: 'failing' }), ctx).runVariant).toBe('default');
 		expect(rowView(job(), ctx).runVariant).toBe('outline');
@@ -134,8 +201,15 @@ describe('groupJobs', () => {
 			'Builds and tests'
 		]);
 		expect(groups.map((g) => g.jobs.map((j) => j.id))).toEqual([
-			['learning_promote', 'lesson_relations', 'learning_audit', 'lessons_commit', 'memory_review'],
-			['compressor_loop', 'usage_audit'],
+			[
+				'learning_promote',
+				'lesson_relations',
+				'learning_audit',
+				'lessons_commit',
+				'kit_reviews',
+				'memory_review'
+			],
+			['usage_audit'],
 			['cargo_sweep', 'nightly_tests']
 		]);
 	});
@@ -186,19 +260,58 @@ describe('jobClock', () => {
 
 	it('describes a lane in words', () => {
 		expect(describeLane(realJob('lesson_relations'), NOW, TIME_ZONE)).toBe(
-			'Starts once a day between 22:00 and 23:59 UTC (00:00 and 01:59 local). Last run 22:00–22:06 UTC, on schedule, exit 0.'
+			'Starts once a day between 00:00 and 01:59 SAST. Last run 00:00–00:06 SAST, on schedule, exit 0.'
 		);
 		expect(describeLane(realJob('learning_audit'), NOW, TIME_ZONE)).toContain(
-			'Starts once on Monday between 01:00 and 06:59 UTC (03:00 and 08:59 local).'
+			'Starts once on Monday between 03:00 and 08:59 SAST.'
 		);
 		expect(describeLane(realJob('cargo_sweep'), NOW, TIME_ZONE)).toBe(
-			'Starts at 00:00, 06:00, 12:00 and 18:00 UTC (02:00, 08:00, 14:00 and 20:00 local). Last run 06:00–06:02 UTC, on schedule, exit 0.'
+			'Starts at 02:00, 08:00, 14:00 and 20:00 SAST. Last run 08:00–08:02 SAST, on schedule, exit 0.'
 		);
 		expect(describeLane(realJob('learning_promote'), NOW, TIME_ZONE)).toContain(
-			'Starts hourly at :30 from 20:30 to 03:30 UTC (22:30 to 05:30 local).'
+			'Starts hourly at :30 from 22:30 to 05:30 SAST.'
 		);
 		expect(describeLane(job({ window: null }), NOW, TIME_ZONE)).toBe(
 			'No schedule window reported.'
 		);
+	});
+});
+
+describe('sastText', () => {
+	it('puts a quoted UTC time on the South African clock', () => {
+		expect(sastText('finished 2026-12-04 03:30 UTC, next 2026-12-04 04:00:12 UTC')).toBe(
+			'finished 05:30 SAST, 4 Dec, next 06:00 SAST, 4 Dec'
+		);
+	});
+});
+
+describe('namedCauseFix and fixText', () => {
+	it('turns the server detail into one fix line', () => {
+		const detail =
+			"1 run(s) in a row failed. The latest did not run because this machine's mike binary and the database schema differ; redeploy this machine (database schema does not match this binary). No new attempt.";
+		expect(namedCauseFix({ detail })).toBe(
+			'Fix: redeploy this machine; its mike binary and the database schema differ'
+		);
+	});
+	it('is null when the detail names no cause', () => {
+		expect(namedCauseFix({ detail: 'The latest run raised an alarm (exit code 1).' })).toBeNull();
+	});
+	it('points the how-to at Output', () => {
+		expect(fixText('Read the alarm lines in the detail, then run it.')).toBe(
+			'Read the alarm lines in Output, then run it.'
+		);
+	});
+});
+
+describe('openAlarmCount', () => {
+	const detail = 'The run raised an alarm.';
+	it('counts the output lines that point at Workers settings', () => {
+		const out = 'a - see /settings/workers\nb - see /settings/workers\nfull report: /x';
+		expect(openAlarmCount({ detail, last_output_tail: out })).toBe(2);
+	});
+	it('is null for a run that raised no alarm', () => {
+		expect(
+			openAlarmCount({ detail: 'failed', last_output_tail: 'see /settings/workers' })
+		).toBeNull();
 	});
 });

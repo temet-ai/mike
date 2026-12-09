@@ -329,6 +329,7 @@ async fn run_tick_examines_nothing_when_no_candidates_are_pending() -> anyhow::R
         url: "http://127.0.0.1:7997".to_owned(),
         model: "nomic-embed-text-v1.5".to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let semantic = mike::semantic::SemanticConfig::default();
     let settings = settings(2);
@@ -359,6 +360,7 @@ async fn run_tick_skips_the_llm_for_a_below_threshold_candidate() -> anyhow::Res
         url: "http://127.0.0.1:7997".to_owned(),
         model: "nomic-embed-text-v1.5".to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let semantic = mike::semantic::SemanticConfig::default();
     let settings = ProposerSettings {

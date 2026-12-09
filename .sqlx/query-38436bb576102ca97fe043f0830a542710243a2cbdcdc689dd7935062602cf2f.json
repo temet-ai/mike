@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.tool_name, u.input->>'prompt' AS \"prompt!\" FROM tools.uses u\n          WHERE u.session_id = (SELECT session_id FROM requests.requests WHERE id = $1)\n            AND u.request_id < $1 AND u.tool_name IN ('CronCreate', 'ScheduleWakeup')\n            AND u.input ? 'prompt'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tool_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tools.uses",
+            "name": "tool_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "prompt!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "38436bb576102ca97fe043f0830a542710243a2cbdcdc689dd7935062602cf2f"
+}

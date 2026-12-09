@@ -24,8 +24,10 @@
 		scope="rowgroup"
 		{colspan}
 		class={cn('panel-subhd dt-group', className)}
-		{...restProps}>{label}</th
+		{...restProps}
 	>
+		{label}
+	</th>
 </tr>
 
 <style>

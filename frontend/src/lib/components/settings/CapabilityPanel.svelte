@@ -1,8 +1,18 @@
 <script lang="ts">
-	import { CircleCheck, TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
+	import { TriangleAlert, CircleDashed, CircleOff, ArrowRight } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
+	import CapabilityJobRows from './CapabilityJobRows.svelte';
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { summarizeCapability, openDetail } from './capabilitySummary';
+	import { fixAction } from './capabilityFix';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { resolveAppPath } from '$lib/resolveHref';
+	import { parseJobsDetail } from './capabilityJobs';
+	import { localiseUtc } from './capabilityTime';
+	import DbCostStatement from './DbCostStatement.svelte';
 	import SettingsSection from './SettingsSection.svelte';
-	import type { CapabilityRow, CapabilityState } from '$lib/api/capabilities';
+	import { StatusMark } from '$lib/components/ui/status-mark';
+	import type { CapabilityRow } from '$lib/api/capabilities';
 
 	interface Props {
 		capabilities: CapabilityRow[];
@@ -10,12 +20,24 @@
 
 	const { capabilities }: Props = $props();
 
-	const STATE_LABEL: Record<CapabilityState, string> = {
-		active: 'Active',
-		degraded: 'Degraded',
-		inert: 'Inert',
-		off: 'Off'
-	};
+	/** The summary line names one action; the long explanation stays in the opened detail. */
+	function shortFix(fix: string): string {
+		const first = fix.split(/\.\s|;\s/)[0] ?? fix;
+		return first
+			.replace(/\s+by hand/, '')
+			.replace(/\s+in \/(?:\S+\/)*([\w-]+)/, ' in $1')
+			.replace(/\s+(to see the failure|for the full report)\.?$/, '')
+			.replace(/\.$/, '');
+	}
+
+	// Active rows carry no mark: only the rows that differ say so.
+	let open = $state<Record<string, boolean>>({});
+
+	const MARK = {
+		degraded: { icon: TriangleAlert, tone: 'warning', label: 'degraded' },
+		inert: { icon: CircleDashed, tone: 'warning', label: 'inert' },
+		off: { icon: CircleOff, tone: 'quiet', label: 'off' }
+	} as const;
 
 	const CONFIG_PAGE: Record<
 		string,
@@ -27,15 +49,25 @@
 	};
 </script>
 
-<SettingsSection title="Capability status" id="capability-status" testId="capability-panel">
-	{#snippet description()}
-		What each subsystem is actually doing right now, not just whether its toggle is on.
-		<strong>Inert</strong> means a feature reports enabled but isn't doing anything — usually a missing
-		credential or empty config.
-	{/snippet}
-
+<SettingsSection
+	title="Capability status"
+	id="capability-status"
+	testId="capability-panel"
+	help="What each subsystem is doing now. Rows without a mark are working; inert means a feature reports enabled but does nothing, usually a missing credential or empty config."
+>
 	{#each capabilities as row (row.id)}
 		{@const configPage = CONFIG_PAGE[row.id]}
+		{@const summary = summarizeCapability(row.id, row.detail)}
+		{@const isJobs = row.id === 'scheduled_jobs'}
+		{@const action = fixAction(row.id)}
+		{@const failing = isJobs
+			? parseJobsDetail(row.detail, row.fix).filter((job) => job.status === 'failing')
+			: []}
+		{@const showFix = row.state !== 'active' && row.fix !== '' && (!isJobs || failing.length > 0)}
+		{@const howTo = showFix && action !== null && action.howTo !== false}
+		{@const expandable = summary !== null || howTo}
+		{@const isLease = row.id === 'llm_worker_lease'}
+		{@const detail = localiseUtc(row.detail)}
 		<div
 			class="cap-row"
 			data-testid="capability-row"
@@ -43,24 +75,66 @@
 			data-state={row.state}
 		>
 			<div class="cap-row-inner">
-				<span class="cap-badge cap-badge--{row.state}">
-					{#if row.state === 'active'}
-						<CircleCheck class="size-3" aria-hidden="true" />
-					{:else if row.state === 'degraded'}
-						<TriangleAlert class="size-3" aria-hidden="true" />
-					{:else if row.state === 'inert'}
-						<CircleDashed class="size-3" aria-hidden="true" />
-					{:else}
-						<CircleOff class="size-3" aria-hidden="true" />
-					{/if}
-					<span>{STATE_LABEL[row.state]}</span>
-				</span>
-
 				<div class="cap-body">
-					<span class="cap-label">{row.label}</span>
-					<p class="cap-detail">{row.detail}</p>
-					{#if row.state !== 'active' && row.fix}
-						<p class="cap-fix"><span class="cap-fix-lead">Fix:</span> {row.fix}</p>
+					{#snippet headline()}
+						<span class="cap-label">{row.label}</span>
+						{#if row.state !== 'active'}
+							{@const mark = MARK[row.state]}
+							<StatusMark icon={mark.icon} tone={mark.tone} label={mark.label} />
+						{/if}
+						<span class="cap-summary">{summary ?? detail}</span>
+					{/snippet}
+					{#if expandable}
+						<button
+							type="button"
+							class="cap-head cap-head--toggle"
+							aria-expanded={open[row.id] === true}
+							onclick={() => (open[row.id] = !open[row.id])}
+						>
+							<DisclosureMarker open={open[row.id] === true} size={12} />
+							{@render headline()}
+						</button>
+					{:else}
+						<div class="cap-head">{@render headline()}</div>
+					{/if}
+					{#if showFix}
+						<p class="cap-fix">
+							<span class="cap-fix-lead">Fix:</span>
+							{#if action === null}
+								<MarkdownText text={shortFix(row.fix)} />
+							{:else if action.href !== null}
+								<a class="cap-fix-link" href={resolveAppPath(action.href)}>{action.label}</a>
+							{:else}
+								<button
+									type="button"
+									class="cap-fix-link cap-fix-button"
+									aria-expanded={open[row.id] === true}
+									onclick={() => (open[row.id] = !open[row.id])}
+								>
+									{action.label}
+								</button>
+							{/if}
+						</p>
+					{/if}
+					{#if expandable && open[row.id]}
+						{#if isJobs || isLease}
+							<CapabilityJobRows
+								kind={isJobs ? 'jobs' : 'lease'}
+								detail={row.detail}
+								fix={row.fix}
+							/>
+						{:else if summary !== null && row.id !== 'db_cost'}
+							<p class="cap-detail">{localiseUtc(openDetail(row.id, row.detail))}</p>
+						{/if}
+						{#if howTo}
+							{#if row.id === 'db_cost'}
+								<DbCostStatement detail={row.detail} />
+							{:else}
+								<div class="cap-detail cap-howto">
+									<MarkdownText text={localiseUtc(action?.howToText ?? row.fix)} />
+								</div>
+							{/if}
+						{/if}
 					{/if}
 				</div>
 
@@ -77,7 +151,7 @@
 
 <style>
 	.cap-row {
-		padding: 12px 20px;
+		padding: 8px 16px;
 		border-bottom: 1px solid var(--border-subtle);
 		container-type: inline-size;
 	}
@@ -97,40 +171,32 @@
 		}
 	}
 
-	.cap-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		flex-shrink: 0;
-		margin-top: 1px;
-		padding: 2px 8px;
-		border-radius: 9999px;
-		font-size: 10px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-
-	.cap-badge--active {
-		background: var(--status-success-bg);
-		color: var(--status-success-fg);
-		box-shadow: inset 0 0 0 1px var(--status-success-border);
-	}
-	.cap-badge--degraded {
-		background: var(--status-warning-bg);
-		color: var(--status-warning-fg);
-		box-shadow: inset 0 0 0 1px var(--status-warning-border);
-	}
-	.cap-badge--inert {
+	.cap-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		column-gap: var(--space-2);
+		row-gap: 2px;
+		width: 100%;
+		padding: 0;
+		border: 0;
 		background: transparent;
-		color: var(--status-warning-fg);
-		box-shadow: inset 0 0 0 1px var(--status-warning-border);
-		border: 1px dashed var(--status-warning-border);
+		text-align: left;
 	}
-	.cap-badge--off {
-		background: var(--status-muted-bg);
-		color: var(--status-muted-fg);
-		box-shadow: inset 0 0 0 1px var(--status-muted-border);
+	.cap-head--toggle {
+		cursor: pointer;
+	}
+	.cap-head--toggle:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.cap-summary {
+		flex: 1 1 14rem;
+		min-width: 0;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.cap-body {
@@ -149,7 +215,7 @@
 	.cap-detail {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -158,7 +224,7 @@
 	.cap-fix {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -166,6 +232,39 @@
 	}
 	.cap-fix-lead {
 		font-weight: 600;
+	}
+	.cap-fix-link {
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.cap-fix-button {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		font: inherit;
+		cursor: pointer;
+	}
+	.cap-fix-link:hover {
+		color: var(--interactive-active-fg);
+	}
+	.cap-fix-link:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
+	.cap-fix :global(.md-root),
+	.cap-fix :global(.md-p) {
+		display: inline;
+		font-family: inherit;
+		color: inherit;
+		white-space: normal;
+	}
+	.cap-howto :global(.md-root) {
+		font-family: inherit;
+		color: inherit;
+	}
+	.cap-howto :global(.md-p) {
+		white-space: normal;
 	}
 
 	.cap-config {
@@ -175,7 +274,7 @@
 		flex-shrink: 0;
 		margin-top: 1px;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--text-3);

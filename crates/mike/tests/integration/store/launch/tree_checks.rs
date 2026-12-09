@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::fleet_repo::FleetPersist as _;
 use mike::store::persistence::launch::NewRun;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
@@ -12,7 +11,7 @@ async fn a_check_is_recorded_per_state_with_who_asked_and_who_was_told() -> anyh
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     handle
         .launch()
         .upsert_run(&NewRun {

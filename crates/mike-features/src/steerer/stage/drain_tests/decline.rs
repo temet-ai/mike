@@ -27,15 +27,7 @@ async fn drain_once(state: &AppState) -> TransformationManifest {
         filter_applied: &mut filter_applied,
         request_id: RequestId::next(),
     };
-    let injected = drain(
-        state,
-        SESSION,
-        &TurnOrigin::Primary,
-        "",
-        &mut bk,
-        &mut manifest,
-    )
-    .await;
+    let injected = drain(state, SESSION, &TurnOrigin::Primary, &mut bk, &mut manifest).await;
     assert!(injected.is_empty());
     manifest.finish("test".to_string())
 }
@@ -60,7 +52,8 @@ async fn a_reminder_the_gate_refuses_is_recorded_with_the_gate_reason() -> anyho
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     let reminder = SystemReminder {
         source: ReminderSource::Recall,
-        payload: "<system-reminder>already shown</system-reminder>".to_string(),
+        payload: "<system-reminder source=\"proxy-recall\">already shown</system-reminder>"
+            .to_string(),
     };
     state.injection_gate.record_delivery(SESSION, &reminder);
     state
@@ -78,7 +71,7 @@ async fn a_reminder_the_gate_refuses_is_recorded_with_the_gate_reason() -> anyho
     assert_eq!(entry.resolved_parameters["pending_count"], 1);
     assert_eq!(
         entry.resolved_parameters["gate_suppressed"],
-        serde_json::json!(["duplicate_content"])
+        serde_json::json!(["already_held"])
     );
     assert_eq!(manifest.verify_chain(), Ok(()));
     Ok(())

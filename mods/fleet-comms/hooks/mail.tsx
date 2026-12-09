@@ -56,7 +56,7 @@ const MAIL_EXPLAINED = /^Mail from another session arrives as [^\n]*$/m;
 const MAIL_LINE = /^Mail from (?:[^\n]*?\(?session ([0-9a-f]{8})[0-9a-f-]*\)?|(an unknown sender)|[^\n(]*\(([0-9a-f]{8})[0-9a-f-]*\)): /m;
 
 function mailLetterOf(text: string, now: Date): Letter | null {
-  const unwrapped = text.replace(MAIL_EXPLAINED, "").replace(/^<\/?system-reminder>[ \t]*$/gm, "").trim();
+  const unwrapped = text.replace(MAIL_EXPLAINED, "").replace(/^<\/?system-reminder(?:\s[^>]*)?>[ \t]*$/gm, "").trim();
   const hit = MAIL_LINE.exec(unwrapped);
   if (hit === null || hit.index !== 0) return null;
   const from = hit[1] ?? hit[3] ?? (hit[2] !== undefined ? "anonymous" : null);
@@ -74,7 +74,7 @@ export function letterOf(text: string, now: Date = new Date()): Letter {
   if (hit === null) return { body: text.trim(), from: null, at: null };
   const body = text
     .replace(ENVELOPE, "")
-    .replace(/^<\/?system-reminder>[ \t]*$/gm, "")
+    .replace(/^<\/?system-reminder(?:\s[^>]*)?>[ \t]*$/gm, "")
     .replace(/^Reply: `send_session_message`[^\n]*$/m, "")
     .replace(/^\s*\n/, "")
     .trim();

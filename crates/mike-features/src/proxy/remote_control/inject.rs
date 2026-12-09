@@ -106,9 +106,8 @@ pub fn push_source(source: &ReminderSource) -> Option<PushSource> {
         ReminderSource::Diagnostic => PushSource::Diagnostic,
         ReminderSource::Lesson => PushSource::Lesson,
         ReminderSource::Recall => PushSource::Recall,
-        ReminderSource::CodeFindings => PushSource::CodeFindings,
         ReminderSource::SelfIdentity => return None,
-        ReminderSource::WorkspaceBriefing => return None,
+        ReminderSource::WorkspaceBriefing | ReminderSource::MemoryKeeper => return None,
     })
 }
 
@@ -134,6 +133,9 @@ async fn push_reminder(
     let session_id = recipient.to_string();
     if !deps.gate.admit(&session_id, reminder).may_wake() {
         return Ok(not_pushed(recipient, &source, "wake_not_admitted"));
+    }
+    if !deps.remote_control_streams.has_open() {
+        return Ok(not_pushed(recipient, &source, "no_stream"));
     }
     let mut channels = handle.proxy().fetch_channel_snapshots(&[recipient]).await?;
     channels.sort_by_key(|channel| std::cmp::Reverse(channel.stream_opened_at));
@@ -208,10 +210,7 @@ fn arm_ack_fallback(
             event_id,
             reminder.clone(),
         ),
-        PushSource::Lesson
-        | PushSource::Diagnostic
-        | PushSource::Recall
-        | PushSource::CodeFindings => {}
+        PushSource::Lesson | PushSource::Diagnostic | PushSource::Recall => {}
     }
 }
 

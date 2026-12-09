@@ -1,5 +1,3 @@
-use mike::store::persistence::PersistHandle;
-
 use crate::test_db::TestDb;
 
 #[tokio::test]
@@ -9,17 +7,16 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     let toggles = handle.fetch_feature_toggles().await?;
 
-    assert_eq!(toggles.len(), 25);
+    assert_eq!(toggles.len(), 23);
     let not_operator_set_but_enabled = ["prompt_assistant", "semantic_context"];
     let fresh_install_off = [
         "agent_lessons",
         "directive_proposer",
         "dossier_builder",
-        "file_read_compression",
         "judge_lessons",
         "judge_worker",
         "mailbox_redelivery",
@@ -53,7 +50,7 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
             operator_set,
             "toggle '{key}' must be operator_set after migration backfill"
         );
-        assert_eq!(*enabled, key != "proxy_tools", "toggle '{key}'");
+        assert!(*enabled, "toggle '{key}'");
     }
 
     let mut keys: Vec<&str> = toggles.iter().map(|(k, _, _)| k.as_str()).collect();
@@ -66,14 +63,12 @@ async fn fetch_feature_toggles_returns_all_operator_set_rows() -> anyhow::Result
             "db_resync",
             "directive_proposer",
             "dossier_builder",
-            "file_read_compression",
             "harvester",
             "judge_lessons",
             "judge_worker",
             "lesson_worker",
             "mailbox_redelivery",
             "prompt_assistant",
-            "proxy_tools",
             "recall_injector",
             "reminder_on_token",
             "reminders",
@@ -100,7 +95,7 @@ async fn upsert_feature_toggle_round_trips_and_sets_operator_set() -> anyhow::Re
         return Ok(());
     };
     let handle_db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
 
     handle.upsert_feature_toggle("steerer", false).await?;
     let toggles = handle.fetch_feature_toggles().await?;

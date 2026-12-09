@@ -4,7 +4,7 @@ use crate::lesson_proposer::{
 };
 use crate::store::persistence::lessons::proposals::queue::SavedProposal;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
-use crate::store::persistence::{PersistHandle, test_support};
+use crate::store::persistence::test_support;
 
 #[tokio::test]
 async fn embedding_failure_retains_full_proposal_for_restart_without_new_model_call()
@@ -58,7 +58,7 @@ async fn embedding_failure_retains_full_proposal_for_restart_without_new_model_c
             .await?
             .is_empty()
     );
-    let restarted = PersistHandle::connect(&fx.db.database_url).await?;
+    let restarted = fx.db.persist().await?;
     let pending = restarted.lessons().pending_lesson_proposals(10).await?;
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].proposed, saved.proposed);
@@ -88,14 +88,14 @@ async fn daily_budget_is_atomic_and_survives_handle_restart() -> anyhow::Result<
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     assert!(!handle.lessons().reserve_lesson_proposer_call(0).await?);
     let (first, second) = tokio::join!(
         handle.lessons().reserve_lesson_proposer_call(1),
         handle.lessons().reserve_lesson_proposer_call(1)
     );
     assert_ne!(first?, second?);
-    let restarted = PersistHandle::connect(&db.database_url).await?;
+    let restarted = db.persist().await?;
     assert!(!restarted.lessons().reserve_lesson_proposer_call(1).await?);
     assert!(restarted.lessons().reserve_lesson_proposer_call(2).await?);
     assert!(!restarted.lessons().reserve_lesson_proposer_call(2).await?);
@@ -108,7 +108,7 @@ async fn proposer_lock_prevents_duplicate_processing_and_releases_on_drop() -> a
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let Some(guard) = handle.lessons().lock_lesson_proposer().await? else {
         anyhow::bail!("first worker must lock");
     };
@@ -333,6 +333,7 @@ async fn refused_limiter_does_not_consume_durable_proposer_allowance() -> anyhow
         url: "http://127.0.0.1:1".to_owned(),
         model: "test".to_owned(),
         chunk_max_chars: 1500,
+        allow_remote: false,
     });
     let semantic = crate::semantic::SemanticConfig::default();
     let settings = ProposerSettings::default();

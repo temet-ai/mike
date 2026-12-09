@@ -91,9 +91,9 @@
 		<p role="status">Reading this instance's connection addresses...</p>
 	{:else if connectionError}
 		<p role="alert">{connectionError} No default address has been substituted.</p>
-		<Button variant="outline" onclick={() => void refreshConnection()}
-			>Retry connection information</Button
-		>
+		<Button variant="outline" onclick={() => void refreshConnection()}>
+			Retry connection information
+		</Button>
 	{:else if connection}
 		<p>Proxy: <code>{connection.proxy_url ?? 'Unavailable'}</code></p>
 		<p>Inspect / MCP: <code>{connection.inspect_url ?? 'Unavailable'}</code></p>
@@ -114,9 +114,9 @@
 		A standalone Anthropic-compatible client also needs its normal authentication and a valid UUID
 		in the <code>x-claude-code-session-id</code> request header for capture. Requests with missing
 		or invalid session headers forward without capture. See
-		<a href={resolve('/help/docs/[slug]', { slug: 'connections-and-privacy' })}
-			>Connections and privacy</a
-		>
+		<a href={resolve('/help/docs/[slug]', { slug: 'connections-and-privacy' })}>
+			Connections and privacy
+		</a>
 		for the four usage options, local-access limits, optional providers, and request/response mutation.
 	</p>
 
@@ -131,20 +131,18 @@
 	</ol>
 	<p>
 		If nothing appears, check Inspect API in the help drawer or
-		<!-- eslint-disable svelte/no-navigation-without-resolve -- Same-origin backend endpoint, not a SvelteKit page. -->
-		<a href="/api/health" target="_blank" rel="noopener noreferrer"
-			>this instance's health endpoint</a
-		>. Then follow
-		<a href={resolve('/help/docs/[slug]', { slug: 'recovery-and-maintenance' })}
-			>Recovery and maintenance</a
-		>.
+		<a href="/api/health" target="_blank" rel="external noopener noreferrer">
+			this instance's health endpoint
+		</a>. Then follow
+		<a href={resolve('/help/docs/[slug]', { slug: 'recovery-and-maintenance' })}>
+			Recovery and maintenance
+		</a>.
 	</p>
 
 	<h2 id="next-steps">Next steps</h2>
 	<ul>
 		<li>
-			<a href={resolve('/help/guides/inspecting-requests')}>Inspect a captured request</a>
-			<!-- eslint-enable svelte/no-navigation-without-resolve -->.
+			<a href={resolve('/help/guides/inspecting-requests')}>Inspect a captured request</a>.
 		</li>
 		<li><a href={resolve('/settings')}>Review active features and provider settings</a>.</li>
 		<li>

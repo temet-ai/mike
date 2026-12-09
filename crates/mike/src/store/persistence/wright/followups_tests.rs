@@ -5,21 +5,22 @@ use super::{Fixer, FollowupLimitsPatch, NewFollowup};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
-const CHECK: &str = "orphan_launches";
-const REMEDY: &str = "close_orphan_launches";
+pub(super) const CHECK: &str = "undelivered_mail";
+const REMEDY: &str = "tell_undelivered_senders";
 
-struct Env {
-    db: TestDbHandle,
-    persist: PersistHandle,
+pub(super) struct Env {
+    pub(super) db: TestDbHandle,
+    pub(super) persist: PersistHandle,
+    pub(super) machine: Uuid,
     run: i64,
 }
 
 impl Env {
-    async fn boot() -> anyhow::Result<Self> {
+    pub(super) async fn boot() -> anyhow::Result<Self> {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let run = sqlx::query_scalar(
             "INSERT INTO wright.check_runs (check_name, source, cadence, started_at, outcome)
              VALUES ($1, 'capture_db', 'regular', now(), 'fail') RETURNING id",
@@ -27,13 +28,28 @@ impl Env {
         .bind(CHECK)
         .fetch_one(persist.pool())
         .await?;
-        Ok(Self { db, persist, run })
+        let machine = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
+            .bind(machine)
+            .bind("omit")
+            .execute(persist.pool())
+            .await?;
+        Ok(Self {
+            db,
+            persist,
+            machine,
+            run,
+        })
     }
 
-    async fn problem(&self, check: &str, open_episode: bool) -> anyhow::Result<(i64, i64)> {
+    pub(super) async fn problem(
+        &self,
+        check: &str,
+        open_episode: bool,
+    ) -> anyhow::Result<(i64, i64)> {
         let problem: i64 = sqlx::query_scalar(
             "INSERT INTO wright.problems (check_name, source, scope, resource, state)
-             VALUES ($1, 'capture_db', 'launch', $2, 'open') RETURNING id",
+             VALUES ($1, 'capture_db', 'mail', $2, 'open') RETURNING id",
         )
         .bind(check)
         .bind(Uuid::new_v4().to_string())
@@ -51,7 +67,7 @@ impl Env {
         Ok((problem, episode))
     }
 
-    async fn finding(&self, problem: i64, episode: i64) -> anyhow::Result<i64> {
+    pub(super) async fn finding(&self, problem: i64, episode: i64) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
             "WITH run AS (
                  INSERT INTO wright.investigations (mode, problem_id, episode_id, session_uuid, state,
@@ -72,11 +88,16 @@ impl Env {
         .await?)
     }
 
-    async fn record(&self, kind: &str, part: Option<&str>, finding: i64) -> anyhow::Result<i64> {
+    pub(super) async fn record(
+        &self,
+        kind: &str,
+        part: Option<&str>,
+        finding: i64,
+    ) -> anyhow::Result<i64> {
         self.record_same(kind, part, finding, None).await
     }
 
-    async fn record_same(
+    pub(super) async fn record_same(
         &self,
         kind: &str,
         part: Option<&str>,
@@ -98,11 +119,11 @@ impl Env {
             .await?)
     }
 
-    async fn verified_actions(&self, count: i32) -> anyhow::Result<(i64, i64)> {
+    pub(super) async fn verified_actions(&self, count: i32) -> anyhow::Result<(i64, i64)> {
         Ok(sqlx::query_as(
             "WITH p AS (
                  INSERT INTO wright.problems (check_name, source, scope, resource, state)
-                 SELECT $1, 'capture_db', 'launch', gen_random_uuid()::text, 'open'
+                 SELECT $1, 'capture_db', 'mail', gen_random_uuid()::text, 'open'
                    FROM generate_series(1, $2::int)
                  RETURNING id
              ), e AS (
@@ -123,7 +144,7 @@ impl Env {
         .await?)
     }
 
-    async fn state_of(&self, id: i64) -> anyhow::Result<(String, i32)> {
+    pub(super) async fn state_of(&self, id: i64) -> anyhow::Result<(String, i32)> {
         Ok(
             sqlx::query_as("SELECT state, attempts FROM wright.followups WHERE id = $1")
                 .bind(id)
@@ -132,7 +153,7 @@ impl Env {
         )
     }
 
-    async fn file(&self, id: i64) -> anyhow::Result<()> {
+    pub(super) async fn file(&self, id: i64) -> anyhow::Result<()> {
         assert!(
             self.persist
                 .web()
@@ -142,11 +163,11 @@ impl Env {
         Ok(())
     }
 
-    async fn hand_off(&self, id: i64) -> anyhow::Result<()> {
+    pub(super) async fn hand_off(&self, id: i64) -> anyhow::Result<()> {
         assert!(
             self.persist
                 .web()
-                .mark_wright_followup_handed_off(id, Uuid::new_v4(), "omit")
+                .mark_wright_followup_handed_off(id, Uuid::new_v4(), self.machine)
                 .await?
         );
         Ok(())
@@ -327,109 +348,6 @@ async fn followup_filing_takes_only_open_followups_with_a_finding_and_counts_the
     assert!(!web.mark_wright_followup_filed(id, 1, "u").await?);
     assert_eq!(web.wright_followups_filed_today().await?, 1);
     assert!(web.wright_followups_to_file(10).await?.is_empty());
-    env.db.cleanup().await
-}
-
-#[tokio::test]
-async fn followup_handoff_skips_a_code_defect_the_repair_path_owns() -> anyhow::Result<()> {
-    let env = Env::boot().await?;
-    let web = env.persist.web();
-    let (problem, episode) = env.problem(CHECK, true).await?;
-    let repaired = env.finding(problem, episode).await?;
-    let plain = env.finding(problem, episode).await?;
-    let defect = env.record("code_defect", Some("wire"), repaired).await?;
-    env.file(defect).await?;
-    sqlx::query(
-        "INSERT INTO wright.repairs (finding_id, problem_id, owning_part, state, worktree, branch)
-         VALUES ($1, $2, 'wire', 'editing', '/w', 'b')",
-    )
-    .bind(repaired)
-    .bind(problem)
-    .execute(env.persist.pool())
-    .await?;
-    assert!(web.next_wright_handoff().await?.is_none());
-    let hardening = env.record("hardening", Some("wire"), plain).await?;
-    env.file(hardening).await?;
-    let next = web
-        .next_wright_handoff()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("no handoff"))?;
-    assert_eq!(next.id, hardening);
-    assert_eq!(next.findings, vec![plain]);
-    assert_eq!(web.wright_handoffs_today().await?, 0);
-    env.hand_off(hardening).await?;
-    assert_eq!(web.wright_handoffs_today().await?, 1);
-    let live = web.live_wright_handoffs().await?;
-    assert_eq!(
-        live.iter().map(|row| row.id).collect::<Vec<_>>(),
-        vec![hardening]
-    );
-    assert!(web.next_wright_handoff().await?.is_none());
-    env.db.cleanup().await
-}
-
-#[tokio::test]
-async fn followup_handoff_leaves_repair_its_part_and_skips_an_answered_root_cause()
--> anyhow::Result<()> {
-    let env = Env::boot().await?;
-    let web = env.persist.web();
-    let (problem, episode) = env.problem(CHECK, true).await?;
-    let finding = env.finding(problem, episode).await?;
-    sqlx::query(
-        "UPDATE wright.findings SET kind = 'code_defect', cause_established = true,
-                confirmed_cause = 'reaper never closes the launch', owning_part = 'reap'
-          WHERE id = $1",
-    )
-    .bind(finding)
-    .execute(env.persist.pool())
-    .await?;
-    let root = env.record("root_cause", None, finding).await?;
-    let repaired_part = env.record("code_defect", Some("reap"), finding).await?;
-    let other_part = env.record("code_defect", Some("retro"), finding).await?;
-    for id in [root, repaired_part, other_part] {
-        env.file(id).await?;
-    }
-    let next = web
-        .next_wright_handoff()
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("no handoff"))?;
-    assert_eq!(next.id, other_part);
-    env.hand_off(other_part).await?;
-    assert!(web.next_wright_handoff().await?.is_none());
-    env.db.cleanup().await
-}
-
-#[tokio::test]
-async fn followup_returned_twice_is_stuck_and_still_blocks_a_duplicate() -> anyhow::Result<()> {
-    let env = Env::boot().await?;
-    let web = env.persist.web();
-    let (problem, episode) = env.problem(CHECK, true).await?;
-    let finding = env.finding(problem, episode).await?;
-    let id = env.record("hardening", None, finding).await?;
-    env.file(id).await?;
-    env.hand_off(id).await?;
-    assert_eq!(
-        web.return_wright_followup(id, 2).await?.as_deref(),
-        Some("filed")
-    );
-    assert_eq!(env.state_of(id).await?, ("filed".to_owned(), 1));
-    env.hand_off(id).await?;
-    assert_eq!(
-        web.return_wright_followup(id, 2).await?.as_deref(),
-        Some("stuck")
-    );
-    assert_eq!(env.state_of(id).await?, ("stuck".to_owned(), 2));
-    assert_eq!(web.return_wright_followup(id, 2).await?, None);
-    assert!(web.next_wright_handoff().await?.is_none());
-    assert_eq!(env.record("hardening", None, finding).await?, id);
-    assert!(
-        web.mark_wright_followup_closed(id, "fixed", "merged")
-            .await?
-    );
-    assert!(
-        !web.mark_wright_followup_closed(id, "fixed", "again")
-            .await?
-    );
     env.db.cleanup().await
 }
 

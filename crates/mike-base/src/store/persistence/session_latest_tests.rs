@@ -25,7 +25,7 @@ async fn seeded() -> anyhow::Result<Option<Seeded>> {
         return Ok(None);
     };
     let db = factory.acquire().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), &format!("/latest/{}", Uuid::new_v4())).await?;
     let busy = Uuid::new_v4().to_string();
     let single = Uuid::new_v4().to_string();

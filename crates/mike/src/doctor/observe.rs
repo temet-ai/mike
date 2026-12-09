@@ -38,8 +38,10 @@ pub(super) async fn observe(config: &ProxyConfig) -> Observed {
     let (mcp, connection) = observe_claude_code();
     let models = observe_models(&claude, &inspect);
     let features = super::observe_features::observe(config, &models).await;
+    let state = super::state::observe(config).await;
     Observed {
         features,
+        state,
         background,
         build: BuildFacts {
             line: crate::cli::version_line(),
@@ -131,7 +133,10 @@ pub(crate) struct InspectView {
 
 impl InspectView {
     pub(crate) async fn fetch(addr: &str) -> Self {
-        let Ok(client) = reqwest::Client::builder().timeout(HTTP_TIMEOUT).build() else {
+        let Ok(client) = mike_base::http_client::builder("observe")
+            .timeout(HTTP_TIMEOUT)
+            .build()
+        else {
             return Self {
                 health: None,
                 capabilities: None,

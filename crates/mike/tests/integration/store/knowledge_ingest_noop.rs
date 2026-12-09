@@ -58,15 +58,15 @@ async fn knowledge_scan_ignores_git_keys_but_records_real_changes() -> anyhow::R
         return Ok(());
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = format!("/test/knowledge-noop-{}", Uuid::new_v4());
     seed_project(handle.pool(), &project).await?;
     let location = handle
         .knowledge()
         .register_project_location(&LocationInput {
             project,
-            machine_uuid: Uuid::new_v4(),
-            machine_name: "desktop".into(),
+            machine_uuid: mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4())
+                .await?,
             root_path: "/work/app".into(),
         })
         .await?;

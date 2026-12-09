@@ -34,11 +34,10 @@ def private_setup(root, endpoints, database, project):
     cwd.mkdir(mode=0o700)
     state = home / ".local" / "state" / "mike"
     state.mkdir(parents=True, mode=0o700)
-    # Keep the host identity synthetic: load_or_create_in preserves this file
-    # instead of deriving a machine name from the runner. Hash it with config.
+    # Keep the host identity synthetic: load_or_create_in preserves this uuid
+    # instead of generating one. The machine's name lives in the database. Hash it with config.
     machine = state / "machine.json"
-    private_write(machine, json.dumps({key: project[key] for key in
-                                     ("machine_uuid", "machine_name")}).encode("ascii"))
+    private_write(machine, json.dumps({"machine_uuid": project["machine_uuid"]}).encode("ascii"))
     config, baseline = root / "config.toml", root / "defaults.toml"
     private_write(config, normal_default_config(endpoints, database))
     private_write(baseline, b"")

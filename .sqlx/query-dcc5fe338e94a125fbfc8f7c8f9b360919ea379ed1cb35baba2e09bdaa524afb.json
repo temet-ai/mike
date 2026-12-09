@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH linked AS (\n    UPDATE agents.instances ai\n       SET dispatch_id = p.dispatch_id,\n           agent_id    = p.agent_id\n      FROM agents.instance_dispatch_pairs p\n     WHERE p.session_id = $1\n       AND ai.id = p.instance_id\n       AND ai.dispatch_id IS NULL\n       AND NOT EXISTS (\n           SELECT 1 FROM agents.instances holder WHERE holder.dispatch_id = p.dispatch_id\n       )\n    RETURNING ai.id, ai.agent_id, ai.first_request_id\n),\nstamped AS (\n    UPDATE system_prompts.session_prompts sp\n       SET instance_id = linked.id,\n           agent_id    = linked.agent_id\n      FROM linked\n     WHERE (sp.instance_id = linked.id\n            OR (sp.instance_id IS NULL AND sp.request_id = linked.first_request_id))\n       AND (sp.instance_id IS NULL OR sp.agent_id IS DISTINCT FROM linked.agent_id)\n    RETURNING sp.id\n)\nSELECT count(*) AS \"created!\" FROM linked\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dcc5fe338e94a125fbfc8f7c8f9b360919ea379ed1cb35baba2e09bdaa524afb"
+}

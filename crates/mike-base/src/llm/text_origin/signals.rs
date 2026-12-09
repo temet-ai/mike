@@ -2,22 +2,22 @@ use serde_json::Value;
 
 use super::prior::{role_is, text_of};
 
-const SCHEDULERS: &[&str] = &["CronCreate", "ScheduleWakeup"];
+pub(super) const SCHEDULERS: &[&str] = &["CronCreate", "ScheduleWakeup"];
 const PREFIX_CHARS: usize = 200;
-const ENTRYPOINT: &str = "cc_entrypoint=";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Signals {
     pub sent_before: usize,
     pub scheduled_by: Option<String>,
     pub entrypoint: Option<String>,
+    pub kind: Option<crate::session_state::SessionKind>,
 }
 
 fn normal(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn same_prompt(a: &str, b: &str) -> bool {
+pub(super) fn same_prompt(a: &str, b: &str) -> bool {
     let (a, b) = (normal(a), normal(b));
     if a.is_empty() || b.is_empty() {
         return false;
@@ -45,28 +45,6 @@ fn scheduled_prompts(messages: &[Value]) -> Vec<(&str, &str)> {
             Some((*tool, prompt))
         })
         .collect()
-}
-
-fn system_texts(body: &Value) -> Vec<&str> {
-    match body.get("system") {
-        Some(Value::String(text)) => vec![text.as_str()],
-        Some(Value::Array(blocks)) => blocks
-            .iter()
-            .filter_map(|b| b.get("text").and_then(Value::as_str))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn entrypoint(body: &Value) -> Option<String> {
-    system_texts(body).into_iter().find_map(|text| {
-        let at = text.find(ENTRYPOINT)? + ENTRYPOINT.len();
-        let value: String = text[at..]
-            .chars()
-            .take_while(|c| !matches!(c, ';' | ' ' | '\n'))
-            .collect();
-        (!value.is_empty()).then_some(value)
-    })
 }
 
 pub fn current_text(body: &[u8]) -> String {
@@ -109,6 +87,7 @@ pub fn signals(body: &[u8], text: &str) -> Signals {
             .into_iter()
             .find(|(_, prompt)| same_prompt(prompt, text))
             .map(|(tool, _)| tool.to_owned()),
-        entrypoint: entrypoint(&parsed),
+        entrypoint: crate::extract::request::entrypoint::entrypoint(&parsed),
+        kind: None,
     }
 }

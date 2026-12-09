@@ -450,9 +450,7 @@ fn cut_marker_reports_exact_omitted_count() {
 
 #[test]
 fn for_steerer_kind_gives_non_verifier_kinds_uncapped() {
-    let settings: SharedSettingsOverlay = std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(
-        crate::settings::SettingsOverlay::default(),
-    ));
+    let settings = crate::mike_state::InForce::default();
     assert_eq!(
         VerifierInputBudget::for_steerer_kind(&settings, "verifier"),
         VerifierInputBudget::V1

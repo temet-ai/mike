@@ -119,7 +119,9 @@
 
 		await expect(canvas.getByRole('heading', { name: 'Sessions' })).toBeInTheDocument();
 		await waitFor(() =>
-			expect(canvas.getByText('108 h model · 116 h waiting · last 14 days')).toBeInTheDocument()
+			expect(
+				canvas.getByText('108 h model · 116 h 12 min waiting · last 14 days')
+			).toBeInTheDocument()
 		);
 
 		function queryGroupBtn(): HTMLElement | null {
@@ -273,14 +275,8 @@
 		await expect(secondCard.querySelectorAll('.sbm-row').length).toBe(2);
 		await expect(secondCard.textContent).not.toContain('refine the search to narrow');
 
-		const scopeDl = canvasElement.querySelector(
-			'dl[aria-label="Search result scope"]'
-		) as HTMLElement;
-		await expect(scopeDl, 'search mode should show a match-scope summary').toBeTruthy();
-		await expect(scopeDl.textContent).toContain('Sessions matched');
-		await expect(scopeDl.textContent).toContain('Projects matched');
-		const scopeCounts = [...scopeDl.querySelectorAll('dd')].map((el) => el.textContent);
-		await expect(scopeCounts).toEqual(['2', '1']);
+		const matchedLine = canvasElement.querySelector('[data-slot="page-intro-lede"]');
+		await expect(matchedLine?.textContent?.trim()).toBe('2 sessions matched · 1 project');
 
 		await userEvent.clear(searchInput);
 		await userEvent.type(searchInput, 'zzzznomatch');
@@ -290,11 +286,9 @@
 				throw new Error('expected the no-match message');
 			}
 		});
-		const noMatchScopeDl = canvasElement.querySelector(
-			'dl[aria-label="Search result scope"]'
-		) as HTMLElement;
-		const noMatchCounts = [...noMatchScopeDl.querySelectorAll('dd')].map((el) => el.textContent);
-		await expect(noMatchCounts).toEqual(['0', '0']);
+		await expect(
+			canvasElement.querySelector('[data-slot="page-intro-lede"]')?.textContent?.trim()
+		).toBe('0 sessions matched · 0 projects');
 
 		const clearSearchBtn = canvasElement.querySelector(
 			'[data-slot="filtered-empty-state-clear"]'
@@ -308,8 +302,10 @@
 		await userEvent.click(clearSearchBtn);
 		await waitFor(() => expect(searchInput.value).toBe(''));
 		await waitFor(() => {
-			const overviewDl = canvasElement.querySelector('dl[aria-label="Loaded session overview"]');
-			if (!overviewDl) throw new Error('expected browse-mode overview to return');
+			const lede = canvasElement.querySelector('[data-slot="page-intro-lede"]');
+			if (!lede?.textContent?.includes('sessions loaded')) {
+				throw new Error('expected the browse-mode count line to return');
+			}
 		});
 		await waitFor(() =>
 			expect(canvasElement.querySelectorAll('.ssn-row-wrap').length).toBeGreaterThan(0)

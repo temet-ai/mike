@@ -9,7 +9,7 @@ use super::declared::{self, DeclaredSource};
 use super::files::{self, ScanError, Scope, SourceKind, hex_digest};
 use super::machine::{self, CHECKOUT_INSTRUCTIONS, INSTRUCTIONS_SOURCE};
 use crate::store::persistence::project_knowledge::{
-    MEMORY_SOURCE, RegisteredSource, SKILLS_SOURCE, ScanInput, SourceInput,
+    MEMORY_SOURCE, RegisteredSource, SKILLS_SOURCE, ScanInput, SourceInput, SourceOwner,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -21,8 +21,18 @@ pub enum SyncError {
     Scan(#[from] ScanError),
     #[error("the scan task failed: {0}")]
     Task(#[from] tokio::task::JoinError),
-    #[error("the source name already refers to a different root")]
-    RootConflict,
+    #[error("the source name already refers to a different root: {owner} {}", stored_phrase(.stored_root.as_deref()))]
+    RootConflict {
+        owner: SourceOwner,
+        stored_root: Option<String>,
+    },
+}
+
+fn stored_phrase(stored_root: Option<&str>) -> String {
+    stored_root.map_or_else(
+        || "has no stored row that could be read".to_owned(),
+        |root| format!("stores it at {root}"),
+    )
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -41,11 +51,24 @@ impl ScanReport {
 #[derive(Debug, Default)]
 pub struct ScanMemo {
     submitted: HashMap<(Uuid, String), (i64, String)>,
+    missing_reported: Vec<(Uuid, String, PathBuf)>,
+    machine_missing_reported: Vec<(String, PathBuf)>,
 }
 
 impl ScanMemo {
     pub(super) fn forget(&mut self, owner: Uuid, name: &str) {
         self.submitted.remove(&(owner, name.to_owned()));
+    }
+
+    /// Records the machine sources whose roots are missing now. Returns false when
+    /// that set is the one already reported, so the report is not sent again.
+    pub(super) fn note_machine_missing(&mut self, mut missing: Vec<(String, PathBuf)>) -> bool {
+        missing.sort();
+        if missing == self.machine_missing_reported {
+            return false;
+        }
+        self.machine_missing_reported = missing;
+        true
     }
 }
 
@@ -86,36 +109,47 @@ pub fn encode_project_dir(root_path: &str) -> String {
         .collect()
 }
 
-fn builtin_specs(root_path: &str, claude_home: &Path) -> [Spec; 3] {
-    [
-        Spec {
-            name: MEMORY_SOURCE.to_owned(),
-            kind: SourceKind::Memory,
-            root: claude_home
-                .join("projects")
-                .join(encode_project_dir(root_path))
-                .join("memory"),
-            scope: Scope::default(),
-            declared: false,
+fn builtin_specs(root_path: &str, claude_home: &Path) -> Vec<Spec> {
+    let home_of_claude = Path::new(root_path).join(".claude") == claude_home;
+    let memory = Spec {
+        name: MEMORY_SOURCE.to_owned(),
+        kind: SourceKind::Memory,
+        root: claude_home
+            .join("projects")
+            .join(encode_project_dir(root_path))
+            .join("memory"),
+        scope: Scope::default(),
+        declared: false,
+    };
+    let instructions = Spec {
+        name: INSTRUCTIONS_SOURCE.to_owned(),
+        kind: SourceKind::Instructions,
+        root: PathBuf::from(root_path),
+        scope: Scope {
+            includes: location_instructions(home_of_claude),
+            ..Scope::default()
         },
-        Spec {
-            name: SKILLS_SOURCE.to_owned(),
-            kind: SourceKind::Skills,
-            root: Path::new(root_path).join(".claude").join("skills"),
-            scope: Scope::default(),
-            declared: false,
-        },
-        Spec {
-            name: INSTRUCTIONS_SOURCE.to_owned(),
-            kind: SourceKind::Instructions,
-            root: PathBuf::from(root_path),
-            scope: Scope {
-                includes: CHECKOUT_INSTRUCTIONS.map(str::to_owned).to_vec(),
-                ..Scope::default()
-            },
-            declared: false,
-        },
-    ]
+        declared: false,
+    };
+    if home_of_claude {
+        return vec![memory, instructions];
+    }
+    let skills = Spec {
+        name: SKILLS_SOURCE.to_owned(),
+        kind: SourceKind::Skills,
+        root: Path::new(root_path).join(".claude").join("skills"),
+        scope: Scope::default(),
+        declared: false,
+    };
+    vec![memory, skills, instructions]
+}
+
+fn location_instructions(home_of_claude: bool) -> Vec<String> {
+    CHECKOUT_INSTRUCTIONS
+        .iter()
+        .filter(|path| !(home_of_claude && path.starts_with(".claude/")))
+        .map(|path| (*path).to_owned())
+        .collect()
 }
 
 fn source_inputs<'a>(targets: impl Iterator<Item = &'a (Uuid, Spec)>) -> Vec<SourceInput> {
@@ -152,7 +186,7 @@ pub async fn scan_machine(
     let locations = plan
         .present
         .iter()
-        .map(|(location, spec)| (*location, spec));
+        .map(|(location, spec)| (SourceOwner::Location(*location), spec));
     sync_batch(
         persist,
         locations,
@@ -162,7 +196,10 @@ pub async fn scan_machine(
         &mut report,
     )
     .await;
-    let owned = machine_plan.present.iter().map(|spec| (machine, spec));
+    let owned = machine_plan
+        .present
+        .iter()
+        .map(|spec| (SourceOwner::Machine(machine), spec));
     sync_batch(
         persist,
         owned,
@@ -214,7 +251,7 @@ async fn register_machine_sources(
 
 async fn sync_batch<'a>(
     persist: &PersistHandle,
-    targets: impl Iterator<Item = (Uuid, &'a Spec)>,
+    targets: impl Iterator<Item = (SourceOwner, &'a Spec)>,
     registered: Vec<Option<RegisteredSource>>,
     memo: &mut ScanMemo,
     collected: &mut Vec<Uuid>,
@@ -238,7 +275,16 @@ async fn record_missing_roots(
     missing: &[(Uuid, Spec)],
     memo: &mut ScanMemo,
 ) -> Result<usize, PersistError> {
+    let mut reported: Vec<(Uuid, String, PathBuf)> = missing
+        .iter()
+        .map(|(location, spec)| (*location, spec.name.clone(), spec.root.clone()))
+        .collect();
+    reported.sort();
+    if reported == memo.missing_reported {
+        return Ok(0);
+    }
     if missing.is_empty() {
+        memo.missing_reported = reported;
         return Ok(0);
     }
     for (location, spec) in missing {
@@ -257,6 +303,7 @@ async fn record_missing_roots(
         .knowledge()
         .record_knowledge_roots_missing(&source_inputs(missing.iter()))
         .await?;
+    memo.missing_reported = reported;
     Ok(usize::try_from(recorded).unwrap_or(usize::MAX))
 }
 
@@ -267,7 +314,7 @@ async fn plan_sources(
 ) -> Result<Plan, PersistError> {
     let mut plan = Plan::default();
     for location in persist.knowledge().locations_on_machine(machine).await? {
-        let mut specs = Vec::from(builtin_specs(&location.root_path, claude_home));
+        let mut specs = builtin_specs(&location.root_path, claude_home);
         match declared::read(&location.root_path).await {
             Ok(found) => specs.extend(found.into_iter().map(Spec::from)),
             Err(error) => {
@@ -304,22 +351,27 @@ fn fingerprint(
     hex_digest(text.as_bytes())
 }
 
-async fn sync_source(
+pub(super) async fn sync_source(
     persist: &PersistHandle,
-    location: Uuid,
+    owner: SourceOwner,
     spec: &Spec,
     source: Option<RegisteredSource>,
     memo: &mut ScanMemo,
     collected: &mut Vec<Uuid>,
 ) -> Result<bool, SyncError> {
-    let RegisteredSource {
+    let Some(RegisteredSource {
         source_uuid,
         generation,
-    } = source.ok_or(SyncError::RootConflict)?;
+    }) = source
+    else {
+        let stored = persist.knowledge().stored_source_root(owner, &spec.name);
+        let stored_root = stored.await.ok().flatten();
+        return Err(SyncError::RootConflict { owner, stored_root });
+    };
     let root = spec.root.clone();
     let kind = spec.kind;
     let scope = spec.scope.clone();
-    let key = (location, spec.name.clone());
+    let key = (owner.uuid(), spec.name.clone());
     let collecting = tokio::task::spawn_blocking(move || files::collect(&root, kind, &scope));
     let documents = match collecting.await? {
         Ok(documents) => documents,
@@ -337,6 +389,14 @@ async fn sync_source(
     if memo.submitted.get(&key) == Some(&(generation, print.clone())) {
         return Ok(false);
     }
+    if persist
+        .knowledge()
+        .scan_fingerprint_matches(source_uuid, generation, &print)
+        .await?
+    {
+        memo.submitted.insert(key, (generation, print));
+        return Ok(false);
+    }
     let result = persist
         .knowledge()
         .ingest_knowledge_scan(
@@ -351,6 +411,10 @@ async fn sync_source(
         .get("generation")
         .and_then(Value::as_i64)
         .unwrap_or(generation + 1);
+    persist
+        .knowledge()
+        .record_scan_fingerprint(source_uuid, next, &print)
+        .await?;
     memo.submitted.insert(key, (next, print));
     Ok(true)
 }
@@ -359,7 +423,7 @@ async fn sync_source(
 mod tests {
     use super::{builtin_specs, encode_project_dir};
     use crate::knowledge_scan::files::SourceKind;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn builtin_specs_include_a_checkout_instructions_source_limited_to_the_named_paths() {
@@ -381,6 +445,34 @@ mod tests {
                 ]
             ))
         );
+    }
+
+    #[test]
+    fn builtin_specs_home_location_leaves_machine_sources_to_the_machine() {
+        let specs = builtin_specs("/home/x", Path::new("/home/x/.claude"));
+        let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        assert_eq!(names, vec!["claude-memory", "instructions"]);
+        assert_eq!(
+            specs[1].scope.includes,
+            vec!["CLAUDE.md".to_owned(), "AGENTS.md".to_owned()]
+        );
+        assert_eq!(
+            specs[0].root,
+            Path::new("/home/x/.claude/projects/-home-x/memory")
+        );
+    }
+
+    #[test]
+    fn missing_machine_roots_are_reported_only_when_the_set_changes() {
+        let mut memo = super::ScanMemo::default();
+        let gone = || vec![("skills".to_owned(), PathBuf::from("/h/.claude/skills"))];
+        assert!(memo.note_machine_missing(gone()), "first sighting reports");
+        assert!(
+            !memo.note_machine_missing(gone()),
+            "the same set is not reported again"
+        );
+        assert!(memo.note_machine_missing(Vec::new()), "the root came back");
+        assert!(memo.note_machine_missing(gone()), "and went away again");
     }
 
     #[test]

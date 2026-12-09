@@ -62,6 +62,7 @@ pub mod gate_text;
 pub mod goals;
 pub mod here;
 pub mod host_memory;
+pub mod idle;
 pub mod introduce;
 pub mod issue_close;
 pub mod leaves;
@@ -86,6 +87,7 @@ pub mod release;
 pub mod render;
 pub mod report;
 pub mod report_commit;
+pub mod report_input;
 pub mod report_proof;
 pub mod retrospective;
 pub mod retrospective_launch;
@@ -134,6 +136,7 @@ pub mod tick;
 pub mod timed_command;
 pub mod told;
 pub mod tool_examples;
+pub mod unlaunched;
 pub mod wake;
 pub mod warm;
 pub mod watch;
@@ -175,6 +178,8 @@ pub mod propose_tick_tests;
 pub mod push_tests;
 #[cfg(test)]
 pub mod questions_tests;
+#[cfg(test)]
+pub mod report_input_tests;
 #[cfg(test)]
 pub mod report_tests;
 #[cfg(test)]

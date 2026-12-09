@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::author::{self, FileChange, Window};
 use super::author_jev;
+use super::author_ref::{self, Moved};
 use super::git::Git;
 use super::refs::{self, RefMove};
 use super::tree::FileDelta;
@@ -42,16 +43,19 @@ pub enum Unnamed {
         shell: Window,
         retried: bool,
     },
-    Commit {
+    Ref {
         id: i64,
+        kind: ChangeKind,
         seat: Option<uuid::Uuid>,
+        moved: Moved,
         shell: Window,
     },
-    Push {
-        id: i64,
-        seat: Option<uuid::Uuid>,
-        shell: Window,
-    },
+}
+
+#[derive(Debug, Clone)]
+pub struct RefFacts {
+    pub seat: Option<uuid::Uuid>,
+    pub moved: Moved,
 }
 
 impl Unnamed {
@@ -117,29 +121,35 @@ pub async fn ref_events(
     checkout: &Checkout,
     moves: &[RefMove],
     at: DateTime<Utc>,
-) -> (Vec<NewChangeEvent>, Vec<Option<uuid::Uuid>>) {
+) -> (Vec<NewChangeEvent>, Vec<RefFacts>) {
     let mut events = Vec::new();
-    let mut seats = Vec::new();
+    let mut facts = Vec::new();
     for movement in moves {
-        let built = match movement {
-            RefMove::Commit { sha, branch } => commit_event(git, checkout, sha, branch, at).await,
+        let (built, moved) = match movement {
+            RefMove::Commit { sha, branch } => (
+                commit_event(git, checkout, sha, branch, at).await,
+                Moved::Branch(branch.clone()),
+            ),
             RefMove::Push {
                 remote_ref,
                 old,
                 new,
-            } => push_event(git, checkout, remote_ref, old.as_deref(), new, at).await,
+            } => (
+                push_event(git, checkout, remote_ref, old.as_deref(), new, at).await,
+                Moved::Remote { tip: new.clone() },
+            ),
         };
         match built {
             Ok((event, seat)) => {
                 events.push(event);
-                seats.push(seat);
+                facts.push(RefFacts { seat, moved });
             }
             Err(err) => {
                 tracing::warn!(root = %checkout.root, error = %err, "change record: a ref move could not be read")
             }
         }
     }
-    (events, seats)
+    (events, facts)
 }
 
 async fn commit_event(
@@ -203,7 +213,7 @@ async fn push_event(
 pub fn ref_unnamed(
     ids: &[i64],
     events: &[NewChangeEvent],
-    seats: &[Option<uuid::Uuid>],
+    facts: &[RefFacts],
     at: DateTime<Utc>,
     looked_back: Duration,
 ) -> Vec<Unnamed> {
@@ -213,18 +223,13 @@ pub fn ref_unnamed(
     };
     ids.iter()
         .zip(events)
-        .zip(seats)
-        .map(|((id, event), seat)| match event.kind {
-            ChangeKind::Commit => Unnamed::Commit {
-                id: *id,
-                seat: *seat,
-                shell,
-            },
-            _ => Unnamed::Push {
-                id: *id,
-                seat: *seat,
-                shell,
-            },
+        .zip(facts)
+        .map(|((id, event), facts)| Unnamed::Ref {
+            id: *id,
+            kind: event.kind,
+            seat: facts.seat,
+            moved: facts.moved.clone(),
+            shell,
         })
         .collect()
 }
@@ -234,7 +239,6 @@ pub async fn name(
     git: &Git,
     item: &Unnamed,
 ) -> Result<Option<Unnamed>, PersistError> {
-    let root = git.root();
     let mut again = None;
     let (id, kind, who) = match item {
         Unnamed::File {
@@ -278,15 +282,16 @@ pub async fn name(
             }
             (*id, who.file_kind(), who)
         }
-        Unnamed::Commit { id, seat, shell } => (
+        Unnamed::Ref {
+            id,
+            kind,
+            seat,
+            moved,
+            shell,
+        } => (
             *id,
-            ChangeKind::Commit,
-            seat_or_shell(persist, root, *seat, *shell).await?,
-        ),
-        Unnamed::Push { id, seat, shell } => (
-            *id,
-            ChangeKind::Push,
-            seat_or_shell(persist, root, *seat, *shell).await?,
+            *kind,
+            seat_or_shell(persist, git, *seat, moved, *shell).await?,
         ),
     };
     persist
@@ -298,15 +303,16 @@ pub async fn name(
 
 async fn seat_or_shell(
     persist: &PersistHandle,
-    root: &str,
+    git: &Git,
     seat: Option<uuid::Uuid>,
+    moved: &Moved,
     shell: Window,
 ) -> Result<author::Authorship, PersistError> {
     match author::of_seat(persist, seat).await? {
         Some(seat) => Ok(seat),
         None => {
             let decider = crate::llm::decisions::ambient::decider(author_jev::POINT);
-            author::of_shell_with(persist, root, shell, decider.as_ref()).await
+            author_ref::of_ref_move(persist, git, moved, shell, decider.as_ref()).await
         }
     }
 }

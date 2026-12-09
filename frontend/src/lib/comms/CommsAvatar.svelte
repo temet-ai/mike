@@ -10,7 +10,6 @@
 		sessionUuid: string;
 		label: string | null;
 		role?: string | null;
-		agentType?: string | null;
 		size?: CommsAvatarSize;
 		decorative?: boolean;
 		sender?: 'session' | 'mike' | 'operator';
@@ -20,7 +19,6 @@
 		sessionUuid,
 		label,
 		role = null,
-		agentType = null,
 		size = 'message',
 		decorative = true,
 		sender = 'session'
@@ -103,6 +101,6 @@
 		width: 20px;
 		height: 20px;
 		border-radius: 3px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 	}
 </style>

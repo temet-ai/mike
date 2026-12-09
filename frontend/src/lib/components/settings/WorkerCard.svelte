@@ -1,12 +1,16 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import * as RadioGroup from '$lib/components/ui/radio-group';
-	import Badge from '$lib/components/shared/Badge.svelte';
 	import { toggleAppliesNote } from '$lib/api/settings';
+	import { SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import type { Snippet } from 'svelte';
 	import SectionCard, { type SectionCardAccent } from '$lib/components/detail/SectionCard.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import { Info } from '@lucide/svelte';
+	import { StatusMark } from '$lib/components/ui/status-mark';
+	import type { HealthWorkerRecord } from '$lib/types';
+	import { workerMark } from '$lib/workerStatus';
 
 	export interface WorkerModel {
 		id: string;
@@ -40,6 +44,10 @@
 		accent?: WorkerCardAccent;
 		error?: string | null;
 		applies?: string | null;
+		/** When a change to the settings inside the card applies, stated once in the header. */
+		rowsApply?: string | null;
+		/** This machine's record of the card's worker. Null, or a switch that is off, shows no mark. */
+		worker?: HealthWorkerRecord | null;
 	}
 
 	let {
@@ -56,8 +64,31 @@
 		children: extraContent,
 		accent = 'info',
 		error = null,
-		applies
+		applies,
+		rowsApply = null,
+		worker = null
 	}: Props = $props();
+
+	/**
+	 * The switch already says off. Under a switch that is on, a record that is off, or that declined
+	 * because its setting was off, waits for a restart.
+	 */
+	const mark = $derived.by(() => {
+		if (!enabled || worker === null) return null;
+		const found = workerMark(worker.status, worker.reason);
+		const offBySetting =
+			found?.status === 'off' ||
+			(found?.status === 'declined' &&
+				(worker.reason === 'disabled_setting' || worker.reason === 'toggle_off'));
+		if (found === null || !offBySetting) return found;
+		// One look for both, so the same words never carry two icons or tones.
+		const off = workerMark('off', worker.reason) ?? found;
+		return {
+			...off,
+			word: 'off until restart',
+			tip: `${off.tip} It starts again on the next restart.`
+		};
+	});
 
 	const hasBody = $derived(models.length > 0 || config.length > 0 || extraContent !== undefined);
 	const expandable = $derived(enabled && hasBody);
@@ -67,7 +98,9 @@
 		if (!disabled) onToggle?.(!enabled);
 	}
 
-	const appliesNote = $derived(applies ? toggleAppliesNote(applies) : null);
+	const waitsForRestart = $derived(mark?.word === 'off until restart');
+	const appliesNote = $derived(applies && !waitsForRestart ? toggleAppliesNote(applies) : null);
+	const rowsNote = $derived(rowsApply ? (SETTING_APPLIES[rowsApply] ?? null) : null);
 </script>
 
 <div data-reveal>
@@ -80,14 +113,36 @@
 		{sectionKey}
 		defaultCollapsed={false}
 	>
+		{#snippet titleAside()}
+			{#if mark}
+				<Tooltip text={mark.tip}>
+					{#snippet child({ props })}
+						<span {...props} class="wc-status">
+							<StatusMark
+								icon={mark.icon}
+								label={mark.word}
+								tone={mark.tone}
+								data-slot="worker-card-status"
+								data-status={mark.status}
+							/>
+						</span>
+					{/snippet}
+				</Tooltip>
+			{/if}
+		{/snippet}
 		{#snippet headerActions()}
 			<div class="wc-actions">
 				{#if error !== null}
 					<p class="wc__error" role="alert">{error}</p>
 				{/if}
+				{#if rowsNote}
+					<Tooltip text={rowsNote.detail}>
+						<AppliesTag>Settings: {rowsNote.label.toLowerCase()}</AppliesTag>
+					</Tooltip>
+				{/if}
 				{#if appliesNote}
 					<Tooltip text={appliesNote.detail}>
-						<Badge variant="tag-default">{appliesNote.label}</Badge>
+						<AppliesTag>{appliesNote.label}</AppliesTag>
 					</Tooltip>
 				{/if}
 				<Switch
@@ -97,62 +152,61 @@
 				/>
 			</div>
 		{/snippet}
-		{#snippet children()}
-			<div class="wc-body">
-				{#if models.length > 0}
-					<div class="wc-models">
-						<span class="wc-models-label">Model</span>
-						<div class="edge wc-models-frame">
-							<RadioGroup.Root
-								name={`${name}-model`}
-								value={selectedModelId}
-								aria-label="{label} model"
-								onValueChange={(id) => onSelectModel?.(id)}
-							>
-								{#each models as m (m.id)}
-									{@const meta = [m.released, m.pricing, m.context].filter(Boolean).join('  ·  ')}
-									<RadioGroup.Item
-										value={m.id}
-										label={m.label ?? m.id}
-										description={[meta, m.description].filter(Boolean).join(' — ') || undefined}
-									/>
-								{/each}
-							</RadioGroup.Root>
+		<div class="wc-body">
+			{#if models.length > 0}
+				<div class="wc-models">
+					<span class="wc-models-label">Model</span>
+					<div class="edge wc-models-frame">
+						<RadioGroup.Root
+							name={`${name}-model`}
+							value={selectedModelId}
+							aria-label="{label} model"
+							onValueChange={(id) => onSelectModel?.(id)}
+						>
+							{#each models as m (m.id)}
+								{@const meta = [m.released, m.pricing, m.context].filter(Boolean).join('  ·  ')}
+								<RadioGroup.Item
+									value={m.id}
+									label={m.label ?? m.id}
+									description={[meta, m.description].filter(Boolean).join(' — ') || undefined}
+								/>
+							{/each}
+						</RadioGroup.Root>
+					</div>
+				</div>
+			{/if}
+
+			{#if config.length > 0}
+				<div class="wc-config">
+					{#each config as c (c.label)}
+						<div class="wc-cfg">
+							<span class="wc-cfg-label">{c.label}</span>
+							{#if c.help}
+								<Tooltip text={c.help}>
+									{#snippet child({ props })}
+										<button
+											{...props}
+											type="button"
+											class="wc-cfg-help"
+											aria-label={`About ${c.label}`}
+										>
+											<Info size={13} aria-hidden="true" />
+										</button>
+									{/snippet}
+								</Tooltip>
+							{/if}
+							{#if c.value !== undefined}<code class="wc-cfg-value">{c.value}</code>{/if}
 						</div>
-					</div>
-				{/if}
+					{/each}
+				</div>
+			{/if}
 
-				{#if config.length > 0}
-					<div class="wc-config">
-						{#each config as c (c.label)}
-							<div class="wc-cfg">
-								<span class="wc-cfg-label">{c.label}</span>
-								{#if c.help}
-									<Tooltip text={c.help}>
-										{#snippet child({ props })}
-											<button
-												{...props}
-												type="button"
-												class="wc-cfg-help"
-												aria-label={`About ${c.label}`}
-												><Info size={13} aria-hidden="true" /></button
-											>
-										{/snippet}
-									</Tooltip>
-								{/if}
-								{#if c.value !== undefined}<code class="wc-cfg-value">{c.value}</code>{/if}
-							</div>
-						{/each}
-					</div>
-				{/if}
-
-				{#if extraContent}
-					<div class="wc-config">
-						{@render extraContent()}
-					</div>
-				{/if}
-			</div>
-		{/snippet}
+			{#if extraContent}
+				<div class="wc-config">
+					{@render extraContent()}
+				</div>
+			{/if}
+		</div>
 	</SectionCard>
 </div>
 
@@ -161,11 +215,19 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+		min-inline-size: 0;
+	}
+	.wc-status {
+		display: inline-flex;
+		flex: 0 0 auto;
+		margin-inline-start: var(--space-2);
+		font-family: var(--font-mono, monospace);
+		font-size: var(--text-sm);
 	}
 	.wc__error {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -185,7 +247,7 @@
 	}
 	.wc-models-label {
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
@@ -230,7 +292,7 @@
 	.wc-cfg-value {
 		margin-left: auto;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		background: var(--surface-2);
 		border: 1px solid var(--border-default);

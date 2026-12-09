@@ -29,7 +29,7 @@ impl Fixture {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let acceptance = Uuid::new_v4();
         let worker = Uuid::new_v4();
         for session in [acceptance, worker] {

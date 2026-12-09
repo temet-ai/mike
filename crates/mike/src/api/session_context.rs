@@ -12,12 +12,13 @@ use crate::launch::seat_fact::{SeatRole, seat_role};
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::reminders::client_context::{
-    ContextBlock, findings_ready_within_budget, prompt_context,
+    ContextBlock, declare_context_client, findings_ready_within_budget, prompt_context,
 };
 use crate::reminders::git_read_hint;
 use crate::state::AppState;
 
 const CARD_BUDGET: Duration = Duration::from_millis(200);
+pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ContextRequest {
@@ -28,6 +29,8 @@ pub(crate) struct ContextRequest {
     prompt: Option<String>,
     #[serde(default)]
     cwd: Option<String>,
+    #[serde(default)]
+    earlier: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -44,6 +47,11 @@ pub(crate) async fn post_session_context(
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
+    crate::state_store::prime_session(&id, crate::state_store::REQUEST_PRIME_BUDGET).await;
+    declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
+    for text in &request.earlier {
+        crate::held_blocks::note_sent(&id, text);
+    }
     let (mut blocks, findings_ready) = tokio::join!(
         prompt_context(&state, session, &id, &request.project),
         findings_ready_within_budget(&state, &id),
@@ -63,6 +71,21 @@ pub(crate) async fn post_session_context(
     }))
 }
 
+async fn request_project_id(state: &AppState, session: &str, project: &str) -> Option<i64> {
+    if let Some(project_id) = state.session_places.get(session) {
+        return Some(project_id);
+    }
+    let persist = state.persist()?;
+    let selector = project.trim();
+    if selector.is_empty() {
+        return None;
+    }
+    persist
+        .select_project_id(selector, persist.host_machine())
+        .await
+        .ok()
+}
+
 async fn memory_keeper_block(
     state: &AppState,
     session: Uuid,
@@ -75,18 +98,14 @@ async fn memory_keeper_block(
     if !matches!(seat_role(state, id).await, SeatRole::Plain | SeatRole::Fork) {
         return None;
     }
-    let (state, project, prompt, cwd) = (
-        state.clone(),
-        request.project.clone(),
-        request.prompt.clone(),
-        request.cwd.clone(),
-    );
+    let project_id = request_project_id(state, id, &request.project).await;
+    let (state, prompt, cwd) = (state.clone(), request.prompt.clone(), request.cwd.clone());
     let block = by_deadline(Instant::now() + CARD_BUDGET, async move {
         card_for(
             &state,
             &CardAsk {
                 session,
-                project_path: &project,
+                project_id,
                 prompt: prompt.as_deref(),
                 cwd: cwd.as_deref(),
                 carrier: Carrier::Tether,

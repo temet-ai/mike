@@ -194,6 +194,20 @@ async fn decide_http_error_is_recorded_once_and_not_retried() -> anyhow::Result<
 }
 
 #[tokio::test]
+async fn decide_out_of_credit_is_refused_without_a_call() -> anyhow::Result<()> {
+    use crate::mike_state::credit::{Credit, credit_scope, forget_for_tests, observe};
+    forget_for_tests();
+    let server = served(200, answered(json!({"type": "noul", "noul": 0.9}))).await;
+    let client = client_for(&server)?.with_role(LlmRole::Decision);
+    observe(&credit_scope("sk-test"), Credit::OutOfCredit);
+    let result = client.decide(&request(), &context()).await.result;
+    assert!(matches!(result, Err(LlmError::OutOfCredit { .. })));
+    assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
+    forget_for_tests();
+    Ok(())
+}
+
+#[tokio::test]
 async fn decide_with_no_key_fails_without_a_call() -> anyhow::Result<()> {
     let server = served(200, answered(json!({"type": "noul", "noul": 0.9}))).await;
     let sink = Arc::new(TestSink::default());

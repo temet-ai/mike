@@ -185,7 +185,9 @@ async fn record(persist: &PersistHandle, report: &ReportToJudge, answer: &JudgeA
             tracing::warn!(error = %err, task = %report.task, "fleet judge: could not record a verdict");
         }
     }
-    tell_seat(persist, report.seat, &verdict_mail(report, answer)).await;
+    if answer.verdict != JudgeVerdict::Pass {
+        tell_seat(persist, report.seat, &verdict_mail(report, answer)).await;
+    }
 }
 
 pub async fn tell_seat(persist: &PersistHandle, seat: Uuid, body: &str) {
@@ -199,14 +201,9 @@ pub async fn tell_seat(persist: &PersistHandle, seat: Uuid, body: &str) {
 }
 
 fn verdict_mail(report: &ReportToJudge, answer: &JudgeAnswer) -> String {
-    let word = if answer.verdict == JudgeVerdict::Pass {
-        "PASS"
-    } else {
-        "FAIL"
-    };
     let short = report.sha.get(..10).unwrap_or(&report.sha);
     let mut text = format!(
-        "[mike judge] {word} task {} {} at {short}: {}",
+        "[mike judge] FAIL task {} {} at {short}: {}",
         report.task,
         answer.criteria.join(", "),
         answer.observation.trim()
@@ -249,6 +246,16 @@ async fn input_for(
     let mut facts = facts(report);
     facts.exercised_output =
         super::check_output::exercised_output(persist, &report.run, &facts.exercised_command).await;
+    facts.cited_receipts = super::check_output::cited_receipts(
+        persist,
+        &report.run,
+        &format!(
+            "{} {}",
+            facts.exercised_output_ref,
+            report.unestablished.join(" ")
+        ),
+    )
+    .await;
     let files = super::check_tests::candidate_files(&facts.exercised_command, &facts.tests_changed);
     facts.check_tests = super::check_tests::test_names(&def.repo, &report.sha, &files).await;
     JudgeInput {
@@ -301,6 +308,7 @@ fn facts(report: &ReportToJudge) -> ReportFacts {
         exercised_output_ref: exercised.output_ref,
         exercised_output: String::new(),
         check_tests: Vec::new(),
+        cited_receipts: Vec::new(),
         tests_changed: report.tests_changed.clone(),
         unestablished: report.unestablished.clone(),
     }

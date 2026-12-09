@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import { tick } from 'svelte';
 	import type { Component } from 'svelte';
 	import {
@@ -173,7 +174,7 @@
 
 	const replyUuid = $derived(thread?.created_by_session_uuid ?? thread?.participants[0] ?? null);
 
-	function participantHref(uuid: string | null): string | null {
+	function participantHref(uuid: string | null): ResolvedPathname | null {
 		if (!uuid) return null;
 		return resolve(`sessions/${encodeURIComponent(uuid)}/comms` as `sessions/${string}/comms`);
 	}
@@ -207,6 +208,7 @@
 		nodes: MessageTreeNode[],
 		referenceNow: number
 	): Map<string, MsgRenderMeta> {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const meta = new Map<string, MsgRenderMeta>();
 		let prev: {
 			sender: string | null;
@@ -403,14 +405,13 @@
 						sessionUuid={m.from_session_uuid ?? ''}
 						label={fromLabel}
 						role={fromRoleFields.role}
-						agentType={fromRoleFields.agentType}
 						size="message"
 						sender={m.from_session_uuid === null ? 'mike' : 'session'}
 					/>
 				{:else}
-					<span class="msg-gutter__time" title={m.queued_at}
-						>{formatRelative(m.queued_at, now)}</span
-					>
+					<span class="msg-gutter__time" title={m.queued_at}>
+						{formatRelative(m.queued_at, now)}
+					</span>
 				{/if}
 			</div>
 
@@ -425,9 +426,9 @@
 								aria-label={`Open comms for ${fromLabel}`}
 							>
 								{fromLabel}
-								{#if fromShort}<span class="transcript-msg__uuid" aria-hidden="true"
-										>{fromShort}</span
-									>{/if}
+								{#if fromShort}<span class="transcript-msg__uuid" aria-hidden="true">
+										{fromShort}
+									</span>{/if}
 							</a>
 						{:else}
 							<span class="transcript-msg__sender">{fromLabel}</span>
@@ -439,14 +440,14 @@
 								title={m.to_session_uuid}
 								aria-label={`Open comms for ${toLabel}`}
 							>
-								to {toLabel}{#if toShort}<span class="transcript-msg__uuid" aria-hidden="true"
-										>{toShort}</span
-									>{/if}
+								to {toLabel}{#if toShort}<span class="transcript-msg__uuid" aria-hidden="true">
+										{toShort}
+									</span>{/if}
 							</a>
 						{/if}
-						<span class="transcript-msg__time" title={m.queued_at}
-							>{formatRelative(m.queued_at, now)}</span
-						>
+						<span class="transcript-msg__time" title={m.queued_at}>
+							{formatRelative(m.queued_at, now)}
+						</span>
 					{/if}
 					<span
 						class="badge-nx {toneBadgeClass(presentation.tone)} transcript-msg__status"
@@ -525,9 +526,9 @@
 		{@const split = splitFleetSubject(thread)}
 		<div class="transcript__head">
 			<div class="transcript__head-row">
-				<svelte:element this={subjectLevel} class="transcript__subject"
-					>{split ? split.lead : thread.subject}</svelte:element
-				>
+				<svelte:element this={subjectLevel} class="transcript__subject">
+					{split ? split.lead : thread.subject}
+				</svelte:element>
 				{#if thread.resolved_at === null}
 					<Button
 						variant="outline"
@@ -538,9 +539,9 @@
 						{resolvePhase === 'resolving' ? 'Resolving…' : 'Resolve thread'}
 					</Button>
 				{:else}
-					<span class="badge-nx badge-active"
-						>resolved {formatRelative(thread.resolved_at, now)}</span
-					>
+					<span class="badge-nx badge-active">
+						resolved {formatRelative(thread.resolved_at, now)}
+					</span>
 				{/if}
 			</div>
 			{#if split}
@@ -600,9 +601,9 @@
 				{#if replyTarget}
 					<div class="reply-target-chip">
 						<CornerUpLeft size={11} aria-hidden="true" />
-						<span
-							>Replying to <strong>{replyTarget.senderLabel}</strong> — {replyTarget.preview}</span
-						>
+						<span>
+							Replying to <strong>{replyTarget.senderLabel}</strong> — {replyTarget.preview}
+						</span>
 						<button
 							type="button"
 							class="reply-target-chip__cancel"
@@ -634,9 +635,9 @@
 						title="Attach context"
 					>
 						<Paperclip size={14} aria-hidden="true" />
-						{#if draftContextItems.length > 0}<span class="transcript-compose__attach-count"
-								>{draftContextItems.length}</span
-							>{/if}
+						{#if draftContextItems.length > 0}<span class="transcript-compose__attach-count">
+								{draftContextItems.length}
+							</span>{/if}
 					</button>
 
 					<textarea
@@ -727,7 +728,7 @@
 	.transcript__empty {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -854,7 +855,7 @@
 	.day-divider__label {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -884,7 +885,6 @@
 	}
 
 	.transcript-msg--reply {
-		border-left: 2px solid var(--border-subtle);
 		padding-left: 12px;
 	}
 
@@ -980,14 +980,14 @@
 
 	.transcript-msg__status-text {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 	}
 
 	.transcript-msg__req {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--status-success-fg);
 		text-decoration: underline;
 		text-underline-offset: 2px;
@@ -1002,7 +1002,7 @@
 	.transcript-msg__ack-error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -1046,7 +1046,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 
@@ -1073,7 +1073,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-decoration: none;
 		cursor: pointer;
 		border: none;
@@ -1124,7 +1124,7 @@
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.reply-target-chip span {
@@ -1184,7 +1184,7 @@
 		background: var(--status-info-bg);
 		color: var(--status-info-fg);
 		font-family: var(--font-mono, monospace);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		line-height: 14px;
 		text-align: center;
 	}
@@ -1201,7 +1201,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 
@@ -1212,7 +1212,7 @@
 
 	.ctx-picker {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -1239,7 +1239,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.ctx-picker__add {
@@ -1263,14 +1263,14 @@
 	.transcript-compose__notice {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 	}
 
 	.transcript-compose__error {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 

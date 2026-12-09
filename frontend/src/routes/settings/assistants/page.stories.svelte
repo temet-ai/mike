@@ -206,7 +206,9 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					enabled = JSON.parse(init.body).enabled ?? true;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = FEATURES.find((f) => f.key === key);
 			return json({
@@ -222,7 +224,9 @@
 			if (init && typeof init.body === 'string') {
 				try {
 					value = JSON.parse(init.body).value;
-				} catch {}
+				} catch {
+					// A request body that is not JSON leaves the default.
+				}
 			}
 			const existing = SETTINGS.find((s) => s.key === key);
 			if (existing)
@@ -285,7 +289,7 @@
 		await expect(canvasElement.textContent).toContain('Running on');
 		// G10: "applies" copy for the on-demand assistant, never "next cycle" (a standing
 		// worker's polling loop it doesn't have).
-		await expect(canvasElement.textContent).toContain('Next message');
+		await expect(canvasElement.textContent).toContain('Settings: next message');
 		await expect(canvasElement.textContent).toContain('Next conversation');
 		await expect(canvasElement.textContent).not.toContain('next cycle');
 

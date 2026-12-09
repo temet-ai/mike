@@ -1,14 +1,18 @@
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 pub mod candidates;
+#[cfg(test)]
+pub mod candidates_tests;
 pub mod first_ten;
 pub mod grade;
 pub mod load;
 #[cfg(test)]
 pub mod load_tests;
+pub mod records;
 pub mod run_now;
 pub mod search_decide;
 pub mod tune;
 
+pub use records::{PAIRS, Records, WORKER};
 pub use run_now::{RunNow, run_pass_now};
 
 use std::time::Duration;
@@ -18,16 +22,17 @@ use serde_json::{Value, json};
 use tokio::time::{MissedTickBehavior, interval};
 
 use crate::analysis::rerank::RerankNightly as QuietBudget;
-use crate::memory_workers::{self, RERANK_NIGHTLY, Skip};
+use crate::memory_workers::{self, Skip};
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::KnowledgeFuture;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::search_grades::UngradedEvent;
+use crate::worker_state::{DueReason, due_window_once};
 use candidates::candidates_phase;
 use grade::{Graded, grade_event};
 use tune::{Tuned, tune_if_due};
 
-const LEASE_ROLE: &str = "rerank_nightly";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::RERANK_NIGHTLY;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
 const GRADE_BATCH: i64 = 200;
 const SEARCH_CALLS_PER_PASS: usize = 100;
@@ -79,8 +84,7 @@ pub fn spawn_rerank_nightly(state: &KnowledgeState) {
     let shutdown = state.shutdown();
     let tracker = state.tracker();
     tracker.spawn(async move {
-        let newest = persist.knowledge().newest_search_grade_at().await;
-        memory_workers::seed(RERANK_NIGHTLY, newest.ok().flatten());
+        let records = Records::open(Some(&persist)).await;
         let mut ticker = interval(TICK_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -88,7 +92,7 @@ pub fn spawn_rerank_nightly(state: &KnowledgeState) {
                 biased;
                 () = shutdown.cancelled() => break,
                 _ = ticker.tick() => {
-                    run_tick(&state, &persist, Utc::now()).await;
+                    run_tick(&state, &persist, &records, Utc::now()).await;
                 }
             }
         }
@@ -99,11 +103,16 @@ pub fn spawn_rerank_nightly(state: &KnowledgeState) {
     );
 }
 
-pub async fn run_tick(state: &KnowledgeState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
-    let tick = gated_tick(state, persist, now).await;
+pub async fn run_tick(
+    state: &KnowledgeState,
+    persist: &PersistHandle,
+    records: &Records,
+    now: DateTime<Utc>,
+) -> Tick {
+    let tick = gated_tick(state, persist, records, now).await;
     match skip_of(&tick) {
-        Ok(pass) => memory_workers::record_ran(RERANK_NIGHTLY, Utc::now(), &pass.counts()),
-        Err(reason) => memory_workers::record_skip(RERANK_NIGHTLY, now, reason),
+        Err(reason) => records.skipped(reason, now, &quiet_budget(state)),
+        Ok(_) => records.pairs_between_runs(now, &quiet_budget(state)),
     }
     tick
 }
@@ -118,15 +127,20 @@ pub fn skip_of(tick: &Tick) -> Result<&Pass, Skip> {
     }
 }
 
-async fn gated_tick(state: &KnowledgeState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
+async fn gated_tick(
+    state: &KnowledgeState,
+    persist: &PersistHandle,
+    records: &Records,
+    now: DateTime<Utc>,
+) -> Tick {
     if !state.rerank_service().current_config().tuning_enabled {
         return Tick::TuningOff;
     }
     let budget = quiet_budget(state);
     let idle = LoadIdle { state };
-    let last_ran_at = memory_workers::snapshot(RERANK_NIGHTLY).last_ran_at;
     let in_window = budget.in_window(now.hour());
-    match memory_workers::gate(in_window, last_ran_at, now, idle.is_idle().await) {
+    let last_finished = records.main.last_finished();
+    match memory_workers::gate(in_window, last_finished, now, idle.is_idle().await) {
         Some(Skip::OutsideWindow) => return Tick::OutsideWindow,
         Some(_) => return Tick::Busy,
         None => {}
@@ -134,8 +148,19 @@ async fn gated_tick(state: &KnowledgeState, persist: &PersistHandle, now: DateTi
     if !persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await {
         return Tick::NotLeader;
     }
-    memory_workers::mark_running(RERANK_NIGHTLY, Utc::now());
-    let pass = night_pass(state, persist, &budget, now, &idle).await;
+    records.main.started();
+    let due = if in_window {
+        DueReason::WindowPass
+    } else {
+        DueReason::CatchUp
+    };
+    let window = window_start(now, budget.start_hour_utc);
+    let with_pairs = due_window_once(window, records.pairs.last_window_start()).is_some();
+    if with_pairs {
+        records.pairs.started();
+    }
+    let pass = pass_with(state, persist, &budget, now, &idle, with_pairs).await;
+    records.finished(&pass, due, window, with_pairs).await;
     report(&pass);
     Tick::Ran(pass)
 }
@@ -147,18 +172,37 @@ pub async fn night_pass(
     now: DateTime<Utc>,
     idle: &(impl Idle + Sync),
 ) -> Pass {
+    pass_with(state, persist, budget, now, idle, true).await
+}
+
+async fn pass_with(
+    state: &KnowledgeState,
+    persist: &PersistHandle,
+    budget: &QuietBudget,
+    now: DateTime<Utc>,
+    idle: &(impl Idle + Sync),
+    with_pairs: bool,
+) -> Pass {
     let mut pass = Pass::default();
     let rows = persist.fetch_settings().await.unwrap_or_default();
     let template = first_ten::grading_template_from_rows(&rows);
     pass.stopped = grade_phase(state, persist, idle, &template, &mut pass.graded).await;
+    let window_start = window_start(now, budget.start_hour_utc);
     if pass.stopped.is_none() {
-        let window_start = window_start(now, budget.start_hour_utc);
         pass.stopped = tune_phase(state, persist, window_start, now, &mut pass.tuned).await;
     }
     if pass.stopped.is_none() {
-        pass.stopped = candidates_phase(state, persist, idle, &mut pass.thread_candidates).await;
+        pass.stopped = candidates_phase(
+            state,
+            persist,
+            idle,
+            window_start,
+            &mut pass.thread_candidates,
+        )
+        .await;
     }
-    if pass.stopped.is_none()
+    if with_pairs
+        && pass.stopped.is_none()
         && let Some(phase) = state.lesson_pairs.clone()
     {
         pass.stopped = phase
@@ -198,7 +242,7 @@ async fn grade_phase(
 ) -> Option<Stop> {
     let events = match persist
         .knowledge()
-        .ungraded_search_events(GRADE_BATCH)
+        .ungraded_search_events(GRADE_BATCH, grade::GRADER)
         .await
     {
         Ok(events) => events,

@@ -36,7 +36,11 @@ pub(crate) async fn list_exposures(
         Ok(window) => window,
         Err(message) => return (StatusCode::BAD_REQUEST, message).into_response(),
     };
-    match persist.eval().list_lesson_exposures(q.project.as_deref(), from, until).await {
+    let project_id = match persist.project_filter(q.project.as_deref()).await {
+        Ok(project_id) => project_id,
+        Err(e) => return crate::web_base::persist_error_response(e),
+    };
+    match persist.eval().list_lesson_exposures(project_id, from, until).await {
         Ok(rows) => Json(json!({
             "from": from, "until": until, "lessons": rows,
             "measure": "recorded_exposure_association",

@@ -2,6 +2,7 @@ use super::Question;
 
 pub const FLEET_SEAT_CLASS: &str = "fleet_seat";
 const FLEET_SEAT_REASON: &str = "session_class:fleet_seat";
+const MACHINE_OPENED_REASON: &str = "machine_opened_turn";
 
 pub const EXEMPT_SESSION_CLASSES: [&str; 5] = [
     FLEET_SEAT_CLASS,
@@ -29,11 +30,15 @@ pub fn exemption(input: &ExemptInput<'_>) -> Option<String> {
         return Some(format!("session_class:{class}"));
     }
     crate::wire::genuine::opened_by_something_else(input.opened_by, input.open_prompt)
-        .then(|| "machine_opened_turn".to_owned())
+        .then(|| MACHINE_OPENED_REASON.to_owned())
 }
 
 pub fn fleet_seat_released(question: Question, fleet_seats: bool) -> bool {
     fleet_seats && matches!(question, Question::UnobservedDone | Question::UnbackedWait)
+}
+
+pub fn machine_opened_released(question: Question) -> bool {
+    question == Question::UnobservedDone
 }
 
 pub fn question_exemption(
@@ -42,7 +47,8 @@ pub fn question_exemption(
     fleet_seats: bool,
 ) -> Option<String> {
     let reason = exemption(input)?;
-    let released = reason == FLEET_SEAT_REASON && fleet_seat_released(question, fleet_seats);
+    let released = (reason == FLEET_SEAT_REASON && fleet_seat_released(question, fleet_seats))
+        || (reason == MACHINE_OPENED_REASON && machine_opened_released(question));
     (!released).then_some(reason)
 }
 
@@ -131,6 +137,37 @@ mod tests {
         let mut i = input(None, None);
         i.opened_by = Some("mailbox");
         assert_eq!(exemption(&i).as_deref(), Some("machine_opened_turn"));
+    }
+
+    #[test]
+    fn machine_opened_turn_done_claim_is_asked_and_other_questions_stay_exempt() {
+        let mut i = input(None, None);
+        i.opened_by = Some("machine");
+        i.open_prompt = Some("");
+        assert_eq!(
+            question_exemption(&i, Question::UnobservedDone, false),
+            None
+        );
+        for q in [
+            Question::Relapse,
+            Question::UnbackedWait,
+            Question::AuthorisedHandback,
+        ] {
+            assert_eq!(
+                question_exemption(&i, q, false).as_deref(),
+                Some("machine_opened_turn")
+            );
+        }
+    }
+
+    #[test]
+    fn machine_opened_release_never_frees_an_agent_request() {
+        let mut i = input(Some("a-1"), None);
+        i.opened_by = Some("machine");
+        assert_eq!(
+            question_exemption(&i, Question::UnobservedDone, false).as_deref(),
+            Some("agent_request")
+        );
     }
 
     #[test]

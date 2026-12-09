@@ -2,7 +2,6 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use arc_swap::ArcSwap;
 use tokio_util::task::TaskTracker;
 
 use super::DetectLessonRelationsArgs;
@@ -144,8 +143,10 @@ fn install_governor(stored: &SettingsOverlay, sink: &Arc<dyn LlmUsageSink>) {
     overlay.llm_budget_judge_worker_share_pct = 0;
     overlay.llm_budget_other_share_pct = 0;
     overlay.llm_budget_eval_share_pct = 0;
+    overlay.llm_budget_side_call_share_pct = 0;
     overlay.llm_budget_lesson_relations_share_pct = 100;
-    let shared = Arc::new(ArcSwap::from_pointee(overlay));
+    let shared =
+        crate::mike_state::InForce::new(crate::feature_toggles::FeatureToggles::default(), overlay);
     crate::llm::provider::install(shared.clone());
     crate::llm::limiter::install_runtime(shared, Some(sink.clone()));
 }
@@ -188,10 +189,9 @@ async fn run_detection_with_clients(
     let project_ids = if let Some(path) = args.project.as_ref() {
         vec![
             handle
-                .lessons()
-                .lookup_project_id_by_path(path)
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("no project registered at path {path:?}"))?,
+                .select_project_id(path, handle.host_machine())
+                .await
+                .map_err(|selection| anyhow::anyhow!("{selection}"))?,
         ]
     } else {
         handle

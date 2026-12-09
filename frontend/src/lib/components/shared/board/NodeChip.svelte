@@ -44,7 +44,7 @@
 	}
 
 	const SHAPE: Readonly<Record<NodeKind, Shape>> = {
-		session: { cuts: 4, edge: 'var(--edge-md)', w: 176, h: 56 },
+		session: { cuts: 4, edge: 'var(--edge-md)', w: 176, h: 68 },
 		peer: { cuts: 4, edge: 'var(--edge-md)', w: 144, h: 48 },
 		agent: { cuts: 4, edge: 'var(--edge-sm)', w: 150, h: 40 },
 		group: { cuts: 2, edge: 'var(--edge-sm)', w: 150, h: 40 },
@@ -90,6 +90,8 @@
 	const nameSize = $derived(
 		isService ? 9 : kind === 'agent' || kind === 'tool' || kind === 'group' ? 10 : 11
 	);
+	/** A name wraps at a hyphen or space only when it is wider than the node, so a long name is shown whole; service names stay on one line. */
+	const wrapsName = $derived(!isService);
 	const selected = $derived(state === 'selected');
 
 	const ringToken = $derived(RING[state] ?? `var(--ident-${family}-line)`);
@@ -125,6 +127,7 @@
 		class={cn('node-chip__shape', shape.cuts === 4 ? 'edge edge-4' : 'edge')}
 		style="position: absolute; inset: 0; width: 100%; height: 100%; --edge: {shape.edge}; --edge-pad: 0px; --edge-line: {ringToken}; --edge-surface: {fillToken};"
 		aria-label="Inspect {name} · {state}"
+		title={sub ? `${name} · ${sub}` : name}
 		aria-pressed={selected}
 		onclick={select}
 	>
@@ -141,10 +144,10 @@
 				{@html iconEntry.svg}
 			{/if}
 		</span>
-		<span class="node-chip__text" style="padding-left: {plateWidth + 9}px;">
+		<span class="node-chip__text" style="padding-left: {plateWidth + 6}px;">
 			<span
-				class={isService ? 'machine node-chip__name' : 'node-chip__name'}
-				style="font-size: {nameSize}px; color: {nameColor};"
+				class={cn('node-chip__name', isService && 'machine', wrapsName && 'node-chip__name--wrap')}
+				style="font-size: max({nameSize}px, var(--text-floor, 0px)); color: {nameColor};"
 			>
 				{name}
 			</span>
@@ -186,22 +189,29 @@
 		justify-content: center;
 		gap: 1px;
 		min-width: 0;
-		padding-right: 8px;
+		padding-right: 4px;
 		box-sizing: border-box;
 	}
 	.node-chip__name {
 		font-family: var(--font-mono);
-		line-height: 1.2;
-		overflow-wrap: break-word;
+		line-height: 1.1;
+		/* One line, so the text block is never taller than its node. The board is laid out for its longest names and never zooms below the size they fit at, so a name is shown whole, never cut. */
+		white-space: nowrap;
+	}
+	/* A title or label with spaces wraps to the lines the node has. */
+	.node-chip__name--wrap {
 		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.node-chip__name.machine {
 		white-space: nowrap;
+		overflow-wrap: normal;
 		letter-spacing: 0.04em;
 	}
 	.node-chip__sub {
-		font-size: 9px;
-		letter-spacing: 0.06em;
+		font-size: max(9px, var(--text-floor, 0px));
+		letter-spacing: 0.03em;
+		line-height: 1.1;
 		white-space: nowrap;
 	}
 </style>

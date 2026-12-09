@@ -18,7 +18,7 @@ pub async fn evaluate_guard(window: &EvalWindow<'_>, steerer: &Steerer) -> StepO
     let (Some(persist), Some(scope)) = (window.ctx.persist.as_ref(), window.scope()) else {
         return StepOutcome::Continue;
     };
-    let settings = window.ctx.settings.load();
+    let settings = window.ctx.settings.settings();
     let trigger = if scope.trigger_point == "quiescence" {
         Trigger::Quiescence
     } else {
@@ -31,13 +31,13 @@ pub async fn evaluate_guard(window: &EvalWindow<'_>, steerer: &Steerer) -> StepO
         decisions: crate::steerer::guard::precheck_seam::decisions_turn(
             window.base_llm,
             persist,
-            window.ctx.toggles.load().decisions,
+            window.ctx.toggles.toggles().decisions,
             &settings,
         ),
         jev: crate::steerer::guard::jev_seam::GuardDeciders::for_turn(
             window.base_llm,
             persist,
-            window.ctx.toggles.load().decisions,
+            window.ctx.toggles.toggles().decisions,
             &settings,
         ),
         steerer_id: steerer.id,
@@ -51,7 +51,7 @@ pub async fn evaluate_guard(window: &EvalWindow<'_>, steerer: &Steerer) -> StepO
         persona: actor.and_then(|a| a.persona.clone()),
         text: window.eval_inputs.eval_text.clone(),
         verifier_pattern: verifier_pattern(window),
-        toggle_on: window.ctx.toggles.load().turn_guard,
+        toggle_on: window.ctx.toggles.toggles().turn_guard,
         turn_judge_live: settings.turn_judge_live_bundle_id > 0,
         note_limits: (!window.ctx.config.force_fire).then(|| NoteLimits::from_settings(&settings)),
         now: chrono::Utc::now(),

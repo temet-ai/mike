@@ -3,7 +3,6 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
 use axum::response::Response;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -92,17 +91,12 @@ fn edge_dto(
 
 async fn resolve_fleet_graph_project(
     handle: &PersistHandle,
-    project_path: &str,
+    selector: &str,
 ) -> Result<i64, Response> {
-    match handle.find_project_id_by_path(project_path).await {
-        Ok(Some(id)) => Ok(id),
-        Ok(None) => Err(super::fleet_error(
-            StatusCode::NOT_FOUND,
-            "project_not_found",
-            format!("no project registered at path {project_path}"),
-        )),
-        Err(e) => Err(persist_error_response(e)),
-    }
+    handle
+        .select_project_id(selector, handle.host_machine())
+        .await
+        .map_err(crate::web_base::selection_response)
 }
 
 struct FleetNodeRowFields {

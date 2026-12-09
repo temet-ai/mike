@@ -5,7 +5,6 @@ use crate::test_db::TestDb;
 
 use mike::config::ProxyConfig;
 use mike::state::AppState;
-use mike::store::persistence::PersistHandle;
 
 async fn post(
     client: &reqwest::Client,
@@ -32,7 +31,8 @@ async fn project_knowledge_http_registration_and_full_read() -> anyhow::Result<(
     };
     let db = factory.acquire_isolated().await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    state.persist = Some(PersistHandle::connect(&db.database_url).await?);
+    let handle = db.persist().await?;
+    state.persist = Some(handle.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let router = mike::app::inspect_router_on(state.clone(), listener.local_addr()?);
     let base = format!("http://{}", listener.local_addr()?);
@@ -50,8 +50,9 @@ async fn project_knowledge_http_registration_and_full_read() -> anyhow::Result<(
         &base,
         "/api/knowledge/locations",
         json!({
-            "project":project["project_uuid"], "machine_uuid":Uuid::new_v4(),
-            "machine_name":"Mac", "root_path":"/Users/test/app"
+            "project":project["project_uuid"],
+            "machine_uuid":mike::store::test_support::seed_machine(handle.pool(), Uuid::new_v4()).await?,
+            "root_path":"/Users/test/app"
         }),
     )
     .await?;

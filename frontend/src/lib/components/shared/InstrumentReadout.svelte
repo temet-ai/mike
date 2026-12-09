@@ -24,7 +24,7 @@
 		padding-left: var(--space-3, 12px);
 	}
 	.instrument-readout__label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.instrument-readout__value {

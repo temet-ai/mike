@@ -1,0 +1,167 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid,\n                  l.root_path AS \"root_path?\", s.project_resolution,\n                  s.cwd IS NULL AS \"cwd_missing!\",\n                  s.kind_rule, s.seat_role, s.client, s.client_version, s.permission_mode,\n                  s.parent_session_id\n             FROM sessions.sessions s\n             LEFT JOIN projects.locations l ON l.location_uuid = s.location_uuid\n            WHERE s.session_uuid = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "machine_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "machine_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "root_path?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "project_resolution",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "project_resolution"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cwd_missing!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "kind_rule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "kind_rule"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "seat_role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "seat_role"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "client"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "client_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "client_version"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "permission_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "permission_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "parent_session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "parent_session_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7985b42f5526a48db60021654b7525a5d73227b4623f6ccbd469144c75d8f47f"
+}

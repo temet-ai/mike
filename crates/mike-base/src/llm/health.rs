@@ -4,6 +4,8 @@ use std::sync::OnceLock;
 use arc_swap::ArcSwap;
 
 use super::error::LlmError;
+use super::link_state::{self, STEERING};
+use crate::state_store::LinkRow;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LlmFailureDetail {
@@ -40,6 +42,7 @@ fn cell() -> &'static ArcSwap<LlmHealthSnapshot> {
 
 pub fn record_success() {
     cell().store(Arc::new(LlmHealthSnapshot::default()));
+    link_state::clear(STEERING);
 }
 
 pub fn record_failure(detail: LlmFailureDetail) {
@@ -49,6 +52,43 @@ pub fn record_failure(detail: LlmFailureDetail) {
             last_failure: Some(detail.clone()),
         })
     });
+    save(&snapshot());
+}
+
+fn save(snapshot: &LlmHealthSnapshot) {
+    let failing = snapshot.consecutive_failures > 0;
+    link_state::save(
+        STEERING,
+        LinkRow {
+            failures: link_state::count(snapshot.consecutive_failures),
+            failing_since: link_state::failing_since(STEERING, failing),
+            last_failure: snapshot.last_failure.as_ref().map(|detail| {
+                serde_json::json!({
+                    "status": detail.status,
+                    "message": detail.message,
+                    "at": detail.at,
+                })
+            }),
+            ..LinkRow::default()
+        },
+    );
+}
+
+pub(crate) fn restore(row: &LinkRow) {
+    let last_failure = row.last_failure.as_ref().and_then(|value| {
+        Some(LlmFailureDetail {
+            status: value
+                .get("status")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|status| u16::try_from(status).ok()),
+            message: value.get("message")?.as_str()?.to_owned(),
+            at: serde_json::from_value(value.get("at")?.clone()).ok()?,
+        })
+    });
+    cell().store(Arc::new(LlmHealthSnapshot {
+        consecutive_failures: link_state::uncount(row.failures),
+        last_failure,
+    }));
 }
 
 pub fn snapshot() -> LlmHealthSnapshot {

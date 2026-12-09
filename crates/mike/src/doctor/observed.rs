@@ -21,6 +21,7 @@ pub(crate) struct Observed {
     pub(crate) launch_backend: String,
     pub(crate) code_scan: Option<super::code_scan::CodeScanFacts>,
     pub(crate) features: FeatureFacts,
+    pub(crate) state: Option<Result<super::state::StateFacts, String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -47,8 +48,6 @@ pub(crate) struct WorkerProviderFacts {
 #[derive(Debug, Clone)]
 pub(crate) struct CodexFacts {
     pub(crate) on_path: bool,
-    pub(crate) home: Option<PathBuf>,
-    pub(crate) hooks_installed: bool,
 }
 
 #[derive(Debug, Clone)]

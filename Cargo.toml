@@ -10,7 +10,7 @@ edition = "2024"
 # only decides which dependency versions are reachable. It sat at 1.85 (where
 # edition 2024 stabilised) and held back serial_test 4, ratatui 0.30, rmcp 3
 # and sqlx 0.9, all of which need something newer.
-rust-version = "1.95"
+rust-version = "1.100"
 license = "MIT"
 # mike + mike-mcp ship together off one tag (vX.Y.Z) — see docs/RELEASING.md.
 # proxy-forward stays independently versioned; it ships inside the mike binary as `mike forward`.
@@ -20,6 +20,7 @@ version = "0.1.0-alpha.5"
 # Shared dep versions so both crates resolve identically. Crate-specific
 # deps (axum, rmcp, etc.) stay in the individual crate manifests.
 anyhow = "1"
+async-compression = { version = "0.4", features = ["tokio", "zstd"] }
 async-trait = "0.1"
 bytes = "1"
 bytesize = "2"
@@ -44,7 +45,6 @@ sha2 = "0.11"
 # present in the build graph transitively (via `insta`); promoted to a
 # direct workspace dep so the `compress` preview endpoint can emit a full
 # unified diff without a hand-rolled LCS.
-similar = { version = "3", features = ["text"] }
 # sqlx 0.9 split the old combined `runtime-tokio-rustls` feature into a runtime
 # and a TLS backend chosen separately. `tls-rustls-ring` keeps the ring crypto
 # provider the rest of the workspace uses (see rcgen above), so the build still

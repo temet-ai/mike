@@ -11,9 +11,13 @@ pub mod events;
 #[cfg(test)]
 pub mod for_session;
 #[cfg(test)]
+pub mod in_states_memo;
+#[cfg(test)]
 pub mod notes;
 #[cfg(test)]
 pub mod run_record;
+#[cfg(test)]
+pub mod scope;
 #[cfg(test)]
 pub mod seats;
 pub mod seed;
@@ -42,7 +46,7 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(Fixture { db, handle }))
 }
 

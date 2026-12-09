@@ -44,10 +44,10 @@ pub async fn run_request_pipeline(
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         mut manifest,
         injected_reminders,
-        proxy_tools_declared,
-        context_focus_asked,
+        held,
     } = mutation_stages::run_mutation_stages(MutationStageParams {
         state,
         body_bytes: &body_bytes,
@@ -104,7 +104,9 @@ pub async fn run_request_pipeline(
         firing_rule_ids,
         manifest,
         injected_lesson_ids,
+        injected_topics,
         injected_reminders,
+        held,
     })
     .await?
     {
@@ -119,7 +121,7 @@ pub async fn run_request_pipeline(
         session_toggles,
         tail,
         (observed_composition_applied, composed_system_text),
-        (carrier_eligible, proxy_tools_declared, context_focus_asked),
+        carrier_eligible,
     ))
 }
 
@@ -128,7 +130,7 @@ fn continue_with(
     session_toggles: Arc<ResolvedToggles>,
     tail: capture_register::CapturedPipelineTail,
     (observed_composition_applied, composed_system_text): (bool, Option<String>),
-    (carrier_eligible, proxy_tools_declared, context_focus_asked): (bool, bool, bool),
+    carrier_eligible: bool,
 ) -> PipelineOutcome {
     PipelineOutcome::Continue(Box::new(PipelineResult {
         parts,
@@ -141,10 +143,7 @@ fn continue_with(
         injected_reminders: tail.injected_reminders,
         observed_composition_applied,
         composed_system_text,
-        project_path: tail.project_path,
         carrier_eligible,
-        proxy_tools_declared,
-        context_focus_asked,
     }))
 }
 

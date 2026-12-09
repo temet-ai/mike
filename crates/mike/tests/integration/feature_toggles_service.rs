@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use tokio::sync::Mutex;
 
 use crate::test_db::TestDb;
@@ -8,7 +7,7 @@ use crate::test_db::TestDb;
 use mike::config::FeatureToggleWriteGuard;
 use mike::feature_toggles::service::{FeatureToggleService, FeatureToggleServiceError};
 use mike::feature_toggles::{FeatureToggles, TOGGLE_META, get_toggle_enabled};
-use mike::store::persistence::PersistHandle;
+use mike::mike_state::InForce;
 
 #[tokio::test]
 async fn reconcile_seeds_overlay_from_db() -> anyhow::Result<()> {
@@ -16,14 +15,14 @@ async fn reconcile_seeds_overlay_from_db() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
-    let overlay = Arc::new(ArcSwap::from_pointee(FeatureToggles::default()));
+    let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
     let _svc =
-        FeatureToggleService::reconcile_on_startup(overlay.clone(), write_lock, handle).await?;
+        FeatureToggleService::reconcile_on_startup(in_force.clone(), write_lock, handle).await?;
 
-    let current = overlay.load();
+    let current = in_force.toggles();
     let defaults = FeatureToggles::default();
     for meta in TOGGLE_META {
         let enabled = get_toggle_enabled(&current, meta.key);
@@ -45,7 +44,7 @@ async fn reconcile_prefers_code_default_when_not_operator_set() -> anyhow::Resul
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let raw_pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -56,14 +55,14 @@ async fn reconcile_prefers_code_default_when_not_operator_set() -> anyhow::Resul
         .await?;
     raw_pool.close().await;
 
-    let overlay = Arc::new(ArcSwap::from_pointee(FeatureToggles::default()));
+    let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
     let _svc =
-        FeatureToggleService::reconcile_on_startup(overlay.clone(), write_lock, handle.clone())
+        FeatureToggleService::reconcile_on_startup(in_force.clone(), write_lock, handle.clone())
             .await?;
 
     assert_eq!(
-        overlay.load().reminders,
+        in_force.toggles().reminders,
         FeatureToggles::default().reminders,
         "an untouched row must read as the code default, not the stored enabled=true"
     );
@@ -87,19 +86,19 @@ async fn set_updates_db_and_overlay() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
-    let overlay = Arc::new(ArcSwap::from_pointee(FeatureToggles::default()));
+    let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
     let svc =
-        FeatureToggleService::reconcile_on_startup(overlay.clone(), write_lock, handle.clone())
+        FeatureToggleService::reconcile_on_startup(in_force.clone(), write_lock, handle.clone())
             .await?;
 
     let (key, enabled) = svc.set("reminders", false).await?;
     assert_eq!(key, "reminders");
     assert!(!enabled);
 
-    let current = overlay.load();
+    let current = in_force.toggles();
     assert!(
         !current.reminders,
         "overlay must reflect the flip before any DB re-read"
@@ -113,12 +112,12 @@ async fn set_updates_db_and_overlay() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("reminders row must exist in DB after upsert"))?;
     assert!(!db_reminders, "DB must reflect the flip");
 
-    let overlay2 = Arc::new(ArcSwap::from_pointee(FeatureToggles::default()));
+    let in_force2 = InForce::default();
     let write_lock2 = Arc::new(Mutex::new(FeatureToggleWriteGuard));
     let _svc2 =
-        FeatureToggleService::reconcile_on_startup(overlay2.clone(), write_lock2, handle.clone())
+        FeatureToggleService::reconcile_on_startup(in_force2.clone(), write_lock2, handle.clone())
             .await?;
-    let current2 = overlay2.load();
+    let current2 = in_force2.toggles();
     assert!(
         !current2.reminders,
         "after restart, reconcile must restore the DB-persisted false"
@@ -134,11 +133,11 @@ async fn set_unknown_key_returns_not_found() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
-    let overlay = Arc::new(ArcSwap::from_pointee(FeatureToggles::default()));
+    let in_force = InForce::default();
     let write_lock = Arc::new(Mutex::new(FeatureToggleWriteGuard));
-    let svc = FeatureToggleService::reconcile_on_startup(overlay, write_lock, handle).await?;
+    let svc = FeatureToggleService::reconcile_on_startup(in_force, write_lock, handle).await?;
 
     let result = svc.set("no_such_feature", true).await;
     assert!(

@@ -11,10 +11,13 @@ use crate::steerer::registry::SteererRegistry;
 use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
 
+use crate::worker_state::{DueReason, Ran, Skip};
+pub use records::{LABELS, Records, WORKER};
 use sweep::{SweepContext, run_sweep};
 
 pub mod due_wakes;
 pub mod label_tick;
+pub mod records;
 pub mod sweep;
 pub mod targets;
 pub mod wake_recheck;
@@ -36,11 +39,11 @@ pub fn spawn_quiescence_worker(state: &AppState) {
     };
 
     let live_config = state.live_config.clone();
-    let settings = state.settings_overlay.clone();
+    let settings = state.in_force.clone();
     let steerer_registry = state.steerer_registry.clone();
     let key_slot = state.steerer_openrouter_key.clone();
     let store = state.store.clone();
-    let toggles = state.feature_toggle_overlay.clone();
+    let toggles = state.in_force.clone();
     let shutdown = state.shutdown();
     let remote_control_streams = state.remote_control_streams.clone();
     let injection_gate = state.injection_gate.clone();
@@ -79,9 +82,9 @@ struct RunArgs {
     store: Arc<RwLock<RequestStore>>,
     steerer_registry: Arc<ArcSwap<SteererRegistry>>,
     key_slot: crate::llm::key::OpenRouterKeySlot,
-    toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    toggles: crate::mike_state::InForce,
     live_config: Arc<crate::config::live::LiveConfig>,
-    settings: Arc<ArcSwap<crate::settings::SettingsOverlay>>,
+    settings: crate::mike_state::InForce,
     shutdown: CancellationToken,
     remote_control_streams: crate::proxy::remote_control::ReplyStreams,
     injection_gate: Arc<crate::injection::InjectionGate>,
@@ -118,6 +121,7 @@ async fn run(args: RunArgs) {
         Duration::from_secs(CIRCUIT_BREAKER_COOLDOWN_MAX_SECS),
     );
 
+    let records = Records::open(&persist).await;
     let mut tick: u64 = 0;
     loop {
         tokio::select! {
@@ -145,8 +149,9 @@ async fn run(args: RunArgs) {
                     embedding: &embedding,
                     lessons: crate::state::lesson_hooks::hooks_in(&lessons),
                     toggles: &toggles,
+                    records: &records,
                 };
-                let toggle_snapshot = toggles.load();
+                let toggle_snapshot = toggles.toggles();
                 run_guarded_tick(
                     &ctx,
                     tick,
@@ -173,8 +178,10 @@ async fn run_guarded_tick(
     quiet_secs: i64,
     breaker: &mut CircuitBreaker,
 ) {
-    if ctx.toggles.load().steerer {
+    if ctx.toggles.toggles().steerer {
         run_steerer_ticks(ctx, guard_on, quiet_secs, breaker).await;
+    } else {
+        ctx.records.main.skipped(Skip::ToggleOff);
     }
     if tick.is_multiple_of(due_wakes::DEMOTION_EVERY_TICKS) {
         crate::steerer::guard::promotion::demotion::run_demotion_check(
@@ -200,10 +207,17 @@ async fn run_steerer_ticks(
         .holds_llm_role(crate::llm::LlmRole::Steerer, SWEEP_INTERVAL)
         .await
     {
+        ctx.records.main.skipped(Skip::LeaseHeldElsewhere);
         return;
     }
+    ctx.records.main.started();
     due_wakes::run_due_wakes(ctx, guard_on).await;
-    run_one_tick(ctx, quiet_secs, breaker).await;
+    if run_one_tick(ctx, quiet_secs, breaker).await {
+        ctx.records
+            .main
+            .ran(Ran::scheduled(false, DueReason::Scheduled))
+            .await;
+    }
 }
 
 fn log_starting(quiet_secs: i64) {
@@ -217,11 +231,16 @@ fn log_shutdown_signalled() {
     tracing::debug!("quiescence_worker: shutdown signalled, exiting");
 }
 
-async fn run_one_tick(ctx: &SweepContext<'_>, quiet_secs: i64, breaker: &mut CircuitBreaker) {
+async fn run_one_tick(
+    ctx: &SweepContext<'_>,
+    quiet_secs: i64,
+    breaker: &mut CircuitBreaker,
+) -> bool {
     let now = Instant::now();
     if breaker.should_skip(now) {
         log_breaker_open();
-        return;
+        ctx.records.main.skipped(Skip::BreakerOpen);
+        return false;
     }
     let probing = breaker.is_probing(now);
     if probing {
@@ -229,6 +248,7 @@ async fn run_one_tick(ctx: &SweepContext<'_>, quiet_secs: i64, breaker: &mut Cir
     }
     let batch = if probing { 1 } else { SWEEP_BATCH };
     run_sweep(ctx, quiet_secs, batch, breaker).await;
+    true
 }
 
 fn log_breaker_open() {

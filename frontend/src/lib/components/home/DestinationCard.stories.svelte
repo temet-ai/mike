@@ -14,31 +14,24 @@
 	name="Default"
 	args={{
 		group: 'levers',
-		tag: 'Steering',
-		whatItIs:
-			'Watches live sessions and injects a correction when a session claims "done" falsely or drifts off task.',
-		why: [
-			'A session said it finished but didn’t → catch it in the act',
-			'A session drifted off task → nudge it back onto its actual ask'
-		],
-		stat: { value: '4', label: 'steerers enrolled' },
-		openHref: '/steering',
+		tag: 'Steerers',
+		stat: { value: '4', label: 'enrolled' },
+		href: '/steerers',
 		howItWorksHref: '/help/guides/steering-concepts'
 	}}
 	play={async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 
 		await expect(canvas.getByText(args.tag, { exact: false })).toBeInTheDocument();
-		await expect(canvas.getByText(args.whatItIs)).toBeInTheDocument();
-		await expect(canvas.getByText(args.why[0])).toBeInTheDocument();
-		await expect(canvas.getByText(args.why[1])).toBeInTheDocument();
 		await expect(canvas.getByText('4')).toBeInTheDocument();
-		await expect(canvas.getByText('steerers enrolled', { exact: false })).toBeInTheDocument();
+		await expect(canvas.getByText('enrolled', { exact: false })).toBeInTheDocument();
 
-		const openLink = canvas.getByRole('link', { name: /open/i });
-		await expect(openLink).toHaveAttribute('href', '/steering');
-		const howLink = canvas.getByRole('link', { name: /how steering works/i });
+		const card = canvas.getByRole('link', { name: /^steerers 4 enrolled$/i });
+		await expect(card).toHaveAttribute('href', '/steerers');
+		await expect(canvas.queryByText(/^open$/i)).toBeNull();
+		const howLink = canvas.getByRole('link', { name: /how steerers works/i });
 		await expect(howLink).toHaveAttribute('href', '/help/guides/steering-concepts');
+		await expect(card.contains(howLink)).toBe(false);
 	}}
 >
 	{#snippet template(args)}

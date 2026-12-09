@@ -33,7 +33,7 @@ pub mod validate;
 
 pub use feature_overlays::{FeatureOverlays, OverlaySection};
 pub use llm_runtime::{
-    SharedSettingsOverlay, resolve_judge_worker_llm_settings, resolve_session_judge_llm_settings,
+    resolve_judge_worker_llm_settings, resolve_session_judge_llm_settings,
     resolve_shared_llm_settings, resolve_steerer_llm_settings, session_judge_live_source,
     steerer_live_source,
 };
@@ -183,6 +183,8 @@ pub struct SettingsOverlay {
 
     pub llm_budget_decision_share_pct: i64,
 
+    pub llm_budget_side_call_share_pct: i64,
+
     pub decisions_model: String,
     pub decisions_timeout_ms: i64,
     pub decisions_turn_guard_mode: String,
@@ -232,16 +234,6 @@ pub struct SettingsOverlay {
 
     pub session_judge_rejudge_daily_call_cap: i64,
 
-    pub session_end_shadow_bundle_id: i64,
-
-    pub session_end_shadow_sample_rate: f64,
-
-    pub session_end_shadow_batch_size: i64,
-
-    pub session_end_shadow_lookback_hours: i64,
-
-    pub session_end_shadow_interval_secs: i64,
-
     pub turn_judge_immediate: bool,
 
     pub turn_judge_immediate_delay_ms: i64,
@@ -279,13 +271,14 @@ impl Default for SettingsOverlay {
             llm_spend_alert_fraction: 0.75,
             llm_record_usage: true,
             llm_budget_steerer_share_pct: 25,
-            llm_budget_session_judge_share_pct: 20,
-            llm_budget_judge_worker_share_pct: 25,
+            llm_budget_session_judge_share_pct: 15,
+            llm_budget_judge_worker_share_pct: 20,
             llm_budget_lesson_relations_share_pct: 5,
             llm_budget_lesson_proposer_share_pct: 10,
             llm_budget_eval_share_pct: 0,
             llm_budget_other_share_pct: 5,
             llm_budget_decision_share_pct: 5,
+            llm_budget_side_call_share_pct: 5,
             decisions_model: meta_decisions::DEFAULT_MODEL.to_owned(),
             decisions_timeout_ms: meta_decisions::DEFAULT_TIMEOUT_MS,
             decisions_turn_guard_mode: "on".to_owned(),
@@ -315,11 +308,6 @@ impl Default for SettingsOverlay {
             session_judge_live_bundle_id: 0,
             session_judge_v3_lookback_hours: 72,
             session_judge_rejudge_daily_call_cap: 200,
-            session_end_shadow_bundle_id: 0,
-            session_end_shadow_sample_rate: 0.2,
-            session_end_shadow_batch_size: 10,
-            session_end_shadow_lookback_hours: 72,
-            session_end_shadow_interval_secs: 300,
             turn_judge_immediate: false,
             turn_judge_immediate_delay_ms: meta_turn_judge::DEFAULT_IMMEDIATE_DELAY_MS,
             turn_judge_live_window_days: meta_turn_judge::DEFAULT_LIVE_WINDOW_DAYS,

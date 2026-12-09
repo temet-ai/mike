@@ -122,6 +122,20 @@ fn gate_g4_matches_d_py_fixture_done_words() {
 }
 
 #[test]
+fn g4_opens_on_delivery_claims_with_no_check_after_the_change() {
+    for text in [
+        "The rainbow edge round the selected issue's card now works the way raster's does. It's commit 1b490bc, pushed, and installed here and on the Mac.",
+        "The new stage layout is committed as `1c030bc`, pushed to temet-herdr's main branch, and installed on omit.",
+        "The fix is pushed as `18924fe` and installed on omit and the Mac. Only a change you actually make is saved now.",
+        "tether#57 is live on omit and the open sessions reconnected.",
+    ] {
+        assert!(phrase_gates(text, "").g4, "{text}");
+        assert!(Case::new(text).check(Question::UnobservedDone).0, "{text}");
+    }
+    assert!(!phrase_gates("temet-herdr's unpushed local commit is still there.", "").g4);
+}
+
+#[test]
 fn ended_on_order_matches_d_py() {
     assert_eq!(
         phrase_gates("Shall I commit this?", "").ended_on,

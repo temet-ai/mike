@@ -1,12 +1,26 @@
 use chrono::{DateTime, SubsecRound, Utc};
+use mike::store::persistence::PersistHandle;
 use mike::store::persistence::fleet_repo::FleetPersist as _;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
 use mike::workspace::{Liveness, RosterScope};
 
 use crate::store::workspace::support::{
-    register_input, shared_handle, shared_pool_and_url, unique,
+    located_project, register_input, shared_handle, shared_pool_and_url, unique,
 };
+
+async fn age_heartbeats(pool: &sqlx::PgPool, sessions: &[uuid::Uuid]) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_heartbeat_at = now() - INTERVAL '40 minutes',
+                last_seen = now() - INTERVAL '40 minutes'
+          WHERE session_uuid = ANY($1)",
+    )
+    .bind(sessions)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
 
 async fn seed_activity_request(
     pool: &sqlx::PgPool,
@@ -15,8 +29,9 @@ async fn seed_activity_request(
     created_at: DateTime<Utc>,
     request_number: i64,
 ) -> anyhow::Result<()> {
-    sqlx::query!(
-        "INSERT INTO requests.requests (
+    sqlx::query(
+        "WITH seeded AS (
+             INSERT INTO requests.requests (
                 session_id, project_id, method_id, path, is_streaming,
                 message_count, is_tool_loop, status_id,
                 params, last_user_message, human_prompt, turn_type_id, turn_origin_id,
@@ -30,12 +45,15 @@ async fn seed_activity_request(
                     requests.turn_types rtt, requests.turn_origins rto
               WHERE ss.session_uuid = $1
                 AND rm.code = 'POST' AND rs.code = 'complete'
-                AND rtt.code = 'user_prompt' AND rto.code = 'primary'",
-        session_uuid,
-        project_id,
-        created_at,
-        request_number,
+                AND rtt.code = 'user_prompt' AND rto.code = 'primary'
+             RETURNING session_id)
+         UPDATE sessions.sessions s SET last_seen = greatest(s.last_seen, $3)
+          WHERE s.id IN (SELECT session_id FROM seeded)",
     )
+    .bind(session_uuid)
+    .bind(project_id)
+    .bind(created_at)
+    .bind(request_number)
     .execute(pool)
     .await?;
     Ok(())
@@ -59,7 +77,7 @@ async fn fetch_session_liveness_reflects_registration_state() -> anyhow::Result<
     );
 
     let session = uuid::Uuid::new_v4();
-    handle
+    let registered = handle
         .register_workspace_session(register_input(session, &project_path))
         .await?;
     assert_eq!(
@@ -68,11 +86,22 @@ async fn fetch_session_liveness_reflects_registration_state() -> anyhow::Result<
     );
 
     sqlx::query(
-        "UPDATE workspace.session_registrations SET lease_expires_at = now() - INTERVAL '20 minutes'
+        "UPDATE workspace.session_registrations
+            SET registered_at = now() - INTERVAL '40 minutes',
+                lease_expires_at = now() - INTERVAL '20 minutes'
              WHERE session_id = (SELECT id FROM sessions.sessions WHERE session_uuid = $1)",
     )
     .bind(session)
     .execute(&pool)
+    .await?;
+    age_heartbeats(&pool, &[session]).await?;
+    seed_activity_request(
+        &pool,
+        session,
+        registered.project_id,
+        Utc::now() - chrono::Duration::minutes(40),
+        1,
+    )
     .await?;
     assert_eq!(
         handle.proxy().fetch_session_liveness(session).await?,
@@ -99,7 +128,7 @@ async fn fetch_workspace_roster_filters_by_scope() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    let project_path = unique("roster-scope-test");
+    let (project_path, project_id) = located_project(&handle, "roster-scope-test").await?;
     let live_session = uuid::Uuid::new_v4();
     let stale_session = uuid::Uuid::new_v4();
     let ended_session = uuid::Uuid::new_v4();
@@ -109,10 +138,6 @@ async fn fetch_workspace_roster_filters_by_scope() -> anyhow::Result<()> {
             .register_workspace_session(register_input(session, &project_path))
             .await?;
     }
-    let project_id = handle
-        .find_project_id_by_path(&project_path)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("project not found after registration"))?;
 
     sqlx::query!(
         "UPDATE workspace.session_registrations SET lease_expires_at = now() - INTERVAL '20 minutes'
@@ -249,6 +274,57 @@ async fn fetch_workspace_roster_reports_activity_for_idle_and_busy_sessions() ->
     Ok(())
 }
 
+async fn seed_lapsed_leases_with_activity(
+    handle: &PersistHandle,
+    pool: &sqlx::PgPool,
+    busy_but_stale: uuid::Uuid,
+    quiet_no_requests: uuid::Uuid,
+    quiet_old_activity: uuid::Uuid,
+) -> anyhow::Result<i64> {
+    let project_path = unique("roster-activity-membership");
+    let mut project_id = None;
+    for session in [busy_but_stale, quiet_no_requests, quiet_old_activity] {
+        let registered = handle
+            .register_workspace_session(register_input(session, &project_path))
+            .await?;
+        project_id = Some(registered.project_id);
+    }
+    let project_id = project_id.ok_or_else(|| anyhow::anyhow!("no session registered"))?;
+
+    let sessions = [busy_but_stale, quiet_no_requests, quiet_old_activity];
+    sqlx::query(
+        "UPDATE workspace.session_registrations
+                SET registered_at = now() - INTERVAL '40 minutes',
+                    lease_expires_at = now() - INTERVAL '20 minutes'
+              WHERE session_id IN (
+                  SELECT id FROM sessions.sessions WHERE session_uuid = ANY($1)
+              )",
+    )
+    .bind(&sessions[..])
+    .execute(pool)
+    .await?;
+    age_heartbeats(pool, &sessions).await?;
+
+    let now = Utc::now();
+    seed_activity_request(
+        pool,
+        busy_but_stale,
+        project_id,
+        now - chrono::Duration::minutes(2),
+        1,
+    )
+    .await?;
+    seed_activity_request(
+        pool,
+        quiet_old_activity,
+        project_id,
+        now - chrono::Duration::minutes(20),
+        1,
+    )
+    .await?;
+    Ok(project_id)
+}
+
 #[tokio::test]
 async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_activity()
 -> anyhow::Result<()> {
@@ -259,46 +335,15 @@ async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_ac
         return Ok(());
     };
 
-    let project_path = unique("roster-activity-membership");
     let busy_but_stale = uuid::Uuid::new_v4();
     let quiet_no_requests = uuid::Uuid::new_v4();
     let quiet_old_activity = uuid::Uuid::new_v4();
-
-    let mut project_id = None;
-    for session in [busy_but_stale, quiet_no_requests, quiet_old_activity] {
-        let registered = handle
-            .register_workspace_session(register_input(session, &project_path))
-            .await?;
-        project_id = Some(registered.project_id);
-    }
-    let project_id = project_id.ok_or_else(|| anyhow::anyhow!("no session registered"))?;
-
-    sqlx::query!(
-        "UPDATE workspace.session_registrations
-                SET lease_expires_at = now() - INTERVAL '20 minutes'
-              WHERE session_id IN (
-                  SELECT id FROM sessions.sessions WHERE session_uuid = ANY($1)
-              )",
-        &[busy_but_stale, quiet_no_requests, quiet_old_activity][..],
-    )
-    .execute(&pool)
-    .await?;
-
-    let now = Utc::now();
-    seed_activity_request(
+    let project_id = seed_lapsed_leases_with_activity(
+        &handle,
         &pool,
         busy_but_stale,
-        project_id,
-        now - chrono::Duration::minutes(2),
-        1,
-    )
-    .await?;
-    seed_activity_request(
-        &pool,
+        quiet_no_requests,
         quiet_old_activity,
-        project_id,
-        now - chrono::Duration::minutes(20),
-        1,
     )
     .await?;
 

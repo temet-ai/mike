@@ -8,8 +8,8 @@ use tokio_util::task::TaskTracker;
 
 use crate::analysis::AnalyzerRegistry;
 use crate::filter::FilterConfig;
-use crate::settings::SettingsOverlay;
 use crate::store::RequestStore;
+use crate::store::persistence::PersistHandle;
 
 use super::construction_llm as llm_wiring;
 use super::construction_pipeline as pipeline;
@@ -61,19 +61,21 @@ impl AppState {
         let steerer_openrouter_key = llm_wiring::seed_openrouter_key_slot(&config);
         let embedding_service = pipeline::wire_embedding_service(&mut store, &config.embedding);
         let rerank_service = crate::analysis::RerankService::new(&config.rerank);
-        let settings_overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay::default()));
-        crate::llm::provider::install(settings_overlay.clone());
+        let in_force = crate::mike_state::InForce::from_config(&config);
+        crate::llm::provider::install(in_force.clone());
+        if let Some(handle) = persist.as_ref() {
+            handle.attach_in_force(&in_force);
+        }
         warn_retired_correction(&config);
         let judge_llm = llm_wiring::build_judge_llm(&config.steerer, llm_usage_sink.as_ref());
         let filter_config = Arc::new(ArcSwap::from_pointee(FilterConfig::default()));
         let filter_service =
             services::seed_filter_service(persist.as_ref(), &filter_config).await?;
         let (steerer_registry, steerer_service, settings_service) =
-            services::seed_config(persist.as_ref(), &settings_overlay, &config).await;
+            services::seed_config(persist.as_ref(), &in_force, &config).await;
         services::attach_live_config(settings_service.as_ref(), &live_config);
-        let feature_toggle_overlay = pipeline::build_feature_toggle_overlay(&config);
         let feature_toggle_service =
-            services::seed_feature_toggle_service(persist.as_ref(), &feature_toggle_overlay).await;
+            services::seed_feature_toggle_service(persist.as_ref(), &in_force).await;
         let composer = pipeline::seed_composer(&config, persist.as_ref()).await;
         let in_flight = pipeline::build_in_flight_registry(config.max_in_flight);
         let store_arc = Arc::new(RwLock::new(store));
@@ -91,8 +93,7 @@ impl AppState {
             metrics_handle,
             persist,
             in_flight,
-            feature_toggle_overlay,
-            settings_overlay,
+            in_force,
             llm_usage_sink,
             steerer_openrouter_key,
         }
@@ -127,12 +128,8 @@ impl AppState {
             injection_gate,
             session_toggle_cache: Arc::new(dashmap::DashMap::new()),
             channel_link_attempted: Arc::new(dashmap::DashMap::new()),
-            sessions_with_mike_tools: Arc::new(dashmap::DashSet::new()),
             workspace_registration_cells: Arc::new(dashmap::DashMap::new()),
-            workspace_briefing_delivered: Arc::new(dashmap::DashSet::new()),
-            workspace_briefing_served: Arc::new(dashmap::DashSet::new()),
-            self_identity_served: Arc::new(dashmap::DashSet::new()),
-            change_record_tail_served: Arc::new(dashmap::DashSet::new()),
+            workspace_roster_deliveries: Arc::default(),
             model_catalogue,
             openrouter_usage_cache: Arc::new(crate::api::usage::OpenRouterUsageCache::new()),
             resync_status: Arc::new(ArcSwap::from_pointee(crate::resync::ResyncStatus::default())),
@@ -155,10 +152,9 @@ struct Wired {
     tracker: TaskTracker,
     retention: crate::store::retention::RetentionPolicy,
     metrics_handle: metrics_exporter_prometheus::PrometheusHandle,
-    persist: Option<crate::store::persistence::PersistHandle>,
+    persist: Option<PersistHandle>,
     in_flight: Arc<crate::in_flight::InFlightRegistry>,
-    feature_toggle_overlay: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
-    settings_overlay: Arc<ArcSwap<SettingsOverlay>>,
+    in_force: crate::mike_state::InForce,
     llm_usage_sink: Option<Arc<dyn crate::llm::LlmUsageSink>>,
     steerer_openrouter_key: crate::llm::key::OpenRouterKeySlot,
 }
@@ -172,7 +168,7 @@ impl Wired {
         Arc<crate::injection::InjectionGate>,
     ) {
         let remote_control_streams = crate::proxy::remote_control::ReplyStreams::default();
-        let injection_gate = Arc::new(crate::injection::InjectionGate::default());
+        let injection_gate = Arc::new(crate::injection::InjectionGate);
         let mail_push = Arc::new(super::mail_push::ProxyMailPush::new(
             crate::proxy::remote_control::inject::PushDeps {
                 persist: self.persist.clone(),
@@ -181,6 +177,11 @@ impl Wired {
                 store: self.store.clone(),
             },
         ));
+        let session_places = self
+            .persist
+            .as_ref()
+            .map(|persist| persist.session_place_map())
+            .unwrap_or_default();
         let base = BaseState {
             store: self.store,
             client: self.client,
@@ -198,13 +199,12 @@ impl Wired {
             persist: self.persist,
             in_flight: self.in_flight,
             change_feed: crate::change_feed::ChangeFeed::new(),
-            feature_toggle_overlay: self.feature_toggle_overlay,
-            settings_overlay: self.settings_overlay,
-            host_machine_uuid: Arc::new(tokio::sync::OnceCell::new()),
+            in_force: self.in_force,
             llm_usage_sink: self.llm_usage_sink,
             steerer_openrouter_key: self.steerer_openrouter_key,
             mail_push,
             code_notes: Arc::new(mike_base::code_notes::CodeNotes::default()),
+            session_places,
         };
         (base, remote_control_streams, injection_gate)
     }
@@ -219,13 +219,63 @@ fn warn_retired_correction(config: &ProxyConfig) {
 }
 
 async fn finish(state: AppState) -> AppState {
-    if let Some(persist) = state.persist.as_ref()
-        && let Some(machine) = state.resolve_host_machine_uuid().await
-    {
-        persist.set_host_machine(machine);
-    }
+    start_project_state(&state).await;
     log_constructed(&state);
     state
+}
+
+async fn start_project_state(state: &AppState) {
+    let Some(persist) = state.persist.as_ref() else {
+        return;
+    };
+    use crate::store::persistence::project_state::refresh;
+    adopt_joined_host_machine(persist).await;
+    let locations = refresh::generation_subscription(&state.change_feed);
+    let sessions = refresh::session_subscription(&state.change_feed);
+    refresh::refresh_locations(persist).await;
+    refresh::load_session_projects(persist, &state.session_places).await;
+    spawn_project_state_followers(state, persist, locations, sessions);
+}
+
+async fn adopt_joined_host_machine(persist: &PersistHandle) {
+    if persist.host_machine().is_some() {
+        return;
+    }
+    let Ok(identity) = crate::machine_identity::load_default().await else {
+        return;
+    };
+    match persist.machine_joined(identity.machine_uuid).await {
+        Ok(true) => persist.set_host_machine(identity.machine_uuid),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(%error, "project state: could not check whether this machine has joined");
+        }
+    }
+}
+
+fn spawn_project_state_followers(
+    state: &AppState,
+    persist: &PersistHandle,
+    locations: crate::change_feed::DirtySessions,
+    sessions: crate::change_feed::DirtySessions,
+) {
+    use crate::store::persistence::project_state::refresh;
+    refresh::spawn_location_refresher(
+        persist.clone(),
+        state.change_feed.clone(),
+        locations,
+        state.shutdown(),
+    );
+    refresh::spawn_session_project_sync(
+        persist.clone(),
+        state.change_feed.clone(),
+        sessions,
+        state.shutdown(),
+        state.session_places.clone(),
+    );
+    if let Some(filters) = state.filter_service() {
+        filters.spawn_rule_follower(state.change_feed.clone(), state.shutdown());
+    }
 }
 
 fn log_constructed(state: &AppState) {

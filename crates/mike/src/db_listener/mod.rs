@@ -2,12 +2,13 @@ mod config_reload;
 
 use std::time::Duration;
 
-pub use config_reload::{CONFIG_CHANNEL, ConfigReloader};
+pub use config_reload::{CONFIG_CHANNEL, ConfigReloader, spawn_config_reloader};
 use serde::Deserialize;
 use sqlx::postgres::{PgListener, PgNotification};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
+use crate::mike_state::listener::{self as listener_state, ListenerState};
 use crate::state::AppState;
 use crate::store::models::{ProxyEvent, ResyncReason, RowChangedOp, RowChangedTable};
 use crate::store::persistence::ActiveDbTarget;
@@ -49,7 +50,7 @@ pub fn spawn_listener(state: &AppState) {
         if let Err(err) = run(database_url, event_tx, reloader, shutdown).await {
             tracing::error!(
                 error = %err,
-                "db_listener task exited with error — cross-session live updates disabled until proxy restart"
+                "db_listener task ended with an error; live config and cross-session updates are polled until mike restarts"
             );
         }
     });
@@ -63,12 +64,14 @@ pub async fn run(
 ) -> anyhow::Result<()> {
     let mut backoff: Duration = BACKOFF_INITIAL;
     let mut in_backoff: bool = false;
+    listener_state::set(ListenerState::Connecting);
 
     let Some(mut listener) =
         establish_listener(&database_url, &mut backoff, &mut in_backoff, &shutdown).await
     else {
         return Ok(());
     };
+    listener_state::set(ListenerState::Connected);
     reset_backoff(&mut backoff, &mut in_backoff);
     tracing::info!("db_listener: LISTEN proxy.row_changed and {CONFIG_CHANNEL} established");
     emit_resync_required(&event_tx, ResyncReason::ListenerEstablishment);
@@ -117,11 +120,17 @@ async fn handle_try_recv(
 ) -> bool {
     match recv_result {
         Ok(Some(notification)) => {
+            if *in_backoff {
+                listener_state::set(ListenerState::Connected);
+                outlets.reloader.request();
+            }
+            listener_state::noticed();
             reset_backoff(backoff, in_backoff);
             route_notification(&notification, outlets);
             false
         }
         Ok(None) => {
+            listener_state::set(ListenerState::Connected);
             reset_backoff(backoff, in_backoff);
             tracing::warn!("db_listener: connection lost — reconnected and resubscribed");
             emit_resync_required(outlets.event_tx, ResyncReason::Recovery);
@@ -129,6 +138,7 @@ async fn handle_try_recv(
             false
         }
         Err(e) => {
+            listener_state::set(ListenerState::BackingOff);
             if back_off_after_recv_error(e, backoff, shutdown).await {
                 return true;
             }
@@ -148,6 +158,7 @@ async fn establish_listener(
         match connect_and_listen(database_url).await {
             Ok(listener) => return Some(listener),
             Err(err) => {
+                listener_state::set(ListenerState::BackingOff);
                 log_connect_error(&err, *backoff);
                 if wait_and_double_backoff(backoff, shutdown).await {
                     log_shutdown_during_backoff();
@@ -249,3 +260,20 @@ fn forward_notification(payload: &str, event_tx: &broadcast::Sender<ProxyEvent>)
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) async fn reconnected_for_tests(state: &AppState, reloader: &ConfigReloader) {
+    let outlets = Outlets {
+        event_tx: &state.event_tx,
+        reloader,
+    };
+    let (mut backoff, mut in_backoff) = (BACKOFF_INITIAL, true);
+    handle_try_recv(
+        Ok(None),
+        outlets,
+        &mut backoff,
+        &mut in_backoff,
+        &state.shutdown,
+    )
+    .await;
+}

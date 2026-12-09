@@ -32,7 +32,6 @@ analysis.enabled
 assistant.anthropic_auth_mode
 assistant.provider
 composition_enabled
-compressor_loop.enabled
 compression_dedup.enabled
 directives.proposer.min_confirmed
 directives.proposer.min_sessions
@@ -71,14 +70,6 @@ eval.labels.holdout_percent
 eval.relay_labels_enabled
 eval.rollup.enabled
 eval.rollup.hour_utc
-file_read_compression.enabled_producers
-file_read_compression.forward_share
-file_read_compression.grace_turns
-file_read_compression.head_lines
-file_read_compression.min_bytes
-file_read_compression.mode
-file_read_compression.protected_paths
-file_read_compression.tail_lines
 guard.calibration.input_mode
 guard.calibration.min_labelled
 guard.calibration.window_days
@@ -116,7 +107,6 @@ judge_worker.max_output_tokens
 judge_worker.model
 judge_worker.reasoning_effort
 judge_worker.system_prompt
-context_focus_question.mode
 knowledge_embedding.batch_sources
 knowledge_embedding.budget_secs
 knowledge_embedding.chunks_per_call
@@ -232,11 +222,6 @@ semantic.retrieval_k
 semantic.retrieval_scope
 semantic.sweep_interval_secs
 semantic.tagger_min_score
-session_end_shadow.batch_size
-session_end_shadow.bundle_id
-session_end_shadow.interval_secs
-session_end_shadow.lookback_hours
-session_end_shadow.sample_rate
 session_judge.batch_size
 session_judge.live_bundle_id
 session_judge.max_attempts_per_day
@@ -251,13 +236,6 @@ session_judge.rejudge_daily_call_cap
 session_judge.request_timeout_secs
 session_judge.system_prompt
 session_judge.v3_lookback_hours
-shell_output_compression.forward_share
-shell_output_compression.head_lines
-shell_output_compression.min_bytes
-shell_output_compression.mode
-shell_output_compression.signal_context_lines
-shell_output_compression.signal_line_cap
-shell_output_compression.tail_lines
 steerer.intake_criteria.input_budget
 steerer.max_output_tokens
 steerer.model

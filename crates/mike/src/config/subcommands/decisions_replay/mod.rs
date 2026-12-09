@@ -11,6 +11,7 @@ mod run;
 mod session;
 mod summary;
 mod text_origin;
+mod text_origin_captured;
 mod turn_judge;
 mod turn_review;
 mod verifier;

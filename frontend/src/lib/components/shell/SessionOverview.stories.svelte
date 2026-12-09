@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { resolve } from '$app/paths';
+	import { expect } from 'storybook/test';
 	import SessionOverview from './SessionOverview.svelte';
 	import 'augmented-ui/augmented-ui.min.css';
 
@@ -209,7 +210,9 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 				copiedId = false;
 				copyTimer = null;
 			}, 1500);
-		} catch {}
+		} catch {
+			// The clipboard is unavailable or refused; nothing is copied.
+		}
 	}
 
 	let sysBlockOpen = $state<Record<number, boolean>>({ 0: true, 1: false, 2: false });
@@ -219,7 +222,17 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 	}
 </script>
 
-<Story name="Complete">
+<Story
+	name="Complete"
+	play={async ({ canvasElement }) => {
+		const lists = Array.from(canvasElement.querySelectorAll<HTMLElement>('.s-dispatch-list'));
+		await expect(lists.length).toBeGreaterThan(0);
+		for (const list of lists) {
+			await expect(getComputedStyle(list).borderLeftWidth).toBe('0px');
+		}
+		await expect(canvasElement.querySelector('.s-agent-turns-dep')).toBeNull();
+	}}
+>
 	{#snippet template()}
 		{@const s = defaultSession({ request_count: 24, total_requests: 24, avg_latency_ms: 3800 })}
 		{@const sid = shortId(s.id)}
@@ -260,10 +273,11 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 							aria-live="polite"
 							title={s.id}
 							onclick={() => copyToClipboard(s.id)}
-							><!-- eslint-disable-line svelte/no-at-html-tags -- CHECK_ICON/COPY_ICON are hardcoded app-authored SVG constants, no dynamic/captured content -->{@html copiedId
-								? CHECK_ICON
-								: COPY_ICON}</button
 						>
+							<!-- eslint-disable-line svelte/no-at-html-tags -- CHECK_ICON/COPY_ICON are hardcoded app-authored SVG constants, no dynamic/captured content -->{@html copiedId
+								? CHECK_ICON
+								: COPY_ICON}
+						</button>
 					</span>
 					{#if s.project}
 						<span class="s-dot" aria-hidden="true">·</span>
@@ -290,9 +304,9 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 				<div class="s-mc" role="listitem">
 					<div class="s-mk">Span</div>
 					<div class="s-mv s-mv-span">
-						<span>{fmtClock(s.first_seen)}</span><span class="s-arr">→</span><span
-							>{fmtClock(s.last_seen)}</span
-						>
+						<span>{fmtClock(s.first_seen)}</span><span class="s-arr">→</span><span>
+							{fmtClock(s.last_seen)}
+						</span>
 						<span class="s-dim">({fmtDuration(span)})</span>
 					</div>
 				</div>
@@ -321,9 +335,11 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 						<div class="s-card-hd s-card-hd-pad">
 							<!-- eslint-disable-next-line svelte/no-at-html-tags -- AGENT_ICON is a hardcoded app-authored SVG constant, no dynamic/captured content -->
 							{@html AGENT_ICON}
-							Agents active
+							Agents dispatched
 							<span class="s-badge">{totalDispatches}</span>
-							<span class="s-badge-note">· {AGENT_GROUPS.length} types</span>
+							{#if AGENT_GROUPS.length > 1}
+								<span class="s-badge-note">· {AGENT_GROUPS.length} types</span>
+							{/if}
 						</div>
 						{#each AGENT_GROUPS as group (group.subagent_type)}
 							{@const color = agentColor(group.subagent_type)}
@@ -334,27 +350,23 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 									{:else}
 										<span class="s-agent-dot s-agent-dot-neutral" aria-hidden="true"></span>
 									{/if}
-									<span class="s-agent-type" style={color ? `color:${color}` : ''}
-										>{group.subagent_type}</span
-									>
-									<span class="s-agent-count"
-										>{group.dispatches.length}
-										{group.dispatches.length === 1 ? 'dispatch' : 'dispatches'}</span
-									>
+									<span class="s-agent-type" style={color ? `color:${color}` : ''}>
+										{group.subagent_type}
+									</span>
+									<span class="s-agent-count">
+										{group.dispatches.length}
+										{group.dispatches.length === 1 ? 'dispatch' : 'dispatches'}
+									</span>
 									{#if group.model_mock}
 										<span class="s-agent-model">{group.model_mock}</span>
 									{:else}
 										<span
 											class="s-agent-model s-agent-model-unknown"
 											title="Model unavailable — requires per-request agent attribution"
-											>model?</span
 										>
+											model?
+										</span>
 									{/if}
-									<span
-										class="s-agent-turns-dep"
-										title="View agent turns — requires per-request attribution (frontend-developer dependency)"
-										>turns ↗</span
-									>
 								</div>
 								<div class="s-dispatch-list">
 									{#each group.dispatches as dispatch (dispatch.parent_request_id)}
@@ -366,8 +378,9 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 												class="s-dispatch-link"
 												aria-label="Go to dispatch request #{dispatch.parent_request_id}"
 												title="Go to the request that issued this Task call"
-												>#{dispatch.parent_request_id}</a
 											>
+												#{dispatch.parent_request_id}
+											</a>
 											<div class="s-dispatch-desc">{dispatch.description}</div>
 										</div>
 									{/each}
@@ -386,19 +399,19 @@ Prefer targeted, minimal changes. Do not refactor unless asked.`
 						Tool uses <span class="s-badge">18</span>
 					</div>
 					<div class="s-tool-row">
-						<span class="s-tn s-tn-agent">Task</span><span class="s-ta"
-							>Implement JWT token refresh endpoint in the auth crate...</span
-						>
+						<span class="s-tn s-tn-agent">Task</span><span class="s-ta">
+							Implement JWT token refresh endpoint in the auth crate...
+						</span>
 					</div>
 					<div class="s-tool-row">
-						<span class="s-tn s-tn-agent">Task</span><span class="s-ta"
-							>Update the auth service in the SPA to call /auth/refresh...</span
-						>
+						<span class="s-tn s-tn-agent">Task</span><span class="s-ta">
+							Update the auth service in the SPA to call /auth/refresh...
+						</span>
 					</div>
 					<div class="s-tool-row">
-						<span class="s-tn s-tn-agent">Task</span><span class="s-ta"
-							>Review the final implementation and write a summary...</span
-						>
+						<span class="s-tn s-tn-agent">Task</span><span class="s-ta">
+							Review the final implementation and write a summary...
+						</span>
 					</div>
 					{#each CHANGED_FILES.slice(0, 4) as fp (fp)}
 						<div class="s-tool-row">

@@ -1,4 +1,3 @@
-use super::*;
 use crate::store::persistence::test_support;
 use chrono::{Duration, Utc};
 
@@ -42,9 +41,7 @@ async fn seed_session(
     let mut request_ids = Vec::with_capacity(with_envelope.len());
     for (ord, envelope) in with_envelope.iter().enumerate() {
         let body = format!(r#"{{"model":"claude-opus-5","messages":[],"turn":{ord}}}"#);
-        let envelope_bytes = envelope
-            .then(|| br#"{"model":"claude-opus-5","messages":[]}"#.to_vec())
-            .map(|v| v.to_vec());
+        let envelope_bytes = envelope.then(|| body.as_bytes().to_vec());
         let request_id: i64 = sqlx::query_scalar(
             "INSERT INTO requests.requests (
                 session_id, project_id, method_id, path, is_streaming,
@@ -90,7 +87,7 @@ async fn compaction_keeps_the_final_request_of_a_session() -> anyhow::Result<()>
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true, true]).await?;
 
@@ -99,7 +96,7 @@ async fn compaction_keeps_the_final_request_of_a_session() -> anyhow::Result<()>
     assert_eq!(survey.sessions_affected, 1);
     assert_eq!(survey.refused_no_envelope_rows, 0);
 
-    let outcome = handle.compact_request_bodies(14, 100).await?;
+    let outcome = handle.compact_request_bodies(14, 100, 0..=i64::MAX).await?;
     assert_eq!(outcome.cleared_rows, 2);
     assert!(outcome.reclaimed_bytes > 0);
 
@@ -129,7 +126,7 @@ async fn compaction_keeps_bodies_of_recently_active_sessions() -> anyhow::Result
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let young = seed_session(&handle.pool, 2, &[true, true, true]).await?;
 
@@ -137,7 +134,7 @@ async fn compaction_keeps_bodies_of_recently_active_sessions() -> anyhow::Result
     assert_eq!(survey.candidate_rows, 0);
     assert_eq!(survey.reclaimable_bytes, 0);
 
-    let outcome = handle.compact_request_bodies(14, 100).await?;
+    let outcome = handle.compact_request_bodies(14, 100, 0..=i64::MAX).await?;
     assert_eq!(outcome.cleared_rows, 0);
     assert_eq!(outcome.batches, 0, "an empty first batch must not loop");
 
@@ -154,7 +151,7 @@ async fn compaction_refuses_a_row_without_an_envelope() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, false, true]).await?;
 
@@ -166,7 +163,7 @@ async fn compaction_refuses_a_row_without_an_envelope() -> anyhow::Result<()> {
         "the refusal must report the bytes it is leaving on disk"
     );
 
-    let outcome = handle.compact_request_bodies(14, 100).await?;
+    let outcome = handle.compact_request_bodies(14, 100, 0..=i64::MAX).await?;
     assert_eq!(outcome.cleared_rows, 1);
 
     assert!(
@@ -190,15 +187,15 @@ async fn compaction_rerun_is_a_noop() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     seed_session(&handle.pool, 30, &[true, true, true]).await?;
 
-    let first = handle.compact_request_bodies(14, 1).await?;
+    let first = handle.compact_request_bodies(14, 1, 0..=i64::MAX).await?;
     assert_eq!(first.cleared_rows, 2);
     assert_eq!(first.batches, 2, "a batch size of 1 must commit per row");
 
-    let second = handle.compact_request_bodies(14, 1).await?;
+    let second = handle.compact_request_bodies(14, 1, 0..=i64::MAX).await?;
     assert_eq!(second.cleared_rows, 0);
     assert_eq!(second.reclaimed_bytes, 0);
     assert_eq!(second.batches, 0);
@@ -212,7 +209,7 @@ async fn compaction_leaves_delta_rows_untouched() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true]).await?;
     let compacted = seeded.request_ids[0];
@@ -233,17 +230,17 @@ async fn compaction_leaves_delta_rows_untouched() -> anyhow::Result<()> {
         "INSERT INTO requests.deltas
             (request_id, session_id, message_id, change_kind_id, ord,
              computed_at, sent_patch_start, sent_patch_end, sent_patch_bytes)
-         SELECT $1, $2, $3, ck.id, 0, now(), 0, 4, $4
+         SELECT $1, $2, $3, ck.id, 0, now(), 10, 23, $4
            FROM requests.delta_change_kinds ck WHERE ck.code = 'added'",
     )
     .bind(compacted)
     .bind(seeded.session_id)
     .bind(message_id)
-    .bind(b"patc".as_slice())
+    .bind(b"claude-opus-6".as_slice())
     .execute(&handle.pool)
     .await?;
 
-    let outcome = handle.compact_request_bodies(14, 100).await?;
+    let outcome = handle.compact_request_bodies(14, 100, 0..=i64::MAX).await?;
     assert_eq!(outcome.cleared_rows, 1);
     assert!(body_of(&handle.pool, compacted).await?.is_none());
 
@@ -256,7 +253,7 @@ async fn compaction_leaves_delta_rows_untouched() -> anyhow::Result<()> {
     let patch = surviving[0].1.clone();
     assert_eq!(
         patch,
-        Some(b"patc".to_vec()),
+        Some(b"claude-opus-6".to_vec()),
         "the sent-patch bytes must survive compaction"
     );
 
@@ -269,7 +266,7 @@ async fn survey_writes_nothing() -> anyhow::Result<()> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let seeded = seed_session(&handle.pool, 30, &[true, true, true]).await?;
 

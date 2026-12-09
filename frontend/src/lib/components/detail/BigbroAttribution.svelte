@@ -3,6 +3,7 @@
 	import { interventionStatus, verdictKind } from '$lib/steering';
 	import type { Authority, SteeringMode, InterventionStatus } from '$lib/steering';
 	import { ShipWheel, ArrowRight } from '@lucide/svelte';
+	import { formatDuration } from '$lib/time';
 	import { getSteeredRequest } from '$lib/api/steering';
 	import type { SteeredRequestRow } from '$lib/api/steering';
 
@@ -108,7 +109,7 @@
 		if (!a || !b) return null;
 		const ms = new Date(b).getTime() - new Date(a).getTime();
 		if (!Number.isFinite(ms) || ms < 0) return null;
-		return `${(ms / 1000).toFixed(1)}s`;
+		return formatDuration(ms);
 	}
 
 	async function copyAnchor(): Promise<void> {
@@ -121,7 +122,9 @@
 				copiedAnchor = false;
 				copyTimer = null;
 			}, 1500);
-		} catch {}
+		} catch {
+			// The clipboard is unavailable or refused; nothing is copied.
+		}
 	}
 </script>
 
@@ -323,7 +326,6 @@
 		gap: 12px;
 		padding: 16px calc(var(--edge) + 4px) 16px 16px;
 		border: 1px solid var(--border-default);
-		border-left: 3px solid var(--status-steering-border);
 		background: var(--surface-card);
 		font-family: var(--font-mono, monospace);
 	}
@@ -420,7 +422,7 @@
 		padding: 1px 6px;
 		border: 1px solid transparent;
 		border-radius: 2px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 	}

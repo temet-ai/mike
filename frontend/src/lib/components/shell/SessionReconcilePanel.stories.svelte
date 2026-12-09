@@ -183,7 +183,7 @@
 
 		await expect(canvas.queryByText(/Steps with no captured request/)).not.toBeInTheDocument();
 		await userEvent.click(
-			canvas.getByRole('button', { name: /claude code steps and captured requests/i })
+			canvas.getByRole('button', { name: /^claude code steps and captured requests/i })
 		);
 
 		await waitFor(() =>
@@ -229,7 +229,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			canvas.getByRole('button', { name: /claude code steps and captured requests/i })
+			canvas.getByRole('button', { name: /^claude code steps and captured requests/i })
 		);
 		await waitFor(() =>
 			expect(
@@ -264,7 +264,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			canvas.getByRole('button', { name: /claude code steps and captured requests/i })
+			canvas.getByRole('button', { name: /^claude code steps and captured requests/i })
 		);
 		await waitFor(() =>
 			expect(canvas.getByText('Every step matched a captured request.')).toBeInTheDocument()
@@ -298,7 +298,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			canvas.getByRole('button', { name: /claude code steps and captured requests/i })
+			canvas.getByRole('button', { name: /^claude code steps and captured requests/i })
 		);
 
 		await waitFor(() =>

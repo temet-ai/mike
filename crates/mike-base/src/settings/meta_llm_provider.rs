@@ -7,7 +7,7 @@ use crate::llm::provider::{LlmProvider, PROVIDER_KEY, SLOTS};
 
 const GROUP: &str = "LLM provider";
 
-const LABELS: [&str; 9] = [
+const LABELS: [&str; 12] = [
     "OpenRouter, fast tier",
     "OpenRouter, standard tier",
     "OpenRouter, strong tier",
@@ -17,9 +17,12 @@ const LABELS: [&str; 9] = [
     "Codex, fast tier",
     "Codex, standard tier",
     "Codex, strong tier",
+    "Antigravity, fast tier",
+    "Antigravity, standard tier",
+    "Antigravity, strong tier",
 ];
 
-const DESCRIPTIONS: [&str; 9] = [
+const DESCRIPTIONS: [&str; 12] = [
     "Model the fast roles use while the provider is openrouter: session judge, lesson proposer and lesson-relations adjudicator. An OpenRouter model id.",
     "Model the standard roles use while the provider is openrouter: turn judge. An OpenRouter model id.",
     "Model the strong roles use while the provider is openrouter: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. An OpenRouter model id.",
@@ -29,6 +32,9 @@ const DESCRIPTIONS: [&str; 9] = [
     "Model the fast roles use while the provider is codex: session judge, lesson proposer and lesson-relations adjudicator. Written codex/<model>.",
     "Model the standard roles use while the provider is codex: turn judge. Written codex/<model>.",
     "Model the strong roles use while the provider is codex: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. Written codex/<model>.",
+    "Model the fast roles use while the provider is agy: session judge, lesson proposer and lesson-relations adjudicator. Written agy/<model>, for example agy/gemini-4-hydrogen-low.",
+    "Model the standard roles use while the provider is agy: turn judge. Written agy/<model>.",
+    "Model the strong roles use while the provider is agy: steerers, steerer sub-judges, turn guard labeller and lesson-relations proposer. Written agy/<model>.",
 ];
 
 fn model_entry(index: usize) -> Option<SettingMeta> {
@@ -60,7 +66,7 @@ pub fn entries() -> Vec<SettingMeta> {
         applies: SettingApplies::NextCycle,
         default: serde_json::Value::String(LlmProvider::PerRole.as_str().to_owned()),
         label: "Provider for every backend LLM role",
-        description: "per_role keeps each role's own model setting. openrouter, claude or codex sends every role (steerers, turn judge, session judge, lesson proposer, lesson relations) to that provider's models below, whatever the role's own model says. claude and codex use the login already on this machine, so no OpenRouter key is needed. A provider whose login is missing shows as inert on the home page; mike does not fall back to another provider. Evaluation runs keep the model they were asked to test.",
+        description: "per_role keeps each role's own model setting. openrouter, claude, codex or agy sends every role (steerers, turn judge, session judge, lesson proposer, lesson relations) to that provider's models below, whatever the role's own model says. claude, codex and agy use the login already on this machine, so no OpenRouter key is needed. A provider whose login is missing shows as inert on the home page; mike does not fall back to another provider. Evaluation runs keep the model they were asked to test.",
         min_i64: None,
         max_i64: None,
         min_f64: None,

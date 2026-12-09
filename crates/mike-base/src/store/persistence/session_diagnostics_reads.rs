@@ -6,9 +6,10 @@ impl PersistHandle {
         &self,
         project: Option<&str>,
     ) -> Result<rehydrate::DiagnosticAggregateRows, PersistError> {
+        let project_id = self.project_filter(project).await?;
         crate::metrics::time_db(
             "aggregate_diagnostic_stats",
-            rehydrate::aggregate_diagnostic_stats(&self.pool, project),
+            rehydrate::aggregate_diagnostic_stats(&self.pool, project_id),
         )
         .await
     }
@@ -16,9 +17,10 @@ impl PersistHandle {
         &self,
         query: &rehydrate::FindingsQuery<'_>,
     ) -> Result<Vec<rehydrate::DiagnosticFindingRow>, PersistError> {
+        let project_id = self.project_filter(query.project).await?;
         crate::metrics::time_db(
             "list_diagnostic_findings",
-            rehydrate::list_diagnostic_findings(&self.pool, query),
+            rehydrate::list_diagnostic_findings(&self.pool, query, project_id),
         )
         .await
     }
@@ -29,10 +31,11 @@ impl PersistHandle {
         session_id: Option<&str>,
         project: Option<&str>,
     ) -> Result<i64, PersistError> {
+        let project_id = self.project_filter(project).await?;
         crate::metrics::time_db(
             "count_diagnostic_findings",
             rehydrate::count_diagnostic_findings(
-                &self.pool, category, analyzer, session_id, project,
+                &self.pool, category, analyzer, session_id, project_id,
             ),
         )
         .await

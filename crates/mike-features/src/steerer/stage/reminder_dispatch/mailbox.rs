@@ -45,7 +45,7 @@ pub async fn claim_mailbox_reminder(
     };
 
     if first_claim {
-        let redelivery_enabled = state.feature_toggle_overlay.load().mailbox_redelivery;
+        let redelivery_enabled = state.in_force.toggles().mailbox_redelivery;
         let requeue = redelivery_enabled && state.config().mailbox_redelivery_max_attempts > 1;
         return MailboxClaim::Proceed(reminder, requeue);
     }
@@ -84,7 +84,7 @@ async fn resolve_mailbox_redelivery(
     reminder: SystemReminder,
     message_uuid: uuid::Uuid,
 ) -> MailboxClaim {
-    if !state.feature_toggle_overlay.load().mailbox_redelivery {
+    if !state.in_force.toggles().mailbox_redelivery {
         log_redelivery_disabled(session_id, message_uuid);
         return MailboxClaim::Skip;
     }

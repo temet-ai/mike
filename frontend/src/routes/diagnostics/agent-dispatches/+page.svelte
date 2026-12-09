@@ -138,11 +138,9 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment below, not in-place mutation
-		const next = new Set(expandedLocal);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		expandedLocal = next;
+		expandedLocal = new Set(
+			expandedLocal.has(key) ? [...expandedLocal].filter((v) => v !== key) : [...expandedLocal, key]
+		);
 	}
 
 	function hasOpened(key: string): boolean {
@@ -188,10 +186,10 @@
 				<span>subagent</span>
 				<HelpHint slug="subagent" />
 			</span>
-			<span
-				>dispatch captured from <code class="font-mono text-[var(--text-2)]">Agent</code> tool calls.
-				The full brief lives in the parent request body — open it via the "View brief →" link.</span
-			>
+			<span>
+				dispatch captured from <code class="font-mono text-[var(--text-2)]">Agent</code> tool calls. The
+				full brief lives in the parent request body — open it via the "View brief →" link.
+			</span>
 		</span>
 	</PageIntro>
 
@@ -279,13 +277,13 @@
 							<span class="ad-row__line">
 								<DisclosureMarker open={isOpen} size={12} />
 								<span class="ad-type-backing">
-									<span class="ad-type" data-augmented-ui="tl-clip br-clip border"
-										>{row.subagent_type ?? '—'}</span
-									>
+									<span class="ad-type" data-augmented-ui="tl-clip br-clip border">
+										{row.subagent_type ?? '—'}
+									</span>
 								</span>
-								<span class="ad-ts" title={row.created_at}
-									>{formatRelative(row.created_at, now)}</span
-								>
+								<span class="ad-ts" title={row.created_at}>
+									{formatRelative(row.created_at, now)}
+								</span>
 								<span class="ad-meta">{row.brief_char_len} chars</span>
 								<span class="ad-meta">#{row.ord + 1}</span>
 							</span>
@@ -416,7 +414,7 @@
 		border-radius: 0;
 		background: var(--surface-bg);
 		color: var(--text-1);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 	}
 	.ad-filter__input:focus-visible {
@@ -428,13 +426,13 @@
 	}
 	.ad-field-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 	}
 	.ad-field-error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--status-danger-fg);
 	}
@@ -471,7 +469,7 @@
 	}
 	.ad-status {
 		padding: 16px 18px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.ad-list {
@@ -499,7 +497,6 @@
 		display: flex;
 		flex-direction: column;
 		border-bottom: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--data-teal-border);
 		background: var(--row-bg);
 		transition: background var(--dur-1) var(--ease-snap);
 	}
@@ -624,7 +621,7 @@
 		border-radius: 2px;
 	}
 	.ad-row__desc-preview {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		word-break: break-word;
 		overflow-wrap: anywhere;

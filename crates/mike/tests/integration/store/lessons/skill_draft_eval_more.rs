@@ -1,20 +1,32 @@
 use super::*;
 
 #[tokio::test]
-async fn the_project_path_of_a_draft_is_looked_up_by_project_id() -> anyhow::Result<()> {
+async fn the_checkout_of_a_draft_is_its_projects_location_on_the_machine() -> anyhow::Result<()> {
     let Some(fx) = fixture().await? else {
         return Ok(());
     };
+    let machine = uuid::Uuid::new_v4();
+    mike::store::test_support::seed_machine(fx.handle.pool(), machine).await?;
+    let added = fx
+        .handle
+        .add_location(fx.project_id, machine, "/srv/skill-drafts")
+        .await?;
+    assert!(added.location().is_some(), "{added:?}");
     assert_eq!(
         fx.handle
             .lessons()
-            .skill_draft_project_path(fx.project_id)
+            .skill_draft_checkout(fx.project_id, Some(machine))
             .await?
             .as_deref(),
-        Some("/tmp/skill-drafts")
+        Some("/srv/skill-drafts")
+    );
+    let lessons = || fx.handle.lessons();
+    assert_eq!(
+        lessons().skill_draft_checkout(-1, Some(machine)).await?,
+        None
     );
     assert_eq!(
-        fx.handle.lessons().skill_draft_project_path(-1).await?,
+        lessons().skill_draft_checkout(fx.project_id, None).await?,
         None
     );
     fx.db.cleanup().await
@@ -30,7 +42,7 @@ async fn eval_queries_on_a_closed_pool_are_err() -> anyhow::Result<()> {
     assert!(
         fx.handle
             .lessons()
-            .skill_draft_project_path(1)
+            .skill_draft_checkout(1, None)
             .await
             .is_err()
     );

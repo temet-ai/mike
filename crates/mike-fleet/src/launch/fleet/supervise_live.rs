@@ -77,7 +77,7 @@ impl Live<'_> {
     async fn wake(&self, session: Uuid) -> Result<(), String> {
         let addr = &self.state.config.inspect_listen_addr;
         let url = format!("http://{addr}/api/launches/{session}/brief");
-        let response = reqwest::Client::new()
+        let response = mike_base::http_client::client("supervise-live")
             .post(&url)
             .send()
             .await
@@ -159,6 +159,7 @@ impl Effects for Live<'_> {
 
 async fn observed(
     persist: &PersistHandle,
+    inspect_addr: &str,
     run: &str,
     session: Uuid,
     launches: &[UnsettledFleetLaunch],
@@ -184,7 +185,8 @@ async fn observed(
         .filter(|l| l.opened && l.session_uuid == Some(session))
     {
         if matches!(
-            crate::launch::fleet::shutdown::seat_exit::observe(persist, run, seat).await,
+            crate::launch::fleet::shutdown::seat_exit::observe(persist, inspect_addr, run, seat)
+                .await,
             Ok(Some(true))
         ) {
             process_gone = true;
@@ -268,6 +270,7 @@ pub async fn pass(
     };
     let stopping = row.state == STOPPING;
     let mut seats = Vec::new();
+    let mut started = Vec::new();
     for task in def.tasks.keys() {
         let Some(session) =
             crate::launch::fleet::definition::task_run(status, task).and_then(|run| run.session)
@@ -277,13 +280,23 @@ pub async fn pass(
         if finished.contains(task) && !stopping {
             continue;
         }
-        let seen = observed(persist, run_id, session, &launches, stopping).await;
+        let seen = observed(
+            persist,
+            &state.config().inspect_listen_addr,
+            run_id,
+            session,
+            &launches,
+            stopping,
+        )
+        .await;
         if let Some(facts) = seat_facts(task, session, &events, &seen) {
             if seen.confirmed_by_request {
                 confirm(&live, &facts, &events).await;
+                started.push((task.clone(), session));
             }
             seats.push(facts);
         }
     }
+    crate::launch::fleet::questions::deliver_held(persist, run_id, &started).await;
     run(&live, &SystemClock, &seats, &[], &[]).await
 }

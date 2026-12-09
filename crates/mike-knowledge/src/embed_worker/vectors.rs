@@ -20,17 +20,19 @@ async fn refresh_session_embedding_inner(
     overview: Option<&str>,
     overview_generated_at: Option<DateTime<Utc>>,
 ) -> Result<SessionEmbeddingRefresh, PersistError> {
-    let chunk_centroid = persist
+    let model = embedding_service.model_name();
+    let chunks = persist
         .knowledge()
-        .session_chunk_centroid(session_id)
+        .session_chunk_centroid(session_id, &model)
         .await?;
 
     if let Some(overview_text) = overview {
-        let chunk_count = chunk_centroid
+        let chunk_count = chunks
+            .centroid
             .as_ref()
-            .map_or(0, |(_, count, _)| i32::try_from(*count).unwrap_or(i32::MAX));
-        let vectors = match embedding_service
-            .embed_documents(&[overview_text.to_string()])
+            .map_or(0, |c| i32::try_from(c.chunk_count).unwrap_or(i32::MAX));
+        let (embedded_with, vectors) = match embedding_service
+            .embed_documents_checked(&[overview_text.to_string()], |_| true)
             .await
         {
             Ok(v) => v,
@@ -43,17 +45,15 @@ async fn refresh_session_embedding_inner(
             log_overview_embed_returned_no_vector(session_id);
             return Ok(SessionEmbeddingRefresh::EmbedCallFailed);
         };
-        let model = embedding_service.model_name();
-        let newest_chunk_at = chunk_centroid.as_ref().map(|(_, _, at)| *at);
         let source_updated_at = overview_generated_at
-            .max(newest_chunk_at)
+            .max(chunks.newest_at)
             .unwrap_or_else(Utc::now);
         persist
             .knowledge()
             .upsert_session_embedding(SessionEmbeddingWrite {
                 session_id,
                 embedding: &vector,
-                model: &model,
+                model: &embedded_with.model,
                 source: "overview",
                 chunk_count,
                 source_updated_at,
@@ -62,20 +62,22 @@ async fn refresh_session_embedding_inner(
         return Ok(SessionEmbeddingRefresh::Overview);
     }
 
-    let Some((embedding, chunk_count, max_embedded_at)) = chunk_centroid else {
+    let Some(centroid) = chunks.centroid else {
+        persist
+            .knowledge()
+            .delete_session_embedding_of_other_model(session_id, &model)
+            .await?;
         return Ok(SessionEmbeddingRefresh::NoSource);
     };
-    let model = embedding_service.model_name();
-    let chunk_count_i32 = i32::try_from(chunk_count).unwrap_or(i32::MAX);
     persist
         .knowledge()
         .upsert_session_embedding(SessionEmbeddingWrite {
             session_id,
-            embedding: &embedding,
+            embedding: &centroid.embedding,
             model: &model,
             source: "centroid",
-            chunk_count: chunk_count_i32,
-            source_updated_at: max_embedded_at,
+            chunk_count: i32::try_from(centroid.chunk_count).unwrap_or(i32::MAX),
+            source_updated_at: centroid.built_at,
         })
         .await?;
     Ok(SessionEmbeddingRefresh::Centroid)
@@ -135,6 +137,12 @@ pub struct SessionVectorSweepOutcome {
     pub any_call_failed: bool,
 }
 
+impl SessionVectorSweepOutcome {
+    pub(super) fn written(&self) -> usize {
+        self.overview_written + self.centroid_written
+    }
+}
+
 pub async fn refresh_session_vectors(
     persist: &PersistHandle,
     embedding_service: &EmbeddingService,
@@ -142,11 +150,22 @@ pub async fn refresh_session_vectors(
     if !embedding_service.is_available() {
         return Ok(SessionVectorSweepOutcome::default());
     }
+    let (_, mut outcome) = refresh_owed_session_vectors(persist, embedding_service).await?;
+    if let Some(projects) = refresh_project_centroids(persist, embedding_service).await {
+        outcome.projects_refreshed = projects;
+    }
+    Ok(outcome)
+}
+
+pub(super) async fn refresh_owed_session_vectors(
+    persist: &PersistHandle,
+    embedding_service: &EmbeddingService,
+) -> Result<(usize, SessionVectorSweepOutcome), PersistError> {
     const BATCH: i64 = 64;
 
     let candidates = persist
         .knowledge()
-        .list_sessions_needing_embedding(BATCH)
+        .list_sessions_needing_embedding(BATCH, &embedding_service.model_name())
         .await?;
     let mut outcome = SessionVectorSweepOutcome::default();
     for candidate in &candidates {
@@ -176,13 +195,24 @@ pub async fn refresh_session_vectors(
             }
         }
     }
+    Ok((candidates.len(), outcome))
+}
 
-    match persist.knowledge().refresh_project_centroids().await {
-        Ok(n) => outcome.projects_refreshed = n,
-        Err(e) => log_refresh_project_centroids_failed(&e),
+pub(super) async fn refresh_project_centroids(
+    persist: &PersistHandle,
+    embedding_service: &EmbeddingService,
+) -> Option<usize> {
+    match persist
+        .knowledge()
+        .refresh_project_centroids(&embedding_service.model_name())
+        .await
+    {
+        Ok(n) => Some(n),
+        Err(e) => {
+            log_refresh_project_centroids_failed(&e);
+            None
+        }
     }
-
-    Ok(outcome)
 }
 
 fn log_session_vector_refresh_failed(session_id: Uuid, e: &PersistError) {

@@ -1,3 +1,4 @@
+use super::knowledge_gate::{nothing_to_embed, rest_until_due};
 use super::knowledge_key::{LEASE_ROLE, rekey_url_keyed_rows};
 pub use super::knowledge_key::{model_key, model_keys};
 use super::knowledge_report::{KnowledgeSweepReport, SweepTally, publish};
@@ -8,6 +9,7 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::{
     PersistError, PersistHandle, project_knowledge::KnowledgeEmbeddingSource,
 };
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
@@ -20,6 +22,16 @@ pub async fn sweep(
     service: &EmbeddingService,
     breaker: &mut CircuitBreaker,
 ) -> Result<Option<KnowledgeSweepReport>, PersistError> {
+    Ok(sweep_tally(persist, service, breaker)
+        .await?
+        .map(|(model, tally)| tally.report(&model, chrono::Utc::now())))
+}
+
+async fn sweep_tally(
+    persist: &PersistHandle,
+    service: &EmbeddingService,
+    breaker: &mut CircuitBreaker,
+) -> Result<Option<(String, SweepTally)>, PersistError> {
     if !service.is_available() || breaker.should_skip(Instant::now()) {
         return Ok(None);
     }
@@ -27,7 +39,7 @@ pub async fn sweep(
     let settings = KnowledgeSweepSettings::load(persist).await;
     let mut tally = SweepTally::default();
     sweep_rounds(persist, service, breaker, &model, &mut tally, &settings).await?;
-    Ok(Some(tally.report(&model, chrono::Utc::now())))
+    Ok(Some((model, tally)))
 }
 
 async fn sweep_rounds(
@@ -131,6 +143,15 @@ async fn embed_source(
     model: &str,
     chunks_per_call: usize,
 ) -> Result<(), String> {
+    let hash = source_hash(source, model, service.chunk_max_chars());
+    let kept = persist
+        .knowledge()
+        .keep_unchanged_knowledge_embedding(source, model, &hash)
+        .await
+        .map_err(|e| format!("[transient] {e}"))?;
+    if kept {
+        return Ok(());
+    }
     let texts = chunk_text(&source.body, service.chunk_max_chars());
     let mut records = Vec::new();
     for batch in texts.chunks(chunks_per_call) {
@@ -152,9 +173,19 @@ async fn embed_source(
     }
     persist
         .knowledge()
-        .save_knowledge_embeddings(source, model, json!(records))
+        .save_knowledge_embeddings(source, model, &hash, json!(records))
         .await
         .map_err(|e| format!("[transient] {e}"))
+}
+
+pub fn source_hash(source: &KnowledgeEmbeddingSource, model: &str, chunk_max: usize) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for part in [model, &chunk_max.to_string(), &source.header, &source.body] {
+        digest.update(part.len().to_le_bytes());
+        digest.update(part.as_bytes());
+    }
+    format!("sha256:{}", hex::encode(digest.finalize()))
 }
 
 pub async fn sweep_if_leader(
@@ -181,7 +212,18 @@ pub struct SweepUpkeep {
     marked_model: Option<String>,
 }
 
-async fn lead_sweep(
+impl SweepUpkeep {
+    #[cfg(test)]
+    pub(super) fn reconciled_at(&self) -> Option<Instant> {
+        self.reconciled
+    }
+
+    fn stand_down(&mut self) {
+        self.marked_model = None;
+    }
+}
+
+pub(super) async fn lead_sweep(
     persist: &PersistHandle,
     service: &EmbeddingService,
     breaker: &mut CircuitBreaker,
@@ -192,12 +234,21 @@ async fn lead_sweep(
         || breaker.should_skip(Instant::now())
         || !persist.holds_worker_role(LEASE_ROLE, lease_interval).await
     {
-        *upkeep = SweepUpkeep::default();
+        upkeep.stand_down();
         return Ok(false);
     }
-    keep_items_current(persist, service, upkeep).await?;
-    if let Some(report) = sweep(persist, service, breaker).await? {
-        publish(report);
+    let wrote = keep_items_current(persist, service, upkeep).await?;
+    let now = chrono::Utc::now();
+    if !wrote && nothing_to_embed(persist, now) {
+        publish(SweepTally::default().report(&model_key(service), now));
+        return Ok(true);
+    }
+    let ticket = persist.fresh_ticket();
+    if let Some((model, tally)) = sweep_tally(persist, service, breaker).await? {
+        if tally.drained() {
+            rest_until_due(persist, ticket, now).await?;
+        }
+        publish(tally.report(&model, chrono::Utc::now()));
     }
     Ok(true)
 }
@@ -206,24 +257,43 @@ async fn keep_items_current(
     persist: &PersistHandle,
     service: &EmbeddingService,
     upkeep: &mut SweepUpkeep,
-) -> Result<(), PersistError> {
-    if upkeep
-        .reconciled
-        .is_none_or(|at| at.elapsed() >= RECONCILE_EVERY)
-    {
+) -> Result<bool, PersistError> {
+    let mut wrote = false;
+    if reconcile_due(persist, upkeep).await? {
         let changed = persist.knowledge().reconcile_knowledge_items().await?;
         log_reconciled(changed);
         upkeep.reconciled = Some(Instant::now());
+        wrote = changed > 0;
     }
     let model = model_key(service);
     if upkeep.marked_model.as_deref() != Some(model.as_str()) {
-        persist
+        let marked = persist
             .knowledge()
             .mark_knowledge_items_for_model(&model)
             .await?;
         upkeep.marked_model = Some(model);
+        wrote |= marked > 0;
     }
-    Ok(())
+    Ok(wrote)
+}
+
+async fn reconcile_due(
+    persist: &PersistHandle,
+    upkeep: &mut SweepUpkeep,
+) -> Result<bool, PersistError> {
+    if upkeep
+        .reconciled
+        .is_some_and(|at| at.elapsed() < RECONCILE_EVERY)
+    {
+        return Ok(false);
+    }
+    match persist.knowledge().knowledge_reconciled_age().await? {
+        Some(age) if age < RECONCILE_EVERY => {
+            upkeep.reconciled = Some(Instant::now().checked_sub(age).unwrap_or_else(Instant::now));
+            Ok(false)
+        }
+        _ => Ok(true),
+    }
 }
 
 fn log_reconciled(changed: i64) {
@@ -248,11 +318,20 @@ fn log_rekeyed(rows: u64) {
     }
 }
 
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "knowledge_embedding",
+    Cadence::Every(Duration::from_secs(
+        crate::knowledge_settings::meta_knowledge_embedding::DEFAULT_INTERVAL_SECS,
+    )),
+)
+.role(LEASE_ROLE);
+
 pub async fn run(
     persist: PersistHandle,
     service: EmbeddingService,
     shutdown: tokio_util::sync::CancellationToken,
 ) {
+    let record = crate::worker_state::record(Some(&persist), WORKER).await;
     rekey_at_start(&persist, &service).await;
     let mut breaker = CircuitBreaker::new(3, Duration::from_secs(30), Duration::from_secs(300));
     let mut upkeep = SweepUpkeep::default();
@@ -263,21 +342,43 @@ pub async fn run(
             _ = shutdown.cancelled() => return,
             _ = tokio::time::sleep(wait) => {
                 wait = KnowledgeSweepSettings::load(&persist).await.interval;
-                sweep_logging_errors(&persist, &service, &mut breaker, &mut upkeep, wait).await;
+                let sweep = SweepCtx { persist: &persist, service: &service, record: &record };
+                sweep_logging_errors(&sweep, &mut breaker, &mut upkeep, wait).await;
             }
         }
     }
 }
 
+struct SweepCtx<'a> {
+    persist: &'a PersistHandle,
+    service: &'a EmbeddingService,
+    record: &'a WorkerRecord,
+}
+
 async fn sweep_logging_errors(
-    persist: &PersistHandle,
-    service: &EmbeddingService,
+    ctx: &SweepCtx<'_>,
     breaker: &mut CircuitBreaker,
     upkeep: &mut SweepUpkeep,
     lease_interval: Duration,
 ) {
-    if let Err(error) = lead_sweep(persist, service, breaker, upkeep, lease_interval).await {
-        tracing::warn!(%error, "knowledge embedding sweep failed");
+    let ran = Ran::scheduled(false, DueReason::Scheduled);
+    match lead_sweep(ctx.persist, ctx.service, breaker, upkeep, lease_interval).await {
+        Ok(true) => ctx.record.ran(ran).await,
+        Ok(false) => ctx.record.skipped(stand_down_reason(ctx.service, breaker)),
+        Err(error) => {
+            tracing::warn!(%error, "knowledge embedding sweep failed");
+            ctx.record.failed(&error.to_string(), ran).await;
+        }
+    }
+}
+
+fn stand_down_reason(service: &EmbeddingService, breaker: &CircuitBreaker) -> Skip {
+    if !service.is_available() {
+        Skip::CannotServe
+    } else if breaker.should_skip(Instant::now()) {
+        Skip::BreakerOpen
+    } else {
+        Skip::LeaseHeldElsewhere
     }
 }
 

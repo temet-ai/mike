@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import * as Popover from '$lib/components/ui/popover';
+	import SessionVerdictHistory from './SessionVerdictHistory.svelte';
 
 	interface EndFields {
 		end_label?: string | null;
@@ -37,8 +39,10 @@
 		<Tooltip text={tip}>
 			<Badge
 				variant={label === 'closed_in_frustration' ? 'chip-active' : 'chip-muted'}
-				data-end-axis="label">{label.replaceAll('_', ' ')}</Badge
+				data-end-axis="label"
 			>
+				{label.replaceAll('_', ' ')}
+			</Badge>
 		</Tooltip>
 		<Badge variant="chip-muted" data-end-axis="origin">{origin}</Badge>
 		{#if end.end_confidence}
@@ -48,13 +52,16 @@
 			<Badge variant="chip-muted" data-end-axis="tag">{tag.replaceAll('_', ' ')}</Badge>
 		{/each}
 		{#if sessionId}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an inspect API URL opened as JSON, not an app route -->
-			<a
-				class="text-micro text-[var(--text-faint)] hover:text-[var(--text-strong)]"
-				href="/api/sessions/{sessionId}/verdicts"
-				target="_blank"
-				rel="noopener noreferrer">verdict history</a
-			>
+			<Popover.Root>
+				<Popover.Trigger
+					class="text-micro text-[var(--text-faint)] hover:text-[var(--text-strong)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
+				>
+					verdict history
+				</Popover.Trigger>
+				<Popover.Content align="start" class="w-[min(26rem,calc(100vw-2rem))] p-3">
+					<SessionVerdictHistory {sessionId} />
+				</Popover.Content>
+			</Popover.Root>
 		{/if}
 	</span>
 {/if}

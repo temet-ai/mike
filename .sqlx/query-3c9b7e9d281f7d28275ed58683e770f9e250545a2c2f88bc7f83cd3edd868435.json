@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_contexts c\n            SET report_id = d.report_id,\n                client_reported_at = r.at,\n                began_at = CASE WHEN d.report_id IS NULL THEN c.proxy_began_at\n                                ELSE least(r.at, c.sighted_at) END\n           FROM unnest($1::bigint[], $2::bigint[]) AS d(row_id, report_id)\n           LEFT JOIN state.session_context_reports r ON r.id = d.report_id\n          WHERE c.id = d.row_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c9b7e9d281f7d28275ed58683e770f9e250545a2c2f88bc7f83cd3edd868435"
+}

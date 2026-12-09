@@ -169,7 +169,12 @@ impl Ledger {
         match &self.store {
             Store::Database(h) => h
                 .launch()
-                .record_launch_closed(id, &body.reason, body.process_exited)
+                .record_launch_closed_ending(
+                    id,
+                    &body.reason,
+                    body.process_exited,
+                    body.end_reason(),
+                )
                 .await
                 .map_err(|e| e.to_string()),
             Store::Proxy(p) => p.record_closed(id, body).await,

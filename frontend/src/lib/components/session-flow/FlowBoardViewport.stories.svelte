@@ -14,12 +14,21 @@
 	name="Board"
 	play={async ({ canvasElement }) => {
 		const fitBtn = await waitFor(() => {
-			const el = canvasElement.querySelector<HTMLButtonElement>('[aria-label="Fit board to view"]');
+			const el = canvasElement.querySelector<HTMLButtonElement>(
+				':not([data-frame="narrow"]):not([data-frame="tall"]) > .fbv [aria-label="Fit board to view"]'
+			);
 			if (!el) throw new Error('fit button not mounted yet');
 			return el;
 		});
 		await expect(fitBtn).toHaveTextContent('Fit');
 		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
+
+		// A phone-width frame starts at 1:1 (readable chips, pan sideways); Fit is still a control.
+		const narrowFit = canvasElement.querySelector<HTMLButtonElement>(
+			'[data-frame="narrow"] [aria-label="Fit board to view"]'
+		)!;
+		await waitFor(() => expect(narrowFit).toHaveTextContent('100%'));
+		await expect(narrowFit).toHaveAttribute('aria-pressed', 'false');
 
 		const inner = canvasElement.querySelector<HTMLDivElement>('.fbv-inner')!;
 		const scaleOf = (el: HTMLElement): number => {
@@ -78,6 +87,16 @@
 
 		await userEvent.click(fitBtn);
 		await waitFor(() => expect(fitBtn).toHaveTextContent('Fit'));
+
+		// A board too tall to fit never shrinks below the size its labels fit at: it shows in full height.
+		const tallInner = canvasElement.querySelector<HTMLDivElement>(
+			'[data-frame="tall"] .fbv-inner'
+		)!;
+		const tallFrame = canvasElement.querySelector<HTMLDivElement>(
+			'[data-frame="tall"] .fbv-frame'
+		)!;
+		await waitFor(() => expect(scaleOf(tallInner)).toBeCloseTo(0.55, 2));
+		await expect(tallFrame.getBoundingClientRect().height).toBeCloseTo(4000 * 0.55, 0);
 	}}
 >
 	{#snippet template()}
@@ -101,6 +120,20 @@
 						Tools row (Shell / Files / Mike MCP)
 					</div>
 				</div>
+			</FlowBoardViewport>
+		</div>
+		<div style="max-width: 1800px;" data-design="funk" data-frame="tall">
+			<FlowBoardViewport>
+				<div
+					style="position: relative; width: 1372px; height: 4000px; background: var(--surface-2);"
+				></div>
+			</FlowBoardViewport>
+		</div>
+		<div style="width: 22.5rem;" data-design="funk" data-frame="narrow">
+			<FlowBoardViewport>
+				<div
+					style="position: relative; width: 1372px; height: 300px; background: var(--surface-2);"
+				></div>
 			</FlowBoardViewport>
 		</div>
 	{/snippet}

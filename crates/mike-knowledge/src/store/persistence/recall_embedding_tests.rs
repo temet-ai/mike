@@ -27,7 +27,7 @@ async fn fixture(chunks: &[(usize, f64, &str)]) -> anyhow::Result<Option<Fixture
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project_id = test_support::seed_project(pool, PROJECT).await?;
     test_support::seed_two_sessions(pool, SESSION, OTHER_SESSION, project_id).await?;
@@ -69,7 +69,7 @@ async fn recalled_with(fx: &Fixture, model: &str) -> anyhow::Result<Vec<i64>> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let rows = fx
         .handle

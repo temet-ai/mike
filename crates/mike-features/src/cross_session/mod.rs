@@ -16,13 +16,18 @@ use chrono::Utc;
 use tokio_util::sync::CancellationToken;
 
 use crate::eval::bundles::BundleCause;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
 pub use snapshot::CrossSessionSnapshot;
 
 pub const TICK: Duration = Duration::from_secs(60);
+
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "cross_session",
+    crate::worker_state::Cadence::Every(TICK),
+);
 
 static SNAPSHOT: LazyLock<ArcSwap<CrossSessionSnapshot>> =
     LazyLock::new(|| ArcSwap::from_pointee(CrossSessionSnapshot::default()));
@@ -37,7 +42,7 @@ pub fn install(snapshot: CrossSessionSnapshot) {
 
 pub struct CrossSessionWorker {
     pub persist: PersistHandle,
-    pub toggles: Arc<ArcSwap<FeatureToggles>>,
+    pub toggles: InForce,
     pub publisher: Option<Arc<crate::eval::bundles::resolver::BundlePublisher>>,
 }
 
@@ -57,7 +62,7 @@ impl CrossSessionWorker {
         last_rollup: &mut Option<i64>,
     ) -> Result<TickReport, crate::store::persistence::PersistError> {
         let before = current();
-        let fresh = CrossSessionSnapshot::load_now(&self.persist).await?;
+        let fresh = CrossSessionSnapshot::load_after(&self.persist, &before).await?;
         let rollup = fresh.rollup.map(|r| r.id);
         let mut report = TickReport {
             rollup_id: rollup,
@@ -69,7 +74,7 @@ impl CrossSessionWorker {
                 threshold_pass::run_threshold_pass(&self.persist, &fresh, Utc::now()).await?;
             report.threshold_changes = pass.changes;
             report.pass_outcome = Some(pass.outcome.to_owned());
-            if self.toggles.load().directive_proposer
+            if self.toggles.toggles().directive_proposer
                 && let Some(id) = rollup
             {
                 report.proposer =
@@ -96,6 +101,7 @@ impl CrossSessionWorker {
     }
 
     pub async fn run(self, shutdown: CancellationToken) {
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         let mut last_rollup = None;
         let mut interval = tokio::time::interval(TICK);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -105,16 +111,38 @@ impl CrossSessionWorker {
                 biased;
                 _ = shutdown.cancelled() => return,
                 _ = interval.tick() => {
-                    match self.tick(&mut last_rollup).await {
-                        Ok(_) => failures = 0,
-                        Err(e) => {
-                            failures = failures.saturating_add(1);
-                            tracing::warn!(error = %e, failures, "cross_session: tick failed");
-                            let backoff = TICK.saturating_mul(failures.min(30));
-                            tokio::time::sleep(backoff).await;
-                        }
-                    }
+                    self.recorded_tick(&record, &mut last_rollup, &mut failures).await;
                 }
+            }
+        }
+    }
+
+    async fn recorded_tick(
+        &self,
+        record: &crate::worker_state::WorkerRecord,
+        last_rollup: &mut Option<i64>,
+        failures: &mut u32,
+    ) {
+        record.started();
+        let pass =
+            crate::worker_state::Ran::scheduled(false, crate::worker_state::DueReason::Scheduled);
+        match self.tick(last_rollup).await {
+            Ok(report) => {
+                *failures = 0;
+                record
+                    .ran(crate::worker_state::Ran {
+                        empty: !report.new_generation && !report.republished,
+                        ..pass
+                    })
+                    .await;
+            }
+            Err(e) => {
+                record.failed(&e.to_string(), pass).await;
+                *failures = failures.saturating_add(1);
+                let failures = *failures;
+                tracing::warn!(error = %e, failures, "cross_session: tick failed");
+                let backoff = TICK.saturating_mul(failures.min(30));
+                tokio::time::sleep(backoff).await;
             }
         }
     }
@@ -127,7 +155,7 @@ pub fn spawn_cross_session_worker(state: &AppState) {
     };
     let worker = CrossSessionWorker {
         persist,
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         publisher: state.steerer_service().and_then(|s| s.bundle_publisher()),
     };
     let shutdown = state.shutdown();

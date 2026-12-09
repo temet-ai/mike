@@ -8,7 +8,7 @@ pub async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(handle))
 }
 
@@ -29,7 +29,7 @@ pub async fn seed_open_turn_fixture() -> anyhow::Result<Option<OpenTurnFixture>>
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)

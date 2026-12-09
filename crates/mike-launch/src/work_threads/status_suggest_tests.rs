@@ -238,7 +238,7 @@ async fn run_on_a_finished_looking_thread_writes_a_finding_and_leaves_the_status
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project = checkpointed(&persist).await?;
     let server = stub(200, reply(0.95, 0.05)).await;
     let decider = decider(&server, &persist)?;
@@ -261,7 +261,7 @@ async fn run_on_a_thread_waiting_on_a_deploy_writes_no_finding() -> anyhow::Resu
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project = checkpointed_with(&persist, "Waiting on the deploy I requested.").await?;
     let server = stub(200, reply(0.2, 0.95)).await;
     let decider = decider(&server, &persist)?;
@@ -276,7 +276,7 @@ async fn run_with_a_failing_client_writes_nothing() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let project = checkpointed(&persist).await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;

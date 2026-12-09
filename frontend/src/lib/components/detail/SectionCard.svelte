@@ -5,7 +5,7 @@
 	import type { CollapseStore } from '$lib/stores/collapseState.svelte';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { disclose } from '$lib/components/ui/motion';
-	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import { Info } from '@lucide/svelte';
 
 	export type SectionCardAccent = 'info' | 'danger' | 'teal';
@@ -16,6 +16,7 @@
 		ariaLabel,
 		children,
 		headerActions,
+		titleAside,
 		collapsible = false,
 		sectionKey = '',
 		defaultCollapsed = false,
@@ -23,6 +24,7 @@
 		expandable = true,
 		titleTooltip,
 		description,
+		headerNowrap = false,
 		accent
 	}: {
 		title: string;
@@ -30,6 +32,8 @@
 		ariaLabel?: string;
 		children: Snippet;
 		headerActions?: Snippet;
+		/** Rendered on the title's line, after the title, for a short state of what the card holds. */
+		titleAside?: Snippet;
 		collapsible?: boolean;
 		sectionKey?: string;
 		defaultCollapsed?: boolean;
@@ -37,6 +41,8 @@
 		expandable?: boolean;
 		titleTooltip?: string;
 		description?: string;
+		/** Keep the title and the header actions on one row; the actions' first cell shrinks and wraps instead of the row breaking. */
+		headerNowrap?: boolean;
 		accent?: SectionCardAccent;
 	} = $props();
 
@@ -73,37 +79,47 @@
 		data-accent={activeAccent}
 		aria-label={ariaLabel ?? title}
 	>
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			{#if interactive}
-				<button
-					type="button"
-					class="flex min-w-0 flex-auto items-center gap-2 text-left"
-					data-elevation-trigger
-					data-motion="hover"
-					aria-expanded={!collapsed}
-					onclick={handleToggle}
-				>
-					<DisclosureMarker open={!collapsed} size={12} />
-					{#if TitleIcon}<TitleIcon
-							size={13}
-							aria-hidden="true"
-							class="shrink-0 text-[var(--text-2)]"
-						/>{/if}
-					<span class="panel-hd">{title}</span>
-				</button>
-			{:else}
-				<h3 class="panel-hd flex min-w-0 flex-auto items-center gap-2">
-					{#if TitleIcon}<TitleIcon size={13} aria-hidden="true" class="shrink-0" />{/if}
-					{title}
-				</h3>
-			{/if}
-			{#if titleTooltip}
-				<Tooltip text={titleTooltip}>
-					<Info size={12} aria-hidden="true" class="dsc-title-help" />
-				</Tooltip>
-			{/if}
+		<div
+			class="flex items-center justify-between gap-2 {headerNowrap ? 'flex-nowrap' : 'flex-wrap'}"
+		>
+			<div class="flex min-w-0 items-center gap-2 {headerNowrap ? 'flex-none' : 'flex-auto'}">
+				{#if interactive}
+					<button
+						type="button"
+						class="flex min-w-0 flex-initial items-center gap-2 text-left"
+						data-elevation-trigger
+						data-motion="hover"
+						aria-expanded={!collapsed}
+						onclick={handleToggle}
+					>
+						<DisclosureMarker open={!collapsed} size={12} />
+						{#if TitleIcon}<TitleIcon
+								size={13}
+								aria-hidden="true"
+								class="shrink-0 text-[var(--text-2)]"
+							/>{/if}
+						<span class="panel-hd">{title}</span>
+					</button>
+				{:else}
+					<h3 class="panel-hd flex min-w-0 flex-initial items-center gap-2">
+						{#if collapsible}<span class="inline-block w-3 shrink-0" aria-hidden="true"></span>{/if}
+						{#if TitleIcon}<TitleIcon size={13} aria-hidden="true" class="shrink-0" />{/if}
+						{title}
+					</h3>
+				{/if}
+				{#if titleTooltip}
+					<TitleHint text={titleTooltip} {title} size={12} />
+				{/if}
+				{#if titleAside}
+					{@render titleAside()}
+				{/if}
+			</div>
 			{#if headerActions}
-				<div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+				<div
+					class="ml-auto flex min-w-0 max-w-full items-center justify-end gap-2 {headerNowrap
+						? 'flex-1 flex-nowrap'
+						: 'flex-wrap'}"
+				>
 					{@render headerActions()}
 				</div>
 			{/if}
@@ -183,11 +199,6 @@
 
 	.dsc-card--static {
 		padding: var(--edge-pad, calc(var(--edge) + 4px));
-	}
-
-	:global(.dsc-title-help) {
-		color: var(--text-faint);
-		flex-shrink: 0;
 	}
 
 	.dsc-description {

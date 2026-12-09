@@ -2,9 +2,8 @@
 title: Optional dependencies and launchers
 status: active
 created: 2026-07-20
-updated: 2026-11-09
+updated: 2026-11-20
 summary: What each optional external service buys you, what mike does without it, what it is commonly but wrongly assumed to need, and the cc shell launcher for captured restartable sessions.
-supersedes: the first-run and feature-toggle material this doc used to carry
 ---
 
 # Optional dependencies and launchers
@@ -21,7 +20,7 @@ This page is the honest inventory of the optional pieces. For the first run see
 
 **PostgreSQL 19 with the `vector` (pgvector), `pgcrypto`, and `pg_trgm` server packages for the installed provider.**
 
-Mike requires PostgreSQL major version 19. Capture runs 19rc1 with pgvector 0.8.7.
+Mike requires PostgreSQL major version 19. Capture runs 19.0 with pgvector 0.8.7.
 Older and future majors are rejected before migrations. Fresh managed installs,
 CI, and disposable tests build the same image using
 `scripts/capture-db/Dockerfile.pg19`; the installed binary embeds that recipe.

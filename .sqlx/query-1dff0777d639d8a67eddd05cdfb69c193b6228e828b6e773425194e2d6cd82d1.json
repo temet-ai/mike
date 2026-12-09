@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.machines SET name = name || ' (merged into ' || $2::uuid::text || ')'\n          WHERE machine_uuid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1dff0777d639d8a67eddd05cdfb69c193b6228e828b6e773425194e2d6cd82d1"
+}

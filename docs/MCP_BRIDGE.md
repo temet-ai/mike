@@ -2,8 +2,8 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-11-10
-summary: How to build, register, and use mike-mcp — the MCP bridge that exposes captured proxy traffic as structured tools inside a Claude Code session.
+updated: 2026-11-27
+summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 
 # MCP Bridge
@@ -36,9 +36,6 @@ register. If `~/.local/bin` is not on your `PATH`, the target says so and prints
 add. An installed release carries `mike-mcp` beside `mike`; see
 [`user-guide/install.md`](user-guide/install.md).
 
-Re-run `make install` and restart Claude Code after pulling changes to `crates/mike-mcp/` or
-`crates/mike/`.
-
 ## 2. Register with Claude Code
 
 `mike claude-code mcp` writes the `mike` entry into `~/.claude.json` for you (`--remove` takes it
@@ -70,6 +67,24 @@ mike's inspect bind. Set it to point the bridge at a non-default inspect address
 authentication**; a Host/Origin allow-list is the only middleware in front of it, and it does not
 stop any local process. See [`SECURITY.md`](SECURITY.md) before pointing either the proxy or this
 variable at anything other than loopback.
+
+### Codex caller identity
+
+[Codex setup](user-guide/codex.md) registers the same bridge. Codex supplies its
+native thread in MCP request metadata (`threadId` or
+`x-codex-turn-metadata.thread_id`). The bridge resolves that thread through
+`GET /api/codex/session?thread_id=...` to the existing Mike session. A native
+thread ID is not a Mike session ID, even when both look like UUIDs.
+
+Mail uses this resolved caller automatically. An explicit `from` must agree
+with it. Per-call identity takes precedence over `CODEX_THREAD_ID` and inherited
+process session IDs, so a child cannot send as its parent. The lookup creates no
+session: unobserved or ambiguous threads cannot send mail. Route the session's
+model traffic through Mike to establish its binding. Inspection remains available
+when the caller cannot be identified.
+
+After installing a changed `mike-mcp`, reconnect the client's Mike MCP server
+or start a new session so it runs the new binary.
 
 ## 3. Tool profiles: `core` (default) vs `--full`
 
@@ -180,7 +195,7 @@ here.
 | `get_session` | Fetch a session with its paginated request list |
 | `get_session_head` | Lean polling variant of `get_session` |
 | `list_session_tool_uses` | All tool calls captured for session `id` |
-| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a 7-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). `whole_bodies=true` scans every request body in full instead. `request_id` is a single-request fast path. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
+| `find_text` | Substring search over captured text. **Scope changes what is searched**: with no `request_id` and no `session_id` it searches **response bodies** (a `source=request` there is a 400), over a one-day default window; `session_id` with the default `source=request` reads the session's **messages, each once, at the request where it first appeared** (from `requests.deltas`), so history resent in every later request is not matched again; matches carry `message_ord` and the answer says `positions: "message"`. Matches inside `<system-reminder>` spans are skipped unless `include_reminders` is true, and the caller's own search-tool calls and their results are never counted (both reported as `reminder_matches_skipped` and `own_search_matches_skipped`). `whole_bodies=true` scans every request body in full instead. `request_id` is a single-request fast path. A session scan keeps scanning for up to 8 seconds and reports `scan_complete`, `requests_scanned` and `requests_total`; `full_match_count` is the true count when `scan_complete` is true and null otherwise. The bridge continues an empty incomplete answer with `next_cursor` for up to 30 seconds and then returns an error naming the cursor, so an empty `matches` always means the whole scope was scanned |
 | `search_session_content` | Fast literal search over the CONVERSATION corpus (operator prompts + assistant replies, chunked ≤1500 chars each), grouped by session — the first tool to reach for when investigating "which session discussed X". `project` takes a project UUID, numeric id, path or name; `order` is `matches` (default: most matching chunks, then most matches in operator prompts, then newest) or `recent` (newest first). `mode` is `phrase` (default: `q` as one literal substring), `all` (sessions containing every whitespace-separated word of `q`, at most 8) or `any` (sessions containing at least one word); in `all` and `any` sessions with more distinct words rank first and each session carries `words_matched`. Does **not** see tool-call inputs/results, thinking blocks or system prompts; use `find_text` for those |
 | `list_projects` | List all known projects with per-project session count, request count, first_seen/last_seen timestamps, and pinned flag |
 | `list_file_writes` | Which sessions wrote to which files, and where two sessions collided on one |
@@ -270,18 +285,20 @@ Full-only mailbox tools: `ack_session_message` (acknowledge a message you receiv
 `verify_message_read` (the delivery receipt of a message you sent) and `confirm_message_receipt`
 (did the addressed session actually act on a message).
 
-**Reply addresses.** A sender asks for a reply with `request_reply: true` and
-does not type its own id. The bridge finds this call's own
-`send_session_message` tool_use in the capture (`/api/body/find` for the
-message text, then an exact match on the request's parsed tool calls) and uses
-that session as `from`. An explicit `from` is still accepted, but one that
-contradicts the confirmed caller is refused and nothing is queued; the error
-names both ids. When the call cannot be found in the capture yet, the send goes
-through as given and the result carries `from_unverified: true`.
-`CLAUDE_CODE_SESSION_ID` is only a fallback for `request_reply`, never grounds
-for a refusal: a harness process can carry a different id from the
-conversation. Two backstops sit in the proxy: the self-identity reminder is
-re-injected whenever its id line is missing from the outbound request, and
+**Reply addresses.** Every send needs a sender; `request_reply` remains accepted
+for older callers and changes nothing. A Codex call uses its resolved runtime
+binding. For Claude, the bridge finds this call's own `send_session_message`
+tool_use in the capture (`/api/body/find` for the message text, then an exact
+match on the request's parsed tool calls) and uses that session as `from`.
+An explicit `from` that contradicts either confirmed identity is refused and
+nothing is queued; the error names both IDs. When neither confirms the caller,
+an explicit sender is marked `from_unverified: true`. A process ID is used only
+when that session has primary-turn activity, and is also marked unverified.
+Process identity is never grounds for refusing an explicit sender: a harness
+process can carry a different ID from the conversation.
+Two backstops sit in the proxy: the one-line self-identity reminder is
+added when neither tether nor the conversation already carries the session's
+id line, and
 response analysis queues a correction into the session's next turn when a mail
 call names another session as the caller's own.
 

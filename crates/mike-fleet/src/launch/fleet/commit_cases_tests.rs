@@ -138,7 +138,7 @@ async fn a_commit_after_a_verdict_on_the_task_mails_acceptance_once_and_one_with
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let launch_db = persist.launch();
     let (dir, repo) = scratch_repo().await?;
     let session = Uuid::from_u128(31);
@@ -191,7 +191,7 @@ async fn a_commit_asked_while_the_shared_check_runs_lands_at_once_and_says_no_ch
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fleet_db = persist.fleet();
     let launch_db = persist.launch();
     let (dir, repo) = scratch_repo().await?;
@@ -265,7 +265,7 @@ async fn a_commit_whose_content_already_passed_the_check_is_proven_whatever_a_pe
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let fleet_db = persist.fleet();
     let launch_db = persist.launch();
     let (dir, repo) = scratch_repo().await?;
@@ -358,7 +358,7 @@ async fn commit_with_the_record(
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     persist
         .upsert_feature_toggle("change_record", record_on)
         .await?;

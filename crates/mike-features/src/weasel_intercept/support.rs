@@ -44,10 +44,6 @@ impl LaneIdentity {
     }
 }
 
-pub fn proxy_tool_result_prompt(tool_name: &str) -> String {
-    format!("{}{tool_name}'", markers::PROXY_TOOL_RESULT)
-}
-
 pub fn weasel_correction_prompt(trigger_word: &str) -> String {
     format!("{}{trigger_word}'", markers::WEASEL_CORRECTION)
 }
@@ -115,6 +111,7 @@ pub fn make_correction_intercepted_request(
         agent_instance_id: lane.agent_instance_id,
         claude_code_agent_id: lane.claude_code_agent_id,
         thread: None,
+        capture_writes: Default::default(),
     }
 }
 

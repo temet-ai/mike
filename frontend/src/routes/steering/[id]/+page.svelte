@@ -548,7 +548,9 @@
 			configuredDefaultModel =
 				(settings.find((s) => s.key === 'steerer.model' && typeof s.value === 'string')
 					?.value as string) ?? '';
-		} catch {}
+		} catch {
+			// The configured model is optional; the unset default stands.
+		}
 	}
 
 	onMount(() => {
@@ -883,9 +885,9 @@
 							>
 								Help me write this →
 							</button>
-							<span class="gf-assist-err-msg"
-								>{assistError ?? 'Could not reach the model. Fill in the fields below.'}</span
-							>
+							<span class="gf-assist-err-msg">
+								{assistError ?? 'Could not reach the model. Fill in the fields below.'}
+							</span>
 						</div>
 					{:else if assistState === 'suggestion' && assistSuggestion}
 						<div class="gf-suggestion" data-augmented-ui="tl-clip br-clip border">
@@ -912,30 +914,30 @@
 									{/if}
 								</div>
 								<div class="gf-rationale-field">
-									<span class="gf-rationale-label"
-										>Authority: {AUTHORITY_LABELS[assistSuggestion.authority]}<HelpHint
+									<span class="gf-rationale-label">
+										Authority: {AUTHORITY_LABELS[assistSuggestion.authority]}<HelpHint
 											slug="steering-authority"
-										/></span
-									>
+										/>
+									</span>
 									{#if assistRationale.authority}
 										<p class="gf-rationale-why">↳ {assistRationale.authority}</p>
 									{/if}
 								</div>
 								<div class="gf-rationale-field">
-									<span class="gf-rationale-label"
-										>Mode: {STEERING_MODE_LABELS[assistSuggestion.mode]}<HelpHint
+									<span class="gf-rationale-label">
+										Mode: {STEERING_MODE_LABELS[assistSuggestion.mode]}<HelpHint
 											slug="steering-mode"
-										/></span
-									>
+										/>
+									</span>
 									{#if assistRationale.mode}
 										<p class="gf-rationale-why">↳ {assistRationale.mode}</p>
 									{/if}
 								</div>
 								{#if assistSuggestion.config.confidence_threshold != null}
 									<div class="gf-rationale-field">
-										<span class="gf-rationale-label"
-											>Confidence threshold: {assistSuggestion.config.confidence_threshold}</span
-										>
+										<span class="gf-rationale-label">
+											Confidence threshold: {assistSuggestion.config.confidence_threshold}
+										</span>
 										{#if assistRationale.confidence_threshold}
 											<p class="gf-rationale-why">↳ {assistRationale.confidence_threshold}</p>
 										{/if}
@@ -943,9 +945,9 @@
 								{/if}
 								{#if assistSuggestion.config.debounce_turns != null}
 									<div class="gf-rationale-field">
-										<span class="gf-rationale-label"
-											>Debounce: {assistSuggestion.config.debounce_turns} turns</span
-										>
+										<span class="gf-rationale-label">
+											Debounce: {assistSuggestion.config.debounce_turns} turns
+										</span>
 										{#if assistRationale.debounce_turns}
 											<p class="gf-rationale-why">↳ {assistRationale.debounce_turns}</p>
 										{/if}
@@ -981,9 +983,9 @@
 						data-augmented-ui="tl-clip br-clip border"
 					>
 						<span class="gf-radio-legend-backing">
-							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border"
-								>How forceful should corrections be?</span
-							>
+							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border">
+								How forceful should corrections be?
+							</span>
 						</span>
 						{#each ['supply_context', 'redirect', 'command'] as const as a (a)}
 							<label class="gf-radio-row" class:gf-radio-row--selected={authority === a}>
@@ -999,29 +1001,29 @@
 								<div class="gf-radio-content">
 									<span class="gf-radio-label">{AUTHORITY_LABELS[a]}</span>
 									{#if a === 'supply_context'}
-										<span class="gf-radio-desc"
-											>Adds background info. Claude may use it or ignore it.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: gentle nudges, supplying forgotten context.</span
-										>
+										<span class="gf-radio-desc">
+											Adds background info. Claude may use it or ignore it.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: gentle nudges, supplying forgotten context.
+										</span>
 									{:else if a === 'redirect'}
-										<span class="gf-radio-desc"
-											>Suggests a change of direction. Claude can push back.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: catching mild drift, reorienting without interrupting.</span
-										>
+										<span class="gf-radio-desc">
+											Suggests a change of direction. Claude can push back.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: catching mild drift, reorienting without interrupting.
+										</span>
 									{:else if a === 'command'}
-										<span class="gf-radio-desc"
-											>Binding directive. Treated as operator instruction.</span
-										>
-										<span class="gf-radio-hint"
-											>Best for: well-tested steerers, critical tasks, hard stops.</span
-										>
-										<span class="gf-radio-warn"
-											>Use sparingly — commands override the session's own judgment.</span
-										>
+										<span class="gf-radio-desc">
+											Binding directive. Treated as operator instruction.
+										</span>
+										<span class="gf-radio-hint">
+											Best for: well-tested steerers, critical tasks, hard stops.
+										</span>
+										<span class="gf-radio-warn">
+											Use sparingly — commands override the session's own judgment.
+										</span>
 									{/if}
 								</div>
 							</label>
@@ -1038,9 +1040,9 @@
 						data-augmented-ui="tl-clip br-clip border"
 					>
 						<span class="gf-radio-legend-backing">
-							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border"
-								>How should the correction arrive?</span
-							>
+							<span class="gf-radio-legend" data-augmented-ui="tr-clip bl-clip border">
+								How should the correction arrive?
+							</span>
 						</span>
 						{#each ['augment', 'drive'] as const as m (m)}
 							<label class="gf-radio-row" class:gf-radio-row--selected={mode === m}>
@@ -1056,20 +1058,20 @@
 								<div class="gf-radio-content">
 									<span class="gf-radio-label">{STEERING_MODE_LABELS[m]}</span>
 									{#if m === 'augment'}
-										<span class="gf-radio-desc"
-											>Adds the correction alongside the session's existing context.</span
-										>
-										<span class="gf-radio-hint"
-											>Claude generates the next turn normally, with your correction in context.
-											Recommended for most steerers.</span
-										>
+										<span class="gf-radio-desc">
+											Adds the correction alongside the session's existing context.
+										</span>
+										<span class="gf-radio-hint">
+											Claude generates the next turn normally, with your correction in context.
+											Recommended for most steerers.
+										</span>
 									{:else if m === 'drive'}
-										<span class="gf-radio-desc"
-											>The steerer's message replaces the session's next turn entirely.</span
-										>
-										<span class="gf-radio-hint"
-											>Use only when augment has repeatedly failed to recapture the session.</span
-										>
+										<span class="gf-radio-desc">
+											The steerer's message replaces the session's next turn entirely.
+										</span>
+										<span class="gf-radio-hint">
+											Use only when augment has repeatedly failed to recapture the session.
+										</span>
 									{/if}
 								</div>
 							</label>
@@ -1121,10 +1123,10 @@
 							<span>Mode</span><span>{STEERING_MODE_LABELS[mode]}</span>
 						</div>
 						<div class="gf-summary-row">
-							<span>Model</span><span class="gf-mono"
-								>{model ||
-									`(inherit default${configuredDefaultModel ? `: ${configuredDefaultModel}` : ''})`}</span
-							>
+							<span>Model</span><span class="gf-mono">
+								{model ||
+									`(inherit default${configuredDefaultModel ? `: ${configuredDefaultModel}` : ''})`}
+							</span>
 						</div>
 						<div class="gf-summary-row">
 							<span>Confidence</span><span>{confidenceThreshold}</span>
@@ -1349,9 +1351,9 @@
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border"
-							>Basic information</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Basic information
+						</span>
 					</span>
 
 					<div class="se-field">
@@ -1455,8 +1457,9 @@
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">Steering prompt</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Steering prompt
+						</span>
 					</span>
 					<div class="se-field">
 						<label class="se-label" for="se-prompt"> Prompt anchor </label>
@@ -1590,9 +1593,9 @@ task is finished"></textarea>
 					data-augmented-ui="tl-clip br-clip border"
 				>
 					<span class="se-legend-backing">
-						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border"
-							>Evaluation config</span
-						>
+						<span class="se-legend" data-augmented-ui="tr-clip bl-clip border">
+							Evaluation config
+						</span>
 					</span>
 
 					<div class="se-field">
@@ -1812,7 +1815,7 @@ task is finished"></textarea>
 
 	.se-delete-confirm__msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-1);
 		line-height: 1.5;
@@ -1820,7 +1823,7 @@ task is finished"></textarea>
 
 	.se-delete-confirm__err {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--status-danger-fg);
 	}
@@ -1854,7 +1857,7 @@ task is finished"></textarea>
 		--aug-border-all: 1px;
 		--aug-border-bg: var(--border-default);
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		color: var(--text-3);
@@ -1871,7 +1874,7 @@ task is finished"></textarea>
 		--aug-border-bg: var(--status-muted-border);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--status-muted-fg);
@@ -1897,7 +1900,7 @@ task is finished"></textarea>
 		align-items: center;
 		gap: 6px;
 		padding: calc(var(--edge) + 2px) calc(var(--edge) + 6px);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		font-weight: 500;
 		text-decoration: none;
@@ -1938,7 +1941,7 @@ task is finished"></textarea>
 	}
 
 	.se-guide-link {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 		text-decoration: none;
@@ -1990,7 +1993,7 @@ task is finished"></textarea>
 		padding: calc(var(--edge) + 7px) calc(var(--edge) + 9px);
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 	}
@@ -2001,7 +2004,7 @@ task is finished"></textarea>
 		--aug-br: var(--edge);
 		--aug-border-all: 1px;
 		padding: calc(var(--edge) + 6px) calc(var(--edge) + 10px);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 
@@ -2064,7 +2067,7 @@ task is finished"></textarea>
 		--aug-border-bg: var(--status-danger-border);
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--status-danger-fg);
@@ -2087,7 +2090,7 @@ task is finished"></textarea>
 
 	.se-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 		display: flex;
@@ -2108,14 +2111,14 @@ task is finished"></textarea>
 
 	.se-field-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
 
 	.se-field-error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--status-danger-fg);
 	}
@@ -2127,7 +2130,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		box-sizing: border-box;
 	}
@@ -2157,7 +2160,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		box-sizing: border-box;
 		resize: vertical;
@@ -2176,7 +2179,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		width: 100%;
 		cursor: pointer;
 	}
@@ -2238,7 +2241,7 @@ task is finished"></textarea>
 
 	.se-toggle__label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -2267,7 +2270,7 @@ task is finished"></textarea>
 
 	.se-footer__note {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2287,7 +2290,7 @@ task is finished"></textarea>
 		border-radius: 3px;
 		background: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: default;
 	}
@@ -2316,7 +2319,7 @@ task is finished"></textarea>
 		flex-shrink: 0;
 		border: 1px solid var(--border-subtle);
 		border-radius: 50%;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 	}
 
@@ -2434,7 +2437,7 @@ task is finished"></textarea>
 		text-align: left;
 		width: 100%;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.gf-session-row:hover {
@@ -2474,14 +2477,14 @@ task is finished"></textarea>
 		margin: 0;
 		padding: 12px;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.gf-search-status {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 	}
@@ -2524,7 +2527,7 @@ task is finished"></textarea>
 
 	.gf-overview-count {
 		margin: 0 0 8px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2543,7 +2546,7 @@ task is finished"></textarea>
 
 	.gf-turn__meta {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -2552,7 +2555,7 @@ task is finished"></textarea>
 
 	.gf-turn__prompt,
 	.gf-turn__response {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		line-height: 1.5;
 		white-space: pre-wrap;
@@ -2565,7 +2568,7 @@ task is finished"></textarea>
 
 	.gf-intent-hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 		line-height: 1.5;
@@ -2584,7 +2587,7 @@ task is finished"></textarea>
 
 	.gf-assist-note {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
@@ -2612,7 +2615,7 @@ task is finished"></textarea>
 	}
 
 	.gf-assist-err-msg {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 		color: var(--text-3);
 	}
@@ -2642,7 +2645,7 @@ task is finished"></textarea>
 		background: var(--surface-card);
 		border-bottom: 1px solid var(--border-subtle);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 	}
@@ -2682,7 +2685,7 @@ task is finished"></textarea>
 
 	.gf-rationale-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
@@ -2690,7 +2693,7 @@ task is finished"></textarea>
 	.gf-rationale-value {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		white-space: pre-wrap;
 	}
@@ -2698,7 +2701,7 @@ task is finished"></textarea>
 	.gf-rationale-why {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.5;
 	}
@@ -2730,7 +2733,7 @@ task is finished"></textarea>
 		--aug-border-all: 1px;
 		--aug-border-bg: var(--border-default);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-2);
 		padding: 3px 8px;
@@ -2770,23 +2773,23 @@ task is finished"></textarea>
 
 	.gf-radio-label {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
 
 	.gf-radio-desc {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
 	.gf-radio-hint {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.gf-radio-warn {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 	}
 
@@ -2804,7 +2807,7 @@ task is finished"></textarea>
 	.gf-escape {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -2828,7 +2831,7 @@ task is finished"></textarea>
 		padding: 8px 12px;
 		border-bottom: 1px solid var(--border-subtle);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 
 	.gf-summary-row:last-child {
@@ -2864,7 +2867,7 @@ task is finished"></textarea>
 		background: var(--surface-2);
 		padding: calc(var(--edge) + 9px) calc(var(--edge) + 11px);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -2885,6 +2888,6 @@ task is finished"></textarea>
 	.gf-what-next__note {
 		margin: 0;
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 </style>

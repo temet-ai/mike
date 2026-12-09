@@ -2,7 +2,7 @@
 title: Frontend Architecture — Routes, Components, Stores, API
 status: active
 created: 2026-06-21
-updated: 2026-11-06
+updated: 2026-11-20
 summary: Route-by-route audit of the SvelteKit SPA — route map, layout hierarchy, component inventory, stores, WebSocket integration, and the typed API client.
 ---
 
@@ -18,7 +18,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 
 | URL Path | Route file | Mounts / renders | Purpose |
 | --- | --- | --- | --- |
-| `/` | `routes/+page.svelte` | `PageIntro`, `PulseStrip`, `NowBand`, `CapabilityBanner`, `DestinationGroup`/`DestinationCard`, `HomeLaunchpad`, `ScheduledJobsPanel` (`home/`); `EmptyStateOnboarding` when cold | Home — overview + active sessions; onboarding hint on zero traffic. |
+| `/` | `routes/+page.svelte` | `PageIntro`, `PulseStrip`, `NowBand`, `CapabilityBanner`, `DestinationGroup`/`DestinationCard`, `ScheduledJobsPanel` (`home/`); `EmptyStateOnboarding` when cold | Home — overview + active sessions; onboarding hint on zero traffic. |
 | `/projects` | `routes/projects/+page.svelte` | `ProjectDirectory`, `ProjectDetailPanel`, `ProjectSessionsPanel`, `ProjectEmbeddingPanel`, `ProjectSettingsDialog`; `EmptyStateOnboarding`, `LoadErrorBanner` | Every codebase or workspace captured on the wire. |
 | `/projects/[projectPath]` | `routes/projects/[projectPath]/+page.svelte` | `ProjectIdentityHeading`, `ProjectDetailPanel`, `ProjectSessionsPanel`, `TimeSpentPanel`, `ProjectEmbeddingPanel`, `ProjectMemoryPanel`, `ProjectKnowledgePanel`, `ProjectLaunchesPanel` | One project: its sessions, time spent, memory, knowledge and launches. |
 | `/projects/[projectPath]/graph` | `routes/projects/[projectPath]/graph/+page.svelte` | `graph/EmbeddingGraph` | Session map: the project's sessions laid out by embedding similarity. |
@@ -47,7 +47,6 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/agents` | `routes/agents/+page.svelte` | Inline list rows over `AgentListItem[]` (no extra component); `EmptyStateOnboarding` on cold start; `LoadErrorBanner` on failure | Catalogue of registered agents with version counts. |
 | `/agents/[agentId]` | `routes/agents/[agentId]/+page.svelte` | Inline detail panels over `AgentDetail` + composition timeline; `LoadErrorBanner` on failure | One agent + every linked composition (newest-first). |
 | `/fleet` | `routes/fleet/+page.svelte` | Inline fleet canvas; `EmptyStateOnboarding`, `LoadErrorBanner` | Session fleet canvas — captured sessions and the messages linking them. |
-| `/compression-review` | `routes/compression-review/+page.svelte` | `compression/CompressionReviewQueue` | Flagged requests, responses and tool results for compression investigation. |
 | `/tools` | `routes/tools/+page.svelte` | `tools/ToolProjectGroup`; `FilterScopeStatus`, `FilteredEmptyState` | Cross-session tool-call feed: every tool use captured, filterable by name and project, errors marked inline (`#errors`). |
 | `/code-findings` | `routes/code-findings/+page.svelte` | `code-findings/RuleOutcomeTable`, `RuleCatalogueTable`, `CheckoutRulesTable`; `OverviewBand`, `SectionCard`, `ui/data-table` | Which code rules fire, whether sessions are told and whether they fix what they are told; rule catalogue; watched checkouts and project rule files. Window in `?hours=`. |
 | `/diagnostics/agent-dispatches` | `routes/diagnostics/agent-dispatches/+page.svelte` | Agent-dispatch feed | Cross-session agent-dispatch drill-down. |
@@ -57,7 +56,7 @@ Every file under `frontend/src/routes/`. Dynamic segments use `[name]` syntax; t
 | `/skills/[id]` | `routes/skills/[id]/+page.svelte` | `SkillStateBadge`, `SkillFilesViewer`, `SkillLessonList`, `SkillEvidence`, `SkillRevisionList`, `SkillPlacementAdvice` (`skills/`); `SectionCard` | One skill draft: its files, the lessons behind it, evidence, revisions and placement. |
 | `/proposals` | `routes/proposals/+page.svelte` | `proposals/ProposalRow` per project in `Tabs` | Lessons that belong in a rule or an agent definition, for you to accept or decline. |
 | `/diagnostics/memory` | `routes/diagnostics/memory/+page.svelte` | Memory diagnostics dashboard; `SectionCard` | Process RSS, store budget, top-N entries, SPA eviction counters. |
-| `/settings` | `routes/settings/+page.svelte` | `SettingsPage`, `FeatureToggleRow`, `SettingRow`, `SettingsSection`, `CapabilityPanel`, `LaunchBackendValidationCard`, `CompressionForwardingState` | Hub: feature toggles + the general settings catalogue. Subsystems with their own page below are excluded here. |
+| `/settings` | `routes/settings/+page.svelte` | `SettingsPage`, `FeatureToggleRow`, `SettingRow`, `SettingsSection`, `CapabilityPanel`, `LaunchBackendValidationCard` | Hub: feature toggles + the general settings catalogue. Subsystems with their own page below are excluded here. |
 | `/settings/steering` | `routes/settings/steering/+page.svelte` | Settings page | Steerer fleet config (model, thresholds, sub-judges) + live steerer list from `/api/steerers`, the turn guard's questions panel and its calibration panel. |
 | `/settings/workers` | `routes/settings/workers/+page.svelte` | Settings page | Background worker fleet config (lesson worker, harvester, retention sweep, DB resync) + sync status and the alarms no other page claims; one line points to the Judge page under Sessions. |
 | `/settings/assistants` | `routes/settings/assistants/+page.svelte` | Settings page | Prompt-assistant config: model, effort, instructions, what it can read/change, capture, budget, retention. |
@@ -123,7 +122,7 @@ The left rail is `DestinationNav` (`shell/DestinationNav.svelte`), a persistent 
 
 - **Overview** — Home (`/`), Projects (`/projects`), Sessions (`/sessions`), then indented What the judge did (`/sessions/improvement`), Guard nudges (`/sessions/improvement/guard`), Judge (`/sessions/labelling`) and Judge accuracy (`/sessions/labelling/accuracy`; a run's Review labels page lights it), then Comms (`/comms`). The static `labelling` and `improvement` segments outrank `/sessions/[sessionId]`.
 - **Levers** — Filters (`/filter/workbench`), Steering Monitor (`/steering`), Steerers (`/steerers` → redirects to `/steering?tab=fleet`)
-- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Compression review (`/compression-review`), Tools (`/tools`), Code findings (`/code-findings`), then indented Agent dispatches (`/diagnostics/agent-dispatches`) and Prompt cache (`/diagnostics/prompt-cache`)
+- **Insight** — Flagged responses (`/analysis`), Prompts (`/prompts`), Agents (`/agents`), Fleet (`/fleet`), Tools (`/tools`), Code findings (`/code-findings`), then indented Agent dispatches (`/diagnostics/agent-dispatches`) and Prompt cache (`/diagnostics/prompt-cache`)
 - **System** — Memory (`/memory`), Skills (`/skills`), Proposals (`/proposals`), Memory diagnostics (`/diagnostics/memory`), Settings (`/settings`), then six indented sub-items — Steering (`/settings/steering`), Workers (`/settings/workers`), Assistants (`/settings/assistants`), Embedding (`/settings/embedding`), Flagging (`/settings/flagging`), Integrations (`/settings/integrations`) — followed by Help (`/help`)
 
 Pages without a rail item (`/settings/history`, `/settings/setup`, `/help/**`, every detail page) light their nearest ancestor. The Workers settings page links to the Judge page (Turns and Sessions).
@@ -506,7 +505,7 @@ Type discipline: a Rust struct change must be reflected here, but the field name
 
 ## 8. Build & Dev
 
-- `vite dev` on `:9990` is the default boot path (`pnpm dev` / `pnpm start` alias to `vite dev`); `scripts/start-proxy.sh` runs it as the `mike-stack-*` SPA unit.
+- In a development checkout, `vite dev` serves `:9990` (`pnpm dev` / `pnpm start` alias to `vite dev`); `scripts/start-proxy.sh` runs it as the `mike-stack-*` SPA unit.
 - `pnpm build` (`vite build` with `adapter-static`, `fallback: 'index.html'`, configured in the `sveltekit()` plugin call in `vite.config.ts`) writes `frontend/build/`. That directory is git-ignored and not in the tree: the SPA is built at release time. `crates/mike/build.rs` sets the `has_spa_build` cfg when `frontend/build/index.html` exists, and `crates/mike/src/spa.rs` embeds the folder into the `mike` binary with `rust-embed`, serving `index.html` as the fallback for every unknown path. A binary built without it answers the SPA bind with 503 ("SPA not built into this binary — run `make spa` and rebuild"). `make spa` runs the build locally; `scripts/release/prepare.py` runs it with `NODE_ENV=production` from frozen, offline dependencies before the native build.
 - `pnpm preview` serves the built output on `:9990` for production-style hosting.
 - Storybook (`pnpm storybook`) renders every `*.stories.svelte`. Stub modules live in `lib/__storybook-stubs__/` and re-export sanitised versions of `api`, `ws`, and the layout-owned stores so stories never hit the network. Tests run only through `scripts/sb-test`.

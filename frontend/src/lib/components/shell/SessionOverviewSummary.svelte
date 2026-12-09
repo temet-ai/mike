@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { formatSastStamp } from '$lib/time';
 	import { CircleDashed } from '@lucide/svelte';
 	import GoldLabelControl from '$lib/components/eval/GoldLabelControl.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
 	import SessionEndChip from './SessionEndChip.svelte';
 
 	export interface SessionQualityDto {
@@ -72,13 +74,7 @@
 	function formatJudgedAt(iso: string | null): string {
 		if (!iso) return '—';
 		try {
-			return new Date(iso).toLocaleString(undefined, {
-				year: 'numeric',
-				month: 'short',
-				day: 'numeric',
-				hour: '2-digit',
-				minute: '2-digit'
-			});
+			return formatSastStamp(iso);
 		} catch {
 			return iso;
 		}
@@ -92,17 +88,16 @@
 				<div class="sos-unj">
 					<CircleDashed size={16} class="sos-unj__icon" aria-hidden="true" />
 					<div class="sos-unj__text">
-						<span class="sos-unj__label">Session not yet judged</span>
-						<span class="sos-unj__sub">
-							The session judge has not yet evaluated this session. Verdicts are produced after the
-							session closes.
-						</span>
+						<span class="sos-unj__label panel-hd">Session not yet judged</span>
+						<TitleHint
+							text="The session judge has not yet evaluated this session. Verdicts are produced after the session closes."
+							title="Session not yet judged"
+							size={13}
+						/>
 					</div>
 				</div>
 			{:else}
 				{@const accent = outcomeAccent(quality.outcome)}
-				<div class="sos-rail" style="background: {accent.fg};" aria-hidden="true"></div>
-
 				<div class="sos-body">
 					<div class="sos-top">
 						<span
@@ -158,8 +153,9 @@
 							<span
 								class="sos-meta__chip"
 								title="The judge configuration that produced this verdict"
-								>bundle #{quality.bundle_id}</span
 							>
+								bundle #{quality.bundle_id}
+							</span>
 							<span class="sos-meta__sep" aria-hidden="true">·</span>
 						{/if}
 						{#if quality.rubric_version}
@@ -205,11 +201,6 @@
 		padding: var(--space-3) var(--space-4);
 	}
 
-	.sos-rail {
-		flex: 0 0 4px;
-		min-height: 100%;
-	}
-
 	.sos-body {
 		flex: 1 1 auto;
 		padding: 14px 16px;
@@ -234,7 +225,7 @@
 		border-radius: 2px;
 		border: 1px solid transparent;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 700;
 		letter-spacing: 0.06em;
 		flex-shrink: 0;
@@ -248,7 +239,7 @@
 	}
 
 	.sos-score-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -285,7 +276,7 @@
 	}
 
 	.sos-section-label {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--text-3);
@@ -310,7 +301,7 @@
 		align-items: center;
 		gap: 5px;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -320,7 +311,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: 2px;
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 	}
 
 	.sos-meta__sep {
@@ -342,21 +333,11 @@
 
 	.sos-unj__text {
 		display: flex;
-		flex-direction: column;
-		gap: 4px;
+		align-items: center;
+		gap: var(--space-2);
 	}
 
 	.sos-unj__label {
-		font-family: var(--font-mono, monospace);
-		font-size: 12px;
-		font-weight: 600;
 		color: var(--text-2);
-	}
-
-	.sos-unj__sub {
-		font-family: var(--font-mono, monospace);
-		font-size: 11px;
-		color: var(--text-3);
-		line-height: 1.5;
 	}
 </style>

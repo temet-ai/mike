@@ -1,16 +1,26 @@
 <script lang="ts">
-	import { RefreshCw, CircleCheck, CircleX, SquareTerminal } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import { RefreshCw, CircleCheck, CircleX } from '@lucide/svelte';
 	import { getLaunchDoctor, LaunchApiError } from '$lib/api/launches';
 	import type { DoctorReport } from '$lib/api/launches';
-	import SectionCard from '$lib/components/detail/SectionCard.svelte';
+	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
+	import { viewDoctor } from './launchDoctorView';
+	import SettingsSection from './SettingsSection.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import { Button } from '$lib/components/ui/button';
 
+	/** The Launcher section: its settings, with Validate in the header and the result above them. */
 	interface Props {
 		backend: string;
+		title?: string;
+		id?: string;
+		level?: 'h2' | 'h3';
+		children: Snippet;
 	}
 
-	const { backend }: Props = $props();
+	const { backend, title = 'Launcher', id = 'launcher', level = 'h3', children }: Props = $props();
 
+	let passedOpen = $state(false);
 	let validating = $state(false);
 	let report = $state<DoctorReport | null>(null);
 	let error = $state<string | null>(null);
@@ -18,6 +28,7 @@
 	async function runValidate(): Promise<void> {
 		validating = true;
 		error = null;
+		passedOpen = false;
 		try {
 			report = await getLaunchDoctor();
 		} catch (err) {
@@ -28,32 +39,49 @@
 	}
 </script>
 
-<div data-reveal>
-	<SectionCard
-		title="Terminal launch backend"
-		titleIcon={SquareTerminal}
-		description="Live validation of the chosen backend — opens and closes a real scratch terminal surface, so it takes a few seconds."
-		collapsible={false}
+{#snippet checkBody(check: DoctorReport['checks'][number])}
+	<span
+		class="lbv-check__icon"
+		class:lbv-check__icon--pass={check.passed}
+		class:lbv-check__icon--fail={!check.passed}
 	>
-		{#snippet headerActions()}
-			<Button variant="outline" size="sm" disabled={validating} onclick={() => void runValidate()}>
-				<RefreshCw size={13} aria-hidden="true" class={validating ? 'lbv-spin' : undefined} />
-				{validating ? 'Validating...' : 'Validate'}
-			</Button>
-		{/snippet}
-
-		<div class="lbv-body">
-			<div class="lbv-row">
-				<span class="lbv-row__k">Configured backend</span>
-				<code class="lbv-row__v">{backend}</code>
+		{#if check.passed}
+			<CircleCheck size={13} aria-hidden="true" />
+		{:else}
+			<CircleX size={13} aria-hidden="true" />
+		{/if}
+	</span>
+	<div class="lbv-check__body">
+		<span class="lbv-check__name">{check.name}</span>
+		<div class="lbv-check__detail"><MarkdownText text={check.detail} /></div>
+		{#if !check.passed && check.remedy}
+			<div class="lbv-check__remedy">
+				<span class="lbv-check__remedy-lead">Fix:</span>
+				<MarkdownText text={check.remedy} />
 			</div>
+		{/if}
+	</div>
+{/snippet}
+
+<SettingsSection
+	{title}
+	{id}
+	{level}
+	help="Validate opens and closes a real scratch terminal surface on the chosen backend, so it takes a few seconds."
+>
+	{#snippet action()}
+		<Button variant="outline" size="sm" disabled={validating} onclick={() => void runValidate()}>
+			<RefreshCw size={13} aria-hidden="true" class={validating ? 'lbv-spin' : undefined} />
+			{validating ? 'Validating...' : 'Validate'}
+		</Button>
+	{/snippet}
+
+	{#if error || validating || report}
+		<div class="lbv-body">
 			{#if report && report.backend !== backend}
 				<p class="lbv-mismatch" role="status">
-					The settings catalogue shows <code>{backend}</code> because nothing has been written
-					through <code>/settings</code> for this key yet, but the backend actually running right
-					now — and the one just validated — is <code>{report.backend}</code> (set via
-					<code>MIKE_LAUNCH_BACKEND</code> or a CLI flag). Editing the field above only takes effect after
-					a restart; it will not change which backend the check above just ran against.
+					Running backend: <code>{report.backend}</code> (set by <code>MIKE_LAUNCH_BACKEND</code> or
+					a flag). The setting <code>{backend}</code> applies after a restart.
 				</p>
 			{/if}
 
@@ -66,103 +94,78 @@
 					Validating {backend} — opening a scratch surface, running it, closing it.
 				</p>
 			{:else if report}
+				{@const view = viewDoctor(report)}
 				<div class="lbv-report">
-					<span
-						class="lbv-report__verdict"
-						class:lbv-report__verdict--pass={report.passed}
-						class:lbv-report__verdict--fail={!report.passed}
-					>
-						{#if report.passed}
-							<CircleCheck size={14} aria-hidden="true" />
-							<span>All checks passed</span>
-						{:else}
+					{#if view.failed.length > 0}
+						<span class="lbv-report__verdict lbv-report__verdict--fail">
 							<CircleX size={14} aria-hidden="true" />
-							<span>One or more checks failed</span>
+							<span>
+								{view.failed.length === 1
+									? '1 check failed'
+									: `${view.failed.length} checks failed`}
+							</span>
+						</span>
+						<ul class="lbv-checks" role="list">
+							{#each view.failed as check (check.name)}
+								<li class="lbv-check" data-passed="false">
+									{@render checkBody(check)}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if view.passed.length > 0}
+						{@const noun = view.passed.length === 1 ? 'check' : 'checks'}
+						<button
+							type="button"
+							class="lbv-passed-toggle"
+							class:lbv-passed-toggle--ok={view.failed.length === 0}
+							aria-expanded={passedOpen}
+							onclick={() => (passedOpen = !passedOpen)}
+						>
+							<DisclosureMarker open={passedOpen} size={12} />
+							{view.failed.length === 0 ? 'All ' : ''}{view.passed.length}
+							{noun} passed
+						</button>
+						{#if passedOpen}
+							<ul class="lbv-checks" role="list">
+								{#each view.passed as check (check.name)}
+									<li class="lbv-check" data-passed="true">
+										{@render checkBody(check)}
+									</li>
+								{/each}
+							</ul>
 						{/if}
-					</span>
-					<ul class="lbv-checks" role="list">
-						{#each report.checks as check (check.name)}
-							<li class="lbv-check" data-passed={check.passed}>
-								<span
-									class="lbv-check__icon"
-									class:lbv-check__icon--pass={check.passed}
-									class:lbv-check__icon--fail={!check.passed}
-								>
-									{#if check.passed}
-										<CircleCheck size={13} aria-hidden="true" />
-									{:else}
-										<CircleX size={13} aria-hidden="true" />
-									{/if}
-								</span>
-								<div class="lbv-check__body">
-									<span class="lbv-check__name">{check.name}</span>
-									<p class="lbv-check__detail">{check.detail}</p>
-									{#if !check.passed && check.remedy}
-										<p class="lbv-check__remedy">
-											<span class="lbv-check__remedy-lead">Fix:</span>
-											{check.remedy}
-										</p>
-									{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
+					{/if}
 				</div>
-			{:else}
-				<p class="lbv-note">Not validated this session — click Validate to run a live check.</p>
 			{/if}
 		</div>
-	</SectionCard>
-</div>
+	{/if}
+	{@render children()}
+</SettingsSection>
 
 <style>
 	.lbv-body {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-	}
-	.lbv-row {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-	}
-	.lbv-row__k {
-		font-size: 11px;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--text-3);
-	}
-	.lbv-row__v {
-		font-family: var(--font-mono, monospace);
-		font-size: 12px;
-		color: var(--text-1);
-		background: var(--surface-2);
-		border: 1px solid var(--border-default);
-		border-radius: var(--r-tol);
-		padding: 2px 8px;
-	}
-
-	.lbv-note {
-		margin: 0;
-		font-size: 12px;
-		color: var(--text-3);
+		padding: 14px 20px;
+		border-bottom: 1px solid var(--border-subtle);
 	}
 	.lbv-status {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-info-fg);
 	}
 	.lbv-error {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 		word-break: break-word;
 	}
 	.lbv-mismatch {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--status-warning-fg);
 		overflow-wrap: break-word;
@@ -194,16 +197,37 @@
 		align-items: center;
 		gap: 6px;
 		align-self: flex-start;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
-	}
-	.lbv-report__verdict--pass {
-		color: var(--status-success-fg);
 	}
 	.lbv-report__verdict--fail {
 		color: var(--status-danger-fg);
 	}
 
+	.lbv-passed-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		font-family: inherit;
+		font-size: max(12px, var(--text-floor, 0px));
+		color: var(--text-2);
+	}
+	.lbv-passed-toggle--ok {
+		color: var(--status-success-fg);
+		font-weight: 600;
+	}
+	.lbv-passed-toggle:hover {
+		color: var(--text-strong);
+	}
+	.lbv-passed-toggle:focus-visible {
+		outline: 2px solid var(--interactive-focus-ring);
+		outline-offset: 2px;
+	}
 	.lbv-checks {
 		list-style: none;
 		margin: 0;
@@ -242,13 +266,13 @@
 	}
 	.lbv-check__name {
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-strong);
 	}
 	.lbv-check__detail {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		overflow-wrap: break-word;
@@ -256,11 +280,21 @@
 	}
 	.lbv-check__remedy {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-warning-fg);
 		line-height: 1.5;
 		overflow-wrap: break-word;
 		word-break: break-word;
+	}
+	.lbv-check__detail :global(.md-root),
+	.lbv-check__remedy :global(.md-root),
+	.lbv-check__remedy :global(.md-p) {
+		font-family: inherit;
+		color: inherit;
+	}
+	.lbv-check__remedy :global(.md-root),
+	.lbv-check__remedy :global(.md-p) {
+		display: inline;
 	}
 	.lbv-check__remedy-lead {
 		font-weight: 600;

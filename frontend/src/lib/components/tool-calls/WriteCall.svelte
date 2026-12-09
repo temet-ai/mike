@@ -43,7 +43,7 @@
 	}
 	.write-call__path {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;
@@ -66,10 +66,9 @@
 		padding: 8px 10px;
 		background: var(--surface-code);
 		border: 1px solid var(--border-subtle);
-		border-left: 2px solid var(--status-success-fg);
 		border-radius: 2px;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;

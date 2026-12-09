@@ -18,7 +18,7 @@ pub(crate) struct FeatureToggleErrorBody {
 }
 
 pub(crate) async fn list_features(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let overlay = state.feature_toggle_overlay.load();
+    let overlay = state.in_force.toggles();
     let features: Vec<FeatureToggleDto> = crate::feature_toggles::TOGGLE_META
         .iter()
         .map(|m| {
@@ -123,80 +123,11 @@ pub(crate) async fn list_settings(
         crate::config::reload_openrouter_key(&state.config(), &env_var_name)
             .is_ok_and(|key| key.is_some());
 
-    let value_of = |key: &str| {
-        settings
-            .iter()
-            .find(|s| s["key"] == key)
-            .map(|s| s["value"].clone())
-            .unwrap_or_default()
-    };
-    let toggles = state.feature_toggle_overlay.load();
-    let effective_for = |prefix: &str, enabled: bool, rule: &str| {
-        let mut effective = compression_effective(
-            (enabled, rule),
-            value_of(&format!("{prefix}.mode"))
-                .as_str()
-                .unwrap_or("shadow"),
-            value_of(&format!("{prefix}.forward_share"))
-                .as_u64()
-                .unwrap_or(0) as usize,
-        );
-        effective["session_arm"] = serde_json::Value::from(format!(
-            "each request's manifest records its session's arm in the {prefix} stage's resolved_parameters.arm"
-        ));
-        effective
-    };
-    let file_read_compression_effective = effective_for(
-        "file_read_compression",
-        toggles.file_read_compression,
-        "File-read compression",
-    );
-    let shell_output_compression_effective = effective_for(
-        "shell_output_compression",
-        toggles.shell_output_compression,
-        "Shell-output compression",
-    );
-
     Json(serde_json::json!({
         "machine": { "uuid": view.machine_uuid, "name": view.machine_name },
         "settings": settings,
         "steerer_openrouter_configured_via_env": steerer_openrouter_configured_via_env,
-        "file_read_compression_effective": file_read_compression_effective,
-        "shell_output_compression_effective": shell_output_compression_effective,
     }))
-}
-
-fn compression_effective(
-    (enabled, rule): (bool, &str),
-    mode: &str,
-    forward_share: usize,
-) -> serde_json::Value {
-    let mut effective = crate::compress::stage::effective_forwarding(mode, forward_share);
-    effective["enabled"] = serde_json::Value::Bool(enabled);
-    if !enabled {
-        effective["state"] = serde_json::Value::from("off");
-        effective["summary"] = serde_json::Value::from(format!(
-            "{rule} is off: no session is sent shortened requests and nothing is recorded. Mode and share take effect for new sessions once it is turned on.",
-        ));
-    }
-    effective
-}
-
-#[cfg(test)]
-#[test]
-fn compression_effective_reports_off_when_the_switch_is_off_whatever_the_share() {
-    let off = compression_effective((false, "Shell-output compression"), "shadow", 20);
-    assert_eq!(off["state"], "off");
-    assert_eq!(off["enabled"], false);
-    assert_eq!(off["forward_share"], 20);
-    assert!(
-        off["summary"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("Shell-output compression is off"))
-    );
-    let on = compression_effective((true, "File-read compression"), "shadow", 20);
-    assert_eq!(on["state"], "sampled_forwarding");
-    assert_eq!(on["enabled"], true);
 }
 
 #[derive(Debug, Deserialize)]
@@ -266,10 +197,11 @@ pub(crate) async fn patch_setting(
         .map_err(|(status, error)| setting_error(status, error.to_owned()))?;
     let source = crate::web_base::change_source::change_source_from_headers(&headers);
     let previous_pointer = svc.live_pointer(&key);
-    let (validated_value, _change_ids) = svc
-        .set_for_machine_with_source(&key, body.value, body.machine, &source)
+    let outcome = svc
+        .set_checked(&key, body.value, body.machine, &source)
         .await
         .map_err(service_error)?;
+    let validated_value = outcome.value;
     if key.starts_with("embedding.") {
         let _ = state
             .embedding_service()
@@ -308,6 +240,12 @@ pub(crate) async fn patch_setting(
             );
         }
         insert_swaps(obj, &key, swaps);
+        if crate::settings::capability_check::is_checked_key(&key) {
+            obj.insert(
+                "not_run_on".to_owned(),
+                serde_json::json!(outcome.not_run_on),
+            );
+        }
     }
     Ok(Json(entry))
 }
@@ -317,28 +255,6 @@ pub(crate) struct VerifySteererKeyResponse {
     pub(crate) env_var_name: String,
     pub(crate) configured: bool,
     pub(crate) valid: bool,
-}
-
-pub(crate) async fn probe_openrouter_key(
-    client: &reqwest::Client,
-    base_url: &str,
-    key: &str,
-) -> Result<(), String> {
-    let url = format!("{base_url}/key");
-    match client
-        .get(&url)
-        .bearer_auth(key)
-        .timeout(std::time::Duration::from_secs(8))
-        .send()
-        .await
-    {
-        Ok(resp) if resp.status().is_success() => Ok(()),
-        Ok(resp) => Err(format!(
-            "OpenRouter rejected the key (HTTP {})",
-            resp.status().as_u16()
-        )),
-        Err(e) => Err(format!("request to OpenRouter failed: {e}")),
-    }
 }
 
 pub(crate) fn mask_openrouter_key(key: &str) -> String {
@@ -366,9 +282,18 @@ async fn resolve_openrouter_env_var_name(state: &AppState) -> String {
     db_name.unwrap_or_else(|| "MIKE_STEERER_OPENROUTER_API_KEY".to_owned())
 }
 
-async fn verify_and_apply_openrouter_key(state: &AppState, key: &str) -> bool {
+pub(crate) async fn probe_openrouter_key(
+    state: &AppState,
+    key: &str,
+) -> crate::llm::openrouter::key_probe::KeyProbe {
     let base_url = state.config().steerer.openrouter_base_url.clone();
-    match probe_openrouter_key(&state.client, &base_url, key).await {
+    crate::llm::openrouter::key_probe::probe_openrouter_key(&state.client, &base_url, key).await
+}
+
+async fn verify_and_apply_openrouter_key(state: &AppState, key: &str) -> bool {
+    let found = probe_openrouter_key(state, key).await;
+    crate::machine_probe::record_found(state, vec![found.capability_row()]);
+    match found.into_result() {
         Ok(()) => {
             state.steerer_openrouter_key.store(std::sync::Arc::new(Some(
                 secrecy::SecretString::new(key.to_owned().into()),
@@ -401,7 +326,13 @@ pub(crate) async fn verify_steerer_openrouter_key(
 
     let valid = match key_value.as_ref() {
         Some(key) => verify_and_apply_openrouter_key(&state, key.expose_secret()).await,
-        None => false,
+        None => {
+            crate::machine_probe::record_found(
+                &state,
+                vec![crate::llm::openrouter::key_probe::KeyProbe::Missing.capability_row()],
+            );
+            false
+        }
     };
 
     tracing::debug!(

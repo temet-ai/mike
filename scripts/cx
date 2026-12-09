@@ -51,6 +51,9 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo_root/target}"
 # present, installing them if missing, then inject them via `cargo --config`.
 # shellcheck disable=SC1091
 source "$script_dir/lib/preflight-toolchain.sh"
+# Install the pinned Rust toolchain before anything runs rustc or cargo (the mbx path
+# below never calls ensure_build_toolchain).
+ensure_pinned_rust_toolchain "$repo_root" || exit 1
 
 # check, clippy, test, nextest and build run through mbx by default when mbx is
 # installed, into target/mbx-<session> (select_build_cache in preflight-toolchain.sh),
@@ -83,18 +86,21 @@ else
   cx_cmd=(cargo "${ACCELERATOR_CARGO_ARGS[@]}" "$@")
 fi
 
-# A heavy build runs at the lowest priority, on at most half the processors, and one at a
-# time on the machine (scripts/lib/heavy-build.sh). fmt, metadata and the rest are exempt.
+# A heavy build takes a slot of the machine-wide build gate before it starts, then runs at low
+# priority on at most half the processors (scripts/lib/heavy-build.sh). It is a work build, or a
+# deploy build when BUILD_GATE_CLASS=deploy (start-proxy.sh's make install). fmt, metadata
+# and the rest are exempt.
 # shellcheck source=lib/heavy-build.sh
 source "$script_dir/lib/heavy-build.sh"
-cx_heavy=0
+cx_class=""
 if heavy_build_is_heavy "$cx_sub"; then
-  cx_heavy=1
+  cx_class="${BUILD_GATE_CLASS:-work}"
   CARGO_BUILD_JOBS="$(heavy_build_jobs)"
   export CARGO_BUILD_JOBS
   cx_priority=()
-  while IFS= read -r cx_word; do cx_priority+=("$cx_word"); done < <(heavy_build_priority)
-  cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
+  while IFS= read -r cx_word; do cx_priority+=("$cx_word"); done < <(heavy_build_priority "$cx_class")
+  # Inside a build that holds a slot (release.sh under a deploy build), stay in its scope.
+  [[ -n "${BUILD_GATE_HELD:-}" ]] || cx_cmd=("${cx_priority[@]}" "${cx_cmd[@]}")
 fi
 
 if [[ -n "${CX_PRINT_TARGET_DIR:-}" ]]; then
@@ -140,7 +146,8 @@ cx_sweep() {
     return 0
   fi
   echo "cx: reclaiming space in ${CARGO_TARGET_DIR} (${why})" >&2
-  "$SWEEPER" >&2 || true
+  # No wait for other builds to finish: while they run, the sweep removes only stale items.
+  GUARD_SWEEP_WAIT_SECS=0 "$SWEEPER" >&2 || true
 }
 
 # A clean checkout has no target folder yet, and the free-space read needs one.
@@ -157,105 +164,23 @@ lock_before=""
 source "$script_dir/lib/sha256.sh"
 [[ -f Cargo.lock ]] && lock_before="$(sha256 < Cargo.lock)"
 
-if (( cx_heavy )); then
-  heavy_build_lock "cx $cx_sub" || exit 1
-fi
+# The build slot first: a build waiting its turn must not hold a registration a sweep waits on.
+[[ -n "$cx_class" ]] && heavy_build_acquire "$cx_class" "scripts/cx $*"
 guard_build_enter
-trap 'guard_build_leave; heavy_build_unlock' EXIT
+trap 'guard_build_leave; heavy_build_release' EXIT
 
-# ── A query without its .sqlx entry must not stop the crate for everyone (#533) ─
-# sqlx's macros read .sqlx/ offline. A seat that saves a new query! before its entry
-# exists makes crate mike fail to compile for every seat sharing the tree, until that
-# seat has prepared it (14 minutes, five seats, 2026-10-08). So when a build fails with
-# sqlx's "set DATABASE_URL ... or run cargo sqlx prepare" error and the tree has
-# uncommitted Rust changes (a seat's work in progress, never a clean checkout of a
-# commit, whose check must stay red when the entry is missing), cx runs
-# scripts/sqlx-prepare once for the whole checkout (others wait on a lock, they do not
-# run it again) and builds again. Opt out with CX_AUTOPREPARE=0.
-cx_sqlx_missing_msg='set `DATABASE_URL` to use query macros online'
-cx_autoprepare_ok=0
-if [[ "${CX_AUTOPREPARE:-1}" != "0" && ! -t 2 && "${1:-}" =~ ^(check|build|clippy|test|nextest|doc)$ ]]; then
-  cx_autoprepare_ok=1
-fi
-cx_errlog=""
-if (( cx_autoprepare_ok )); then
-  cx_errlog="$(mktemp "${TMPDIR:-/tmp}/cx-err.XXXXXX")"
-  trap 'guard_build_leave; heavy_build_unlock; rm -f "${cx_errlog:?}"' EXIT
-fi
-
-cx_run() {
-  if [[ -n "$cx_errlog" ]]; then
-    { "${cx_cmd[@]}" 2>&1 1>&3 8>&- | tee "$cx_errlog" >&2; return "${PIPESTATUS[0]}"; } 3>&1
-  else
-    "${cx_cmd[@]}" 8>&-
-  fi
-}
-
-cx_prepare_once() {
-  local lock pid waited=0
-  lock="$(git rev-parse --path-format=absolute --git-common-dir)/cx-sqlx-prepare.lock.d"
-  while ! mkdir "$lock" 2>/dev/null; do
-    pid="$(cat "$lock/pid" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
-      rm -rf "${lock:?}"; continue
-    fi
-    (( waited == 0 )) && echo "cx: another seat is preparing the sqlx queries; waiting for it" >&2
-    sleep 3; waited=$((waited + 3))
-    (( waited > 1500 )) && return 1
-    if [[ ! -d "$lock" ]]; then return 0; fi
-  done
-  echo $$ >"$lock/pid"
-  local pkgs=() prev="" a rc=0
-  for a in "${cx_orig_args[@]}"; do
-    [[ "$prev" == "-p" || "$prev" == "--package" ]] && pkgs+=(-p "$a")
-    prev="$a"
-  done
-  echo "cx: a query has no .sqlx entry; running scripts/sqlx-prepare once for the checkout (#533)" >&2
-  # sqlx-prepare builds with plain cargo, which must never write into an mbx build
-  # directory, so a build that ran through mbx prepares in the checkout's target/.
-  # The variable is set for that call only: the build that follows runs through mbx again.
-  local prep_target="$CARGO_TARGET_DIR"
-  [[ "$CX_CACHE_MODE" == mbx ]] && prep_target="$repo_root/target"
-  if (( ${#pkgs[@]} )); then
-    CARGO_TARGET_DIR="$prep_target" CX_AUTOPREPARE=0 "$script_dir/sqlx-prepare" -- "${pkgs[@]}" --all-targets >&2 8>&- || rc=$?
-  else
-    CARGO_TARGET_DIR="$prep_target" CX_AUTOPREPARE=0 "$script_dir/sqlx-prepare" >&2 8>&- || rc=$?
-  fi
-  rm -rf "${lock:?}"
-  return "$rc"
-}
-
-cx_orig_args=("$@")
 set +e
-cx_run
+"${cx_cmd[@]}" 5>&- 6>&- 7>&-
 status=$?
-if (( status != 0 && cx_autoprepare_ok )) && grep -qF "$cx_sqlx_missing_msg" "$cx_errlog" \
-   && [[ -n "$(git status --porcelain -- '*.rs' 2>/dev/null)" ]]; then
-  if cx_prepare_once; then
-    echo "cx: building again with the new .sqlx entries" >&2
-    cx_run
-    status=$?
-  else
-    echo "cx: sqlx-prepare did not succeed; the original errors above stand. A query that reads a column only an undeployed migration adds needs: scripts/sqlx-prepare --db <migrated scratch db>" >&2
-  fi
-fi
 set -e
 
 guard_build_leave
-heavy_build_unlock
+heavy_build_release
 trap - EXIT
-[[ -n "$cx_errlog" ]] && rm -f "$cx_errlog"
 
-swept=0
 if [[ -n "$lock_before" && -f Cargo.lock ]]; then
   lock_after="$(sha256 < Cargo.lock)"
-  [[ "$lock_after" != "$lock_before" ]] && cx_sweep "dependency graph changed" && swept=1
-fi
-# A build folder over its cap is swept after the build, not hours later by the timer.
-cap_gb="${CARGO_SWEEP_MAXSIZE_GB:-40}"
-size_kb="$(du -sk "$CARGO_TARGET_DIR" 2>/dev/null | cut -f1)"
-if (( ! swept )) && [[ -n "$size_kb" ]] && (( size_kb > cap_gb * 1048576 )); then
-  cx_sweep "$((size_kb / 1048576))G, over the ${cap_gb}G cap"
+  [[ "$lock_after" != "$lock_before" ]] && cx_sweep "dependency graph changed"
 fi
 
 exit "$status"

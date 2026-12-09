@@ -1,5 +1,6 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 mod answer;
+pub mod client_topics;
 #[cfg(test)]
 mod earlier_tests;
 #[cfg(test)]
@@ -8,18 +9,19 @@ pub mod formatter;
 pub mod parser;
 #[cfg(test)]
 pub mod push_delivery_tests;
+pub mod recall_topics;
 pub mod stage;
 #[cfg(test)]
 mod tests;
 pub mod topic;
-mod topic_memory;
 
 pub use answer::{NearMissLearning, RecallAnswer, answer_recall, answer_recall_with};
 
 use bytes::Bytes;
 use serde_json::Value;
 
-use crate::conversation::{EarlierTurns, WHOLE_BODY};
+use crate::conversation::{ContinuedReply, NO_REPLY};
+use crate::injection::Refusal;
 use crate::lazy_sections::has_thinking_blocks;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::llm::decisions::point::Decider;
@@ -32,17 +34,6 @@ use crate::store::persistence::PersistHandle;
 
 pub use crate::store::persistence::lessons::LessonRow;
 pub use parser::scan_recall_tags;
-
-static SERVED_BY_CLIENT: std::sync::LazyLock<dashmap::DashSet<String>> =
-    std::sync::LazyLock::new(dashmap::DashSet::new);
-
-pub fn mark_served(session_id: &str) {
-    SERVED_BY_CLIENT.insert(session_id.to_owned());
-}
-
-pub fn is_served(session_id: &str) -> bool {
-    SERVED_BY_CLIENT.contains(session_id)
-}
 
 pub use crate::lessons_settings::RecallInjectorConfig;
 
@@ -58,7 +49,7 @@ pub enum RecallOutcome {
 
 pub struct RecallInjectionRequest<'a> {
     pub raw: &'a [u8],
-    pub project_path: &'a str,
+    pub project_id: Option<i64>,
     pub persist: &'a Option<PersistHandle>,
     pub cfg: &'a RecallInjectorConfig,
     pub request_id: RequestId,
@@ -67,17 +58,17 @@ pub struct RecallInjectionRequest<'a> {
 }
 
 pub async fn apply_recall_injection(req: RecallInjectionRequest<'_>) -> RecallOutcome {
-    apply_recall_injection_with(req, None, &WHOLE_BODY).await
+    apply_recall_injection_with(req, None, &NO_REPLY).await
 }
 
 pub async fn apply_recall_injection_with(
     req: RecallInjectionRequest<'_>,
     decisions: Option<&DecisionEnv>,
-    earlier: &EarlierTurns,
+    reply: &ContinuedReply,
 ) -> RecallOutcome {
     let RecallInjectionRequest {
         raw,
-        project_path,
+        project_id,
         persist,
         cfg,
         request_id,
@@ -92,13 +83,13 @@ pub async fn apply_recall_injection_with(
         return RecallOutcome::Declined("recall_body_not_json");
     };
 
-    let assistant_text = collect_assistant_text(&value, earlier);
+    let assistant_text = collect_assistant_text(&value, reply);
     let topics = scan_recall_tags(&assistant_text);
     if topics.is_empty() {
         return RecallOutcome::Declined("recall_no_tags");
     }
 
-    if has_thinking_blocks(&value, earlier) {
+    if has_thinking_blocks(&value, reply) {
         tracing::debug!(
             "recall_injector: R1 guard fired — thinking blocks present, skipping injection"
         );
@@ -108,16 +99,16 @@ pub async fn apply_recall_injection_with(
     let Some(persist) = persist.as_ref() else {
         return RecallOutcome::Declined("recall_no_persist");
     };
-    if project_path.is_empty() {
+    let Some(project_id) = project_id else {
         return RecallOutcome::Declined("recall_no_project");
-    }
+    };
 
     let asking = i64::try_from(request_id.as_u64()).ok();
     let near = decisions.map(|env| (env, assistant_text.as_str(), asking));
     let Some(Gathered {
         rows: all_rows,
         topics,
-    }) = gather_lessons_for_topics(persist, project_path, &topics, cfg, near).await
+    }) = gather_lessons_for_topics(persist, project_id, &topics, cfg, near).await
     else {
         return RecallOutcome::Declined("recall_no_lessons");
     };
@@ -138,11 +129,11 @@ pub async fn apply_recall_injection_with(
 
     let probe = SystemReminder {
         source: ReminderSource::Recall,
-        payload: reminder_text.clone(),
+        payload: reminder_text,
     };
     let admission = push_deps.gate.admit(session_id, &probe);
     if admission.suppression_reason().is_some() {
-        return RecallOutcome::Declined("recall_gate_suppressed_duplicate_content");
+        return RecallOutcome::Declined("recall_gate_suppressed_already_held");
     }
     if admission.may_wake()
         && let Ok(recipient) = session_id.parse::<uuid::Uuid>()
@@ -151,11 +142,22 @@ pub async fn apply_recall_injection_with(
         return RecallOutcome::Declined("recall_delivered_out_of_band");
     }
 
-    let outcome = inject_recall_reminder(raw, topics, all_rows, reminder_text, request_id);
-    if matches!(outcome, RecallOutcome::Injected { .. }) {
-        push_deps.gate.record_delivery(session_id, &probe);
-    }
-    outcome
+    inject_recall_reminder(
+        RecallTarget {
+            session_id,
+            raw,
+            request_id,
+        },
+        &probe,
+        topics,
+        all_rows,
+    )
+}
+
+struct RecallTarget<'a> {
+    session_id: &'a str,
+    raw: &'a [u8],
+    request_id: RequestId,
 }
 
 struct SupplyFloor<'a> {
@@ -191,20 +193,20 @@ struct Gathered {
 
 async fn list_rows(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     topics: &[String],
     per_topic_limit: i64,
 ) -> Option<Vec<LessonRow>> {
     match persist
         .lessons()
-        .list_recall_lessons(project_path, topics, per_topic_limit)
+        .list_recall_lessons(project_id, topics, per_topic_limit)
         .await
     {
         Ok(rows) => Some(rows),
         Err(e) => {
             tracing::warn!(
                 error = %e,
-                project_path,
+                project_id,
                 "recall_injector: list_recall_lessons failed — skipping injection"
             );
             None
@@ -214,13 +216,13 @@ async fn list_rows(
 
 async fn gather_lessons_for_topics(
     persist: &PersistHandle,
-    project_path: &str,
+    project_id: i64,
     topics: &[String],
     cfg: &RecallInjectorConfig,
     near: Option<(&DecisionEnv, &str, Option<i64>)>,
 ) -> Option<Gathered> {
     let per_topic_limit = i64::try_from(cfg.max_lessons_per_topic).unwrap_or(i64::MAX);
-    let mut rows = list_rows(persist, project_path, topics, per_topic_limit).await?;
+    let mut rows = list_rows(persist, project_id, topics, per_topic_limit).await?;
     let mut requested = topics.to_vec();
     if let Some((env, context, request)) = near {
         let missing: Vec<String> = topics
@@ -231,7 +233,7 @@ async fn gather_lessons_for_topics(
         let mapped = topic::map_near_misses(
             Some(env),
             persist,
-            project_path,
+            project_id,
             &missing,
             topic::NearMissContext {
                 text: context,
@@ -245,7 +247,7 @@ async fn gather_lessons_for_topics(
         .filter(|m| !requested.contains(m))
         .collect::<Vec<_>>();
         if !mapped.is_empty() {
-            rows.extend(list_rows(persist, project_path, &mapped, per_topic_limit).await?);
+            rows.extend(list_rows(persist, project_id, &mapped, per_topic_limit).await?);
             requested.extend(mapped);
         }
     }
@@ -272,29 +274,30 @@ fn order_by_requested_topics(topics: &[String], rows: Vec<LessonRow>) -> Vec<Les
 }
 
 fn inject_recall_reminder(
-    raw: &[u8],
+    target: RecallTarget<'_>,
+    reminder: &SystemReminder,
     topics: Vec<String>,
     all_rows: Vec<LessonRow>,
-    reminder_text: String,
-    request_id: RequestId,
 ) -> RecallOutcome {
-    let mut post = Bytes::from(raw.to_vec());
+    let mut post = Bytes::from(target.raw.to_vec());
     let mut stored: Option<Bytes> = None;
     let mut applied = false;
-    let reminder = SystemReminder {
-        source: ReminderSource::Recall,
-        payload: reminder_text,
-    };
-    if !inject_system_reminder(
-        &reminder,
+    let injected = inject_system_reminder(
+        target.session_id,
+        reminder,
         &mut InjectBookkeeping {
             post_filter_body: &mut post,
             filtered_stored: &mut stored,
             filter_applied: &mut applied,
-            request_id,
+            request_id: target.request_id,
         },
-    ) {
-        return RecallOutcome::Declined("recall_inject_failed");
+    );
+    match injected {
+        Ok(()) => {}
+        Err(Refusal::Suppressed(_)) => {
+            return RecallOutcome::Declined("recall_gate_suppressed_already_held");
+        }
+        Err(Refusal::NoUserTurn) => return RecallOutcome::Declined("recall_inject_failed"),
     }
 
     let lesson_count = all_rows.len();
@@ -306,15 +309,14 @@ fn inject_recall_reminder(
     }
 }
 
-fn collect_assistant_text(value: &Value, earlier: &EarlierTurns) -> String {
+fn collect_assistant_text(value: &Value, reply: &ContinuedReply) -> String {
+    let messages = value
+        .get("messages")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
     let mut out = String::new();
-    for message in earlier.values() {
-        push_assistant_text(&message, &mut out);
-    }
-    if let Some(messages) = value.get("messages").and_then(Value::as_array) {
-        for message in messages {
-            push_assistant_text(message, &mut out);
-        }
+    if let Some(message) = reply.latest_assistant(messages) {
+        push_assistant_text(message, &mut out);
     }
     out
 }

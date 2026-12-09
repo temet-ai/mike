@@ -18,6 +18,7 @@ pub mod open_outcome;
 pub mod open_record;
 pub mod pinned_launch;
 pub mod project_move;
+pub mod project_show;
 pub mod prompt_turn;
 pub mod proxy_env;
 pub mod proxy_ledger;
@@ -88,7 +89,8 @@ async fn dispatch(args: SpawnArgs, overrides: CliOverrides) -> Result<i32, Launc
     connect::fold_settings(&mut config, &reach).await;
     pinned.apply(&mut config.launch);
     let caller = CallerTerminal::from_env();
-    let (choice, backend) = backend_choice::resolve(&config.launch, explicit, &caller).await?;
+    let (choice, mut backend) = backend_choice::resolve(&config.launch, explicit, &caller).await?;
+    backend.set_inspect_addr(&config.inspect_listen_addr);
     tracing::debug!(backend = %choice.id, reason = %choice.reason, "mike spawn: chose the terminal backend");
     run_command(
         &config,
@@ -281,6 +283,7 @@ fn build_runner<'a>(
         trust: TrustGate::from_home()?,
         briefs_dir: brief::default_briefs_dir()?,
         inspect_addr: Some(config.inspect_listen_addr.clone()),
+        proxy_addr: Some(config.proxy_listen_addr.clone()),
         mcp_server: mcp_preflight::find_server(),
         backend_reason: None,
     })

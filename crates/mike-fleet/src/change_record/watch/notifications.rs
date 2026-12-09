@@ -6,6 +6,8 @@ use notify::event::{AccessKind, AccessMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 
+use super::skip::is_build_output;
+
 pub const QUEUE: usize = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,13 +59,28 @@ impl Notifier {
     }
 
     pub fn add_dirs(&mut self, dirs: impl IntoIterator<Item = String>) {
-        for dir in dirs {
-            let path = self.root.join(&dir);
-            if let Err(err) = self.watcher.watch(&path, RecursiveMode::NonRecursive) {
-                tracing::debug!(dir = %dir, error = %err, "change record: a folder could not be watched");
-            }
+        let wanted: Vec<String> = dirs.into_iter().filter(|d| !is_build_output(d)).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let mut paths = self.watcher.paths_mut();
+        for dir in &wanted {
+            add_one(paths.as_mut(), &self.root, dir);
+        }
+        if let Err(err) = paths.commit() {
+            warn_commit(&self.root, wanted.len(), &err);
         }
     }
+}
+
+fn add_one(paths: &mut dyn notify::PathsMut, root: &Path, dir: &str) {
+    if let Err(err) = paths.add(&root.join(dir), RecursiveMode::NonRecursive) {
+        tracing::debug!(dir = %dir, error = %err, "change record: a folder could not be watched");
+    }
+}
+
+fn warn_commit(root: &Path, folders: usize, err: &notify::Error) {
+    tracing::warn!(root = %root.display(), folders, error = %err, "change record: watched folders could not be updated");
 }
 
 pub fn signals(places: &Places, event: notify::Result<Event>) -> Vec<Signal> {
@@ -103,7 +120,7 @@ pub fn classify(places: &Places, path: &Path) -> Option<Signal> {
     }
     let relative = path.strip_prefix(&places.root).ok()?;
     let text = relative.to_str()?;
-    if text.is_empty() || text == ".git" || text.starts_with(".git/") {
+    if text.is_empty() || text == ".git" || text.starts_with(".git/") || is_build_output(text) {
         return None;
     }
     Some(Signal::Path(text.to_string()))

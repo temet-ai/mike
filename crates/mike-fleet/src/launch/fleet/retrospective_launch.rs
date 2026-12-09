@@ -1,3 +1,4 @@
+use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use serde_json::json;
 
@@ -8,6 +9,7 @@ use crate::launch::{LaunchError, ServerOpenRequest};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::FleetRow;
 use crate::store::persistence::launch::NewRun;
+use crate::store::persistence::work_threads::{CheckpointInput, MetaUpdate};
 
 const FINDINGS_TOOLS: &[&str] = &[
     "Read",
@@ -54,7 +56,7 @@ pub fn args(def: &FleetDefinition, job: &Job) -> Vec<String> {
         args.extend([
             "--strict-mcp-config".to_string(),
             "--setting-sources".to_string(),
-            String::new(),
+            "user".to_string(),
             "--tools".to_string(),
             "Read,Glob,Grep,Bash".to_string(),
             "--permission-mode".to_string(),
@@ -126,6 +128,46 @@ pub fn prompt(row: &FleetRow, def: &FleetDefinition, job: &Job) -> String {
     )
 }
 
+pub(super) async fn ensure_thread(
+    persist: &PersistHandle,
+    row: &FleetRow,
+    def: &FleetDefinition,
+) -> Result<(), LaunchError> {
+    let failed = |err: String| LaunchError::Failed(err);
+    if super::retrospective_outcome::thread_exists(persist, row, def)
+        .await
+        .map_err(|err| failed(err.to_string()))?
+    {
+        return Ok(());
+    }
+    let project_id = row.project_id.ok_or_else(|| {
+        failed(format!(
+            "fleet {} belongs to no project ({} matches no project location), so the `{}` work thread cannot be created",
+            row.slug, row.project_path, def.retrospective.thread
+        ))
+    })?;
+    persist
+        .launch()
+        .checkpoint_work_thread(
+            project_id,
+            &CheckpointInput {
+                slug: &def.retrospective.thread,
+                tldr: "Fleet runs: records, debriefs and what the next fleet changes",
+                state: Default::default(),
+                session_uuid: None,
+                commit_sha: None,
+                contribution: None,
+                meta: MetaUpdate {
+                    title: Some("Fleet runs"),
+                    ..Default::default()
+                },
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|err| failed(err.to_string()))
+}
+
 pub async fn launch(
     state: &BaseState,
     persist: &PersistHandle,
@@ -139,11 +181,13 @@ pub async fn launch(
             "retrospective authorization is incomplete: {missing:?}"
         )));
     }
+    ensure_thread(persist, row, &def).await?;
+    let folder = persist.fleet().repo_folder(row, &def.repo).await;
     persist
         .launch()
         .upsert_run(&NewRun {
             run_id: job.run_id.clone(),
-            project_path: Some(def.repo.clone()),
+            project_path: Some(folder.clone()),
             backend: state.config().launch.backend.clone(),
             workspace_ref: None,
             tab_ref: None,
@@ -151,7 +195,8 @@ pub async fn launch(
         .await
         .map_err(|err| LaunchError::Failed(err.to_string()))?;
     let request = ServerOpenRequest {
-        folder: def.repo.clone(),
+        folder: folder.clone(),
+        runtime: crate::runtime::RuntimeKind::Claude,
         claude_args: args(&def, job),
         prompt: Some(prompt(row, &def, job)),
         run: Some(job.run_id.clone()),
@@ -166,7 +211,7 @@ pub async fn launch(
             row.slug
         )),
         template_id: None,
-        worktree_ok: super::environment::repo_is_linked_worktree(&def.repo).await,
+        worktree_ok: super::environment::repo_is_linked_worktree(&folder).await,
         trust: false,
         proxy_env: true,
         remote_control: true,

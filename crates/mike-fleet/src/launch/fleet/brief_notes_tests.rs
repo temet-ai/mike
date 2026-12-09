@@ -16,8 +16,10 @@ use super::plan_tests::{acceptance, coordinator, facts};
 use super::tests::{changed, complete, parsed};
 use crate::change_record::types::{ChangeKind, ChangeQuery};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::fleet::tests::new_fleet;
+use crate::store::persistence::fleet::tests::seed::seed_run;
 use crate::store::persistence::session_notes::{NoteOrder, SessionNoteFilter, SessionNoteRow};
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 fn on(patch: Value) -> FleetDefinition {
     let mut value = complete();
@@ -212,7 +214,7 @@ async fn the_runs_part_is_one_note_in_the_coordinators_notebook_written_once() -
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let facts = facts();
     let def = on(json!({}));
     registered_seats(&persist, &[coordinator()]).await?;
@@ -241,7 +243,7 @@ async fn a_seat_that_has_not_registered_gets_no_run_note_and_no_error() -> anyho
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let facts = facts();
     let def = on(json!({}));
     assert_eq!(
@@ -260,7 +262,7 @@ async fn a_tasks_part_is_a_note_in_its_seats_notebook_found_again_by_its_tags() 
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let facts = facts();
     let def = seated(json!({}));
     let seat = Uuid::from_u128(11);
@@ -288,7 +290,7 @@ async fn a_changed_task_is_a_new_version_naming_the_old_note_and_the_seat_gets_o
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut facts = facts();
     facts.run_id = "fleet-notes-versions-1".into();
     let seat = Uuid::from_u128(11);
@@ -326,7 +328,7 @@ async fn a_changed_rule_is_a_new_run_version_and_every_open_seat_is_mailed_the_d
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut facts = facts();
     facts.run_id = "fleet-notes-versions-2".into();
     let seat = Uuid::from_u128(11);
@@ -357,12 +359,22 @@ async fn a_brief_note_is_an_event_in_the_change_record_only_while_the_toggle_is_
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let mut facts = facts();
     facts.run_id = "fleet-notes-events".into();
     let seat = Uuid::from_u128(11);
     registered_seats(&persist, &[coordinator(), seat]).await?;
-    persist.upsert_project_returning_id("/srv/project").await?;
+    seed_project(persist.pool(), "/srv/project").await?;
+    seed_run(&persist, &facts.run_id).await?;
+    let fleet = persist
+        .fleet()
+        .insert_fleet(&new_fleet("notes-events", "/srv/project"))
+        .await?;
+    sqlx::query("UPDATE launch.fleets SET run_id = $2 WHERE fleet_uuid = $1")
+        .bind(fleet.fleet_uuid)
+        .bind(&facts.run_id)
+        .execute(persist.pool())
+        .await?;
     let def = seated(json!({}));
     let everything = ChangeQuery::everything_after("/srv/project", 0, 50);
 

@@ -109,7 +109,7 @@ async fn a_fresh_db_gets_one_current_bundle_per_steerer_plus_the_two_judges() ->
             .is_some_and(|p| p.starts_with("You are a turn-outcome judge.")),
         "the compiled prompt is stored whole"
     );
-    let ids = stack.state.settings_overlay.load().bundles.clone();
+    let ids = stack.state.in_force.settings().bundles.clone();
     assert_eq!(ids.turn_judge, turn_judge["id"].as_i64());
     stack.finish().await
 }
@@ -204,7 +204,7 @@ async fn stamped_writers_carry_their_bundle_ids() -> anyhow::Result<()> {
     .bind(project_id)
     .fetch_one(persist.pool())
     .await?;
-    let bundle = stack.state.settings_overlay.load().bundles.session_judge;
+    let bundle = stack.state.in_force.settings().bundles.session_judge;
     let verdict_id = mike::store::persistence::judge::insert_session_verdict(
         persist.pool(),
         mike::store::persistence::judge::SessionVerdictInsert {

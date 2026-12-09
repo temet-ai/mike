@@ -161,7 +161,7 @@ pub async fn get_changes(
     State(state): State<BaseState>,
     Query(query): Query<ChangesQuery>,
 ) -> Result<Json<Value>, ChangesError> {
-    if !state.feature_toggle_overlay.load().change_record {
+    if !state.in_force.toggles().change_record {
         return Ok(Json(
             json!({"recording": false, "message": CHANGE_RECORD_OFF}),
         ));
@@ -185,7 +185,7 @@ pub async fn get_changes(
             let answer = answers::feed(persist, &resolved.checkout, answers::FEED_LINES).await?;
             serde_json::to_value(answer).map_err(|e| ChangesError::Invalid(e.to_string()))?
         }
-        View::Tail if !state.feature_toggle_overlay.load().change_record_tail => {
+        View::Tail if !state.in_force.toggles().change_record_tail => {
             json!({ "lines": [], "tail": false })
         }
         View::Tail => {

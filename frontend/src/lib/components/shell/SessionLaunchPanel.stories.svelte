@@ -83,7 +83,7 @@
 		const canvas = canvasElement;
 		const canvasQ = within(canvasElement);
 
-		const header = await waitFor(() => canvasQ.getByRole('button', { name: /\blaunch\b/i }));
+		const header = await waitFor(() => canvasQ.getByRole('button', { name: /^launch\b/i }));
 		await expect(header).toHaveAttribute('aria-expanded', 'false');
 		await waitFor(() => expect(canvas.textContent).toContain('success'));
 

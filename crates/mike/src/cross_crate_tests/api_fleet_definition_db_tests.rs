@@ -1,6 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
-use crate::store::persistence::test_support::seed_fleet_starting;
+use crate::store::persistence::test_support::{seed_fleet_starting, seed_project};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -26,7 +26,7 @@ impl Harness {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(None);
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -207,6 +207,7 @@ async fn list_omits_definitions_filters_by_project_and_honours_the_limit() -> an
     let Some(h) = Harness::boot().await? else {
         return Ok(());
     };
+    seed_project(h.handle.pool(), "/repo").await?;
     h.create("first").await?;
     h.create("second").await?;
     let (_, other) = h

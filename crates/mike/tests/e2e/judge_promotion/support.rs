@@ -2,7 +2,6 @@ use chrono::Utc;
 use mike::app::inspect_router_on;
 use mike::config::ProxyConfig;
 use mike::state::AppState;
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 use mike::store::persistence::turn_facts::TurnFactsRow;
 use sqlx::PgPool;
@@ -233,7 +232,7 @@ pub(super) async fn promoted(
     mike::llm::reset_global_for_tests();
     let (session_id, turns) = seed_turns(&pool, session_uuid, count).await?;
     next_genuine_message(&pool, session_id).await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let rows: Vec<TurnFactsRow> = turns
         .iter()
         .map(|t| facts_row(*t, session_id, "genuine"))

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use super::egress::{ALLOW_REMOTE_SETTING, permit};
 use super::{DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for};
 
 #[derive(Serialize)]
@@ -46,7 +47,7 @@ impl std::fmt::Debug for EmbeddingService {
 
 impl EmbeddingService {
     pub fn new(config: &EmbeddingConfig) -> Self {
-        let client = reqwest::Client::new();
+        let client = crate::http_client::client("embeddings");
 
         Self {
             inner: Arc::new(Inner {
@@ -105,6 +106,14 @@ impl EmbeddingService {
             "embedding.chunk_max_chars" => {
                 if let Some(v) = value.as_u64() {
                     config.chunk_max_chars = v.max(1) as usize;
+                    true
+                } else {
+                    false
+                }
+            }
+            ALLOW_REMOTE_SETTING => {
+                if let Some(v) = value.as_bool() {
+                    config.allow_remote = v;
                     true
                 } else {
                     false
@@ -221,6 +230,7 @@ impl EmbeddingService {
         config: &EmbeddingConfig,
         texts: &[String],
     ) -> Result<Vec<Vec<f32>>, EmbedError> {
+        permit(config)?;
         let url = format!("{}/embeddings", config.url.trim_end_matches('/'));
         let body = EmbedRequest {
             model: &config.model,

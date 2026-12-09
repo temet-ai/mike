@@ -11,10 +11,8 @@ configuration happens only through the panel's Edit button, which opens the chan
 	import { Button } from '$lib/components/ui/button';
 	import { formatWhen } from '$lib/components/eval/evalReview';
 	import { gateForBundle, inUseBarWords, modelOf, rubricDate, thinkingOf } from './judges';
-	import type { JudgeRole } from './judges';
 
 	interface Props {
-		role: JudgeRole;
 		bundle: BundleDto | null;
 		liveId: number;
 		runs: EvalRunDto[];
@@ -42,9 +40,9 @@ configuration happens only through the panel's Edit button, which opens the chan
 	<div class="band-hd band-hd--static">
 		<h2 class="machine jiu-title">In use now</h2>
 		<span class="jiu-edit">
-			<Button variant="outline" size="sm" disabled={!canEdit} onclick={onEdit}
-				><Pencil aria-hidden="true" />Edit</Button
-			>
+			<Button variant="outline" size="sm" disabled={!canEdit} onclick={onEdit}>
+				<Pencil aria-hidden="true" />Edit
+			</Button>
 		</span>
 	</div>
 	<div class="band-body">

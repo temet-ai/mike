@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::{FleetRow, NewFleet};
 use crate::store::persistence::PersistError;
+use crate::store::persistence::project_state::mark_scope_writer;
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn ensure_fleet_comms_thread(
@@ -23,17 +24,23 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
 
     pub async fn insert_fleet(self, new: &NewFleet) -> Result<FleetRow, PersistError> {
         crate::metrics::time_db("launch_insert_fleet", async move {
+            let scope = self.scope_of_path(&new.project_path).await?;
+            let mut tx = self.pool.begin().await?;
+            mark_scope_writer(&mut tx).await?;
             let row = sqlx::query_file_as!(
                 FleetRow,
                 "src/store/persistence/fleet/insert_fleet.sql",
                 new.slug,
                 new.project_path,
+                scope.project_id,
+                scope.location_uuid,
                 new.definition,
                 new.missing,
                 new.created_by,
             )
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await?;
+            tx.commit().await?;
             self.fleets_changed();
             Ok(row)
         })

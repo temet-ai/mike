@@ -1,5 +1,4 @@
 pub mod client_served;
-pub mod judge;
 pub mod recap;
 pub mod reminder_dispatch;
 pub mod unqueued_mail;
@@ -21,7 +20,6 @@ pub async fn drain(
     state: &AppState,
     session_id: &str,
     turn_origin: &TurnOrigin,
-    human_prompt: &str,
     bk: &mut InjectBookkeeping<'_>,
     manifest: &mut ManifestBuilder,
 ) -> Vec<SystemReminder> {
@@ -30,10 +28,6 @@ pub async fn drain(
     }
 
     let mut injected_list: Vec<SystemReminder> = Vec::new();
-
-    if let Some(reminder) = run_same_request_judge(state, session_id, human_prompt, bk).await {
-        injected_list.push(reminder);
-    }
 
     if recap::is_away_recap_call(bk.post_filter_body.as_ref()) {
         return injected_list;
@@ -173,29 +167,6 @@ fn nothing_injected_reason(pending: usize, gate_suppressed: &[&'static str]) -> 
     } else {
         "steerer_reminders_deferred"
     }
-}
-
-async fn run_same_request_judge(
-    state: &AppState,
-    session_id: &str,
-    human_prompt: &str,
-    bk: &mut InjectBookkeeping<'_>,
-) -> Option<SystemReminder> {
-    let reminder = judge::judge_turn_close_before_drain(state, session_id, human_prompt).await?;
-    if crate::reminders::inject::inject_system_reminder(&reminder, bk) {
-        return Some(reminder);
-    }
-    tracing::warn!(
-        session_id = %session_id,
-        source = ?reminder.source,
-        "same-request steerer fire failed to inject — enqueued for the next drain"
-    );
-    state
-        .store
-        .write()
-        .await
-        .enqueue_reminder(session_id, reminder);
-    None
 }
 
 fn mailbox_skip_count(pending: &[SystemReminder], max_per_turn: usize) -> usize {

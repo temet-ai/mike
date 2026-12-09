@@ -18,7 +18,6 @@
 
 	const LABEL_GUTTER_PX = 88;
 	const rowsInUse = $derived(markers.reduce((rows, marker) => Math.max(rows, marker.row + 1), 1));
-	const ROW_PITCH_PX = 40;
 	const NEAR_PLAYHEAD_MS = 500;
 
 	function formatClockHMS(ms: number): string {
@@ -30,7 +29,8 @@
 
 <div
 	class="flow-markers"
-	style="width: {width + LABEL_GUTTER_PX}px; height: {rowsInUse * ROW_PITCH_PX + 34}px;"
+	style="width: {width +
+		LABEL_GUTTER_PX}px; height: calc({rowsInUse} * var(--flow-marker-pitch) + 34px);"
 >
 	{#each markers as marker (marker.id)}
 		{@const clock = formatClockHMS(marker.atMs)}
@@ -41,8 +41,9 @@
 			class="flow-markers__marker"
 			class:flow-markers__marker--active={active}
 			class:flow-markers__marker--flip={flips}
-			style="left: {LABEL_GUTTER_PX + marker.x + (flips ? 1 : 0)}px; top: {marker.row *
-				ROW_PITCH_PX}px;"
+			style="left: {LABEL_GUTTER_PX +
+				marker.x +
+				(flips ? 1 : 0)}px; top: calc({marker.row} * var(--flow-marker-pitch));"
 			aria-label={`Seek to ${marker.label} at ${clock}`}
 			onclick={() => onSeek(marker.atMs)}
 			onpointerenter={() => (hovered = marker.id)}
@@ -58,8 +59,15 @@
 </div>
 
 <style>
+	/* A row holds the tick, the label and the clock, with air before the next row's tick. */
 	.flow-markers {
+		--flow-marker-pitch: 52px;
 		position: relative;
+	}
+	@media (max-width: 47.999rem) {
+		.flow-markers {
+			--flow-marker-pitch: 64px;
+		}
 	}
 	.flow-markers__marker {
 		position: absolute;
@@ -84,15 +92,21 @@
 		height: 10px;
 		background: var(--border-strong);
 	}
+	.flow-markers__label,
+	.flow-markers__clock {
+		position: relative;
+		z-index: 1;
+		background: var(--surface-card);
+	}
 	.flow-markers__label {
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		white-space: nowrap;
 	}
 	.flow-markers__clock {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		white-space: nowrap;
 	}

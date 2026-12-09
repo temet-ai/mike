@@ -1,7 +1,6 @@
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch::LinkOutcome;
 
 use crate::test_db::TestDb;
@@ -14,7 +13,7 @@ async fn link_channel_to_session_linked_once_then_already_linked_or_no_channel()
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session = Uuid::new_v4();
     let other = Uuid::new_v4();
     let cse_absent = format!("cse_absent_{}", Uuid::new_v4());
@@ -90,7 +89,7 @@ async fn link_channel_to_session_existing_cwd_is_kept() -> anyhow::Result<()> {
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let session = Uuid::new_v4();
     let cse_cwd = format!("cse_cwd_{}", Uuid::new_v4());
     sqlx::query("INSERT INTO remote_control.channels (cse_id, local_cwd) VALUES ($1, '/recorded')")

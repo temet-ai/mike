@@ -118,7 +118,7 @@
 		display: block;
 		padding: 12px 14px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: none;
 		transition: color 0.14s;

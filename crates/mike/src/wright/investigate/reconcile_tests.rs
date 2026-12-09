@@ -3,7 +3,7 @@ use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 use super::context::{Machine, Program};
-use super::reconcile::{GRACE, Liveness, Verdict, judge, reconcile};
+use super::reconcile::{GRACE, Liveness, Verdict, judge, reconcile, settle};
 use super::test_support::{HOST, Rig};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::wright::{Inserted, LiveRun, NewInvestigation};
@@ -23,6 +23,8 @@ fn row(state: &str, host: &str, pid: Option<i32>, deadline_in: Duration) -> Live
         machine_uuid: None,
         pid,
         deadline_at: Utc::now() + deadline_in,
+        machine_down: false,
+        machine_restarted: false,
     }
 }
 
@@ -92,6 +94,15 @@ fn investigate_judge_waits_for_another_machine_until_deadline_and_grace() {
 }
 
 async fn insert(persist: &PersistHandle, host: &str, pid: i32) -> anyhow::Result<Inserted> {
+    insert_on(persist, host, None, pid).await
+}
+
+async fn insert_on(
+    persist: &PersistHandle,
+    host: &str,
+    machine_uuid: Option<Uuid>,
+    pid: i32,
+) -> anyhow::Result<Inserted> {
     Ok(persist
         .web()
         .insert_wright_run(&NewInvestigation {
@@ -99,7 +110,7 @@ async fn insert(persist: &PersistHandle, host: &str, pid: i32) -> anyhow::Result
             problem_id: None,
             session_uuid: Uuid::new_v4(),
             host,
-            machine_uuid: None,
+            machine_uuid,
             owner_pid: pid,
             followup_id: None,
         })
@@ -162,5 +173,108 @@ async fn investigate_live_row_of_another_machine_blocks_a_start() -> anyhow::Res
         insert(persist, HOST, 1).await?,
         Inserted::Started { .. }
     ));
+    rig.cleanup().await
+}
+
+#[tokio::test]
+async fn settle_counts_live_rows_it_keeps_so_the_worker_watches_them() -> anyhow::Result<()> {
+    let rig = Rig::boot(Program::Claude).await?;
+    let persist = &rig.ctx.persist;
+    assert_eq!(settle(persist, &me()).await?.kept, 0);
+    let Inserted::Started { id, .. } = insert(persist, "other-host", 4242).await? else {
+        anyhow::bail!("the first start was refused");
+    };
+    let kept = settle(persist, &me()).await?;
+    assert_eq!((kept.done.len(), kept.kept), (0, 1));
+    sqlx::query(
+        "UPDATE wright.investigations SET deadline_at = now() - interval '1 hour' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(persist.pool())
+    .await?;
+    let ended = settle(persist, &me()).await?;
+    assert_eq!((ended.done, ended.kept), (vec![id], 0));
+    rig.cleanup().await
+}
+
+async fn other_machine(
+    persist: &PersistHandle,
+    boot_started_secs_ago: i64,
+    beat_secs_ago: Option<i64>,
+) -> anyhow::Result<Uuid> {
+    let machine = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
+        .bind(machine)
+        .bind(format!("other-{machine}"))
+        .execute(persist.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO state.boots (machine_uuid, boot_generation, db_tier, started_at, heartbeat_at)
+         VALUES ($1, $2, 'shared', now() - make_interval(secs => $3), now() - make_interval(secs => $4))",
+    )
+    .bind(machine)
+    .bind(Uuid::new_v4())
+    .bind(f64::from(u32::try_from(boot_started_secs_ago)?))
+    .bind(
+        beat_secs_ago
+            .map(|secs| u32::try_from(secs).map(f64::from))
+            .transpose()?,
+    )
+    .execute(persist.pool())
+    .await?;
+    Ok(machine)
+}
+
+async fn started_run_on(persist: &PersistHandle, machine: Uuid) -> anyhow::Result<i64> {
+    let Inserted::Started { id, .. } =
+        insert_on(persist, "other-host", Some(machine), 4242).await?
+    else {
+        anyhow::bail!("the start was refused");
+    };
+    sqlx::query(
+        "UPDATE wright.investigations SET started_at = now() - interval '10 minutes' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(persist.pool())
+    .await?;
+    Ok(id)
+}
+
+#[tokio::test]
+async fn wright_reconcile_settles_run_of_restarted_or_down_machine() -> anyhow::Result<()> {
+    let rig = Rig::boot(Program::Claude).await?;
+    let persist = &rig.ctx.persist;
+
+    let beating = other_machine(persist, 3600, Some(30)).await?;
+    let kept = started_run_on(persist, beating).await?;
+    assert!(reconcile(persist, &me()).await?.is_empty());
+    sqlx::query(
+        "UPDATE wright.investigations SET state = 'finished', ended_at = now() WHERE id = $1",
+    )
+    .bind(kept)
+    .execute(persist.pool())
+    .await?;
+
+    let restarted = other_machine(persist, 60, Some(30)).await?;
+    let run = started_run_on(persist, restarted).await?;
+    assert_eq!(reconcile(persist, &me()).await?, vec![run]);
+    let (_, reason) = state_of(persist, run).await?;
+    assert!(reason.is_some_and(|r| r.contains("restarted")));
+
+    let older_build = other_machine(persist, 60, None).await?;
+    let kept = started_run_on(persist, older_build).await?;
+    assert!(reconcile(persist, &me()).await?.is_empty());
+    sqlx::query(
+        "UPDATE wright.investigations SET state = 'finished', ended_at = now() WHERE id = $1",
+    )
+    .bind(kept)
+    .execute(persist.pool())
+    .await?;
+
+    let down = other_machine(persist, 3600, Some(240)).await?;
+    let run = started_run_on(persist, down).await?;
+    assert_eq!(reconcile(persist, &me()).await?, vec![run]);
+    let (_, reason) = state_of(persist, run).await?;
+    assert!(reason.is_some_and(|r| r.contains("heartbeat")));
     rig.cleanup().await
 }

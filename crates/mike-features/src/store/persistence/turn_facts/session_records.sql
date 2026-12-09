@@ -7,7 +7,11 @@ SELECT s.id AS session_id, s.last_seen,
        COALESCE(lanes.primary_without_agent_id, 0) AS "primary_without_agent_id!",
        COALESCE(lanes.agent_id_requests, 0) AS "agent_id_requests!",
        COALESCE(lanes.workflow_agent_requests, 0) AS "workflow_agent_requests!",
-       COALESCE(launches.items, '[]'::jsonb) AS "launches!"
+       COALESCE(launches.items, '[]'::jsonb) AS "launches!",
+       s.cwd AS "cwd?",
+       s.flow_admitted_at IS NOT NULL AS "flow!",
+       s.kind AS "kind?",
+       s.kind_rule AS "kind_rule?"
   FROM sessions.sessions s
   JOIN projects.projects p ON p.id = s.project_id
   LEFT JOIN sessions.session_goals g ON g.session_id = s.id

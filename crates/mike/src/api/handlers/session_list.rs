@@ -13,6 +13,13 @@ pub(crate) struct SessionHead {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) originating_operator_prompt: Option<String>,
     pub(crate) prompt_kind_counts: BTreeMap<String, i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) kind: Option<String>,
+    pub(crate) lifecycle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_reason: Option<String>,
 }
 
 pub(crate) async fn get_session_head(
@@ -59,6 +66,10 @@ pub(crate) async fn get_session_head(
         newest_request_number: row.newest_request_number.map(|n| n as u64),
         originating_operator_prompt: row.originating_operator_prompt,
         prompt_kind_counts,
+        kind: row.kind,
+        lifecycle: row.lifecycle,
+        ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
+        ended_reason: row.ended_reason,
     }))
 }
 
@@ -87,11 +98,7 @@ async fn run_list_sessions_query(
     Vec<crate::store::persistence::rehydrate::SessionSummaryRow>,
     crate::store::persistence::PersistError,
 > {
-    let project_filter = params
-        .project
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
+    let project_filter = handle.project_filter(params.project.as_deref()).await?;
     let listing_window = crate::store::persistence::listings::ListingWindow {
         order: params.order.unwrap_or_default(),
         date_from: window.effective_from,
@@ -111,7 +118,7 @@ async fn run_list_sessions_query(
                 &crate::store::persistence::listings::SessionListFilters {
                     search,
                     min_request_count: params.min_request_count,
-                    project: project_filter,
+                    project_id: project_filter,
                     machine: machine_filter,
                 },
                 &listing_window,
@@ -213,6 +220,9 @@ pub(crate) async fn list_sessions(
             rows,
             &field_list,
         )),
+        Err(e @ crate::store::persistence::PersistError::UnknownProject(_)) => {
+            Err(crate::web_base::persist_error_response(e))
+        }
         Err(e) => {
             tracing::warn!(
                 error = %e,

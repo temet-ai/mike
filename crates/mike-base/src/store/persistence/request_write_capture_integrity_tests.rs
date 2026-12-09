@@ -11,7 +11,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
         return Ok(None);
     };
     let db = test_db.acquire_shared().await?;
-    Ok(Some(PersistHandle::connect(&db.database_url).await?))
+    Ok(Some(db.persist().await?))
 }
 
 async fn insert(
@@ -131,14 +131,12 @@ async fn session_with_two_unclaimed_instances(
         })
         .collect();
     insert(handle, &orchestrator, true).await?;
-    handle.create_instances_for_dispatches(session_id).await?;
 
     let session = session_db_id(handle, session_id).await?;
     let instances: Vec<i64> = sqlx::query_scalar(
-        "UPDATE agents.instances
-            SET subagent_persona = $2, first_request_id = NULL, started_at = NULL
-          WHERE session_id = $1
-          RETURNING id",
+        "INSERT INTO agents.instances (session_id, subagent_persona)
+         SELECT $1, $2 FROM generate_series(1, 2)
+         RETURNING id",
     )
     .bind(session)
     .bind(persona)
@@ -277,7 +275,7 @@ async fn request_without_an_agent_id_still_binds_by_persona() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn proxy_tool_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an_operator_turn()
+async fn mike_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an_operator_turn()
 -> anyhow::Result<()> {
     let Some(handle) = shared_handle().await? else {
         return Ok(());
@@ -288,13 +286,13 @@ async fn proxy_tool_followup_of_a_subagent_keeps_its_agent_id_and_never_opens_an
     followup.turn_origin = "subagent".to_string();
     followup.turn_type = "tool_loop".to_string();
     followup.claude_code_agent_id = Some("agent-360".to_string());
-    followup.human_prompt = "proxy tool result for 'mike_session_roster'".to_string();
+    followup.human_prompt = "weasel correction for 'probably'".to_string();
     insert(&handle, &followup, true).await?;
 
     let mut main_lane =
         crate::store::tests::make_test_request(Some(RequestId::from_raw(360_002)), &session_id);
     main_lane.turn_type = "tool_loop".to_string();
-    main_lane.human_prompt = "proxy tool result for 'mike_session_roster'".to_string();
+    main_lane.human_prompt = "weasel correction for 'probably'".to_string();
     insert(&handle, &main_lane, false).await?;
 
     let rows: Vec<(i64, Option<String>, String)> = sqlx::query_as(

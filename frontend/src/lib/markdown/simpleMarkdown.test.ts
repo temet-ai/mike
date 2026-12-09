@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSimpleMarkdown } from './simpleMarkdown';
+import { parseSimpleMarkdown, plainPreview } from './simpleMarkdown';
 
 describe('parseSimpleMarkdown', () => {
 	it('parses a heading', () => {
@@ -113,5 +113,19 @@ describe('parseSimpleMarkdown', () => {
 			},
 			{ kind: 'code', text: 'const x = 1;\nfunction f() {' }
 		]);
+	});
+});
+
+describe('plainPreview', () => {
+	it('drops markdown marks and keeps the words on one line', () => {
+		expect(plainPreview('**The fix:** call `serve` now\n- then [read](https://x.test) it')).toBe(
+			'The fix: call serve now then read it'
+		);
+	});
+
+	it('drops XML-style tags a model wrote around its text', () => {
+		expect(plainPreview('<analysis>\nThe brief came from mike.</analysis> Next step')).toBe(
+			'The brief came from mike. Next step'
+		);
 	});
 });

@@ -16,6 +16,7 @@ pub struct ProjectArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum ProjectCommand {
     Move(MoveArgs),
+    Show(super::project_show::ShowArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -30,6 +31,7 @@ pub async fn run(args: ProjectArgs, overrides: CliOverrides) -> anyhow::Result<(
     let config = crate::config::load(overrides).context("failed to resolve config")?;
     match args.command {
         ProjectCommand::Move(request) => move_location(&config.inspect_listen_addr, request).await,
+        ProjectCommand::Show(request) => super::project_show::run(&config, request).await,
     }
 }
 
@@ -62,7 +64,7 @@ async fn move_location(inspect_addr: &str, request: MoveArgs) -> anyhow::Result<
         .map(|identity| identity.machine_uuid);
     let body = request_body(&request, local_machine)?;
     let url = format!("http://{inspect_addr}/api/projects/locations/move");
-    let response = reqwest::Client::new()
+    let response = mike_base::http_client::client("project-move")
         .post(&url)
         .json(&body)
         .send()

@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_project;
 
 use serde_json::{Value, json};
 
@@ -8,9 +9,10 @@ async fn lesson_topic_survives_the_write_and_filters_the_read() -> anyhow::Resul
     let Some(proxy) = db_helpers::start_proxy_with_db(&mock.uri()).await? else {
         return Ok(());
     };
-    let (_proxy_url, inspect_url, _shutdown, _pool, test_db) = proxy.into_parts();
+    let (_proxy_url, inspect_url, _shutdown, pool, test_db) = proxy.into_parts();
 
     let project_path = "test-lesson-topic";
+    seed_project(&pool, project_path).await?;
     let client = reqwest::Client::new();
 
     let with_topic = client

@@ -14,14 +14,23 @@ const ENVELOPE_EXTRAS: [&str; 2] = ["window_note", "next_cursor"];
 fn extra_arguments(tool: &str) -> Map<String, Value> {
     let extra = match tool {
         "get_request_body" => json!({"id": 1}),
-        "write_session_note" | "list_session_notes" => json!({"session_id": "x"}),
+        "write_session_note"
+        | "list_session_notes"
+        | "get_session_messages"
+        | "get_session_threads"
+        | "ack_session_message"
+        | "verify_session_message"
+        | "verify_message_read"
+        | "workspace_heartbeat" => json!({"session_id": "x"}),
         "get_prompt_composition" => json!({"id": "x"}),
         "list_supplied_items" => json!({"request_id": 1}),
         "wright_checks" => json!({"action": "list"}),
         "define_fleet" => json!({"slug": "x", "project_path": "x"}),
         "fleet_report" => json!({"exercised": {"command": "x", "exit": 0, "output_ref": "x"}}),
         "fleet_decide" => json!({"evidence_read": ["x"]}),
-        "send_session_message" => json!({"to": "x"}),
+        "send_session_message" => {
+            json!({"to": "x", "from": "00000000-0000-4000-8000-000000000001"})
+        }
         "ask" | "answer" | "decline" => json!({"from": "x"}),
         "work_thread_list"
         | "work_thread_get"

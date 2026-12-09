@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
+	import { folderName } from '$lib/sessionName';
 	import { SearchX } from '@lucide/svelte';
 	import { revealSections } from '$lib/actions/reveal';
 	import { discloseHeight } from '$lib/components/ui/motion';
@@ -19,7 +21,6 @@
 	import type { SessionSummary, UnifiedTextMatch, SearchMatchSnippet } from '$lib/types';
 	import PageIntro from '$lib/components/shared/PageIntro.svelte';
 	import SearchField from '$lib/components/shared/SearchField.svelte';
-	import OverviewBand from '$lib/components/shared/OverviewBand.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import EmptyStateOnboarding from '$lib/components/shared/EmptyStateOnboarding.svelte';
 	import FilteredEmptyState from '$lib/components/shared/FilteredEmptyState.svelte';
@@ -28,6 +29,8 @@
 	import TimeSpentPanel from '$lib/components/sessions/TimeSpentPanel.svelte';
 	import { createDetailMetricsLoader } from '$lib/components/sessions/detailMetrics.svelte';
 	import { listProjects } from '$lib/api';
+	import { isPseudoProjectPath } from '$lib/components/sessions/projectGroupName';
+	import { createProjectNaming } from '$lib/components/sessions/projectNaming.svelte';
 	import ProjectSessionGroup, {
 		type ProjectGroupRow
 	} from '$lib/components/sessions/ProjectSessionGroup.svelte';
@@ -242,6 +245,7 @@
 	});
 
 	interface SearchProjectGroupRow {
+		pathHidden: boolean;
 		key: string;
 		project: string;
 		isUngrouped: boolean;
@@ -250,6 +254,9 @@
 		rows: SearchResultRow[];
 		colorClass: string;
 	}
+
+	const naming = createProjectNaming();
+	const groupName = naming.groupName;
 
 	const searchProjectRows = $derived.by((): SearchProjectGroupRow[] => {
 		if (searchResultRows.length === 0) return [];
@@ -281,14 +288,14 @@
 		});
 		return entries.map((entry, idx) => {
 			const isUngrouped = entry.key === UNGROUPED_KEY;
-			const segs = isUngrouped ? [] : entry.label.split('/').filter(Boolean);
-			const name = isUngrouped ? 'Ungrouped' : (segs[segs.length - 1] ?? entry.label);
+			const name = isUngrouped ? 'Ungrouped' : groupName(entry.label);
 			return {
 				key: entry.key,
 				project: entry.label,
 				isUngrouped,
 				name,
 				path: isUngrouped ? '' : entry.label,
+				pathHidden: isPseudoProjectPath(entry.label),
 				rows: entry.rows,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'
@@ -307,14 +314,11 @@
 
 	let matchExpandedIds = $state<Set<string>>(new Set());
 	function toggleMatchExpand(id: string): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment below, not in-place mutation
-		const next = new Set(matchExpandedIds);
-		if (next.has(id)) {
-			next.delete(id);
-		} else {
-			next.add(id);
-		}
-		matchExpandedIds = next;
+		matchExpandedIds = new Set(
+			matchExpandedIds.has(id)
+				? [...matchExpandedIds].filter((v) => v !== id)
+				: [...matchExpandedIds, id]
+		);
 	}
 
 	const UNGROUPED_KEY = '__ungrouped__';
@@ -333,14 +337,14 @@
 
 		return groupByProject(source).map((group, idx) => {
 			const isUngrouped = group.sessions[0]?.project === null;
-			const segs = isUngrouped ? [] : group.project.split('/').filter(Boolean);
-			const name = isUngrouped ? 'Ungrouped' : (segs[segs.length - 1] ?? group.project);
+			const name = isUngrouped ? 'Ungrouped' : groupName(group.project);
 			return {
 				key: isUngrouped ? UNGROUPED_KEY : group.project.toLowerCase(),
 				project: group.project,
 				isUngrouped,
 				name,
 				path: isUngrouped ? '' : group.project,
+				pathHidden: isPseudoProjectPath(group.project),
 				sessions: group.sessions,
 				colorClass: isUngrouped
 					? 'ssn-chip--muted'
@@ -387,6 +391,15 @@
 			});
 	});
 
+	function count(n: number, noun: string): string {
+		return `${n} ${noun}${n === 1 ? '' : 's'}`;
+	}
+	const countLine = $derived(
+		isSearchMode
+			? `${count(matchedSessionIds.size, 'session')} matched · ${count(searchProjectRows.length, 'project')}`
+			: `${count(sessions.length, 'session')} loaded · ${count(projectRows.length, 'project')}`
+	);
+
 	const detailMetricsLoader = createDetailMetricsLoader();
 	const detailMetrics = $derived(detailMetricsLoader.metrics);
 	const scheduleDetailLoad = detailMetricsLoader.scheduleLoad;
@@ -407,12 +420,14 @@
 			<PageIntro
 				title="Sessions"
 				level="h1"
-				description="Pick a project, open a session, follow the conversation."
+				description={countLine}
+				hint="Search a title, session ID, or anything said in a conversation. Expand a project to explore its history."
 			>
 				{#snippet actions()}
 					<div class="ssn-toolbar" data-slot="sessions-toolbar">
 						<SearchField
 							bind:value={filterQuery}
+							class="ssn-search"
 							label="Search sessions or content"
 							placeholder="Search sessions or content"
 						/>
@@ -420,41 +435,15 @@
 							<Tooltip
 								text="Matches session title/id, conversation (operator prompts + assistant replies), and raw response bodies (tool results, thinking blocks, everything else captured)."
 							>
-								<span class="ssn-search-scope" data-motion="hover"
-									>titles · conversation · bodies</span
-								>
+								<span class="ssn-search-scope" data-motion="hover">
+									titles · conversation · bodies
+								</span>
 							</Tooltip>
 						{/if}
 					</div>
 				{/snippet}
 			</PageIntro>
 		</div>
-		<div data-reveal>
-			{#if isSearchMode}
-				<OverviewBand
-					label="Search result scope"
-					facts={[
-						{ label: 'Sessions matched', value: matchedSessionIds.size },
-						{ label: 'Projects matched', value: searchProjectRows.length }
-					]}
-				>
-					Matching "{trimmedQuery}" against titles, conversation and response bodies. Clear the
-					search to browse every session.
-				</OverviewBand>
-			{:else}
-				<OverviewBand
-					label="Loaded session overview"
-					facts={[
-						{ label: 'Sessions loaded', value: sessions.length },
-						{ label: 'Project groups', value: projectRows.length }
-					]}
-				>
-					Search a title, session ID, or anything said in a conversation. Expand a project to
-					explore its history.
-				</OverviewBand>
-			{/if}
-		</div>
-
 		{#if !isSearchMode}
 			<div class="ssn-time" data-reveal>
 				<TimeSpentPanel scope="list" projects={timeSpentProjects} />
@@ -589,7 +578,12 @@
 			{#if !group.isUngrouped && group.path}
 				<a
 					class="ssn-project-name ssn-project-name--link"
-					href={resolve(`projects/${encodeURIComponent(group.path)}`)}
+					href={resolve(
+						projectHref(
+							group.rows.find((r) => r.session.project_uuid)?.session.project_uuid,
+							group.path
+						)
+					)}
 				>
 					{group.name}
 				</a>
@@ -608,9 +602,9 @@
 					<span class="ssn-project-path">{group.path}</span>
 				{/if}
 				<span class="ssn-project-fill"></span>
-				<span class="ssn-project-meta"
-					>{group.rows.length} match{group.rows.length === 1 ? '' : 'es'}</span
-				>
+				<span class="ssn-project-meta">
+					{group.rows.length} match{group.rows.length === 1 ? '' : 'es'}
+				</span>
 			</button>
 		</div>
 		{#if !collapsed}
@@ -633,6 +627,7 @@
 							onHoverIntent={scheduleDetailLoad}
 							onHoverCancel={cancelDetailLoad}
 							onTogglePin={togglePin}
+							groupNames={[group.name, folderName(group.path)]}
 							matchInfo={row}
 							matchExpanded={matchExpandedIds.has(row.session.id)}
 							onToggleMatchExpand={toggleMatchExpand}
@@ -660,6 +655,9 @@
 	.ssn-head-row {
 		padding: var(--space-5) var(--space-5) var(--space-4);
 		flex-shrink: 0;
+	}
+	.ssn-toolbar :global(.ssn-search) {
+		width: 21rem;
 	}
 	.ssn-toolbar {
 		display: flex;

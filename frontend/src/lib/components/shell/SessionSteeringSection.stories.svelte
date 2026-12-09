@@ -297,7 +297,7 @@
 					<span class="font-mono text-caption text-[var(--text-2)]">3 interventions</span>
 				</div>
 
-				{#each FIRED_INTERVENTIONS as iv}
+				{#each FIRED_INTERVENTIONS as iv (iv.id)}
 					<div
 						class="relative flex min-h-0 flex-col rounded border border-[var(--border-subtle)] {rowSurface(
 							iv.verdict
@@ -316,19 +316,22 @@
 							>
 								{iv.verdict}
 							</span>
-							<span class="font-mono text-sm font-medium text-[var(--status-steering-fg)]"
-								>{iv.steererName}</span
-							>
+							<span class="font-mono text-sm font-medium text-[var(--status-steering-fg)]">
+								{iv.steererName}
+							</span>
 							<span class="ml-auto flex items-center gap-1">
 								<span
 									class="inline-flex items-center rounded border px-1 py-px font-mono font-semibold uppercase"
 									style="font-size: var(--text-micro); {authorityChipStyle(iv.authority)}"
-									>{iv.authority}</span
 								>
+									{iv.authority}
+								</span>
 								<span
 									class="inline-flex items-center rounded border px-1 py-px font-mono font-semibold uppercase"
-									style="font-size: var(--text-micro); {modeChipStyle(iv.mode)}">{iv.mode}</span
+									style="font-size: var(--text-micro); {modeChipStyle(iv.mode)}"
 								>
+									{iv.mode}
+								</span>
 								<span class="font-mono text-caption text-[var(--text-3)]">{iv.time}</span>
 							</span>
 						</div>
@@ -340,8 +343,9 @@
 								→ request <button
 									type="button"
 									class="text-[var(--text-2)] underline decoration-[var(--border-default)] underline-offset-1"
-									>#{iv.sentRequestId}</button
 								>
+									#{iv.sentRequestId}
+								</button>
 							</p>
 						{/if}
 					</div>
@@ -360,12 +364,12 @@
 			<div class="max-w-2xl space-y-1">
 				<div class="mb-3 flex items-center gap-2">
 					<span class="panel-subhd">Steering activity</span>
-					<span class="font-mono text-caption text-[var(--text-2)]"
-						>2 fired · 4 other evaluations</span
-					>
+					<span class="font-mono text-caption text-[var(--text-2)]">
+						2 fired · 4 other evaluations
+					</span>
 				</div>
 
-				{#each ALL_VERDICT_INTERVENTIONS as iv}
+				{#each ALL_VERDICT_INTERVENTIONS as iv (iv.id)}
 					<div
 						class="relative flex min-h-0 flex-col rounded border border-[var(--border-subtle)] {rowSurface(
 							iv.verdict
@@ -390,13 +394,15 @@
 								class="font-mono text-sm font-medium"
 								style="color: {iv.verdict === 'fired'
 									? 'var(--status-steering-fg)'
-									: 'var(--text-2)'}">{iv.steererName}</span
+									: 'var(--text-2)'}"
 							>
+								{iv.steererName}
+							</span>
 							<span class="ml-auto flex items-center gap-1.5">
 								{#if iv.confidence !== null}
-									<span class="font-mono text-caption text-[var(--text-3)]"
-										>{iv.confidence.toFixed(2)}</span
-									>
+									<span class="font-mono text-caption text-[var(--text-3)]">
+										{iv.confidence.toFixed(2)}
+									</span>
 								{/if}
 								<span class="font-mono text-caption text-[var(--text-3)]">{iv.time}</span>
 							</span>
@@ -418,7 +424,7 @@
 				All verdict types — visual weight hierarchy
 			</p>
 			<div class="max-w-2xl space-y-1">
-				{#each ALL_VERDICT_INTERVENTIONS as iv}
+				{#each ALL_VERDICT_INTERVENTIONS as iv (iv.id)}
 					<div
 						class="relative flex min-h-0 flex-wrap items-center gap-2 rounded border border-[var(--border-subtle)] {rowSurface(
 							iv.verdict
@@ -441,12 +447,14 @@
 							class="font-mono text-sm"
 							style="color: {iv.verdict === 'fired'
 								? 'var(--status-steering-fg)'
-								: 'var(--text-2)'}">{iv.steererName}</span
+								: 'var(--text-2)'}"
 						>
+							{iv.steererName}
+						</span>
 						{#if iv.confidence !== null}
-							<span class="font-mono text-caption text-[var(--text-3)]"
-								>conf {iv.confidence.toFixed(2)}</span
-							>
+							<span class="font-mono text-caption text-[var(--text-3)]">
+								conf {iv.confidence.toFixed(2)}
+							</span>
 						{/if}
 						<span class="ml-auto font-mono text-caption text-[var(--text-3)]">{iv.time}</span>
 					</div>
@@ -485,7 +493,7 @@
 >
 	{#snippet template()}
 		<div class="bg-[var(--surface-bg)] p-6" style="max-width: 760px">
-			<SessionSteeringSection sessionId={LIVE_SESSION} now={Date.now()} embedded />
+			<SessionSteeringSection sessionId={LIVE_SESSION} now={Date.now()} embedded steerers={[]} />
 		</div>
 	{/snippet}
 </Story>
@@ -515,9 +523,9 @@
 						>
 							fired
 						</span>
-						<span class="font-mono text-sm font-medium text-[var(--status-steering-fg)]"
-							>Refocus</span
-						>
+						<span class="font-mono text-sm font-medium text-[var(--status-steering-fg)]">
+							Refocus
+						</span>
 						<span class="ml-auto font-mono text-caption text-[var(--text-3)]">08:13:42</span>
 					</div>
 					<p class="font-mono text-sm text-[var(--text-1)] leading-relaxed">

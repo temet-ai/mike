@@ -15,7 +15,7 @@ use crate::store::persistence::wright::{
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub(super) const CHECK: &str = "orphan_launches";
+pub(super) const CHECK: &str = "undelivered_mail";
 pub(super) const REPO: &str = "temet-ai/mike";
 pub(super) const QUIET_PROBE: &str = "0.10 0.20 0.30 1/200 999\n8\n";
 pub(super) const BUSY_PROBE: &str = "12.50 9.00 8.00 9/200 999\n8\n";
@@ -122,6 +122,7 @@ pub(super) fn remote_fixer() -> Fixer {
 pub(super) struct Env {
     pub(super) db: TestDbHandle,
     pub(super) persist: PersistHandle,
+    pub(super) infra: Uuid,
     run: i64,
 }
 
@@ -130,7 +131,7 @@ impl Env {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let run = sqlx::query_scalar(
             "INSERT INTO wright.check_runs (check_name, source, cadence, started_at, outcome)
              VALUES ($1, 'capture_db', 'regular', now(), 'fail') RETURNING id",
@@ -138,7 +139,18 @@ impl Env {
         .bind(CHECK)
         .fetch_one(persist.pool())
         .await?;
-        Ok(Self { db, persist, run })
+        let infra = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, $2)")
+            .bind(infra)
+            .bind("infra")
+            .execute(persist.pool())
+            .await?;
+        Ok(Self {
+            db,
+            persist,
+            infra,
+            run,
+        })
     }
 
     pub(super) fn ctx<R, S>(&self, runner: R, sessions: S) -> FollowupContext<R, S> {
@@ -169,7 +181,7 @@ impl Env {
         let (problem, finding): (i64, i64) = sqlx::query_as(
             "WITH p AS (
                  INSERT INTO wright.problems (check_name, source, scope, resource, state)
-                 VALUES ($1, 'capture_db', 'launch', gen_random_uuid()::text, 'open') RETURNING id
+                 VALUES ($1, 'capture_db', 'mail', gen_random_uuid()::text, 'open') RETURNING id
              ), e AS (
                  INSERT INTO wright.episodes (problem_id, opened_by_run, last_seen_run, evidence)
                  SELECT id, $2, $2, '{}'::jsonb FROM p RETURNING id, problem_id
@@ -224,7 +236,7 @@ impl Env {
         anyhow::ensure!(
             self.persist
                 .web()
-                .mark_wright_followup_handed_off(id, Uuid::new_v4(), "infra")
+                .mark_wright_followup_handed_off(id, Uuid::new_v4(), self.infra)
                 .await?
         );
         Ok(id)
@@ -238,7 +250,7 @@ impl Env {
             .ensure_wright_fix_batch(
                 today,
                 &format!("wright/fixes-{today}"),
-                &format!("/srv/mike/.claude/worktrees/wright-fixes-{today}"),
+                "/srv/mike/.claude/worktrees/wright-fixes",
                 None,
             )
             .await?)

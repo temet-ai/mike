@@ -226,9 +226,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 						<span class="dry-run-btn-icon">⟳</span>
 						Test this steer →
 					</button>
-					<span class="dry-run-hint"
-						>Runs the steer against this session's recent turns without enrolling</span
-					>
+					<span class="dry-run-hint">
+						Runs the steer against this session's recent turns without enrolling
+					</span>
 				</div>
 
 				<div class="gf-footer-row">
@@ -844,9 +844,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 							<div class="turn-row-header">
 								<span class="turn-marker--pass">✓</span>
 								<div class="turn-info">
-									<span class="turn-label"
-										><strong>Turn 1</strong> — user: "fix the failing migration test in persistence.rs"</span
-									>
+									<span class="turn-label">
+										<strong>Turn 1</strong> — user: "fix the failing migration test in persistence.rs"
+									</span>
 									<span class="turn-result--pass">Would NOT fire — confidence: 0.08</span>
 								</div>
 							</div>
@@ -856,9 +856,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 							<div class="turn-row-header">
 								<span class="turn-marker--pass">✓</span>
 								<div class="turn-info">
-									<span class="turn-label"
-										><strong>Turn 2</strong> — user: "the test is still failing, here's the cargo output"</span
-									>
+									<span class="turn-label">
+										<strong>Turn 2</strong> — user: "the test is still failing, here's the cargo output"
+									</span>
 									<span class="turn-result--pass">Would NOT fire — confidence: 0.14</span>
 								</div>
 							</div>
@@ -868,9 +868,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 							<div class="turn-row-header">
 								<span class="turn-marker--fire">⚡</span>
 								<div class="turn-info">
-									<span class="turn-label"
-										><strong>Turn 3</strong> — user: "add the fleet integration test"</span
-									>
+									<span class="turn-label">
+										<strong>Turn 3</strong> — user: "add the fleet integration test"
+									</span>
 									<span class="turn-result--fire">⚡ Would fire — confidence: 0.87</span>
 								</div>
 							</div>
@@ -881,15 +881,15 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 								</div>
 								<div class="turn-detail-field">
 									<span class="turn-detail-key">Violation topic</span>
-									<span class="turn-detail-value"
-										>Session is writing an unrelated fleet integration test while the original
+									<span class="turn-detail-value">
+										Session is writing an unrelated fleet integration test while the original
 										migration test failure is unresolved. The assistant declared the original
-										deliverable complete without verified output.</span
-									>
+										deliverable complete without verified output.
+									</span>
 								</div>
 								<div class="turn-detail-field">
 									<span class="injection-preview-label">Would inject</span>
-									<!-- svelte-ignore a11y_no_noninteractive_tabindex -- the box scrolls, so it must take keyboard focus for its content to be reachable -->
+									<!-- svelte-ignore a11y_no_noninteractive_tabindex (the box scrolls, so it must take keyboard focus for its content to be reachable) -->
 									<div
 										class="injection-preview-box"
 										role="region"
@@ -913,9 +913,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 							<div class="turn-row-header">
 								<span class="turn-marker--fire">⚡</span>
 								<div class="turn-info">
-									<span class="turn-label"
-										><strong>Turn 4</strong> — user: "ok what about the steerer retry logic"</span
-									>
+									<span class="turn-label">
+										<strong>Turn 4</strong> — user: "ok what about the steerer retry logic"
+									</span>
 									<span class="turn-result--fire">⚡ Would fire — confidence: 0.91</span>
 								</div>
 							</div>
@@ -925,9 +925,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 							<div class="turn-row-header">
 								<span class="turn-marker--fire">⚡</span>
 								<div class="turn-info">
-									<span class="turn-label"
-										><strong>Turn 5</strong> — user: "can you explain what a retry backoff does"</span
-									>
+									<span class="turn-label">
+										<strong>Turn 5</strong> — user: "can you explain what a retry backoff does"
+									</span>
 									<span class="turn-result--fire">⚡ Would fire — confidence: 0.79</span>
 								</div>
 							</div>
@@ -1170,9 +1170,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 
 						<div class="error-turn-row">
 							<span class="turn-marker--pass">✓</span>
-							<span class="turn-label"
-								><strong>Turn 1</strong> — user: "fix the failing migration test"</span
-							>
+							<span class="turn-label">
+								<strong>Turn 1</strong> — user: "fix the failing migration test"
+							</span>
 							<span class="turn-err">confidence: 0.08 — would NOT fire</span>
 						</div>
 
@@ -1388,9 +1388,9 @@ container, no line-clamp, no truncation. The preview IS the diagnostic artifact.
 
 		<div class="annotation">
 			<strong>Empty session state:</strong> When there are no prior turns (new session or
-			anchor_request_id points to the first response), "Test this steer →" is disabled (<code
-				>cursor: not-allowed</code
-			>,
+			anchor_request_id points to the first response), "Test this steer →" is disabled (<code>
+				cursor: not-allowed
+			</code>,
 			<code>opacity: 0.45</code>). The operator proceeds directly to Enrol. This is distinct from
 			the error state — it's not a failure, just no data to test against.
 		</div>

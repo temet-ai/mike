@@ -24,15 +24,25 @@ async fn handle_with_project(
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .define_knowledge_project("import tests", Uuid::new_v4())
         .await?;
-    for root in [repo, "/Users/vimes/projects/temet/temet-proxy"] {
-        handle
-            .add_checkout_location(Uuid::new_v4(), "test machine", root, project.id)
-            .await?;
-    }
+    let machine = Uuid::new_v4();
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
+    handle.set_host_machine(machine);
+    sqlx::query(
+        "INSERT INTO projects.locations(project_id, machine_uuid, root_path, replacement_done_at)
+         SELECT $1, $2, root, now() FROM unnest($3::text[]) AS root",
+    )
+    .bind(project.id)
+    .bind(machine)
+    .bind(vec![
+        repo.to_string(),
+        "/Users/vimes/projects/temet/temet-proxy".to_string(),
+    ])
+    .execute(handle.pool())
+    .await?;
     Ok(Some((db, handle, project.id)))
 }
 

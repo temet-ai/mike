@@ -8,25 +8,22 @@
 	import { onMount } from 'svelte';
 	import { onApiCacheUpdate } from '$lib/stores/cache/apiCache.svelte';
 	import FeatureToggleRow from '$lib/components/settings/FeatureToggleRow.svelte';
+	import BudgetSharesGrid from '$lib/components/settings/BudgetSharesGrid.svelte';
 	import SettingRow from '$lib/components/settings/SettingRow.svelte';
+	import { groupMark, type GroupMark } from '$lib/settings/settingApplies';
 	import SettingsSection from '$lib/components/settings/SettingsSection.svelte';
 	import CapabilityPanel from '$lib/components/settings/CapabilityPanel.svelte';
+	import ProviderModelsGrid from '$lib/components/settings/ProviderModelsGrid.svelte';
 	import LaunchBackendValidationCard from '$lib/components/settings/LaunchBackendValidationCard.svelte';
-	import CompressionForwardingState from '$lib/components/settings/CompressionForwardingState.svelte';
-	import HelpHint from '$lib/components/shared/HelpHint.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '$lib/api';
 	import { getFeatures, getSettings, patchFeature, patchSetting } from '$lib/api/settings';
-	import type {
-		FeatureDto,
-		CompressionEffective,
-		SettingMeta,
-		SettingValue
-	} from '$lib/api/settings';
+	import type { FeatureDto, SettingMeta, SettingValue } from '$lib/api/settings';
 	import { getCapabilities } from '$lib/api/capabilities';
 	import type { CapabilityRow } from '$lib/api/capabilities';
 	import type { SettingsPageData } from './+page';
+	import { SETTING_COPY } from '$lib/settings/settingCopy';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import type { OtherPageHref } from '$lib/settings/featureCopy';
 
@@ -51,9 +48,7 @@
 	let loadError = $state<string | null>(null);
 	let pageLoading = $state(true);
 	let settings = $state<SettingMeta[]>([]);
-	let fileReadCompressionEffective = $state<CompressionEffective | null>(null);
-	let shellOutputCompressionEffective = $state<CompressionEffective | null>(null);
-	let settingQuery = $state('');
+	let settingQuery = $derived(data.find ?? '');
 	const normalizedQuery = $derived(settingQuery.trim().toLowerCase());
 	let settingsLoadError = $state<string | null>(null);
 	let settingsLoading = $state(true);
@@ -71,17 +66,11 @@
 		loadError = data.loadError;
 		pageLoading = false;
 		settings = data.settings ?? [];
-		fileReadCompressionEffective = data.fileReadCompressionEffective;
-		shellOutputCompressionEffective = data.shellOutputCompressionEffective;
 		settingsLoadError = data.settingsLoadError;
 		settingsLoading = false;
 		capabilities = data.capabilities ?? [];
 		capabilitiesLoadError = data.capabilitiesLoadError;
 		capabilitiesLoading = false;
-	});
-
-	$effect(() => {
-		settingQuery = data.find ?? '';
 	});
 
 	onMount(() => {
@@ -133,8 +122,6 @@
 		try {
 			const result = await getSettings();
 			settings = result.settings;
-			fileReadCompressionEffective = result.file_read_compression_effective ?? null;
-			shellOutputCompressionEffective = result.shell_output_compression_effective ?? null;
 		} catch (err) {
 			settingsLoadError = err instanceof ApiError ? err.message : String(err);
 		} finally {
@@ -161,28 +148,11 @@
 		try {
 			const saved = await patchFeature(key, newValue);
 			features = features.map((f) => (f.key === key ? { ...f, ...saved } : f));
-			if (key === 'file_read_compression' || key === 'shell_output_compression')
-				void refreshCompressionEffective();
 		} catch (err) {
 			features = features.map((f) => (f.key === key ? { ...f, enabled: previous } : f));
 			rowError = { ...rowError, [key]: err instanceof ApiError ? err.message : String(err) };
 		} finally {
 			rowLoading = { ...rowLoading, [key]: false };
-		}
-	}
-	const FORWARDING_KEYS: ReadonlySet<string> = new Set([
-		'file_read_compression.mode',
-		'file_read_compression.forward_share',
-		'shell_output_compression.mode',
-		'shell_output_compression.forward_share'
-	]);
-	async function refreshCompressionEffective(): Promise<void> {
-		try {
-			const result = await getSettings();
-			fileReadCompressionEffective = result.file_read_compression_effective ?? null;
-			shellOutputCompressionEffective = result.shell_output_compression_effective ?? null;
-		} catch {
-			// keep the last known effective state; the row shows its own save result
 		}
 	}
 	async function handleSettingSave(key: string, value: SettingValue): Promise<void> {
@@ -195,7 +165,6 @@
 		try {
 			const saved = await patchSetting(key, value);
 			settings = settings.map((s) => (s.key === key ? { ...s, ...saved } : s));
-			if (FORWARDING_KEYS.has(key)) void refreshCompressionEffective();
 		} catch (err) {
 			if (previous.kind === 'bool')
 				settings = settings.map((s) => (s.key === key ? { ...s, value: previous.value } : s));
@@ -222,18 +191,29 @@
 			(f) => f.scope === 'session' && !(f.key in OTHER_PAGE_FEATURES) && featureMatches(f.key)
 		)
 	);
+	const isTetherFeature = (key: string): boolean => key.startsWith('client_serves_');
 	const globalFeatures = $derived(
 		features.filter(
 			(f) =>
 				f.scope === 'global' &&
 				!(f.key in OTHER_PAGE_FEATURES) &&
-				f.key in FEATURE_COPY &&
+				!isTetherFeature(f.key) &&
+				featureMatches(f.key)
+		)
+	);
+	const tetherFeatures = $derived(
+		features.filter(
+			(f) =>
+				f.scope === 'global' &&
+				!(f.key in OTHER_PAGE_FEATURES) &&
+				isTetherFeature(f.key) &&
 				featureMatches(f.key)
 		)
 	);
 	const otherPageGroups = $derived<{ page: string; href: OtherPageHref; features: FeatureDto[] }[]>(
 		(() => {
 			if (!searching) return [];
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 			const byPage = new Map<
 				string,
 				{ page: string; href: OtherPageHref; features: FeatureDto[] }
@@ -251,6 +231,7 @@
 	);
 	const settingGroups = $derived<[string, SettingMeta[]][]>(
 		(() => {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 			const map = new Map<string, SettingMeta[]>();
 			for (const s of settings) {
 				if (isMovedGroup(s.group)) continue;
@@ -268,6 +249,7 @@
 	const shownCount = $derived(
 		sessionFeatures.length +
 			globalFeatures.length +
+			tetherFeatures.length +
 			otherPageGroups.reduce((count, group) => count + group.features.length, 0) +
 			settingGroups.reduce((count, [, rows]) => count + rows.length, 0)
 	);
@@ -279,21 +261,10 @@
 
 <svelte:head><title>Settings — mike</title></svelte:head>
 
-{#snippet frcState()}
-	{#if fileReadCompressionEffective !== null}
-		<CompressionForwardingState effective={fileReadCompressionEffective} />
-	{/if}
-{/snippet}
-
-{#snippet shellState()}
-	{#if shellOutputCompressionEffective !== null}
-		<CompressionForwardingState effective={shellOutputCompressionEffective} />
-	{/if}
-{/snippet}
-
 <SettingsPage
 	title="General settings"
 	current="/settings"
+	hint="Features that apply to a session, and every other setting. The steerer, workers, embedding, knowledge sources, reranker and flagging have their own pages."
 	loadErrors={[
 		capabilitiesLoadError === null ? null : `Capability status: ${capabilitiesLoadError}`,
 		loadError === null ? null : `Session features: ${loadError}`,
@@ -305,12 +276,6 @@
 		if (settingsLoadError !== null) void loadSettings();
 	}}
 >
-	{#snippet lede()}
-		Features that apply to a session, and every other setting. The steerer<HelpHint
-			slug="steerer"
-		/>, workers, embedding, knowledge sources, reranker and flagging have their own pages.
-	{/snippet}
-
 	<div class="cfg-find">
 		<SearchField
 			bind:value={settingQuery}
@@ -318,9 +283,10 @@
 			clearLabel="Clear setting search"
 			placeholder="Find a setting"
 		/>
-		<span class="cfg-find-count" role="status"
-			>{shownCount} {searching ? (shownCount === 1 ? 'match' : 'matches') : 'settings'}</span
-		>
+		<span class="cfg-find-count" role="status">
+			{shownCount}
+			{searching ? (shownCount === 1 ? 'match' : 'matches') : 'settings'}
+		</span>
 	</div>
 
 	{#if !searching}
@@ -343,11 +309,16 @@
 			badgeVariant="session"
 		>
 			{#each sessionFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? { label: feature.key, description: '' }}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -362,11 +333,42 @@
 	{#if globalFeatures.length > 0}
 		<SettingsSection title="Global settings" id="global-settings">
 			{#each globalFeatures as feature (feature.key)}
-				{@const copy = FEATURE_COPY[feature.key] ?? { label: feature.key, description: '' }}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
 				<FeatureToggleRow
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
+					enabled={feature.enabled}
+					loading={rowLoading[feature.key] ?? false}
+					error={rowError[feature.key] ?? null}
+					onToggle={(v) => void handleFeatureToggle(feature.key, v)}
+				/>
+			{/each}
+		</SettingsSection>
+	{/if}
+
+	{#if tetherFeatures.length > 0}
+		<SettingsSection
+			title="Served by tether"
+			id="served-by-tether"
+			help="When tether is installed it adds these to a session itself. Each switch stops mike adding the same thing to that session's requests."
+		>
+			{#each tetherFeatures as feature (feature.key)}
+				{@const copy = FEATURE_COPY[feature.key] ?? {
+					label: feature.key,
+					description: '',
+					hint: undefined
+				}}
+				<FeatureToggleRow
+					name={feature.key}
+					label={copy.label}
+					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -387,6 +389,7 @@
 					name={feature.key}
 					label={copy.label}
 					description={copy.description}
+					hint={copy.hint}
 					enabled={feature.enabled}
 					loading={rowLoading[feature.key] ?? false}
 					error={rowError[feature.key] ?? null}
@@ -398,7 +401,10 @@
 
 	{#if !searching || settingGroups.length > 0}
 		<section id="configuration-catalogue" aria-label="Every setting" data-reveal>
-			<PageIntro title="Every setting" description="Each row says when a change applies." />
+			<PageIntro
+				title="Every setting"
+				hint="Changes apply on the next cycle unless the section or a row says otherwise."
+			/>
 		</section>
 	{/if}
 
@@ -417,37 +423,63 @@
 		{/if}
 	{:else}
 		{#each settingGroups as [group, groupSettings] (group)}
-			{#if group === 'Launcher'}
-				{@const backendSetting = groupSettings.find((s) => s.key === 'launch_backend')}
-				{#if backendSetting && typeof backendSetting.value === 'string'}
-					<LaunchBackendValidationCard backend={backendSetting.value} />
-				{/if}
+			{@const backendSetting =
+				group === 'Launcher' ? groupSettings.find((s) => s.key === 'launch_backend') : undefined}
+			{#if backendSetting && typeof backendSetting.value === 'string'}
+				<LaunchBackendValidationCard backend={backendSetting.value}>
+					{@render settingRows(groupSettings)}
+				</LaunchBackendValidationCard>
+			{:else if group === 'LLM budget'}
+				<BudgetSharesGrid
+					title={group}
+					id={toSlug(group)}
+					help={SETTING_COPY[groupSettings[0]?.key ?? '']?.hint}
+					settings={groupSettings}
+					loading={settingRowLoading}
+					error={settingRowError}
+					onSave={(key, value) => void handleSettingSave(key, value)}
+				/>
+			{:else if group === 'LLM provider'}
+				<ProviderModelsGrid
+					title={group}
+					id={toSlug(group)}
+					settings={groupSettings}
+					loading={settingRowLoading}
+					error={settingRowError}
+					onSave={(key, value) => void handleSettingSave(key, value)}
+				>
+					{@render settingRows(
+						groupSettings.filter((s) => !s.key.startsWith('llm.provider_models.'))
+					)}
+				</ProviderModelsGrid>
+			{:else}
+				{@const mark = groupMark(groupSettings)}
+				<SettingsSection
+					title={group}
+					id={toSlug(group)}
+					level="h3"
+					badge={mark.badge ?? undefined}
+					badgeVariant={mark.baseApplies === 'on_restart' ? 'restart' : 'session'}
+				>
+					{@render settingRows(groupSettings, mark)}
+				</SettingsSection>
 			{/if}
-			{@const fileReadState =
-				group === 'File read compression' && fileReadCompressionEffective !== null}
-			{@const shellOutputState =
-				group === 'Shell-output compression' && shellOutputCompressionEffective !== null}
-			{@const forwardingState = fileReadState || shellOutputState}
-			<SettingsSection
-				title={group}
-				id={toSlug(group)}
-				level="h3"
-				badge={forwardingState ? 'Applies to new sessions' : undefined}
-				badgeVariant="session"
-				description={fileReadState ? frcState : shellOutputState ? shellState : undefined}
-			>
-				{#each groupSettings as setting (setting.key)}
-					<SettingRow
-						{setting}
-						loading={settingRowLoading[setting.key] ?? false}
-						error={settingRowError[setting.key] ?? null}
-						onSave={(key, value) => void handleSettingSave(key, value)}
-					/>
-				{/each}
-			</SettingsSection>
 		{/each}
 	{/if}
 </SettingsPage>
+
+{#snippet settingRows(rows: SettingMeta[], mark?: GroupMark)}
+	{#each rows as setting (setting.key)}
+		<SettingRow
+			{setting}
+			baseApplies={mark?.baseApplies}
+			hideScope={mark?.hideScope}
+			loading={settingRowLoading[setting.key] ?? false}
+			error={settingRowError[setting.key] ?? null}
+			onSave={(key, value) => void handleSettingSave(key, value)}
+		/>
+	{/each}
+{/snippet}
 
 <style>
 	.cfg-state {

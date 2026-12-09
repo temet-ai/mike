@@ -1,8 +1,9 @@
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use dashmap::DashMap;
+use lru::LruCache;
 use uuid::Uuid;
 
 use super::PersistHandle;
@@ -33,22 +34,34 @@ pub struct Ticket {
 
 pub struct Memo<V> {
     scope: Scope,
+    names: &'static [&'static str],
     revision: AtomicU64,
-    entries: DashMap<Uuid, (Vec<Generation>, V)>,
+    entries: Mutex<LruCache<Uuid, (Vec<Generation>, V)>>,
 }
 
 impl<V> Memo<V> {
     pub fn new(scope: Scope) -> Self {
+        Self::keyed_by(scope, &[])
+    }
+
+    pub fn keyed_by(scope: Scope, names: &'static [&'static str]) -> Self {
         Self {
             scope,
+            names,
             revision: AtomicU64::new(0),
-            entries: DashMap::new(),
+            entries: Mutex::new(LruCache::new(
+                NonZeroUsize::new(CAPACITY).unwrap_or(NonZeroUsize::MIN),
+            )),
         }
     }
 
-    fn forget_all(&self) {
+    pub fn forget_all(&self) {
         self.revision.fetch_add(1, Ordering::AcqRel);
-        self.entries.clear();
+        self.entries().clear();
+    }
+
+    fn entries(&self) -> MutexGuard<'_, LruCache<Uuid, (Vec<Generation>, V)>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -59,16 +72,24 @@ pub struct Bound<'a, V> {
 
 impl<V: Clone> Bound<'_, V> {
     fn stamp(&self, session: Uuid) -> Vec<Generation> {
-        self.feed.generations(
-            self.memo.scope.tables,
-            self.memo.scope.per_session,
-            &[session.to_string()],
-        )
+        let keys: Vec<String> = if self.memo.names.is_empty() {
+            vec![session.to_string()]
+        } else {
+            self.memo
+                .names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect()
+        };
+        self.feed
+            .generations(self.memo.scope.tables, self.memo.scope.per_session, &keys)
     }
 
     pub fn get(&self, session: Uuid) -> Option<V> {
-        let entry = self.memo.entries.get(&session)?;
-        (entry.0 == self.stamp(session)).then(|| entry.1.clone())
+        let stamp = self.stamp(session);
+        let mut entries = self.memo.entries();
+        let entry = entries.get(&session)?;
+        (entry.0 == stamp).then(|| entry.1.clone())
     }
 
     pub fn ticket(&self) -> Ticket {
@@ -86,16 +107,14 @@ impl<V: Clone> Bound<'_, V> {
         if moved || self.memo.revision.load(Ordering::Acquire) != ticket.revision {
             return;
         }
-        if self.memo.entries.len() >= CAPACITY && !self.memo.entries.contains_key(&session) {
-            self.memo.entries.clear();
-        }
-        self.memo.entries.insert(session, (stamp, value));
+        self.memo.entries().put(session, (stamp, value));
     }
 }
 
 struct Inner {
     feed: OnceLock<ChangeFeed>,
     briefs: Memo<()>,
+    fresh: super::fresh_marks::FreshMarks,
 }
 
 #[derive(Clone)]
@@ -109,6 +128,7 @@ impl Default for FeedMemos {
             inner: Arc::new(Inner {
                 feed: OnceLock::new(),
                 briefs: Memo::new(BRIEFS),
+                fresh: super::fresh_marks::FreshMarks::default(),
             }),
         }
     }
@@ -118,7 +138,7 @@ impl fmt::Debug for FeedMemos {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FeedMemos")
             .field("attached", &self.inner.feed.get().is_some())
-            .field("briefs", &self.inner.briefs.entries.len())
+            .field("briefs", &self.inner.briefs.entries().len())
             .finish()
     }
 }
@@ -130,6 +150,14 @@ impl FeedMemos {
 
     pub fn briefs(&self) -> Option<Bound<'_, ()>> {
         self.bound(&self.inner.briefs)
+    }
+
+    pub fn fed_feed(&self) -> Option<&ChangeFeed> {
+        self.inner.feed.get().filter(|feed| feed.is_fed())
+    }
+
+    pub(super) fn fresh(&self) -> &super::fresh_marks::FreshMarks {
+        &self.inner.fresh
     }
 
     pub fn forget_briefs(&self) {
@@ -154,6 +182,11 @@ impl PersistHandle {
     pub fn launches_changed(&self, session: Option<Uuid>) {
         self.feed_memos
             .record(RowChangedTable::LaunchLaunches, session);
+    }
+
+    pub fn session_goals_changed(&self, session: Uuid) {
+        self.feed_memos
+            .record(RowChangedTable::SessionGoals, Some(session));
     }
 
     pub fn fleets_changed(&self) {

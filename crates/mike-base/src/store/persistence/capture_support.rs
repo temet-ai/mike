@@ -59,14 +59,30 @@ impl PersistHandle {
                 .bind(row.block_type)
                 .fetch_optional(&self.pool)
                 .await?;
-            if let Some(Some(turn_id)) = closed_turn {
-                let mut tx = self.pool.begin().await?;
-                super::turn_lifecycle::materialize_turn_aggregates(&mut tx, turn_id).await?;
-                tx.commit().await?;
+            match closed_turn {
+                None => self.ensure_request_row(row.request_id).await?,
+                Some(Some(turn_id)) => {
+                    let mut tx = self.pool.begin().await?;
+                    super::turn_lifecycle::materialize_turn_aggregates(&mut tx, turn_id).await?;
+                    tx.commit().await?;
+                }
+                Some(None) => {}
             }
             Ok(())
         })
         .await
+    }
+    async fn ensure_request_row(&self, request_id: i64) -> Result<(), PersistError> {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM requests.requests WHERE id = $1)")
+                .bind(request_id)
+                .fetch_one(&self.pool)
+                .await?;
+        if exists {
+            Ok(())
+        } else {
+            Err(PersistError::RequestNotFound(request_id))
+        }
     }
     pub async fn insert_tool_use_row(
         &self,
@@ -87,7 +103,7 @@ impl PersistHandle {
             .map(str::to_string);
         let operation: Option<&str> = operation_for_tool(&tc.name);
         crate::metrics::time_db("insert_tool_use_row", async {
-            sqlx::query!(
+            let inserted = sqlx::query!(
                 "INSERT INTO tools.uses
                      (wire_tool_use_id, request_id, ord, tool_name, input,
                       file_path, operation, created_at, session_id)
@@ -105,7 +121,11 @@ impl PersistHandle {
                 request_created_at,
             )
             .execute(&self.pool)
-            .await?;
+            .await?
+            .rows_affected();
+            if inserted == 0 {
+                self.ensure_request_row(request_id).await?;
+            }
             Ok(())
         })
         .await
@@ -233,7 +253,10 @@ impl PersistHandle {
         )
         .await
     }
-    pub async fn fetch_request_number(&self, request_id: u64) -> Result<Option<i64>, PersistError> {
+    pub async fn fetch_request_number(
+        &self,
+        request_id: u64,
+    ) -> Result<Option<rehydrate::RequestNumbering>, PersistError> {
         crate::metrics::time_db(
             "fetch_request_number",
             rehydrate::fetch_request_number(&self.pool, request_id),
@@ -275,3 +298,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "capture_support_tests.rs"]
+mod capture_support_tests;

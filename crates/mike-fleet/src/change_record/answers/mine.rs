@@ -194,7 +194,7 @@ mod tests {
             eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let project = test_seed::project(handle.pool()).await?;
         let me = test_seed::session(handle.pool(), project, None).await?;
         let other = test_seed::session(handle.pool(), project, None).await?;

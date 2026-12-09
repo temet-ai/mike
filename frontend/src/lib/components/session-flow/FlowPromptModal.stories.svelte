@@ -69,7 +69,6 @@
 				heading="Opus 5 vs 5.5 prompt comparison"
 				note="184 chars · from dispatch #421902"
 				text={PROMPT}
-				footerNote="Sent by the main session when it dispatched this agent"
 				openLabel="dispatch #421902"
 				{onOpenDispatch}
 			/>

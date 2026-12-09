@@ -2,7 +2,6 @@ use axum::http::StatusCode;
 use uuid::Uuid;
 
 use super::{AskBody, prepare};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -21,7 +20,7 @@ async fn ask_to_a_session_that_does_not_exist_is_a_404_naming_the_recipient() ->
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (asker, missing) = (Uuid::new_v4(), Uuid::new_v4());
     persist
         .launch()
@@ -50,7 +49,7 @@ async fn ask_to_a_session_that_exists_is_prepared() -> anyhow::Result<()> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let (asker, recipient) = (Uuid::new_v4(), Uuid::new_v4());
     for session in [asker, recipient] {
         persist
@@ -68,6 +67,6 @@ async fn ask_to_a_session_that_exists_is_prepared() -> anyhow::Result<()> {
     let Ok(prepared) = prepare(&persist, &body).await else {
         anyhow::bail!("an ask to an existing session was refused");
     };
-    assert_eq!(prepared.to.session, recipient);
+    assert_eq!(prepared.to.session, Some(recipient));
     db.cleanup().await
 }

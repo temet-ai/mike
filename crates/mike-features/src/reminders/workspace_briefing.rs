@@ -1,7 +1,11 @@
 use bytes::Bytes;
 
-use crate::api::workspace::{Briefing, BriefingBuildRequest, build_workspace_briefing};
-use crate::conversation::EarlierTurns;
+use chrono::Utc;
+
+use crate::api::workspace::roster::RosterEntryDto;
+use crate::api::workspace::{
+    Briefing, BriefingBuildRequest, RosterDelivery, build_workspace_briefing,
+};
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
 use crate::proxy::engine::workspace_register::await_workspace_registration;
 use crate::proxy::remote_control::inject::PushDeps;
@@ -12,7 +16,8 @@ use crate::wire::manifest::AppliedStage;
 use super::stage::{StageManifestCodes, record_outcome_without_body_change};
 use super::{PushOrAppendRequest, RemindersOutcome, push_or_append_reminder};
 
-const BRIEFING_SOURCE: &str = "proxy-workspace-briefing";
+const BRIEFING_SOURCE: &str = crate::wire::system_reminder::Producer::WorkspaceBriefing.source();
+const IDENTITY_SOURCE: &str = crate::wire::system_reminder::Producer::WorkspaceIdentity.source();
 
 const WORKSPACE_BRIEFING_CODES: StageManifestCodes = StageManifestCodes {
     stage: "workspace_briefing",
@@ -25,7 +30,6 @@ const WORKSPACE_BRIEFING_CODES: StageManifestCodes = StageManifestCodes {
 pub struct WorkspaceBriefingRequest<'a> {
     pub state: &'a AppState,
     pub body_bytes: &'a [u8],
-    pub earlier: &'a EarlierTurns,
     pub session_id: &'a str,
     pub project_path: &'a str,
     pub request_id: RequestId,
@@ -41,6 +45,7 @@ pub enum WorkspaceBriefingOutcome {
     Delivered {
         outcome: RemindersOutcome,
         peer_count: usize,
+        delivery: Box<RosterDelivery>,
     },
 }
 
@@ -63,24 +68,39 @@ pub async fn apply_workspace_briefing(
     let WorkspaceBriefingRequest {
         state,
         body_bytes,
-        earlier,
         session_id,
         project_path,
         request_id,
         push_deps,
     } = req;
 
-    if state.workspace_briefing_delivered.contains(session_id)
-        || super::client_context::client_text_reached(body_bytes, BRIEFING_SOURCE, earlier)
-    {
-        return WorkspaceBriefingOutcome::AlreadyDelivered;
-    }
-    let (briefing, peer_count) =
+    let (mut briefing, roster) =
         match render_workspace_briefing(state, session_id, project_path).await {
             Ok(rendered) => rendered,
             Err(early) => return early,
         };
-    let reminder_text = briefing_reminder(&briefing.text());
+    let roster_held = crate::held_blocks::holds_source(session_id, BRIEFING_SOURCE).or_else(|| {
+        let in_body = [BRIEFING_SOURCE, IDENTITY_SOURCE]
+            .iter()
+            .any(|source| super::client_context::client_text_reached(body_bytes, source));
+        in_body.then_some(true)
+    });
+    let delivery = state.workspace_roster_deliveries.next_for_proxy(
+        session_id,
+        roster_held,
+        &roster,
+        Utc::now(),
+    );
+    let reminder_text = match &delivery {
+        RosterDelivery::Unchanged => return WorkspaceBriefingOutcome::AlreadyDelivered,
+        RosterDelivery::Full(update) => {
+            if briefing.protocol {
+                briefing.roster = update.text.clone();
+            }
+            briefing_reminder(&briefing.text())
+        }
+        RosterDelivery::Changes(update) => briefing_reminder(&update.text),
+    };
     let outcome = push_or_append_reminder(PushOrAppendRequest {
         push_deps,
         session_id,
@@ -94,7 +114,8 @@ pub async fn apply_workspace_briefing(
     .await;
     WorkspaceBriefingOutcome::Delivered {
         outcome,
-        peer_count,
+        peer_count: roster.iter().filter(|r| !r.is_self).count(),
+        delivery: Box::new(delivery),
     }
 }
 
@@ -102,7 +123,7 @@ pub async fn render_workspace_briefing(
     state: &AppState,
     session_id: &str,
     project_path: &str,
-) -> Result<(Briefing, usize), WorkspaceBriefingOutcome> {
+) -> Result<(Briefing, Vec<RosterEntryDto>), WorkspaceBriefingOutcome> {
     let Some(handle) = state.persist() else {
         return Err(WorkspaceBriefingOutcome::NoPersist);
     };
@@ -118,18 +139,7 @@ pub async fn render_workspace_briefing(
     };
 
     let busy_ids = state.in_flight.busy_session_ids();
-    let own_path = match registered.project_path.as_deref() {
-        Some(stored) => Some(
-            path_on_machine(
-                handle,
-                registered.project_id,
-                stored,
-                state.resolve_host_machine_uuid().await,
-            )
-            .await,
-        ),
-        None => None,
-    };
+    let own_path = own_path(handle, &registered).await;
     let build_result = build_workspace_briefing(BriefingBuildRequest {
         handle,
         busy_ids: &busy_ids,
@@ -145,8 +155,26 @@ pub async fn render_workspace_briefing(
         return Err(WorkspaceBriefingOutcome::RosterFailed);
     };
 
-    let peer_count = roster.iter().filter(|r| !r.is_self).count();
-    Ok((briefing, peer_count))
+    Ok((briefing, roster))
+}
+
+pub async fn own_path(
+    handle: &crate::store::persistence::PersistHandle,
+    registered: &crate::store::persistence::workspace::RegisteredWorkspaceSession,
+) -> Option<String> {
+    if let Some(root) = registered.root_path.as_deref() {
+        return Some(root.to_owned());
+    }
+    let stored = registered.project_path.as_deref()?;
+    Some(
+        path_on_machine(
+            handle,
+            registered.project_id,
+            stored,
+            Some(registered.machine_uuid),
+        )
+        .await,
+    )
 }
 
 pub const NO_LOCATION_ON_THIS_MACHINE: &str =
@@ -172,9 +200,16 @@ pub async fn path_on_machine(
 }
 
 pub fn briefing_reminder(text: &str) -> String {
-    format!(
-        "<system-reminder source=\"{BRIEFING_SOURCE}\">\n{}\n</system-reminder>",
-        text.trim_end()
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::WorkspaceBriefing,
+        text.trim_end(),
+    )
+}
+
+pub fn identity_reminder(text: &str) -> String {
+    crate::wire::system_reminder::block(
+        crate::wire::system_reminder::Producer::WorkspaceIdentity,
+        text.trim_end(),
     )
 }
 
@@ -191,6 +226,30 @@ impl RequestStage for WorkspaceBriefingStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
+        if crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::WORKSPACE_BRIEFING,
+        ) {
+            body.record_unchanged(
+                "workspace_briefing",
+                "workspace_briefing",
+                "workspace_briefing_served_by_client",
+            );
+            return;
+        }
+        if ctx
+            .state
+            .workspace_roster_deliveries
+            .state_unknown(ctx.session_id)
+        {
+            body.record_unchanged(
+                "workspace_briefing",
+                "workspace_briefing",
+                "workspace_briefing_state_unknown",
+            );
+            return;
+        }
         let role = super::seat_role::seat_role(ctx.state, ctx.session_id).await;
         if role == super::seat_role::SeatRole::Template {
             body.record_unchanged(
@@ -204,82 +263,96 @@ impl RequestStage for WorkspaceBriefingStage {
         let outcome = apply_workspace_briefing(WorkspaceBriefingRequest {
             state: ctx.state,
             body_bytes: body.body(),
-            earlier: body.earlier(),
             session_id: ctx.session_id,
-            project_path: ctx.project_path,
+            project_path: ctx.cwd,
             request_id: ctx.request_id,
             push_deps: &push_deps,
         })
         .await;
-        let outcome = match outcome {
-            WorkspaceBriefingOutcome::Delivered {
-                outcome: appended,
-                peer_count,
-            } => WorkspaceBriefingOutcome::Delivered {
-                outcome: super::fork_prefix::keep_inherited_prefix(role, body.body(), appended),
-                peer_count,
-            },
-            other => other,
-        };
-
         if let Some(reason_code) = outcome.early_reason_code() {
             body.record_unchanged("workspace_briefing", "workspace_briefing", reason_code);
             return;
         }
         let WorkspaceBriefingOutcome::Delivered {
-            outcome: rem_outcome,
+            outcome: appended,
             peer_count,
+            delivery,
         } = outcome
         else {
             return;
         };
-
+        let rem_outcome = super::fork_prefix::keep_inherited_prefix(role, body.body(), appended);
+        record_roster_delivery(ctx, &rem_outcome, *delivery);
         let RemindersOutcome::Appended {
             body: new_body,
             reminder_text,
             ..
         } = rem_outcome
         else {
-            let delivered = matches!(rem_outcome, RemindersOutcome::DeliveredOutOfBand { .. });
             record_outcome_without_body_change(body, &WORKSPACE_BRIEFING_CODES, &rem_outcome);
-            if delivered {
-                ctx.state
-                    .workspace_briefing_delivered
-                    .insert(ctx.session_id.to_owned());
-            }
             return;
         };
-
-        ctx.state
-            .workspace_briefing_delivered
-            .insert(ctx.session_id.to_owned());
-        let new_bytes = Bytes::from(new_body);
-        tracing::debug!(
-            request_id = %ctx.request_id,
-            session_id = %ctx.session_id,
-            peer_count,
-            reminder_len = reminder_text.len(),
-            "workspace briefing injected <system-reminder> block"
-        );
-        body.rewrite(
-            new_bytes.clone(),
-            AppliedStage {
-                stage: "workspace_briefing",
-                policy_id: "workspace_briefing",
-                policy_version: 1,
-                resolved_parameters: serde_json::json!({
-                    "project_path": ctx.project_path,
-                    "peer_count": peer_count,
-                }),
-                new_bytes: new_bytes.as_ref(),
-                targets: Vec::new(),
-                reason_code: "workspace_briefing_injected",
-                detail: Some(format!("injected {} bytes", reminder_text.len())),
-            },
-        );
+        rewrite_with_briefing(ctx, body, Bytes::from(new_body), &reminder_text, peer_count);
     }
+}
+
+fn record_roster_delivery(
+    ctx: &StageContext<'_>,
+    outcome: &RemindersOutcome,
+    delivery: RosterDelivery,
+) {
+    let reached_session = matches!(
+        outcome,
+        RemindersOutcome::Appended { .. }
+            | RemindersOutcome::DeliveredOutOfBand { .. }
+            | RemindersOutcome::Suppressed { .. }
+    );
+    if let (true, RosterDelivery::Full(update) | RosterDelivery::Changes(update)) =
+        (reached_session, delivery)
+    {
+        ctx.state
+            .workspace_roster_deliveries
+            .record_proxy_delivery(ctx.session_id, update.delivered);
+    }
+}
+
+fn rewrite_with_briefing(
+    ctx: &StageContext<'_>,
+    body: &mut StageBody,
+    new_bytes: Bytes,
+    reminder_text: &str,
+    peer_count: usize,
+) {
+    tracing::debug!(
+        request_id = %ctx.request_id,
+        session_id = %ctx.session_id,
+        peer_count,
+        reminder_len = reminder_text.len(),
+        "workspace briefing injected <system-reminder> block"
+    );
+    body.rewrite(
+        new_bytes.clone(),
+        AppliedStage {
+            stage: "workspace_briefing",
+            policy_id: "workspace_briefing",
+            policy_version: 1,
+            resolved_parameters: serde_json::json!({
+                "cwd": ctx.cwd,
+                "project_id": ctx.project_id,
+                "peer_count": peer_count,
+            }),
+            new_bytes: new_bytes.as_ref(),
+            targets: Vec::new(),
+            reason_code: "workspace_briefing_injected",
+            detail: Some(format!("injected {} bytes", reminder_text.len())),
+        },
+    );
 }
 
 #[cfg(test)]
 #[path = "workspace_briefing_db_tests.rs"]
 pub mod db_tests;
+
+#[cfg(test)]
+#[path = "workspace_briefing_place_db_tests.rs"]
+mod place_db_tests;

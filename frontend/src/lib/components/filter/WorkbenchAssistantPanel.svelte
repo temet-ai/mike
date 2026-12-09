@@ -332,7 +332,7 @@
 							health = { ...health, spent_today_usd: health.spent_today_usd + event.cost_usd };
 						}
 					} else if (event.type === 'applied') {
-						appliedProposalIds = new Set(appliedProposalIds).add(event.proposal_id);
+						appliedProposalIds = new Set([...appliedProposalIds, event.proposal_id]);
 						onApplied(event.rule_id);
 					}
 				}
@@ -397,7 +397,7 @@
 				plan.kind === 'update'
 					? await store.update(plan.id, plan.patch)
 					: await store.create(plan.body);
-			appliedProposalIds = new Set(appliedProposalIds).add(proposal.id);
+			appliedProposalIds = new Set([...appliedProposalIds, proposal.id]);
 			if (previewingProposalId === proposal.id) onStopPreview();
 			onApplied(rule.id);
 		} catch (err) {
@@ -660,7 +660,7 @@
 		flex-shrink: 0;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--funk-magenta);
@@ -672,7 +672,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -681,7 +681,7 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: none;
 		border: 1px solid var(--border-default);
@@ -695,7 +695,7 @@
 	.wb-assistant__status {
 		margin: 0;
 		padding: 12px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-2);
 	}
@@ -728,7 +728,7 @@
 
 	.wb-assistant__empty {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.6;
 	}
@@ -747,14 +747,13 @@
 
 	.wb-msg__quote {
 		padding: 4px 8px;
-		border-left: 2px solid var(--border-strong);
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 
 	.wb-msg__bubble {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -770,7 +769,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 3px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.wb-msg__phase-dots {
@@ -809,7 +808,7 @@
 
 	.wb-msg__error {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -835,7 +834,7 @@
 	.wb-proposal__title {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -843,7 +842,7 @@
 
 	.wb-proposal__project-badge {
 		padding: 1px 6px;
-		font: 9px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(9px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-3);
 		border: 1px solid var(--border-default);
 		border-radius: 3px;
@@ -852,9 +851,8 @@
 
 	.wb-proposal__before {
 		padding: 6px 8px;
-		border-left: 2px solid var(--border-strong);
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		text-decoration: line-through;
 		text-decoration-color: var(--border-strong);
@@ -863,15 +861,14 @@
 
 	.wb-proposal__after {
 		padding: 6px 8px;
-		border-left: 2px solid var(--funk-blue-border);
 		background: var(--funk-blue-dim);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.55;
 		white-space: pre-wrap;
 	}
 
 	.wb-proposal__reach {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -879,7 +876,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 	}
@@ -890,7 +887,7 @@
 
 	.wb-proposal__refuse {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -903,7 +900,7 @@
 	.wb-proposal__preview {
 		height: 26px;
 		padding: 0 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		background: transparent;
 		color: var(--text-2);
@@ -920,7 +917,7 @@
 		padding: 0 12px;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		cursor: pointer;
@@ -934,14 +931,14 @@
 	}
 
 	.wb-proposal__applied {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-success-fg);
 	}
 
 	.wb-assistant__send-error {
 		margin: 0;
 		padding: 0 12px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 	}
 
@@ -959,9 +956,8 @@
 		align-items: center;
 		gap: 6px;
 		padding: 4px 6px 4px 8px;
-		border-left: 2px solid var(--funk-magenta-border);
 		background: var(--surface-2);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.wb-composer__quote-text {
@@ -1000,7 +996,7 @@
 		background: var(--surface-bg);
 		color: var(--text-1);
 		border: 1px solid var(--border-strong);
-		font: 12px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(12px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		line-height: 1.5;
 	}
 	.wb-composer__field textarea:focus-visible {
@@ -1014,7 +1010,7 @@
 		padding: 0 14px;
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		background: var(--funk-chip-magenta);
 		color: var(--funk-magenta);
@@ -1036,7 +1032,7 @@
 		background: transparent;
 		border: 1px solid var(--border-default);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.wb-composer__starter:hover {

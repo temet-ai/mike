@@ -27,6 +27,7 @@ pub struct ArchivedLessonDto {
     pub archived_at: Option<String>,
     pub archived_reason: Option<String>,
     pub duplicate_of_id: Option<i64>,
+    pub project_uuid: Option<uuid::Uuid>,
 }
 
 impl From<ArchivedLessonRow> for ArchivedLessonDto {
@@ -47,6 +48,7 @@ impl From<ArchivedLessonRow> for ArchivedLessonDto {
             archived_at: r.archived_at.map(|t| t.to_rfc3339()),
             archived_reason: r.archived_reason,
             duplicate_of_id: r.duplicate_of_id,
+            project_uuid: r.project_uuid,
         }
     }
 }

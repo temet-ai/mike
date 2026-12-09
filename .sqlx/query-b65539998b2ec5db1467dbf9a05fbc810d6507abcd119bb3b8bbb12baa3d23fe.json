@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO prompt_cache.scan_state (id, last_response_id) VALUES (1, $1)\n         ON CONFLICT (id) DO UPDATE SET last_response_id = EXCLUDED.last_response_id, updated_at = now()\n          WHERE prompt_cache.scan_state.last_response_id < EXCLUDED.last_response_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b65539998b2ec5db1467dbf9a05fbc810d6507abcd119bb3b8bbb12baa3d23fe"
+}

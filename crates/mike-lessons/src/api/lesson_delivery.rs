@@ -4,16 +4,18 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::lesson_delivery::holdings::{
-    spawn_forget_holdings, spawn_record_call, spawn_record_holdings,
-};
+use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
+use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::{self, CLIENT_ROUTE, DeliveredLesson, PromptLessons};
 use crate::lesson_worker::LessonSnapshot;
+use crate::lesson_worker::relevance::embed_now;
 use crate::memory_keeper::block::Block;
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::recall_injector::formatter;
 use crate::state::AppState;
+use crate::state_store;
+use mike_base::session_state::{ContextRow, current};
 
 #[derive(Debug, Deserialize)]
 pub struct ForPromptRequest {
@@ -24,12 +26,14 @@ pub struct ForPromptRequest {
     held: Vec<i64>,
     #[serde(default)]
     held_versions: Option<std::collections::HashMap<i64, String>>,
-    #[serde(default)]
-    refresh: bool,
+    #[serde(default, rename = "refresh")]
+    _refresh: bool,
     #[serde(default)]
     cwd: Option<String>,
     #[serde(default = "wants_card")]
     card: bool,
+    #[serde(skip)]
+    project_id: Option<i64>,
 }
 
 fn wants_card() -> bool {
@@ -55,12 +59,33 @@ struct Lessons {
 
 pub async fn post_for_prompt(
     State(state): State<AppState>,
-    Json(request): Json<ForPromptRequest>,
+    Json(mut request): Json<ForPromptRequest>,
 ) -> Result<Json<ForPromptResponse>, StatusCode> {
     let Ok(session) = Uuid::parse_str(&request.session) else {
         return Err(StatusCode::BAD_REQUEST);
     };
-    let lessons = lessons(&state, &request);
+    let cwd = request.cwd.as_deref().unwrap_or(&request.project);
+    request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
+    let (context, primed, ()) = tokio::join!(
+        PromptContext::load(state.persist(), session),
+        state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
+        refresh_current_context(&state, session),
+    );
+    let lessons = if primed.known() {
+        chosen(&state, &request, context).await
+    } else {
+        withheld(&request.session)
+    };
+    if primed.known() && lessons.arm == CLIENT_ROUTE {
+        let snapshot = state.lesson_cache.load();
+        let confirms = request.held_versions.is_some();
+        record_given(
+            &state,
+            &snapshot,
+            (&request.session, confirms),
+            &lessons.lessons,
+        );
+    }
     let card = if request.card {
         card(&state, session, &request).await
     } else {
@@ -80,6 +105,70 @@ pub async fn post_for_prompt(
     }))
 }
 
+async fn chosen(state: &AppState, request: &ForPromptRequest, context: PromptContext) -> Lessons {
+    let query = match_text(state, &context, &request.prompt).await;
+    let mut lessons = lessons(state, request, &query);
+    lessons.lessons = above_floor(state, request, context, lessons.lessons).await;
+    lessons
+}
+
+fn withheld(session: &str) -> Lessons {
+    tracing::info!(
+        session_id = %session,
+        outcome = "lessons_state_unknown",
+        "lessons withheld for this prompt: the session's state did not load in time"
+    );
+    Lessons {
+        arm: CLIENT_ROUTE,
+        lessons: Vec::new(),
+        memory_topics: None,
+    }
+}
+
+async fn match_text(state: &AppState, context: &PromptContext, prompt: &str) -> String {
+    let query = context.query(prompt);
+    let snapshot = state.lesson_cache.load_full();
+    if embed_now(&snapshot.relevance, &state.embedding_service, &query).await {
+        query
+    } else {
+        prompt.to_owned()
+    }
+}
+
+async fn above_floor(
+    state: &AppState,
+    request: &ForPromptRequest,
+    earlier: PromptContext,
+    chosen: Vec<DeliveredLesson>,
+) -> Vec<DeliveredLesson> {
+    use crate::reminders::supply_floor::{self, Candidate, Context};
+    let Some(decider) = state
+        .decider(supply_floor::POINT)
+        .map(crate::llm::decisions::point::Decider::inline)
+    else {
+        return chosen;
+    };
+    let asked: Vec<Candidate<'_>> = chosen
+        .iter()
+        .map(|l| Candidate {
+            id: l.id,
+            kind: &l.kind,
+            text: &l.text,
+        })
+        .collect();
+    let context = Context {
+        session: request.session.as_str(),
+        request_id: 0,
+        text: &request.prompt,
+        earlier,
+    };
+    let kept = supply_floor::apply(&decider, &context, &asked).await;
+    chosen
+        .into_iter()
+        .filter(|l| kept.contains(&l.id))
+        .collect()
+}
+
 async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Option<Block> {
     if !serves_cards(state) {
         return None;
@@ -88,7 +177,7 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
         state,
         &CardAsk {
             session,
-            project_path: &request.project,
+            project_id: request.project_id,
             prompt: Some(&request.prompt),
             cwd: request.cwd.as_deref(),
             carrier: Carrier::Mod,
@@ -97,11 +186,11 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
     .await
 }
 
-fn lessons(state: &AppState, request: &ForPromptRequest) -> Lessons {
-    let toggles = state.feature_toggle_overlay.load();
+fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons {
+    let toggles = state.in_force.toggles();
     let settings = state
-        .settings_overlay
-        .load()
+        .in_force
+        .settings()
         .features
         .get::<crate::features_settings::RemindersOverlay>();
     if !toggles.mod_lesson_delivery || !settings.inject_lessons {
@@ -116,20 +205,19 @@ fn lessons(state: &AppState, request: &ForPromptRequest) -> Lessons {
     snapshot.relevance.holdings().note_client(session);
     track_client_holdings(state, &snapshot, request);
     let memory_topics = toggles.recall_injector.then(|| {
-        lesson_delivery::catalog_for_prompt(&snapshot, session, &request.project, &request.prompt)
+        lesson_delivery::catalog_for_prompt(&snapshot, session, request.project_id, &request.prompt)
     });
     let lessons = lesson_delivery::select_for_prompt(PromptLessons {
         snapshot: &snapshot,
         session_id: session,
-        project_path: &request.project,
-        prompt: &request.prompt,
+        project_id: request.project_id,
+        prompt: query,
         held: &request.held,
         held_versions: request.held_versions.as_ref(),
         held_tags: &[],
         limit: settings.max_lessons_to_inject,
         content_only: toggles.recall_injector,
     });
-    record_given(state, &snapshot, session, &lessons);
     Lessons {
         arm: CLIENT_ROUTE,
         lessons,
@@ -137,34 +225,54 @@ fn lessons(state: &AppState, request: &ForPromptRequest) -> Lessons {
     }
 }
 
+async fn refresh_current_context(state: &AppState, session: Uuid) {
+    let Some(persist) = state.persist() else {
+        return;
+    };
+    match read_current_context(persist, session).await {
+        Ok(Some(row)) => current::remember(&session.to_string(), row),
+        Ok(None) => {}
+        Err(problem) => {
+            tracing::warn!(session_id = %session, %problem, "lesson delivery: the current context was not read; holdings keep their last answer");
+        }
+    }
+}
+
+async fn read_current_context(
+    persist: &crate::store::persistence::PersistHandle,
+    session: Uuid,
+) -> Result<Option<ContextRow>, String> {
+    let budget = state_store::REQUEST_PRIME_BUDGET;
+    match tokio::time::timeout(budget, persist.current_context_of(session)).await {
+        Ok(read) => read.map_err(|error| error.to_string()),
+        Err(_) => Err(format!("ran past its {} ms budget", budget.as_millis())),
+    }
+}
+
 fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &ForPromptRequest) {
     let session = request.session.as_str();
-    if request.refresh {
-        snapshot.relevance.forget_session(session);
-        snapshot.relevance.holdings().forget(session);
-        spawn_forget_holdings(state, session);
-        return;
-    }
     let Some(versions) = request.held_versions.as_ref() else {
         return;
     };
-    let held = lesson_delivery::client_held(snapshot, session, &request.project, versions);
+    let held = lesson_delivery::client_held(snapshot, request.project_id, versions);
     let fresh = snapshot.relevance.holdings().hold(session, &held);
-    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh);
+    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
 }
 
 fn record_given(
     state: &AppState,
     snapshot: &LessonSnapshot,
-    session: &str,
+    (session, client_confirms): (&str, bool),
     lessons: &[DeliveredLesson],
 ) {
-    let given: Vec<(i64, i32)> = lessons
-        .iter()
-        .map(|lesson| (lesson.id, lesson.rev))
-        .collect();
-    let fresh = snapshot.relevance.holdings().hold(session, &given);
-    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh);
+    if !client_confirms {
+        let given: Vec<(i64, i32)> = lessons
+            .iter()
+            .map(|lesson| (lesson.id, lesson.rev))
+            .collect();
+        let fresh = snapshot.relevance.holdings().hold(session, &given);
+        spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
+    }
     let bytes: usize = lessons.iter().map(|lesson| lesson.text.len()).sum();
     spawn_record_call(
         state,
@@ -173,3 +281,11 @@ fn record_given(
         i64::try_from(bytes).unwrap_or(i64::MAX),
     );
 }
+
+#[cfg(test)]
+#[path = "lesson_delivery_for_prompt_unprimed.rs"]
+mod for_prompt_unprimed;
+
+#[cfg(test)]
+#[path = "lesson_delivery_holdings_tests.rs"]
+mod holdings_tests;

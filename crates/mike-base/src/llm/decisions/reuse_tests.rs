@@ -47,7 +47,7 @@ async fn recent_answers_returns_the_newest_row_with_the_same_state_and_set() -> 
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let set = format!("reuse_{}", Uuid::new_v4().simple());
     let state = json!({"units": {"unit_0": {"sentence": "Don't commit yet."}}});
     let older = Row {
@@ -80,7 +80,7 @@ async fn recent_answers_skips_other_state_old_rows_and_failed_calls() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let set = format!("reuse_{}", Uuid::new_v4().simple());
     let state = json!({"units": {"unit_0": {"sentence": "Push when green."}}});
     let other = json!({"units": {"unit_0": {"sentence": "Push now."}}});

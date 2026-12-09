@@ -30,6 +30,43 @@ pub async fn seed_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i
     Ok(id)
 }
 
+pub async fn seed_location(
+    pool: &PgPool,
+    project_id: i64,
+    machine: uuid::Uuid,
+    root: &str,
+) -> anyhow::Result<uuid::Uuid> {
+    sqlx::query(
+        "INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'test-host-' || $1::uuid::text)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(machine)
+    .execute(pool)
+    .await?;
+    Ok(sqlx::query_scalar(
+        "INSERT INTO projects.locations (project_id, machine_uuid, root_path, replacement_done_at)
+         VALUES ($1, $2, $3, now()) RETURNING location_uuid",
+    )
+    .bind(project_id)
+    .bind(machine)
+    .bind(root)
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn seed_host_location(pool: &PgPool, label: &str) -> anyhow::Result<(String, i64)> {
+    let root = format!("/srv/{label}-{}", uuid::Uuid::new_v4());
+    let project = seed_host_location_at(pool, &root).await?;
+    Ok((root, project))
+}
+
+pub async fn seed_host_location_at(pool: &PgPool, root: &str) -> anyhow::Result<i64> {
+    let machine = mike::machine_identity::load_default().await?.machine_uuid;
+    let project = seed_project(pool, root).await?;
+    seed_location(pool, project, machine, root).await?;
+    Ok(project)
+}
+
 pub async fn seed_session(pool: &PgPool, project_id: i64, session_id: &str) -> anyhow::Result<()> {
     let now = Utc::now();
     sqlx::query(

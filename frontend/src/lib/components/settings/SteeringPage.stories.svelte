@@ -132,11 +132,11 @@
 				<div class="env">
 					<div class="env-status">
 						<span class="env-dot env-dot--ok" aria-hidden="true"></span>
-						<span class="env-label"
-							>OpenRouter API key: <span class="env-ok"
-								>configured via MIKE_STEERER_OPENROUTER_API_KEY</span
-							></span
-						>
+						<span class="env-label">
+							OpenRouter API key: <span class="env-ok">
+								configured via MIKE_STEERER_OPENROUTER_API_KEY
+							</span>
+						</span>
 					</div>
 					<div class="env-row">
 						<span class="env-strong">Env var holding the OpenRouter API key</span>

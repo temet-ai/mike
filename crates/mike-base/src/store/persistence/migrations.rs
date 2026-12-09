@@ -79,8 +79,22 @@ pub async fn run_patient(database_url: &str) -> Result<(), PersistError> {
     let mut conn = pool::build_migration_connection(database_url).await?;
     pool::require_server_version(&mut conn).await?;
     warn_on_newer_migrations(&mut conn, &installed.strict).await;
+    refuse_out_of_order(&assess_on(&mut conn).await?)?;
     installed.serve.run(&mut conn).await?;
     Ok(())
+}
+
+fn refuse_out_of_order(assessment: &MigrationAssessment) -> Result<(), PersistError> {
+    let Some(max_applied) = assessment.out_of_order.first().map(|m| m.max_applied) else {
+        return Ok(());
+    };
+    let versions: Vec<i64> = assessment.out_of_order.iter().map(|m| m.version).collect();
+    Err(PersistError::SchemaNotCurrent(format!(
+        "{} pending migration(s) sort below {max_applied}, which is already applied: {versions:?}. \
+         mike migrate-check refuses them and so does serve; deploy a build that numbers them above \
+         {max_applied}",
+        versions.len()
+    )))
 }
 
 /// Refuses unless every embedded migration is already applied and the ledger
@@ -178,9 +192,14 @@ fn detect_out_of_order(
 }
 
 pub async fn assess(pool: &PgPool) -> Result<MigrationAssessment, PersistError> {
+    let mut conn = pool.acquire().await?;
+    assess_on(&mut conn).await
+}
+
+async fn assess_on(conn: &mut PgConnection) -> Result<MigrationAssessment, PersistError> {
     let table_exists: Option<String> =
         sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations')::text")
-            .fetch_one(pool)
+            .fetch_one(&mut *conn)
             .await?;
 
     let embedded: HashMap<i64, (&[u8], &str)> = installed_migrator()
@@ -206,7 +225,7 @@ pub async fn assess(pool: &PgPool) -> Result<MigrationAssessment, PersistError> 
 
     let stored_rows =
         sqlx::query!("SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version")
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await?
             .into_iter()
             .map(|row| (row.version, row.checksum, row.success))

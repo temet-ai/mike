@@ -11,39 +11,27 @@ pub mod triage;
 pub mod triage_rules;
 pub mod wake;
 
-use std::sync::Arc;
-
-use arc_swap::ArcSwap;
-
 pub use config::{DecisionsDefinition, DecisionsOverride, Mode, Point};
 
 use crate::base_state::BaseState;
-use crate::feature_toggles::FeatureToggles;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::point::Decider;
-use crate::settings::SettingsOverlay;
+use crate::mike_state::InForce;
 use crate::store::persistence::PersistHandle;
 
 #[derive(Clone)]
 pub struct FleetDecisions {
     base: OpenRouterClient,
     persist: PersistHandle,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    overlay: Arc<ArcSwap<SettingsOverlay>>,
+    in_force: InForce,
 }
 
 impl FleetDecisions {
-    pub fn new(
-        base: OpenRouterClient,
-        persist: PersistHandle,
-        toggles: Arc<ArcSwap<FeatureToggles>>,
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
-    ) -> Self {
+    pub fn new(base: OpenRouterClient, persist: PersistHandle, in_force: InForce) -> Self {
         Self {
             base,
             persist,
-            toggles,
-            overlay,
+            in_force,
         }
     }
 
@@ -61,13 +49,12 @@ impl FleetDecisions {
         Some(Self::new(
             keyed.with_attribution(crate::llm::LlmRole::Decision, state.llm_usage_sink.as_ref()),
             persist,
-            state.feature_toggle_overlay.clone(),
-            state.settings_overlay.clone(),
+            state.in_force.clone(),
         ))
     }
 
     pub fn layer_on(&self) -> bool {
-        self.toggles.load().decisions
+        self.in_force.toggles().decisions
     }
 
     pub fn persist(&self) -> &PersistHandle {
@@ -82,7 +69,7 @@ impl FleetDecisions {
         Decider::with_mode(
             &self.base,
             &self.persist,
-            &self.overlay.load(),
+            &self.in_force.settings(),
             point.name(),
             decision_mode,
         )

@@ -136,8 +136,8 @@ cannot work.
 						<RadioGroup.Item class="jce-option" data-config={bundle.id} value={String(bundle.id)}>
 							{#snippet label()}
 								Configuration {bundle.id}{#if bundle.id === liveId}<span class="jce-in-use">
-										· in use</span
-									>{/if}
+										· in use
+									</span>{/if}
 							{/snippet}
 							<p class="jce-line">{configurationLine(bundle)}</p>
 							<p class="jce-line">
@@ -145,8 +145,10 @@ cannot work.
 										class="jce-link"
 										href={resolve(
 											`sessions/labelling/accuracy/${run.id}` as `sessions/labelling/accuracy/${string}`
-										)}>{runWhen(run)}</a
-									>: {scoreWords(run)}.{:else}Accuracy not measured yet.{/if}
+										)}
+									>
+										{runWhen(run)}
+									</a>: {scoreWords(run)}.{:else}Accuracy not measured yet.{/if}
 							</p>
 							<p class="jce-line">{gateWords(gateForBundle(gates, runs, bundle.id))}</p>
 						</RadioGroup.Item>
@@ -164,9 +166,9 @@ cannot work.
 			{#if error}<p class="jce-error" role="alert">Not changed: {error}</p>{/if}
 			<Dialog.Footer>
 				<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
-				<Button variant="default" disabled={!changed || phase === 'saving'} onclick={confirm}
-					>{phase === 'saving' ? 'Saving' : `Use configuration ${choice ?? ''}`}</Button
-				>
+				<Button variant="default" disabled={!changed || phase === 'saving'} onclick={confirm}>
+					{phase === 'saving' ? 'Saving' : `Use configuration ${choice ?? ''}`}
+				</Button>
 			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>

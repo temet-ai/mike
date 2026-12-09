@@ -2,7 +2,7 @@
 title: Local DB Fallback & Async Resync
 status: active
 created: 2026-06-21
-updated: 2026-10-13
+updated: 2026-12-08
 summary: Reference for the shipped local-DB fallback feature — capturing to a local Postgres when the remote (shared) DB is unreachable, then draining the local-only rows back into the remote DB (row-level, idempotent, id-remapped) on the next proxy start that boots against the remote. No dump/restore.
 ---
 
@@ -73,6 +73,14 @@ case instead of paying the full ~10s pool-connect timeout on every boot. The res
 tagged `ActiveDbTarget::LocalFallback` (`crates/mike/src/store/persistence/`). Any other
 error from the primary (missing URL, migration failure, schema preflight) is propagated verbatim —
 failover is connectivity-only; genuine misconfiguration still fails fast.
+
+**Which tier a machine runs on is recorded.** Each boot row carries it: `state.boots.db_tier` is
+`shared` or `local_fallback` (`serve/state_boot.rs::record_boot`, from `PersistHandle::active_target`),
+and `state.mike_now.db_tier` shows it for each machine's newest boot. The `database` row of
+`state.dependencies` names it again in `detail.tier` each time the capture-outage tracker records an
+outage or a recovery (`health/database_row.rs`), and `/api/health`'s `state.dependencies` lists
+that row. `GET /api/sync/status` names this process's tier as `db_tier`. A machine on the fallback writes these rows through its active handle, so they land in the
+fallback database.
 
 ### B. Async resync worker (local-only rows → remote)
 
@@ -248,7 +256,8 @@ per-row correlated sha subqueries.
 
 **Status surface.** `GET /api/sync/status` — handler `get_sync_status` in
 `crates/mike/src/api/handlers/usage_workflows_01.rs`, registered in
-`crates/mike/src/api/manifest/requests.rs` — exposes a snapshot of the worker's last run (reachability, last-run time, per-table row counts, last error);
+`crates/mike/src/api/manifest/requests.rs` — exposes a snapshot of the worker's last run (reachability, last-run time, per-table row counts, last error)
+and `db_tier`, the tier this process runs on (`shared`, `local_fallback`, or `none` without persistence);
 `SyncStatusPanel.svelte` (`frontend/src/lib/components/settings/`) renders it read-only on
 `/settings`.
 

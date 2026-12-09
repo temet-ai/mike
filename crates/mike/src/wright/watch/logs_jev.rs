@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use dashmap::DashMap;
 use serde_json::{Value, json};
 
 use super::logs::LogLine;
+use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::env::Pace;
 use crate::llm::decisions::point::{Asked, Decider, noul};
@@ -29,7 +29,7 @@ pub(crate) type Key = (String, String);
 pub(crate) type Groups<'a> = BTreeMap<Key, Vec<&'a LogLine>>;
 type MemoKey = (String, String, String);
 
-static MEMO: LazyLock<DashMap<MemoKey, f64>> = LazyLock::new(DashMap::new);
+static MEMO: LazyLock<BoundedMap<MemoKey, f64>> = LazyLock::new(|| BoundedMap::new(MAX_REMEMBERED));
 
 fn words(shape: &str) -> BTreeSet<&str> {
     shape.split_whitespace().collect()
@@ -101,16 +101,13 @@ fn memo_key(a: &Key, b: &Key) -> MemoKey {
 }
 
 fn remember(key: MemoKey, probability: f64) {
-    if MEMO.len() > MAX_REMEMBERED {
-        MEMO.clear();
-    }
     MEMO.insert(key, probability);
 }
 
 async fn remembered(decider: &Decider, a: &Key, b: &Key) -> Option<f64> {
     let key = memo_key(a, b);
     if let Some(known) = MEMO.get(&key) {
-        return Some(*known);
+        return Some(known);
     }
     let (_, asked) = recent_answers(
         decider.persist(),

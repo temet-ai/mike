@@ -162,38 +162,43 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
     );
 
     let written = lessons
-        .record_lesson_holdings(&session, "mod", &[(lesson, 1), (9_999_999, 1)])
+        .record_lesson_holdings(&session, "mod", &[(lesson, 1), (9_999_999, 1)], None)
         .await?;
     assert_eq!(written, 1, "unknown lesson ids are skipped");
     assert_eq!(
         lessons
-            .record_lesson_holdings(&session, "proxy", &[(lesson, 1)])
+            .record_lesson_holdings(&session, "proxy", &[(lesson, 1)], None)
             .await?,
         0,
         "the same revision again changes nothing"
     );
     assert_eq!(
         lessons
-            .record_lesson_holdings(&session, "body", &[(lesson, 2)])
+            .record_lesson_holdings(&session, "body", &[(lesson, 2)], None)
             .await?,
         1
     );
-    let held: Vec<_> = lessons
-        .recent_lesson_holdings(since)
-        .await?
-        .into_iter()
-        .filter(|row| row.session == session)
-        .map(|row| (row.lesson_id, row.revision))
-        .collect();
-    assert_eq!(held, vec![(lesson, 2)]);
-
-    assert_eq!(lessons.forget_lesson_holdings(&session).await?, 1);
-    assert!(
+    let carrier = mike::held_blocks::BlockKey {
+        source: "proxy-lessons".to_owned(),
+        sha256: "abc".to_owned(),
+    };
+    assert_eq!(
         lessons
-            .recent_lesson_holdings(since)
-            .await?
-            .iter()
-            .all(|row| row.session != session)
+            .record_lesson_holdings(&session, "proxy", &[(lesson, 2)], Some(&carrier))
+            .await?,
+        1,
+        "the same revision in a new block is recorded: the old block may be gone"
     );
+    let session_uuid: uuid::Uuid = session.parse()?;
+    let held: Vec<_> = tf
+        .handle
+        .load_session_state(session_uuid)
+        .await?
+        .held
+        .lessons
+        .into_iter()
+        .map(|row| (row.lesson_id, row.revision, row.carrier))
+        .collect();
+    assert_eq!(held, vec![(lesson, 2, Some(carrier))]);
     Ok(())
 }

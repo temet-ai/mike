@@ -4,6 +4,7 @@ The threads of one project, newest change first. Each row is a link that opens t
 the list; the status filter narrows the list through the URL.
 -->
 <script lang="ts">
+	import type { ResolvedPathname } from '$app/types';
 	import Badge from '$lib/components/shared/Badge.svelte';
 	import { formatDay } from '$lib/components/eval/evalReview';
 	import type { ThreadListRow } from '$lib/api/workThreads';
@@ -16,13 +17,12 @@ the list; the status filter narrows the list through the URL.
 	}: {
 		threads: ThreadListRow[];
 		selected: string | null;
-		hrefFor: (slug: string) => string;
+		hrefFor: (slug: string) => ResolvedPathname;
 	} = $props();
 </script>
 
 <nav class="tl" aria-label="Threads" data-slot="thread-list">
 	{#each threads as thread (thread.slug)}
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- hrefFor builds the route with resolve() in the page -->
 		<a
 			class="tl-row"
 			href={hrefFor(thread.slug)}
@@ -33,9 +33,9 @@ the list; the status filter narrows the list through the URL.
 				<span class="tl-title">{thread.title ?? thread.slug}</span>
 				<Badge variant={statusVariant(thread.status)}>{statusLabel(thread.status)}</Badge>
 			</span>
-			<span class="tl-meta"
-				>{thread.slug} · {formatDay(thread.updated_at) ?? thread.updated_at}</span
-			>
+			<span class="tl-meta">
+				{thread.slug} · {formatDay(thread.updated_at) ?? thread.updated_at}
+			</span>
 			{#if thread.tldr}
 				<span class="tl-tldr">{thread.tldr}</span>
 			{/if}

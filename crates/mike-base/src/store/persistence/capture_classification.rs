@@ -32,7 +32,8 @@ pub fn classify_author_kind(
         | "monitor_sidecar"
         | "count_tokens_sidecar"
         | "web_fetch_sidecar"
-        | "next_input_suggestion_sidecar" => "harness",
+        | "next_input_suggestion_sidecar"
+        | "agent_label_sidecar" => "harness",
         "primary" | "primary_first" if has_agent_id => "agent",
         "primary" | "primary_first" => {
             classify_primary_turn_author(human_prompt, last_user_message, is_tool_loop)
@@ -43,9 +44,9 @@ pub fn classify_author_kind(
 
 fn is_mike_authored_followup(human_prompt: &str) -> bool {
     use crate::wire::genuine::markers;
-    let trimmed = human_prompt.trim_start();
-    trimmed.starts_with(markers::PROXY_TOOL_RESULT)
-        || trimmed.starts_with(markers::WEASEL_CORRECTION)
+    human_prompt
+        .trim_start()
+        .starts_with(markers::WEASEL_CORRECTION)
 }
 
 fn machine_text_author_kind(kind: crate::wire::machine_text::MachineTextKind) -> &'static str {
@@ -159,15 +160,11 @@ mod tests {
     #[test]
     fn classify_author_kind_reads_mikes_own_followups_as_harness() {
         assert_eq!(
-            typed("primary", "proxy tool result for 'mike_session_roster'"),
-            "harness"
-        );
-        assert_eq!(
             typed("primary_first", "weasel correction for 'probably'"),
             "harness"
         );
         assert_eq!(
-            typed("primary", "what is the proxy tool result for this?"),
+            typed("primary", "what is the weasel correction for this?"),
             "operator"
         );
     }

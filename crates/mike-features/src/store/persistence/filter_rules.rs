@@ -17,6 +17,8 @@ struct FilterRuleRow {
     source: String,
     updated_at: DateTime<Utc>,
     project_path: Option<String>,
+    project_id: Option<i64>,
+    project_uuid: Option<uuid::Uuid>,
     sort_order: i32,
     style_override: bool,
     title: Option<String>,
@@ -57,6 +59,8 @@ impl TryFrom<FilterRuleRow> for FilterRule {
             trigger_token: row.trigger_token,
             inject_text: row.inject_text,
             project_path: row.project_path,
+            project_id: row.project_id,
+            project_uuid: row.project_uuid,
             style_override: row.style_override,
             title: row.title,
         };
@@ -98,10 +102,12 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 r#"SELECT r.id AS "id!", r.uuid AS "uuid!", k.code AS "kind!", r.value AS "value!",
                           a.code AS "action!", r.text, r.trigger_token, r.inject_text, r.enabled AS "enabled!",
                           s.code AS "source!", r.updated_at AS "updated_at!",
-                          r.project_path, r.sort_order AS "sort_order!",
+                          r.project_path, r.project_id, p.project_uuid AS "project_uuid?",
+                          r.sort_order AS "sort_order!",
                           r.style_override AS "style_override!", r.title
                    FROM rules.rules r
                    JOIN rules.kinds   k ON k.id = r.kind_id
+                   LEFT JOIN projects.projects p ON p.id = r.project_id
                    JOIN rules.actions a ON a.id = r.action_id
                    JOIN rules.sources s ON s.id = r.source_id
                   WHERE r.deleted_at IS NULL
@@ -118,11 +124,12 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     pub async fn insert_filter_rule(self, rule: &FilterRule) -> Result<(i64, i32), PersistError> {
         crate::metrics::time_db("insert_filter_rule", async move {
             let mut tx = self.pool.begin().await?;
+            crate::store::persistence::project_state::mark_scope_writer(&mut tx).await?;
             let row = sqlx::query!(
                 r#"INSERT INTO rules.rules
-                    (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, project_path, sort_order, style_override, title)
+                    (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, project_path, sort_order, style_override, title, project_id)
                  SELECT $1, rk.id, $3, ra.id, $5, $6, $7, $8, rs.id, $10, $11,
-                        (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM rules.rules), $12, $13
+                        (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM rules.rules), $12, $13, $14
                  FROM rules.kinds rk, rules.actions ra, rules.sources rs
                  WHERE rk.code = $2 AND ra.code = $4 AND rs.code = $9
                  RETURNING id, sort_order"#,
@@ -139,6 +146,7 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 rule.project_path.as_deref(),
                 rule.style_override,
                 rule.title.as_deref(),
+                rule.project_id,
             )
             .fetch_one(&mut *tx)
             .await?;
@@ -151,6 +159,8 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
 
     pub async fn update_filter_rule(self, rule: &FilterRule) -> Result<bool, PersistError> {
         crate::metrics::time_db("update_filter_rule", async move {
+            let mut tx = self.pool.begin().await?;
+            crate::store::persistence::project_state::mark_scope_writer(&mut tx).await?;
             let result = sqlx::query!(
                 "UPDATE rules.rules r
                  SET kind_id       = rk.id,
@@ -165,7 +175,8 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                      project_path  = $11,
                      sort_order    = $12,
                      style_override = $13,
-                     title         = $14
+                     title         = $14,
+                     project_id    = $15
                 FROM rules.kinds   rk,
                      rules.actions ra,
                      rules.sources rs
@@ -187,9 +198,11 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 rule.sort_order,
                 rule.style_override,
                 rule.title.as_deref(),
+                rule.project_id,
             )
-            .execute(&self.pool)
+            .execute(&mut *tx)
             .await?;
+            tx.commit().await?;
             Ok(result.rows_affected() > 0)
         })
         .await
@@ -278,20 +291,35 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
         crate::metrics::time_db("fetch_filter_rule_firing_stats_all", async move {
             let rows = sqlx::query_as!(
                 FiringStatsRow,
-                r#"SELECT
+                r#"WITH bounds AS MATERIALIZED (
+                     SELECT (SELECT rsp.id FROM requests.system_prompts rsp
+                              WHERE rsp.request_id >= (SELECT r.id FROM requests.requests r
+                                                        WHERE r.created_at >= NOW() - INTERVAL '7 days'
+                                                        ORDER BY r.created_at LIMIT 1)
+                              ORDER BY rsp.request_id LIMIT 1) AS week_prompt_id,
+                            (SELECT rsp.id FROM requests.system_prompts rsp
+                              WHERE rsp.request_id >= (SELECT r.id FROM requests.requests r
+                                                        WHERE r.created_at >= NOW() - INTERVAL '1 day'
+                                                        ORDER BY r.created_at LIMIT 1)
+                              ORDER BY rsp.request_id LIMIT 1) AS day_prompt_id
+                 ), per_rule AS (
+                     SELECT j.filter_rule_id,
+                            MAX(j.request_system_prompt_id) AS last_prompt_id,
+                            COUNT(*) FILTER (WHERE j.request_system_prompt_id >= (SELECT b.day_prompt_id FROM bounds b)) AS fires_24h,
+                            COUNT(*) AS fires_7d
+                     FROM requests.system_prompt_firing_rules j
+                     WHERE j.request_system_prompt_id >= (SELECT b.week_prompt_id FROM bounds b)
+                     GROUP BY j.filter_rule_id
+                 )
+                 SELECT
                      fr.id AS "id!",
-                     MAX(recent.created_at) AS last_fired_at,
-                     COUNT(*) FILTER (WHERE recent.created_at >= NOW() - INTERVAL '1 day')::BIGINT AS "fires_24h!",
-                     COUNT(recent.created_at)::BIGINT AS "fires_7d!"
+                     lr.created_at AS last_fired_at,
+                     COALESCE(pr.fires_24h, 0)::BIGINT AS "fires_24h!",
+                     COALESCE(pr.fires_7d, 0)::BIGINT AS "fires_7d!"
                  FROM rules.rules fr
-                 LEFT JOIN (
-                     SELECT j.filter_rule_id, r.created_at
-                     FROM requests.requests r
-                     JOIN requests.system_prompts rsp ON rsp.request_id = r.id
-                     JOIN requests.system_prompt_firing_rules j ON j.request_system_prompt_id = rsp.id
-                     WHERE r.created_at >= NOW() - INTERVAL '7 days'
-                 ) recent ON recent.filter_rule_id = fr.id
-                 GROUP BY fr.id"#,
+                 LEFT JOIN per_rule pr ON pr.filter_rule_id = fr.id
+                 LEFT JOIN requests.system_prompts lp ON lp.id = pr.last_prompt_id
+                 LEFT JOIN requests.requests lr ON lr.id = lp.request_id"#,
             )
             .fetch_all(&self.pool)
             .await?;
@@ -342,21 +370,20 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
 
     pub async fn fetch_latest_primary_first_request_id(
         self,
-        project_path: Option<&str>,
+        project_id: Option<i64>,
     ) -> Result<Option<i64>, PersistError> {
         crate::metrics::time_db("fetch_latest_primary_first_request_id", async move {
-            let id = match project_path {
-                Some(path) => {
+            let id = match project_id {
+                Some(project_id) => {
                     sqlx::query_scalar!(
                         r#"SELECT r.id
                            FROM requests.requests r
                            JOIN requests.turn_origins tor
                              ON tor.id = r.turn_origin_id AND tor.code = 'primary_first'
-                           JOIN projects.projects p ON p.id = r.project_id
-                          WHERE p.project_path = $1
+                          WHERE r.project_id = $1
                           ORDER BY r.created_at DESC
                           LIMIT 1"#,
-                        path,
+                        project_id,
                     )
                     .fetch_optional(&self.pool)
                     .await?
@@ -367,7 +394,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                            FROM requests.requests r
                            JOIN requests.turn_origins tor
                              ON tor.id = r.turn_origin_id AND tor.code = 'primary_first'
-                           JOIN projects.projects p ON p.id = r.project_id
                           ORDER BY r.created_at DESC
                           LIMIT 1"#,
                     )
@@ -438,3 +464,15 @@ mod tests;
 #[cfg(test)]
 #[path = "filter_rules/junction_tests.rs"]
 pub mod junction_tests;
+
+#[cfg(test)]
+#[path = "filter_rules/scope_fixture_tests.rs"]
+mod scope_fixture;
+
+#[cfg(test)]
+#[path = "filter_rules/scope_db_tests.rs"]
+mod scope_db_tests;
+
+#[cfg(test)]
+#[path = "filter_rules/reload_db_tests.rs"]
+mod reload_db_tests;

@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.location_uuid, l.machine_uuid, m.name AS machine_name, l.root_path,\n                      l.parent_location_uuid, l.gone_at,\n                      projects.location_holds_projects(l.location_uuid) AS \"holds_projects!\"\n                 FROM projects.locations l\n                 JOIN projects.machines m ON m.machine_uuid = l.machine_uuid\n                WHERE l.project_id = $1\n                ORDER BY m.name, l.root_path",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "machine_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "machine_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "machine_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.machines",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "root_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "parent_location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "parent_location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "gone_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "gone_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "holds_projects!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "a1b37b2b4a42dae6ec0f2b6a5bb76713741f6d1b59cf7213c249c5213a66230d"
+}

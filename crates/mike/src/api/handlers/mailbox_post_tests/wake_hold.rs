@@ -27,10 +27,23 @@ async fn asked(server: &MockServer) -> usize {
     server.received_requests().await.map_or(0, |r| r.len())
 }
 
+async fn asked_reaches(server: &MockServer, count: usize) -> anyhow::Result<()> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while asked(server).await < count {
+        anyhow::ensure!(
+            tokio::time::Instant::now() < deadline,
+            "the decision server was asked {} times, expected {count}",
+            asked(server).await
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
 fn layer(f: &Fleet, on: bool) {
-    let mut toggles = (**f.env.state.feature_toggle_overlay.load()).clone();
+    let mut toggles = (*f.env.state.in_force.toggles()).clone();
     toggles.decisions = on;
-    f.env.state.feature_toggle_overlay.store(Arc::new(toggles));
+    f.env.state.in_force.set_toggles(toggles);
 }
 
 async fn claimed(f: &Fleet, to: Uuid, honour_held: bool) -> anyhow::Result<usize> {
@@ -46,8 +59,29 @@ async fn send_all(f: &Fleet, from: Option<Uuid>, to: Uuid) -> anyhow::Result<()>
     for subject in SUBJECTS {
         let (status, body) = f.env.send(from, &to.to_string(), subject).await;
         assert_eq!(status, StatusCode::CREATED, "{subject:?}: {body}");
+        let message = body["message_uuid"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("no message_uuid: {body}"))?;
+        queued(f, Uuid::parse_str(message)?).await?;
     }
     Ok(())
+}
+
+async fn queued(f: &Fleet, message: Uuid) -> anyhow::Result<()> {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while tokio::time::Instant::now() < deadline {
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM mailbox.messages WHERE message_uuid = $1)",
+        )
+        .bind(message)
+        .fetch_one(f.env.persist.pool())
+        .await?;
+        if found {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    anyhow::bail!("message {message} was never queued")
 }
 
 async fn setup(pick: &str, status: u16, on: bool) -> anyhow::Result<Option<(Fleet, MockServer)>> {
@@ -164,9 +198,10 @@ async fn directed_reply_to_the_seats_own_message_is_never_held() -> anyhow::Resu
         .to_owned();
     let reply = PostSessionMessageBody {
         from_session_id: Some(f.t1.session.to_string()),
+        unsigned: false,
         message: "here is the answer".to_owned(),
         thread_id: None,
-        in_reply_to: Some(parent),
+        in_reply_to: Some(parent.clone()),
         subject: None,
         tags: None,
         context: Vec::new(),
@@ -181,6 +216,12 @@ async fn directed_reply_to_the_seats_own_message_is_never_held() -> anyhow::Resu
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    let reply_uuid = body["message_uuid"]
+        .as_str()
+        .ok_or_else(|| anyhow::anyhow!("no message_uuid in {body}"))?;
+    queued(&f, Uuid::parse_str(&parent)?).await?;
+    queued(&f, Uuid::parse_str(reply_uuid)?).await?;
+    asked_reaches(&server, 1).await?;
     assert_eq!(asked(&server).await, 1);
     assert_eq!(claimed(&f, f.t2.session, true).await?, 1);
     f.env.cleanup().await

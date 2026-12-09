@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::operator_turns::{TurnJudgeDetail, TurnJudgmentStamp};
 use mike::store::test_support::{TestDb, seed_project, seed_session_turns, seed_two_sessions};
 
@@ -10,7 +9,7 @@ async fn stamp_turn_judgment_with_detail_writes_all_three_columns() -> anyhow::R
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let project_id = seed_project(handle.pool(), &unique("w-turn-judge-detail")).await?;
     let session = uuid::Uuid::new_v4().to_string();
@@ -71,7 +70,7 @@ async fn stamp_turn_judgment_with_no_detail_leaves_columns_null() -> anyhow::Res
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let project_id = seed_project(handle.pool(), &unique("w-turn-judge-no-detail")).await?;
     let session = uuid::Uuid::new_v4().to_string();

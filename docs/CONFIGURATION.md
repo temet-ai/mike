@@ -2,7 +2,7 @@
 title: Configuration
 status: active
 created: 2026-07-08
-updated: 2026-11-15
+updated: 2026-12-08
 summary: Boot configuration reference — the four-layer precedence including the per-user config file, how MIKE_* environment variables map to fields, every documented knob and its real default, the variables that are special-cased or ignored, and persistent storage setup.
 ---
 
@@ -116,6 +116,7 @@ which reads and writes the database. A stored setting overrides the boot value.
 mike --version               # version and git commit; needs no database and no config
 mike doctor [--json]         # read-only install check: config, database, ports, sidecar, claude, MCP
 mike print-config            # boot config as TOML, then the LIVE OVERLAY stored in Postgres
+mike print-config --machine deus  # the same, with SETTINGS IN FORCE listing that machine's keys
 mike print-config --shell    # a curated subset as KEY=VALUE shell exports
 mike migrate-check           # read-only pre-migration check against the target DB
 ```
@@ -128,7 +129,7 @@ UI ports and whether the running proxy is this build, the web UI embedded in the
 forward sidecar and its certificate, `claude` and its version, `mike-mcp` and its registration in
 `~/.claude.json` (the registered command must be a file that exists), the route Claude Code takes
 to mike and the shell function, the available background-model providers (by variable name, never the key), the
-embedding server and the terminal backend. It exits 0 when nothing failed and 1 otherwise;
+embedding server and the terminal backend. With persistence on, it also reads this machine's row of `state.mike_now` and warns when the config listener is not connected, the loaded settings are behind, a restart-only setting is pending, the migration ledger is ahead of the build, a worker role is `stopped`, `holder_down`, `held_by_nobody` or `retired`, or an expected worker has no record from this boot (the fixes are in the user guide's [troubleshooting page](user-guide/troubleshooting.md#mike-doctor-reports-a-state-finding)). It exits 0 when nothing failed and 1 otherwise;
 `--json` instead prints the stable installation readiness report with eight allowlisted checks.
 `--support-bundle` prints that redacted JSON report to standard output for local review.
 `mike spawn doctor` is separate: it validates one terminal backend live.
@@ -144,6 +145,13 @@ block, shows what a running session got (for example `embedding.enabled` and `co
 can be `false` at boot and `true` live). Secret-looking keys are printed as `<redacted>`. When the
 database cannot be reached the section reads `unavailable (<reason>)` and the output is boot config only.
 
+Then a `SETTINGS IN FORCE` section lists each machine's loaded settings version against the
+current generation, marked `BEHIND` when it lags, with any restart-only keys waiting for a restart
+(`restart pending: …`). Below that it lists the keys configured for one machine (this machine by
+default, or the one `--machine <name|uuid>` names) from `state.settings_in_force`, each with its
+source (`shared` or `machine`), when it last changed and whether it applies `live` or `on restart`.
+Keys left at their compiled default are not listed. Secret-looking keys print as `<redacted>`.
+
 `print-config --shell` emits a deliberately curated subset for `eval`/sourcing (network, store
 capacity, observability, persistence, retention, frontend, body budgets, mailbox). It omits
 `MIKE_DATABASE_URL`, `MIKE_LOCAL_DATABASE_URL` and every `MIKE_EMBEDDING*` variable by
@@ -152,7 +160,38 @@ design. `start-proxy.sh` uses it so the launcher, `vite dev` and the MCP bridge 
 `migrate-check` connects to `database_url` and compares the binary's embedded `sqlx` migration
 checksums against the `_sqlx_migrations` table already applied there. It exits non-zero on a
 checksum mismatch or when the binary is older than what the database already has. It applies
-nothing.
+nothing. After that check it prints `Machine builds against the ledger:`, one line per machine from
+`state.mike_now`: whether it is up, its build, the newest migration its binary embeds and the
+ledger's newest, marked `the ledger is AHEAD of this build` where the database has migrations that
+machine's binary does not know, and `build older than the state view` for a build that does not
+record it.
+
+### Settings in force and their version
+
+A running mike holds the settings and toggles it has loaded as one snapshot with a version: the
+`settings_in_force` generation of `memory.change_generations`, which moves when a row of
+`config.settings`, `config.machine_settings` or `config.feature_toggles` is added, removed or
+changes value (an upsert of the same value does not move it). Each machine records the version it
+loaded on its boot row. A machine is behind while its version is below the current generation;
+`/api/health`'s `state.settings` shows `version`, `generation_now` and `behind`, and `mike doctor`
+warns. A change to another machine's override also moves the generation, so a machine can read
+behind with no change to its own values until it reloads.
+
+A running mike reloads on each config notification from Postgres. While its config listener is
+not connected (`connecting` or `backing_off` in `/api/health`'s `state.listener`), it reloads every
+30 s as a backstop, and once more when the listener reconnects. An older reload that finishes after
+a newer one is dropped.
+
+Settings whose `applies` is `on restart` are applied once, when the process starts. When the
+configured value of one changes, the running process keeps the old value and lists the key as
+restart pending (`state.boots.restart_pending`, `/api/health`'s `state.settings.restart_pending`,
+`mike print-config` and `mike doctor`) until mike restarts.
+
+A feature toggle or session-scoped setting is frozen for a session at its first request on that
+machine. A flip reaches only sessions that start afterwards on that machine. Restarting mike no
+longer applies it to a running session: the freeze is recorded in `state.session_toggle_freezes`
+and loaded back at boot for 30 days after that session's first request.
+`GET /api/sessions/{id}/delivery` shows the session's frozen version beside the version in force.
 
 ## How `MIKE_*` names map to fields
 
@@ -224,31 +263,32 @@ choices:
 |---|---|---|
 | `claude/<model>`, for example `claude/sonnet` | Claude (the local `claude` login) | `<model>` |
 | `codex/<model>`, for example `codex/gpt-6-sol` | Codex (the local `codex` login) | `<model>` |
+| `agy/<model>`, for example `agy/gemini-4-hydrogen-low` | Antigravity (the local `agy` login) | `<model>` |
 | `openrouter/<vendor>/<model>`, for example `openrouter/anthropic/claude-sonnet-5-5` or `openrouter/openai/gpt-6-sol` | OpenRouter | `<vendor>/<model>` (the `openrouter/` prefix is removed before the HTTP call) |
 | any other name, for example `google/gemini-3.8-flash` | OpenRouter | the name unchanged |
 
 The last row keeps every value stored before the explicit prefix existed working. OpenRouter also
 serves Claude and GPT models, so `openrouter/anthropic/claude-sonnet-5-5` and
-`anthropic/claude-sonnet-5-5` both go to OpenRouter and use the OpenRouter key; only a `claude/` or
-`codex/` prefix selects a local login. An OpenRouter model id that itself begins with
+`anthropic/claude-sonnet-5-5` both go to OpenRouter and use the OpenRouter key; only a `claude/`,
+`codex/` or `agy/` prefix selects a local login. An OpenRouter model id that itself begins with
 `openrouter/`, such as `openrouter/auto`, is still an OpenRouter model id; write it as
 `openrouter/openrouter/auto` to make the provider explicit.
 
 The settings that take this value are `steerer.model`, `judge_worker.model`, `session_judge.model`,
 `judge_lessons.model`, `lesson_relations.proposer_model`, `lesson_relations.adjudicator_model`, the
-nine `llm.provider_models.<provider>.<tier>` settings and the model of each steerer (create, update
-and the bulk "set all steerer models" call). Each accepts any of the four forms above. A blank value
-means "inherit", except for the nine provider model settings, which must name a model. A provider
-prefix with no model after it (`claude/`, `codex/`, `openrouter/`) is refused. A
+twelve `llm.provider_models.<provider>.<tier>` settings and the model of each steerer (create, update
+and the bulk "set all steerer models" call). Each accepts any of the five forms above. A blank value
+means "inherit", except for the twelve provider model settings, which must name a model. A provider
+prefix with no model after it (`claude/`, `codex/`, `agy/`, `openrouter/`) is refused. A
 `llm.provider_models.<provider>.<tier>` setting must be written in its own provider's form. The
 bulk steerer call additionally checks an OpenRouter model against the OpenRouter catalogue (it must
-be a known model that supports structured output); a `claude/` or `codex/` model is accepted
-without a list check because the two CLIs publish no authoritative list.
+be a known model that supports structured output); a `claude/`, `codex/` or `agy/` model is accepted
+without a list check because the CLIs publish no authoritative list.
 
-A job needs the OpenRouter key only when its own model runs on OpenRouter. A job on a `claude/` or
-`codex/` model starts and runs with no key at all, and a missing key does not stop any other job. A
+A job needs the OpenRouter key only when its own model runs on OpenRouter. A job on a `claude/`,
+`codex/` or `agy/` model starts and runs with no key at all, and a missing key does not stop any other job. A
 job whose provider is not available on the machine (no key for OpenRouter, no installed or
-logged-in `claude` or `codex`) is reported `inert` by the `steering` and `llm_role_health` rows of
+logged-in `claude`, `codex` or `agy`) is reported `inert` by the `steering` and `llm_role_health` rows of
 `/api/capabilities`, and the row names the jobs affected and what is missing; the other jobs are
 not affected. A call that reaches an unavailable provider is refused before anything is sent, and
 nothing is recorded in `llm.calls`.
@@ -303,7 +343,7 @@ tier defaults plus every Codex model named in a setting. The route is not expose
 
 The setting `llm.provider` (at `/settings`, group "LLM provider") sends every backend LLM role to
 one provider. Its values are `per_role` (the default: each role keeps the model in its own setting,
-exactly as before), `openrouter`, `claude` and `codex`. With any value but `per_role`, a role's own
+exactly as before), `openrouter`, `claude`, `codex` and `agy`. With any value but `per_role`, a role's own
 model setting is ignored and the role uses the provider's model for its tier instead. The roles
 fall into three tiers:
 
@@ -313,22 +353,23 @@ fall into three tiers:
 | standard | turn judge |
 | strong | steerers and their sub-judges, turn guard labeller, lesson-relations proposer |
 
-Each provider has one model per tier, set in nine settings named
+Each provider has one model per tier, set in twelve settings named
 `llm.provider_models.<provider>.<tier>`. The defaults are `google/gemini-3.5-flash-lite`,
 `google/gemini-3.8-flash` and `openai/gpt-5.6-luna` for OpenRouter; `claude/haiku`, `claude/sonnet`
 and `claude/opus` for Claude; `codex/gpt-6-luna`, `codex/gpt-6-sol` and `codex/gpt-6.1-sol` for
-Codex. A Claude or Codex model must start with `claude/` or `codex/`, and an OpenRouter model must
+Codex; `agy/gemini-4-hydrogen-low`, `agy/gemini-4-hydrogen-medium` and `agy/gemini-4-hydrogen-high`
+for Antigravity. A Claude, Codex or Antigravity model must start with `claude/`, `codex/` or `agy/`, and an OpenRouter model must
 not (an explicit `openrouter/<vendor>/<model>` name is accepted for OpenRouter). The lesson-relations proposer (strong) and adjudicator (fast) must stay on different models.
 
 A change to the provider or to a tier model applies on the next cycle and moves the live turn judge
 and session judge bundles to the new models, the way a change to `judge_worker.model` does; the
-settings response lists the swaps in `live_bundle_swaps`. Evaluation runs (`mike eval`, the
-session-end shadow worker) keep the model they were asked to test whatever the provider says.
+settings response lists the swaps in `live_bundle_swaps`. Evaluation runs (`mike eval`) keep the
+model they were asked to test whatever the provider says.
 
-`claude` and `codex` use the login already on the machine, so no OpenRouter key is needed for the
+`claude`, `codex` and `agy` use the login already on the machine, so no OpenRouter key is needed for the
 workers to start. If the chosen provider's login or key is missing, the `llm_role_health` row on
 the home page names the provider and reads `inert` with the fix (`claude auth status`,
-`codex login status`, or the OpenRouter key); mike does not fall back to another provider.
+`codex login status`, `agy usage`, or the OpenRouter key); mike does not fall back to another provider.
 
 ### Running a worker on Claude instead of OpenRouter
 
@@ -361,6 +402,25 @@ does not count these calls; the call-count and per-minute ceilings still apply. 
 proxy unit's `PATH` must reach `codex` (the systemd template carries the mise install
 path). A worker whose model is `codex/` starts and runs without an OpenRouter key, whatever
 `llm.provider` is, and the key is not sent anywhere on a Codex call.
+
+### Running a worker on Antigravity instead of OpenRouter
+
+A model setting, `side_calls.models` included, also accepts `agy/<model>`, for example
+`agy/gemini-4-hydrogen-low`. mike then runs the local `agy` binary in print mode in a temporary
+folder (`agy --model <model> --input-format stream-json --output-format stream-json --json-schema
+<verdict schema file> --disable-slash-commands --print-timeout 120s -p=`), with the system and user prompts in one stdin message, under the Google login already on the
+machine, and reads `structured_output` from the result event as the verdict. agy loads the account's
+own setup in `~/.gemini` (the rules, agents, skills, hooks, plugins and MCP servers synced there),
+as it does for the operator, and runs under the account's own settings: the model may use every
+tool those settings allow, including shell commands, files and the MCP servers, with no one
+watching, although the prompts carry captured session text. mike answers as soon
+as the result event arrives, lets agy shut down in the background, and then deletes the call's saved
+conversation (`agy conversations clean -y <id>`), so the calls do not fill the operator's agy history.
+The model name carries the reasoning level (`-low`, `-medium`, `-high`);
+`llm.reasoning_effort` is not passed. The call is recorded in `llm.calls` with transport `agy`, the
+conversation id as `generation_id` and the token counts agy reports; `cost_usd` is null and the
+calls draw on the account's Gemini quota (`agy usage` shows what is left; `/api/llm/providers`
+repeats it in the provider's detail). The proxy unit's `PATH` must reach `agy`.
 
 ## Knob table
 
@@ -444,8 +504,14 @@ table capture writes continuously sets its own short `lock_timeout` (`SET LOCAL 
 | `mailbox_redelivery_backoff_cap_secs` | `MIKE_MAILBOX_REDELIVERY_BACKOFF_CAP_SECS` | `900` |
 | `mailbox_delivery_ttl_minutes` | `MIKE_MAILBOX_DELIVERY_TTL_MINUTES` | `60` |
 | `mailbox_max_deliveries_per_turn` | `MIKE_MAILBOX_MAX_DELIVERIES_PER_TURN` | `5` |
+| `mailbox_send_answer_ms` | `MIKE_MAILBOX_SEND_ANSWER_MS` | `100` |
 | `mailbox_reject_send_to_ended_session` | `MIKE_MAILBOX_REJECT_SEND_TO_ENDED_SESSION` | `true` |
 | `workspace_reap_interval_secs` | `MIKE_WORKSPACE_REAP_INTERVAL_SECS` | `120` |
+
+`mailbox_send_answer_ms` is how long `POST /api/sessions/{id}/message` waits for the mail writer
+before it answers `201` with a predicted `delivery_state`. The writer still finishes the send; a
+refusal it reaches after that answer (an unknown recipient or thread) is logged and recorded in
+`mailbox.failed_sends`, not returned.
 
 ### Launch
 
@@ -484,7 +550,6 @@ them are off unless noted; the full feature inventory is in [`FEATURES.md`](FEAT
 | `weasel_intercept.forbidden_words` | `MIKE_WEASEL_INTERCEPT__FORBIDDEN_WORDS` | empty |
 | `reminders.enabled` / `.inject_lessons` / `.max_lessons_to_inject` | `MIKE_REMINDERS__*` | `false` / `false` / `10` |
 | `recall_injector.enabled` / `.max_lessons_per_topic` | `MIKE_RECALL_INJECTOR__*` | `false` / `5` |
-| `compress.enabled` / `.min_block_bytes` | `MIKE_COMPRESS__*` | `false` / `256` |
 | `steerer.enabled` | `MIKE_STEERER__ENABLED` | `false` |
 | `steerer.model` | `MIKE_STEERER__MODEL` | `openai/gpt-5.6-luna` |
 | `steerer.openrouter_base_url` | `MIKE_STEERER__OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` |
@@ -523,7 +588,7 @@ The `dossier_builder` toggle (off by default; switched on after deploy; applies 
 |---|---|---|---|
 | `dossier.flush_interval_ms` | `2000` | 250-60000 | Wait after a turn closes before its session is built, so a burst of closes is one batch |
 | `dossier.batch_sessions` | `25` | 1-500 | Most sessions built in one batch |
-| `dossier.backstop_interval_secs` | `60` | 10-3600 | How often the backstop looks for closes that sent no event, and for pending, stale or older-builder facts |
+| `dossier.backstop_interval_secs` | `600` | 10-600 | The longest the backstop waits before looking for closes that sent no event, and for pending, stale or older-builder facts; it also looks once the sessions it built have had time to settle |
 | `dossier.backstop_lookback_hours` | `48` | 1-720 | How far back, by turn creation time, the backstop looks |
 | `dossier.session_settle_minutes` | `30` | 5-1440 | Quiet time before a turn with no next genuine message is recorded as `none_session_settled` |
 | `dossier.entries.enabled` | `true` | bool | Derive the operator's standing directives and the assistant's promises and waits into `memory.dossier_entries` from captured prompts and the work registry. Local only |
@@ -551,17 +616,17 @@ A decision or finding note joins a card only when it carries the tag `thread:<sl
 |---|---|---|---|
 | `learning_promote.enabled` | `true` | bool | Once an hour at half past, from 20:30 to 03:30 UTC, the proxy runs `scripts/learning-promote` (a shell wrapper for `mike learning promote`) from its working directory, which writes each project's standing lessons to `.claude/rules/mike-lessons.md` and its skills into the project checkouts on this machine. Default on because the systemd timer it replaces was on. Read every minute; a run already under way finishes. No LLM call, nothing leaves the machine |
 | `learning_audit.enabled` | `true` | bool | Once on Monday, between 01:00 and 06:59 UTC, the proxy runs `scripts/learning-audit --weekly --sync` (a shell wrapper for `mike learning-audit`) from its working directory. Read-only queries and a report under `artifacts/learning-audit`; `--sync` is accepted and registers nothing. One machine per database (job lease). Default on because the systemd timer it replaces was on. No LLM call |
-| `compressor_loop.enabled` | `true` | bool | Once a day, between 04:30 and 06:59 UTC, the proxy runs `scripts/compressor-loop --days 7 --apply` (a shell wrapper for `mike compressor-loop`). It can protect paths or stop forwarding; widening additionally requires current task/recovery evidence: `--evidence FILE`, or without the flag `~/.local/state/mike/compressor-loop/qualification.json` if it exists (the scheduled run reads that file). Evidence expires after seven days and is tied to the running build and policy, so without a current file, or after a deploy, the scheduled run cannot widen. One machine per database (job lease). No LLM call |
 | `lessons_commit.enabled` | `true` | bool | Once a day, between 01:30 and 03:59 UTC (03:30 in Johannesburg), the proxy runs `scripts/lessons-commit`, which commits the files the knowledge collector wrote under `.claude/lessons` in this checkout, only on `main` and only while no other repository operation is in progress. It never fetches or pushes. This machine only. Default on because the systemd timer it replaces was on. No LLM call |
 | `usage_audit.enabled` | `true` | bool | Once on Sunday, between 06:00 and 10:59 UTC (08:00 in Johannesburg), the proxy runs `scripts/usage-audit.sh`, which reads the capture database and writes the weekly usage report under `~/.local/state/mike-audit`. The script exits 1 on purpose when an alarm trips and still writes its report; the proxy treats that exit as a finished run and shows the alarm lines as the job's detail on `GET /api/scheduled-jobs`. One machine per database (job lease). Default on because the systemd timer it replaces was on. No LLM call |
+| `kit_reviews.enabled` | `false` | bool | Once a day, between 02:15 and 04:59 UTC, the proxy runs `scripts/kit-reviews` from its working directory (a source checkout). It updates the ask-kit kits on this and the other machines, labels new lookups and starts a `claude -p` session for each of up to three kits with the most open questions, working in a git worktree of the kit's repository and committing there without pushing. Sends kit journal text to Anthropic and to ask-kit's labelling model; see `SECURITY.md`. A machine whose ask-kit config names no `machines` stands aside. Off by default because it calls a model and commits in other repositories |
 
-There is no `MIKE_REPO_ROOT`: the proxy uses the directory it was started in (the stack unit's `WorkingDirectory`, or the directory `deploy-proxy.sh` changes into). `GET /api/scheduled-jobs` lists every job with its last run, next run and any failure, and the `scheduled_jobs` row of `/api/capabilities` flags a failing or overdue job. A job that needs one machine per database takes a lease row named after the job in `llm.worker_leases`; with no machine identity file or no database it runs unleased. On a machine that does not hold the lease the job reports `state: "ok"` with `owner_machine_uuid` set to the machine that does; `off` always means the job's `<job>.enabled` setting is false. When the directory the proxy was started in has no `scripts` folder, as for an installed mike that does not run from a checkout, the proxy runs none of the jobs and takes no job lease, so a machine that cannot run a job never keeps it from the machine that can. Each job then reports `state: "unavailable"` with the directory in its detail and does not count as a failure in `/api/capabilities`; a one-machine job that another machine holds still reports `ok` with that machine as owner. `POST /api/scheduled-jobs/{name}/run` refuses such a job with 409 and `reason: "no_scripts"`. A `scripts` folder that lacks one job's script is still a failed run of that job.
+There is no `MIKE_REPO_ROOT`: the proxy uses the directory it was started in (the stack unit's `WorkingDirectory`, or the directory `deploy-proxy.sh` changes into). `GET /api/scheduled-jobs` lists every job with its last run, next run and any failure, and the `scheduled_jobs` row of `/api/capabilities` flags a failing or overdue job. A job that needs one machine per database takes a lease row named after the job in `llm.worker_leases`; with no machine identity file or no database it runs unleased. On a machine that does not hold the lease the job reports `state: "ok"` with `owner_machine_uuid` and `owner_machine_name` set to the machine that does; `off` always means the job's `<job>.enabled` setting is false. When the directory the proxy was started in has no `scripts` folder, as for an installed mike that does not run from a checkout, the proxy runs none of the jobs and takes no job lease, so a machine that cannot run a job never keeps it from the machine that can. Each job then reports `state: "unavailable"` with the directory in its detail and does not count as a failure in `/api/capabilities`; a one-machine job that another machine holds still reports `ok` with that machine as owner. `POST /api/scheduled-jobs/{name}/run` refuses such a job with 409 and `reason: "no_scripts"`. A `scripts` folder that lacks one job's script is still a failed run of that job.
 
 ### Semantic context (runtime settings)
 
 Toggles `change_record` and `change_record_tail` (global, default **off**, applies immediately, `/settings` or `PATCH /api/settings/features/<name>`) switch on the change record. `change_record` starts a file watcher for each checkout a session is working in and lets the note, mail, check and brief handlers write an event; it reads and writes only local files and the database. `change_record_tail` adds the `since_you_last_looked` lines to the answers of `fleet_commit`, `fleet_check`, `write_session_note` and `send_session_message`, and a reminder with the same lines to the first request of a turn. Neither has a setting beyond the toggle. See [`CHANGE_RECORD.md`](CHANGE_RECORD.md).
 
-Toggles `code_scan` (global, default **on**, applies immediately), `code_findings` (global, default **off**, applies immediately) and `code_findings_push` (global, default **on**, applies immediately) are mike-code. `code_scan` scans each recorded file change with the built-in ast-grep rules and stores the scan and the findings the change added; it needs `change_record` and reads only local files and the database. `code_findings` adds a reminder naming the warnings and errors a session's own edit added. `code_findings_push` sends findings a session has not read once its turn has ended over Remote Control instead of waiting for its next turn; it acts only while `code_findings` is on. See [`CHANGE_RECORD.md`](CHANGE_RECORD.md#mike-code-scans).
+Toggles `code_scan` (global, default **on**, applies immediately) and `code_findings` (global, default **off**, applies immediately) are mike-code. `code_scan` scans each recorded file change with the built-in ast-grep rules and stores the scan and the findings the change added; it needs `change_record` and reads only local files and the database. `code_findings` adds a reminder naming the warnings and errors a session's own edit added. See [`CHANGE_RECORD.md`](CHANGE_RECORD.md#mike-code-scans).
 
 Toggle `semantic_context` (global, applies immediately, default on) runs the semantic worker: embedder checks, items, floors, the pattern tagger, candidate grouping and drift. It changes no Claude traffic. Every embed call checks that the embedding URL of that call is a loopback host (`127.0.0.0/8`, `::1`, `localhost`); a remote URL is refused unless `semantic.allow_remote_embedding` is on, so no text leaves the machine by default. The "Semantic context" group on `/settings` holds `semantic.allow_remote_embedding` (false), `semantic.sweep_interval_secs` (300), `semantic.batch_turns` (64), `semantic.ending_chars` (1024), `semantic.inline_timeout_ms` (5000), `semantic.floor_quantile` (0.999), `semantic.floor_sample_turns` (300), `semantic.retrieval_scope` (`operator`), `semantic.retrieval_k` (3), `semantic.relapse_evidence` (`record`), `semantic.tagger_min_score` (0.05), `semantic.cluster_floor_quantile` (0.99), `semantic.cluster_min_members` (4), `semantic.cluster_min_sessions` (3), `semantic.drift_z` (3.0) and `semantic.drift_min_current` (30), all read each tick.
 
@@ -652,7 +717,7 @@ The cross-session worker re-reads its settings every 60 s and, on each new `eval
 | `guard.threshold.weight.session_reply` | `1.0` | The same for a label taken from the session's own reply to a delivered note |
 | `guard.threshold.weight.session_end` | `0.8` | The same for a label inferred when the session ended |
 | `guard.threshold.weight.next_message` | `0.5` | The same for a label inferred from the operator's next message, the weakest source |
-| `guard.threshold.steerer_bar` | `0.75` | Wilson lower-bound precision the verifier and monitor-over-sleep steerers' fires must reach before their confidence threshold is raised; with no confidence level clearing it the pass records `below_bar` and keeps the threshold in force |
+| `guard.threshold.steerer_bar` | `0.75` | Wilson lower-bound precision the verifier and monitor-over-sleep steerers' fires (both steerers are off) must reach before their confidence threshold is raised; with no confidence level clearing it the pass records `below_bar` and keeps the threshold in force |
 | `directives.proposer.sources` | `["repeated_directive", "confirmed_handback"]` | Proposer sources; the tag and pattern sources are reported as unavailable |
 | `directives.proposer.window_days` | `30` | Evidence window |
 | `directives.proposer.min_sessions` | `2` | Sessions a directive must be restated in, one of them in a correcting message |
@@ -678,7 +743,7 @@ Every command below reads the database named by the boot config. Commands that l
 | `mike eval show <id> [--gate] [--items] [--json]` | Prints a run (or, with `--gate`, a gate) whole, optionally with every item |
 | `mike eval rejudge ...` | See the turn judge promotion section above |
 | `mike eval session-end-defaults [--source fleet_mirror/session_ends] [--tiers seed,gold] [--json]` | Scores the rule-based session-end label against the seed and gold labels, with Wilson intervals |
-| `mike dossier-render --session <uuid> [--as-of T] [--mode knowledge] [--audience none\|turn_judge\|session_judge\|steerer] [--turn N] [--slices ...] [--sections ...] [--budget-chars N] [--full-view] [--out F]` | Renders the dossier view a model would read for a session, read-only; `--e-parity <file>` instead checks the renderer against a recorded judge input |
+| `mike dossier-render --session <uuid> [--as-of T] [--mode knowledge] [--audience none\|turn_judge\|session_judge\|steerer] [--turn N] [--sections ...] [--budget-chars N] [--full-view] [--out F]` | Renders the dossier view a model would read for a session, read-only; `--e-parity <file>` instead checks the renderer against a recorded judge input |
 
 `mike eval run --bundle N` evaluates the selected bundle's stored configuration and records that exact bundle ID on the run. Do not combine it with `--rubric`, `--builder`, `--slices`, `--prompt-file`, or `--model`; those options construct a configuration when no bundle is selected. `--resume RUN` uses the original run's frozen bundle and cannot be combined with `--bundle`. Choose the matching `--role` for the bundle.
 

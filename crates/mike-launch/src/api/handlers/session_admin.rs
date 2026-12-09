@@ -1,7 +1,7 @@
 use crate::base_state::BaseState;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::types::SortOrder;
-use crate::web_base::{persist_error_response, persist_unavailable_response};
+use crate::web_base::{persist_error_response, persist_unavailable_response, selection_response};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -236,19 +236,19 @@ pub async fn patch_project_pin(
     let Some(persist) = state.persist.as_ref() else {
         return persist_unavailable_response();
     };
-    let db_result = if body.pinned {
-        persist.launch().pin_project(&project_path).await
-    } else {
-        persist.launch().unpin_project(&project_path).await
-    };
-    if let Err(e) = db_result {
-        return persist_error_response(e);
+    match persist
+        .launch()
+        .pin_project(&project_path, body.pinned)
+        .await
+    {
+        Ok(project) => Json(serde_json::json!({
+            "project_uuid": project.project_uuid,
+            "project_path": project.project_path,
+            "pinned": project.pinned,
+        }))
+        .into_response(),
+        Err(selection) => selection_response(selection),
     }
-    Json(serde_json::json!({
-        "project_path": project_path,
-        "pinned": body.pinned,
-    }))
-    .into_response()
 }
 
 pub async fn patch_project_name(
@@ -265,17 +265,16 @@ pub async fn patch_project_name(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     match persist
-        .launch()
-        .set_project_custom_name(&project_path, normalized)
+        .rename_project(&project_path, persist.host_machine(), normalized)
         .await
     {
-        Ok(true) => Json(serde_json::json!({
-            "project_path": project_path,
+        Ok(project) => Json(serde_json::json!({
+            "project_uuid": project.project_uuid,
+            "project_path": project.project_path,
             "custom_name": normalized,
         }))
         .into_response(),
-        Ok(false) => (StatusCode::NOT_FOUND, "unknown project").into_response(),
-        Err(e) => persist_error_response(e),
+        Err(selection) => selection_response(selection),
     }
 }
 
@@ -291,12 +290,13 @@ pub async fn patch_project_ttl(
         return bad_ttl_zero_response();
     }
     let ttl = parse_ttl_secs(body.ttl_secs);
-    if let Err(e) = persist.launch().set_project_ttl(&project_path, ttl).await {
-        return persist_error_response(e);
+    match persist.launch().set_project_ttl(&project_path, ttl).await {
+        Ok(project) => Json(serde_json::json!({
+            "project_uuid": project.project_uuid,
+            "project_path": project.project_path,
+            "ttl_secs": body.ttl_secs,
+        }))
+        .into_response(),
+        Err(selection) => selection_response(selection),
     }
-    Json(serde_json::json!({
-        "project_path": project_path,
-        "ttl_secs": body.ttl_secs,
-    }))
-    .into_response()
 }

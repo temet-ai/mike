@@ -1,15 +1,25 @@
 <script lang="ts">
-	import { Play } from '@lucide/svelte';
+	import { Info, Play } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import type { ScheduledJob } from '$lib/api/scheduledJobs';
+	import { machineLabel } from '$lib/format';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import { formatSastStamp } from '$lib/time';
 	import { Button } from '$lib/components/ui/button';
 	import { StatusMark } from '$lib/components/ui/status-mark';
 	import { Switch } from '$lib/components/ui/switch';
 	import { fixSegments } from './fixLinks';
-	import { offsetMinutes, stampText, windowRange, type Segment } from './jobClock';
+	import { sastText, windowRange, type Segment } from './jobClock';
 	import ScheduledJobLane from './ScheduledJobLane.svelte';
-	import { rowView, runsOnAnotherMachine } from './scheduledJobs';
+	import {
+		openAlarmCount,
+		fixText,
+		namedCauseFix,
+		rowView,
+		runsOnAnotherMachine
+	} from './scheduledJobs';
+	import { lastRunFailed } from '$lib/scheduledJobStatus';
 
 	interface Props {
 		job: ScheduledJob;
@@ -61,11 +71,19 @@
 				? 'Runs on its schedule. Turn off to stop scheduled runs.'
 				: 'Turn on to run on its schedule again.'
 	);
-	const showLocal = $derived(offsetMinutes(now, timeZone) !== 0);
 	const windowText = $derived(
-		job.window && job.window.hours_utc.length > 0
-			? windowRange(job.window, now, timeZone, showLocal)
-			: '—'
+		job.window && job.window.hours_utc.length > 0 ? windowRange(job.window, now, timeZone) : '—'
+	);
+	const stamp = (iso: string | null): string => (iso ? formatSastStamp(iso) : '—');
+	/** The in-app pages a fix names; its text shows through the markdown renderer. */
+	const cause = $derived(namedCauseFix(job));
+	const alarms = $derived(openAlarmCount(job));
+	/** The cause the server names is the fix; the job's generic how-to moves behind a hint on Output. */
+	const fixLine = $derived(cause ?? (alarms === null && job.fix ? fixText(job.fix) : null));
+	const howTo = $derived((cause !== null || alarms !== null) && job.fix ? fixText(job.fix) : null);
+	const showFailures = $derived(!(job.consecutive_failures === 0 && lastRunFailed(job)));
+	const fixLinks = $derived(
+		fixSegments(fixLine ?? '').filter((segment) => segment.kind === 'link' && !segment.external)
 	);
 	const remote = $derived(runsOnAnotherMachine(job, machineUuid));
 	const startedBy = $derived(
@@ -83,6 +101,7 @@
 	data-state={job.state}
 	data-status={view.status}
 	data-open={open ? '' : undefined}
+	data-attention={view.attention ? '' : undefined}
 >
 	<div class="sj-name-cell">
 		<button
@@ -92,12 +111,14 @@
 			data-motion="hover press"
 			aria-expanded={open}
 			aria-controls={detailId}
-			onclick={onToggle}>{job.label}</button
+			onclick={onToggle}
 		>
+			{job.label}
+		</button>
 		{#if job.group === 'learning_and_memory'}
-			<a class="sj-loop-link" data-slot="scheduled-job-loop-link" href={resolve('/memory')}
-				>See it in the loop</a
-			>
+			<a class="sj-loop-link" data-slot="scheduled-job-loop-link" href={resolve('/memory')}>
+				See it in the loop
+			</a>
 		{/if}
 	</div>
 	<span class="sj-status">
@@ -115,6 +136,22 @@
 				</span>
 			{/snippet}
 		</Tooltip>
+		{#if view.worker}
+			{@const worker = view.worker}
+			<Tooltip text={worker.tip}>
+				{#snippet child({ props })}
+					<span {...props} class="sj-status-tip">
+						<StatusMark
+							icon={worker.icon}
+							label={worker.word}
+							tone={worker.tone}
+							data-slot="scheduled-job-worker"
+							data-status={worker.status}
+						/>
+					</span>
+				{/snippet}
+			</Tooltip>
+		{/if}
 	</span>
 	<div class="sj-lane-cell">
 		<ScheduledJobLane
@@ -129,8 +166,9 @@
 	<div class="sj-when" data-slot="scheduled-job-when">
 		<span class="sj-when-last" data-slot="scheduled-job-last">{view.lastRan}</span>
 		{#if alert}
-			<span class="sj-when-next sj-error" role="alert" data-slot="scheduled-job-error">{alert}</span
-			>
+			<span class="sj-when-next sj-error" role="alert" data-slot="scheduled-job-error">
+				{alert}
+			</span>
 		{:else}
 			<span class="sj-when-next" data-slot="scheduled-job-next">{view.next}</span>
 		{/if}
@@ -171,52 +209,90 @@
 	</span>
 	{#if open}
 		<div class="sj-more" id={detailId} data-slot="scheduled-job-more">
-			{#if job.detail}<p class="sj-detail">{job.detail}</p>{/if}
-			{#if job.fix}
-				<p class="sj-fix">
-					{#each fixSegments(job.fix) as segment, i (i)}
-						{#if segment.kind === 'link'}
-							<!-- eslint-disable svelte/no-navigation-without-resolve -- the fix text is written by the proxy and holds app paths or full URLs, not literal routes -->
-							<a
-								class="sj-link"
-								href={segment.href}
-								target={segment.external ? '_blank' : undefined}
-								rel={segment.external ? 'noopener noreferrer' : undefined}>{segment.text}</a
-							>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
-						{:else}
-							{segment.text}
-						{/if}
-					{/each}
-				</p>
+			{#if alarms !== null && fixLine === null}
+				<div class="sj-fix">
+					Fix: clear the {alarms} open {alarms === 1 ? 'alarm' : 'alarms'} in
+					<a class="sj-link" href={resolve('/settings/workers')}>Workers settings</a>
+				</div>
+			{:else if fixLine}
+				<div class="sj-fix">
+					<MarkdownText text={sastText(fixLine)} />
+					{#if fixLinks.length > 0}
+						<p class="sj-fix-links">
+							{#each fixLinks as link, i (i)}
+								{#if link.kind === 'link' && !link.external}
+									<a class="sj-link" href={link.href}>{link.text}</a>
+								{/if}
+							{/each}
+						</p>
+					{/if}
+				</div>
 			{/if}
-			{#if job.description}<p class="sj-description">{job.description}</p>{/if}
+			{#if job.description}
+				<div class="sj-description"><MarkdownText text={job.description} /></div>
+			{/if}
 			<dl class="sj-facts">
-				<dt>Schedule</dt>
-				<dd>{job.schedule || '—'}</dd>
-				<dt>Window</dt>
-				<dd data-slot="scheduled-job-window">{windowText}</dd>
-				<dt>Started by</dt>
-				<dd>{startedBy}</dd>
-				<dt>Last started</dt>
-				<dd>{stampText(job.last_started_at, timeZone, showLocal)}</dd>
-				<dt>Last finished</dt>
-				<dd>{stampText(job.last_finished_at, timeZone, showLocal)}</dd>
-				<dt>Exit code</dt>
-				<dd data-slot="scheduled-job-exit">{job.last_exit_code ?? '—'}</dd>
-				<dt>Failures in a row</dt>
-				<dd>{job.consecutive_failures}</dd>
-				<dt>Runs on</dt>
-				<dd>{remote ? `machine ${job.owner_machine_uuid}` : 'this machine'}</dd>
+				<div>
+					<dt>Window</dt>
+					<dd data-slot="scheduled-job-window">{windowText}</dd>
+				</div>
+				<div>
+					<dt>Started by</dt>
+					<dd>{startedBy}</dd>
+				</div>
+				<div>
+					<dt>Last started</dt>
+					<dd>{stamp(job.last_started_at)}</dd>
+				</div>
+				<div>
+					<dt>Last finished</dt>
+					<dd>{stamp(job.last_finished_at)}</dd>
+				</div>
+				<div>
+					<dt>Exit code</dt>
+					<dd data-slot="scheduled-job-exit">{job.last_exit_code ?? '—'}</dd>
+				</div>
+				{#if showFailures}
+					<div>
+						<dt>Failures in a row</dt>
+						<dd>{job.consecutive_failures}</dd>
+					</div>
+				{/if}
+				<div>
+					<dt>Runs on</dt>
+					<dd title={remote ? (job.owner_machine_uuid ?? undefined) : undefined}>
+						{remote ? machineLabel(job.owner_machine_name, job.owner_machine_uuid) : 'this machine'}
+					</dd>
+				</div>
 			</dl>
-			<p class="sj-output-title">Output</p>
+			<p class="sj-output-title">
+				Output
+				{#if howTo}
+					<Tooltip text={howTo}>
+						{#snippet child({ props })}
+							<button
+								{...props}
+								type="button"
+								class="sj-howto"
+								data-slot="scheduled-job-howto"
+								aria-label="How to run {job.label} by hand"
+							>
+								<Info class="size-3.5" aria-hidden="true" />
+							</button>
+						{/snippet}
+					</Tooltip>
+				{/if}
+			</p>
 			{#if job.last_output_tail}
 				<!-- A scroll region must be reachable by keyboard to be read. -->
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 				<pre
 					class="sj-output"
 					tabindex="0"
-					data-slot="scheduled-job-output">{job.last_output_tail}</pre>
+					data-slot="scheduled-job-output">{#each fixSegments(job.last_output_tail) as part, i (i)}{#if part.kind === 'link' && !part.external}<a
+								class="sj-link"
+								href={part.href}>{part.text}</a
+							>{:else}{part.text}{/if}{/each}</pre>
 			{:else}
 				<p class="sj-description">No output was captured.</p>
 			{/if}
@@ -228,7 +304,7 @@
 	.sj-row {
 		position: relative;
 		display: grid;
-		grid-template-columns: 8.5rem minmax(0, 1fr) auto auto;
+		grid-template-columns: minmax(8.5rem, min-content) minmax(0, 1fr) auto auto;
 		align-items: center;
 		column-gap: var(--space-3);
 		row-gap: var(--space-1);
@@ -265,6 +341,11 @@
 	}
 	.sj-loop-link:hover {
 		color: var(--text-1);
+	}
+	/* Row actions show on hover or keyboard focus; Run now stays on a row that asks for a look. */
+	.sj-row:not(:hover, :focus-within) .sj-loop-link,
+	.sj-row:not(:hover, :focus-within, [data-attention]) .sj-run {
+		opacity: 0;
 	}
 	.sj-loop-link:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
@@ -309,10 +390,25 @@
 	.sj-tip {
 		display: inline-flex;
 	}
+	/*
+	 * The job's own status over its worker's, when that needs a look. Every row reserves the longest
+	 * worker label (24 characters, see workerStatus.ts) in the marks' font, so a mark appearing or
+	 * changing on a poll moves nothing.
+	 */
 	.sj-status {
 		grid-column: 1;
 		grid-row: 2;
 		align-self: start;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-1);
+		min-inline-size: calc(24ch + 12px + var(--space-1));
+		/* Two marks' height always, so the job mark keeps the upper line whether a worker mark shows. */
+		min-block-size: calc(2lh + var(--space-1));
+		font-family: var(--font-mono, monospace);
+		font-size: var(--text-sm);
+		line-height: var(--leading-tight);
 	}
 	.sj-status-tip {
 		display: inline-flex;
@@ -352,7 +448,6 @@
 		padding: var(--space-2) 0 var(--space-3);
 		border-top: var(--hairline) solid var(--border-subtle);
 	}
-	.sj-detail,
 	.sj-fix,
 	.sj-description,
 	.sj-output-title {
@@ -361,12 +456,15 @@
 		line-height: var(--leading-body);
 		overflow-wrap: anywhere;
 	}
-	.sj-detail {
-		color: var(--text-2);
-	}
 	.sj-fix {
 		color: var(--text-1);
 		font-weight: var(--weight-medium);
+	}
+	.sj-fix-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-3);
+		margin: var(--space-1) 0 0;
 	}
 	.sj-link {
 		color: inherit;
@@ -378,8 +476,8 @@
 	}
 	.sj-facts {
 		display: grid;
-		grid-template-columns: max-content minmax(0, 1fr);
-		gap: var(--space-1) var(--space-4);
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: var(--space-2) var(--space-4);
 		margin: 0;
 		font-size: var(--text-sm);
 	}
@@ -393,7 +491,22 @@
 		overflow-wrap: anywhere;
 	}
 	.sj-output-title {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
 		color: var(--text-3);
+	}
+	.sj-howto {
+		display: inline-flex;
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: var(--text-3);
+		cursor: pointer;
+	}
+	.sj-howto:hover,
+	.sj-howto:focus-visible {
+		color: var(--text-strong);
 	}
 	.sj-output {
 		margin: 0;
@@ -406,7 +519,8 @@
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
 		line-height: var(--leading-body);
-		white-space: pre;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 	.sj-output:focus-visible {
 		outline: 2px solid var(--interactive-focus-ring);
@@ -423,6 +537,7 @@
 			grid-column: 1;
 			grid-row: 1;
 			justify-self: stretch;
+			align-self: start;
 			align-items: stretch;
 		}
 		.sj-status {

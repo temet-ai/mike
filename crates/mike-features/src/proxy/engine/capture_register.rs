@@ -32,13 +32,14 @@ pub struct CaptureAndRegisterArgs<'a> {
     pub firing_rule_ids: Vec<i64>,
     pub manifest: crate::wire::manifest::ManifestBuilder,
     pub injected_lesson_ids: Vec<i64>,
+    pub injected_topics: Vec<String>,
     pub injected_reminders: Vec<SystemReminder>,
+    pub held: Option<crate::pipeline::held::Pending>,
 }
 
 pub struct CapturedPipelineTail {
     pub request_id: RequestId,
     pub session_id: String,
-    pub project_path: String,
     pub streaming_model: Option<String>,
     pub injected_reminders: Vec<SystemReminder>,
     pub in_flight_guard: InFlightGuard,
@@ -49,28 +50,51 @@ pub enum CaptureAndRegisterOutcome {
     EarlyResponse(axum::response::Response),
 }
 
+struct LessonLabels {
+    lane: &'static str,
+    persona: Option<String>,
+    mod_lessons: Vec<i64>,
+    project_id: Option<i64>,
+}
+
 fn lesson_labels(
     state: &AppState,
     signals: &RequestSignals,
     body: &bytes::Bytes,
     manifest: &mut crate::wire::manifest::ManifestBuilder,
-) -> (&'static str, Option<String>, Vec<i64>) {
+) -> LessonLabels {
     let lane = if matches!(signals.turn_origin, TurnOrigin::Subagent) {
         "subagent"
     } else {
         "primary"
     };
-    let mod_lessons = state.lesson_hooks().label_mod_lessons(body, manifest);
-    (lane, signals.subagent_persona.clone(), mod_lessons)
+    LessonLabels {
+        lane,
+        persona: signals.subagent_persona.clone(),
+        mod_lessons: state.lesson_hooks().label_mod_lessons(body, manifest),
+        project_id: signals.project_id(),
+    }
 }
 
-fn spawn_supply_records(
-    state: &AppState,
+struct SupplyArgs<'a> {
     request_id: RequestId,
-    session_id: &str,
-    (original, sent): (&bytes::Bytes, &bytes::Bytes),
-    proxy_lessons: &[i64],
-) {
+    session_id: &'a str,
+    bodies: (&'a bytes::Bytes, &'a bytes::Bytes),
+    proxy: (&'a [i64], &'a [String], Option<i64>),
+    held: Option<crate::pipeline::held::Pending>,
+}
+
+fn bind_and_supply(state: &AppState, args: SupplyArgs<'_>) {
+    let SupplyArgs {
+        request_id,
+        session_id,
+        bodies: (original, sent),
+        proxy: (proxy_lessons, proxy_topics, project_id),
+        held,
+    } = args;
+    let bound = held
+        .map(|held| held.bind(state, request_id))
+        .unwrap_or_default();
     state.lesson_hooks().spawn_supply_records(
         state,
         crate::state::lesson_hooks::SupplyCapture {
@@ -79,6 +103,10 @@ fn spawn_supply_records(
             original,
             sent,
             proxy_lessons,
+            proxy_topics,
+            project_id,
+            starts_context: bound.starts_context,
+            continues: bound.continues,
         },
     );
     spawn_mail_consumption(state, session_id, original.clone());
@@ -104,11 +132,11 @@ pub async fn capture_and_register(
         firing_rule_ids,
         mut manifest,
         injected_lesson_ids,
+        injected_topics,
         injected_reminders,
+        held,
     } = args;
-
-    let (lesson_injection_lane, lesson_injection_persona, mod_lesson_ids) =
-        lesson_labels(state, &signals, body_bytes, &mut manifest);
+    let labels = lesson_labels(state, &signals, body_bytes, &mut manifest);
 
     let CapturePrepOutcome {
         mut intercepted,
@@ -117,7 +145,6 @@ pub async fn capture_and_register(
         human_prompt_for_classification,
         is_new_session,
         session_id,
-        project_path,
         turn_origin,
         turn_type,
     } = capture_prep::prepare_capture(CapturePrepInputs {
@@ -140,23 +167,25 @@ pub async fn capture_and_register(
     .await;
 
     let request_id = mint_capture_id(state, &mut intercepted, is_new_session, request_id).await;
-
-    spawn_supply_records(
+    bind_and_supply(
         state,
-        request_id,
-        &session_id,
-        (body_bytes, upstream_body),
-        &injected_lesson_ids,
+        SupplyArgs {
+            request_id,
+            session_id: &session_id,
+            bodies: (body_bytes, upstream_body),
+            proxy: (&injected_lesson_ids, &injected_topics, labels.project_id),
+            held,
+        },
     );
     run_post_mint_attribution(PostMintAttributionArgs {
         state,
         request_id,
         session_id: &session_id,
         observed_composition_applied,
-        lesson_injection_lane,
-        lesson_injection_persona,
+        lesson_injection_lane: labels.lane,
+        lesson_injection_persona: labels.persona,
         injected_lesson_ids,
-        mod_lesson_ids,
+        mod_lesson_ids: labels.mod_lessons,
         injected_reminders: &injected_reminders,
         turn_origin: &turn_origin,
         turn_type: &turn_type,
@@ -184,7 +213,6 @@ pub async fn capture_and_register(
     Ok(Outcome::Registered(CapturedPipelineTail {
         request_id,
         session_id,
-        project_path,
         streaming_model,
         injected_reminders,
         in_flight_guard,
@@ -231,12 +259,14 @@ struct ClassificationLane<'a> {
     is_tool_loop: bool,
     has_agent_id: bool,
     request_body: &'a bytes::Bytes,
+    session_id: &'a str,
 }
 
 impl<'a> ClassificationLane<'a> {
     fn of(intercepted: &'a InterceptedRequest, request_body: &'a bytes::Bytes) -> Self {
         Self {
             request_body,
+            session_id: &intercepted.session_id,
             last_user_message: &intercepted.last_user_message,
             is_tool_loop: intercepted.is_tool_loop,
             has_agent_id: intercepted.claude_code_agent_id.is_some(),
@@ -327,11 +357,16 @@ fn spawn_text_origin(
     let (text, author) = (text.to_owned(), author.to_owned());
     let (last_user_message, has_agent_id) = (lane.last_user_message.to_owned(), lane.has_agent_id);
     let body = lane.request_body.clone();
-    let persist = state.persist().cloned();
+    let store = std::sync::Arc::clone(&state.store);
+    let session_id = lane.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        let body = whole_conversation(persist.as_ref(), body).await;
-        let prior = crate::llm::text_origin::prior_context(&body);
-        let signals = crate::llm::text_origin::signals(&body, &text);
+        let captured = store.read().await.text_origin_captured(
+            &session_id,
+            RequestId::from_raw(u64::try_from(request_id).unwrap_or_default()),
+            &body,
+        );
+        let prior = crate::llm::text_origin::prior_with(&body, &captured);
+        let signals = crate::llm::text_origin::signals_with(&body, &text, &captured);
         let input = crate::llm::text_origin::Unmatched {
             signals,
             request_id,
@@ -345,19 +380,6 @@ fn spawn_text_origin(
         };
         crate::llm::text_origin::classify(&env, &input).await;
     });
-}
-
-async fn whole_conversation(
-    persist: Option<&crate::store::persistence::PersistHandle>,
-    body: bytes::Bytes,
-) -> bytes::Bytes {
-    let Some(persist) = persist else {
-        return body;
-    };
-    match crate::conversation::restore::whole_body_from_db(persist, &body).await {
-        Some(whole) => bytes::Bytes::from(whole),
-        None => body,
-    }
 }
 
 struct CaptureFinishArgs<'a> {
@@ -443,21 +465,11 @@ async fn mint_capture_id(
 ) -> RequestId {
     let capture_request =
         capture::insert_stub_and_mint_id(&state.store, intercepted, is_new_session).await;
-    bind_code_notes(
-        state,
-        pipeline_request,
-        capture_request,
-        &intercepted.session_id,
-    );
+    bind_code_notes(state, pipeline_request, capture_request);
     capture_request
 }
 
-fn bind_code_notes(
-    state: &AppState,
-    pipeline_request: RequestId,
-    capture_request: RequestId,
-    session_id: &str,
-) {
+fn bind_code_notes(state: &AppState, pipeline_request: RequestId, capture_request: RequestId) {
     if mike_base::store::models::request_id::is_fallback(capture_request.as_u64()) {
         return;
     }
@@ -465,7 +477,4 @@ fn bind_code_notes(
     state
         .code_notes
         .bind_capture_id(pipeline_request.as_u64(), capture);
-    if let Ok(session) = session_id.parse::<uuid::Uuid>() {
-        state.code_notes.bind_session_request(session, capture);
-    }
 }

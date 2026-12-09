@@ -87,7 +87,6 @@
 		padding: 10px calc(var(--edge) + 4px) 10px 12px;
 		background: var(--surface-card);
 		border: 1px solid var(--border-subtle);
-		border-left: 3px solid var(--accent);
 	}
 	.tool-card__header {
 		display: flex;

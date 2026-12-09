@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use sha2::Digest as _;
 
-    use super::super::PersistHandle;
     use crate::store::persistence::request_write::IdMode;
     use crate::store::persistence::test_support as test_util;
 
@@ -12,7 +10,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut predecessor = crate::store::tests::make_test_request(
@@ -88,7 +86,7 @@ mod tests {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let mut predecessor = crate::store::tests::make_test_request(
@@ -137,194 +135,11 @@ mod tests {
     }
 
     #[tokio::test]
-    #[allow(
-        clippy::expect_used,
-        reason = "test fixture; a NULL here is the failure the test exists to catch"
-    )]
-    async fn insert_request_initial_records_sent_patch_and_reconstructs_byte_exact()
-    -> anyhow::Result<()> {
-        let Some(db) = test_util::acquire_ephemeral_db().await? else {
-            return Ok(());
-        };
-        let handle = PersistHandle::connect(&db.database_url).await?;
-        let session_id = uuid::Uuid::new_v4().to_string();
-
-        let mut req = crate::store::tests::make_test_request(
-            Some(crate::store::models::RequestId::from_raw(97_001)),
-            &session_id,
-        );
-        let system_block = "You are a helpful assistant. ".repeat(40);
-        let client_body = serde_json::json!({
-            "system": system_block,
-            "messages": [
-                {"role": "user", "content": "please read this large file for me"}
-            ]
-        });
-        let client_bytes = bytes::Bytes::from(client_body.to_string());
-        let sent_body = serde_json::json!({
-            "system": system_block,
-            "messages": [
-                {"role": "user", "content": "please read this large file for me\n<system-reminder>injected note</system-reminder>"}
-            ]
-        });
-        let sent_bytes = bytes::Bytes::from(sent_body.to_string());
-
-        req.request_body = Some(client_bytes.clone());
-        req.sent_body = Some(sent_bytes.clone());
-        handle
-            .insert_request_initial(&req, true, IdMode::Ensure)
-            .await?;
-
-        let (filtered,): (Option<Vec<u8>>,) =
-            sqlx::query_as("SELECT filtered_request_body FROM requests.requests WHERE id = $1")
-                .bind(97_001_i64)
-                .fetch_one(&handle.pool)
-                .await?;
-        assert_eq!(
-            filtered, None,
-            "the sent-body storage fix means no full sent body is ever stored"
-        );
-
-        let (patch_start, patch_end, patch_bytes): (Option<i32>, Option<i32>, Option<Vec<u8>>) =
-            sqlx::query_as(
-                "SELECT sent_patch_start, sent_patch_end, sent_patch_bytes
-                   FROM requests.deltas
-                  WHERE request_id = $1 AND change_kind_id = 1",
-            )
-            .bind(97_001_i64)
-            .fetch_one(&handle.pool)
-            .await?;
-        let patch_start = patch_start.expect("mutated message must record a sent patch");
-        let patch_end = patch_end.expect("mutated message must record a sent patch");
-        let patch_bytes = patch_bytes.expect("mutated message must record a sent patch");
-        assert!(patch_end > patch_start);
-        assert!(
-            patch_bytes.len() < client_bytes.len(),
-            "stored patch ({} bytes) must be on the order of the mutation, not the full body ({} bytes)",
-            patch_bytes.len(),
-            client_bytes.len()
-        );
-
-        let reconstructed = crate::store::persistence::rehydrate::fetch_request_sent_body_by_id(
-            &handle.pool,
-            97_001,
-        )
-        .await?
-        .expect("reconstruction must return Some for a request with request_body");
-        assert_eq!(
-            reconstructed.as_ref(),
-            sent_bytes.as_ref(),
-            "reconstruction must reproduce the exact bytes forwarded upstream"
-        );
-
-        let expected_sha = hex::encode(sha2::Sha256::digest(sent_bytes.as_ref()));
-        let actual_sha = hex::encode(sha2::Sha256::digest(reconstructed.as_ref()));
-        assert_eq!(
-            actual_sha, expected_sha,
-            "reconstructed bytes must hash to the true sent sha256 (manifest self-check)"
-        );
-
-        db.cleanup().await?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    #[allow(
-        clippy::expect_used,
-        reason = "test fixture; a NULL here is the failure the test exists to catch"
-    )]
-    async fn insert_request_initial_reconstructs_combined_system_and_message_mutation()
-    -> anyhow::Result<()> {
-        let Some(db) = test_util::acquire_ephemeral_db().await? else {
-            return Ok(());
-        };
-        let handle = PersistHandle::connect(&db.database_url).await?;
-        let session_id = uuid::Uuid::new_v4().to_string();
-
-        let mut req = crate::store::tests::make_test_request(
-            Some(crate::store::models::RequestId::from_raw(97_004)),
-            &session_id,
-        );
-        let client_body = serde_json::json!({
-            "system": [{"type": "text", "text": "OLD-SYSTEM-PROMPT"}],
-            "messages": [
-                {"role": "user", "content": [{"type": "text", "text": "please help"}]}
-            ]
-        });
-        let client_bytes = bytes::Bytes::from(client_body.to_string());
-        let sent_body = serde_json::json!({
-            "system": [{"type": "text", "text": "NEW-SYSTEM-PROMPT-REWRITTEN"}],
-            "messages": [
-                {"role": "user", "content": [
-                    {"type": "text", "text": "please help"},
-                    {"type": "text", "text": "<system-reminder>injected</system-reminder>"}
-                ]}
-            ]
-        });
-        let sent_bytes = bytes::Bytes::from(sent_body.to_string());
-
-        req.request_body = Some(client_bytes.clone());
-        req.sent_body = Some(sent_bytes.clone());
-        handle
-            .insert_request_initial(&req, true, IdMode::Ensure)
-            .await?;
-
-        let (envelope_start, envelope_end, envelope_bytes): (
-            Option<i32>,
-            Option<i32>,
-            Option<Vec<u8>>,
-        ) = sqlx::query_as(
-            "SELECT sent_patch_start, sent_patch_end, sent_patch_bytes
-               FROM requests.requests
-              WHERE id = $1",
-        )
-        .bind(97_004_i64)
-        .fetch_one(&handle.pool)
-        .await?;
-        envelope_start.expect("the system-only rewrite must produce an envelope patch");
-        envelope_end.expect("the system-only rewrite must produce an envelope patch");
-        envelope_bytes.expect("the system-only rewrite must produce an envelope patch");
-
-        let (msg_patch_start,): (Option<i32>,) = sqlx::query_as(
-            "SELECT sent_patch_start
-               FROM requests.deltas
-              WHERE request_id = $1 AND change_kind_id = 1",
-        )
-        .bind(97_004_i64)
-        .fetch_one(&handle.pool)
-        .await?;
-        msg_patch_start.expect("the message-content append must produce a per-message patch");
-
-        let reconstructed = crate::store::persistence::rehydrate::fetch_request_sent_body_by_id(
-            &handle.pool,
-            97_004,
-        )
-        .await?
-        .expect("reconstruction must return Some for a request with request_body");
-        assert_eq!(
-            reconstructed.as_ref(),
-            sent_bytes.as_ref(),
-            "reconstruction must fold the envelope AND per-message patches to reproduce \
-             the exact bytes forwarded upstream"
-        );
-
-        let expected_sha = hex::encode(sha2::Sha256::digest(sent_bytes.as_ref()));
-        let actual_sha = hex::encode(sha2::Sha256::digest(reconstructed.as_ref()));
-        assert_eq!(
-            actual_sha, expected_sha,
-            "reconstructed bytes must hash to the true sent sha256 (manifest self-check)"
-        );
-
-        db.cleanup().await?;
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn insert_request_initial_captures_the_request_envelope() -> anyhow::Result<()> {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
 
         let wire = br#"{"model":"claude-opus-5","messages":[{"role":"user","content":"hello"}],"system":[{"type":"text","text":"be helpful"}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}],"metadata":{"user_id":"u-1"},"max_tokens":64000,"context_management":{"edits":[]},"output_config":{"effort":"xhigh"},"diagnostics":{"previous_message_id":"msg_01"},"stream":true}"#;

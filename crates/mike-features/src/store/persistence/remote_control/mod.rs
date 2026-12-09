@@ -6,6 +6,25 @@ pub const PATH_HEARTBEAT: &str = "/worker/heartbeat";
 pub const PATH_DELIVERY: &str = "/worker/events/delivery";
 pub const PATH_STREAM: &str = "/worker/events/stream";
 const RENEW_WHEN_UNDER_MINUTES: i32 = 10;
+/// How long a channel with no open registration waits before asking again.
+const NO_REGISTRATION_RETRY: std::time::Duration = std::time::Duration::from_secs(300);
+const LEASE_RENEWALS_CAPACITY: usize = 10_000;
+
+/// What each channel's heartbeat learned last time it asked: the session row
+/// it renews, or, when it has no open registration, when to ask again.
+struct LeaseRenewals(crate::bounded_map::BoundedMap<String, ChannelLease>);
+
+impl Default for LeaseRenewals {
+    fn default() -> Self {
+        Self(crate::bounded_map::BoundedMap::new(LEASE_RENEWALS_CAPACITY))
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ChannelLease {
+    Session(i64),
+    Unregistered(std::time::Instant),
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RemoteControlSignals<'a> {
@@ -121,6 +140,10 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     }
 
     async fn renew_lease_on_heartbeat(self, cse_id: &str) {
+        let renewals = self.memo::<LeaseRenewals>();
+        if !self.lease_needs_heartbeat(&renewals, cse_id) {
+            return;
+        }
         let renewed = crate::metrics::time_db("remote_control_renew_lease_on_heartbeat", async {
             sqlx::query_file!(
                 "src/store/persistence/remote_control/renew_lease_on_heartbeat.sql",
@@ -128,12 +151,40 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 i32::try_from(super::workspace::HEARTBEAT_LEASE_MINUTES).unwrap_or(i32::MAX),
                 RENEW_WHEN_UNDER_MINUTES,
             )
-            .execute(&self.pool)
+            .fetch_all(&self.pool)
             .await
         })
         .await;
-        if let Err(error) = renewed {
-            tracing::warn!(%error, cse_id, "a heartbeat could not renew its session's roster lease");
+        let rows = match renewed {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::warn!(%error, cse_id, "a heartbeat could not renew its session's roster lease");
+                return;
+            }
+        };
+        let learned = match rows.first() {
+            Some(row) => {
+                self.note_lease(row.session_id, row.lease_expires_at);
+                ChannelLease::Session(row.session_id)
+            }
+            None => ChannelLease::Unregistered(std::time::Instant::now() + NO_REGISTRATION_RETRY),
+        };
+        renewals.0.insert(cse_id.to_owned(), learned);
+    }
+
+    /// False while the lease this process last saw for the channel's session
+    /// still has more than `RENEW_WHEN_UNDER_MINUTES` left: the statement
+    /// would renew nothing. A lease renewed elsewhere only moves later, so a
+    /// stale value costs one statement, which returns the current expiry.
+    fn lease_needs_heartbeat(&self, renewals: &LeaseRenewals, cse_id: &str) -> bool {
+        match renewals.0.get(&cse_id.to_owned()) {
+            None => true,
+            Some(ChannelLease::Unregistered(retry_at)) => std::time::Instant::now() >= retry_at,
+            Some(ChannelLease::Session(session_id)) => {
+                self.known_lease(session_id).is_none_or(|at| {
+                    at < Utc::now() + chrono::Duration::minutes(i64::from(RENEW_WHEN_UNDER_MINUTES))
+                })
+            }
         }
     }
 

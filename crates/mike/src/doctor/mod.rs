@@ -11,6 +11,7 @@ mod observe_db;
 mod observe_features;
 mod observed;
 mod render;
+mod state;
 
 #[cfg(test)]
 mod tests;

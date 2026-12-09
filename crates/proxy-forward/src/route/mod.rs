@@ -31,6 +31,8 @@ pub struct DispatchCtx<'a> {
     pub direct_target: Option<&'a str>,
     pub max_body_bytes: usize,
     pub tracker: &'a TaskTracker,
+    /// See `health::CUTOVER_GRACE`.
+    pub cutover_grace: std::time::Duration,
 }
 
 pub async fn dispatch(req: Request<Incoming>, ctx: DispatchCtx<'_>) -> Response<ResponseBody> {
@@ -52,15 +54,15 @@ pub async fn dispatch(req: Request<Incoming>, ctx: DispatchCtx<'_>) -> Response<
 
     let path = req.uri().path().to_string();
     let is_event_stream = is_event_stream_request(&req);
-    let health_up = ctx.health.is_up();
-    let leg = leg_for(health_up, &path, is_event_stream);
-    log_route_decision(leg, &path, is_event_stream, health_up);
 
     let buffered = match buffer_request(req, ctx.max_body_bytes).await {
         Ok(b) => b,
         Err(resp) => return resp,
     };
 
+    let health_up = is_versioned_api_path(&path) && ctx.health.wait_up(ctx.cutover_grace).await;
+    let leg = leg_for(health_up, &path, is_event_stream);
+    log_route_decision(leg, &path, is_event_stream, health_up);
     dispatch_on_leg(leg, buffered, &ctx, is_event_stream).await
 }
 
@@ -146,7 +148,7 @@ async fn dispatch_routed(
     ctx: &DispatchCtx<'_>,
     is_event_stream: bool,
 ) -> Response<ResponseBody> {
-    match legs::send_routed(&buffered, ctx.clients, ctx.upstream_authority).await {
+    match send_routed_through_cutover(&buffered, ctx).await {
         Ok(resp) => resp,
         Err(RoutedFailure::Replayable(msg)) if is_event_stream => {
             event_stream_replay_skipped(ctx, &msg)
@@ -155,6 +157,26 @@ async fn dispatch_routed(
             retry_direct_after_replayable_failure(&buffered, ctx, &msg).await
         }
         Err(RoutedFailure::AfterSend(msg)) => mark_down_after_send_failure(ctx, &msg),
+    }
+}
+
+/// Sends on the routed leg. A send that fails before anything went out marks the
+/// leg Down, waits for it to come back within the cutover grace, and tries once
+/// more, so a request that arrives while mike restarts is still captured.
+async fn send_routed_through_cutover(
+    buffered: &Request<Bytes>,
+    ctx: &DispatchCtx<'_>,
+) -> Result<Response<ResponseBody>, RoutedFailure> {
+    let first = legs::send_routed(buffered, ctx.clients, ctx.upstream_authority).await;
+    let Err(RoutedFailure::Replayable(msg)) = first else {
+        return first;
+    };
+    ctx.health.set(HealthState::Down);
+    tracing::info!(reason = %msg, "routed leg unusable pre-send; holding the request while mike comes back");
+    if ctx.health.wait_up(ctx.cutover_grace).await {
+        legs::send_routed(buffered, ctx.clients, ctx.upstream_authority).await
+    } else {
+        Err(RoutedFailure::Replayable(msg))
     }
 }
 
@@ -272,6 +294,7 @@ mod tests {
             direct_target: None,
             max_body_bytes: 1024,
             tracker: &tracker,
+            cutover_grace: std::time::Duration::ZERO,
         };
 
         let buffered = Request::builder()

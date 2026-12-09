@@ -14,7 +14,7 @@ rules:
                 has: { field: name, regex: '^spawn_' }
       capture: NAME
       scope: ["crates/"]
-      except_names: [main]
+      except_names: [main, record_context_start]
     uses:
       - ast:
           language: rust

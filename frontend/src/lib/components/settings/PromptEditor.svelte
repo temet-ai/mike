@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-
 	interface Props {
 		value: string;
 		defaultValue: string;
@@ -24,14 +22,10 @@
 	const uid = $props.id();
 	const noticeId = `${uid}-blank-notice`;
 
-	let draft = $state<string>(untrack(() => value));
+	let draft = $derived<string>(value);
 	let textareaEl: HTMLTextAreaElement | undefined = $state();
 
 	let showBlankNotice = $state(false);
-
-	$effect(() => {
-		draft = value;
-	});
 
 	$effect(() => {
 		if (showBlankNotice && draft.trim() !== '') showBlankNotice = false;
@@ -131,7 +125,9 @@
 		</span>
 
 		{#if maxLen !== undefined}
-			<span class="pe-count">{draft.length} / {maxLen}</span>
+			<span class="pe-count">
+				{draft.length.toLocaleString('en-GB')} / {maxLen.toLocaleString('en-GB')}
+			</span>
 		{/if}
 	</div>
 </div>
@@ -157,7 +153,7 @@
 		background: var(--surface-bg);
 		color: var(--text-1);
 		font-family: var(--font-mono, ui-monospace, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		white-space: pre-wrap;
 		transition: border-color 100ms ease-out;
@@ -183,14 +179,13 @@
 		gap: 8px;
 		padding: 10px 12px;
 		border: 1px solid var(--status-danger-border);
-		border-left: 2px solid var(--status-danger-border);
 		border-radius: 6px;
 		background: var(--status-danger-bg);
 	}
 
 	.pe-notice-msg {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 	}
@@ -232,7 +227,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		transition:
 			color 100ms ease-out,
@@ -260,14 +255,14 @@
 	}
 
 	.pe-status {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		line-height: 1.5;
 	}
 
 	.pe-count {
 		margin-left: auto;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}

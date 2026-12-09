@@ -42,7 +42,7 @@
 	<header class="rls-head">
 		<h2 id="rls-heading" class="rls-title">Relationships</h2>
 		{#if total > 0}
-			<span class="rls-count">{total}</span>
+			<span class="rls-count">{total} {total === 1 ? 'relation' : 'relations'}</span>
 		{/if}
 		<Tooltip
 			text="Lessons the consolidation pass has flagged as related to one another — one superseding, refining, recurring with, or contradicting another. Confirming or rejecting a relation never deletes a lesson; it only records the judgment."

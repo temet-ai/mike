@@ -8,6 +8,8 @@ mod channel_contention;
 mod channel_lifecycle;
 #[path = "channel_link_from_body.rs"]
 mod channel_link_from_body;
+#[path = "heartbeat_lease.rs"]
+mod heartbeat_lease;
 #[path = "injections.rs"]
 mod injections;
 #[path = "link_sweep.rs"]

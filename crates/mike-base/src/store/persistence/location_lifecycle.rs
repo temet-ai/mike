@@ -36,7 +36,10 @@ impl CheckoutMarks {
 }
 
 impl PersistHandle {
-    pub async fn checkout_rows(&self, machine: Uuid) -> Result<Vec<CheckoutRow>, PersistError> {
+    pub(crate) async fn read_checkout_rows(
+        &self,
+        machine: Uuid,
+    ) -> Result<Vec<CheckoutRow>, PersistError> {
         Ok(sqlx::query_as!(
             CheckoutRow,
             r#"SELECT l.location_uuid, l.root_path, r.id AS project_id, r.project_uuid,
@@ -74,6 +77,10 @@ impl PersistHandle {
         )
         .execute(&mut *tx)
         .await?;
+        if marks.classified.is_empty() {
+            tx.commit().await?;
+            return Ok(());
+        }
         sqlx::query!(
             "UPDATE projects.locations l SET parent_location_uuid = p.location_uuid
                FROM unnest($2::uuid[], $3::text[]) AS m(location_uuid, main_root)

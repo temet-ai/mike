@@ -158,7 +158,7 @@
 				class="whitespace-pre-wrap break-words font-mono text-xs text-[var(--text-strong)]">{block.text}</pre>
 		{:else if block.kind === 'thinking'}
 			<div
-				class="flex flex-col gap-1 rounded-[2px] border border-[var(--border-subtle)] border-l-2 border-l-[var(--status-info-border)] bg-[var(--surface-2)] p-2"
+				class="flex flex-col gap-1 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-2)] p-2"
 			>
 				<div
 					class="flex items-center gap-2 text-label uppercase tracking-wider text-[var(--text-3)]"
@@ -167,8 +167,10 @@
 					{#if block.signature}
 						<span
 							class="font-mono normal-case tracking-normal text-[var(--text-faint)]"
-							title="Anthropic thinking-block signature">signed</span
+							title="Anthropic thinking-block signature"
 						>
+							signed
+						</span>
 					{/if}
 				</div>
 				<pre

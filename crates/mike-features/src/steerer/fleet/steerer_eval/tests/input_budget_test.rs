@@ -12,7 +12,6 @@ use crate::steerer::arming::has_explicit_done_claim;
 use crate::steerer::fleet::input_budget::VerifierInputBudget;
 use crate::steerer::fleet::verifier_judge::build_verifier_judge_context;
 use crate::store::RequestStore;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
 
@@ -57,11 +56,11 @@ async fn seed_request(
     Ok(id)
 }
 
-fn overlay_with_budget(code: &str) -> Arc<SettingsOverlay> {
-    Arc::new(SettingsOverlay {
+fn overlay_with_budget(code: &str) -> SettingsOverlay {
+    SettingsOverlay {
         steerer_verifier_input_budget: code.to_string(),
         ..SettingsOverlay::default()
-    })
+    }
 }
 
 fn shown_bash_rows(list: &str) -> usize {
@@ -73,7 +72,7 @@ async fn context_builder_under_v1_issues_recent_and_counts_not_full_list() -> an
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -119,7 +118,7 @@ async fn context_builder_uncapped_issues_full_list() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -161,7 +160,7 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
         .connect(&db.database_url)
@@ -193,7 +192,7 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     assert!(capped.contains("earlier calls not shown"));
     assert!(capped.contains("older calls are counted in the first line"));
 
-    ctx.settings.store(overlay_with_budget("uncapped"));
+    ctx.settings.set_settings(overlay_with_budget("uncapped"));
     evaluate_turn(
         &ctx,
         &steerer,
@@ -208,7 +207,8 @@ async fn setting_switch_changes_the_next_evaluation_without_restart() -> anyhow:
     assert!(full.contains("350. Bash — cmd 350"));
     assert!(full.contains("1. Bash — cmd 1 → no result"));
 
-    ctx.settings.store(overlay_with_budget("verifier-input-v1"));
+    ctx.settings
+        .set_settings(overlay_with_budget("verifier-input-v1"));
     evaluate_turn(
         &ctx,
         &steerer,
@@ -280,9 +280,10 @@ fn arming_done_claim_reads_whole_text() {
 
 #[test]
 fn non_verifier_steerer_gets_uncapped() {
-    let settings = Arc::new(arc_swap::ArcSwap::new(overlay_with_budget(
-        "verifier-input-v1",
-    )));
+    let settings = crate::mike_state::InForce::new(
+        crate::feature_toggles::FeatureToggles::default(),
+        overlay_with_budget("verifier-input-v1"),
+    );
     assert_eq!(
         VerifierInputBudget::for_steerer_kind(&settings, "refocus"),
         VerifierInputBudget::Uncapped

@@ -1,6 +1,8 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use std::time::Duration;
 
+use chrono::Utc;
+
 use super::brief::{
     EVIDENCE_INPUT, SAME_CAUSE_NOTE, evidence, investigate_brief, root_cause_brief,
 };
@@ -8,11 +10,14 @@ use super::{EngineerContext, RunMode, RunOutcome, RunRequest, StartRefused, reco
 use crate::state::AppState;
 use crate::store::persistence::wright::{InboxRow, Pick, RootCausePick};
 use crate::store::persistence::{PersistError, PersistHandle};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
-const LEASE_ROLE: &str = "wright_engineer";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_ENGINEER;
 const TICK: Duration = Duration::from_secs(60);
 pub(crate) const MAX_ATTEMPTS_PER_EPISODE: i64 = 2;
 const OPEN_CAUSES: i64 = 50;
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("wright_engineer", Cadence::Every(TICK)).role(LEASE_ROLE);
 
 pub fn spawn_engineer_worker(state: &AppState) {
     if state.persist().is_none() {
@@ -36,21 +41,38 @@ fn log_spawned() {
 
 async fn run(state: AppState) {
     let shutdown = state.shutdown();
+    let record = crate::worker_state::record(state.persist(), WORKER).await;
     let mut last_unavailable: Option<String> = None;
+    let mut reconcile_due = true;
+    let mut gate = super::login::Gate { last_renew: None };
     loop {
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return,
             () = tokio::time::sleep(TICK) => {}
         }
-        if !pass_once(&state, &mut last_unavailable).await {
+        let mut pass = Pass {
+            last_unavailable: &mut last_unavailable,
+            reconcile_due: &mut reconcile_due,
+            gate: &mut gate,
+            record: &record,
+        };
+        if !pass_once(&state, &mut pass).await {
             return;
         }
     }
 }
 
-async fn pass_once(state: &AppState, last_unavailable: &mut Option<String>) -> bool {
-    if !state.feature_toggle_overlay.load().wright {
+struct Pass<'a> {
+    last_unavailable: &'a mut Option<String>,
+    reconcile_due: &'a mut bool,
+    gate: &'a mut super::login::Gate,
+    record: &'a WorkerRecord,
+}
+
+async fn pass_once(state: &AppState, pass: &mut Pass<'_>) -> bool {
+    if !state.in_force.toggles().wright {
+        pass.record.skipped(Skip::ToggleOff);
         return true;
     }
     let Some(persist) = state.persist() else {
@@ -59,15 +81,51 @@ async fn pass_once(state: &AppState, last_unavailable: &mut Option<String>) -> b
     let ctx = match EngineerContext::from_state(state).await {
         Ok(ctx) => ctx,
         Err(reason) => {
-            note_unavailable(last_unavailable, reason);
+            note_unavailable(pass.last_unavailable, reason);
+            pass.record.skipped(Skip::CannotServe);
             return true;
         }
     };
-    *last_unavailable = None;
+    if let Some(reason) = login_refusal(&ctx, pass.gate).await {
+        note_unavailable(pass.last_unavailable, reason);
+        *pass.reconcile_due = true;
+        pass.record.skipped(Skip::CannotServe);
+        return true;
+    }
+    *pass.last_unavailable = None;
     if persist.holds_worker_role(LEASE_ROLE, TICK).await {
-        tick(&ctx).await;
+        recorded_tick(&ctx, pass).await;
+    } else {
+        *pass.reconcile_due = true;
+        pass.record.skipped(Skip::LeaseHeldElsewhere);
     }
     true
+}
+
+async fn recorded_tick(ctx: &EngineerContext, pass: &mut Pass<'_>) {
+    pass.record.started();
+    let outcome = tick(ctx, pass.reconcile_due).await;
+    let ran = Ran::scheduled(outcome.is_none(), DueReason::Scheduled);
+    match outcome.as_ref().map(|outcome| &outcome.output) {
+        Some(Err(reason)) => pass.record.failed(reason, ran).await,
+        Some(Ok(_)) => pass.record.ran(ran).await,
+        None if super::limited_until(ctx).await.is_some() => {
+            pass.record.skipped(Skip::UsageLimited);
+        }
+        None => pass.record.ran(ran).await,
+    }
+}
+
+async fn login_refusal(ctx: &EngineerContext, gate: &mut super::login::Gate) -> Option<String> {
+    let horizon = Utc::now() + chrono::Duration::days(1);
+    super::login::short_for(&ctx.paths.credentials, horizon)?;
+    let wall = match ctx.persist.web().wright_engineer_limits().await {
+        Ok(limits) => i64::from(limits.wall_seconds),
+        Err(_) => return None,
+    };
+    let deadline = Utc::now() + chrono::Duration::seconds(wall);
+    gate.refusal(&ctx.paths.binaries.claude, &ctx.paths.credentials, deadline)
+        .await
 }
 
 fn note_unavailable(last_unavailable: &mut Option<String>, reason: String) {
@@ -262,11 +320,22 @@ async fn next_root_cause(ctx: &EngineerContext) -> Option<RunRequest> {
     }
 }
 
-pub(crate) async fn tick(ctx: &EngineerContext) -> Option<RunOutcome> {
-    if let Err(e) = reconcile::reconcile(&ctx.persist, &ctx.machine).await {
-        log_reconcile_failed(&e);
-        return None;
+pub(crate) async fn tick(ctx: &EngineerContext, reconcile_due: &mut bool) -> Option<RunOutcome> {
+    if *reconcile_due {
+        match reconcile::settle(&ctx.persist, &ctx.machine).await {
+            Ok(settled) => *reconcile_due = settled.kept > 0,
+            Err(e) => {
+                log_reconcile_failed(&e);
+                return None;
+            }
+        }
     }
+    let outcome = pick_and_run(ctx).await;
+    *reconcile_due |= outcome.is_some();
+    outcome
+}
+
+async fn pick_and_run(ctx: &EngineerContext) -> Option<RunOutcome> {
     if repair_waiting(ctx).await || backing_off(ctx).await {
         return None;
     }

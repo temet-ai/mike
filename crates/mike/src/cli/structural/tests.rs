@@ -4,7 +4,9 @@ use std::process::Command;
 use anyhow::{Result, ensure};
 use clap::Parser;
 
-use super::{StructuralCommand, introduced_by, split_range};
+use mike_code::wiring::Kind;
+
+use super::{StructuralCommand, introduced_by, refuse_failing_kinds, split_range};
 use crate::cli::Command as Cli;
 
 const RULES: &str = include_str!("../../../../../.mike/structural/wiring.yml");
@@ -130,4 +132,64 @@ fn the_wiring_subcommand_parses_its_options() -> Result<()> {
     assert_eq!(wiring.range.as_deref(), Some("a..b"));
     assert!(wiring.json);
     Ok(())
+}
+
+#[test]
+fn fail_on_parses_each_kind_given() -> Result<()> {
+    let parsed = TestCli::try_parse_from([
+        "mike",
+        "structural",
+        "wiring",
+        "--fail-on",
+        "pub_fn_no_caller",
+        "--fail-on",
+        "route_unconsumed",
+    ])?;
+    let Some(Cli::Structural(args)) = parsed.command else {
+        anyhow::bail!("expected structural");
+    };
+    let StructuralCommand::Wiring(wiring) = args.command;
+    assert_eq!(
+        wiring.fail_on,
+        vec![Kind::PubFnNoCaller, Kind::RouteUnconsumed]
+    );
+    Ok(())
+}
+
+#[test]
+fn fail_on_an_unknown_kind_is_refused_by_name() {
+    let err = TestCli::try_parse_from(["mike", "structural", "wiring", "--fail-on", "orphans"])
+        .err()
+        .map(|err| err.to_string());
+    assert!(err.is_some_and(|text| text.contains("orphans") && text.contains("pub_fn_no_caller")));
+}
+
+#[test]
+fn a_new_pub_fn_with_no_caller_fails_when_its_kind_is_given() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = base_repo(dir.path())?;
+    let head = commit(
+        dir.path(),
+        &[("crates/demo/src/extra.rs", "pub fn orphan() {}\n")],
+    )?;
+    let found = introduced_by(dir.path(), &format!("{base}..{head}"), RULES)?;
+    let err = refuse_failing_kinds(&found, &[Kind::PubFnNoCaller])
+        .err()
+        .map(|err| err.to_string());
+    assert!(err.is_some_and(|text| text.contains("pub_fn_no_caller") && text.contains("orphan")));
+    Ok(())
+}
+
+#[test]
+fn findings_of_kinds_not_given_to_fail_on_pass() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = base_repo(dir.path())?;
+    let head = commit(
+        dir.path(),
+        &[("crates/demo/src/extra.rs", "pub fn orphan() {}\n")],
+    )?;
+    let found = introduced_by(dir.path(), &format!("{base}..{head}"), RULES)?;
+    assert!(!found.is_empty());
+    refuse_failing_kinds(&found, &[Kind::RouteUnconsumed, Kind::SettingUnread])?;
+    refuse_failing_kinds(&found, &[])
 }

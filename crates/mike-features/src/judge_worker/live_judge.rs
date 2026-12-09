@@ -18,12 +18,14 @@ use crate::store::persistence::operator_turns::projection::{
 use crate::store::persistence::operator_turns::{LiveClaim, LiveFailure};
 use crate::store::persistence::turn_verdicts::VerdictMode;
 
+use super::claim_gate;
 use super::live_shared::LiveJudgeShared;
 use super::turn_sweep::{SweepReport, attribute_turn, reserve_claim_batch};
 use super::v2_judge::{V2InsertTarget, V2JudgeConfig, context_from_row, judge_turn_v2};
 
 const ANNOUNCE_SOURCE: &str = r#"{"actor":"judge_worker","reason":"turn_judge.live_bundle_id"}"#;
 
+#[derive(Debug, Clone)]
 pub struct LiveBundle {
     pub id: i64,
     pub status: String,
@@ -59,7 +61,23 @@ impl LiveJudge<'_> {
     }
 }
 
-pub async fn load_live_bundle(persist: &PersistHandle, bundle_id: i64) -> Option<LiveBundle> {
+pub async fn load_live_bundle(
+    persist: &PersistHandle,
+    shared: &LiveJudgeShared,
+    bundle_id: i64,
+) -> Option<LiveBundle> {
+    let mut bundle = shared
+        .bundles()
+        .get_or_load(bundle_id, || read_live_bundle(persist, bundle_id))
+        .await?;
+    bundle.cfg.model = crate::llm::provider::resolve(
+        Some(crate::llm::provider::ModelTier::Standard),
+        &bundle.cfg.model,
+    );
+    Some(bundle)
+}
+
+async fn read_live_bundle(persist: &PersistHandle, bundle_id: i64) -> Option<LiveBundle> {
     let Some(row) = ok_or_warn(
         persist.eval().get_bundle(bundle_id).await,
         "live_judge.read_bundle",
@@ -68,13 +86,11 @@ pub async fn load_live_bundle(persist: &PersistHandle, bundle_id: i64) -> Option
         warn_missing_bundle(bundle_id);
         return None;
     };
-    let mut cfg = ok_or_warn(
+    let cfg = ok_or_warn(
         V2JudgeConfig::from_bundle_components(&row.components),
         "live_judge.bundle_components",
     )?;
     ok_or_warn(cfg.ensure_live(), "live_judge.bundle_slices")?;
-    cfg.model =
-        crate::llm::provider::resolve(Some(crate::llm::provider::ModelTier::Standard), &cfg.model);
     Some(LiveBundle {
         id: row.id,
         status: row.status,
@@ -355,9 +371,10 @@ pub async fn run_live_sweep(
     breaker: &mut CircuitBreaker,
     batch: i64,
     window_days: i64,
+    settle: chrono::Duration,
 ) -> SweepReport {
     let now = Instant::now();
-    if breaker.should_skip(now) {
+    if breaker.should_skip(now) || !claim_due(judge, settle) {
         return SweepReport::labeled(0);
     }
     let reservation = match reserve_claim_batch(judge.llm, breaker.is_probing(now), batch) {
@@ -390,18 +407,31 @@ async fn release_transient_backoff(judge: &LiveJudge<'_>) {
     }
 }
 
+fn claim_due(judge: &LiveJudge<'_>, settle: chrono::Duration) -> bool {
+    let now = Utc::now();
+    let unchanged = claim_gate::queue_unchanged(judge.persist, now);
+    judge
+        .shared
+        .claim_due(judge.bundle.id, unchanged, settle, now)
+}
+
 async fn claim_live(judge: &LiveJudge<'_>, limit: i64, window_days: i64) -> Vec<i64> {
     let claim = LiveClaim {
         bundle_id: judge.bundle.id,
         since: Utc::now() - chrono::Duration::days(window_days),
         limit,
     };
+    let ticket = judge.persist.fresh_ticket();
     let Some(claimed) = ok_or_warn(
         judge.persist.claim_live_candidates_dated(claim).await,
         "live_judge.claim",
     ) else {
         return Vec::new();
     };
+    claim_gate::note_claim(judge.persist, ticket, claimed.len());
+    judge
+        .shared
+        .claimed(judge.bundle.id, claimed.len(), ticket.is_some(), Utc::now());
     super::live_backlog::publish(super::live_backlog::LiveQueueReading::from_claim(
         &claimed,
         limit,

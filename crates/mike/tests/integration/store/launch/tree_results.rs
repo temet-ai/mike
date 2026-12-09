@@ -4,7 +4,6 @@ use mike::store::persistence::launch_repo::LaunchPersist as _;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch::{NewLaunch, NewRun};
 
 use crate::seed::{SeedRequest, seed_project, seed_session};
@@ -53,7 +52,7 @@ async fn a_seats_command_still_running_is_listed_with_no_result() -> anyhow::Res
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     let use_id = seed_bash_use_without_result(handle.pool(), session, 71_001).await?;
     handle

@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 use super::*;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 #[test]
@@ -62,14 +61,14 @@ async fn seat_thread_binding_survives_a_restart_and_keeps_fork_ancestry() -> any
     let Some(db) = acquire_ephemeral_db().await? else {
         anyhow::bail!("database tests need MIKE_TEST_ADMIN_URL");
     };
-    let persist = PersistHandle::connect(&db.database_url).await?;
+    let persist = db.persist().await?;
     let home = PathBuf::from(format!("/state/codex/{}", Uuid::new_v4()));
     let first = Uuid::new_v4();
     let forked = Uuid::new_v4();
     bind_seat_thread(&persist, &home, first, "thread-A", None).await?;
     bind_seat_thread(&persist, &home, first, "thread-A", None).await?;
     bind_seat_thread(&persist, &home, forked, "thread-B", Some("thread-A")).await?;
-    let restarted = PersistHandle::connect(&db.database_url).await?;
+    let restarted = db.persist().await?;
     assert_eq!(
         super::register::bound_thread(&restarted, &home, first).await?,
         Some("thread-A".to_string())

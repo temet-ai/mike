@@ -154,9 +154,9 @@
 		{#if hasActiveFilter}
 			<p class="project-list__empty">
 				No threads match the current filters.
-				<button type="button" class="project-list__clear-filters" onclick={clearFilters}
-					>Clear filters</button
-				>
+				<button type="button" class="project-list__clear-filters" onclick={clearFilters}>
+					Clear filters
+				</button>
 			</p>
 		{:else}
 			<p class="project-list__empty">

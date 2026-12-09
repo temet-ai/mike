@@ -11,7 +11,7 @@ renders nothing, so an empty box never shows.
 	import { Button } from '$lib/components/ui/button';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import { formatWhen } from '$lib/components/eval/evalReview';
-	import { alarmWords } from '$lib/components/judges/judges';
+	import { alarmActionHref, alarmWords } from '$lib/components/judges/judges';
 	import type { AlarmHome } from '$lib/components/judges/judges';
 
 	let {
@@ -73,8 +73,10 @@ renders nothing, so an empty box never shows.
 								class="eal-link"
 								href={resolve(
 									`sessions/${encodeURIComponent(words.sessionUuid)}` as `sessions/${string}`
-								)}>Open the session</a
-							>{/if}
+								)}
+							>
+								Open the session
+							</a>{/if}
 					</p>
 					<span class="eal-since">since {formatWhen(alarm.first_seen_at)}</span>
 					{#if !alarm.acknowledged_at && drafting !== alarm.id}
@@ -88,9 +90,7 @@ renders nothing, so an empty box never shows.
 							<ul class="eal-actions-list">
 								{#each words.actions as action (action.label)}
 									<li>
-										<a class="eal-link" href={`${resolve(action.path)}${action.suffix}`}
-											>{action.label}</a
-										>
+										<a class="eal-link" href={alarmActionHref(action)}>{action.label}</a>
 									</li>
 								{/each}
 							</ul>
@@ -114,9 +114,9 @@ renders nothing, so an empty box never shows.
 							<textarea bind:value={note} rows="3" maxlength="2000"></textarea>
 						</label>
 						<div class="eal-actions">
-							<Button type="submit" variant="default" size="sm" disabled={saving}
-								>Save acknowledgement</Button
-							>
+							<Button type="submit" variant="default" size="sm" disabled={saving}>
+								Save acknowledgement
+							</Button>
 							<Button variant="ghost" size="sm" onclick={() => (drafting = null)}>Cancel</Button>
 						</div>
 						{#if saveError}<p class="eal-error" role="alert">{saveError}</p>{/if}

@@ -14,6 +14,7 @@ const BOOT_HEADER: &str = "# BOOT CONFIG: defaults < selected TOML < MIKE_* env 
 pub(super) struct LiveOverlay {
     settings: Vec<(String, Value)>,
     toggles: Vec<(String, bool, bool)>,
+    in_force: super::print_config_state::InForceReport,
 }
 
 pub(super) enum OverlayState {
@@ -31,7 +32,7 @@ pub(super) async fn print_config(args: PrintConfigArgs, cli: CliOverrides) -> Re
         return Ok(());
     }
     let boot = load::to_toml_string(&config)?;
-    let overlay = read_live_overlay(&config).await;
+    let overlay = read_live_overlay(&config, args.machine.as_deref()).await;
     print!("{}", crate::user_config::render_sources());
     print!("{}", render_report(&boot, &overlay));
     Ok(())
@@ -50,11 +51,11 @@ fn print_paths(config: &ProxyConfig) -> Result<()> {
     Ok(())
 }
 
-async fn read_live_overlay(config: &ProxyConfig) -> OverlayState {
+async fn read_live_overlay(config: &ProxyConfig, machine: Option<&str>) -> OverlayState {
     let Some(database_url) = config.database_url.as_deref() else {
         return OverlayState::Unavailable("no database_url is configured".to_owned());
     };
-    match fetch_overlay(database_url).await {
+    match fetch_overlay(database_url, machine).await {
         Ok(overlay) => OverlayState::Live(overlay),
         Err(_) => {
             OverlayState::Unavailable("database could not be read; credentials omitted".to_owned())
@@ -62,16 +63,16 @@ async fn read_live_overlay(config: &ProxyConfig) -> OverlayState {
     }
 }
 
-async fn fetch_overlay(database_url: &str) -> Result<LiveOverlay> {
+async fn fetch_overlay(database_url: &str, machine: Option<&str>) -> Result<LiveOverlay> {
     let persist = PersistHandle::connect_read_only(database_url)
         .await
         .context("could not connect to the database")?;
-    let overlay = query_overlay(&persist).await;
+    let overlay = query_overlay(&persist, machine).await;
     persist.pool().close().await;
     overlay
 }
 
-async fn query_overlay(persist: &PersistHandle) -> Result<LiveOverlay> {
+async fn query_overlay(persist: &PersistHandle, machine: Option<&str>) -> Result<LiveOverlay> {
     let settings = persist
         .fetch_settings()
         .await
@@ -80,10 +81,15 @@ async fn query_overlay(persist: &PersistHandle) -> Result<LiveOverlay> {
         .fetch_feature_toggles()
         .await
         .context("could not read config.feature_toggles")?;
-    Ok(LiveOverlay { settings, toggles })
+    let in_force = super::print_config_state::read(persist, machine).await;
+    Ok(LiveOverlay {
+        settings,
+        toggles,
+        in_force,
+    })
 }
 
-fn is_secret_key(key: &str) -> bool {
+pub(super) fn is_secret_key(key: &str) -> bool {
     let leaf = key.rsplit('.').next().unwrap_or(key).to_lowercase();
     ["key", "secret", "token", "password"].iter().any(|marker| {
         leaf == *marker
@@ -133,9 +139,10 @@ fn render_overlay(overlay: &LiveOverlay) -> String {
         .unwrap_or_else(|e| format!("# the live overlay could not be rendered: {e}\n"));
     format!(
         "\n# LIVE OVERLAY: {} rows from config.settings and {} rows from config.feature_toggles.\n\
-         # These override the boot values above at runtime. Secret-looking keys are redacted.\n{body}",
+         # These override the boot values above at runtime. Secret-looking keys are redacted.\n{body}{}",
         overlay.settings.len(),
         overlay.toggles.len(),
+        super::print_config_state::render(&overlay.in_force),
     )
 }
 
@@ -170,6 +177,7 @@ mod tests {
                 ("reminders.inject_lessons".to_owned(), Value::Bool(true)),
             ],
             toggles: vec![("reminders".to_owned(), true, true)],
+            in_force: Default::default(),
         }
     }
 
@@ -240,6 +248,7 @@ mod tests {
                 Value::String("sk-or-v1-abcdef".to_owned()),
             )],
             toggles: Vec::new(),
+            in_force: Default::default(),
         };
         let out = render_report(&boot_toml()?, &OverlayState::Live(overlay));
         assert!(!out.contains("sk-or-v1-abcdef"), "secret leaked: {out}");
@@ -264,6 +273,7 @@ mod tests {
         let overlay = LiveOverlay {
             settings: vec![("steerer.optional_model".to_owned(), Value::Null)],
             toggles: Vec::new(),
+            in_force: Default::default(),
         };
         let out = render_report(&boot_toml()?, &OverlayState::Live(overlay));
         let parsed: toml::Table = toml::from_str(&out)?;

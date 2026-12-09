@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_contexts c\n            SET report_id = NULL, client_reported_at = NULL\n           FROM unnest($1::bigint[], $2::bigint[]) AS d(row_id, report_id)\n          WHERE c.id = d.row_id AND c.report_id IS DISTINCT FROM d.report_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d9f277705fc50bbb9e52cc70fb0bdf687a774094be80070e2fd519ddb80597b6"
+}

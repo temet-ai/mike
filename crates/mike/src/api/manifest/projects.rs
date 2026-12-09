@@ -19,6 +19,13 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
+        "/api/projects/locate",
+        Coverage::Exempt {
+            reason: "tether and the mods map (machine, cwd) to a project uuid over HTTP; sessions reach projects through ask",
+        },
+    ),
+    route(
+        "GET",
         "/api/projects/{id}/embedding-graph",
         Coverage::Exempt {
             reason: "graph is a UI surface; no agent workflow needs it yet",
@@ -94,6 +101,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
 pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
     router
         .route("/api/projects", get(handlers::list_projects))
+        .route("/api/projects/locate", get(handlers::get_project_locate))
         .route("/api/projects/{project_uuid}", get(handlers::get_project))
         .route(
             "/api/projects/by-path/{project_path}",

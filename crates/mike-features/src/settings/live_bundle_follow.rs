@@ -70,7 +70,7 @@ impl SettingsService {
         if !is_pointer_key(key) {
             return None;
         }
-        Some(pointer_value(&self.overlay.load(), key))
+        Some(pointer_value(&self.in_force.settings(), key))
     }
 
     pub async fn follow_model_change(
@@ -80,12 +80,16 @@ impl SettingsService {
         source: &ChangeSource,
     ) -> Option<LiveModelSwap> {
         let pointer_key = pointer_key_for_model_key(key)?;
-        let overlay = self.overlay.load_full();
+        let overlay = self.in_force.settings();
         let live_bundle_id = pointer_value(&overlay, pointer_key);
         if live_bundle_id <= 0 || model.trim().is_empty() {
             return None;
         }
         let model = overlay.llm_provider.resolve(tier_for_model_key(key), model);
+        if let Err(error) = self.capability_check(key, &serde_json::json!(model)).await {
+            tracing::warn!(key, %model, %error, "settings: not moving the live bundle to a model no machine can run");
+            return None;
+        }
         let swap = self
             .swap_for_model(live_bundle_id, key, &model, source)
             .await?;
@@ -104,7 +108,7 @@ impl SettingsService {
     ) -> Vec<LiveModelSwap> {
         let mut swaps = Vec::new();
         for key in [TURN_JUDGE_MODEL_KEY, SESSION_JUDGE_MODEL_KEY] {
-            let own = own_model_of(&self.overlay.load(), key);
+            let own = own_model_of(&self.in_force.settings(), key);
             let Some(own) = own else {
                 continue;
             };

@@ -1,9 +1,11 @@
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::spec::validate_new;
 use super::types::{
-    ConditionError, ConditionFilter, ConditionRow, Fired, NewCondition, SessionPresence,
+    ConditionError, ConditionFilter, ConditionRow, Fired, ListedCondition, NewCondition,
+    SessionPresence,
 };
 use crate::store::persistence::fleet_repo::FleetDb;
 
@@ -41,7 +43,7 @@ impl FleetDb<'_> {
     pub async fn list_conditions(
         self,
         filter: &ConditionFilter,
-    ) -> Result<Vec<ConditionRow>, ConditionError> {
+    ) -> Result<Vec<ListedCondition>, ConditionError> {
         let limit = filter.limit.clamp(1, LIST_LIMIT_MAX);
         let rows = sqlx::query_file_as!(
             ConditionRow,
@@ -53,7 +55,39 @@ impl FleetDb<'_> {
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows)
+        self.with_machines(rows).await
+    }
+
+    async fn with_machines(
+        self,
+        rows: Vec<ConditionRow>,
+    ) -> Result<Vec<ListedCondition>, ConditionError> {
+        let mut uuids: Vec<Uuid> = rows.iter().map(|row| row.machine_uuid).collect();
+        uuids.sort_unstable();
+        uuids.dedup();
+        let machines =
+            sqlx::query_file!("src/store/persistence/conditions/sql/machines.sql", &uuids)
+                .fetch_all(&self.pool)
+                .await?;
+        let machines: std::collections::HashMap<Uuid, (Option<String>, bool)> = machines
+            .into_iter()
+            .map(|row| (row.machine_uuid, (row.name, row.down)))
+            .collect();
+        Ok(rows
+            .into_iter()
+            .map(|condition| {
+                let (machine_name, down) = machines
+                    .get(&condition.machine_uuid)
+                    .cloned()
+                    .unwrap_or_default();
+                let machine_down = down && condition.state == "armed";
+                ListedCondition {
+                    condition,
+                    machine_name,
+                    machine_down,
+                }
+            })
+            .collect())
     }
 
     pub async fn cancel_condition(self, condition_uuid: Uuid) -> Result<bool, ConditionError> {
@@ -79,6 +113,19 @@ impl FleetDb<'_> {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
+    }
+
+    pub async fn next_armed_condition_at(
+        self,
+        machine_uuid: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, ConditionError> {
+        let at = sqlx::query_file_scalar!(
+            "src/store/persistence/conditions/sql/next_armed.sql",
+            machine_uuid
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(at)
     }
 
     pub async fn mark_condition_fired(

@@ -3,19 +3,24 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use tokio::time::{MissedTickBehavior, interval};
-
 use super::definition::FleetDefinition;
 use super::here;
 use super::shutdown::{self, RUNNING, STOPPING};
-use super::status::{FleetStatus, SeatStatus, assemble};
+use super::status::{FleetStatus, SeatStatus, assemble_with_rows};
 use crate::base_state::BaseState;
 use crate::launch::{BackendId, Notice, TerminalBackend, backend_for};
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::fleet::FleetRow;
+use crate::store::persistence::fleet::{FleetRow, FleetSeatRow};
 
 const INTERVAL: Duration = Duration::from_secs(20);
 const REPLACE_AT: i64 = 600_000;
+
+pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
+    "fleet_display",
+    crate::worker_state::Cadence::Event {
+        backstop: Some(super::idle::BACKSTOP),
+    },
+);
 
 pub fn spawn_fleet_display(state: &BaseState) {
     super::retrospective_worker::spawn(state);
@@ -23,16 +28,20 @@ pub fn spawn_fleet_display(state: &BaseState) {
         return;
     };
     let state = state.clone();
-    let shutdown = state.shutdown();
     state.tracker.clone().spawn(async move {
-        let mut ticker = interval(INTERVAL);
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let record = crate::worker_state::record(Some(&persist), WORKER).await;
         let mut seen = Seen::default();
         loop {
-            tokio::select! {
-                biased;
-                _ = shutdown.cancelled() => break,
-                _ = ticker.tick() => tick(&state, &persist, &mut seen).await,
+            let since = state.change_feed.generation();
+            let busy = tick(&state, &persist, &mut seen).await;
+            record
+                .ran(crate::worker_state::Ran::scheduled(
+                    !busy,
+                    crate::worker_state::DueReason::Scheduled,
+                ))
+                .await;
+            if !super::idle::pause(&state, busy, INTERVAL, since).await {
+                break;
             }
         }
     });
@@ -46,15 +55,18 @@ struct Seen {
     quota: BTreeMap<String, Vec<String>>,
 }
 
-async fn tick(state: &BaseState, persist: &PersistHandle, seen: &mut Seen) {
+/// One pass over this machine's running and stopping fleets. Returns whether
+/// there was any, so the loop ticks only while a fleet is live.
+async fn tick(state: &BaseState, persist: &PersistHandle, seen: &mut Seen) -> bool {
     let Ok(fleets) = persist
         .fleet()
         .list_fleets_in_states(&[RUNNING, STOPPING])
         .await
     else {
-        return;
+        return true;
     };
-    let fleets = here::on_this_machine(fleets, here::checkout_present);
+    let fleets = here::fleets_here(persist, fleets).await;
+    let busy = !fleets.is_empty();
     let backend = state
         .config()
         .launch
@@ -69,16 +81,17 @@ async fn tick(state: &BaseState, persist: &PersistHandle, seen: &mut Seen) {
         super::gate_queue::queue(state, persist, row).await;
     }
     let Some(backend) = backend else {
-        return;
+        return busy;
     };
     for row in &running {
-        let Ok(status) = assemble(state, row).await else {
+        let Ok((status, seat_rows)) = assemble_with_rows(state, row).await else {
             continue;
         };
         run_registered_steps(state, persist, row, &status).await;
-        show(backend.as_ref(), persist, row, &status).await;
+        show(backend.as_ref(), persist, row, (&status, &seat_rows)).await;
         announce(backend.as_ref(), row, &status, seen).await;
     }
+    busy
 }
 
 async fn run_registered_steps(
@@ -182,12 +195,9 @@ async fn show(
     backend: &dyn TerminalBackend,
     persist: &PersistHandle,
     row: &FleetRow,
-    status: &FleetStatus,
+    (status, seats): (&FleetStatus, &[FleetSeatRow]),
 ) {
     let Some(run) = &row.run_id else {
-        return;
-    };
-    let Ok(seats) = persist.fleet().fleet_seat_rows(run).await else {
         return;
     };
     for seat in seats.iter().filter(|s| s.closed_at.is_none()) {

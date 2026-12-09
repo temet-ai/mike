@@ -6,6 +6,7 @@ use super::schema::ProxyConfig;
 pub fn apply_settings_overrides(cfg: &mut ProxyConfig, rows: &[(String, serde_json::Value)]) {
     for (key, value) in rows {
         let key = key.as_str();
+        apply_embedding_egress_override(cfg, key, value);
         let _handled = apply_composition_and_embedding_override(cfg, key, value)
             || apply_rerank_override(cfg, key, value)
             || apply_analysis_override(cfg, key, value)
@@ -16,6 +17,14 @@ pub fn apply_settings_overrides(cfg: &mut ProxyConfig, rows: &[(String, serde_js
             || apply_logging_override(cfg, key, value)
             || apply_launch_override(cfg, key, value)
             || crate::settings::registry::apply_config_override(&mut cfg.sections, key, value);
+    }
+}
+
+fn apply_embedding_egress_override(cfg: &mut ProxyConfig, key: &str, value: &serde_json::Value) {
+    if key == crate::analysis::embeddings::ALLOW_REMOTE_SETTING
+        && let Some(v) = value.as_bool()
+    {
+        cfg.embedding.allow_remote = v;
     }
 }
 
@@ -244,6 +253,19 @@ mod tests {
     fn parse(args: &[&str]) -> anyhow::Result<ProxyConfig> {
         let overrides = CliOverrides::try_parse_from(args)?;
         crate::config::load::load(overrides)
+    }
+
+    #[test]
+    fn apply_settings_overrides_allow_remote_embedding_sets_embedding_flag() -> anyhow::Result<()> {
+        let mut cfg = parse(&["mike", "--persist-enabled", "0"])?;
+        assert!(!cfg.embedding.allow_remote);
+        let rows = vec![(
+            crate::analysis::embeddings::ALLOW_REMOTE_SETTING.to_owned(),
+            serde_json::Value::Bool(true),
+        )];
+        apply_settings_overrides(&mut cfg, &rows);
+        assert!(cfg.embedding.allow_remote);
+        Ok(())
     }
 
     #[test]

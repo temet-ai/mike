@@ -125,9 +125,9 @@
 		{#if loadFailed}
 			<div class="mpp-error" role="alert">
 				<p>Could not load the model list from OpenRouter.</p>
-				<Button variant="outline" size="sm" onclick={() => void loadModels()} disabled={loading}
-					>Try again</Button
-				>
+				<Button variant="outline" size="sm" onclick={() => void loadModels()} disabled={loading}>
+					Try again
+				</Button>
 			</div>
 		{:else}
 			<div class="mpp-search-wrap">
@@ -188,9 +188,9 @@
 			{/if}
 
 			<div class="mpp-thead">
-				<button type="button" class="mpp-th mpp-th--name" onclick={() => sortBy('name')}
-					>Model</button
-				>
+				<button type="button" class="mpp-th mpp-th--name" onclick={() => sortBy('name')}>
+					Model
+				</button>
 				<button type="button" class="mpp-th" onclick={() => sortBy('context')}>Context</button>
 				<button type="button" class="mpp-th" onclick={() => sortBy('in')}>$/M in</button>
 				<button type="button" class="mpp-th" onclick={() => sortBy('out')}>$/M out</button>
@@ -204,18 +204,20 @@
 			{:else if filteredModels.length === 0}
 				<div class="mpp-empty">
 					<SearchX size={16} aria-hidden="true" />
-					<span
-						>{search
+					<span>
+						{search
 							? `No models match “${search}”.`
-							: 'No additional structured-output models are available.'}</span
-					>
+							: 'No additional structured-output models are available.'}
+					</span>
 					{#if search}<Button
 							variant="ghost"
 							size="sm"
 							onclick={() => {
 								search = '';
-							}}>Clear search</Button
-						>{/if}
+							}}
+						>
+							Clear search
+						</Button>{/if}
 				</div>
 			{:else}
 				<div class="mpp-list">
@@ -262,7 +264,7 @@
 		background: var(--surface-2);
 		color: var(--text-1);
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		box-sizing: border-box;
 	}
 	.mpp-search:focus {
@@ -273,7 +275,7 @@
 	.mpp-section-label {
 		padding: 6px 10px 2px;
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -295,7 +297,7 @@
 	}
 	.mpp-th {
 		font-family: inherit;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -327,7 +329,7 @@
 		border: none;
 		cursor: pointer;
 		font-family: inherit;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-align: left;
 		color: var(--text-1);
 	}
@@ -344,7 +346,6 @@
 	}
 
 	.mpp-row--pinned {
-		box-shadow: inset 3px 0 0 0 var(--interactive-active-border);
 		font-weight: 600;
 	}
 
@@ -354,7 +355,7 @@
 
 	.mpp-inuse {
 		justify-self: end;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -388,7 +389,7 @@
 		gap: 8px;
 		padding: 14px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.mpp-loading-dot {
@@ -406,7 +407,7 @@
 		gap: 8px;
 		padding: 16px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -414,7 +415,7 @@
 		margin: 0;
 		padding: 12px 10px;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 </style>

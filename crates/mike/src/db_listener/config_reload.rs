@@ -8,10 +8,8 @@ use tokio_util::sync::CancellationToken;
 use crate::analysis::AnalyzerRegistry;
 use crate::compose_prompt::ComposerService;
 use crate::config::live::LiveConfig;
-use crate::feature_toggles::service::FeatureToggleService;
 use crate::filter::service::FilterService;
 use crate::in_flight::InFlightRegistry;
-use crate::settings::service::SettingsService;
 use crate::state::AppState;
 use crate::steerer::service::SteeringService;
 use crate::store::RequestStore;
@@ -20,6 +18,8 @@ use crate::store::persistence::PersistHandle;
 pub const CONFIG_CHANNEL: &str = "mike.config_changed";
 
 const COALESCE_WINDOW: Duration = Duration::from_millis(250);
+
+pub const BACKSTOP_WHILE_DISCONNECTED: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Default)]
 pub struct ConfigReloader {
@@ -33,8 +33,7 @@ impl ConfigReloader {
 }
 
 struct ReloadTargets {
-    toggles: Option<Arc<FeatureToggleService>>,
-    settings: Option<Arc<SettingsService>>,
+    in_force: crate::mike_state::InForce,
     live_config: Arc<LiveConfig>,
     in_flight: Arc<InFlightRegistry>,
     store: Arc<RwLock<RequestStore>>,
@@ -48,8 +47,7 @@ struct ReloadTargets {
 pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
     let reloader = ConfigReloader::default();
     let targets = ReloadTargets {
-        toggles: state.feature_toggle_service().cloned(),
-        settings: state.settings_service().cloned(),
+        in_force: state.in_force.clone(),
         live_config: state.live_config.clone(),
         in_flight: state.in_flight.clone(),
         store: state.store.clone(),
@@ -67,10 +65,8 @@ pub fn spawn_config_reloader(state: &AppState) -> ConfigReloader {
 
 async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: CancellationToken) {
     loop {
-        tokio::select! {
-            biased;
-            _ = shutdown.cancelled() => return,
-            _ = signal.notified() => {}
+        if !next_reload(&signal, &shutdown).await {
+            return;
         }
         tokio::select! {
             biased;
@@ -82,8 +78,7 @@ async fn reload_loop(signal: Arc<Notify>, targets: ReloadTargets, shutdown: Canc
 }
 
 async fn reload_once(targets: &ReloadTargets) {
-    reload_toggles(targets.toggles.as_deref()).await;
-    reload_settings(targets.settings.as_deref()).await;
+    reload_in_force(targets).await;
     reload_steerers(targets.steerers.as_deref()).await;
     reload_filters(targets.filters.as_deref()).await;
     apply_live_config(targets).await;
@@ -108,21 +103,31 @@ async fn reload_filters(filters: Option<&FilterService>) {
     }
 }
 
-async fn reload_toggles(toggles: Option<&FeatureToggleService>) {
-    let Some(toggles) = toggles else {
+async fn reload_in_force(targets: &ReloadTargets) {
+    let Some(persist) = &targets.persist else {
         return;
     };
-    if let Err(error) = toggles.reload_from_db().await {
-        tracing::warn!(%error, "db_listener: feature toggle reload failed");
+    let reloaded = targets
+        .in_force
+        .reload(persist, crate::mike_state::ReloadCause::Reload)
+        .await;
+    if let Err(error) = reloaded {
+        tracing::warn!(%error, "db_listener: settings in force reload failed");
     }
 }
 
-async fn reload_settings(settings: Option<&SettingsService>) {
-    let Some(settings) = settings else {
-        return;
-    };
-    if let Err(error) = settings.reload_from_db().await {
-        tracing::warn!(%error, "db_listener: settings reload failed");
+async fn next_reload(signal: &Notify, shutdown: &CancellationToken) -> bool {
+    loop {
+        tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => return false,
+            _ = signal.notified() => return true,
+            _ = tokio::time::sleep(BACKSTOP_WHILE_DISCONNECTED) => {
+                if !crate::mike_state::listener::is_connected() {
+                    return true;
+                }
+            }
+        }
     }
 }
 

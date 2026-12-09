@@ -1,7 +1,7 @@
 use crate::test_db::TestDb;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
-use mike::mailbox_reaper::close_reaped_launches;
+use mike::mailbox_reaper::close_gone_launches;
 use mike::store::persistence::PersistHandle;
 use mike::store::persistence::launch::NewLaunch;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
@@ -176,7 +176,7 @@ async fn sweep_lapsed_lease_reaped_on_any_boot_and_recent_lapse_kept() -> anyhow
         return Ok(());
     };
     let db = factory.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/reaper-lapse-test-{}", uuid::Uuid::new_v4());
 
     let long_lapsed = uuid::Uuid::new_v4();
@@ -223,7 +223,7 @@ async fn sweep_reaps_only_dead_current_boot_pids() -> anyhow::Result<()> {
         db.cleanup().await?;
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let project_path = format!("/tmp/reaper-test-{}", uuid::Uuid::new_v4());
     let scenario = seed_reaper_scenario(&handle, &project_path).await?;
@@ -282,14 +282,14 @@ async fn reaped_session_launch_is_closed_and_live_session_launch_stays_open() ->
         db.cleanup().await?;
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/reaper-launch-test-{}", uuid::Uuid::new_v4());
     let scenario = seed_reaper_scenario(&handle, &project_path).await?;
     let dead_launch = open_launch(&handle, scenario.dead_session).await?;
     let live_launch = open_launch(&handle, scenario.live_session).await?;
 
     sweep_once(&handle, &boot_id).await;
-    close_reaped_launches(&handle).await;
+    close_gone_launches(&handle).await;
 
     assert_eq!(
         launch_close(&handle, dead_launch).await?,

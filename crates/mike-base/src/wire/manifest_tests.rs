@@ -24,9 +24,9 @@ fn target_stub(outcome: StageOutcome) -> TargetEntry {
 fn stage_stub(ordinal: u32, input: &str, output: &str, outcome: StageOutcome) -> StageEntry {
     StageEntry {
         ordinal,
-        stage: "compression.file_read".to_string(),
+        stage: "read_dedup".to_string(),
         outcome,
-        policy_id: "file_read".to_string(),
+        policy_id: "read_dedup".to_string(),
         policy_version: 1,
         resolved_parameters: serde_json::json!({}),
         input_sha256: input.to_string(),
@@ -34,6 +34,7 @@ fn stage_stub(ordinal: u32, input: &str, output: &str, outcome: StageOutcome) ->
         targets: vec![target_stub(outcome)],
         reason_code: "stub".to_string(),
         detail: None,
+        duration_us: None,
     }
 }
 
@@ -244,4 +245,44 @@ fn manifest_builder_finish_sets_sent_sha256() {
     let builder = ManifestBuilder::new(sha256_hex(b"original"));
     let manifest = builder.finish(sha256_hex(b"sent bytes"));
     assert_eq!(manifest.sent_sha256, sha256_hex(b"sent bytes"));
+}
+
+#[test]
+fn stamp_duration_since_sets_only_the_entries_after_the_mark() {
+    let seed = sha256_hex(b"request");
+    let mut builder = ManifestBuilder::new(seed.clone());
+    builder.record_unchanged("filter", "filter", "nothing");
+    let mark = builder.stage_count();
+    builder.record_unchanged("code_findings", "code_findings", "nothing_new");
+    builder.stamp_duration_since(mark, 42);
+    let manifest = builder.finish(seed);
+
+    assert_eq!(manifest.stages[0].duration_us, None);
+    assert_eq!(manifest.stages[1].duration_us, Some(42));
+}
+
+#[test]
+fn stamp_duration_since_keeps_a_duration_already_set() {
+    let seed = sha256_hex(b"request");
+    let mut builder = ManifestBuilder::new(seed.clone());
+    builder.record_unchanged("lessons", "lessons", "nothing");
+    builder.stamp_duration_since(0, 7);
+    builder.stamp_duration_since(0, 900);
+    let manifest = builder.finish(seed);
+
+    assert_eq!(manifest.stages[0].duration_us, Some(7));
+}
+
+#[test]
+fn stage_entry_without_duration_reads_from_old_manifests() -> Result<(), serde_json::Error> {
+    let json = serde_json::json!({
+        "ordinal": 1, "stage": "filter", "outcome": "unchanged", "policy_id": "filter",
+        "policy_version": 1, "resolved_parameters": {}, "input_sha256": "a",
+        "output_sha256": "a", "targets": [], "reason_code": "x", "detail": null
+    });
+    let entry: StageEntry = serde_json::from_value(json)?;
+
+    assert_eq!(entry.duration_us, None);
+    assert!(serde_json::to_value(&entry)?.get("duration_us").is_none());
+    Ok(())
 }

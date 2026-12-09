@@ -2,7 +2,7 @@
 title: System map
 status: active
 created: 2026-11-06
-updated: 2026-11-15
+updated: 2026-12-08
 summary: The one page to read first. Everything mike can do, where each ability lives in the code, which surface exposes it (CLI, REST, MCP, web UI, terminal UI), its default, and which doc goes deeper.
 ---
 
@@ -26,7 +26,7 @@ mike is a reverse proxy for Claude Code's traffic to `api.anthropic.com`. It
 records every request and response on your machine, shows them in a web UI,
 lets Claude Code query that history over MCP, and can (only when switched on)
 change what is sent and what comes back: lessons from earlier sessions, a nudge
-when a session drifts, a rewrite of the system prompt, shortened tool output.
+when a session drifts, a rewrite of the system prompt, repeated file reads replaced by a note.
 It also starts and coordinates Claude Code sessions (spawn, fleets, mail, work
 threads) and runs a learning loop that turns corrections into lessons and
 skills.
@@ -59,7 +59,7 @@ Three invariants hold everywhere:
 | Terminal UI | tty | bare `mike` on a terminal (`crates/mike/src/tui/`) | Home, config, setup wizard, start/stop, sessions, requests. Bare `mike` off a tty runs `serve`. |
 | Database | `:6666` owned Docker, `:5440` dev capture DB, `:6667` test DB | PostgreSQL 19 with pgvector (`crates/mike/resources/postgres19.Dockerfile`) | Primary store. Memory-only "trial" mode exists. |
 | Claude Code mods | in Claude Code | `mods/` | Panes, status line, chips and skills inside Claude Code (`mike`, `fleet-comms`, `mike-mail`, `mods`, `thread`, `wiretap`). |
-| Dev-only | `:6006` Storybook | `scripts/systemd/mike-stack-*.service.in` | Started by `scripts/start-proxy.sh`; never by a release install. |
+| Dev-only | `:6006` Storybook | `scripts/systemd/mike-stack-*.service.in` | Started with `systemctl --user start mike-stack-storybook`, never by `scripts/start-proxy.sh` or a release install. |
 
 Installed services: `mike service install` writes `mike.service` and
 `mike-forward.service` (systemd user units) or `ai.temet.mike.proxy` and
@@ -78,13 +78,12 @@ disagree.
 | Pipeline stage order | `pipeline::STAGE_ORDER` in `crates/mike-features/src/pipeline/mod.rs` |
 | Feature toggles and defaults | `crates/mike-base/src/feature_toggles/mod.rs`; live: `GET /api/settings/features` |
 | Presets | `crates/mike/src/feature_presets/plan.rs` |
-| Background workers | `crates/mike/src/serve/workers.rs` (one `spawn_*` per worker) |
+| Background workers | `crates/mike/src/serve/workers.rs` (one `spawn_*` per worker); the expected names per machine: `crates/mike/src/serve/worker_specs.rs` (`WORKERS` plus one `scheduled_job:<job>` per job); live: `state.workers` and `state.worker_roles`, `/api/health` `state.workers` and `state.roles`, `mike doctor` |
 | Scheduled jobs | `crates/mike/src/scheduled_jobs/jobs.rs`; live: `GET /api/scheduled-jobs` |
 | Web UI routes | `frontend/src/routes/` (file routing); nav in `frontend/src/lib/components/shell/DestinationNav.svelte` |
 | Boot config and env | `mike print-config`; `crates/mike-base/src/config/schema.rs`, `config/proxy_config_defaults.rs` |
-| Runtime settings | `GET /api/settings`; `crates/mike/src/settings/meta_*.rs` |
-| Schema | `crates/mike-base/src/store/persistence/migrations/` (312 files); [`SCHEMA.md`](SCHEMA.md) has a section per table |
-| Doc drift gate | `scripts/rule-checks/judgement-context-docs.sh` (ledgers in `judgement-context-docs.d/`) |
+| Runtime settings | `GET /api/settings`; `crates/mike-base/src/settings/meta_*.rs` |
+| Schema | `crates/mike-base/src/store/persistence/migrations/`; [`SCHEMA.md`](SCHEMA.md) has a section per table |
 | User guide vs CLI | `crates/mike/tests/cli/user_guide.rs`, `scripts/check-user-guide --complete` |
 
 ## Capabilities
@@ -106,7 +105,7 @@ freezes the value at its first request; "global" means it applies live.
 | System prompt classes, versions, volatile lines and anomalies | `compose_prompt/`, `store/persistence/` | UI `/prompts/*`; REST `/api/prompts/*`; MCP `list_prompt_compositions`, `list_prompt_anomalies` | [`ARCHITECTURE.md` §4.4](ARCHITECTURE.md#44-prompt-composition) |
 | Session notes, goals and time spent | `api/handlers/`, `work_items/` | MCP `write_session_note`, `list_session_notes`, `set_session_goal`, `get_time_spent` | [`MCP_BRIDGE.md`](MCP_BRIDGE.md) |
 | Remote Control capture through the sidecar, with out-of-band injection into a live channel | `proxy/remote_control/`, `crates/proxy-forward/` | `mike claude-code route sidecar`, `mike forward` | [`FORWARD_PROXY_WEBSOCKET_UPGRADE.md`](FORWARD_PROXY_WEBSOCKET_UPGRADE.md), [`INJECTION_TRUST.md`](INJECTION_TRUST.md) |
-| Health, capabilities, stats, metrics, DB cost, memory pressure | `api/handlers/health/`, `metrics/`, `db_cost/`, `memory_cap/` | REST `/api/health`, `/api/capabilities`, `/api/stats`, `/api/metrics`, `/api/db-cost`; MCP `get_stats`; `proxy://status` resource | [`CAPTURE_OUTAGES.md`](CAPTURE_OUTAGES.md), [`CAPTURE_RETAINED_BYTES.md`](CAPTURE_RETAINED_BYTES.md) |
+| Health, capabilities, stats, metrics, DB cost, memory pressure. `/api/health`'s status and `/api/capabilities`' session-affecting rows come from one rule, `mike_state::alerts::evaluate` (degraded exactly when a fact with `affects_sessions` is degraded or inert), over the `state.mike_now` / `state.worker_roles` cache and this process's probes; `/api/health` adds a `state` object | `api/handlers/health/` (`facts.rs`, `state_section.rs`, `database_row.rs`), `crates/mike-base/src/mike_state/`, `metrics/`, `db_cost/`, `memory_cap/` | REST `/api/health`, `/api/capabilities` (each row has `affects_sessions`), `/api/stats`, `/api/metrics`, `/api/db-cost`; MCP `get_stats`; `proxy://status` resource. Verify: `curl -s localhost:9989/api/health \| jq '.status, .state.alerts, .state.settings'` | [`CAPTURE_OUTAGES.md`](CAPTURE_OUTAGES.md), [`CAPTURE_RETAINED_BYTES.md`](CAPTURE_RETAINED_BYTES.md), [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on) |
 
 ### Change what is sent: the outbound pipeline
 
@@ -127,31 +126,28 @@ replayed first so the prompt cache prefix stays stable (`injected_replay/`).
 | 8 | Agent lessons | `agent_lessons` (off), subagent turns | Persona-scoped lessons | user guide [memory](user-guide/memory.md) |
 | 9 | Diagnostic reminders | `reminders` (off), own lane | Findings on the previous response as a `<system-reminder>` | [`FEATURES.md`](FEATURES.md) |
 | 10 | Change record tail | `change_record_tail` (off) | What others changed in files this session owns | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) |
-| 10b | Code findings | `code_findings` (off), needs `code_scan` and `change_record` | ast-grep findings the session's own edit added, with the fix, in 14 languages plus the checkout's own rules; eligible for proactive Remote Control delivery (`code_findings_push`); `GET /api/code-findings` | [`CHANGE_RECORD.md`](CHANGE_RECORD.md#mike-code-scans) |
+| 10b | Code findings | `code_findings` (off), needs `code_scan` and `change_record` | ast-grep findings the session's own edit added, with the fix, in 14 languages plus the checkout's own rules; one grouped note on the next request, never a push; `GET /api/code-findings` | [`CHANGE_RECORD.md`](CHANGE_RECORD.md#mike-code-scans) |
 | 11 | Git read hint | `change_record` (off) | Nudge to use `what_changed` instead of git | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) |
 | — | Steerer drain | not gated here; producers are | Delivers queued steerer interventions and mailbox messages, up to `mailbox_max_deliveries_per_turn` | [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md) |
 | 12 | Repeated notices | `repeated_notices` (off) | Sends each Claude Code boilerplate notice once per session | [`FEATURES.md`](FEATURES.md) |
-| 13 | Read dedup | setting `compression_dedup.enabled` (off) | Replaces duplicate Read results | user guide [compression](user-guide/compression.md) |
-| 14 | File-read compression | `file_read_compression` (off); mode `shadow` / `forward`, `forward_share` | Head and tail of older large reads, pointer to the captured original | user guide [compression](user-guide/compression.md) |
-| 15 | Shell-output compression | `shell_output_compression` (off) | Bash output cut to head, tail and signal lines on the request that first carries it | user guide [compression](user-guide/compression.md) |
-| 16 | Proxy-declared tools | `proxy_tools` (off) | Adds mike's own tools (`mike_session_roster`) to `tools[]` and answers them in-process | [`ARCHITECTURE.md` §4.5](ARCHITECTURE.md#45-weasel-intercept) |
-| 17 | Context-focus question | `context_focus_question` (off) | Asks for one line per tool call; stripped from the response | [`FEATURES.md`](FEATURES.md) |
+| 13 | Read dedup | setting `compression_dedup.enabled` (off) | Replaces duplicate Read results | [`FEATURES`](FEATURES.md) |
+
+tether serves the `mike_session_roster` tool from a session's first request; mike declares no tool of its own and answers it only through the `proxy-tools` routes tether calls ([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442)).
 
 After the stages: prompt composition (`compose_prompt/`; `composition_enabled`
 exists in config but the stage does not read it), a cache-scope tripwire
 (`proxy/engine/guards.rs`), capture admission, then forwarding. Each
 `client_serves_*` toggle (11 keys, `client_serves_self_identity` on) tells mike
 to stand aside for one stage when the Claude Code mod does it itself
-([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-442)).
+([`ARCHITECTURE.md` §4.7](ARCHITECTURE.md#47-client-served-stages-temet-aimike-private442)).
 
 ### Change what the client receives
 
 | Capability | Gate (default) | Code | Doc |
 |---|---|---|---|
 | Weasel intercept: cut a streamed answer before a forbidden word, re-ask with a correction, continue the same message | `weasel_intercept` (off) and a non-empty word list | `weasel_intercept/`, `proxy/response/streaming.rs` | [`ARCHITECTURE.md` §4.5](ARCHITECTURE.md#45-weasel-intercept) |
-| Proxy-tool loop: hold a call to a proxy-declared tool, answer it from the database, splice the result, continue | `proxy_tools` (off) | `proxy_tools/`, `weasel_intercept/proxy_tool.rs` | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) |
 | Memory harvester: `<mem:update>` tags in a response become lessons | `harvester` (on) | `memory_harvester/`, `store/updater/harvester_hook.rs` | user guide [memory](user-guide/memory.md) |
-| Out-of-band steerer, mailbox or code-findings delivery into a live Remote Control channel; lessons, recall and other proxy context do not wake a session | a channel is linked and the source policy allows waking | `crates/mike-features/src/proxy/remote_control/inject.rs`, `crates/mike-features/src/injection/policy.rs` | [`INJECTION_TRUST.md`](INJECTION_TRUST.md) |
+| Out-of-band steerer or mailbox delivery into a live Remote Control channel; lessons, recall and other proxy context do not wake a session | a channel is linked and the source policy allows waking | `crates/mike-features/src/proxy/remote_control/inject.rs`, `crates/mike-features/src/injection/policy.rs` | [`INJECTION_TRUST.md`](INJECTION_TRUST.md) |
 
 ### Judge, steer and learn (background workers)
 
@@ -166,7 +162,7 @@ recorded in `llm.calls`.
 | Steerer fleet | `steerer` (off) | yes | Enrolled steerers watch sessions for goal and anchor drift and queue `<system-reminder>` interventions; verifier and refocus steerers. Verifier input is capped per section by `steerer.verifier.input_budget` | UI `/steering`, `/steering/<id>`, `/settings/steering`; REST `/api/steerers/*`; MCP `get_verifier_rate`, `list_steerer_evaluations` | [`STEERING_EXTENSION.md`](STEERING_EXTENSION.md), user guide [steering](user-guide/steering.md) |
 | Quiescence worker | `steerer` (off) | via its ticks | Steerer ticks after quiet periods; label ticks; guard demotion; lesson proposer tick when `judge_lessons` is on; turn guard when `turn_guard` is on | — | `quiescence_worker/` |
 | Turn judge | `judge_worker` (off) | yes | Labels and verdicts per operator turn | UI `/sessions/labelling`, `/sessions/labelling/accuracy`; MCP `get_turn_verdicts`, `list_eval_labels`, `relay_label` | user guide [judge](user-guide/judge.md) |
-| Session judge, session-end shadow | `session_judge`, `session_end_shadow` (off) | yes | Outcome and quality per session | MCP `get_session_verdicts`, `list_eval_session_end_items` | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-session-judge-per-session-outcomequality--issue-24) |
+| Session judge | `session_judge` (off) | yes | Outcome and quality per session | MCP `get_session_verdicts`, `list_eval_session_end_items` | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-session-judge-per-session-outcomequality--issue-temet-aimike-private24) |
 | Turn guard | `turn_guard` (off) | yes | Four guard questions at turn end; each starts in `shadow`, promoted to `append` or `wake` by the operator | UI `/sessions/improvement/guard`; REST `/api/steering/guard/*`; `mike guard …` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md) |
 | Jev decisions | `decisions` (off); each point has a mode under Decisions (`decisions.turn_guard.mode`, default `on`) | yes: Jev (`typesafe/jev-1.14`) on OpenRouter's Decisions endpoint | Narrow typed questions at decision points; code supplies the facts and decides. The turn-guard pre-check holds an `unobserved_done` fire the operator would likely accept (arm `precheck_held`). Every call, whatever its outcome, is a `decisions.records` row; labels land in `decisions.outcomes`; the `decisions_loop` job scores each point and files a finding on the `jev-decisions` work thread; the `decisions_health` wright check flags failures | `mike decisions ask\|loop\|export\|import-replay`; `mike guard precheck-replay`; spend under role `decision` at `/api/llm/spend`; REST `GET /api/decisions/calibration`, `POST /api/fleets/{fleet}/seats/{session}/stop-facts`, `POST /api/sessions/{id}/mail/reply-link`; settings `decisions.*` | [`ARCHITECTURE.md`](ARCHITECTURE.md#18b-jev-decisions), [`SCHEMA.md`](SCHEMA.md#domain-decisions) |
 | Lesson worker | `lesson_worker` (on) | no (embeddings if enabled) | Consolidates, dedups and garbage-collects lessons; nightly consolidation | UI `/memory`; MCP `record_lesson`, `list_lessons`, `delete_lesson` | user guide [memory](user-guide/memory.md) |
@@ -180,7 +176,7 @@ recorded in `llm.calls`.
 | Directive proposals | `directive_proposer` (off) | no | Proposes standing directives from corrections the operator restated across sessions, by SQL over captured data; also calibrates guard thresholds across sessions. Proposals wait on `/memory`; nothing is injected | REST `/api/cross-session/*`; MCP `get_cross_session_calibration` | [`ARCHITECTURE.md` §15](ARCHITECTURE.md#cross-session-calibration-and-directive-proposals) |
 | Change record | `change_record` (off) | no | Watches checkouts for file changes, commits, pushes and checks so `what_changed` answers without git | MCP `what_changed`; REST `/api/changes` | [`CHANGE_RECORD.md`](CHANGE_RECORD.md) |
 | Retention sweep, mailbox reaper, workspace reaper, channel-link sweep, work registry, health refresher, DB cost monitor, resync | `retention_sweep`, `channel_link_sweep`, `db_resync` (on); the rest always | no | Local housekeeping: TTL deletes (365 d default), expired mail, lapsed roster rows, channel links, DB statement budgets, fallback-to-primary resync | REST `/api/sync/status`, `/api/db-cost` | [`LOCAL_DB_FALLBACK.md`](LOCAL_DB_FALLBACK.md) |
-| Scheduled jobs | per-job `<job>.enabled` (on) | the scripts may | Runs repo scripts on a schedule (none runs Python; `learning_promote`, `learning_audit` and `compressor_loop` are `sh` wrappers for `mike learning promote`, `mike learning-audit`, `mike compressor-loop`): `learning_promote`, `learning_audit`, `compressor_loop`, `lessons_commit`, `usage_audit`, `lesson_relations`, `memory_review` | REST `/api/scheduled-jobs`, `POST …/{name}/run`; UI `/settings/workers` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
+| Scheduled jobs | per-job `<job>.enabled` (on) | the scripts may | Runs repo scripts on a schedule (none runs Python; `learning_promote` and `learning_audit` are `sh` wrappers for `mike learning promote`, `mike learning-audit`): `learning_promote`, `learning_audit`, `lessons_commit`, `usage_audit`, `lesson_relations`, `memory_review`, `kit_reviews` (off by default; `scripts/kit-reviews`, tested by `scripts/test-kit-reviews`) | REST `/api/scheduled-jobs`, `POST …/{name}/run`; UI `/settings/workers` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
 
 #### Jev decisions layer
 
@@ -193,12 +189,18 @@ Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and t
 | Start Claude Code through mike with a session id, proxy env or sidecar route, folder trust | `claude.rs`, `claude_code/` | `mike claude`, `mike claude-code status\|mcp\|route\|shell\|mods\|trust` | user guide [command-line](user-guide/command-line.md) |
 | Spawn sessions into terminal surfaces (tab, split, panel) with name, role, goal, instructions and a brief; warm templates and fork | `launch/` (backends `herdr`, `herdr_core`, `tmux`, `terminal`, `none`; `ghostty` is a reserved name with no backend yet) | `mike spawn open\|list\|kill\|doctor\|warm\|fork\|templates\|reap`; REST `/api/launches/*`; MCP `spawn_session`, `list_launches`, `kill_session` | [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md), user guide [sessions](user-guide/sessions.md) |
 | Fleets: several seats working one goal with tasks, checks, verdicts, a record of the run | `launch/fleet/`, `.claude/fleet/` (rules, roles, leaves) | `mike fleet …`, `mike discover`; REST `/api/fleets/*`; MCP `define_fleet`, `get_fleet`, `fleet_commit`, `fleet_check`, `fleet_report`, `fleet_verdict`, `fleet_decide`, `fleet_propose`, `fleet_split`; UI `/fleet`; mod `fleet-comms`; toggle `fleet_auto_start` (on) | [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md), [`fleets/events.md`](fleets/events.md), [`fleets/isolated-checks.md`](fleets/isolated-checks.md), user guide [fleets](user-guide/fleets/README.md) |
-| Managed Codex fleet seats: app-server start, resume and turn control | `crates/mike-codex/` (independent client), `launch/codex/` (host integration), `mail_outbox/codex.rs` (mail delivery) | Fleet `runtime: codex`; offline client checks: `scripts/cx test -p mike-codex`; real-runtime checks remain opt-in host tests | [`CODEX_DEVELOPMENT.md`](CODEX_DEVELOPMENT.md) |
+| Managed Codex fleet seats: app-server start, resume and turn control | `crates/mike-codex/` (independent client), `launch/codex/` (host integration), `mail_outbox/codex.rs` (mail delivery) | Fleet `runtime: codex`; real-runtime checks remain opt-in host tests | [`CODEX_DEVELOPMENT.md`](CODEX_DEVELOPMENT.md) |
+| Ordinary Codex terminals with proxy capture and shared launch identity | `mike-codex/interactive.rs` and `setup.rs` (provider), `mike-launch/launch/codex/interactive.rs` (host), `mike-runtime/runtime/codex_proxy_identity.rs` (binding), `mike-features/proxy/responses_capture/` (capture) | `mike spawn open <folder> --runtime codex`; MCP `spawn_session(runtime: "codex")`; fresh sessions on the selected Herdr, Herdr-core, tmux or terminal backend | [Codex guide](user-guide/codex.md), [`CODEX_DEVELOPMENT.md`](CODEX_DEVELOPMENT.md) |
+| Codex proxy mail/reminders and native idle notice | `mike-codex/injection.rs` and `queue.rs` (provider), `mike-features/proxy/responses_capture/` (host), `mike-launch/mail_outbox/codex_queue.rs`, `mailbox.capture_deliveries` (receipt) | Focused provider, capture/mail receipt and recovery tests; native queue probe on Codex 0.171/0.172 | [`CODEX_DEVELOPMENT.md`](CODEX_DEVELOPMENT.md), [`INJECTION_TRUST`](INJECTION_TRUST.md) |
+| Codex MCP caller and mail sender identity | `mike-mcp/src/caller/codex.rs`, `mike-runtime/src/api/codex_session.rs` | MCP request metadata resolves through `GET /api/codex/session`; native children retain their own sender | [`MCP_BRIDGE.md`](MCP_BRIDGE.md#codex-caller-identity) |
 | Workspace roster: which sessions are live in a project, heartbeats, channel claims | `workspace/`, `workspace_reaper.rs` | REST `/api/workspace/*`; MCP `get_workspace_roster`, `get_fleet_graph`; toggle `workspace_capture_registration` (on) | [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md) |
 | Mail between sessions, threads, questions and answers; delivery as a reminder, as native peer mail, or over a Claude Code channel | `store/persistence/mailbox/`, `mcp_channel.rs`, `mailbox_reaper.rs` | MCP `send_session_message`, `get_session_messages`, `ask`, `answer`, `decline`, `read_thread`; REST `/api/sessions/{id}/message*`, `/api/threads/*`; UI `/comms`, `/sessions/<id>/comms`; toggles `native_peer_mail`, `mailbox_redelivery` (off); mod `mike-mail` | [`INJECTION_TRUST.md`](INJECTION_TRUST.md), user guide [reading-sessions](user-guide/reading-sessions.md) |
 | Work threads: work that outlives a session, with checkpoints and dependencies | `work_threads/` | `mike thread import`; REST `/api/work-threads/*`; MCP `work_thread_list\|get\|checkpoint\|add_entry`; mod `thread` | user guide [threads](user-guide/threads.md) |
 | Knowledge kinds defined as data (a table and its columns become a searchable kind; no code) | `api/project_knowledge/kinds.rs`, `memory.define_knowledge_kind` | REST `GET`/`POST /api/knowledge/kinds`, `GET /api/knowledge/kinds/tables`, `POST /api/knowledge/kinds/preview`, `PATCH`/`DELETE /api/knowledge/kinds/{kind}`; UI `/settings/knowledge` | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md#knowledge-kinds) |
 | Project knowledge: projects, locations, knowledge sources (memory files, skills), hybrid search | `knowledge_scan/`, `api/handlers/knowledge*`, `scripts/knowledge/` | REST `/api/knowledge/*`, `/api/projects/*`; MCP `define_project`, `register_project_location`, `search_project_knowledge`, `read_project_knowledge`; UI `/projects/<path>` | [`PROJECT_KNOWLEDGE.md`](PROJECT_KNOWLEDGE.md), user guide [projects](user-guide/projects.md) |
+| Projects: which project and location each session is in, placed once from its working directory and re-placed when a deeper location appears; filter rules, fleets, runs and recall topics keyed by project id | `mike-base` `store/persistence/project_state/` (placement, selector, `LocationIndex`, session project map, refreshers), `project_merge.rs`, migrations `20261209110000`–`20261209110012` | `mike project show <uuid\|path\|name>`, `mike project show --unresolved [--machine <name\|uuid\|all>] [--since] [--until]`, `mike resolve-session-projects [--rule replace] [--execute]`; REST `GET /api/projects/locate?path=&machine=`; `scripts/project-breakdown <machine\|all> <since> <until>` | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`SCHEMA.md`](SCHEMA.md#domain-projects) |
+| Session tree: every session belongs to a machine, and a located session to a location whose project and machine it shares; sessions are created only by `admit` and placed after the registration commits; `serve` does not bind without a joined machine (temet-ai/mike#630) | `mike-base` `store/persistence/session_tree/` (`admit.rs`, `place.rs`), `project_state/session_map.rs` (`SessionPlaceMap`), `crates/mike/src/serve/machine_join.rs`, migrations `20261212100000`–`20261212100011` | View `sessions.session_places`; constraints `sessions_machine_fkey`, `sessions_location_project_fkey`, `sessions_location_machine_fkey`, `sessions_located_has_machine`. Verify: `scripts/cx nextest run -p mike --test tree_guard` (no session INSERT outside `admit.rs`, no write of a session's machine, location or project outside their owners, no hostname read outside `machine_identity` and `machine_state`, no `projects.machines` lookup by name outside `machine_state`, whose `named` holds the one name matcher) and `scripts/cx nextest run -p mike-base --profile db session_tree` (the view and admit DB tests) | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`SCHEMA.md`](SCHEMA.md#sessionssessions) |
+| Session state: what kind of session each one is, its client, version and model, whether it is active, open, idle or ended and why it ended, and the contexts its compactions start; lessons and recall topics count as held per context (temet-ai/mike#626) | `mike-base` `session_state/` (kind rules, lifecycle, contexts `assign`, the `current` cache, the hourly `session_lifecycle_sweep`), `store/persistence/session_state/` (first sight, end writers, context writers, sweep statements), `mike-features` `pipeline/held.rs` (`BindOutcome`), `mike-lessons` `recall_injector/client_topics.rs`, migrations `20261213100001`–`20261213100011` | Columns `kind`, `kind_rule`, `ended_at`, `ended_reason` and the other facts on `sessions.sessions`; view `sessions.session_lifecycle`; tables `state.session_contexts`, `state.session_context_reports`; function `state.current_context`; worker `session_lifecycle_sweep` (role `session_lifecycle`). Verify, read-only as `mike_adhoc`: `select l.lifecycle, l.ended_reason, count(*) from sessions.session_lifecycle l group by 1, 2 order by 3 desc`, `select kind, kind_rule, count(*) from sessions.sessions group by 1, 2 order by 3 desc` (after the sweep's first passes no row has a NULL kind), `select count(*) from sessions.session_lifecycle where lifecycle <> 'ended' and last_active_at < now() - interval '25 hours'` (0 once the sweep has run), and `select cause, count(*) from state.session_contexts group by 1`. Tests: `scripts/cx nextest run -p mike-base --profile db session_state` | [`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state), [`SCHEMA.md`](SCHEMA.md#sessionssession_lifecycle-view), [`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#how-a-session-ends) |
 | Skills: drafts from accepted lessons, policy, install and retire, live outcomes | `lesson_proposer/`, `lesson_promotion/` (`mike learning promote`; standing lessons to `.claude/rules/mike-lessons.md`, routes in `memory.lesson_routes`) | REST `/api/skills/*`; CLI `mike learning promote`; UI `/skills` | [`LEARNING_OPERATIONS.md`](LEARNING_OPERATIONS.md) |
 | Claude Code mods: sessions pane, mail on the status line, `/recall`, fleet pane, `/mods`, thread skills, wiretap | `mods/` | `mike claude-code mods [--with-wiretap]` | [`mods/README.md`](../mods/README.md), user guide [mods](user-guide/mods.md) |
 
@@ -213,7 +215,10 @@ Where the Jev decisions layer lives: the client `OpenRouterClient::decide` and t
 | Health checks, support bundle | `doctor/` | `mike doctor [--json] [--support-bundle]` | user guide [troubleshooting](user-guide/troubleshooting.md), [`PILOT_FEEDBACK.md`](PILOT_FEEDBACK.md) |
 | Background service | `service/` | `mike service install\|status\|restart\|uninstall` | user guide [command-line](user-guide/command-line.md) |
 | MCP registration in Claude Code | `setup/mcp/` | `mike mcp probe\|register\|unregister`, `mike claude-code mcp` | user guide [mcp](user-guide/mcp.md) |
-| Config: file, env, CLI layers; live settings overlay with history | `config/`, `settings/`, `user_config/` | `mike print-config [--shell\|--paths]`, `mike config path\|import-env`, `mike import-dotenv`; REST `/api/settings*`, `/api/config/change-log`; UI `/settings/*`, `/settings/history` | [`CONFIGURATION.md`](CONFIGURATION.md), user guide [settings](user-guide/settings.md) |
+| Config: file, env, CLI layers; live settings overlay with history | `config/`, `settings/`, `user_config/` | `mike print-config [--shell\|--paths\|--machine <name\|uuid>]`, `mike config path\|import-env`, `mike import-dotenv`; REST `/api/settings*`, `/api/config/change-log`; UI `/settings/*`, `/settings/history` | [`CONFIGURATION.md`](CONFIGURATION.md), user guide [settings](user-guide/settings.md) |
+| State that survives restarts: one handle (`StateStore`, `SessionMemos`) over the `state` schema, one `StateWriter` per process, the boot load and one `state.boots` row per boot (temet-ai/mike#632) | `crates/mike-base/src/state_store/`, `store/persistence/state/`, `crates/mike/src/serve/state_boot.rs` | `/api/health` `unrecorded_state_writes` (writes given up) and `state_read_timeouts` (primes that did not answer); `state.boots.unsaved_at_stop`; check `scripts/cx nextest run -p mike --test state_store_inventory` (every static and listed field store has one kind in `crates/mike/tests/state_stores.toml`, and no handle, cache or in-flight store clears itself whole) | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-state-survives-restarts), [`SCHEMA.md`](SCHEMA.md#domain-state) |
+| Machine state: each machine's name, build, heartbeat, sidecar and what it can run; worker roles go only to a machine that can run them, a down holder's roles are taken over, a shared model setting no up machine can run is refused (temet-ai/mike#628) | `crates/mike-base/src/machine_state/`, `crates/mike-base/src/worker_roles.rs`, `store/persistence/worker_leases/gate.rs`, `crates/mike-features/src/machine_probe/`, `settings/capability_check.rs`, `crates/mike/src/serve/machine_join.rs` | `mike machine list\|show\|name\|wait`; views `state.machine_now`, `state.machine_beat`; deploys wait through `scripts/lib/machine-wait.sh`. Verify: `mike machine list` shows every machine up with the deployed build and its capabilities; check `scripts/cx nextest run -p mike-base machine_state` | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-machine-state-decides-where-work-runs), [`SCHEMA.md`](SCHEMA.md#projectsmachines) |
+| Mike state: each running mike's loaded settings version and pending restart keys, config listener and change feed, worker records and role status, database and OpenRouter credit conditions; sessions keep their first-request toggles across a restart (temet-ai/mike#629) | `crates/mike-base/src/mike_state/`, `crates/mike-base/src/worker_state/`, `crates/mike-features/src/state/toggle_freeze.rs`, `crates/mike/src/serve/state_live.rs`, `crates/mike/src/doctor/state.rs` | views `state.mike_now`, `state.worker_roles`, `state.settings_in_force`; `/api/health` `state`; `mike doctor`; `mike print-config [--machine <name\|uuid>]`; `mike migrate-check` (machine builds against the ledger); `GET /api/sessions/{id}/delivery` (frozen version). Verify: `mike doctor` shows the `Mike state` line ok, and `SELECT name, settings_version, generation_now, listener, feed, role_counts FROM state.mike_now` read-only shows every machine current and connected | [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on), [`SCHEMA.md`](SCHEMA.md#domain-state) |
 | Migrations: applied only by `mike serve`; other commands refuse on a mismatch | `store/persistence/migrations/` | `mike migrate-check`, `mike forget-retracted-migrations` | [`DEVELOPMENT.md`](DEVELOPMENT.md) |
 | Backfills and repairs for older captures; space reclaim | `config/subcommands/` | `mike backfill-*`, `reclassify-system-prompts`, `repair-session-prompts`, `restamp-sidecar-origins`, `demote-duplicate-first-turns`, `compact-request-bodies`, `reclaim-space`, `sweep-orphaned-messages` | user guide [command-line](user-guide/command-line.md#repair-and-analysis-commands) |
 | Research and tuning: eval runs and gates, semantic backtests, guard reports, steer questions, directives, verifier replay (spends money with `--execute`) | `config/subcommands/{eval,semantic,guard_report,steer_questions,directives,verifier_replay}.rs`, `eval/` | `mike eval …`, `mike semantic …`, `mike guard …`, `mike steer-questions …`, `mike directives …`, `mike verifier-replay`, `mike export-analysis-corpus` | [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md), [`SECURITY.md`](SECURITY.md) |
@@ -233,11 +238,10 @@ wins over a code default, so an upgrade never changes what an install does.
 - **Off by default, rewrite traffic:** `reminders`, `recall_injector`,
   `agent_lessons`, `self_identity_reminder`, `workspace_briefing`,
   `mailbox_redelivery`, `repeated_notices`, `reminder_on_token`,
-  `file_read_compression`, `shell_output_compression`, `proxy_tools`,
-  `context_focus_question`, `change_record_tail`, `weasel_intercept`, and the
+  `change_record_tail`, `weasel_intercept`, and the
   settings `reminders.inject_lessons`, `compression_dedup.enabled`.
 - **Off by default, call a model:** `steerer`, `judge_worker`,
-  `session_judge`, `session_end_shadow`, `turn_guard`, `judge_lessons`.
+  `session_judge`, `turn_guard`, `judge_lessons`.
 - **Off by default, local:** `dossier_builder`, `directive_proposer`,
   `change_record`, `native_peer_mail`, `mod_lesson_delivery`,
   ten `client_serves_*` keys.
@@ -245,8 +249,7 @@ wins over a code default, so an upgrade never changes what an install does.
 Presets (`feature_presets/plan.rs`): **watch-only** is every default;
 **recommended** adds `recall_injector`, `agent_lessons`, `reminders`,
 `reminders.inject_lessons` and, after alpha.5, `code_findings` with its
-`change_record` and `code_scan` prerequisites. Default-on `code_findings_push` can
-then prompt further work through Remote Control; **everything** turns every feature toggle on. Presets do not
+`change_record` and `code_scan` prerequisites; **everything** turns every feature toggle on. Presets do not
 reset filter rules or separate settings such as `embedding.enabled` and `rerank.enabled`.
 
 ## The `mike` command tree
@@ -267,7 +270,7 @@ mike service install|status|restart|uninstall
 mike forward [serve|export-ca|ca-path|print-config]
 mike spawn open|list|kill|doctor|warm|fork|templates|reap
 mike fleet status|list|start|stop|summary|focus|commit|check|where|gate|record
-mike discover | thread import
+mike discover | thread import | project move|show | resolve-session-projects
 mike config path|import-env    mike import-dotenv | print-config | migrate-check
 mike backfill-* | reclassify-system-prompts | repair-session-prompts
 mike restamp-sidecar-origins | demote-duplicate-first-turns | origin-backfill
@@ -300,7 +303,7 @@ seat contracts; `mike-mcp list-tools --full --json` is the catalogue.
 `crates/mike/src/api/manifest/` holds one file per area; each row names the
 route, the handler and its MCP coverage. Areas: `requests`, `sessions`,
 `session_mail`, `memory`, `lesson_delivery`, `projects`, `knowledge`,
-`filters`, `prompts`, `prompt_shaping`, `compression_review`, `steering`,
+`filters`, `prompts`, `prompt_shaping`, `steering`,
 `evaluations`, `steer_questions`, `verdicts`, `dossier`, `eval`,
 `eval_metrics`, `semantic`, `cross_session`, `improvement`, `skills`,
 `skill_outcomes`, `proposals`, `fleets`, `launches`, `workspace`, `questions`,
@@ -321,7 +324,7 @@ groups pages as Overview, Levers, Insight and System; the user guide's
   `/sessions/labelling[/accuracy[/<run>[/review]]]`.
 - **Levers:** `/filter/workbench`, `/steering[/<id>]`.
 - **Insight:** `/analysis`, `/prompts[/main|/new|/subagent/<persona>|/volatile-lines]`,
-  `/agents[/<id>]`, `/fleet`, `/compression-review`, `/tools`,
+  `/agents[/<id>]`, `/fleet`, `/tools`,
   `/diagnostics/agent-dispatches`.
 - **System:** `/memory`, `/skills[/<id>]`, `/proposals`, `/diagnostics/memory`,
   `/settings[/steering|/workers|/assistants|/embedding|/flagging|/integrations|/history|/setup]`,
@@ -354,7 +357,7 @@ detail. [`tui/STYLE_GUIDE.md`](tui/STYLE_GUIDE.md) and
   `sessions`, `system_prompts`, `prompt_kinds`, `tools`, `memory`, `steering`,
   `session_judges`, `eval`, `llm`, `mailbox`, `messages`, `workspace`, `work`,
   `launch`, `agents`, `remote_control`, `projects`, `rules`, `overrides`,
-  `config`, `jobs`, `sync`, `runtime`. [`SCHEMA.md`](SCHEMA.md) has a section per
+  `config`, `jobs`, `sync`, `runtime`, `state`. [`SCHEMA.md`](SCHEMA.md) has a section per
   table; the migrations folder is authoritative.
 - **Local fallback** (`local_database_url`) with resync; **trial** mode keeps
   everything in memory.
@@ -405,9 +408,6 @@ Facts a reader would otherwise rediscover the hard way.
   them, so they are full-only.
 - The quiescence worker, and with it the lesson proposer, runs only while
   `steerer` is on.
-- The doc drift gate (`scripts/rule-checks/judgement-context-docs.sh`) owns
-  this page too: a `schema.table` named here must exist in a migration, and the
-  ledgers under `judgement-context-docs.d/` require some fragments of it.
 - The agent names in `AGENTS.md`'s routing table (`rust-developer`,
   `frontend-developer`, …) are user-level agents, not files in this repository;
   `.claude/agents/` holds only the two fleet agents.

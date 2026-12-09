@@ -19,7 +19,7 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = Uuid::new_v4();
     let path = format!("/tmp/observation-{}", session);
     let registered = handle

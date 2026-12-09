@@ -1,4 +1,3 @@
-use mike::store::persistence::PersistHandle;
 use mike::store::test_support::TestDb;
 
 #[tokio::test]
@@ -7,7 +6,7 @@ async fn startup_row_counts_reflects_seeded_rows() -> anyhow::Result<()> {
         return Ok(());
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     let zero = handle.startup_row_counts().await?;
     assert_eq!(

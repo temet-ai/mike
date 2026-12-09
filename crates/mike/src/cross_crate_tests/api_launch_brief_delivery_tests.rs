@@ -273,7 +273,7 @@ fn uuids(briefs: &[QueuedLaunchBrief]) -> Vec<Uuid> {
 }
 
 async fn launch_elsewhere(env: &Env, session: Uuid, text: &str) -> anyhow::Result<Uuid> {
-    let other_machine = PersistHandle::connect(&env.db.database_url).await?;
+    let other_machine = env.db.persist().await?;
     let note = Uuid::new_v4();
     let mut new = NewLaunch::new("herdr", "/tmp/launch-brief");
     new.session_uuid = Some(session);
@@ -396,6 +396,44 @@ async fn claimable_briefs_before_the_session_row_is_known_are_never_settled() ->
     assert_eq!(
         uuids(&env.persist.claimable_launch_briefs(session).await?),
         vec![note]
+    );
+    env.cleanup().await
+}
+
+async fn seat_memory_generation(env: &Env) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT generation FROM memory.change_generations WHERE name = 'seat_memory_sources'",
+    )
+    .fetch_one(env.persist.pool())
+    .await?)
+}
+
+#[tokio::test]
+async fn checking_for_brief_mail_that_is_already_queued_bumps_no_generation() -> anyhow::Result<()>
+{
+    let Some(env) = Env::boot().await? else {
+        return Ok(());
+    };
+    let session = Uuid::new_v4();
+    env.launch(session, "note", "Fix defects #315 to #322.")
+        .await?;
+    env.register(session).await?;
+    let before = seat_memory_generation(&env).await?;
+    env.persist.mail_launch_briefs(session).await?;
+    let queued = seat_memory_generation(&env).await?;
+    assert_eq!(queued, before, "a mail insert does not wake seat memory");
+    for _ in 0..3 {
+        env.persist.mail_launch_briefs(session).await?;
+    }
+    assert_eq!(
+        seat_memory_generation(&env).await?,
+        queued,
+        "a check that adds no mail leaves seat memory alone"
+    );
+    env.launch(Uuid::new_v4(), "note", "Another brief.").await?;
+    assert!(
+        seat_memory_generation(&env).await? > queued,
+        "a launch wakes seat memory"
     );
     env.cleanup().await
 }

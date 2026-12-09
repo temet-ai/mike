@@ -1,8 +1,9 @@
+use crate::store::persistence::web_repo::WebPersist as _;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
+use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -10,13 +11,27 @@ use super::engineer::EngineerAnswers;
 use super::job::{self, Processed};
 use super::steer_apply::Steers;
 use super::{Conversation, notice, steering, token};
-use crate::feature_toggles::FeatureToggles;
+use crate::change_feed::ChangeFeed;
+use crate::mike_state::InForce;
 use crate::state::AppState;
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistError;
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
-const LEASE_ROLE: &str = "wright_conversation";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::WRIGHT_CONVERSATION;
 pub(crate) const TOGGLE_POLL: Duration = Duration::from_secs(15);
 pub(crate) const IDLE_POLL: Duration = Duration::from_secs(5);
+const BACKSTOP: Duration = Duration::from_secs(600);
+const MIN_WAIT: Duration = Duration::from_secs(1);
+const WATCHED: [RowChangedTable; 1] = [RowChangedTable::WrightReplyJobs];
+const WAITING_BEAT: Duration = Duration::from_secs(60);
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "wright_conversation",
+    Cadence::Event {
+        backstop: Some(BACKSTOP),
+    },
+)
+.role(LEASE_ROLE);
 
 static WAKE: LazyLock<Notify> = LazyLock::new(Notify::new);
 
@@ -62,8 +77,11 @@ pub fn spawn_conversation_worker(state: &AppState) {
         engine: Arc::new(EngineerAnswers::for_state(state)),
         persist,
     };
-    let toggles = state.feature_toggle_overlay.clone();
-    state.tracker.spawn(run(convo, toggles, state.shutdown()));
+    let toggles = state.in_force.clone();
+    let feed = state.change_feed.clone();
+    state
+        .tracker
+        .spawn(run(convo, feed, toggles, state.shutdown()));
     tracing::info!("wright: conversation worker spawned");
 }
 
@@ -86,41 +104,113 @@ pub(crate) async fn tick(convo: &Conversation) -> Result<Tick, PersistError> {
     })
 }
 
-async fn step(convo: &Conversation) -> Duration {
-    if !convo.engine.available().await
-        || !convo.persist.holds_worker_role(LEASE_ROLE, IDLE_POLL).await
-    {
-        return IDLE_POLL;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Next {
+    Now,
+    Poll,
+    Until(Option<DateTime<Utc>>),
+}
+
+async fn step(convo: &Conversation, record: &WorkerRecord) -> Next {
+    if !convo.engine.available().await {
+        record.skipped(Skip::CannotServe);
+        return waiting_elsewhere(convo).await;
     }
+    if !convo.persist.holds_worker_role(LEASE_ROLE, IDLE_POLL).await {
+        record.skipped(Skip::LeaseHeldElsewhere);
+        return waiting_elsewhere(convo).await;
+    }
+    record.started();
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
     match tick(convo).await {
         Ok(Tick {
             processed: Processed::Idle,
-            ..
-        }) => IDLE_POLL,
-        Ok(_) => Duration::ZERO,
+            steers_applied,
+        }) => {
+            record.ran(ran(steers_applied == 0)).await;
+            match convo.persist.web().wright_reply_next_due().await {
+                Ok(due) => Next::Until(due),
+                Err(e) => failed(&e),
+            }
+        }
+        Ok(_) => {
+            record.ran(ran(false)).await;
+            Next::Now
+        }
         Err(e) => {
-            tracing::warn!(error = %e, "wright: a conversation pass failed");
-            IDLE_POLL
+            record.failed(&e.to_string(), ran(false)).await;
+            failed(&e)
         }
     }
 }
 
-async fn run(
-    convo: Conversation,
-    toggles: Arc<ArcSwap<FeatureToggles>>,
-    shutdown: CancellationToken,
-) {
+async fn waiting_elsewhere(convo: &Conversation) -> Next {
+    match convo.persist.web().wright_reply_pending().await {
+        Ok(true) => Next::Poll,
+        Ok(false) => Next::Until(None),
+        Err(e) => failed(&e),
+    }
+}
+
+fn failed(e: &PersistError) -> Next {
+    tracing::warn!(error = %e, "wright: a conversation pass failed");
+    Next::Poll
+}
+
+pub(crate) fn idle_wait(next: Next, fed: bool, now: DateTime<Utc>) -> Duration {
+    let wait = match next {
+        Next::Now => return Duration::ZERO,
+        Next::Poll => return IDLE_POLL,
+        Next::Until(None) => BACKSTOP,
+        Next::Until(Some(due)) => (due - now)
+            .to_std()
+            .unwrap_or(Duration::ZERO)
+            .clamp(MIN_WAIT, BACKSTOP),
+    };
+    if fed { wait } else { wait.min(IDLE_POLL) }
+}
+
+async fn run(convo: Conversation, feed: ChangeFeed, toggles: InForce, shutdown: CancellationToken) {
+    let record = crate::worker_state::record(Some(&convo.persist), WORKER).await;
     loop {
-        let wait = if toggles.load().wright {
-            step(&convo).await
+        let since = feed.generation();
+        let wait = if toggles.toggles().wright {
+            idle_wait(step(&convo, &record).await, feed.is_fed(), Utc::now())
         } else {
+            record.skipped(Skip::ToggleOff);
             TOGGLE_POLL
         };
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled() => return,
-            () = tokio::time::sleep(wait) => {}
-            () = WAKE.notified() => {}
+        let woken = Woken {
+            feed: &feed,
+            since,
+            shutdown: &shutdown,
+            record: &record,
+        };
+        if !woken.wait(wait).await {
+            return;
+        }
+    }
+}
+
+struct Woken<'a> {
+    feed: &'a ChangeFeed,
+    since: crate::change_feed::Generation,
+    shutdown: &'a CancellationToken,
+    record: &'a WorkerRecord,
+}
+
+impl Woken<'_> {
+    async fn wait(&self, wait: Duration) -> bool {
+        let until = tokio::time::Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(tokio::time::Instant::now());
+            tokio::select! {
+                biased;
+                () = self.shutdown.cancelled() => return false,
+                () = WAKE.notified() => return true,
+                _ = self.feed.wait_for_change(&WATCHED, self.since, left) => return true,
+                () = tokio::time::sleep(WAITING_BEAT) => self.record.waiting(),
+            }
         }
     }
 }

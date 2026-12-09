@@ -4,15 +4,14 @@ use uuid::Uuid;
 
 use super::invalid;
 use crate::store::persistence::PersistError;
+use crate::store::persistence::project_state::write::AddedLocation;
 
 pub use crate::store::persistence::project_identity::ProjectIdentity;
-pub use crate::store::persistence::project_placement::upsert_location;
 
 #[derive(Deserialize)]
 pub struct LocationInput {
     pub project: String,
     pub machine_uuid: Uuid,
-    pub machine_name: String,
     pub root_path: String,
 }
 
@@ -51,23 +50,22 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         self,
         input: &LocationInput,
     ) -> Result<Value, PersistError> {
-        if input.machine_name.trim().is_empty() || input.root_path.trim().is_empty() {
-            return Err(invalid("Machine name and root path must not be empty"));
+        if input.root_path.trim().is_empty() {
+            return Err(invalid("Root path must not be empty"));
         }
-        let project = self.resolve_knowledge_project(&input.project).await?;
-        let mut tx = self.pool().begin().await?;
-        sqlx::query!(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, $2)
-            ON CONFLICT(machine_uuid) DO UPDATE SET name = EXCLUDED.name",
-            input.machine_uuid,
-            &input.machine_name
-        )
-        .execute(&mut *tx)
-        .await?;
-        let location =
-            upsert_location(&mut tx, project.id, input.machine_uuid, &input.root_path).await?;
-        let location = location.ok_or_else(|| invalid("Location belongs to another project"))?;
-        tx.commit().await?;
+        let project = self.select_knowledge_project(&input.project).await?;
+        let location = match self
+            .add_location(project.id, input.machine_uuid, &input.root_path)
+            .await?
+        {
+            AddedLocation::Added(location) | AddedLocation::Existing(location) => location,
+            AddedLocation::TransientRefused => {
+                return Err(invalid("A temporary folder cannot be a project location"));
+            }
+            AddedLocation::HeldByOtherProject => {
+                return Err(invalid("Location belongs to another project"));
+            }
+        };
         Ok(serde_json::json!({"project_uuid": project.project_uuid,
             "location_uuid": location, "project_path": project.project_path}))
     }

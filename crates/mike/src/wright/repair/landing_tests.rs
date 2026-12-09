@@ -22,7 +22,7 @@ pub(super) async fn three_batched(bench: &Bench) -> anyhow::Result<[i64; 3]> {
     {
         let (_, finding) = bench.defect_in(part).await?;
         *slot = finding;
-        let report = tick(&bench.ctx, true).await?;
+        let report = tick(&bench.ctx, true, true).await?;
         assert_eq!(
             report.attempted.map(|(_, end)| end),
             Some(AttemptEnd::Batched),
@@ -32,8 +32,9 @@ pub(super) async fn three_batched(bench: &Bench) -> anyhow::Result<[i64; 3]> {
     Ok(findings)
 }
 
-const ALLOWED: [&str; 24] = [
+const ALLOWED: [&str; 25] = [
     "git fetch",
+    "git checkout",
     "git rev-parse",
     "git config",
     "git worktree",
@@ -97,7 +98,7 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
     assert!(bench.batch_dir().exists());
 
     bench.backdate(batch.id).await?;
-    let report = tick(&bench.ctx, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.batches, vec![(batch.id, BatchEnd::Landed)]);
 
     let landed = bench
@@ -143,18 +144,14 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
     assert_eq!(bench.scratch.on_main("src/calc.sh")?, FIXED.trim_end());
     assert_eq!(bench.scratch.on_main("src/b.txt")?, "two");
     assert_eq!(bench.scratch.on_main("src/c.txt")?, "three");
-    assert!(
-        sh(
-            &bench.scratch.root,
-            &[
-                "rev-parse",
-                "--verify",
-                &format!("refs/heads/{}", landed.branch)
-            ]
-        )
-        .is_err(),
+    let reference = format!("refs/heads/{}", landed.branch);
+    let left = sh(&bench.scratch.root, &["rev-parse", "--verify", &reference]).ok();
+    assert_ne!(
+        left.as_deref(),
+        Some(gated.as_str()),
         "the landed batch's branch is deleted"
     );
+    assert_eq!(bench.scratch.remote_branch(&landed.branch), None);
     for cmd in bench
         .ctx
         .runner
@@ -192,7 +189,7 @@ async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyho
         *moves = 1;
     }
 
-    tick(&bench.ctx, true).await?;
+    tick(&bench.ctx, true, true).await?;
     let landed = bench
         .ctx
         .persist
@@ -208,12 +205,10 @@ async fn batch_regates_on_a_new_branch_when_main_moves_after_the_gate() -> anyho
     assert_eq!(gated.len(), 2, "both branches pass the push hook: {log}");
     assert_ne!(gated[0], gated[1]);
     let second = gated[1].trim_start_matches("pass ");
+    let merge = landed.merge_sha.clone().unwrap_or_default();
     assert_eq!(
-        bench
-            .scratch
-            .remote_branch(&format!("{first}-2"))
-            .as_deref(),
-        Some(second)
+        tree(&bench.scratch.remote, &merge)?,
+        tree(&bench.scratch.remote, second)?
     );
     let prs = bench.ctx.runner.prs();
     assert_eq!(prs.len(), 2);
@@ -250,7 +245,7 @@ async fn batch_leaves_other_sessions_worktrees_untouched() -> anyhow::Result<()>
     three_batched(&bench).await?;
     let batch = bench.only_batch().await?;
     bench.backdate(batch.id).await?;
-    tick(&bench.ctx, true).await?;
+    tick(&bench.ctx, true, true).await?;
 
     assert_eq!(
         std::fs::read_to_string(peer.join("src/calc.sh"))?,
@@ -271,7 +266,7 @@ async fn repair_does_not_start_in_a_path_that_is_not_the_days_worktree() -> anyh
     std::fs::write(taken.join("notes.txt"), "mine\n")?;
     let (_, finding) = bench.defect().await?;
 
-    let report = tick(&bench.ctx, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(report.attempted, None);
     let repairs: i64 =
         sqlx::query_scalar("SELECT count(*) FROM wright.repairs WHERE finding_id = $1")

@@ -1,8 +1,9 @@
 import { ApiError } from '$lib/api';
 import { resolve } from '$app/paths';
+import type { ResolvedPathname } from '$app/types';
 import { guardQuestionLabel, guardQuestionShortLabel, labelGuardWake } from '$lib/api/improvement';
 import { shortSessionId } from '$lib/format';
-import { operatorPromptText } from '$lib/sessionPrompt';
+import { promptHeadline } from '$lib/sessionPrompt';
 import type { GuardWake, GuardWakeOutcome } from '$lib/api/improvement';
 import { projectLabelOf } from '$lib/components/improvement/groupByConversation';
 
@@ -155,11 +156,11 @@ function toGuardEffectEstimate(dto: EffectEstimateDto): GuardEffectEstimate {
 	};
 }
 
-function sessionHrefFor(sessionUuid: string): string {
+function sessionHrefFor(sessionUuid: string): ResolvedPathname {
 	return resolve(`sessions/${encodeURIComponent(sessionUuid)}` as `sessions/${string}`);
 }
 
-function turnHrefFor(sessionUuid: string, deliveredRequestId: number | null): string {
+function turnHrefFor(sessionUuid: string, deliveredRequestId: number | null): ResolvedPathname {
 	if (deliveredRequestId === null) return sessionHrefFor(sessionUuid);
 	return resolve(
 		`sessions/${encodeURIComponent(sessionUuid)}/requests/${deliveredRequestId}` as `sessions/${string}/requests/${string}`
@@ -215,8 +216,8 @@ function toGuardWake(dto: DeliveredWakeDto): GuardWake {
 /** Same headline rule as the sessions list (SessionRow): title, else first prompt, else short id. */
 function sessionTitleFor(dto: DeliveredWakeDto): string {
 	if (dto.session_title) return dto.session_title;
-	const prompt = operatorPromptText(dto.session_first_prompt);
-	return prompt.length > 0 ? prompt : shortSessionId(dto.session_uuid);
+	const headline = promptHeadline(dto.session_first_prompt);
+	return headline.length > 0 ? headline : shortSessionId(dto.session_uuid);
 }
 
 /**

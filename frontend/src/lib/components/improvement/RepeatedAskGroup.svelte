@@ -80,9 +80,9 @@ is always reserved.
 									style:height={count === 0 ? undefined : barHeight(count)}
 								></div>
 							</div>
-							<span class="ra-num" class:ra-num--zero={count === 0} data-testid="ra-week-count"
-								>{count}</span
-							>
+							<span class="ra-num" class:ra-num--zero={count === 0} data-testid="ra-week-count">
+								{count}
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -96,9 +96,9 @@ is always reserved.
 					<li class="ra-item">
 						<p class="ra-item-meta">
 							{formatWhen(item.at)} · {item.project} ·
-							<a class="ra-link" href={resolve(`sessions/${encodeURIComponent(item.session_id)}`)}
-								>Open the session <ArrowUpRight size={12} aria-hidden="true" /></a
-							>
+							<a class="ra-link" href={resolve(`sessions/${encodeURIComponent(item.session_id)}`)}>
+								Open the session <ArrowUpRight size={12} aria-hidden="true" />
+							</a>
 						</p>
 						<p class="ra-item-text">{item.text}</p>
 					</li>

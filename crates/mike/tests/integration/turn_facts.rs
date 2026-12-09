@@ -20,6 +20,8 @@ mod migration;
 mod rebuild;
 #[path = "turn_facts/resolution.rs"]
 pub(crate) mod resolution;
+#[path = "turn_facts/session_kind.rs"]
+mod session_kind;
 #[path = "turn_facts/settings.rs"]
 mod settings;
 #[path = "turn_facts/stop.rs"]
@@ -43,7 +45,7 @@ pub(crate) async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_id = test_support::seed_project(handle.pool(), "turn-facts").await?;
     let session_id = insert_session(handle.pool(), project_id, Utc::now()).await?;
     let base =

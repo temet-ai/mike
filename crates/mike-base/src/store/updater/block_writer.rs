@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 
 use crate::store::RequestStore;
-use crate::store::models::{FailedStreamBlock, RequestId};
+use crate::store::models::{FailedStreamBlock, RequestId, is_fallback};
 use crate::store::persistence::{PersistHandle, StreamBlockRow};
 
 pub async fn write_tool_use_row(
@@ -13,19 +13,23 @@ pub async fn write_tool_use_row(
     request_created_at: chrono::DateTime<chrono::Utc>,
     ord: i32,
     tc: &crate::types::ToolCall,
-) {
+) -> bool {
     let Some(p) = persist.as_ref() else {
-        return;
+        return true;
     };
-    if let Err(e) = p
+    match p
         .insert_tool_use_row(request_id, request_created_at, ord, tc)
         .await
     {
-        tracing::warn!(
-            tool_id = %tc.tool_id,
-            error = %e,
-            "tool_use DB insert failed; Phase 11 crash-recovery will retry at terminal"
-        );
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(
+                tool_id = %tc.tool_id,
+                error = %e,
+                "tool_use DB insert failed; the terminal write retries it"
+            );
+            false
+        }
     }
 }
 
@@ -44,16 +48,20 @@ pub async fn write_agent_dispatch_row(
     persist: &Option<PersistHandle>,
     tool_use_id: &str,
     agent_name: &str,
-) {
+) -> bool {
     let Some(p) = persist.as_ref() else {
-        return;
+        return true;
     };
-    if let Err(e) = p.insert_agent_dispatch_row(tool_use_id, agent_name).await {
-        tracing::warn!(
-            tool_use_id = %tool_use_id,
-            error = %e,
-            "agent_dispatch DB insert failed; Phase 11 crash-recovery will retry at terminal"
-        );
+    match p.insert_agent_dispatch_row(tool_use_id, agent_name).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(
+                tool_use_id = %tool_use_id,
+                error = %e,
+                "agent_dispatch DB insert failed; the terminal write retries it"
+            );
+            false
+        }
     }
 }
 
@@ -183,12 +191,16 @@ async fn write_stream_block_row(
 }
 
 async fn persist_block(target: &BlockWriteTarget<'_>, block: &BlockToWrite<'_>) {
-    let Some(handle) = target.persist.as_ref() else {
-        return;
-    };
     let mut hasher = Sha256::new();
     hasher.update(block.content.as_bytes());
     let content_sha256 = hex::encode(hasher.finalize());
+    if is_fallback(target.request_id.as_u64()) {
+        buffer_for_terminal_retry(target, block, content_sha256).await;
+        return;
+    }
+    let Some(handle) = target.persist.as_ref() else {
+        return;
+    };
     if let Err(e) = handle
         .insert_stream_block_row(StreamBlockRow {
             request_id: block.request_id,
@@ -208,17 +220,29 @@ async fn persist_block(target: &BlockWriteTarget<'_>, block: &BlockToWrite<'_>) 
             error = %e,
             "stream block DB insert failed; buffered for terminal ENSURE retry",
         );
-        let failed = FailedStreamBlock {
-            seq_ord: block.seq_ord,
-            block_type: block.block_type.to_string(),
-            content: block.content.to_string(),
-            signature: block.signature.map(str::to_string),
-            wire_tool_use_id: block.wire_tool_use_id.map(str::to_string),
-            content_sha256,
-        };
-        let mut s = target.store.write().await;
-        s.update(&target.request_id, |req| {
-            req.failed_stream_blocks.push(failed);
-        });
+        buffer_for_terminal_retry(target, block, content_sha256).await;
     }
 }
+
+async fn buffer_for_terminal_retry(
+    target: &BlockWriteTarget<'_>,
+    block: &BlockToWrite<'_>,
+    content_sha256: String,
+) {
+    let failed = FailedStreamBlock {
+        seq_ord: block.seq_ord,
+        block_type: block.block_type.to_string(),
+        content: block.content.to_string(),
+        signature: block.signature.map(str::to_string),
+        wire_tool_use_id: block.wire_tool_use_id.map(str::to_string),
+        content_sha256,
+    };
+    let mut s = target.store.write().await;
+    s.update(&target.request_id, |req| {
+        req.failed_stream_blocks.push(failed);
+    });
+}
+
+#[cfg(test)]
+#[path = "block_writer_tests.rs"]
+mod block_writer_tests;

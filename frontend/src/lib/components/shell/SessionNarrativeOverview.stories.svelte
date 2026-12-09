@@ -24,16 +24,14 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		await expect(
-			canvas.getByText('No overview recorded for this session yet.')
-		).toBeInTheDocument();
-		await expect(canvasElement.querySelectorAll('.sno-ghost-line').length).toBeGreaterThan(0);
-		await expect(canvas.getByText(/Reserved: a two-paragraph narrative/)).toBeInTheDocument();
+		// No overview recorded: the card is not drawn at all, no placeholder text or ghost lines.
+		await expect(canvasElement.querySelector('.sno-card')).toBeNull();
+		await expect(canvasElement.querySelector('.sno-ghost-line')).toBeNull();
+		await expect(canvas.queryByText(/Reserved:/)).toBeNull();
 
 		const toggle = canvas.getByRole('button', { name: /toggle overview content/i });
 		await userEvent.click(toggle);
 		await expect(canvas.getByText(/moved the mailbox above the timeline/)).toBeInTheDocument();
-		await expect(canvas.queryByText('No overview recorded for this session yet.')).toBeNull();
 
 		const card = canvasElement.querySelector('.sno-card');
 		await expect(card).not.toBeNull();

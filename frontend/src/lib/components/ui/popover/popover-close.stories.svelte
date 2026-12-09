@@ -523,9 +523,9 @@
 						<fieldset class="space-y-3 border-0 p-0">
 							<legend class="text-[var(--text-strong)] text-sm font-semibold">Edit rule</legend>
 							<div class="space-y-1">
-								<label for="close-story-rule-value" class="text-[var(--text-2)] text-xs"
-									>Match value</label
-								>
+								<label for="close-story-rule-value" class="text-[var(--text-2)] text-xs">
+									Match value
+								</label>
 								<input
 									id="close-story-rule-value"
 									type="text"
@@ -585,9 +585,9 @@
 						<fieldset class="space-y-3 border-0 p-0">
 							<legend class="text-[var(--text-strong)] text-sm font-semibold">Edit rule</legend>
 							<div class="space-y-1">
-								<label for="close-story-rule-value-snapshot" class="text-[var(--text-2)] text-xs"
-									>Match value</label
-								>
+								<label for="close-story-rule-value-snapshot" class="text-[var(--text-2)] text-xs">
+									Match value
+								</label>
 								<input
 									id="close-story-rule-value-snapshot"
 									type="text"
@@ -681,9 +681,12 @@
 						<fieldset class="space-y-3 border-0 p-0">
 							<legend class="text-[var(--text-strong)] text-sm font-semibold">Edit rule</legend>
 							<div class="space-y-1">
-								<label for="close-story-rule-value-interactive" class="text-[var(--text-2)] text-xs"
-									>Match value</label
+								<label
+									for="close-story-rule-value-interactive"
+									class="text-[var(--text-2)] text-xs"
 								>
+									Match value
+								</label>
 								<input
 									id="close-story-rule-value-interactive"
 									type="text"

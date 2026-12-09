@@ -22,9 +22,15 @@ impl Fixture {
             .ok_or_else(|| anyhow::anyhow!("session_flow tests require MIKE_TEST_ADMIN_URL"))?
             .acquire()
             .await?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let session = Uuid::new_v4();
-        resolve_session_id(handle.pool(), &session.to_string(), None, Some(1)).await?;
+        resolve_session_id(
+            &mut *handle.pool().acquire().await?,
+            &session.to_string(),
+            None,
+            Some(1),
+        )
+        .await?;
         let registration = handle
             .register_workspace_session(RegisterWorkspaceSession {
                 session_uuid: session,

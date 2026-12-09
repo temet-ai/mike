@@ -16,7 +16,7 @@ async fn pair(
     name: &str,
 ) -> anyhow::Result<(Pair, crate::test_db::TestDbHandle)> {
     let db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), &format!("/proj/{name}-{}", Uuid::new_v4())).await?;
     let (sender, recipient) = (Uuid::new_v4(), Uuid::new_v4());
     seed_session(handle.pool(), project, &sender.to_string()).await?;

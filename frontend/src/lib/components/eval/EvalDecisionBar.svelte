@@ -158,9 +158,9 @@ height never changes with it.
 					text="Jev's guess at how you reacted. It is a suggestion only; no answer is chosen for you."
 				>
 					{#snippet child({ props })}
-						<span {...props} class="eb-suggest" data-testid="prelabel-suggestion"
-							>{suggestionText}</span
-						>
+						<span {...props} class="eb-suggest" data-testid="prelabel-suggestion">
+							{suggestionText}
+						</span>
 					{/snippet}
 				</Tooltip>
 			{/if}
@@ -170,10 +170,12 @@ height never changes with it.
 					role="status"
 					data-tone={line?.tone ?? 'muted'}
 					data-testid="decision-status"
-					>{#if line}{line.text}{/if}{#if line?.goBack !== undefined}{@const back = line.goBack}
-						<button type="button" class="eb-back" onclick={() => onGoBack(back)}>Go back</button
-						>{/if}</span
 				>
+					{#if line}{line.text}{/if}{#if line?.goBack !== undefined}{@const back = line.goBack}
+						<button type="button" class="eb-back" onclick={() => onGoBack(back)}>
+							Go back
+						</button>{/if}
+				</span>
 			</span>
 		</div>
 		<div class="band-body eb-body">
@@ -226,11 +228,11 @@ height never changes with it.
 									<Popover.Trigger>
 										{#snippet child({ props: trigger })}
 											<Button {...tip} {...trigger} variant="ghost" class="eb-note">
-												<MessageSquarePlus aria-hidden="true" /><span class="eb-swap"
-													><span class:eb-off={pending}>Add note</span><span class:eb-off={!pending}
-														>Note added</span
-													></span
-												>
+												<MessageSquarePlus aria-hidden="true" /><span class="eb-swap">
+													<span class:eb-off={pending}>Add note</span><span class:eb-off={!pending}>
+														Note added
+													</span>
+												</span>
 											</Button>
 										{/snippet}
 									</Popover.Trigger>
@@ -242,9 +244,9 @@ height never changes with it.
 									<textarea bind:value={note} rows="4"></textarea>
 								</label>
 								<div class="eb-note-done">
-									<Button variant="outline" size="sm" onclick={() => (noteOpen = false)}
-										>Done</Button
-									>
+									<Button variant="outline" size="sm" onclick={() => (noteOpen = false)}>
+										Done
+									</Button>
 								</div>
 							</Popover.Content>
 						</Popover.Root>

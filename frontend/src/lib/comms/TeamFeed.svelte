@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Bot, Inbox, Send } from '@lucide/svelte';
+	import { Inbox, Send } from '@lucide/svelte';
 	import { formatRelative } from '$lib/time';
 	import { roleTokens } from '$lib/fleet/roleTokens';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
@@ -114,7 +114,7 @@
 	.team-feed__title {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -125,7 +125,7 @@
 	.team-feed__status {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -161,7 +161,7 @@
 	.team-roster__label {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 	}
@@ -171,14 +171,14 @@
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
 	.team-roster__count {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-variant-numeric: tabular-nums;
 	}
@@ -186,7 +186,7 @@
 	.team-roster__time {
 		flex: none;
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -251,7 +251,7 @@
 
 	.team-msg__dir {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -259,7 +259,7 @@
 
 	.team-msg__counterpart {
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		font-weight: 600;
 		color: var(--text-1);
 		overflow-wrap: anywhere;
@@ -267,14 +267,14 @@
 
 	.team-msg__time {
 		font-family: var(--font-mono, monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
 	.team-msg__summary {
 		margin: 0;
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 
@@ -286,7 +286,7 @@
 		border-radius: 2px;
 		background: var(--surface-card);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 		white-space: pre-wrap;

@@ -5,6 +5,7 @@ use super::context::FollowupContext;
 use super::file::{FileReport, file};
 use super::follow::{FollowReport, follow};
 use super::handoff::{Handoff, hand_off};
+use super::landed::close_landed;
 use super::recurring::comment_recurrences;
 use super::runner::CommandRunner;
 use super::sessions::FixerSessions;
@@ -59,6 +60,10 @@ where
         Ok(opened) => report.root_causes = opened,
         Err(e) => failed("recurrence", &e),
     }
+    match close_landed(ctx, limits).await {
+        Ok(failures) => log_rows("close landed", &failures),
+        Err(e) => failed("close landed", &e),
+    }
     match file(ctx, limits).await {
         Ok(filed) => {
             log_rows("file", &filed.failed);
@@ -84,17 +89,24 @@ where
     report
 }
 
+pub(crate) fn changed(report: &TickReport) -> bool {
+    let filed = report.filed.as_ref().is_some_and(|f| !f.filed.is_empty());
+    let moved = report.followed.as_ref().is_some_and(|f| {
+        f.followed
+            .iter()
+            .any(|(_, step)| !matches!(step, super::follow::Followed::Working))
+    });
+    let handed = matches!(report.handoff, Some(Handoff::HandedOff { .. }));
+    !report.root_causes.is_empty() || filed || handed || moved
+}
+
 pub(crate) fn log_tick(report: &TickReport) {
     let filed = report.filed.as_ref().map_or(&[][..], |f| &f.filed[..]);
     let followed = report
         .followed
         .as_ref()
         .map_or(&[][..], |f| &f.followed[..]);
-    let moved = followed
-        .iter()
-        .any(|(_, step)| !matches!(step, super::follow::Followed::Working));
-    let handed = matches!(report.handoff, Some(Handoff::HandedOff { .. }));
-    if !report.root_causes.is_empty() || !filed.is_empty() || handed || moved {
+    if changed(report) {
         log_changes(report, filed, followed);
     }
     if let Some(Handoff::NoQuietMachine(reasons)) = &report.handoff {

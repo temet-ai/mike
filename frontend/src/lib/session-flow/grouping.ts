@@ -138,11 +138,70 @@ function disambiguateLabels(identities: FlowAgentIdentity[]): FlowAgentIdentity[
 	});
 }
 
+/**
+ * The session's own Remote Control channel is captured as a `worker` actor (its status transitions),
+ * but it is the session itself, not an agent it dispatched.
+ */
+export function isSessionChannelActor(actor: SessionFlowActor): boolean {
+	return (
+		actor.id.startsWith('channel:') || (actor.source?.table.startsWith('remote_control.') ?? false)
+	);
+}
+
+/** The flow API's placeholder name for an agent whose dispatch was not found. */
+const UNRESOLVED_WORKER_LABEL = 'Unresolved worker';
+export const AGENT_WITHOUT_DISPATCH_LABEL = 'Agent with no dispatch found';
+
+/** Agents the session dispatched: those whose dispatch is recorded. An agent with no dispatch is not one. */
+export function dispatchedAgentCount(identities: readonly FlowAgentIdentity[]): number {
+	return identities.filter((identity) => identity.dispatchActorId !== null).length;
+}
+
+/**
+ * Whether the dispatch records are all read. Without them an agent cannot be matched to its
+ * dispatch, so a count of "agents with no dispatch found" would be false. A dataset with no
+ * coverage at all (a fixture, a hand-built dataset) is taken as complete.
+ */
+export function dispatchesLoaded(dataset: FlowDataset): boolean {
+	return dataset.coverage.size === 0 || dataset.coverage.get('dispatches')?.exhausted === true;
+}
+
+/** Whether every tool record was fetched; while not, a tool count of 0 would only mean "not loaded". */
+export function toolsLoaded(dataset: FlowDataset): boolean {
+	return dataset.coverage.size === 0 || dataset.coverage.get('tools')?.exhausted === true;
+}
+
+export interface AgentCountSummary {
+	/** What the count counts: dispatched agents when dispatches are loaded, otherwise every agent found. */
+	label: 'AGENTS DISPATCHED' | 'AGENTS';
+	count: number;
+	/** The qualifier after the count: unmatched agents, or that dispatches are not loaded. */
+	note: string | undefined;
+}
+
+/** The one counting rule for the board column and the header: never "no dispatch found" while unloaded. */
+export function agentCountSummary(
+	identities: readonly FlowAgentIdentity[],
+	dispatchesAreLoaded: boolean
+): AgentCountSummary {
+	if (!dispatchesAreLoaded)
+		return { label: 'AGENTS', count: identities.length, note: '· DISPATCHES NOT LOADED' };
+	const dispatched = dispatchedAgentCount(identities);
+	const unmatched = identities.length - dispatched;
+	return {
+		label: 'AGENTS DISPATCHED',
+		count: dispatched,
+		note: unmatched > 0 ? `· ${unmatched} WITH NO DISPATCH FOUND` : undefined
+	};
+}
+
 export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentIdentity[] {
 	const dispatches = [...dataset.actors.values()].filter(
 		(actor) => actor.kind === 'unresolved_dispatch'
 	);
-	const workers = [...dataset.actors.values()].filter((actor) => actor.kind === 'worker');
+	const workers = [...dataset.actors.values()].filter(
+		(actor) => actor.kind === 'worker' && !isSessionChannelActor(actor)
+	);
 	const heuristicIds = dispatchHeuristicIds(dataset);
 	const byProducerId = workersByProducerId(workers);
 	const mergedWorkerIds = new Set<string>();
@@ -187,7 +246,7 @@ export function buildAgentIdentities(dataset: FlowDataset): readonly FlowAgentId
 			dispatchActorId: null,
 			workerActorIds: [worker.id],
 			pending: false,
-			label: worker.label,
+			label: worker.label === UNRESOLVED_WORKER_LABEL ? AGENT_WITHOUT_DISPATCH_LABEL : worker.label,
 			agentName: null,
 			description: null
 		});

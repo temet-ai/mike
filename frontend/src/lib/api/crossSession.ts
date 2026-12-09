@@ -8,6 +8,8 @@ export interface CalibrationResponse {
 			family: string;
 			question: string | null;
 			scope_kind: string;
+			/** The project a `project` row is about; `null` on a global row. */
+			project_id?: number | null;
 			dimension: string | null;
 			dimension_value: string | null;
 			k: number;

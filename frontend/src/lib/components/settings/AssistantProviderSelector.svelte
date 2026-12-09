@@ -62,7 +62,7 @@
 	p {
 		margin: 6px 0 0;
 		color: var(--text-2);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 	}
 	.aps-options {

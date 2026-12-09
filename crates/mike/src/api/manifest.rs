@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::{HeaderName, Method, StatusCode, header};
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn, from_fn_with_state};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{PropagateRequestIdLayer, SetRequestIdLayer};
@@ -17,7 +17,6 @@ mod anthropic;
 mod cache_breaks;
 mod changes;
 mod codex_observe;
-mod compression_review;
 mod config_history;
 mod cross_session;
 mod dossier;
@@ -86,7 +85,6 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
         session_reconcile::ROUTES,
         knowledge::ROUTES,
         config_history::ROUTES,
-        compression_review::ROUTES,
         eval::ROUTES,
         dossier::ROUTES,
         session_mail::ROUTES,
@@ -143,7 +141,6 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = session_reconcile::register(router);
     let router = knowledge::register(router);
     let router = config_history::register(router);
-    let router = compression_review::register(router);
     let router = eval::register(router);
     let router = dossier::register(router);
     let router = session_mail::register(router);
@@ -166,15 +163,23 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = session_recall::register(router);
     let router = session_agent_context::register(router);
     let router = websocket::register(router);
-    let answered_at_once = router.route_layer(TimeoutLayer::with_status_code(
-        StatusCode::REQUEST_TIMEOUT,
-        INSPECT_TIMEOUT,
-    ));
+    let answered_at_once = router
+        .route_layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            INSPECT_TIMEOUT,
+        ))
+        .route_layer(from_fn(crate::api::route_counter::count))
+        .route_layer(from_fn_with_state(
+            state.clone(),
+            crate::api::handlers::reads_after_sends,
+        ));
     let waited = knowledge::register_waited(fleets::register_waited(Router::new()));
-    let waited_for = waited.route_layer(TimeoutLayer::with_status_code(
-        StatusCode::REQUEST_TIMEOUT,
-        WAITED_TIMEOUT,
-    ));
+    let waited_for = waited
+        .route_layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            WAITED_TIMEOUT,
+        ))
+        .route_layer(from_fn(crate::api::route_counter::count));
 
     answered_at_once
         .merge(waited_for)
@@ -319,12 +324,12 @@ mod tests {
             [
                 "learning_promote",
                 "learning_audit",
-                "compressor_loop",
                 "lessons_commit",
                 "usage_audit",
                 "lesson_relations",
                 "memory_review",
-                "decisions_loop"
+                "decisions_loop",
+                "kit_reviews"
             ]
         );
         for job in body["jobs"].as_array().into_iter().flatten() {
@@ -334,6 +339,7 @@ mod tests {
                 "schedule",
                 "scope",
                 "owner_machine_uuid",
+                "owner_machine_name",
                 "enabled",
                 "state",
                 "last_started_at",
@@ -378,6 +384,8 @@ mod tests {
             "db_cost",
             "memory_keeper",
             "prompt_cache",
+            "thread_protocol",
+            "thread_delta_correction",
         ];
         assert_eq!(rows.len(), expected_ids.len());
         for (row, expected_id) in rows.iter().zip(expected_ids) {
@@ -399,12 +407,12 @@ mod tests {
         state
             .steerer_openrouter_key
             .store(std::sync::Arc::new(None));
-        state.feature_toggle_overlay.store(std::sync::Arc::new(
-            crate::feature_toggles::FeatureToggles {
+        state
+            .in_force
+            .set_toggles(crate::feature_toggles::FeatureToggles {
                 steerer: true,
                 ..Default::default()
-            },
-        ));
+            });
         let body = capabilities_json(inspect_router(state)).await?;
         let rows = body["capabilities"]
             .as_array()

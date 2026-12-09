@@ -8,9 +8,14 @@ import type { SessionFlowRelationship } from '$lib/api/generated/SessionFlowRela
 import { normalizeFlowDataset, preferFlowActivity } from './projection';
 import type { FlowDataset } from './types';
 
+/**
+ * Record types in load order. The browser limits (activities, actors) are shared by all types, so
+ * whatever loads last is what a limit drops: small types the page's counts depend on (dispatches)
+ * go first, the large paged histories (requests, tools, results) after.
+ */
 export const FLOW_COMPONENTS = [
-	'requests',
 	'dispatches',
+	'requests',
 	'tools',
 	'results',
 	'messages',
@@ -43,10 +48,18 @@ export interface FlowStoreLimits {
 const DEFAULT_LIMITS: FlowStoreLimits = {
 	activities: 10000,
 	relationships: 2000,
-	actors: 256,
+	actors: 1024,
 	overlay: 256,
 	pagesPerTraversal: 1000
 };
+export interface FlowPartialLoad {
+	/** Record types read to their end. */
+	complete: number;
+	/** Record types asked for. */
+	total: number;
+	/** What stopped each short one, once per reason. */
+	reasons: readonly string[];
+}
 export interface SessionFlowStore {
 	readonly dataset: FlowDataset;
 	readonly coverage: FlowDataset['coverage'];
@@ -56,6 +69,8 @@ export interface SessionFlowStore {
 	readonly error: Error | null;
 	readonly stale: boolean;
 	readonly staleReasons: readonly string[];
+	/** Set when a browser limit stopped some record types short; null when everything asked for is loaded. */
+	readonly partial: FlowPartialLoad | null;
 	readonly overlay: readonly FlowLiveMark[];
 	readonly overlayHistoryUnavailable: boolean;
 	load(sessionId: string): Promise<void>;
@@ -85,6 +100,7 @@ export function createSessionFlowStore(
 	} = {}
 ): SessionFlowStore {
 	const fetchPage = options.fetchPage ?? fetchSessionFlowPage;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 	const components = [...new Set(options.components ?? FLOW_COMPONENTS)];
 	const limits = { ...DEFAULT_LIMITS, ...options.limits };
 	const continuationDelayMs = options.continuationDelayMs ?? 0;
@@ -103,6 +119,7 @@ export function createSessionFlowStore(
 	let loading = $state(false),
 		error = $state.raw<Error | null>(null);
 	let staleReasons = $state<readonly string[]>([]);
+	let partial = $state.raw<FlowPartialLoad | null>(null);
 	let overlay = $state.raw<readonly FlowLiveMark[]>([]);
 	let overlayHistoryUnavailable = $state(false);
 	let epoch = 0,
@@ -110,14 +127,22 @@ export function createSessionFlowStore(
 		controller: AbortController | null = null;
 	let running: Promise<void> | null = null;
 	let scheduled = false;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const authoritative = new Map<SessionFlowComponent, ComponentData>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const dirty = new Map<SessionFlowComponent, number>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const pending = new Set<SessionFlowComponent>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const failures = new Map<SessionFlowComponent, string>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const bounded = new Set<SessionFlowComponent>();
 	function publish(): void {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const actors = new Map<string, SessionFlowActor>(),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 			activities = new Map<string, SessionFlowActivity>(),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 			relationships = new Map<string, SessionFlowRelationship>();
 		const coverage: SessionFlowCoverage[] = [];
 		for (const [component, data] of authoritative) {
@@ -140,11 +165,26 @@ export function createSessionFlowStore(
 			relationships: [...relationships.values()],
 			coverage
 		});
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		staleReasons = [...new Set(failures.values())];
+		partial =
+			bounded.size === 0
+				? null
+				: {
+						complete: components.filter(
+							(c) => !bounded.has(c) && authoritative.get(c)?.coverage.exhausted
+						).length,
+						total: components.length,
+						// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
+						reasons: [...new Set([...bounded].map((c) => failures.get(c) ?? ''))].filter(Boolean)
+					};
 	}
 	function fits(component: SessionFlowComponent, stage: ComponentData): boolean {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		const actors = new Set(stage.actors.keys()),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 			activities = new Set(stage.activities.keys()),
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 			relationships = new Set(stage.relationships.keys());
 		for (const [other, data] of authoritative)
 			if (other !== component) {
@@ -165,6 +205,7 @@ export function createSessionFlowStore(
 				pending.add(component);
 				failures.set(component, reason);
 			}
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- lookup built once from an array and only read; not state
 		staleReasons = [...new Set(failures.values())];
 	}
 	function capped(
@@ -191,6 +232,7 @@ export function createSessionFlowStore(
 		const generation = dirty.get(component) ?? 0;
 		let stage: ComponentData | null = null,
 			cursor: string | undefined;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const cursors = new Set<string>();
 		for (let pageNumber = 0; pageNumber < limits.pagesPerTraversal; pageNumber++) {
 			const page = await fetchPage({ sessionId, component, cursor, limit: 100, signal });
@@ -210,8 +252,11 @@ export function createSessionFlowStore(
 				return false;
 			}
 			const next: ComponentData = {
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 				actors: new Map(stage?.actors),
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 				activities: new Map(stage?.activities),
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 				relationships: new Map(stage?.relationships),
 				coverage: { ...page.coverage, lower_id: stage?.coverage.lower_id ?? page.coverage.lower_id }
 			};
@@ -230,8 +275,11 @@ export function createSessionFlowStore(
 				capped(
 					component,
 					stage ?? {
+						// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 						actors: new Map(),
+						// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 						activities: new Map(),
+						// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 						relationships: new Map(),
 						coverage: { ...page.coverage, returned_through_id: null }
 					},
@@ -267,6 +315,7 @@ export function createSessionFlowStore(
 		const signal = controller.signal;
 		loading = true;
 		error = null;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const attempts = new Map<SessionFlowComponent, number>();
 		const work = async () => {
 			while (pending.size && token === epoch && !signal.aborted) {
@@ -355,6 +404,9 @@ export function createSessionFlowStore(
 		},
 		get staleReasons() {
 			return staleReasons;
+		},
+		get partial() {
+			return partial;
 		},
 		get overlay() {
 			return overlay;

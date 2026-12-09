@@ -152,9 +152,9 @@
 					<div class="fleet-inspector__name">{node.label}</div>
 					<div class="fleet-inspector__role">{tokens.label}</div>
 				</div>
-				<span class="status-pill {pillClass}" data-slot="fleet-inspector-state"
-					>{node.stateLabel}</span
-				>
+				<span class="status-pill {pillClass}" data-slot="fleet-inspector-state">
+					{node.stateLabel}
+				</span>
 				<button
 					type="button"
 					class="fleet-inspector__close"
@@ -168,9 +168,9 @@
 			{#if node.stateDetail !== null || node.errorKind !== null}
 				<div class="fleet-inspector__state-detail" data-slot="fleet-inspector-state-detail">
 					{#if node.errorKind !== null && node.errorKind !== 'agent'}
-						<span class="fleet-inspector__error-kind"
-							>{node.errorKind === 'infra' ? 'infra event' : 'ended early'}</span
-						>
+						<span class="fleet-inspector__error-kind">
+							{node.errorKind === 'infra' ? 'infra event' : 'ended early'}
+						</span>
 					{/if}
 					{node.stateDetail}
 				</div>
@@ -182,16 +182,19 @@
 					<CopyIconButton getText={() => node.id} label="Copy session id" />
 				</span>
 				{#if node.model}<span><span class="fleet-inspector__k">model</span> {node.model}</span>{/if}
-				{#if node.agentType}<span data-slot="fleet-inspector-dispatched"
-						><span class="fleet-inspector__k">last dispatched</span> {node.agentType}</span
-					>{/if}
-				{#if node.workspace}<span
-						><span class="fleet-inspector__k">workspace</span> {node.workspace}</span
-					>{/if}
+				{#if node.agentType}<span data-slot="fleet-inspector-dispatched">
+						<span class="fleet-inspector__k">last dispatched</span>
+						{node.agentType}
+					</span>{/if}
+				{#if node.workspace}<span>
+						<span class="fleet-inspector__k">workspace</span>
+						{node.workspace}
+					</span>{/if}
 				{#if node.cwd}<span><span class="fleet-inspector__k">cwd</span> {node.cwd}</span>{/if}
-				{#if node.worktree}<span
-						><span class="fleet-inspector__k">worktree</span> {node.worktree}</span
-					>{/if}
+				{#if node.worktree}<span>
+						<span class="fleet-inspector__k">worktree</span>
+						{node.worktree}
+					</span>{/if}
 			</div>
 		</div>
 
@@ -285,9 +288,9 @@
 							>
 								<span class="fleet-inspector__dot" style:background={roleTokens(c.other.role).fg}
 								></span>
-								<span class="fleet-inspector__verb"
-									>{c.direction === 'out' ? c.kind : `from · ${c.kind}`}</span
-								>
+								<span class="fleet-inspector__verb">
+									{c.direction === 'out' ? c.kind : `from · ${c.kind}`}
+								</span>
 								<span aria-hidden="true">{c.direction === 'out' ? '→' : '←'}</span>
 								<span class="fleet-inspector__to font-mono">{c.other.label}</span>
 							</button>
@@ -350,7 +353,7 @@
 	.fleet-inspector__empty-big {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-faint);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
 		margin-bottom: 10px;
@@ -391,7 +394,7 @@
 	}
 	.fleet-inspector__role {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.09em;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -429,7 +432,7 @@
 	.fleet-inspector__state-detail {
 		margin-top: 8px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		overflow-wrap: break-word;
 	}
@@ -440,7 +443,7 @@
 		border-radius: 4px;
 		background: var(--status-muted-bg);
 		color: var(--status-muted-fg);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.05em;
 		text-transform: uppercase;
 	}
@@ -451,7 +454,7 @@
 	}
 	.fleet-inspector__ids {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		margin-top: 12px;
 		display: flex;
@@ -477,7 +480,7 @@
 	}
 	.fleet-inspector__grp h4 {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--text-3);
@@ -501,13 +504,13 @@
 	}
 	.fleet-inspector__log {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 		color: var(--text-1);
 	}
 	.fleet-inspector__none {
 		color: var(--text-faint);
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11.5px;
+		font-size: max(11.5px, var(--text-floor, 0px));
 	}
 	.fleet-inspector__files {
 		display: flex;
@@ -516,7 +519,7 @@
 	}
 	.fleet-inspector__files code {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		background: var(--surface-card);
 		border: 1px solid var(--border-default);
 		border-radius: 5px;
@@ -533,7 +536,7 @@
 		display: flex;
 		align-items: center;
 		gap: 9px;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: pointer;
 		padding: 6px 9px;
@@ -555,13 +558,13 @@
 	}
 	.fleet-inspector__verb {
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 9.5px;
+		font-size: max(9.5px, var(--text-floor, 0px));
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		color: var(--text-faint);
 	}
 	.fleet-inspector__to {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-1);
 		margin-left: auto;
 		overflow-wrap: break-word;
@@ -577,7 +580,7 @@
 		display: block;
 		text-align: center;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-decoration: none;
 		border: 1px solid var(--border-default);

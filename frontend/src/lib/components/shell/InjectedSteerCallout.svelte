@@ -39,7 +39,7 @@
 	}
 
 	.isc-steer__nudge-tag {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
@@ -65,7 +65,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		font-family: var(--font-mono, monospace);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.5;
 		white-space: pre-wrap;

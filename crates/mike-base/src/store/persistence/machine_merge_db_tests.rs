@@ -17,7 +17,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = seed_project(handle.pool(), "/test/machine-merge").await?;
     Ok(Fixture {
         _db: db,
@@ -32,7 +32,7 @@ async fn fixture() -> anyhow::Result<Fixture> {
 impl Fixture {
     async fn location(&self, machine: Uuid, root: &str, minutes_ago: i32) -> anyhow::Result<Uuid> {
         sqlx::query(
-            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, 'host')
+            "INSERT INTO projects.machines(machine_uuid, name) VALUES ($1, 'host-' || $1::uuid::text)
              ON CONFLICT DO NOTHING",
         )
         .bind(machine)

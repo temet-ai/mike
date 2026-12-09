@@ -44,13 +44,7 @@ fn recommended_adds_recall_lessons_reminders_and_code_findings_to_the_defaults_a
     got.sort_unstable();
     assert_eq!(got, expected);
     assert!(recommended.session_lessons);
-    for key in [
-        "steerer",
-        "judge_worker",
-        "session_judge",
-        "turn_guard",
-        "proxy_tools",
-    ] {
+    for key in ["steerer", "judge_worker", "session_judge", "turn_guard"] {
         assert_eq!(wanted(&recommended, key), Some(false), "{key}");
     }
 }

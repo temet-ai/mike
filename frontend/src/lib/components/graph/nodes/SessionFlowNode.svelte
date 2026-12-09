@@ -79,11 +79,11 @@
 	}
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -- purely a mouse-hover
-     boundary around already-accessible children (`.sfn`'s own
-     role="button"/tabindex/onkeydown, the expand button below); keyboard
+<!-- svelte-ignore a11y_no_static_element_interactions (purely a mouse-hover
+     boundary around already-accessible children [`.sfn`'s own
+     role="button"/tabindex/onkeydown, the expand button below]; keyboard
      users reach the SAME highlight this hover drives by selecting the node,
-     which `EmbeddingGraph.svelte` treats identically to a hover. -->
+     which `EmbeddingGraph.svelte` treats identically to a hover.) -->
 <div class="sfn-root" {onmouseenter} {onmouseleave}>
 	<div class="sfn-handle-anchor" aria-hidden="true">
 		<Handle type="target" id="c" position={Position.Top} isConnectable={false} />
@@ -115,9 +115,9 @@
 		<span class="sfn-dot" style:background={`var(${graphOutcomeColorVar(node.outcome)})`}></span>
 		<span class="sfn-title" title={node.title}>{node.title}</span>
 		{#if !node.isCentre}
-			<span class="sfn-badge" class:sfn-badge--strong={badgeIsStrong}
-				>{Math.round(node.similarity * 100)}%</span
-			>
+			<span class="sfn-badge" class:sfn-badge--strong={badgeIsStrong}>
+				{Math.round(node.similarity * 100)}%
+			</span>
 		{/if}
 		{#if node.expanded}
 			<span class="sfn-expanded-mark" title="Neighbours expanded" aria-hidden="true"></span>
@@ -216,8 +216,27 @@
 	}
 	.sfn--compact {
 		--edge: 3px;
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
 		padding: 3px 6px;
-		max-width: 160px;
+		max-width: 320px;
+	}
+	.sfn--compact .sfn-title {
+		min-width: 0;
+		padding-right: 10px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.sfn--compact .sfn-dot {
+		top: 50%;
+		transform: translateY(-50%);
+	}
+	.sfn--compact .sfn-badge {
+		align-self: center;
+		flex-shrink: 0;
+		padding-right: 8px;
 	}
 	.sfn--dimmed {
 		opacity: 0.5;
@@ -257,7 +276,7 @@
 		display: block;
 		padding-right: 12px;
 		font-family: var(--font-mono, 'JetBrains Mono Variable', monospace);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-1);
 		white-space: normal;
@@ -271,7 +290,7 @@
 	.sfn-badge {
 		align-self: flex-start;
 		font-family: var(--font-mono, monospace);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sfn-badge--strong {
@@ -298,13 +317,13 @@
 		border-radius: var(--r-tol);
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 
 	.sfn-outcome {
 		display: block;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;

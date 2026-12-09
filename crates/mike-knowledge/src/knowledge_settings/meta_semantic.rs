@@ -104,7 +104,7 @@ fn worker_entries() -> Vec<SettingMeta> {
             serde_json::Value::Bool(false),
             (
                 "Allow a remote embedding server",
-                "Off: every semantic embed call is refused unless the embedding URL is loopback, so no text leaves the machine. On: text is sent to whatever embedding.url names.",
+                "Off: every embed call (lesson matching, recall, knowledge, semantic context) is refused unless the embedding URL is loopback, so no text leaves the machine. On: text is sent to whatever embedding.url names.",
             ),
         ),
         int(

@@ -21,6 +21,8 @@ pub(crate) struct BreakRow {
     pub(crate) request_id: i64,
     pub(crate) session_id: String,
     pub(crate) session_title: Option<String>,
+    pub(crate) session_cwd: Option<String>,
+    pub(crate) session_project: Option<String>,
     pub(crate) prev_request_id: Option<i64>,
     pub(crate) source_request_id: Option<i64>,
     pub(crate) kind: String,
@@ -70,11 +72,13 @@ pub(crate) async fn rows(
     sqlx::query_as!(
         BreakRow,
         r#"SELECT b.id, b.request_id, s.session_uuid::text AS "session_id!", s.title AS session_title,
+                  s.cwd AS session_cwd, p.project_path AS session_project,
                   b.prev_request_id, b.source_request_id, b.kind, b.cause, b.stage, b.location,
                   b.woken_by, b.ttl_seconds, b.gap_seconds, b.expected_read, b.cache_read,
                   b.tokens_rewritten, b.detail, b.occurred_at
              FROM prompt_cache.breaks b
              JOIN sessions.sessions s ON s.id = b.session_id
+             JOIN projects.projects p ON p.id = s.project_id
             WHERE b.occurred_at >= $2
               AND ($1::bigint IS NULL OR b.session_id = $1)
             ORDER BY b.occurred_at DESC, b.id DESC
@@ -87,3 +91,7 @@ pub(crate) async fn rows(
     .fetch_all(pool)
     .await
 }
+
+#[cfg(test)]
+#[path = "reads_tests.rs"]
+mod reads_tests;

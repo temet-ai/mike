@@ -2,7 +2,6 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { within, expect, userEvent, waitFor } from 'storybook/test';
 	import WorkerCard from './WorkerCard.svelte';
-	import CollapseStoreProvider from '$lib/components/__harness__/CollapseStoreProvider.svelte';
 
 	const MODELS = [
 		{
@@ -148,6 +147,72 @@
 				config={CONFIG}
 				error={cardError}
 				applies="on_restart"
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Worker status"
+	play={async ({ canvasElement }) => {
+		const marks = [
+			...canvasElement.querySelectorAll<HTMLElement>('[data-slot="worker-card-status"]')
+		];
+		// A worker that declined because its setting is off reads like one that is off.
+		await expect(marks.map((mark) => mark.textContent?.trim())).toEqual([
+			'off until restart',
+			'off until restart'
+		]);
+		await expect(marks[0]).toHaveAttribute('data-tone', 'quiet');
+		await expect(marks[0]).toHaveAttribute('data-status', 'off');
+		const [long, short] = marks.map((mark) => mark.getBoundingClientRect());
+		// The label stays on one line, inside the card.
+		await expect(long!.height).toBeCloseTo(short!.height, 0);
+		const card = marks[0]!.closest('[data-reveal]') as HTMLElement;
+		await expect(long!.right).toBeLessThanOrEqual(card.getBoundingClientRect().right);
+		// The switches line up whatever the label's length.
+		const switches = [...canvasElement.querySelectorAll<HTMLElement>('[role="switch"]')];
+		await expect(switches[0]!.getBoundingClientRect().left).toBeCloseTo(
+			switches[1]!.getBoundingClientRect().left,
+			0
+		);
+		await userEvent.hover(marks[1]!);
+		const tip = await waitFor(() => {
+			const el = document.body.querySelector('[data-slot="tooltip-text"]') as HTMLElement | null;
+			if (!el) throw new Error('status tooltip not yet rendered');
+			return el;
+		});
+		await expect(tip.textContent).toContain('next restart');
+		await userEvent.unhover(marks[1]!);
+	}}
+>
+	{#snippet template()}
+		<div
+			style="max-width:920px; padding:24px; background:var(--surface-bg); display:flex; flex-direction:column; gap:16px;"
+		>
+			<WorkerCard
+				name="lesson_worker"
+				label="Lesson worker"
+				applies="live_disable"
+				worker={{
+					worker: 'lesson_worker',
+					role: null,
+					status: 'declined',
+					reason: 'disabled_setting',
+					last_finished_at: null
+				}}
+			/>
+			<WorkerCard
+				name="retention_sweep"
+				label="Retention sweep"
+				applies="live_disable"
+				worker={{
+					worker: 'retention_sweep',
+					role: null,
+					status: 'off',
+					reason: 'disabled_setting',
+					last_finished_at: '2026-12-07T04:00:00Z'
+				}}
 			/>
 		</div>
 	{/snippet}

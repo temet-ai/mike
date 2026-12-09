@@ -84,7 +84,7 @@
 		);
 		await expect(reqRow?.textContent?.replace(/\s+/g, ' ')).toContain('9 without usage');
 
-		await expect(canvas.getByText('Last request')).toBeTruthy();
+		await expect(canvas.getByText(/^status/i)).toBeTruthy();
 		await expect(canvas.getByText('Completion check')).toBeTruthy();
 		await expect(canvas.getByText('Operator asks')).toBeTruthy();
 		await expect(canvas.getByText('Outcomes')).toBeTruthy();

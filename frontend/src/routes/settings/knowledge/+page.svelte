@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatLocalClock } from '$lib/time';
 	import { onMount, untrack } from 'svelte';
 	import { Clock, TriangleAlert } from '@lucide/svelte';
 	import SettingsPage from '$lib/components/settings/SettingsPage.svelte';
@@ -37,7 +38,7 @@
 	onMount(() => store.start());
 
 	function clock(at: number | null): string {
-		return at === null ? '—' : new Date(at).toLocaleTimeString('en-GB');
+		return at === null ? '—' : formatLocalClock(at);
 	}
 
 	async function toggle(kind: string, enabled: boolean): Promise<void> {

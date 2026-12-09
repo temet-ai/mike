@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 
-use crate::store::persistence::{PersistHandle, test_support};
+use crate::store::persistence::test_support;
 
 const ENROL_INERT_STEERERS_MIGRATION: &str = include_str!(
     "../../../../../mike-base/src/store/persistence/migrations/20260921160000_enrol_inert_steerers.sql"
@@ -92,7 +92,7 @@ async fn enrol_inert_steerers_migration_leaves_fresh_database_enrolled() -> anyh
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
 
     assert_migrated(&flags_by_name(handle.pool()).await?)?;
 
@@ -105,7 +105,7 @@ async fn enrol_inert_steerers_migration_repairs_live_state_and_converges() -> an
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
 
     restore_pre_migration_state(pool).await?;

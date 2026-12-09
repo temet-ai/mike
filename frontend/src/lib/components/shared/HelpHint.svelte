@@ -24,7 +24,7 @@
 
 <Popover.Root>
 	<Popover.Trigger
-		class="help-hint-trigger inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--text-3)] outline-none transition-colors hover:text-[var(--text-strong)] focus-visible:text-[var(--text-strong)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
+		class="help-hint-trigger inline-flex h-4 w-3.5 shrink-0 items-center justify-center rounded-full text-[var(--text-3)] outline-none transition-colors hover:text-[var(--text-strong)] focus-visible:text-[var(--text-strong)] focus-visible:ring-1 focus-visible:ring-[var(--interactive-focus-ring)]"
 		aria-label={triggerLabel}
 		data-slot="help-hint-trigger"
 	>
@@ -62,5 +62,16 @@
 	:global(.help-hint-trigger:hover),
 	:global(.help-hint-trigger:focus-visible) {
 		opacity: 1;
+	}
+
+	@media (max-width: 47.999rem), (pointer: coarse) {
+		:global(.help-hint-trigger) {
+			position: relative;
+		}
+		:global(.help-hint-trigger)::after {
+			content: '';
+			position: absolute;
+			inset: calc(-1 * var(--space-2));
+		}
 	}
 </style>

@@ -2,9 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use super::control::{JobStatus, RunRecord, Trigger};
 use super::jobs::Job;
 use super::runner::RunResult;
-use super::status::{JobStatus, RunRecord, Trigger};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -36,6 +36,7 @@ pub(crate) struct JobView {
     pub(crate) enabled_key: &'static str,
     pub(crate) scope: JobScope,
     pub(crate) owner_machine_uuid: Option<Uuid>,
+    pub(crate) owner_machine_name: Option<String>,
     pub(crate) enabled: bool,
     pub(crate) state: JobState,
     pub(crate) running_since: Option<DateTime<Utc>>,
@@ -49,6 +50,9 @@ pub(crate) struct JobView {
     pub(crate) consecutive_failures: u32,
     pub(crate) detail: String,
     pub(crate) fix: String,
+    pub(crate) role_status: Option<String>,
+    pub(crate) worker_status: Option<String>,
+    pub(crate) worker_status_reason: Option<String>,
 }
 
 struct Assessment {
@@ -164,6 +168,23 @@ fn alarmed(job: &Job, status: &JobStatus) -> Option<Assessment> {
     Some(Assessment::new(JobState::Ok, detail, fix))
 }
 
+fn waiting_for_redeploy(status: &JobStatus) -> Option<Assessment> {
+    let last: &RunRecord = status.last_run.as_ref()?;
+    if !last.result.waits_for_redeploy() {
+        return None;
+    }
+    let detail = format!(
+        "The latest run, finished {}, {}.",
+        utc_text(last.finished_at),
+        last.result.describe(),
+    );
+    Some(Assessment::new(
+        JobState::Unavailable,
+        detail,
+        "Deploy the current mike build on this machine; the job runs again at its next slot.",
+    ))
+}
+
 fn owned_elsewhere(owner: Option<Uuid>) -> Assessment {
     let detail = owner.map_or_else(
         || "Another machine owns this job and runs it; this machine does not.".to_owned(),
@@ -245,6 +266,9 @@ fn assess(job: &Job, status: &JobStatus, owner: Option<Uuid>, now: DateTime<Utc>
     if let Some(failed) = failing(job, status) {
         return failed;
     }
+    if let Some(behind) = waiting_for_redeploy(status) {
+        return behind;
+    }
     if status.last_started_at.is_none() {
         return Assessment::quiet(JobState::NeverRun);
     }
@@ -280,6 +304,7 @@ pub(crate) fn build_view(
         enabled_key: job.enabled_key,
         scope,
         owner_machine_uuid: if job.leased { owner } else { None },
+        owner_machine_name: None,
         enabled: status.enabled,
         state: assessment.state,
         running_since: status.running_since,
@@ -300,6 +325,9 @@ pub(crate) fn build_view(
         consecutive_failures: status.consecutive_failures,
         detail: assessment.detail,
         fix: assessment.fix,
+        role_status: None,
+        worker_status: None,
+        worker_status_reason: None,
     }
 }
 

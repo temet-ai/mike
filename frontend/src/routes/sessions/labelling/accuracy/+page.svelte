@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolvedPathWithSearch } from '$lib/resolveHref';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { page } from '$app/state';
@@ -32,7 +33,7 @@
 		if (next === 'session_judge') url.searchParams.set('for', 'sessions');
 		else url.searchParams.delete('for');
 		try {
-			replaceState(`${url.pathname}${url.search}`, {});
+			replaceState(resolvedPathWithSearch(url.pathname, url.search), {});
 		} catch {
 			return;
 		}
@@ -138,7 +139,8 @@
 								<dt>{s.label}</dt>
 								<dd class="page-strip__num">{s.percent}</dd>
 								<dd class="page-strip__sub">
-									{s.of}{#if latestHref}{' · '}<a href={latestHref}>See the run</a>{/if}
+									{s.of}
+									{#if latestHref}· <a href={latestHref}>See the run</a>{/if}
 								</dd>
 							</div>
 						{/each}
@@ -174,9 +176,9 @@
 							turn.
 						</p>
 						<p class="er-how-p">
-							Accuracy runs are started from the command line with <code class="er-cmd"
-								>mike eval run</code
-							>.
+							Accuracy runs are started from the command line with <code class="er-cmd">
+								mike eval run
+							</code>.
 						</p>
 					</div>
 				</div>
@@ -189,20 +191,20 @@
 
 		<Tabs.Root value={tab} onValueChange={pick}>
 			<Tabs.List aria-label="What is labelled">
-				<Tabs.Trigger value="turn_judge"
-					>Turns<span class="er-count">{turnRuns.length}</span></Tabs.Trigger
-				>
-				<Tabs.Trigger value="session_judge"
-					>Sessions<span class="er-count">{sessionRuns.length}</span></Tabs.Trigger
-				>
+				<Tabs.Trigger value="turn_judge">
+					Turns<span class="er-count">{turnRuns.length}</span>
+				</Tabs.Trigger>
+				<Tabs.Trigger value="session_judge">
+					Sessions<span class="er-count">{sessionRuns.length}</span>
+				</Tabs.Trigger>
 			</Tabs.List>
 		</Tabs.Root>
 
 		{#if shown.length === 0}
 			<p class="er-sub">
-				No accuracy runs yet. Start one from the command line: <code class="er-cmd"
-					>{tab === 'session_judge' ? 'mike eval run --role session_judge' : 'mike eval run'}</code
-				>
+				No accuracy runs yet. Start one from the command line: <code class="er-cmd">
+					{tab === 'session_judge' ? 'mike eval run --role session_judge' : 'mike eval run'}
+				</code>
 			</p>
 		{:else}
 			<ol class="er-list">

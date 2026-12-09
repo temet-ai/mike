@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import { Button } from '$lib/components/ui/button';
 	import LoadErrorBanner from '$lib/components/shared/LoadErrorBanner.svelte';
 	import TestRunCard from '$lib/components/judges/TestRunCard.svelte';
 	import {
-		LABELLING_QUERY,
+		labellingEditHref,
 		QUESTION_NAME,
 		gateFor,
 		currentRunFor,
@@ -28,24 +29,20 @@
 	);
 	const keys: QuestionKey[] = ['reaction', 'delivery'];
 
-	function runHref(id: number): string {
+	function runHref(id: number): ResolvedPathname {
 		return resolve(`sessions/labelling/accuracy/${id}` as `sessions/labelling/accuracy/${string}`);
 	}
 
-	const useHref = $derived(
-		run
-			? `${resolve('/sessions/labelling')}${LABELLING_QUERY[role] || '?'}${LABELLING_QUERY[role] ? '&' : ''}edit=${run.bundle_id}`
-			: null
-	);
+	const useHref = $derived(run ? labellingEditHref(role, run.bundle_id) : null);
 
 	function score(r: NonNullable<typeof run>, key: QuestionKey): string {
 		return questionScore(r, key)?.percent ?? 'not answered';
 	}
 </script>
 
-<svelte:head
-	><title>{run ? runName(run) : 'Labelling accuracy'} — Sessions — mike</title></svelte:head
->
+<svelte:head>
+	<title>{run ? runName(run) : 'Labelling accuracy'} — Sessions — mike</title>
+</svelte:head>
 
 <div class="tr-scroll">
 	<div class="tr-page">
@@ -54,11 +51,11 @@
 				<h1 class="tr-h1">
 					{run ? `Labelling accuracy, ${runWhen(run)}` : 'Labelling accuracy'}
 				</h1>
-				<span class="tr-all"
-					><Button variant="outline" href={resolve('/sessions/labelling/accuracy')}
-						>All accuracy runs</Button
-					></span
-				>
+				<span class="tr-all">
+					<Button variant="outline" href={resolve('/sessions/labelling/accuracy')}>
+						All accuracy runs
+					</Button>
+				</span>
 			</div>
 			<p class="tr-lede">
 				This page says what this accuracy run measured and how often the judge gave the right label.
@@ -115,10 +112,10 @@
 								<tr>
 									<th class="machine" scope="col">Question</th>
 									<th class="machine" scope="col">This run: configuration {run.bundle_id}</th>
-									<th class="machine" scope="col"
-										>In use: configuration {data.liveId}, measured
-										<a class="tr-link" href={runHref(inUseRun.id)}>{runWhen(inUseRun)}</a></th
-									>
+									<th class="machine" scope="col">
+										In use: configuration {data.liveId}, measured
+										<a class="tr-link" href={runHref(inUseRun.id)}>{runWhen(inUseRun)}</a>
+									</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -135,9 +132,9 @@
 					{#if !inUse && run.status === 'complete' && useHref}
 						<div class="tr-use">
 							<Button variant="outline" href={useHref}>Use this run's configuration</Button>
-							<span class="tr-hint"
-								>Opens the change step on the Labelling page, where you confirm it.</span
-							>
+							<span class="tr-hint">
+								Opens the change step on the Labelling page, where you confirm it.
+							</span>
 						</div>
 					{/if}
 				</div>

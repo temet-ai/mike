@@ -2,7 +2,7 @@
 title: Capture outages
 status: active
 created: 2026-11-05
-updated: 2026-11-11
+updated: 2026-12-06
 summary: What mike does when the database is down or the disk is full, how the person is told, which captures are lost, and how a stop that could not finish says so.
 ---
 
@@ -24,7 +24,13 @@ The notice fires once per outage, however long it lasts, and once more when capt
 saved again. It is produced by the health refresher
 (`crates/mike-features/src/api/handlers/health/capture_outage.rs`), which reads the same
 reachability and `capture_stalled` signals `/api/health` reports, so the page and the
-notice agree. Delivery is the desktop notification the worker-failure notice uses
+notice agree. Reachability is probed on the capture pool, the one capture writes use, and only
+when the capture writer has not already answered: a tick that follows saved captures and no
+failed ones reads healthy without a probe, so only an idle proxy, or one whose writes failed,
+probes the database. A probe
+that refuses counts as an outage reading; a probe that runs past its deadline logs a WARN
+with each pool's size and the routes in flight, and five of them without a healthy reading
+between raise the notice. A slow reading never announces recovery. Delivery is the desktop notification the worker-failure notice uses
 (`omarchy-notification-send`, then `notify-send`); with neither installed the error log is
 the notice.
 

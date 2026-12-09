@@ -20,11 +20,7 @@
 	name="Filter"
 	play={async ({ canvas }) => {
 		await expect(canvas.getByText('Filter')).toBeVisible();
-		await expect(
-			canvas.getByText(
-				'EVERY ENTRY IS A TOGGLE · DRAG ON THE TIMELINE TO SELECT A RANGE · SELECTING AN ITEM FOCUSES IT'
-			)
-		).toBeVisible();
+		await expect(canvas.queryByText(/EVERY ENTRY IS A TOGGLE/i)).toBeNull();
 
 		const agentEntry = canvas.getByRole('button', { name: 'AGENT' });
 		await expect(agentEntry).toHaveAttribute('aria-pressed', 'true');

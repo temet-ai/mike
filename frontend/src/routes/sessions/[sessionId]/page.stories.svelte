@@ -42,7 +42,6 @@
 		'below the steerer toggle, which is wrong. We need a reusable component for ' +
 		'defining a worker/agent: the top shows what the worker is, then lets the user ' +
 		'enable/disable it; if disabled, the model selection collapses.';
-	const STATIC_NOW = new Date('2026-06-27T19:12:00Z').getTime();
 
 	function buildSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
 		return {
@@ -476,7 +475,7 @@
 		await expect(canvas.getByRole('heading', { name: 'Requests' })).toBeVisible();
 		await waitFor(() =>
 			expect(canvasElement.querySelector('[data-slot="time-spent-summary"]')?.textContent).toBe(
-				'108 h model · 116 h waiting'
+				'108 h model · 116 h 12 min waiting'
 			)
 		);
 		await expect(
@@ -485,8 +484,13 @@
 
 		const turn201 = canvasElement.querySelector('[data-band-id="201"]');
 		if (!turn201) throw new Error('Turn card for the kickoff request (201) did not render');
+		// On a narrow card a closed turn shows no view request; open it first.
+		const closedToggle = within(turn201 as HTMLElement).queryAllByRole('button', {
+			name: /^Expand operator turn/
+		})[0];
+		if (closedToggle) await userEvent.click(closedToggle);
 		await userEvent.click(
-			within(turn201 as HTMLElement).getByRole('button', { name: 'view request' })
+			await within(turn201 as HTMLElement).findByRole('button', { name: 'view request' })
 		);
 
 		await waitFor(() => {
@@ -718,19 +722,20 @@
 		adapter.observeConnectionState(stream.state);
 		stream.state = 'reconnecting';
 		adapter.observeConnectionState(stream.state);
-		await expect(canvas.getByText('STALE')).not.toBeVisible();
+		await expect(canvas.getByText('Loading flow data…')).not.toBeVisible();
 
 		scaleRecoveryRecovered.current = true;
 		stream.state = 'connected';
 		adapter.observeConnectionState(stream.state);
 
-		await waitFor(() => expect(canvas.getByText('STALE')).toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).toBeVisible());
 		await waitFor(() =>
 			expect(canvas.getAllByRole('button', { name: /^Inspect Worker \d+/ })).toHaveLength(
 				SCALE_WORKER_COUNT + 1
 			)
 		);
-		await waitFor(() => expect(canvas.getByText('STALE')).not.toBeVisible());
+		await waitFor(() => expect(canvas.getByText('Loading flow data…')).not.toBeVisible());
+		await expect(canvas.queryByText(/partly loaded/i)).not.toBeInTheDocument();
 		await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
 
 		adapter.dispose();

@@ -25,7 +25,7 @@ struct TagModel {
 }
 
 pub(super) async fn ollama_models(base: &str) -> Option<Vec<String>> {
-    let client = reqwest::Client::builder()
+    let client = mike_base::http_client::builder("embeddings-check")
         .timeout(PROBE_WAIT)
         .build()
         .ok()?;
@@ -51,6 +51,7 @@ pub(super) async fn embed_once(url: &str, model: &str) -> Result<usize, String> 
         enabled: true,
         url: url.to_string(),
         model: model.to_string(),
+        allow_remote: true,
         ..EmbeddingConfig::default()
     });
     service

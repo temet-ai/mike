@@ -57,7 +57,7 @@
 			expect(canvas.getByRole('table', { name: 'Cache breaks by cause' })).toBeVisible()
 		);
 		await expect(requested[0]!.url).toContain('/api/cache-breaks?hours=24');
-		await expect(canvas.getByText('6 breaks · 1.8M tokens rewritten')).toBeVisible();
+		await expect(canvas.getByText('6 breaks · 1,835,000 tokens rewritten')).toBeVisible();
 		await expect(canvas.getByRole('table', { name: 'Cache breaks' })).toBeVisible();
 		await expect(canvas.getAllByRole('link', { name: 'Fix the deploy script' })[0]).toBeVisible();
 

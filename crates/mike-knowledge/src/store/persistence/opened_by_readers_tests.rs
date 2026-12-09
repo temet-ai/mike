@@ -18,7 +18,7 @@ async fn fixture() -> anyhow::Result<Option<Fixture>> {
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let pool = handle.pool();
     let project_id = test_support::seed_project(pool, PROJECT).await?;
     test_support::seed_two_sessions(pool, SESSION, OTHER_SESSION, project_id).await?;
@@ -115,8 +115,14 @@ async fn content_search_skips_chunks_of_machine_rows() -> anyhow::Result<()> {
     add_chunk(fx.handle.pool(), fx.machine).await?;
     add_chunk(fx.handle.pool(), fx.operator).await?;
     let query = content_search::ContentQuery::phrase("zebra needle");
-    let totals = content_search::search_content_totals(fx.handle.pool(), &query, None).await?;
-    assert_eq!(totals.total_matches, 1);
+    let page = content_search::PageRequest {
+        order: content_search::SessionOrder::Matches,
+        limit: 20,
+        offset: 0,
+        matches_per_session: None,
+    };
+    let found = content_search::search_content(fx.handle.pool(), &query, None, &page).await?;
+    assert_eq!(found.totals.total_matches, 1);
     fx.db.cleanup().await?;
     Ok(())
 }
@@ -131,7 +137,7 @@ async fn recall_reads_skip_machine_rows() -> anyhow::Result<()> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let fts = fx
         .handle
@@ -211,7 +217,7 @@ async fn recall_by_file_skips_machine_rows() -> anyhow::Result<()> {
     let project = fx
         .handle
         .knowledge()
-        .resolve_knowledge_project(PROJECT)
+        .select_knowledge_project(PROJECT)
         .await?;
     let rows = fx
         .handle

@@ -6,7 +6,7 @@ fn noop_push_deps() -> PushDeps {
     PushDeps {
         persist: None,
         remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(tokio::sync::RwLock::new(crate::store::RequestStore::new(
             crate::store::retention::RetentionPolicy::default(),
         ))),
@@ -28,7 +28,7 @@ fn collect_assistant_text_string_content() {
             {"role": "assistant", "content": "world <mem:recall topic=\"x\"/>"},
         ]
     });
-    let text = collect_assistant_text(&v, &crate::conversation::WHOLE_BODY);
+    let text = collect_assistant_text(&v, &crate::conversation::NO_REPLY);
     assert!(text.contains("<mem:recall topic=\"x\"/>"));
     assert!(!text.contains("hello"));
 }
@@ -46,7 +46,7 @@ fn collect_assistant_text_array_content() {
             }
         ]
     });
-    let text = collect_assistant_text(&v, &crate::conversation::WHOLE_BODY);
+    let text = collect_assistant_text(&v, &crate::conversation::NO_REPLY);
     assert!(text.contains("block text <mem:recall topic=\"y\"/>"));
 }
 
@@ -54,7 +54,7 @@ fn collect_assistant_text_array_content() {
 fn collect_assistant_text_no_messages_returns_empty() {
     let v = json!({"model": "claude-3-5-sonnet-20241022"});
     assert_eq!(
-        collect_assistant_text(&v, &crate::conversation::WHOLE_BODY),
+        collect_assistant_text(&v, &crate::conversation::NO_REPLY),
         ""
     );
 }
@@ -72,7 +72,7 @@ async fn apply_recall_injection_unchanged_when_disabled() -> anyhow::Result<()> 
     };
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: "/test",
+        project_id: Some(1),
         persist: &None,
         cfg: &cfg,
         request_id: RequestId::next(),
@@ -100,7 +100,7 @@ async fn apply_recall_injection_unchanged_when_no_tags() -> anyhow::Result<()> {
     };
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: "/test",
+        project_id: Some(1),
         persist: &None,
         cfg: &cfg,
         request_id: RequestId::next(),
@@ -133,7 +133,7 @@ async fn apply_recall_injection_r1_guard_skips_thinking_blocks() -> anyhow::Resu
     };
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: "/test",
+        project_id: Some(1),
         persist: &None,
         cfg: &cfg,
         request_id: RequestId::next(),
@@ -163,7 +163,7 @@ async fn apply_recall_injection_unchanged_when_no_persist() -> anyhow::Result<()
     };
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: "/test/project",
+        project_id: Some(1),
         persist: &None,
         cfg: &cfg,
         request_id: RequestId::next(),
@@ -183,7 +183,7 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
     let Some(db) = crate::store::persistence::test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = crate::store::persistence::PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project_path = format!("/tmp/recall-route-text-{}", uuid::Uuid::new_v4());
     let project_id =
         crate::store::persistence::test_support::seed_project(handle.pool(), &project_path).await?;
@@ -205,7 +205,7 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
         enabled: true,
         max_lessons_per_topic: 5,
     };
-    let answer = answer_recall(&handle, &project_path, &topics, &cfg).await;
+    let answer = answer_recall(&handle, Some(project_id), &topics, &cfg).await;
     let Some(route_text) = answer.text.clone() else {
         anyhow::bail!("route answered no text: {answer:?}");
     };
@@ -221,7 +221,7 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
     let persist = Some(handle);
     let outcome = apply_recall_injection(RecallInjectionRequest {
         raw: &raw,
-        project_path: &project_path,
+        project_id: Some(project_id),
         persist: &persist,
         cfg: &cfg,
         request_id: RequestId::next(),

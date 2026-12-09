@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { Undo2 } from '@lucide/svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import { resolve } from '$app/paths';
+	import { projectHref } from '$lib/projectHref';
 	import {
 		describeActionKind,
 		outcomeTone,
@@ -16,6 +18,8 @@
 		restoring?: boolean;
 		restoreError?: string | null;
 		restored?: boolean;
+		/** The page already names this session (and its project): leave both chips out. */
+		inSession?: boolean;
 	}
 
 	let {
@@ -23,11 +27,17 @@
 		onRestore,
 		restoring = false,
 		restoreError = null,
-		restored = false
+		restored = false,
+		inSession = false
 	}: Props = $props();
 
 	const kindInfo = $derived(describeActionKind(action.action_kind));
 	const canRestore = $derived(isRestorableAction(action) && !!onRestore && !restored);
+	const hasProvenance = $derived(
+		(!inSession && (!!action.project_path || !!action.session_uuid)) ||
+			!!action.injection_count ||
+			!!action.decided_by
+	);
 	const hasCounterpart = $derived(action.counterpart_text !== null);
 	const rankDetailEntries = $derived(action.rank_detail ? Object.entries(action.rank_detail) : []);
 
@@ -86,35 +96,37 @@
 		<p class="dac-restore-error" role="alert">Couldn't restore: {restoreError}</p>
 	{/if}
 
-	<div class="dac-provenance" role="group" aria-label="Provenance">
-		{#if action.project_path}
-			<a
-				class="dac-chip dac-chip--link"
-				href={resolve(`projects/${encodeURIComponent(action.project_path)}` as const)}
-				title={action.project_path}
-			>
-				{shortProject(action.project_path)}
-			</a>
-		{/if}
-		{#if action.session_uuid}
-			<a
-				class="dac-chip dac-chip--link"
-				href={resolve(`sessions/${encodeURIComponent(action.session_uuid)}` as const)}
-				aria-label="Open session {action.session_uuid}"
-			>
-				session {shortSessionId(action.session_uuid)}
-			</a>
-		{/if}
-		{#if action.injection_count !== null}
-			<span class="dac-chip">
-				injected into {action.injection_count}
-				{action.injection_count === 1 ? 'request' : 'requests'}
-			</span>
-		{/if}
-		{#if action.decided_by}
-			<span class="dac-chip">decided by {action.decided_by.replaceAll('_', ' ')}</span>
-		{/if}
-	</div>
+	{#if hasProvenance}
+		<div class="dac-provenance" role="group" aria-label="Provenance">
+			{#if action.project_path && !inSession}
+				<a
+					class="dac-chip dac-chip--link"
+					href={resolve(projectHref(action.project_uuid, action.project_path))}
+					title={action.project_path}
+				>
+					{shortProject(action.project_path)}
+				</a>
+			{/if}
+			{#if action.session_uuid && !inSession}
+				<a
+					class="dac-chip dac-chip--link"
+					href={resolve(`sessions/${encodeURIComponent(action.session_uuid)}` as const)}
+					aria-label="Open session {action.session_uuid}"
+				>
+					session {shortSessionId(action.session_uuid)}
+				</a>
+			{/if}
+			{#if action.injection_count}
+				<span class="dac-chip">
+					injected into {action.injection_count}
+					{action.injection_count === 1 ? 'request' : 'requests'}
+				</span>
+			{/if}
+			{#if action.decided_by}
+				<span class="dac-chip">decided by {action.decided_by.replaceAll('_', ' ')}</span>
+			{/if}
+		</div>
+	{/if}
 
 	{#if action.files_touched && action.files_touched.length > 0}
 		<ul class="dac-files" role="list" aria-label="Files touched">
@@ -125,7 +137,7 @@
 	{/if}
 
 	{#if !hasCounterpart}
-		<p class="dac-text">{action.lesson_text}</p>
+		<p class="dac-text"><InlineMarkdown text={action.lesson_text} /></p>
 	{/if}
 
 	{#if action.error}
@@ -147,15 +159,15 @@
 		<div class="dac-compare-grid">
 			<div class="dac-compare-cell">
 				<span class="dac-compare-label">This lesson</span>
-				<p class="dac-compare-text">{action.lesson_text}</p>
+				<p class="dac-compare-text"><InlineMarkdown text={action.lesson_text} /></p>
 			</div>
 			<div class="dac-compare-cell">
-				<span class="dac-compare-label"
-					>Compared against{action.counterpart_lesson_id
+				<span class="dac-compare-label">
+					Compared against{action.counterpart_lesson_id
 						? ` — lesson #${action.counterpart_lesson_id}`
-						: ''}</span
-				>
-				<p class="dac-compare-text">{action.counterpart_text}</p>
+						: ''}
+				</span>
+				<p class="dac-compare-text"><InlineMarkdown text={action.counterpart_text ?? ''} /></p>
 			</div>
 		</div>
 	{/if}
@@ -288,7 +300,7 @@
 		margin: 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 	}
@@ -337,7 +349,7 @@
 		margin: 0;
 		white-space: pre-wrap;
 		word-break: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.5;
 		color: var(--text-1);
 	}

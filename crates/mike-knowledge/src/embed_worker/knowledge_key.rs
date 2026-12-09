@@ -6,7 +6,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-pub const LEASE_ROLE: &str = "knowledge_embedding";
+pub const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::KNOWLEDGE_EMBEDDING;
 
 fn hex_digest(text: &str) -> String {
     Sha256::digest(text.as_bytes())
@@ -98,6 +98,7 @@ mod tests {
             url: url.into(),
             model: model.into(),
             chunk_max_chars: chunk,
+            allow_remote: false,
         })
     }
 

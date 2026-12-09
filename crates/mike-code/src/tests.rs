@@ -1,13 +1,47 @@
+use std::sync::OnceLock;
+
 use anyhow::{Context, Result};
 
 use crate::{RuleSet, new_findings, scan};
+
+mod systems;
+
+const MIKE_RULES: [(&str, &str); 5] = [
+    ("rust.yml", include_str!("../../../code-rules/rust.yml")),
+    (
+        "rust-sql.yml",
+        include_str!("../../../code-rules/rust-sql.yml"),
+    ),
+    (
+        "rust-tests.yml",
+        include_str!("../../../code-rules/rust-tests.yml"),
+    ),
+    ("shell.yml", include_str!("../../../code-rules/shell.yml")),
+    (
+        "typescript.yml",
+        include_str!("../../../code-rules/typescript.yml"),
+    ),
+];
 
 fn builtin() -> Result<&'static RuleSet> {
     RuleSet::builtin().map_err(|err| anyhow::anyhow!("{err}"))
 }
 
+fn with_mike_rules() -> Result<&'static RuleSet> {
+    static RULES: OnceLock<RuleSet> = OnceLock::new();
+    if let Some(rules) = RULES.get() {
+        return Ok(rules);
+    }
+    let own: Vec<(String, String)> = MIKE_RULES
+        .iter()
+        .map(|(file, text)| ((*file).to_string(), (*text).to_string()))
+        .collect();
+    let rules = RuleSet::with_project(&own).map_err(|err| anyhow::anyhow!("{err}"))?;
+    Ok(RULES.get_or_init(|| rules))
+}
+
 fn rules_hit(path: &str, source: &str) -> Result<Vec<String>> {
-    let found = scan(builtin()?, path, source.as_bytes());
+    let found = scan(with_mike_rules()?, path, source.as_bytes());
     Ok(found.findings.into_iter().map(|f| f.rule_id).collect())
 }
 
@@ -16,17 +50,26 @@ fn builtin_rules_load_with_a_stable_version() -> Result<()> {
     let rules = builtin()?;
     assert!(rules.ids().len() >= 25, "{} rules", rules.ids().len());
     assert_eq!(rules.version().len(), 12);
-    let comments = rules
+    Ok(())
+}
+
+#[test]
+fn builtin_rules_never_carry_one_projects_style() -> Result<()> {
+    let found = scan(
+        builtin()?,
+        "src/a.rs",
+        b"// a comment\nfn a(b: B) { unsafe { f() } }\n",
+    );
+    assert!(found.findings.is_empty(), "{:?}", found.findings);
+    let house: Vec<&str> = builtin()?
         .catalogue()
         .iter()
-        .find(|r| r.id == "rust-no-comments")
-        .context("rust-no-comments missing")?;
-    assert_eq!(comments.language, "rust");
+        .filter(|rule| rule.replaces.is_some())
+        .map(|rule| rule.id.as_str())
+        .collect();
     assert!(
-        comments
-            .replaces
-            .as_deref()
-            .is_some_and(|u| u.contains("rust-database-reliability"))
+        house.is_empty(),
+        "built-in rules that restate one project's instructions: {house:?}"
     );
     Ok(())
 }
@@ -134,7 +177,6 @@ fn each_script_and_typescript_rule_fires_on_its_sample() -> Result<()> {
         ("scripts/x.sh", "pkill -f mike\n", "sh-pkill-pgrep-f"),
         ("scripts/x.sh", "git push --no-verify\n", "sh-no-verify"),
         ("scripts/x.sh", "sed -i 's/a/b/' f\n", "sh-sed-inplace"),
-        ("scripts/x.sh", "cargo build\n", "sh-raw-cargo"),
         (
             "scripts/x.sh",
             "echo x > /tmp/mike-out.txt\n",
@@ -186,6 +228,11 @@ fn each_script_and_typescript_rule_fires_on_its_sample() -> Result<()> {
             "ts-html-sink",
         ),
         (
+            "src/a.js",
+            "el.innerHTML = `<b>${esc(a)}</b> ${b}`;\n",
+            "ts-html-sink",
+        ),
+        (
             "src/a.ts",
             "export const o = { rejectUnauthorized: false };\n",
             "ts-tls-verification-off",
@@ -214,6 +261,10 @@ fn clean_samples_have_no_findings() -> Result<()> {
             "src/a.ts",
             "export function f(e: HTMLElement, b: string) { e.textContent = b; }\n",
         ),
+        (
+            "src/a.js",
+            "document.body.innerHTML = '';\nel.innerHTML = `<p>none</p>`;\nel.innerHTML = `<li>${esc(m)}</li><li>${esc(n)}</li>`;\nel.insertAdjacentHTML('beforeend', '<br>');\n",
+        ),
     ];
     for (path, source) in cases {
         let hit = rules_hit(path, source)?;
@@ -237,7 +288,7 @@ fn unknown_and_oversized_files_are_skipped_with_a_reason() -> Result<()> {
 
 #[test]
 fn new_findings_counts_only_what_the_edit_added() -> Result<()> {
-    let rules = builtin()?;
+    let rules = with_mike_rules()?;
     let before = scan(rules, "a.rs", b"fn a() { unsafe { f() } }\n// one\n");
     let after = scan(
         rules,
@@ -257,7 +308,11 @@ fn new_findings_counts_only_what_the_edit_added() -> Result<()> {
 
 #[test]
 fn a_fix_is_rendered_for_rules_that_have_one() -> Result<()> {
-    let found = scan(builtin()?, "a.rs", b"#[ignore]\n#[test]\nfn a_b_c() {}\n");
+    let found = scan(
+        with_mike_rules()?,
+        "a.rs",
+        b"#[ignore]\n#[test]\nfn a_b_c() {}\n",
+    );
     let fix = found
         .findings
         .iter()
@@ -265,106 +320,6 @@ fn a_fix_is_rendered_for_rules_that_have_one() -> Result<()> {
         .and_then(|f| f.fix.clone())
         .context("no fix")?;
     assert_eq!(fix, "#[ignore = \"why\"]");
-    Ok(())
-}
-
-#[test]
-fn each_systems_language_rule_fires_on_its_sample() -> Result<()> {
-    assert_each_fires(&[
-        (
-            "main.go",
-            "package main\nfunc f() { _ = &tls.Config{InsecureSkipVerify: true} }\n",
-            "go-tls-verification-off",
-        ),
-        (
-            "main.go",
-            "package main\nfunc f(c string) { exec.Command(\"sh\", \"-c\", c).Run() }\n",
-            "go-shell-command",
-        ),
-        (
-            "a.c",
-            "void f(char *s) { char b[8]; strcpy(b, s); }\n",
-            "c-unsafe-string-call",
-        ),
-        (
-            "a.c",
-            "void f(char *s) { system(s); }\n",
-            "c-system-from-value",
-        ),
-        (
-            "a.cpp",
-            "void f(char *s) { char b[8]; sprintf(b, \"%s\", s); }\n",
-            "cpp-unsafe-string-call",
-        ),
-        (
-            "a.cpp",
-            "void f(char *s) { system(s); }\n",
-            "cpp-system-from-value",
-        ),
-        (
-            "A.java",
-            "class A { void f(String c) throws Exception { Runtime.getRuntime().exec(c); } }\n",
-            "java-exec-from-value",
-        ),
-        (
-            "a.kt",
-            "fun f(c: String) { Runtime.getRuntime().exec(c) }\n",
-            "kotlin-exec-from-value",
-        ),
-        (
-            "a.lua",
-            "local function f(c) os.execute(c) end\n",
-            "lua-run-from-value",
-        ),
-        ("a.rb", "def f(c)\n  eval(c)\nend\n", "ruby-eval"),
-        (
-            "a.rb",
-            "def f(c)\n  system(\"ls #{c}\")\nend\n",
-            "ruby-shell-interpolation",
-        ),
-        (
-            "a.swift",
-            "func f() { let x = try! g() }\n",
-            "swift-force-try",
-        ),
-        (
-            "a.ex",
-            "defmodule A do\n  def f(c), do: Code.eval_string(c)\nend\n",
-            "elixir-eval-string",
-        ),
-        (
-            "a.ex",
-            "defmodule A do\n  def f(c), do: String.to_atom(c)\nend\n",
-            "elixir-atom-from-value",
-        ),
-        (
-            "a.zig",
-            "fn f() void { const x = g() catch unreachable; _ = x; }\n",
-            "zig-catch-unreachable",
-        ),
-    ])
-}
-
-#[test]
-fn systems_language_clean_samples_have_no_findings() -> Result<()> {
-    let cases = [
-        (
-            "main.go",
-            "package main\nfunc f() { exec.Command(\"ls\", \"-l\").Run() }\n",
-        ),
-        ("a.c", "void f(void) { system(\"ls\"); }\n"),
-        ("a.lua", "local function f() os.execute(\"ls\") end\n"),
-        ("a.rb", "def f(d)\n  system(\"ls\", d)\nend\n"),
-        ("a.swift", "func f() { let y = try? g() }\n"),
-        (
-            "a.ex",
-            "defmodule A do\n  def f(c), do: String.to_existing_atom(c)\nend\n",
-        ),
-    ];
-    for (path, source) in cases {
-        let hit = rules_hit(path, source)?;
-        assert!(hit.is_empty(), "{path}: {hit:?}");
-    }
     Ok(())
 }
 
@@ -428,5 +383,27 @@ fn sgconfig_rule_dirs_are_read() -> Result<()> {
     let dirs = crate::sgconfig_rule_dirs("ruleDirs:\n  - rules\n  - lint/ast\n")
         .map_err(|err| anyhow::anyhow!("{err}"))?;
     assert_eq!(dirs, vec!["rules".to_string(), "lint/ast".to_string()]);
+    Ok(())
+}
+
+#[test]
+fn a_reason_beside_a_warning_keeps_it_but_an_error_stays_a_finding() -> Result<()> {
+    let rules = builtin()?;
+    let source = "// mike-keep: ts-html-sink the page text below is built only from our constants\nel.innerHTML = page;\neval(code); // mike-keep: ts-eval this code is our own and arrives from nowhere else\n";
+    let found = scan(rules, "src/a.js", source.as_bytes());
+    let kept: Vec<(&str, &str)> = found
+        .kept
+        .iter()
+        .map(|k| (k.finding.rule_id.as_str(), k.reason.as_str()))
+        .collect();
+    assert_eq!(
+        kept,
+        vec![(
+            "ts-html-sink",
+            "the page text below is built only from our constants"
+        )]
+    );
+    let left: Vec<&str> = found.findings.iter().map(|f| f.rule_id.as_str()).collect();
+    assert_eq!(left, vec!["ts-eval"]);
     Ok(())
 }

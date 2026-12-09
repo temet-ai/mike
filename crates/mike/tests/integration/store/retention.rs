@@ -59,7 +59,7 @@ async fn isolated_handle()
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some((handle, db)))
 }
 

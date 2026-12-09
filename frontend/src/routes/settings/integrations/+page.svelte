@@ -294,7 +294,7 @@
 		flex-wrap: wrap;
 	}
 	.st-window-label {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -306,7 +306,7 @@
 	.st-spend-loading,
 	.st-spend-unavailable {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.st-spend-unavailable {

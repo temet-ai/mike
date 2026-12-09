@@ -6,6 +6,9 @@ use crate::config::deserialize_permissive_bool;
 pub mod chunker;
 #[cfg(test)]
 pub mod chunker_tests;
+pub mod egress;
+#[cfg(test)]
+pub mod egress_tests;
 pub mod prefixes;
 #[cfg(test)]
 pub mod prefixes_tests;
@@ -14,6 +17,7 @@ pub mod service;
 pub mod service_tests;
 
 pub use chunker::chunk_text;
+pub use egress::ALLOW_REMOTE_SETTING;
 pub use prefixes::{ScoreFloor, prefixes_for, score_floor_for};
 pub use service::EmbeddingService;
 
@@ -39,6 +43,9 @@ pub struct EmbeddingConfig {
 
     #[serde(default = "default_chunk_max_chars")]
     pub chunk_max_chars: usize,
+
+    #[serde(skip)]
+    pub allow_remote: bool,
 }
 
 fn default_chunk_max_chars() -> usize {
@@ -52,6 +59,7 @@ impl Default for EmbeddingConfig {
             url: DEFAULT_INFINITY_URL.to_string(),
             model: DEFAULT_MODEL.to_string(),
             chunk_max_chars: DEFAULT_CHUNK_MAX_CHARS,
+            allow_remote: false,
         }
     }
 }

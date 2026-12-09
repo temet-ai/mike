@@ -178,6 +178,6 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let handle = crate::store::persistence::PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(Fixture { db, handle }))
 }

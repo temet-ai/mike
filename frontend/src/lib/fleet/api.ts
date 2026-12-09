@@ -98,8 +98,9 @@ export function getFleetProjectsWithCounts(): Promise<FleetProjectWithCounts[]> 
 	return fleetGetJson<FleetProjectWithCounts[]>('/api/projects?counts=true');
 }
 
-export function getFleetProject(projectPath: string): Promise<FleetProjectWithCounts> {
+/** One project by any selector: its uuid (what links carry), a path, or a `mike:<uuid>` token. */
+export function getFleetProject(selector: string): Promise<FleetProjectWithCounts> {
 	return fleetGetJson<FleetProjectWithCounts>(
-		`/api/projects/by-path/${encodeURIComponent(projectPath)}`
+		`/api/projects/by-path/${encodeURIComponent(selector)}`
 	);
 }

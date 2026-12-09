@@ -5,11 +5,12 @@
 	interface Props {
 		accent: DestinationGroupAccent;
 		title: string;
-		purpose: string;
+		/** Cards per row. */
+		columns?: 2 | 3 | 4;
 		children: Snippet;
 	}
 
-	const { accent, title, purpose, children }: Props = $props();
+	const { accent, title, columns = 3, children }: Props = $props();
 
 	function measureGridEdges(grid: HTMLElement) {
 		const cards = Array.from(grid.children) as HTMLElement[];
@@ -43,6 +44,11 @@
 	}
 
 	const ACCENT_VAR: Record<DestinationGroupAccent, { fg: string; bg: string; border: string }> = {
+		overview: {
+			fg: 'var(--status-success-fg)',
+			bg: 'var(--status-success-bg)',
+			border: 'var(--status-success-border)'
+		},
 		levers: {
 			fg: 'var(--status-danger-fg)',
 			bg: 'var(--status-danger-bg)',
@@ -62,11 +68,13 @@
 	const acc = $derived(ACCENT_VAR[accent]);
 
 	const SHAPE_FAMILY: Record<DestinationGroupAccent, string> = {
+		overview: 'tl-clip tr-2-clip-y br-2-clip-x bl-clip both',
 		insight: 'tl-clip tr-2-clip-y br-2-clip-x bl-clip both',
 		levers: 'tl-step-inset tr-2-step-inset br-2-step-inset bl-step-inset l-clip both',
 		system: 'tl-rect tr-2-rect-y br-2-rect-x bl-rect both'
 	};
 	const EDGE_SIZE: Record<DestinationGroupAccent, string> = {
+		overview: '0px',
 		insight: '0px',
 		levers: 'var(--edge-md)',
 		system: '0px'
@@ -79,7 +87,7 @@
 	data-slot="destination-group"
 	data-accent={accent}
 	data-augmented-ui={SHAPE_FAMILY[accent]}
-	style="--acc-fg: {acc.fg}; --acc-bg: {acc.bg}; --acc-border: {acc.border}; --aug-border-bg: linear-gradient(90deg, {acc.fg} 0%, {acc.border} 26%, var(--border-default) 55%); --aug-inlay-bg: {acc.bg}; --aug-l: {EDGE_SIZE[
+	style="--acc-fg: {acc.fg}; --acc-bg: {acc.bg}; --acc-border: {acc.border}; --aug-border-bg: linear-gradient(90deg, {acc.fg} 0%, {acc.border} 26%, var(--border-default) 55%); --aug-inlay-bg: var(--surface-bg); --aug-l: {EDGE_SIZE[
 		accent
 	]};"
 	aria-label={title}
@@ -94,9 +102,8 @@
 				{title}
 			</h2>
 		</span>
-		<p class="dg-purpose">{purpose}</p>
 	</header>
-	<div class="dg-grid" use:gridEdgeAction>
+	<div class="dg-grid" style="--dg-cols: {columns};" use:gridEdgeAction>
 		{@render children()}
 	</div>
 </section>
@@ -113,9 +120,10 @@
 		--aug-border-all: 1.5px;
 		--aug-inlay-all: 3px;
 		padding: calc(var(--edge) + var(--space-1));
-		background: linear-gradient(105deg, var(--acc-bg), transparent 34%), var(--surface-bg);
-		display: flex;
-		flex-direction: column;
+		background: var(--surface-bg);
+		display: grid;
+		grid-template-columns: var(--dg-label-col, 9rem) minmax(0, 1fr);
+		align-items: start;
 		gap: var(--space-4);
 		min-width: 0;
 	}
@@ -150,18 +158,18 @@
 		--aug-bl: var(--edge);
 	}
 
-	.dg-purpose {
-		margin: 0;
-		font-size: var(--text-sm);
-		line-height: var(--leading-body);
-		color: var(--text-2);
-	}
-
 	.dg-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
+		grid-template-columns: repeat(var(--dg-cols), minmax(0, 1fr));
 		gap: 0;
 		align-items: stretch;
+	}
+	/* A last card alone on a short row takes the rest of the row. */
+	.dg-grid[style*='--dg-cols: 4'] > :global(.dc:last-child:nth-child(4n + 3)) {
+		grid-column: span 2;
+	}
+	.dg-grid[style*='--dg-cols: 3'] > :global(.dc:last-child:nth-child(3n + 2)) {
+		grid-column: span 2;
 	}
 	.dg-grid :global(.dc) {
 		--aug-tl: 0px;

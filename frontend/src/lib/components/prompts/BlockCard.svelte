@@ -26,6 +26,7 @@
 	}: Props = $props();
 
 	const charCount = $derived(text.length);
+	const isEmpty = $derived(!editable && text.length === 0);
 	const tokenEstimate = $derived(Math.ceil(charCount / 4));
 
 	const railTooltip = $derived.by(() => {
@@ -52,14 +53,6 @@
 				return null;
 		}
 	});
-
-	const railVar = $derived(
-		railRole === 'volatile'
-			? 'var(--status-danger-bg)'
-			: railRole === 'skeleton'
-				? 'var(--status-warning-bg)'
-				: 'var(--border-default)'
-	);
 
 	const badgeClass = $derived.by(() => {
 		switch (badge) {
@@ -104,15 +97,16 @@
 </script>
 
 <article
-	class="block-card flex bg-[var(--surface-card)] border-l-[3px] border-l-[var(--block-rail-color)]"
+	class="block-card flex bg-[var(--surface-card)]"
 	data-augmented-ui="tr-clip br-clip border"
-	style:--block-rail-color={railVar}
 	data-slot="prompt-block-card"
 	data-rail-role={railRole}
 >
 	<div class="flex min-w-0 flex-1 flex-col">
 		<header
-			class="flex items-center gap-3 border-b border-[var(--border-subtle)] px-3 py-2"
+			class="flex items-center gap-3 px-3 py-2 {isEmpty
+				? ''
+				: 'border-b border-[var(--border-subtle)]'}"
 			data-slot="block-card-header"
 		>
 			<Tooltip text={railTooltip} slug="system-block">
@@ -137,14 +131,23 @@
 				</span>
 			{/if}
 
-			<Tooltip
-				text="Character count and approximate token count (≈4 chars / token)."
-				slug="token-estimate"
-			>
-				<span class="ml-auto font-mono text-label text-[var(--text-3)]">
-					{charsLabel} · {tokensLabel}
+			{#if isEmpty}
+				<span
+					class="ml-auto font-mono text-label text-[var(--text-3)]"
+					data-slot="block-card-empty"
+				>
+					empty
 				</span>
-			</Tooltip>
+			{:else}
+				<Tooltip
+					text="Character count and approximate token count (≈4 chars / token)."
+					slug="token-estimate"
+				>
+					<span class="ml-auto font-mono text-label text-[var(--text-3)]">
+						{charsLabel} · {tokensLabel}
+					</span>
+				</Tooltip>
+			{/if}
 
 			{#if canTogglePreview}
 				<button
@@ -164,34 +167,39 @@
 				</button>
 			{/if}
 
-			<CopyIconButton getText={() => text} label="Copy block text" copiedLabel="Copied" />
+			{#if !isEmpty}
+				<CopyIconButton getText={() => text} label="Copy block text" copiedLabel="Copied" />
+			{/if}
 		</header>
 
-		<div class="block-card-body px-3 py-3">
-			{#if !editable && showMarkdown}
-				<div
-					class="block-markdown markdown-prose w-full rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)]"
-				>
-					{@html renderedMarkdown}
-				</div>
-			{:else if editable}
-				<textarea
-					class="block-textarea w-full resize-none rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-					class:block-textarea--expandable={expandable}
-					aria-label={bodyAccessibleName}
-					bind:value={text}
-					rows={expandable ? Math.max(8, Math.min(120, text.split('\n').length + 1)) : undefined}
-				></textarea>
-			{:else}
-				<textarea
-					class="block-textarea w-full resize-none rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-					class:block-textarea--expandable={expandable}
-					aria-label={bodyAccessibleName}
-					readonly
-					rows={expandable ? Math.max(8, Math.min(120, text.split('\n').length + 1)) : undefined}
-					value={text}></textarea>
-			{/if}
-		</div>
+		{#if !isEmpty}
+			<div class="block-card-body px-3 py-3">
+				{#if !editable && showMarkdown}
+					<div
+						class="block-markdown markdown-prose w-full rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)]"
+					>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderedMarkdown is markdown-it output passed through DOMPurify.sanitize; the rule cannot see the sanitiser -->
+						{@html renderedMarkdown}
+					</div>
+				{:else if editable}
+					<textarea
+						class="block-textarea w-full resize-none rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+						class:block-textarea--expandable={expandable}
+						aria-label={bodyAccessibleName}
+						bind:value={text}
+						rows={expandable ? Math.max(8, Math.min(120, text.split('\n').length + 1)) : undefined}
+					></textarea>
+				{:else}
+					<textarea
+						class="block-textarea w-full resize-none rounded border border-[var(--border-default)] bg-[var(--surface-bg)] p-3 font-mono text-sm text-[var(--text-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+						class:block-textarea--expandable={expandable}
+						aria-label={bodyAccessibleName}
+						readonly
+						rows={expandable ? Math.max(8, Math.min(120, text.split('\n').length + 1)) : undefined}
+						value={text}></textarea>
+				{/if}
+			</div>
+		{/if}
 	</div>
 </article>
 
@@ -205,10 +213,15 @@
 	}
 
 	.block-textarea {
-		max-height: calc(100vh - 320px);
+		max-height: 60vh;
 		min-height: 4rem;
 		overflow-y: auto;
 		line-height: 1.5;
+	}
+
+	/* A read-only block opens at the height of its text, up to 60vh, then scrolls. */
+	.block-textarea[readonly] {
+		field-sizing: content;
 	}
 
 	.block-textarea--expandable {

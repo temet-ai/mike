@@ -25,3 +25,10 @@ export const SETTINGS_DESTINATIONS = [
 	{ href: '/settings/setup', label: 'Setup', icon: ListChecks },
 	{ href: '/settings/history', label: 'History', icon: History }
 ] as const;
+
+/** What a settings tab holds, for the tabs the sidebar navigation has no line for. */
+export const SETTINGS_HINTS: Readonly<Record<string, string>> = {
+	'/settings/knowledge': 'Which tables are embedded for search and recall',
+	'/settings/setup': 'Each setup step and what was found on this machine',
+	'/settings/history': 'Every change, with the value before and after'
+};

@@ -219,6 +219,7 @@
 	}
 
 	function defaultExpansion(nodes: readonly TreeNode[]): Map<string, boolean> {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const expanded = new Map<string, boolean>();
 		seedCollapsed(nodes, expanded);
 
@@ -284,7 +285,9 @@
 			<FileCode2 size={13} aria-hidden="true" />
 			Files changed
 		{/if}
-		<span class="fc-total">{files.length}</span>
+		{#if !loading && !error}
+			<span class="fc-total">{files.length}</span>
+		{/if}
 		{#if !loading && !error && hasDirectories}
 			<div class="fc-tree-actions">
 				<button
@@ -326,7 +329,7 @@
 		<div class="fc-empty">No files changed</div>
 	{:else}
 		<ul class="fc-file-tree" role="tree" aria-label="Changed files">
-			{#each treeRows as row}
+			{#each treeRows as row, index (row.kind === 'separator' ? `separator:${index}` : row.node.path)}
 				{#if row.kind === 'directory'}
 					<li
 						class="fc-tree-row fc-tree-row--directory"
@@ -384,8 +387,9 @@
 							<span
 								class="fc-fact fc-fact--commit"
 								class:fc-fact--uncommitted={fact?.committed === false}
-								>{fact ? commitLabel(fact.committed) : '—'}</span
 							>
+								{fact ? commitLabel(fact.committed) : '—'}
+							</span>
 						{/if}
 					</li>
 				{:else}
@@ -459,7 +463,7 @@
 		border-radius: 2px;
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -481,6 +485,13 @@
 		background: var(--surface-bg);
 		color: var(--text-3);
 		cursor: pointer;
+	}
+
+	@media (max-width: 47.999rem), (pointer: coarse) {
+		.fc-tree-action {
+			width: var(--control-h);
+			height: var(--control-h);
+		}
 	}
 
 	.fc-tree-action:hover:not(:disabled) {
@@ -530,7 +541,7 @@
 		padding: 3px 6px;
 		border: 0;
 		border-radius: 2px;
-		background: color-mix(in oklch, var(--surface-card) 84%, var(--surface-bg) 16%);
+		background: color-mix(in oklab, var(--surface-card) 84%, var(--surface-bg) 16%);
 		color: var(--text-2);
 		font: inherit;
 		text-align: left;
@@ -538,7 +549,7 @@
 	}
 
 	.fc-directory-button:hover {
-		background: color-mix(in oklch, var(--surface-card) 72%, var(--surface-2) 28%);
+		background: color-mix(in oklab, var(--surface-card) 72%, var(--surface-2) 28%);
 		color: var(--text-1);
 	}
 
@@ -566,7 +577,7 @@
 	.fc-file-name {
 		min-width: 0;
 		font-family: var(--font-mono-condensed);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.35;
 		overflow-wrap: anywhere;
 	}
@@ -593,7 +604,7 @@
 
 	.fc-empty {
 		color: var(--text-3);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 
 	.fc-skeleton {

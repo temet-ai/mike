@@ -1,13 +1,18 @@
 pub mod author;
 pub mod author_jev;
 pub mod author_named;
+pub mod author_ref;
 pub mod checkout;
 pub mod git;
+pub mod git_calls;
 pub mod notifications;
 pub mod record;
 pub mod refs;
+pub mod shell_folders;
+pub mod skip;
 pub mod supervisor;
 pub mod tree;
+mod working;
 
 #[cfg(test)]
 mod tests;
@@ -39,6 +44,8 @@ pub struct WatchConfig {
     pub author_delay: Duration,
     pub edit_window: Duration,
     pub hold_retries: bool,
+    pub skip_temporary: bool,
+    pub catch_up: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl Default for WatchConfig {
@@ -46,11 +53,13 @@ impl Default for WatchConfig {
         Self {
             notifications: true,
             debounce: Duration::from_millis(300),
-            backstop: Duration::from_secs(30),
-            fallback_poll: Duration::from_secs(2),
+            backstop: Duration::from_secs(600),
+            fallback_poll: Duration::from_secs(30),
             author_delay: Duration::from_secs(5),
             edit_window: Duration::from_secs(30),
             hold_retries: false,
+            skip_temporary: true,
+            catch_up: None,
         }
     }
 }

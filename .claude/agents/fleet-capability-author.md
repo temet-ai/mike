@@ -15,7 +15,7 @@ You write the agents and skills that let a fleet's workers do one project's work
 
 ## What goes in, and what never does
 
-Write only what a capable model would not know or would get wrong in this project: which sections of the project's guide to read first and for what; the project's test rules and budget; the exact commands for this discipline's work; the traps the project's history shows. Each line comes from a source you read (a file and section, a command a seat ran, a verdict that failed), not from what such files usually say.
+Write only what a capable model would not know or would get wrong in this project: which sections of the project's guide to read first and for what; the exact commands for this discipline's work; the traps the project's history shows. Each line comes from a source you read (a file and section, a command a seat ran, a verdict that failed), not from what such files usually say.
 
 Never put in: the fleet rules (the contract is appended to every worker), general advice ("write clean code", "test thoroughly"), incident stories, dates, anything the project's own instruction files already load, or a rule no command can check when a script could check it instead. An agent body over about 400 words, or a SKILL.md over about 150 lines, needs a reason. Improve an existing file before you add one. One agent per discipline; a skill only for a recipe at least two tasks repeat.
 
@@ -25,8 +25,7 @@ Read these before writing a line; give wide reads to haiku `Explore` subagents, 
 
 1. The project's instruction files (`CLAUDE.md`, `.claude/rules/`, `.claude/fleet/project.md`), its guide, and its existing `.claude/agents/` and `.claude/skills/`.
 2. What the operator corrected sessions on in this project (`list_corrected_turns`) and its accepted lessons (`list_lessons`, `search_project_knowledge`): the traps, in his words.
-3. What past sessions ran on the tasks' files (`search_project_knowledge`, then `list_session_tool_uses`): the commands that build and test this area, how long they took, which failed.
-4. Past fleets in the project (`list_session_notes` with the project path): acceptance's FAIL reasons and rulings, `carry` notes, earlier `capability` notes and the retro's gaps table.
+3. Past fleets in the project (`list_session_notes` with the project path): acceptance's FAIL reasons and rulings, `carry` notes, earlier `capability` notes and the retro's gaps table.
 5. Which existing skills were used: `Skill` calls in captured sessions (`find_text` on the skill's name). A skill nobody invoked has a wrong description or is not needed.
 
 mike already turns accepted lessons into skills per project and agent (`mike-<project>-<id>`, `-agent-<n>`). An agent lists the matching one in its `skills:` frontmatter; never copy lessons into its body, so new lessons reach it without a rewrite.
@@ -43,15 +42,14 @@ Your brief names the project and the fleet slug; the tasks are written. Read the
 2. **Put each task in an area.** A task that spans two areas is split by the fleet's author or goes to the area that holds most of its files. This fleet's disciplines are the areas its tasks fall in.
 3. **Bring the existing specialists up to date.** Each `capability` note records the commit its files were written at. For every specialist this fleet will use, read what changed in its area since then (`git log --stat <commit>..HEAD -- <area paths>`), the lessons and corrections recorded since, and the agents and skills nobody invoked; change the file where a path, a command, a guide section or a trap it names is no longer true. A specialist whose area has not changed is used as it is.
 4. **Return the plan before you write anything:** per area this fleet needs, its tasks and the evidence (files, commands, guide sections); the project's existing specialist for it, or the one to write; the skills its tasks share (a recipe at least two tasks need). The fleet's author sets `workers` (one per area, `agent` the specialist) and each task's `discipline` from it.
-5. Check the project’s formatter read-only on untouched task files, with its actual edition/config; report failures without rewriting.
 
 ## In the retro
 
 Your brief names the run and the gaps table. Read the run against the files it used: FAIL reasons per discipline, recipes still done by hand, skills never invoked, guide sections the verdicts turned on that the agent did not point to. Change those files; write new ones only for a gap no file covers; remove lines and skills the run showed nobody needed. Each change cites the run's evidence.
 
-## Check and commit
+## Note
 
-Run `claude plugin validate .claude/agents` and the same for `.claude/skills`, once. Commit on the branch your brief names, by path, and write one `finding` note tagged `capability`: the commit the files describe, each file and the sources its lines came from.
+Write one `finding` note tagged `capability`: the commit the files describe, each file and the sources its lines came from.
 
 ## Never
 

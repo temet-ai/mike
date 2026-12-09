@@ -6,7 +6,7 @@ fn empty_rule_list_is_unchanged() {
     let cfg = FilterConfig::default();
     let body = br#"{"system":[{"type":"text","text":"hi"}]}"#;
     assert!(matches!(
-        apply_request_filter(body, &cfg, ""),
+        apply_request_filter(body, &cfg, None),
         FilterOutcome::Unchanged
     ));
 }
@@ -18,7 +18,7 @@ fn only_disabled_rules_is_unchanged() {
     let cfg = FilterConfig { rules: vec![rule] };
     let body = br#"{"system":[{"type":"text","text":"<system-reminder>x</system-reminder>"}]}"#;
     assert!(matches!(
-        apply_request_filter(body, &cfg, ""),
+        apply_request_filter(body, &cfg, None),
         FilterOutcome::Unchanged
     ));
 }

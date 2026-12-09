@@ -2,15 +2,36 @@ use serde_json::Value;
 
 pub struct ProjectSignals<'a> {
     pub system_prompt: Option<&'a str>,
+    pub system_messages: Vec<&'a str>,
     pub message_sources: Vec<&'a str>,
 }
 
+impl<'a> ProjectSignals<'a> {
+    pub fn from_request(system_prompt: Option<&'a str>, body: Option<&'a Value>) -> Self {
+        Self {
+            system_prompt,
+            system_messages: body.map(collect_system_message_sources).unwrap_or_default(),
+            message_sources: body.map(collect_project_scan_sources).unwrap_or_default(),
+        }
+    }
+}
+
 pub fn collect_project_scan_sources(body: &Value) -> Vec<&str> {
+    collect_message_text(body, |_| true)
+}
+
+pub fn collect_system_message_sources(body: &Value) -> Vec<&str> {
+    collect_message_text(body, |msg| {
+        msg.get("role").and_then(Value::as_str) == Some("system")
+    })
+}
+
+fn collect_message_text(body: &Value, keep: impl Fn(&Value) -> bool) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     let Some(msgs) = body.get("messages").and_then(|v| v.as_array()) else {
         return out;
     };
-    for msg in msgs {
+    for msg in msgs.iter().filter(|msg| keep(msg)) {
         let Some(content) = msg.get("content") else {
             continue;
         };
@@ -66,12 +87,14 @@ pub fn find_working_directory_path<'a>(sources: &[&'a str]) -> Option<&'a str> {
 
 pub fn trusted_working_directory_sources<'a>(
     system_prompt: Option<&'a str>,
+    system_messages: &[&'a str],
     message_sources: &[&'a str],
 ) -> Vec<&'a str> {
     let mut out = Vec::new();
     if let Some(sp) = system_prompt {
         out.push(sp);
     }
+    out.extend(system_messages.iter().copied());
     for source in message_sources {
         out.extend(system_reminder_blocks(source));
     }
@@ -79,21 +102,11 @@ pub fn trusted_working_directory_sources<'a>(
 }
 
 fn system_reminder_blocks(s: &str) -> Vec<&str> {
-    const OPEN: &str = "<system-reminder>";
-    const CLOSE: &str = "</system-reminder>";
-    let mut out = Vec::new();
-    let mut remaining = s;
-    while let Some(start) = remaining.find(OPEN) {
-        let after_open = &remaining[start + OPEN.len()..];
-        match after_open.find(CLOSE) {
-            Some(end) => {
-                out.push(&after_open[..end]);
-                remaining = &after_open[end + CLOSE.len()..];
-            }
-            None => break,
-        }
-    }
-    out
+    crate::wire::system_reminder::blocks(s)
+        .into_iter()
+        .filter(|block| block.closed && block.source.is_none())
+        .map(|block| block.body)
+        .collect()
 }
 
 pub fn has_unsafe_path_chars(root: &str) -> bool {

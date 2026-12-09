@@ -23,7 +23,7 @@ async fn listed_ids(pool: &sqlx::PgPool, machine: &str) -> anyhow::Result<Vec<St
             window: window(),
             search: None,
             min_request_count: None,
-            project: None,
+            project_id: None,
             machine: Some(machine),
         },
     )
@@ -57,8 +57,10 @@ async fn stamped_session_lists_its_machine_and_the_machine_filter_selects_it() -
 
     let by_name = listed_ids(&pool, &name.to_uppercase()).await?;
     assert_eq!(by_name, vec![stamped_uuid.to_string()]);
-    let by_part_of_name = listed_ids(&pool, &name[2..]).await?;
-    assert_eq!(by_part_of_name, vec![stamped_uuid.to_string()]);
+    assert!(
+        listed_ids(&pool, &name[2..]).await?.is_empty(),
+        "part of a machine's name selects nothing"
+    );
     let by_uuid = listed_ids(&pool, &machine.to_string()).await?;
     assert_eq!(by_uuid, vec![stamped_uuid.to_string()]);
     assert!(
@@ -73,7 +75,7 @@ async fn stamped_session_lists_its_machine_and_the_machine_filter_selects_it() -
             window: window(),
             search: Some(&stamped_uuid.to_string()),
             min_request_count: None,
-            project: None,
+            project_id: None,
             machine: None,
         },
     )

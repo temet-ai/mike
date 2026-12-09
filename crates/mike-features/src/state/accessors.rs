@@ -53,9 +53,9 @@ impl AppState {
 
     pub fn injectable_lessons(
         &self,
-        project_path: &str,
+        project_id: Option<i64>,
     ) -> Vec<crate::lesson_cache::InjectableLesson> {
-        self.lesson_cache.load().for_project(project_path).to_vec()
+        self.lesson_cache.load().for_project(project_id).to_vec()
     }
 
     pub fn spawn_db_pool_gauge_updater(&self) -> Option<tokio::task::JoinHandle<()>> {
@@ -98,14 +98,23 @@ impl AppState {
     }
 
     pub fn resolve_session_toggles(&self, session_id: &str) -> Arc<ResolvedToggles> {
-        self.session_toggle_cache
+        if let Some(held) = self.session_toggle_cache.get(session_id) {
+            return held.clone();
+        }
+        let in_force = self.in_force.load();
+        let mut fresh = false;
+        let resolved = self
+            .session_toggle_cache
             .entry(session_id.to_owned())
             .or_insert_with(|| {
-                let overlay = self.feature_toggle_overlay.load();
-                let settings = self.settings_overlay.load();
-                Arc::new(ResolvedToggles::from_overlay(&overlay, &settings))
+                fresh = true;
+                Arc::new(ResolvedToggles::from_in_force(&in_force))
             })
-            .clone()
+            .clone();
+        if fresh {
+            super::toggle_freeze::record_first_freeze(self, session_id, &in_force);
+        }
+        resolved
     }
 
     pub fn embedding_service(&self) -> EmbeddingService {

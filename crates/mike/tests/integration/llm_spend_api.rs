@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use axum::extract::{Query, State};
 
 use crate::test_db::TestDb;
@@ -136,7 +134,7 @@ async fn reports_today_totals_split_by_model_and_role_against_the_ceiling() -> a
         llm_spend_alert_fraction: 0.5,
         ..SettingsOverlay::default()
     };
-    state.settings_overlay.store(Arc::new(overlay));
+    state.in_force.set_settings(overlay);
 
     let params = LlmSpendParams {
         since: Some((chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339()),

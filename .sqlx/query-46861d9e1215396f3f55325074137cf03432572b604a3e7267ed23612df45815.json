@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.project_id FROM projects.locations l\n                 JOIN projects.projects p ON p.id = l.project_id\n                WHERE l.gone_at IS NULL AND NOT starts_with(p.project_path, 'machine:')\n                  AND lower(substring(rtrim(l.root_path, '/') from '[^/]+$')) = lower($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "projects.locations",
+            "name": "project_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46861d9e1215396f3f55325074137cf03432572b604a3e7267ed23612df45815"
+}

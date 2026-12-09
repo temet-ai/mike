@@ -37,17 +37,12 @@ async fn placed_folder(handle: &PersistHandle, path: &str) -> Result<Option<i64>
     if !path.starts_with('/') {
         return Ok(None);
     }
-    let Ok(machine) = crate::machine_identity::load_default().await else {
+    let Some(machine) = handle.host_machine() else {
         return Ok(None);
     };
-    crate::workspace::checkouts::place_folder(
-        handle,
-        machine.machine_uuid,
-        &machine.machine_name,
-        path,
-    )
-    .await
-    .map_err(persist_error_response)
+    crate::workspace::checkouts::place_folder(handle, machine, path)
+        .await
+        .map_err(persist_error_response)
 }
 
 async fn project_id(handle: &PersistHandle, selector: Option<&str>) -> Result<i64, Response> {

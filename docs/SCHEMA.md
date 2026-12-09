@@ -2,7 +2,7 @@
 title: Database Schema Reference
 status: active
 created: 2026-05-01
-updated: 2026-11-15
+updated: 2026-12-08
 summary: Reference for mike's multi-schema Postgres database — tables, columns, FKs, indexes, views, and triggers. The migrations are the source of truth.
 ---
 
@@ -97,25 +97,151 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `project_uuid` | uuid NOT NULL DEFAULT gen_random_uuid() |
 
+The `(no project)` sentinel is seeded once by `20261209110005_seed_no_project_sentinel.sql`, and
+`projects.sentinel_id()` returns its id by path, so nothing creates a project row on the request path.
+`20261209110006_delete_path_stub_projects.sql` deletes the stub projects that writers used to make from a
+passing folder (see `projects.delete_path_stub_projects()` below).
+
+**Project state triggers:**
+- `trg_projects_former_name` — AFTER UPDATE OF `custom_name`; `projects.record_former_name()` keeps the old
+  name (`COALESCE(custom_name, display_name)`) in `projects.project_former_names` when it changes
+  case-insensitively, and removes the new name from that list.
+- `trg_projects_locations_generation_upd` — AFTER UPDATE OF `merged_into_id` when it changed; bumps the
+  `project_locations` row of `memory.change_generations`.
+
+---
+
+### `projects.location_former_roots`
+
+Added by `20261209110001_project_state_history.sql`. The roots a location had before it moved, so an old
+path still selects its project. Written only by the trigger `trg_locations_former_root` on
+`projects.locations` and by a machine merge (`carry_location_links` in `machine_merge.rs` copies a folded
+location's former roots to the surviving location). A former root carries no machine: readers join the
+location's current machine, so a machine merge keeps it resolvable. Read by the project selector
+(`project_state/select.rs`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `location_uuid` | `UUID NOT NULL` | FK → `projects.locations(location_uuid)` ON DELETE CASCADE |
+| `root_path` | `TEXT NOT NULL` | The old root, without a trailing `/`; CHECK not blank |
+| `moved_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the location last left this root |
+
+**Primary key:** `(location_uuid, root_path)`. **Index:** `location_former_roots_root` on `root_path`.
+
+---
+
+### `projects.project_former_names`
+
+Added by `20261209110001_project_state_history.sql`. The names a project had before a rename, so an old
+name still selects it. Written only by `trg_projects_former_name`; read by the project selector.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
+| `name` | `TEXT NOT NULL` | The old name; CHECK not blank |
+| `replaced_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the project last stopped using it |
+
+**Indexes:** `project_former_names_key` UNIQUE on `(project_id, lower(name))`; `project_former_names_name`
+on `lower(name)`.
+
+---
+
+### Project state functions
+
+Added by `20261209110002_project_state_functions.sql` and the migrations after it. `project_state::LocationIndex`
+applies the rules of `deepest_location` in memory; the test `location_index_matches_sql_function` holds the
+two together.
+
+| Function | Returns | What it answers |
+|---|---|---|
+| `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A container location and a `machine:` home match only their exact root. Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
+| `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine; a container. Derived, never stored |
+| `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders |
+| `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator`, or an `operator` row that carries a location (an older binary's automatic bind) |
+| `projects.resolve_scope_path(path text)` | `bigint` | The live project a scoped row's path names. Each machine's deepest location that holds the path votes; one answer wins, disagreement gives NULL. Only when no location holds the path does an exact `project_path` answer |
+| `projects.resolve_scope_location(path text)` | `uuid` | The one live location on any machine whose root equals the path; NULL for none or more than one |
+| `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
+| `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
+| `projects.delete_path_stub_projects()` | `bigint` | Deletes stub projects (absolute `project_path`, no name, pin, retention or merge, nothing merged into them, and no row in any table with a foreign key to `projects.projects`, read from `pg_constraint` when it runs) and returns the count |
+| `projects.reconcile_scope_row()` | trigger | Before an INSERT or a change of `project_path` on `rules.rules`, `launch.fleets` and `launch.runs`: re-resolves `project_id` from the path with `resolve_scope_path` (and, with the argument `located`, `location_uuid` with `resolve_scope_location`). It leaves alone an insert with no path, and any row written in a transaction that ran `SET LOCAL mike.scope_writer = 'project_state'` (`project_state::mark_scope_writer`), whose writer sets the ids itself |
+| `projects.record_former_root()` | trigger | See `trg_locations_former_root` |
+| `projects.record_former_name()` | trigger | See `trg_projects_former_name` |
+| `projects.rearm_location_replacement()` | trigger | See `trg_locations_rearm_replacement` |
+
 ---
 
 ### `projects.machines`
 
-Added by `20260920000008_project_knowledge.sql`. One row per machine that has registered a checkout
-of a project: the identity mike keeps in its state directory (`machine_identity::MachineIdentity`,
-`machine.json`). Upserted when a location is registered (`POST /api/knowledge/locations`,
-`store/persistence/project_knowledge/locations.rs`) or a repository is adopted
-(`project_knowledge/repo_adoption.rs`), and merged by the startup legacy-identity merge
-(`store/persistence/machine_merge.rs`). Read by the knowledge health report
-(`project_knowledge/health.sql`) and the project detail rehydrate (`rehydrate/project_detail.rs`).
+Added by `20260920000008_project_knowledge.sql`; the machine-state columns, the name index and the
+guard by `20261209100000_machines_state_columns.sql` (#628). One row per machine that runs `mike
+serve` against this database, keyed by the identity mike keeps in its state directory
+(`machine.json`). The row is the machine's state: its name, its sidecar, and through
+`projects.machine_capabilities` what it can run; `state.machine_now` adds whether it is up.
+
+Writers:
+
+- `machine_state::join` (`crates/mike-base/src/machine_state/join.rs`), at every `serve` start
+  before the startup sequence. It inserts the row named after the hostname, or `<host>-<4 hex of
+  the uuid>` when another machine already has that name (case ignored). On an existing row it only
+  fills `host_name` when it is NULL, so a later boot never renames the machine.
+- `PersistHandle::rename_machine` (`machine_state/store.rs`), the operator's rename: it sets
+  `mike.machine_rename = 'on'` for its transaction and writes `name` with `name_source = 'operator'`.
+- `PersistHandle::record_sidecar`, from `/api/health` at most once a minute: `sidecar_version` and
+  `sidecar_seen_at`.
+- The startup legacy-identity merge (`store/persistence/machine_merge.rs`) renames the legacy row to
+  `<name> (merged into <uuid>)`, carries an operator name and the hostname to the current row, and
+  copies the legacy row's capabilities where the current row has none.
+
+Registering a location (`POST /api/knowledge/locations`,
+`store/persistence/project_knowledge/locations.rs`) or adopting a repository
+(`project_placement.rs`) no longer writes this table: both refuse a machine that has not joined
+(`PersistError::MachineNotJoined`). Read by `state.machine_now`, the knowledge health report
+(`project_knowledge/health.sql`), the project detail rehydrate (`rehydrate/project_detail.rs`), and
+every reader that turns a machine uuid into a name.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `machine_uuid` | `UUID` | Primary key; the machine's durable identity |
-| `name` | `TEXT NOT NULL` | The machine's display name; CHECK not blank |
+| `name` | `TEXT NOT NULL` | The machine's display name; CHECK not blank; unique ignoring case |
+| `name_source` | `TEXT NOT NULL DEFAULT 'host'` | CHECK `host` (set from the hostname at join) or `operator` (set by a rename) |
+| `host_name` | `TEXT` | The hostname the machine joined with; the migration filled it from `name` |
+| `sidecar_version` | `TEXT` | The sidecar's `<release>+<sha>`, read from its `proxy-forward/<version> health` User-Agent |
+| `sidecar_seen_at` | `TIMESTAMPTZ` | When `/api/health` last saw that User-Agent |
+| `version` | `BIGINT NOT NULL DEFAULT 0` | Rises whenever a fact other than `sidecar_seen_at` changes, so a reader can tell the machine's state moved |
 
 **Constraints:**
 - CHECK `btrim(name) <> ''` (unnamed)
+- UNIQUE index `uq_projects_machines_lower_name` on `lower(name)`
+
+**Trigger:** `machines_guard` (BEFORE UPDATE, `projects.machines_guard()`). On a row whose
+`name_source` is `operator`, it puts back the old `name` and `name_source` unless the transaction
+set `mike.machine_rename` to `on`, so an older build's upsert cannot write the hostname over an
+operator's name. It raises `version` by one when `name`, `name_source`, `host_name` or
+`sidecar_version` changed and the update did not change `version` itself.
+
+### `projects.machine_capabilities`
+
+Added by `20261209100001_machine_capabilities.sql` (#628). What each machine can run: one row per
+machine and capability, written by that machine only. `machine_state::join` writes a
+`provider:<name>` row with `ok = true` for every provider the build knows and deletes the
+`provider:` rows of providers it does not; the probe pass (`crates/mike-features/src/machine_probe/`,
+[`ARCHITECTURE.md`](ARCHITECTURE.md#decision-machine-state-decides-where-work-runs)) writes the
+others through `PersistHandle::record_capabilities`. A machine with no `provider:` row runs a build
+older than #628, and every reader treats its capabilities as unknown. No row ever holds a key.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `machine_uuid` | `UUID NOT NULL` | FK → `projects.machines(machine_uuid)` ON DELETE CASCADE |
+| `capability` | `TEXT NOT NULL` | CHECK, a closed set: `provider:openrouter`, `provider:claude`, `provider:codex`, `provider:local`, `provider:agy`, `cli:claude`, `cli:codex`, `cli:agy`, `key:openrouter`, `key:local_llm`, `endpoint:local_llm`, `endpoint:embedder`, `endpoint:reranker` |
+| `ok` | `BOOLEAN NOT NULL` | Whether the last probe found it working |
+| `detail` | `TEXT` | Why not, in words (`key rejected (401); read from <env var>`, `unreachable: …`); never the key |
+| `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every probe |
+| `since` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves only when `ok` flips; the side-call chain rule reads it |
+
+**Primary key:** `(machine_uuid, capability)`.
+
+**Triggers:** `machine_capabilities_inserted` (AFTER INSERT) and `machine_capabilities_flipped`
+(AFTER UPDATE when `ok` changed) raise the machine's `projects.machines.version` by one.
 
 ---
 
@@ -126,8 +252,9 @@ Added by `20260920000008_project_knowledge.sql`. A machine-qualified checkout of
 root_path)` by `store/persistence/project_knowledge/locations.rs` (`POST /api/knowledge/locations`,
 `define_knowledge_project`) and `repo_adoption.rs`; `last_seen` is bumped on every re-registration
 and by knowledge document writes (`project_knowledge/documents.rs`). Referenced by
-`sessions.sessions.location_uuid`, `memory.knowledge_sources.location_uuid` and
-`memory.lesson_file_conflicts.location_uuid` (CASCADE). Read by the knowledge read/search/health
+`sessions.sessions.location_uuid`, `memory.knowledge_sources.location_uuid`,
+`memory.lesson_file_conflicts.location_uuid` (CASCADE), `launch.fleets.location_uuid` and
+`launch.runs.location_uuid` (SET NULL), and `projects.location_former_roots` (CASCADE). Read by the knowledge read/search/health
 queries, `mailbox.session_real_project_id()` (a session's project from its working folder),
 `change_record/checkouts_with_working_sessions.sql`, the work-thread import
 (`work_threads/import.rs`, `project.rs`) and `project_merge.rs`.
@@ -144,8 +271,9 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 | `gone_at` | `TIMESTAMPTZ` | When the machine's knowledge scan first found the root missing on disk; cleared when it returns or the location moves. NULL while present |
 | `present_at` | `TIMESTAMPTZ` | Last time the machine's knowledge scan found the root on disk, refreshed at most every 10 minutes. NULL until first seen; an automatic move needs it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was registered (rows older than the migration carry its time). An automatic move only targets a checkout registered after the missing one was last seen |
+| `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261209110000_project_state_locations.sql` stamped every existing row |
 
-`root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays.
+`root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays, and the old root goes to `projects.location_former_roots`.
 
 **Constraints:**
 - UNIQUE `(machine_uuid, root_path)`
@@ -156,6 +284,15 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 - `locations_project`: `project_id` (BTree)
 - `locations_origin_url`: `origin_url` (BTree, partial: not null)
 - `locations_parent`: `parent_location_uuid` (BTree, partial: not null)
+- `locations_machine_root_prefix`: `(machine_uuid, root_path text_pattern_ops)` (BTree) — prefix lookups of `projects.deepest_location`
+- `locations_location_project_key`: UNIQUE `(location_uuid, project_id)` and `locations_location_machine_key`: UNIQUE `(location_uuid, machine_uuid)` (`20261212100000_locations_place_keys.sql`, #630) — the targets of the session place keys on `sessions.sessions`
+
+**Project state triggers:**
+- `trg_locations_rearm_replacement` — BEFORE UPDATE OF `root_path`, `machine_uuid`, `project_id`, `gone_at`; `projects.rearm_location_replacement()` sets `replacement_done_at` to NULL when the root, machine or project changes or a gone location returns.
+- `trg_locations_former_root` — AFTER UPDATE OF `root_path`; `projects.record_former_root()` keeps the old root (trailing `/` trimmed) in `projects.location_former_roots` and removes the new root from that list.
+- `trg_locations_generation_ins` / `_del` (once per statement that inserted or deleted rows) and `trg_locations_generation_upd` (per row, when `root_path`, `project_id` or `machine_uuid` changed, or `gone_at` turned NULL or non-NULL) bump the `project_locations` row of `memory.change_generations`.
+
+**Triggers:** `trg_locations_row_changed` (AFTER INSERT OR DELETE) and `trg_locations_row_changed_update` (AFTER UPDATE when `project_id`, `machine_uuid`, `root_path`, `origin_url`, `parent_location_uuid` or `created_at` changed, or `present_at` turned NULL or non-NULL); NOTIFY `proxy.row_changed`, table `locations`, `id` the location's machine uuid (`20261123120000`). The 10-minute `present_at` refresh, `gone_at` and `last_seen` bumps send nothing. `trg_projects_locations_row_changed` on `projects.projects` (AFTER UPDATE when `merged_into_id` or `project_uuid` changed) sends the same table with `id` `projects.projects`. Readers: the per-machine checkout memo (`store/persistence/location_memo.rs`) behind `checkout_rows`, `locations_on_machine` and `machine_location_roots`, and the change-record supervisor.
 
 ---
 
@@ -205,14 +342,127 @@ free-text field has no equality/range predicate use.
 
 **Trigger:** `trg_sessions_row_changed` — AFTER UPDATE; NOTIFY `proxy.row_changed`
 
+**Trigger:** `trg_session_overviews_row_changed` — AFTER UPDATE OF `overview_generated_at` when it changed; NOTIFY `proxy.row_changed`, table `session_embedding_sources` (`20261120167510`). The session vector sweep waits for it; it does not wait on `trg_sessions_row_changed`, which also fires on status changes.
+
 ---
 
 Columns added by the judgement-context migrations (definition as migrated):
 
 | Column | Definition |
 |---|---|
-| `location_uuid` | uuid REFERENCES projects.locations(location_uuid) |
-| `machine_uuid` | uuid, no foreign key. Machine (`projects.machines`) whose mike first captured the session: stamped once when the session row is first written (`insert_request_initial`, only while NULL), backfilled from `location_uuid`'s machine by migration `20261118020000_session_machine.sql`, retagged by `merge_machine_identity`. Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}` and the workspace roster. A machine may stamp before it registers, so there is no foreign key; the name comes from a LEFT JOIN. Unindexed: the filter runs over a table of thousands of rows. |
+| `location_uuid` | uuid REFERENCES projects.locations(location_uuid). Since #630 also part of the place keys below: a located session's project and machine are its location's |
+| `cwd` | text. The session's working directory, from its workspace registration |
+| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
+| `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261212100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
+
+**The session tree (#630, `20261212100000`–`20261212100011`).** A session hangs off a machine, and a
+located session off its location, whose project and machine it shares:
+
+| Constraint | Definition |
+|---|---|
+| `sessions_machine_fkey` | `machine_uuid` → `projects.machines(machine_uuid)`, `DEFERRABLE INITIALLY DEFERRED`: a binary older than #630 deletes a merged legacy machine before it retags that machine's sessions |
+| `sessions_location_project_fkey` | `(location_uuid, project_id)` → `projects.locations(location_uuid, project_id)`, deferred, no cascade. A writer that changes a location's project moves its sessions and their copies in the same transaction (`project_merge::move_project_rows`, `project_state::place::move_session`) |
+| `sessions_location_machine_fkey` | `(location_uuid, machine_uuid)` → `projects.locations(location_uuid, machine_uuid)`, `ON UPDATE CASCADE`, deferred: a location moved to another machine carries its sessions' machine |
+| `sessions_located_has_machine` | CHECK `location_uuid IS NULL OR machine_uuid IS NOT NULL` |
+
+Each was added `NOT VALID` and validated by its own migration, which first repairs what would break it:
+`…07` clears machines `projects.machines` does not hold; `…08` unlocates a session whose machine differs
+from its location's (it keeps its project, so placement can find it a location on its own machine); `…09`
+raises an exception naming the first ten ids when a located session's project differs from its location's,
+because only `move_session` can move its copies; `…10` gives located rows without a machine their
+location's.
+
+**Trigger:** `sessions_fill_machine_from_location` — BEFORE INSERT OR UPDATE OF `location_uuid`,
+`machine_uuid`; `sessions.fill_machine_from_location()` gives a located row written with no machine its
+location's machine, so an older binary's location write stays valid under the keys. #665 removes it once
+all five machines run #630.
+
+**Rows are created in one place.** `session_tree::admit::admit` (`store/persistence/session_tree/admit.rs`)
+is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` holds this).
+
+**Session state columns (#626, `20261213100001`, validated by `20261213100002`).** The session's own
+facts, all nullable with no default. Who writes each and how readers use them:
+[`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state).
+
+| Column | Type | Definition |
+|---|---|---|
+| `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `unknown` |
+| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `seat_role` | `TEXT NULL` | CHECK `sessions_seat_role_check`: `plain`, `template`, `fork`; set for launched sessions |
+| `client`, `client_version` | `TEXT NULL` | The client (for example `claude_code`) and its version: first sight, then the session's main-lane requests, Codex observations (`copy_runtime_session_facts`), and Remote Control, which fills `client_version` only when it is NULL (`fill_client_version`) |
+| `permission_mode` | `TEXT NULL` | From the sighting, the launch's `--permission-mode`, or `dontAsk` for a Wright investigation |
+| `model` | `TEXT NULL` | The model of the newest main-lane request |
+| `context_window` | `INTEGER NULL` | Reported by a client (Codex); NULL for Claude Code sessions |
+| `request_facts_at` | `TIMESTAMPTZ NULL` | Capture time of the main-lane request that last wrote `client`, `client_version` and `model`; an older request writes none of them |
+| `parent_session_id` | `BIGINT NULL` | FK `sessions_parent_session_id_fkey` → `sessions.sessions(id)` ON DELETE SET NULL |
+| `last_heartbeat_at` | `TIMESTAMPTZ NULL` | Set by registration, `renew_workspace_lease` and Remote Control's `renew_lease_on_heartbeat.sql` |
+| `ended_at` | `TIMESTAMPTZ NULL` | When the session ended, at or after its last activity; read through `sessions.session_lifecycle`, which also counts later activity |
+| `ended_reason` | `TEXT NULL` | CHECK `sessions_ended_reason_check`: `released`, `reaped_dead_pid`, `lease_lapsed`, `lapsed`, `killed`, `launch_closed`, `budget_released`, `runtime_ended` ([`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#how-a-session-ends) lists the writer of each) |
+
+The CHECKs and the foreign key were added `NOT VALID` with a 2-second lock timeout and validated in the
+next migration, which does not block writers. Indexes: `sessions_parent_session_idx` on
+`parent_session_id WHERE parent_session_id IS NOT NULL`, and `sessions_kind_pending_idx`
+(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates.
+Migration `20261213100011` copied the Codex facts of the existing `runtime.session_facts` rows onto their
+session rows (client, version, model and window through `coalesce(new, stored)`, kind `codex` where none,
+`runtime_ended` for a terminal lifecycle the view did not already read as ended).
+
+**Session state functions (`20261213100003`).** Each has a Rust mirror in `crates/mike-base/src/session_state/`
+and a parity test.
+
+| Function | Returns |
+|---|---|
+| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; the three probe rules share 7; NULL for an unknown rule |
+| `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
+| `sessions.lifecycle(last_seen, last_heartbeat_at, ended_at, lease_renewed_at, released_at) → text` | STABLE. `ended` when the later of the two ends is at or after the latest activity (or there is an end and no activity); `active` with a request in the last 15 minutes; `open` with a heartbeat or lease renewal in the last 15 minutes; `idle` otherwise |
+| `sessions.effective_end(…same five…) → timestamptz` | STABLE. The later of the two ends when the lifecycle is `ended`, else NULL |
+
+### `sessions.session_places` (view)
+
+Added by `20261212100011_session_places.sql` (#630). The one reader of a session's place: one row per
+session, `session_id`, `session_uuid`, `machine_uuid`, `machine_name`, `location_uuid`, `root_path`,
+`project_id`, `project_uuid`, `project_resolution`. Joins `projects.projects` and left-joins
+`projects.locations` and `projects.machines`. Read by `PersistHandle::session_place(SessionRef)` and
+`session_places(&[i64])` (`session_tree/place.rs`).
+
+### `sessions.session_lifecycle` (view)
+
+Added by `20261213100004_session_lifecycle_view.sql` (#626). The one reader of whether a session is
+running and how it ended: one row per session, `session_id`, `lifecycle` (`active`, `open`, `idle`,
+`ended`), `ended_at`, `ended_reason`, `last_active_at` (the latest of `last_seen`, `last_heartbeat_at` and
+the lease renewal). It left-joins `workspace.session_registrations` on `session_id`, because binaries from
+before #626 write only the registration: their release (`released_at`) ends the session, and their
+re-registration or lease renewal counts as activity through `lease_renewed_at`, the later of
+`registered_at` and `lease_expires_at - interval '15 minutes'`. When the session's own `ended_at` is at or
+after its last activity, the view shows that end and its `ended_reason`, so a later release does not
+replace it; otherwise the end is the release and the reason reads `released`. Both columns are NULL
+while the session is not ended. Read by the roster (`fetch_session_liveness`), mail recipients
+(`resolve_recipients.sql`), condition presence (`presence.sql`), the fleet correlation nodes, the
+gone-launch closure, the end writers' guard (`end_guarded`, `reap_end.sql`, `record_launch_closed.sql`,
+`record_fleet_launch_closure.sql`), the lapse sweep and the Wright `stale_launches` check (rewritten onto
+the view by `20261213100010`).
+
+### Later schema changes from #626
+
+#626 is released in three changes, so that a binary from before it can keep running beside the new one
+while each machine is upgraded. The first change, on this branch, adds every object above and keeps
+writing `memory.turn_facts.session_class` and `session_class_rule` from the kind; its readers fall back
+to the stored class while a session's kind is NULL or its rule is `none`. The second and third changes
+wait until every machine runs the change before them and the count of sessions with no kind but an
+old class row reads 0. Their SQL is kept as test fixtures in
+`crates/mike-base/src/store/persistence/session_state/release_pairs/`:
+
+- The second change stops naming `memory.turn_facts.session_class`, `session_class_rule`,
+  `runtime.session_activity()` and `remote_control.channels.client_version`, drops the `legacy_class`
+  rule from the sweep, and runs migration g (`b_migration_g.sql`), which drops NOT NULL from the two
+  class columns.
+- The third change drops those two columns, `runtime.session_activity(bigint)` and
+  `remote_control.channels.client_version` (`c_drops.sql`). The drops fail today, because these objects
+  still name the columns: the view `eval.turn_population_v`, the triggers
+  `trg_turn_facts_semantic_turn_sources_inserted` and `trg_turn_facts_semantic_turn_sources_reclassified`
+  on `memory.turn_facts`, the trigger `trg_rc_channels_row_changed_update` on `remote_control.channels`,
+  and the function `memory.seat_memory(uuid[])`. The second change must redefine each of them first.
 
 ### `sessions.session_goals`
 
@@ -278,6 +528,401 @@ analyzer (a category analyzer or `weasel_intercept`), overlaid on top of
   serves the "all overrides for this session" lookup via its leftmost column, so no separate
   `session_id`-only index is needed.
 
+### `sessions.client_stages`
+
+Added in migration `20261204100000_session_client_stages.sql` (temet-ai/mike#611). Which injection
+stages a session's client (tether) serves itself, as the client declared them. Keyed on the session
+UUID with no foreign key, because tether declares at session start, before mike has captured a
+request. Written by `client_stages::declare_from_client` (spawned, after the in-memory set is
+updated) and read once at startup (`run_client_stages_reload`, last 7 days).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID PRIMARY KEY` | The Claude Code session id |
+| `stages` | `TEXT[] NOT NULL` | Stage names (`self_identity`, `workspace_briefing`, `change_record_tail`, `reminders`, `git_read_hint`, `memory_keeper`, `recall`, `weasel_guard`); a new declaration adds to the set |
+| `declared_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | First declaration |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Last declaration that added a stage |
+
+**Indexes:**
+- `idx_client_stages_updated_at`: `(updated_at DESC)` — the startup reload's window
+
+### `requests.injected_blocks`
+
+Added in migration `20261204110000_injected_blocks.sql` (temet-ai/mike#613). Every source-tagged
+`<system-reminder source="...">` block in a forwarded main-lane request, raw or escaped as Claude Code
+writes hook output, with the sender that placed it. Written from a spawned task by
+`pipeline::held::Pending::bind` (`crates/mike-features/src/pipeline/held.rs`) once the request row
+has its id; read back for one session
+by `latest_held_blocks` (through `load_held_blocks`, before the stages run and in `/context`) when a
+session's thread root is not in memory after a restart, and by
+the Wright check `injection_repeats` (migration `20261204110001`). Every request id column holds a
+`requests.requests.id` (temet-ai/mike#642; migration `20261205061200` deleted the rows written
+before, which held the proxy's process counter). No foreign keys: the retention sweep deletes
+request rows on its own schedule.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `session_uuid` | `UUID NOT NULL` | The Claude Code session id |
+| `request_id` | `BIGINT NOT NULL` | The `requests.requests.id` of the request that carried the block |
+| `root_request_id` | `BIGINT NOT NULL` | The thread root's `requests.requests.id`: the session's first request or the latest create request; `0` when the root was not known yet |
+| `source` | `TEXT NOT NULL` | The block's `source` attribute |
+| `content_sha256` | `TEXT NOT NULL` | SHA-256 of the block's trimmed inner text, unescaped |
+| `carrier` | `TEXT NOT NULL` | `proxy`, `client`, `context` (earlier messages of a create request) or `missed` (held by the previous root, not replayed by a re-create) |
+| `repeat_of_request_id` | `BIGINT NULL` | For a repeat, the `requests.requests.id` that first carried the same block under the same root; for `missed`, the request that first carried it |
+| `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:**
+- `idx_injected_blocks_session_root`: `(session_uuid, root_request_id)` — the restore read
+- `idx_injected_blocks_repeats`: `(seen_at DESC) WHERE repeat_of_request_id IS NOT NULL` — the Wright check
+- `idx_injected_blocks_seen_at`: `(seen_at)` — the boot load's held blocks of sessions seen in 24 h
+  (migration `20261208090005`, built concurrently; temet-ai/mike#632)
+
+---
+
+## Domain: `state`
+
+Added by temet-ai/mike#632, one table per migration (`20261208090000` to `20261208090004`). Facts that
+mike or a session's stages decide from and that used to live only in process memory: a restart reads
+them back. Every part reads them through one handle (`crates/mike-base/src/state_store/`) and writes
+them through one `StateWriter` per process, which saves dirty keys every 250 ms. `mike_adhoc` reads
+the schema through `pg_read_all_data`. #633's views and #634's action record come in later migrations.
+
+temet-ai/mike#629 (`20261211100000` to `20261211100015`, one table or view per migration) adds a running
+mike's live facts to `state.boots`, the worker records (`state.workers`, `state.worker_hours`,
+`state.worker_boot_runs`), dependency conditions (`state.dependencies`), the session toggle freezes
+(`state.session_toggle_freezes`) and the views `state.settings_in_force`, `state.worker_roles`,
+`state.openrouter_credit`, `state.machine_links` and `state.mike_now`. What reads them and why:
+[`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
+### `state.boots`
+
+One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` before the listener binds
+(never by a smoke run). The writer sets `stopped_at` and `unsaved_at_stop` at shutdown.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | |
+| `machine_uuid` | `UUID NOT NULL REFERENCES projects.machines` | The machine (`machine_state::join` wrote its row before the boot) |
+| `instance_id` | `TEXT` | `config.instance_id` |
+| `boot_generation` | `UUID NOT NULL UNIQUE` | `/api/health`'s `instance.boot_generation` |
+| `build_version`, `build_sha` | `TEXT` | The package version and `/api/health`'s `build.sha` |
+| `started_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `migration_version` | `BIGINT` | The newest migration the binary embeds |
+| `db_tier` | `TEXT NOT NULL` | `shared` or `local_fallback` |
+| `open_links` | `JSONB NOT NULL DEFAULT '[]'` | LLM links the boot load found open: `{link, open_until, cooldown_ms}` |
+| `boot_load_ms` | `INTEGER` | How long the boot load took (capped at 5 s) |
+| `stopped_at` | `TIMESTAMPTZ` | Set by the writer's shutdown flush |
+| `unsaved_at_stop` | `INTEGER` | Dirty keys the shutdown flush could not save |
+| `heartbeat_at` | `TIMESTAMPTZ` | The machine's one heartbeat (`20261209100002_state_boots_heartbeat.sql`, #628): the running process sets it to `now()` once before its workers start and then every 60 s (`machine_state/heartbeat.rs`). NULL on a boot of a build older than #628, and on a smoke run |
+| `known_roles` | `TEXT[]` | The worker roles this build knows (`worker_roles::names()`). NULL on a boot of a build older than #629 (`20261211100000_state_boots_live.sql`, like every column below) |
+| `expected_workers` | `TEXT[]` | Every worker this build spawns on this machine: `serve::worker_specs::WORKERS` and one `scheduled_job:<job>` per scheduled job |
+| `settings_version` | `BIGINT` | The `settings_in_force` generation this process has loaded |
+| `settings_loaded_at` | `TIMESTAMPTZ` | When it loaded it |
+| `restart_pending` | `TEXT[]` | Restart-only setting keys whose configured value differs from the one this process started with |
+| `listener` | `TEXT` | CHECK in (`connecting`, `connected`, `backing_off`): the config listener |
+| `listener_since` | `TIMESTAMPTZ` | When `listener` last changed |
+| `last_notice_at` | `TIMESTAMPTZ` | The listener's last notification, written at most once a minute |
+| `feed` | `TEXT` | CHECK in (`alive`, `stopped`): the change-feed pump |
+| `feed_since` | `TIMESTAMPTZ` | When `feed` last changed |
+
+`mike_state::boot_live::run` writes the #629 columns when one of them changes, starting when
+`set_current_boot` names the boot, so facts seen before the row existed are written then.
+
+**Indexes:** `idx_state_boots_machine_started`: `(machine_uuid, started_at DESC)`.
+
+### `state.machine_beat` (view)
+
+Added by `20261209100003_state_machine_beat.sql` (#628). The heartbeat rule, written once: one row
+per machine that has a boot, for its newest boot (by `started_at`, then `id`). Reads `state.boots`
+only.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `boot_id`, `started_at`, `heartbeat_at`, `build_sha`, `build_version` | The newest boot |
+| `beating` | `heartbeat_at` is under 180 s old |
+| `stale` | `heartbeat_at` is set and 180 s old or more: the machine beat and stopped |
+
+A boot with no heartbeat (an older build) is neither beating nor stale. Readers:
+`PersistHandle::machines_down` (the `stale` machines, behind the lease gate's down list),
+`latest_boot_id_for`, `state.machine_now`, the conditions list (`conditions/sql/machines.sql`) and
+Wright's live-run reconcile (`wright/sql/engineer/live_runs.sql`).
+
+### `state.machine_now` (view)
+
+Added by `20261209100007_state_machine_now.sql` (#628). Every machine as it is now. Read through
+`PersistHandle::machines_now`, `machine_now` and `machine_by_name_or_uuid`
+(`machine_state/machines_now.sql`, ordered by `lower(name)`) by `mike machine list|show|wait`, the
+lease gate's side-call chain rule and the settings write check.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `name`, `name_source`, `host_name`, `version` | From `projects.machines` |
+| `boot_id`, `build_sha`, `build_version`, `started_at`, `heartbeat_at` | The newest boot, from `state.machine_beat` |
+| `heartbeat_age_secs` | Seconds since `heartbeat_at` |
+| `up`, `up_basis` | `up` is `up_basis <> 'down'`; the basis is described below |
+| `caps_known` | The machine has a `provider:` capability row (it runs #628 or later) |
+| `capabilities` | JSONB object, capability → `{ok, detail, checked_at, since}`; `{}` when none |
+| `roles` | The `llm.worker_leases` roles it holds, sorted |
+| `sidecar_version`, `sidecar_seen_at` | From `projects.machines` |
+| `sidecar_up` | `sidecar_seen_at` is under 120 s old |
+
+**The up rule.** A machine whose newest boot has a heartbeat is up while that heartbeat is under
+180 s old (`up_basis` `heartbeat`), and down otherwise. A machine whose newest boot has no heartbeat
+runs a build older than #628; it counts as up while it renewed an `llm.worker_leases` row in the
+last 180 s (`lease`) or wrote an `llm.calls` row in the last 15 minutes (`calls`), and is `down`
+otherwise. The `llm.calls` read is reached only for such a machine.
+
+**Kept for older builds until every machine runs #628.** The `lease` and `calls` bases above, the
+text column `memory.skill_installs.machine_name` and its fill trigger, and the text column
+`wright.followups.fixer_machine` and its sync trigger stay only so builds older than #628 keep
+working. A follow-up issue removes them once every machine runs this change.
+
+### `state.llm_links`
+
+Per machine and link: the LLM link stores (steering health, role outages with `announced`, the
+claude CLI usage-limit gate, provider timeout backoff, the decision breaker, side-call link breakers
+and their fallback window, the reranker breaker). Primary key `(machine_uuid, link)`; `link` is
+`steering`, `claude_cli`, `decisions`, `rerank`, `side_call_fallback`, `role:<role>`, `provider:<name>`
+or `side_call:<model>`. Columns: `failures`, `failing_since`, `announced`, `open_until`, `cooldown_ms`,
+`hold_until`, `hold_wait_ms`, `timeout_streak`, `recent_calls TIMESTAMPTZ[]`, `last_failure JSONB`,
+`updated_at`. Loaded whole for this machine at boot (`llm/link_state.rs::restore`).
+
+### `state.llm_limiter_windows`
+
+The call limiter's windows. Primary key `(machine_uuid, limiter, "window", role)`, `limiter` in
+(`global`, `decisions`), `window` in (`rate`, `ceiling`); columns `used`, `window_start`, `updated_at`.
+
+### `state.session_memos`
+
+What mike gave, held back or decided for a session. Primary key `(session_uuid, kind, subkey)`, no
+foreign key (a memo can come before the session row; the retention worker deletes the memos of swept
+sessions and rows expired more than an hour ago).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID NOT NULL` | |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, or `''` |
+| `value` | `JSONB NOT NULL` | |
+| `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the deferral's end |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** `idx_state_session_memos_kind_updated` `(kind, updated_at)`;
+`idx_state_session_memos_expires` `(expires_at) WHERE expires_at IS NOT NULL`. The prime reads by the
+primary key's leading `session_uuid`.
+
+### `state.worker_memos`
+
+A lease-held worker's progress cursor, shared across machines so the next lease holder carries on.
+Primary key `(worker, key)`; `worker` in (`supply_verdict`); columns `value JSONB`, `updated_at`. Today
+one row: `('supply_verdict', 'standing_covered')`.
+
+### `state.workers`
+
+One record per worker loop per machine (`20261211100001_state_workers.sql`, #629), written by
+`worker_state::WorkerRecord`. Primary key `(machine_uuid, worker)`; `machine_uuid` references
+`projects.machines` with `ON DELETE CASCADE`. `boot_id` has no foreign key, so a record outlives the
+pruning of the boot that wrote it.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `worker` | `TEXT NOT NULL` | The `WorkerSpec` name; a scheduled job is `scheduled_job:<job>` |
+| `role` | `TEXT` | The leased role (`KNOWN_ROLES`) the worker runs, or NULL |
+| `boot_id` | `BIGINT` | The boot that last wrote the row |
+| `cadence_kind` | `TEXT NOT NULL` | CHECK in (`every`, `window`, `window_once`, `event`) |
+| `cadence_secs` | `INTEGER` | The period of `every`; 86400 for window cadences; the backstop or NULL for `event` |
+| `record_interval_secs` | `INTEGER NOT NULL` | CHECK `>= 60`: the worker's tick, at least 60 s. A record not written within twice this is not alive (`state.worker_roles`) |
+| `lease_timeout_secs` | `INTEGER` | The lease timeout for the worker's tick, when it has a role |
+| `last_started_at`, `last_finished_at` | `TIMESTAMPTZ` | |
+| `last_outcome` | `TEXT` | CHECK in (`started`, `ran`, `ran_empty`, `skipped`, `declined`, `failed`, `waiting`) |
+| `last_skip` | `TEXT` | The `Skip` reason of the last skip or decline (`toggle_off`, `disabled_setting`, `lease_held_elsewhere`, `cannot_serve`, `quiet_window`, `idle`, `no_client`, `no_checkout` and the rest of `worker_state::Skip`) |
+| `last_due` | `TEXT` | CHECK in (`scheduled`, `window_pass`, `window_once`, `catch_up`, `manual`, `first_ever`): why the last run was due |
+| `last_window_start` | `TIMESTAMPTZ` | The window of the last window run |
+| `last_trigger` | `TEXT` | `schedule` or `manual` |
+| `quiet_until` | `TIMESTAMPTZ` | Until when the worker is quiet on purpose (outside its window) |
+| `last_error` | `TEXT` | The last failure's message |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+Routine writes go through the state writer when the outcome or skip reason changes, otherwise every
+half `record_interval_secs` capped at 60 s (every 30 s for the 60 s minimum interval); each write
+stamps `updated_at` with the time it
+was made, and a delayed batch cannot move it backwards. A finish of a worker whose cadence is an hour or more, or a window cadence, is its own
+statement (`PersistHandle::finish_worker`). Read by `state.worker_roles`, `GET /api/learning-loop`,
+`GET /api/scheduled-jobs` and `mike doctor`'s expected-worker check (`state/expected.rs`).
+
+### `state.worker_hours`
+
+Per machine, worker and hour (`20261211100002_state_worker_hours.sql`): `runs`, `empty_runs`, `skips`,
+`failures` (`INTEGER NOT NULL DEFAULT 0`). Primary key `(machine_uuid, worker, hour)`. Counts are
+kept in memory and added once a minute when they changed (`worker_state::hours::run_flusher`), which
+also deletes this machine's rows older than 30 days once an hour.
+
+### `state.worker_boot_runs`
+
+Each worker's first finished run in each boot (`20261211100003_state_worker_boot_runs.sql`), so a run
+that a restart repeated can be seen. Primary key `(machine_uuid, worker, boot_id)`; no foreign key on
+`boot_id`. Inserted by the awaited finish statement (`ON CONFLICT DO NOTHING`), so only workers with
+an awaited finish have rows.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `first_run_at` | `TIMESTAMPTZ NOT NULL` | When the boot's first finished run started (its finish time when the record saw no start) |
+| `first_finished_at` | `TIMESTAMPTZ` | When that run finished |
+| `first_due`, `first_window_start` | `TEXT`, `TIMESTAMPTZ` | Why it was due, and its window |
+| `last_finished_before`, `last_window_before` | `TIMESTAMPTZ` | What the record held when the boot started |
+| `seeded` | `BOOLEAN NOT NULL DEFAULT false` | `last_finished_before` came from older run evidence (the spec's seed) on the first boot that kept records |
+
+Rows older than 30 days are deleted by the machine that wrote them, with `state.worker_hours`.
+
+### `state.dependencies`
+
+One condition per machine, dependency and scope (`20261211100004_state_dependencies.sql`). Primary key
+`(machine_uuid, dependency, scope)`; `machine_uuid` references `projects.machines` with `ON DELETE
+CASCADE`.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `dependency` | `TEXT NOT NULL` | CHECK in (`database`, `database_load`, `openrouter_credit`) |
+| `scope` | `TEXT NOT NULL DEFAULT ''` | For `openrouter_credit`, the key scope: the first 16 hex characters of the key's sha256, never the key |
+| `condition` | `TEXT NOT NULL` | `database`: `answering`, `down`. `database_load`: `ok`, `high`. `openrouter_credit`: `answering`, `out_of_credit` |
+| `since` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves only when the condition changes |
+| `detail` | `JSONB NOT NULL DEFAULT '{}'` | `database`: `tier` (`shared` or `local_fallback`) and the reason, or on recovery the down period; `database_load`: `db_secs_per_hour` and the report detail |
+| `affects_sessions` | `BOOLEAN NOT NULL` | True for `database` and `openrouter_credit`, false for `database_load` |
+| `checked_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Moves on every observation |
+
+### `state.session_toggle_freezes`
+
+The feature toggles a session got at its first request (`20261211100005_state_session_toggle_freezes.sql`),
+recorded once: `insert_toggle_freeze` uses `ON CONFLICT (session_uuid) DO NOTHING`, so the first
+insert wins.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_uuid` | `UUID PRIMARY KEY` | No foreign key: the insert runs before capture has written the session |
+| `machine_uuid` | `UUID NOT NULL` | The machine that froze it; no foreign key |
+| `boot_id` | `BIGINT` | The boot that froze it |
+| `version` | `BIGINT` | The settings version in force at the freeze |
+| `toggles` | `JSONB NOT NULL` | The eight session toggles and the session-scoped setting rows (`feature_rows`), `feature_toggles::freeze::FrozenToggles` |
+| `frozen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Indexes:** `idx_session_toggle_freezes_machine_frozen` `(machine_uuid, frozen_at)`, for the boot load of
+this machine's last 30 days. The retention sweep deletes rows older than 30 days.
+
+### `state.settings_in_force` (view)
+
+`20261211100011_state_settings_in_force_view.sql`. Every setting and toggle as each machine has it
+configured: one row per machine (from `projects.machines` and `config.machine_settings`) and key.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `kind` | `kind` is `setting` or `toggle` |
+| `key`, `value` | A toggle's value is its `enabled` as JSON |
+| `source` | `machine` (a `config.machine_settings` row, which wins) or `shared` |
+| `changed_at`, `changed_via`, `changed_by`, `build_sha` | From the newest `config.change_log` row for the subject (`<key>@<machine>` for a machine row) |
+
+Keys with no row read their compiled default and are not listed; whether a key applies live or on
+restart is added by the reader from `SETTINGS_META`. Read by `mike print-config` and by
+`state.mike_now` (the spend ceiling).
+
+### `state.worker_roles` (view)
+
+`20261211100012_state_worker_roles_view.sql`. One row per `llm.worker_leases` row, plus one per role
+that some up machine knows and nobody leases. Columns: `role`, `holder_machine`, `heartbeat_at`,
+`heartbeat_age_secs`, `lease_fresh` (the heartbeat is within the holder record's
+`lease_timeout_secs`, or 180 s with no record), `status`, `worker`, `last_skip`, `quiet_until`.
+`status` is the first match of `retired`, `holder_down`, `build_predates_state`, `stopped`, `off`,
+`quiet_on_schedule`, `running`; a role with no lease reads `off` or `held_by_nobody`. The rules are
+in [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-mike-state-records-what-each-running-mike-has-loaded-runs-and-depends-on).
+
+### `state.openrouter_credit` (view)
+
+`20261211100013_state_openrouter_credit_view.sql`. Per key scope, the newest `openrouter_credit` row
+from any machine (by `checked_at`): `scope`, `observed_by`, `observed`, `since`, `checked_at` and
+`condition`, which is `out_of_credit` only while that newest row says so and is under 15 minutes
+old, and `unknown` after.
+
+### `state.machine_links` (view)
+
+`20261211100014_state_machine_links_view.sql`. One condition per machine and LLM link, listed when
+the machine has a `state.llm_links` row for it or a capability the link needs. First match wins:
+`logged_out`, `no_key` or `unreachable` (a needed `projects.machine_capabilities` row is not ok),
+`out_of_credit` (an OpenRouter link whose scope is out of credit), `usage_limited`, `breaker_open`,
+`backing_off`, `answering` (no failures), `unknown`. Also carries `failed_capability`,
+`capability_detail` and the link's `failures`, `failing_since`, `open_until`, `hold_until`,
+`timeout_streak`, `updated_at`.
+
+### `state.mike_now` (view)
+
+`20261211100015_state_mike_now_view.sql`. One row per machine with a boot, for its newest boot. Read
+through `PersistHandle::read_mike_now` (`store/persistence/state/mike_now.sql`) by the
+`mike_state` cache, `mike doctor`, `mike print-config` and `mike migrate-check`.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `name`, `up`, `up_basis` | From `state.machine_now` |
+| `boot_id`, `boot_generation`, `build_version`, `build_sha`, `started_at`, `stopped_at`, `heartbeat_at`, `db_tier` | The newest boot |
+| `binary_migration_max` | The boot's `migration_version` |
+| `ledger_max`, `ledger_ahead` | The newest successful `_sqlx_migrations` version, and whether it is above the binary's |
+| `settings_version`, `settings_loaded_at`, `generation_now`, `settings_behind` | The loaded version against the current `settings_in_force` generation |
+| `restart_pending`, `listener`, `listener_since`, `last_notice_at`, `feed`, `feed_since`, `known_roles`, `expected_workers` | From the boot row |
+| `role_counts` | JSONB, status → number of roles this machine holds |
+| `links` | JSONB array of `state.machine_links` rows |
+| `dependencies` | JSONB array of `state.dependencies` rows; an `openrouter_credit` row also carries `effective`, from `state.openrouter_credit` |
+| `limiter_windows` | JSONB array of `state.llm_limiter_windows` rows |
+| `spend_today`, `spend_today_usd` | Today's (UTC) `llm.daily_spend` per role and in total, for the whole database (it has no machine) |
+| `spend_ceiling_usd` | `llm.daily_spend_ceiling_usd` as configured for the machine, NULL when the default applies |
+
+`ledger_ahead` and `settings_behind` are NULL for a boot of a build that does not record the fact.
+
+### `state.session_context_reports`
+
+Added by `20261213100006_state_session_context_reports.sql` (#626). A client's report that a session's
+context was compacted or cleared, stored once. Written by `PersistHandle::record_context_start`
+(`store/persistence/session_state/contexts.rs`) with `ON CONFLICT (session_id, event_id) DO NOTHING`, so
+a resent report changes nothing. No production code calls it yet; tether's reports come with #631.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `event_id` | `UUID NOT NULL` | The client's id for the event, kept across retries; unique with `session_id` (`session_context_reports_event_key`) |
+| `cause` | `TEXT NOT NULL` | CHECK `compacted`, `cleared` |
+| `at` | `TIMESTAMPTZ NOT NULL` | The client's time of the event |
+| `reporter` | `TEXT NOT NULL` | CHECK `tether` |
+| `received_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+### `state.session_contexts`
+
+Added by `20261213100007_state_session_contexts.sql` (#626). One row per context of a session: the first
+one, each compaction, each clear. Written by `session_state::first_sight::apply` inside `admit` (the
+`first` row), and by `record_proxy_compaction` and `record_context_start`, both under the advisory lock
+`hashtextextended('state.session_contexts', session_id)` and both ending in the reconcile that matches
+client reports to proxy sightings (`session_state::contexts::assign`). Created empty.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `began_at` | `TIMESTAMPTZ NOT NULL` | When the context began: `first_seen` for `first`; for a proxy sighting `proxy_began_at`, or the earlier of the matched report's time and `sighted_at`; for an unmatched report its time |
+| `cause` | `TEXT NOT NULL` | CHECK `first`, `compacted`, `cleared` |
+| `summary_sha256` | `BYTEA NULL` | SHA-256 of the compaction summary the proxy saw; compared within one session's rows under the lock, not indexed |
+| `root_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request that opened with the summary |
+| `proxy_began_at` | `TIMESTAMPTZ NULL` | Completion of the session's last main-lane request before `root_request_id`, else `first_seen` |
+| `sighted_at` | `TIMESTAMPTZ NULL` | When the held stage first saw the request with the summary |
+| `report_id` | `BIGINT NULL` | FK → `state.session_context_reports(id)` ON DELETE SET NULL; the report that confirms this row |
+| `client_reported_at` | `TIMESTAMPTZ NULL` | That report's `at` |
+| `reported_by` | `TEXT NOT NULL` | CHECK `proxy`, `tether`, `first_sight`: who wrote the row first |
+
+**Indexes:** `session_contexts_report_key` UNIQUE on `report_id WHERE report_id IS NOT NULL`;
+`session_contexts_session_began_idx` on `(session_id, began_at DESC, id DESC)`;
+`session_contexts_root_request_idx` on `root_request_id WHERE root_request_id IS NOT NULL`.
+
+**Function:** `state.current_context(p_session_id bigint) RETURNS SETOF state.session_contexts`, STABLE,
+`ROWS 1`: the row that began last, the higher id on a tie. Read by `PersistHandle::current_context` and
+`current_context_of`, and by `record_lessons.sql`, `record_topics.sql` and `record_lesson_holdings`. A
+session with no row reads as one context.
+
 ---
 
 ## Domain: `runtime`
@@ -300,6 +945,13 @@ deletions and cascades; these are logical limits, not a physical Postgres disk-s
 One row per session, cascading on session deletion. Stores runtime, source provenance,
 independently ordered lifecycle/control/model/usage facts and nullable token counts.
 No prompt, tool input, tool output or response text is retained.
+
+It stays the runtime's record of what it observed, written by `observation_write::apply` through
+`upsert_session.sql`. The facts every client has (client, version, model, context window, a terminal
+lifecycle) also live on `sessions.sessions`: migration `20261213100011` copied the existing rows there,
+and `apply` copies them in the observation's own transaction (`copy_runtime_session_facts`,
+`follow_runtime_lifecycle`), never clearing a value the session row holds. `runtime.session_activity()` has no reader since #626 and is dropped by its
+third change.
 
 ### `runtime.observation_receipts`
 
@@ -350,6 +1002,8 @@ Unique `(runtime_kind, durable_key)`. Identical retries are unchanged; conflicti
 are rejected. Existing Claude sessions do not need a namespace backfill.
 
 ### `runtime.threads`
+
+`trg_runtime_threads_row_changed` (`20261120166900_runtime_threads_row_changed.sql`) publishes `{table: "runtime_threads", id: provider_thread_id, session_id, op}` on `proxy.row_changed` for each new row. The mail outbox worker waits for it while no Codex thread is bound: the outbox carries only mail to or from a Codex session, and a binding is written once per Codex thread.
 
 | Column | Definition / purpose |
 |---|---|
@@ -704,13 +1358,22 @@ Runtime CRUD, DB-only (authored via the inspect API / MCP `*_filter_rule` tools;
 | `source_id` | `BIGINT NOT NULL` | FK → `rules.sources(id)` |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
-| `project_path` | `TEXT NULL` | NULL = global rule (fires on every request); non-NULL = scoped rule (fires only when the request's project path matches exactly) |
+| `project_path` | `TEXT NULL` | The scoped project's display key, still written for binaries that read it. Scope is decided by `project_id` |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
 | `sort_order` | `INTEGER NOT NULL DEFAULT nextval('rules.rules_sort_order_seq')` | Operator-controlled application order (ascending). Consumers order by `(sort_order ASC, id ASC)` — duplicates are permitted by design (no UNIQUE, to allow swap/reorder UPDATEs) |
 | `trigger_token` | `TEXT NULL` | `lazy_section`/`inject_reminder` rules only: token (e.g. `!!CHROME!!`) whose appearance in assistant text re-injects the associated content as a `<system-reminder>`. NULL for every other kind |
 | `inject_text` | `TEXT NULL` | For `lazy_section` rules: overrides the re-injected content when `trigger_token` fires, instead of the extracted section text. NULL falls back to extracting the section from the request body |
 | `title` | `TEXT NULL` | Operator-authored display name for the rule. NULL when unset — consumers derive a fallback title from `kind`/`value`/`action` instead. Empty string is never stored; the API normalizes it to NULL |
 
 **Trigger:** `trg_filter_rules_row_changed` — on `rules.rules`; NOTIFY `proxy.row_changed`
+
+**Project state triggers:** `trg_rules_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs
+`projects.reconcile_scope_row()`, which sets `project_id` from the path for a writer that knows only the path.
+The migration filled `project_id` the same way for existing rows. `trg_rules_generation_ins` / `_del` (once per
+statement that changed rows) and `trg_rules_generation_upd` (per row that changed) bump the `filter_rules` row
+of `memory.change_generations`, and each process's `FilterService` reloads the table when it moves.
+
+**Index:** `rules_project_id` on `project_id` (partial: not null).
 
 ### `rules.volatile_line_patterns`
 
@@ -758,7 +1421,12 @@ Enum text columns from earlier versions (`method`, `status`, `turn_type`, `turn_
 (`method_id`, `status_id`, `turn_type_id`, `turn_origin_id`). Error text moved to `requests.errors`.
 
 `operator_turn_id` is the canonical turn-membership fact, stamped by the Rust classifier when a turn is opened
-or extended. `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
+or extended. A `subagent` request with a `claude_code_agent_id` takes the turn of the request that dispatched its
+agent and stays NULL until that dispatch's result names the agent; a `subagent` or `workflow_subagent` request of an
+agent a Workflow script started takes the turn of the request whose Workflow call carries the same
+`claude_code_prompt_id`. A side call that carries an agent's `claude_code_agent_id` (`agent_label_sidecar`, an agent's
+`web_fetch_sidecar`) takes its agent's turn the same way; migration `20261205100100` moved the ones stamped before.
+Only a request without an agent id takes the turn open at its time (#637). `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
 in a trailing `ALTER TABLE` block (see FK Cycle section below).
 
 `predecessor_request_id`, `predecessor_rule_id` and `request_number` are materialised at capture — an `UPDATE`
@@ -772,7 +1440,18 @@ recomputes the predecessor live from the same lineage rule. The predecessor is c
 rule applies (`lane_fallback`, a guess): the latest earlier request in the lane, scoped for a `subagent` or
 `workflow_subagent` row to the same `agent_instance_id`, never a main-thread request for a subagent without an
 instance. `none` means no candidate. This is a different fact from the dispatching primary request the listing
-exposes as `dispatch_request_id`. Historical rows were populated by the one-shot `mike backfill-predecessors`
+exposes as `dispatch_request_id`.
+
+The same step decides which of the request's messages are already stored, so the bridge reuses their
+`messages.messages` rows instead of inserting copies. A request compared with a predecessor (`lane_fallback`
+without `thread`, `thread_restart`) reuses the messages of the predecessor's whole conversation
+(`chain_bridge.rs`: the predecessor and every request it reaches back through `thread_link`), not only the
+predecessor's own bridge rows, which for a continuation hold only its new messages. Every request also reuses
+the messages its session stored in its latest requests (`fetch_session_known_messages` in `reads.rs`: the
+latest 32 requests for continuations and full resends, 512 for `thread_start` and `thread_restart`, which are
+rare and repeat the session's opening and older turns). Messages are never matched across sessions. Until
+2026-11-24 a full resend whose predecessor was a continuation, a new thread and a side call stored their
+messages again; the Wright check `repeated_messages` reports a rule that stores repeats again. Historical rows were populated by the one-shot `mike backfill-predecessors`
 command; the columns are NULL on rows that never took the snapshot path, and `predecessor_rule_id` is NULL on
 every row captured before 2026-11-17.
 
@@ -804,11 +1483,12 @@ every row captured before 2026-11-17.
 | `correction_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential |
 | `agent_instance_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `agents.instances(id)` ON DELETE SET NULL |
 | `operator_turn_id` | `BIGINT NULL` | Plain bigint; FK added via ALTER (see FK Cycle) → `memory.operator_turns(id)` ON DELETE SET NULL |
-| `claude_code_agent_id` | `TEXT NULL` | Captured `x-claude-code-agent-id` header; present only on workflow sub-agent requests. Unindexed — low cardinality per session, not a join key |
+| `claude_code_prompt_id` | `TEXT GENERATED ALWAYS AS (...) VIRTUAL` | The `x-claude-code-prompt-id` header read from `request_headers` (`20261205060300`); the operator prompt the request serves. A Workflow-started agent carries its launching prompt's id. Not indexed: reach it through a request id or the session's Workflow calls |
+| `claude_code_agent_id` | `TEXT NULL` | Captured `x-claude-code-agent-id` header, sent on every sub-agent request (Agent- and Workflow-started) and on agent label side calls. Matched within a session to `agents.dispatches.worker_producer_id`; not indexed, the session index narrows the rows first |
 | `predecessor_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; self-referential. Preceding request in the same session/agent-instance chain |
 | `predecessor_rule_id` | `SMALLINT NULL` | FK → `requests.predecessor_rules(id)` (`thread_link`=1, `thread_start`=2, `lane_fallback`=3, `none`=4): which rule chose `predecessor_request_id`. NULL on rows captured before 2026-11-17 |
 | `request_number` | `BIGINT NULL` | 1-based session-chronological ordinal, ordered by `(created_at, id)` |
-| `transformation_manifest` | `JSONB NULL` | Opaque per-request `TransformationManifest` (`crates/mike-base/src/wire/manifest.rs`): ordered original→sent deltas keyed by SHA256 + byte ranges, never content bytes. Unindexed — read whole per request, never filtered on |
+| `transformation_manifest` | `JSONB NULL` | Opaque per-request `TransformationManifest` (`crates/mike-base/src/wire/manifest.rs`): ordered original→sent deltas keyed by SHA256 + byte ranges, never content bytes. Each stage entry run by `pipeline::run` carries `duration_us`, the time that stage took on the request path (absent on rows before 2026-12-02 and for the steerer drain). Unindexed — read whole per request, never filtered on |
 
 **Indexes:**
 - `brin_requests_created_at`: `created_at` BRIN(32)
@@ -847,6 +1527,21 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `request_body_size` | integer |
 | `request_envelope` | bytea |
+
+Columns of the sent (upstream) body, added by `20261123170000_requests_sent_content.sql`. The sent
+body is stored as content, never as byte offsets into `request_body`, so it rebuilds after
+`request_body` is cleared (`store/persistence/sent_content/`):
+
+| Column | Definition | Purpose |
+|---|---|---|
+| `sent_envelope` | bytea NULL | Set only when the sent body differs from the original outside `messages`: the sent body with its top-level `messages` array emptied, and its `tools` array emptied when the sent tools are byte-identical to the original's. An empty `tools` array is filled from `requests.tools`; tools mike changed stay inline (an emptied tools array is written `[ ]` so it is not refilled). NULL means the sent envelope is `request_envelope`. |
+| `sent_message_count` | integer NULL | Set when the sent body has a different number of messages from the original; `requests.sent_messages` then holds every sent message. CHECK `>= 0` (NOT VALID). |
+| `sent_patch_start`, `sent_patch_end`, `sent_patch_bytes` | integer, integer, bytea | Legacy: an envelope byte patch into `request_body`. No longer written; read only for rows with no content-level sent data (`mike backfill-sent-content` converts rows that still have `request_body`). `requests.deltas.sent_patch_*` is the per-message half, also legacy. |
+
+The sent body is read as: the original messages (from `requests.messages`) with the
+`requests.sent_messages` rows replacing theirs at the same ord (or exactly the
+`sent_message_count` rows of `requests.sent_messages`), spliced into `sent_envelope` (or
+`request_envelope`), tools from `requests.tools` when the envelope's `tools` array is empty.
 
 ### `requests.methods` (vocab)
 
@@ -954,7 +1649,30 @@ Ordered FK bridge per request. One row per `(request, ord)` pair. The content SH
 
 **Indexes:**
 - `idx_request_messages_request_id`: `request_id` (BTree)
-- `idx_request_messages_message_id`: `message_id` (BTree)
+- `idx_request_messages_message_request`: `(message_id, request_id)` (BTree); the first entry of a message is the request that stored it (Wright's `repeated_messages`). Replaced `idx_request_messages_message_id` in `20261205120000`/`20261205120001`
+
+---
+
+### `requests.sent_messages`
+
+Added by `20261123170100_requests_sent_messages.sql`. One row per sent message whose content or
+`cache_control` differs from the original message at the same ord, or one row per sent message when
+`requests.requests.sent_message_count` is set. Written at capture from the in-memory original and
+sent bodies (`sent_content/live.rs`) or by `mike backfill-sent-content` from `request_body` plus the
+legacy patches. Bodies go through the same canonical, `cache_control`-stripped form and dedupe as
+`requests.messages`, reusing the request's own or its predecessor's message rows by id.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `request_id` | `BIGINT NOT NULL` | FK → `requests.requests(id)` ON DELETE CASCADE |
+| `ord` | `INTEGER NOT NULL` | Position in the sent body's message list (CHECK >= 0) |
+| `message_id` | `BIGINT NOT NULL` | FK → `messages.messages(id)` |
+| `cache_control` | `JSONB NULL` | The sent message's `cache_control` placements, same shape as `requests.messages.cache_control` |
+
+**Primary key:** `(request_id, ord)`
+
+**Indexes:**
+- `idx_sent_messages_message_id`: `message_id` (BTree); the orphaned-message sweep checks it
 
 ---
 
@@ -1102,12 +1820,12 @@ Durable evidence that a response-replacing path ran: one row per decision, keyed
 survives a request row that was never persisted (fallback id), and by request when one exists.
 Before it, the only proof a weasel intercept fired was a log line. Written by
 `PersistHandle::insert_response_intercept` (`store/persistence/response_intercepts.rs`) from the
-weasel intercept and proxy-declared-tool paths (`weasel_intercept/`). No REST route, MCP tool or
+weasel intercept (`weasel_intercept/`). No REST route, MCP tool or
 worker reads it yet; only the e2e test `weasel_intercept_evidence.rs` does.
 
 `outcome`: `weasel_correction` (the streamed answer was discarded and a correction request sent;
-`subject` is the forbidden word), `proxy_tool_answer` (the proxy answered a proxy-declared tool
-call; `subject` is the tool name), `not_scanned_buffered` (intercept armed but the upstream
+`subject` is the forbidden word), `proxy_tool_answer` (no longer written: mike declares and answers no tool of its own; the CHECK still allows it for old rows, whose
+`subject` is the tool name), `not_scanned_buffered` (intercept armed but the upstream
 response was not an event stream, so no scan ran; `subject` NULL).
 
 | Column | Type | Purpose |
@@ -1116,7 +1834,7 @@ response was not an event stream, so no scan ran; `subject` NULL).
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request whose response was replaced or left unscanned, NULL when it was never persisted or has been deleted |
 | `outcome` | `TEXT NOT NULL` | CHECK `IN ('weasel_correction', 'proxy_tool_answer', 'not_scanned_buffered')` |
-| `subject` | `TEXT NULL` | The forbidden word or tool name; NULL for `not_scanned_buffered` |
+| `subject` | `TEXT NULL` | The forbidden word (the tool name on old `proxy_tool_answer` rows); NULL for `not_scanned_buffered` |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Indexes:**
@@ -1237,6 +1955,7 @@ the `token_usage` JSONB at write time, so per-turn sums are `SUM(col)` instead o
 **Indexes:**
 - `idx_request_responses_request_id`: `request_id` (BTree)
 - `idx_request_responses_completed_at`: `completed_at` BRIN
+- `idx_responses_completed_at`: `completed_at` (BTree, `20261120160000`) — the unscoped `find_text` response scan reads the responses that completed in its window; heap pages are reused, so the BRIN index cannot narrow a recent range
 - `idx_request_responses_stop_reason`: `stop_reason_id WHERE NOT NULL` (BTree partial)
 - `idx_request_responses_upstream_request_id`: `upstream_request_id WHERE NOT NULL` (BTree partial)
 - `idx_responses_upstream_message_id`: `upstream_message_id INCLUDE (request_id) WHERE NOT NULL` (BTree partial) — resolves a body's `thread.previous_message_id` to the request that answered it
@@ -1452,6 +2171,8 @@ are NOT generated columns or triggers. This keeps the path extraction logic evol
 - `idx_tool_uses_file_path`: `file_path WHERE NOT NULL` (BTree partial) — file-touch queries
 - `idx_tool_uses_bash_command_trgm`: GIN trgm on `(input->>'command') WHERE tool_name='Bash'` — command search
 
+**Trigger:** `trg_tool_uses_checkout_edits` — AFTER INSERT of an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` call whose `file_path` starts with `/`; NOTIFY `proxy.row_changed`, table `checkout_edits`, constant payload (`20261123120000`). The change-record supervisor waits for it, since such an edit can add a folder to the checkouts it watches. A conflicting insert (`ON CONFLICT DO NOTHING`) sends nothing.
+
 ---
 
 ### `tools.results`
@@ -1561,22 +2282,30 @@ on `agent_id` prevents retiring an agent from silently deleting dispatch history
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `tool_use_id` | `BIGINT NOT NULL` | FK → `tools.uses(id)` ON DELETE CASCADE |
 | `agent_id` | `BIGINT NOT NULL` | FK → `agents.agents(id)` ON DELETE RESTRICT |
+| `worker_producer_id` | `TEXT NULL` | The `agentId` the Agent tool result names; equals the worker requests' `claude_code_agent_id` |
 
 **Indexes:**
 - `idx_agent_dispatches_agent_id`: `agent_id` (BTree)
+- `idx_agent_dispatches_worker_producer_id`: `worker_producer_id WHERE NOT NULL` (BTree partial, `20261205060200`)
+
+**View `agents.instance_dispatch_pairs`** (`20261205060201`, #636): each Agent dispatch with the `subagent` instance whose
+first request's `claude_code_agent_id` equals its `worker_producer_id` (the oldest instance when an agent id has several);
+columns `session_id`, `dispatch_id`, `agent_id`, `instance_id`. Filter by `session_id`.
 
 ---
 
 ### `agents.instances`
 
 Tracks the lifecycle of each spawned sub-agent. One row is created when a `subagent` or `workflow_subagent`
-request arrives with no instance to reuse; the post-turn job later links the Agent dispatch to it. `first_request_id` is a real FK ON DELETE SET NULL (not a soft reference).
+request arrives with no instance to reuse, and is linked to the Agent dispatch whose `worker_producer_id` equals its first request's
+`claude_code_agent_id`, at creation or by the post-turn job (#636). Migration `20261205060202` re-paired instances that
+had been paired by row order and removed the stand-in instances (no first request, no requests) that lost their dispatch. `first_request_id` is a real FK ON DELETE SET NULL (not a soft reference).
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
-| `dispatch_id` | `BIGINT NULL` | FK → `agents.dispatches(id)` ON DELETE CASCADE. NULL until the post-turn job links the Agent dispatch to an instance capture created; always NULL for `workflow_subagent` |
+| `dispatch_id` | `BIGINT NULL` | FK → `agents.dispatches(id)` ON DELETE CASCADE. NULL until the worker's agent id is matched to a dispatch; always NULL for `workflow_subagent` |
 | `agent_id` | `BIGINT NULL` | FK → `agents.agents(id)` ON DELETE SET NULL |
 | `subagent_persona` | `TEXT NULL` | Persona string from the first request |
 | `first_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL |
@@ -1639,7 +2368,11 @@ worker closes a still-running job from the last line of its output file
 
 Added by `20260923200000_work_item_attention.sql`. A raise-once ledger of the conditions the
 work-registry worker finds in a session's work ledger (`work_items/attention.rs::assess`): kinds
-`result_lost`, `agent_silent`, `landed_polling`, `stalled_wait` and `main_idle_with_open_work`. One
+`agent_silent` and `landed_polling`, each with the agent id as its subject, so a session hears
+about one agent once. Rows of the retired kinds `result_lost`, `stalled_wait` and
+`main_idle_with_open_work` (raised until 2026-12-08) stay as history: Claude Code itself wakes
+the main thread when a background job ends and resumes the subagent that owns it, so those kinds
+contradicted what the session was told and woke sessions that were waiting correctly. One
 row per `(session, kind, subject)`, upserted by `work_item_attention_record.sql`; the worker
 (`work_registry_worker/delivery.rs`) mails the session once through the mailbox, retrying with
 exponential backoff up to six attempts (`20261007100100_work_item_attention_delivery_attempts.sql`),
@@ -1834,6 +2567,7 @@ reproducibility metadata for the periodic sweep over closed, `unknown`-outcome t
 - `operator_turns_judge_queue_idx`: `(closed_at, id) WHERE judge_queued_at IS NOT NULL` (BTree partial) — the live judge claim and backlog count start here; `judge_queued_at` is set by the turn-facts upsert when a turn becomes judge-eligible and cleared when a matching live verdict lands or the turn fails permanently
 - `idx_operator_turns_closed_at`: `closed_at WHERE closed_at IS NOT NULL` (BTree partial) — live judge window
 - `idx_operator_turns_search_tsv`: `search_tsv` (GIN) — full-text search
+- `idx_operator_turns_project_search_tsv`: `(project_id, search_tsv)` (GIN, `btree_gin`): one project's turns matching a word, for the knowledge search
 
 ---
 
@@ -1874,6 +2608,8 @@ answers `holdout` or `dev` for a turn from a stable hash of its id, so a turn st
 a split between runs.
 
 ### `eval.rejudge_runs`
+
+Every insert, update and delete publishes `proxy.row_changed` (table `rejudge_runs`, `20261120166400`), so both judge workers look for an active run again only after a run row changed.
 
 The D9 history re-judge: `bundle_id`, `window_since`, `window_until`, `daily_call_cap`, `status` (`queued`, `running`, `done`, `cancelled`), `estimated_calls`, `estimated_usd`, `created_by`, and timestamps. A unique partial index allows one queued or running run. Progress and cost are read from `memory.turn_verdicts` at request time.
 
@@ -1936,7 +2672,7 @@ Seeded rows: `prompt`(1) `assistant`(2).
 ### `memory.lessons`
 
 Operator/agent-authored memory entries scoped to a project. Pulled by `recall_project_context`. `kind_id`,
-`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL.
+`stage_id`, `source_id`, `archived_reason_id` are FK lookups. `request_id` is a real FK ON DELETE SET NULL. Inserts and deletes publish `proxy.row_changed` (table `lessons`), and an update publishes only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed, because usage-count updates change nothing the lesson worker filters on (`20261120166400_learning_row_changed.sql`; `memory.lesson_shape_findings` publishes to the same table).
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -1992,7 +2728,7 @@ Operator/agent-authored memory entries scoped to a project. Pulled by `recall_pr
 - `idx_lessons_injectable_project`: `(project_id, agent_id, stage_id, created_at DESC) WHERE stage IN (2,3) AND NOT archived AND project IS NOT NULL` (BTree partial)
 - `idx_lessons_embedding`: `embedding vector_cosine_ops WHERE NOT NULL` HNSW m=16 ef=64 — semantic lesson recall
 - `idx_lessons_topic`: `(project_id, topic) WHERE topic IS NOT NULL AND archived_at IS NULL` (BTree partial) — exact-match topic recall
-- `idx_lessons_text_tsv`: `to_tsvector('english', text)` (GIN expression index, created concurrently by `20261110110002_lessons_text_search_index.sql`) — the knowledge search's lesson branch asks it for matching lessons instead of scanning every lesson
+- `idx_lessons_search_tsv`: GIN over the stored `search_tsv` (`GENERATED ALWAYS AS (to_tsvector('english', text)) STORED`), both added by `20261120100000_knowledge_search_stored_tsv.sql` in place of the expression index `idx_lessons_text_tsv` — the knowledge search's lesson branch matches and ranks lessons on the stored vector
 
 ---
 
@@ -2394,8 +3130,12 @@ Added in `20261117160000_lesson_holdings.sql`. Which lesson, at which revision, 
 the `session_lessons` stage never injects a lesson the session holds, across restarts. Written by
 `record_lesson_holdings` (`store/persistence/lesson_injections/holdings.rs`) from `POST
 /api/lessons/for-prompt` (route `mod`) and from the stage (`proxy` when it injects, `body` for a lesson tag
-it sees in a request); a client `refresh` deletes the session's rows (`forget_lesson_holdings`). Read at
-startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage checks.
+it sees in a request); a client `refresh` changes no holding (a compaction makes the lessons offerable again through the context record). Read at
+startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage and the
+client route's selection check. A lesson the proxy injected counts as held only while the session's current
+thread root holds the block that carried it (`block_source`, `block_sha256`, added in
+`20261205060100_lesson_holdings_carrier_block.sql`, temet-ai/mike#617); after a compaction it may go again.
+Rows with no block (routes `mod` and `body`) count as held until the revision changes or the client refreshes.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2403,7 +3143,9 @@ startup by `recent_lesson_holdings` (the last seven days) into the in-memory rec
 | `lesson_id` | `BIGINT NOT NULL` | FK `memory.lessons(id)` ON DELETE CASCADE; part of the primary key |
 | `revision` | `INTEGER NOT NULL` | The lesson's revision the session holds |
 | `route` | `TEXT NOT NULL` | CHECK `IN ('mod', 'proxy', 'body')` |
-| `held_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the held revision changes |
+| `held_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Set again when the held revision or block changes |
+| `block_source` | `TEXT NULL` | Source attribute of the block that carried a proxy-injected lesson |
+| `block_sha256` | `TEXT NULL` | SHA-256 of that block's trimmed inner text, as `requests.injected_blocks.content_sha256` |
 
 **Indexes:**
 - primary key `(session_uuid, lesson_id)`
@@ -2420,8 +3162,10 @@ triggers fire only when a watched value really changed, so no-op writes (re-proj
 nothing, `last_seen` bumps) leave the counters alone. `memory.bump_change_generation()` is the trigger
 function; its arguments name the rows to bump. Read by `store/persistence/lessons/injectable.rs` (the
 `lessons` row, together with a count of lessons past `expires_at`, since a lesson can leave the injectable
-set by time without a write), `lessons/vectors.rs` (`lessons`) and `project_knowledge/session_scope.rs`
-(`session_projects`).
+set by time without a write), `lessons/vectors.rs` (`lessons`) and the change-record watch
+(`change_record/watch/working.rs`, `session_projects`). The proxy's lesson snapshot keys its lessons by
+project id and holds no map of sessions to project paths: a request's project comes from the request
+signals, so the snapshot follows only the `lessons`, `skill_installs` and `agents` rows.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2432,17 +3176,55 @@ set by time without a write), `lessons/vectors.rs` (`lessons`) and `project_know
 Seeded rows: `lessons`, `session_projects`; `thread_cards` and `thread_card_sources` are added by
 `20261109170000_thread_cards.sql`. `thread_card_sources` is read every 10 s by the memory-keeper card
 worker (`store/persistence/work_threads/cards/scan.rs`); `thread_cards` tells each machine's card
-snapshot to reload.
+snapshot to reload. `skill_installs` and `agents` are added by
+`20261123090000_skill_installs_and_agents_generations.sql`: the lesson worker keeps the topic-withheld
+lesson ids (`lessons`, `skill_installs`, `agents`) and the agent alias map (`agents`) until one of those
+rows moves (`PersistHandle::kept_while_named_generations_hold`, `generation_memo.rs`). `project_locations`,
+`recall_topics` and `filter_rules` are added by `20261209110003_project_state_generations.sql`; each
+process follows them through `project_state::refresh::follow_generation`, which wakes on the
+`change_generations` notice: `project_locations` reloads the `LocationIndex` and resumes owed
+re-placements, `recall_topics` reloads the live rows of `memory.recall_topics`, and `filter_rules`
+rebuilds the filter rule set.
+`settings_in_force` is added by `20261211100006_settings_in_force_generation.sql` (#629): the generation
+of the shared settings tables. A running mike records the generation it has loaded in
+`state.boots.settings_version` and is behind while that is below this row (`state.mike_now.settings_behind`).
 
 **Triggers that bump it:**
 - `lessons`: `trg_lessons_change_generation`/`_upd` on `memory.lessons`, `trg_lesson_relations_change_generation`/`_upd` on `memory.lesson_relations`, `trg_lesson_shape_findings_change_generation`/`_upd` on `memory.lesson_shape_findings`
 - `lessons` and `session_projects`: `trg_projects_path_change_generation`/`_upd` on `projects.projects` (insert, delete, change of `project_path`)
 - `session_projects`: `trg_sessions_project_change_generation`/`_del`/`_upd` on `sessions.sessions` (rows with a `location_uuid` or `project_resolution = 'operator'`; updates of `project_id`, `location_uuid`, `project_resolution`)
+- `skill_installs`: `trg_skill_installs_change_generation`/`_upd` on `memory.skill_installs` (insert, delete, a change of `project_id`, `folder`, `lesson_watermark` or `retired_at`)
+- `agents`: `trg_agents_change_generation`/`_upd` on `agents.agents` (insert, delete, a change of `name`, `persona_aliases` or `name_variants`)
 - `thread_cards`: `trg_thread_cards_change_generation`/`_upd` on `work.thread_cards` (insert, delete, and an update that changes `card`, `text`, `content_hash` or `refs`; advancing `source_max_at` or `built_at` alone does not bump it)
+- `project_locations`: `trg_locations_generation_ins`/`_del`/`_upd` on `projects.locations` (insert, delete, a change of `root_path`, `project_id` or `machine_uuid`, or `gone_at` turning NULL or non-NULL) and `trg_projects_locations_generation_upd` on `projects.projects` (a change of `merged_into_id`)
+- `recall_topics`: `trg_recall_topics_generation_ins`/`_upd`/`_del` on `memory.recall_topics` (once per statement that changed rows)
+- `filter_rules`: `trg_rules_generation_ins`/`_del` (once per statement that changed rows) and `trg_rules_generation_upd` (per row that changed) on `rules.rules`
+- `settings_in_force`: `trg_settings_in_force_generation`/`_upd` on `config.settings` (insert, delete, a change of `key` or `value`), `trg_machine_settings_in_force_generation`/`_upd` on `config.machine_settings` (insert, delete, a change of `machine_uuid`, `key` or `value`), `trg_feature_toggles_in_force_generation`/`_upd` on `config.feature_toggles` (insert, delete, a change of `key`, `enabled` or `operator_set`); migrations `20261211100007` to `20261211100009`. An equal-value upsert moves `updated_at` and bumps nothing
 - `thread_card_sources`: `trg_thread_card_candidates_card_sources` on `work.thread_card_candidates` (insert or delete, once per statement), `trg_threads_card_sources`/`_upd` on `work.threads` (any change), `trg_thread_state_card_sources`/`_upd` on `work.thread_state` (the state fields, `files` and `updated_at`; not the embedding columns), `trg_thread_log_card_sources`/`_upd` on `work.thread_log` (any change), `trg_thread_sessions_card_sources`/`_upd` on `work.thread_sessions` (insert, delete, a change of `contribution`; not `last_seen_at`)
 
 The same migration adds `idx_lessons_expires_at` on `memory.lessons (expires_at) WHERE expires_at IS NOT NULL`
 for the expiry count.
+
+---
+
+### `memory.recall_topics`
+
+Added in `20261209110010_recall_topics.sql`. The recall injector's answers for topics that matched no
+lesson, kept across restarts and shared between machines (`crates/mike-lessons/src/recall_injector/recall_topics/`).
+Each process holds the live rows in memory and answers from there on the request path; new answers are
+queued and written in the background. Readers keep a mapped answer 24 hours and an unmapped one 1 hour,
+and load at most 2,000 rows, newest first. A project merge moves the source project's rows to the target.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
+| `topic` | `TEXT NOT NULL` | The topic a session asked for |
+| `mapped` | `TEXT NULL` | The known topic it maps to; NULL is a negative answer (asked, nothing known) |
+| `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the answer was last written |
+
+**Primary key:** `(project_id, topic)`. **Index:** `recall_topics_seen` on `seen_at DESC`.
+**Triggers:** `trg_recall_topics_generation_ins` / `_upd` / `_del` bump the `recall_topics` row of
+`memory.change_generations` once per statement that changed rows.
 
 ---
 
@@ -2464,7 +3246,7 @@ route, score and chance `memory.supplied_items` copies for a card.
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE CASCADE; NULL for a control-arm session or a prompt that resolved to no thread |
 | `content_hash` | `TEXT NULL` | `work.thread_cards.content_hash` of the card supplied; not indexed |
 | `carrier` | `TEXT NOT NULL` | CHECK `tether`, `mod`, `proxy` |
-| `arm` | `TEXT NOT NULL` | CHECK `keeper`, `control` |
+| `arm` | `TEXT NOT NULL` | CHECK `keeper`, `control`; `control` rows are from the holdout that ended on 2026-12-04, and every new row is `keeper` |
 | `resolution` | `TEXT NOT NULL` | CHECK `one`, `several`, `none` |
 | `signals` | `JSONB NOT NULL DEFAULT '{}'` | The resolver signals behind the resolution |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -2477,29 +3259,36 @@ route, score and chance `memory.supplied_items` copies for a card.
 ### `memory.supplied_items`
 
 Added in `20261111170500_supplied_items.sql` (issue #164). One row per lesson or work-thread card
-supplied with a request, written from a task spawned right after the request id is minted
-(`lesson_delivery/supplied.rs`, called from `proxy/engine/capture_register.rs`; SQL
-`store/persistence/supplied_items/record_lessons.sql`, `record_cards.sql`). Lessons the proxy stage
-added come from the stage's injected ids; lessons the mike mod added are the `[lesson:<id>]` lines under
-its heading, tether's the `Lesson recorded from earlier sessions in this project [lesson:<id>]` lines;
-cards are the `[keeper:<hash>]` markers, in the client's body (mod or tether) or only in the forwarded
-body (proxy), joined to the newest `memory.keeper_supplies` row of the session with that `block_hash`.
-A client-added item is in every later request of the session, so it is recorded once per session and
-route, on the first request that carried it; a proxy-added item is recorded on each request. Read by
-`GET /api/supplied-items` (MCP `list_supplied_items`) and `/figures`, and by the overnight verdict pass.
+supplied with a request, and since #626 (`20261213100008`, validated by `20261213100009`) each recall topic, written
+from a task spawned right after the request id is minted (`lesson_delivery/supplied.rs`, called from
+`proxy/engine/capture_register.rs`; SQL `store/persistence/supplied_items/record_lessons.sql`,
+`record_topics.sql`, `record_cards.sql`). Lessons the proxy stage added come from the stage's injected
+ids; lessons the mike mod added are the `[lesson:<id>]` lines under its heading, tether's the `Lesson
+recorded from earlier sessions in this project [lesson:<id>]` lines; cards are the `[keeper:<hash>]`
+markers, in the client's body (mod or tether) or only in the forwarded body (proxy), joined to the newest
+`memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
+injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
+A client-added lesson or topic is in every later request of the context, so it is recorded once per
+session, route and item in each context (`state.current_context`): a row is skipped when one exists since
+the current context began, except on a request that starts a context or continues a thread, which
+records every client item it carries. A proxy-added item is recorded on each request, and no write adds a
+second row for its own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
+`/figures`, by the overnight verdict pass, which skips topic rows (`pending_verdicts.sql`), and at boot to
+restore the topics each session holds in its current context.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `request_id` | `BIGINT NOT NULL` | FK → `requests.requests(id)` ON DELETE CASCADE; the request that carried the item |
-| `item_kind` | `TEXT NOT NULL` | CHECK `IN ('lesson', 'card')` |
+| `item_kind` | `TEXT NOT NULL` | CHECK `supplied_items_kind_check` `IN ('lesson', 'card', 'topic')` |
+| `topic` | `TEXT NULL` | The recall topic; set exactly for a topic row (CHECK `supplied_items_topic_shape`) |
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; set exactly for a lesson |
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE SET NULL; a card's thread when it named one |
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
-| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether')` |
+| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons whose `lesson_routes.decided_at` is no later than the session's `first_seen`, so the rules file the session loaded already held them |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
-| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 for a lesson (no lesson holdout, deterministic ranker), the keeper arm share for a card; CHECK 0 to 1 |
+| `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
 | `supplied_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
@@ -2514,8 +3303,11 @@ Added in the same migration. One verdict per supplied item from the overnight pa
 `judge_lessons.quiet_*` window and only while no primary request came in during the idle period, up to 25
 items a tick every 10 minutes, model `judge_lessons.model`, LLM role `judge_worker`). An item is judged once
 its turn closed 30 minutes ago and its next genuine message is resolved, within 14 days of the supply.
-`used`: the turn acted on it; `corrected_anyway`: the operator corrected the turn on what it covered;
-`ignored`: no sign it was used, counted as a cost (`bytes_ignored` in `/api/supplied-items/figures`).
+`used`: the turn followed it; `came_back`: it was followed and the operator corrected the turn on what it
+covers; `corrected_anyway`: it applied, was not followed, and the operator corrected the turn on it;
+`ignored`: it applied and was not followed; `not_applicable`: what it covers did not come up, which counts
+neither for nor against a lesson. `/api/supplied-items/figures` counts the last two as a cost
+(`bytes_ignored`). Verdicts from before 2026-11-25 use `ignored` for both.
 `input_text` is the exact message sent to the model. `hand_verdict`, `hand_checked_by` and
 `hand_checked_at` hold a person's check of the weekly sample (`GET /api/supplied-items/hand-check?week=`,
 100 to 200 verdicts of that week chosen by `md5(id || week)`, with the agreement rate; written by
@@ -2524,7 +3316,7 @@ its turn closed 30 minutes ago and its next genuine message is resolved, within 
 | Column | Type | Purpose |
 |---|---|---|
 | `supplied_item_id` | `BIGINT PRIMARY KEY` | FK → `memory.supplied_items(id)` ON DELETE CASCADE |
-| `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'corrected_anyway', 'ignored')` |
+| `verdict` | `TEXT NOT NULL` | CHECK `IN ('used', 'came_back', 'corrected_anyway', 'ignored', 'not_applicable')` |
 | `rationale`, `evidence` | `TEXT NOT NULL` | The model's reason and the words that decided it |
 | `model`, `input_text` | `TEXT NOT NULL` | The model and the exact input |
 | `judged_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -2555,16 +3347,21 @@ its turn closed 30 minutes ago and its next genuine message is resolved, within 
 
 Added in migration `20260901000001_session_embeddings.sql`. One vector per session with embedded turns.
 Until the session judge writes a narrative overview, the vector is the L2-normalised mean of the session's
-`memory.operator_turn_chunks` embeddings (`source = 'centroid'`); once an overview exists, the vector is the
-overview's own embedding (`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`.
+`memory.operator_turn_chunks` embeddings made by the configured `embedding.model` (`source = 'centroid'`; chunks
+from any other model are left out); once an overview exists, the vector is the overview's own embedding
+(`source = 'overview'`). Both live in the same 768-dim space of the configured `embedding.model`, and the
+similarity reads (nearest sessions, pairwise, the project graph) compare only vectors with the same
+`embedding_model`.
 Keyed on `session_id uuid`, referencing `sessions.sessions(session_uuid)` — not the bigint surrogate `id`
 every other `memory.*` table FKs against — because every caller (the embed worker sweep, the two
 embedding-graph REST routes, the session judge) already holds the session's UUID.
 
 Staleness rule (enforced in Rust by `PersistHandle::list_sessions_needing_embedding`, not by a DB
-constraint): a session is **missing** when it has at least one embedded turn chunk and no row here, and
-**stale** when its row's `source_updated_at` is older than `GREATEST` of the session's
-`memory.session_chunk_marks.chunks_embedded_at` and `sessions.sessions.overview_generated_at`.
+constraint): a session with a chunk mark is **missing** when it has an overview or a chunk from the current
+model and no row here, **stale** when its row's `source_updated_at` is older than `GREATEST` of the session's
+`memory.session_chunk_marks.chunks_embedded_at` and `sessions.sessions.overview_generated_at`, and **from
+another model** when its row's `embedding_model` is not the current one. The sweep rebuilds a row from another
+model from the overview or the current model's chunks, and deletes it when the session has neither.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2588,6 +3385,8 @@ instead of aggregating every chunk on each pass. The statement-level trigger
 chunk writer; it never moves backwards. `session_chunk_centroid` reports this value as the newest chunk
 time, so the sweep records exactly what the staleness rule compares against.
 
+`trg_session_chunk_marks_row_changed` (`20261120167510_session_embedding_sources_row_changed.sql`) publishes `{table: "session_embedding_sources", id: <session id>, session_id: <session uuid>, op}` on `proxy.row_changed` when a mark is inserted or advanced (once per embedded turn; an upsert that would move it backwards updates nothing and stays silent). With `trg_session_overviews_row_changed` it is the notice the session vector sweep waits for after a pass that found no session owing a vector.
+
 | Column | Type | Purpose |
 |---|---|---|
 | `session_id` | `BIGINT PRIMARY KEY` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
@@ -2598,9 +3397,11 @@ time, so the sweep records exactly what the staleness rule compares against.
 ### `memory.project_embeddings`
 
 Added in migration `20260901000001_session_embeddings.sql`. One row per project: the L2-normalised mean of
-`memory.session_embeddings` across the project's sessions, with `session_count`. Recomputed by
+the project's `memory.session_embeddings` from the current `embedding.model`, with `session_count`. Recomputed by
 `PersistHandle::refresh_project_centroids` (one set-based `INSERT ... SELECT ... ON CONFLICT DO UPDATE`) for any
-project whose newest session vector is newer than this row, or that has none yet.
+project whose newest current-model session vector is newer than this row, whose row is from another model, or
+that has none yet; the same statement deletes a row from another model whose project has no current-model
+session vector. `sibling_projects` compares only rows with the same `embedding_model`.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2752,8 +3553,12 @@ update of a source that the kind's view still lists upserts the item with `needs
 it. The sweep (`pending_embeddings.sql`) reads only waiting, due items through `idx_knowledge_items_waiting`,
 reads their text from the kind's view by id, and `save_knowledge_embeddings`
 (`store/persistence/project_knowledge/items.rs`) clears `needs_embedding` unless the item changed again
-while it was embedded. `memory.reconcile_knowledge_items(kind)` adds items a trigger missed; the sweep's
-leader runs it when it takes the lease and then daily.
+while it was embedded. `memory.reconcile_knowledge_items(kind)` adds items a trigger missed and requeues items whose source is
+gone or moved project, in one statement that reads the kind's view once (`20261120160002`; it plans with
+`random_page_cost = 4`, since a full diff reads every source row); the sweep's leader runs it once per
+enabled kind, each kind its own statement, when it takes the lease and then daily. Statement-level triggers `trg_knowledge_items_row_changed_insert` and `_update` (`20261130100000`) send one
+`proxy.row_changed` notice (table `knowledge_items`, id the highest waiting item) for a statement that leaves an item
+waiting; the sweep reads `pending_embeddings.sql` again only after that notice or once the next waiting `ready_at` passes.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -2808,6 +3613,20 @@ count items and their embeddings per model.
 - `idx_knowledge_embedding_state_ready`: `model_key WHERE completed_at IS NOT NULL` (BTree partial, `20261102410002`) — the capped ready count after a model change
 - `idx_knowledge_embedding_state_reference`: `reference` (BTree, `20261115140000`) — the join of `guidance.sql`, `rerank_passages.sql` and the generic search arm
 - `idx_knowledge_embedding_state_search_tsv`: `search_tsv` (GIN, `20261115140000`)
+
+---
+
+### `memory.knowledge_upkeep`
+
+Created in `20261127021500_knowledge_upkeep.sql`. One row (`id = 1`): when the knowledge sweep last
+reconciled every knowledge kind with its source, on any machine. `reconcile_knowledge_items` writes it; the
+sweep reads it when its clock in memory is empty or expired (a new process, or a machine the
+`knowledge_embedding` lease has just moved to) and skips the reconcile while it is under 24 hours old.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `SMALLINT` | PK, `CHECK (id = 1)` |
+| `reconciled_at` | `TIMESTAMPTZ` | Time of the last full reconcile |
 
 ---
 
@@ -2883,6 +3702,10 @@ an event deletes its grade.
 | `used_references` | `TEXT[] NOT NULL` | Copy of the event's used references |
 | `plain_positions` | `INT[] NOT NULL` | 1-based position of each used reference in plain order, 0 = not among the candidates; same length as `used_references` |
 | `reranked_positions` | `INT[] NOT NULL` | The same after the top `rerank.candidates` are reordered by `rerank_score` |
+| `first_ten` | `JSONB NOT NULL DEFAULT '[]'` | CHECK array. The first ten results the search returned, in order: `{reference, position, query_score\|null, turn_score\|null, relevant\|null}` (`20261111170600_search_grades_all.sql`) |
+| `turn_prompt` | `TEXT NULL` | The asking turn's `user_prompt`; NULL when the request belongs to no turn |
+| `relevant_references` | `TEXT[] NOT NULL DEFAULT '{}'` | The `first_ten` references graded relevant; the tuner counts them with `used_references` |
+| `grader` | `SMALLINT NOT NULL DEFAULT 1` | Version of the grader that wrote the row (`20261202190000_search_grades_grader.sql`). 1: a first-ten result was scored only when the re-run found it; 2: each is scored from its own text. A row below the worker's version is graded again |
 
 **Indexes:** `idx_search_grades_graded_at`: `(graded_at)` (BTree) — the tuner's 14-day read.
 
@@ -2967,6 +3790,24 @@ Read by `PersistHandle::knowledge_project_health`, which returns one entry per p
 sources and a `lessons` object (`pending`: changes in `memory.lesson_file_changes` with no receipt at that
 location for the current version, so it includes conflicted ones; `conflicted`: rows in
 `memory.lesson_file_conflicts`).
+
+### `memory.knowledge_sources` (root kinds)
+
+Migration `20261209110011_knowledge_root_kinds.sql` derives a checkout source's root from its location, so a
+moved checkout needs no rewrite of its sources.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `root_kind` | `TEXT NULL` | CHECK `IN ('checkout', 'claude_memory', 'absolute')` |
+| `rel_root` | `TEXT NULL` | For `checkout`: the root relative to the location root; `''` is the root itself |
+| `memory_base` | `TEXT NULL` | For `claude_memory`: the machine's `<claude home>/projects`; the root is `memory_base/<projects.claude_project_dir(location root)>/memory` |
+
+An `absolute` source uses `root_path` as stored (a root outside the checkout, or a source with no location).
+`root_path` is still written for binaries that read it. `memory.knowledge_source_roots` (view: `source_uuid`,
+`effective_root`) gives the root each kind resolves to. `memory.classify_knowledge_root(location, root)` works
+out the kind from a row's shape; the trigger `trg_knowledge_sources_classify_root` (BEFORE INSERT OR UPDATE OF
+`root_path`, `location_uuid`) runs it through `memory.classify_knowledge_source_row()` for writers that do not set
+`mike.scope_writer = 'project_state'`, and the migration classified the existing rows the same way.
 
 ---
 
@@ -3064,6 +3905,11 @@ every project with seat launches, kept so knowledge search reads the seat tier t
 the function costs about 140 ms for the busiest project, over the read budget. Written only by
 `seat_memory/refresh.sql` (the `seat_memory_index` worker), which inserts new rows, updates
 changed ones and deletes rows the function no longer returns; unchanged rows are not written.
+A refresh recomputes only the seat sessions with a newer launch, fleet event, closed turn or
+built turn fact, together with every session of their runs (the sessions
+`memory.seat_sessions_touched` returns for the previous refresh's marks), through `memory.seat_memory(uuid[])`
+(about 2k blocks for a tick, against about 160k for a whole project); the worker runs one at
+least every 30 minutes and a full recompute of every seat session once a day.
 Read only by `search.sql` (kind `seat`). The rules for what enters the seat tier live in the
 function, not here.
 
@@ -3076,8 +3922,10 @@ Columns: the function's output (`item_kind`, `source_ref`, `session_uuid`, `sess
 `idx_seat_memory_items_search_tsv` (GIN on `search_tsv`).
 
 The same migration adds the `seat_memory_sources` row of `memory.change_generations`, bumped once
-per statement by `AFTER INSERT … FOR EACH STATEMENT` triggers on `launch.launches`,
-`launch.fleet_events` and `mailbox.messages`, and the `seat_memory_index` toggle key.
+per statement by `AFTER INSERT … FOR EACH STATEMENT` triggers on `launch.launches` and
+`launch.fleet_events`, and the `seat_memory_index` toggle key. The trigger on `mailbox.messages`
+was dropped by migration `20261123130000`: seat memory reads mail only through an operator turn
+that names the message, so inserting mail changes nothing it returns.
 
 ---
 
@@ -3089,7 +3937,20 @@ filter reaches `memory.operator_turns`. Read by `search.sql` (kinds `unmet_ask`,
 `memory.knowledge_embedding_sources_v`.
 
 Columns: `id`, `operator_turn_id`, `session_id`, `reaction`, `unmet_ask`, `rationale`, `created_at`,
-`project_id`.
+`project_id`, `search_tsv` (the verdict's stored vector, appended by `20261120100000_knowledge_search_stored_tsv.sql`).
+
+Stored search vectors (`20261120100000_knowledge_search_stored_tsv.sql` to `20261120100004_sessions_overview_tsv.sql`, one table per file so each transaction holds one table lock): the knowledge search used to derive
+`to_tsvector(...)` for every candidate of five kinds, about 140 ms of a 930 ms any-word pool call. Each kind now keeps
+the vector the old expression index held, indexed in its place, with the same expression, so matches and ranks are
+unchanged: `memory.lessons.search_tsv`, `workspace.questions.search_tsv` (`question || ' ' || coalesce(answer, '')`,
+`idx_questions_search_tsv`), `memory.turn_verdicts.search_tsv` (`unmet_ask || ' ' || rationale`,
+`idx_turn_verdicts_live_search_tsv` `WHERE mode = 'live'`), `memory.session_knowledge.search_tsv`
+(`memory.session_learnings_text(learnings)`, `idx_session_knowledge_search_tsv`) are generated columns;
+`sessions.sessions.overview_tsv` (`idx_sessions_overview_tsv`) is kept by the trigger `sessions_overview_tsv`, which
+fires only when `overview` is written, because the table takes about 120 updates per row inserted. The migration also
+installs `btree_gin`, and `20261120100005_operator_turns_project_search_tsv.sql` (concurrent) adds
+`idx_operator_turns_project_search_tsv`, GIN over `(project_id, search_tsv)`, so a word lookup among one project's
+turns intersects the project inside the index instead of reading every project's matching turns.
 
 The same migration adds `memory.session_learnings_text(text[])`, an immutable `array_to_string(…, E'\n')`
 so session learnings can carry an expression index, and these indexes:
@@ -3116,7 +3977,9 @@ only; the topics are in the embedded text and in the item body, not in the text 
 
 ### `memory.turn_verdicts`
 
-Every judgement of an operator turn, append-only: code inserts and reads, never updates or deletes; rows go only when their turn or session is deleted (FK cascade). `mode` is `live` (the production judge), `shadow` (a candidate on a sample, never projected) or `eval` (an offline eval run item). `projected = true` marks the live verdict whose insert also wrote `operator_turns.outcome_id`, in the same statement. A row has one of two shapes: `reaction` and `delivery` (two-axis rubrics) or `legacy_label` (the r3 rubric). `rubric_version` is the effective version: the rubric id, or `<id>+<sha12>` when the prompt in force differs from the built-in text. `input_text` is the exact user message sent, whole; `generation_id`, `cost_usd`, the token counts and `latency_ms` come from the call itself. `bundle_id` may be NULL only on live rows. `failure_tags` and `severity` are NULL unless the rubric asks for them. Indexes: `(operator_turn_id, mode, bundle_id)`, `(session_id, created_at DESC)`, `(bundle_id, mode, created_at)`; `generation_id` is deliberately not indexed.
+`trg_turn_verdicts_correction_qualifications_row_changed` (`20261120167500_correction_qualifications_row_changed.sql`) publishes `{table: "correction_qualifications", id: "memory.turn_verdicts:<id>", session_id: null, op}` on `proxy.row_changed` for each inserted live, projected verdict whose `reaction` is `corrected` (a few an hour); the semantic worker's correction tagger waits for it.
+
+Every judgement of an operator turn, append-only: code inserts and reads, never updates or deletes; rows go only when their turn or session is deleted (FK cascade). `mode` is `live` (the production judge), `shadow` (a candidate on a sample, never projected) or `eval` (an offline eval run item). `projected = true` marks the live verdict whose insert also wrote `operator_turns.outcome_id`, in the same statement. A row has one of two shapes: `reaction` and `delivery` (two-axis rubrics) or `legacy_label` (the r3 rubric). `rubric_version` is the effective version: the rubric id, or `<id>+<sha12>` when the prompt in force differs from the built-in text. `input_text` is the exact user message sent, whole; `generation_id`, the token counts and `latency_ms` come from the text call that wrote the words (absent when Jev settled the verdict alone). `cost_usd` is the sum of the prices the verdict's calls reported: Jev's decision call and a text call whose provider prices it. A claude CLI call runs on the Claude subscription and reports no price, so a verdict written by the CLI alone has `cost_usd` NULL and its size only in the token counts. `bundle_id` may be NULL only on live rows. `failure_tags` and `severity` are NULL unless the rubric asks for them. Indexes: `(operator_turn_id, mode, bundle_id)`, `(session_id, created_at DESC)`, `(bundle_id, mode, created_at)`; `generation_id` is deliberately not indexed.
 
 Columns added by the judgement-context migrations (definition as migrated):
 
@@ -3193,11 +4056,13 @@ on insert.
 | `checks_failed` | `INTEGER NOT NULL` | elements with a positive exit code |
 | `ended_on` | `TEXT NOT NULL` | how the non-sidecar text ends: `report`, `question`, `handback`, `promise_or_wait`, `other` or `none`; an input for judges and steerers, never a trigger |
 | `ended_on_version` | `TEXT NOT NULL` | `ended-on-v1` |
-| `session_class` | `TEXT NOT NULL` | `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`, as of `built_at` |
-| `session_class_rule` | `TEXT NOT NULL` | which rule of `session-class-v1` fired |
+| `session_class` | `TEXT NOT NULL` | `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`. Since #626 written from the session's kind (`sessions.session_class_of(kind)`), falling back to the class a binary from before #626 wrote; readers do the same. Dropped by #626's third change |
+| `session_class_rule` | `TEXT NOT NULL` | Since #626 the session's `kind_rule`; rows written by binaries from before #626 hold the name of the old classifier's rule that fired. Dropped by #626's third change |
 
 **Indexes:** the primary key; `idx_turn_facts_session` on `(session_id, operator_turn_id)`;
-`idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`.
+`idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`; `idx_turn_facts_built_at` on
+`(built_at) INCLUDE (session_id)` (`20261120120001`), the sessions whose turn facts the seat-memory refresh
+has not seen yet.
 
 The migration also extends `feature_toggles_key_check` with `dossier_builder` (default off, switched on after deploy; local derivation only)
 and inserts its `config.feature_toggles` row with `operator_set = false`.
@@ -3216,7 +4081,7 @@ and inserts its `config.feature_toggles` row with `operator_set = false`.
 | `steering_facts_version` | `SMALLINT NOT NULL DEFAULT 0` | 0 until computed; `mike dossier-backfill --stage steering-facts` recomputes rows below the current version |
 
 Every source is bounded by the as-of moment, and none reads a verdict or a label, so a replay at T sees only what existed at T.
-The session class stays in `session_class` / `session_class_rule`; its evidence is returned by the REST view
+The session class stays in `session_class` / `session_class_rule` until #626's third change; the session's kind on `sessions.sessions` decides it. The class and its rule are returned by the REST view
 `GET /api/sessions/{id}/turns/{turn_id}/steering-facts?as_of=`, which shows the computed facts next to the persisted row.
 
 ---
@@ -3327,6 +4192,8 @@ Added in migration `20260924180000_ask_ledger_dossier_entries.sql`. Directives (
 and promises (`kind = 'promise'`: `data.span`, `data.backing`, `data.registry_coverage`,
 `data.session_class`) opened for turns whose `turn_facts.ended_on = 'promise_or_wait'`. Promises are
 phrase-selected and are not a complete record of waits.
+
+`trg_dossier_directives_row_changed` (`20261120167200_dossier_directives_row_changed.sql`) publishes `{table: "dossier_directives", id, session_id, op}` on `proxy.row_changed` for each inserted row with `kind = 'directive'`. The semantic worker waits for it before it asks again for directives without a semantic item; directives are written a few times a day, so the commit-time NOTIFY lock is negligible.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -3606,7 +4473,7 @@ which `skill`-placed lessons a shipped skill already covers (lessons at or below
 | `machine_uuid` | `UUID NOT NULL` | No FK to `projects.machines` |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
 | `folder` | `TEXT NOT NULL` | The skill folder name |
-| `machine_name` | `TEXT NOT NULL` | |
+| `machine_name` | `TEXT NULL` | Kept for builds older than #628. A #628 build writes none and reads the name from `projects.machines` by `machine_uuid`; the trigger `skill_installs_fill_machine_name` (BEFORE INSERT OR UPDATE, `20261209100004_skill_installs_machine_name_filled.sql`) fills a NULL or blank value from the machine's row, or the uuid as text when there is none. NOT NULL dropped by that migration |
 | `skill_path` | `TEXT NOT NULL` | The `SKILL.md` path on that machine |
 | `draft_id` | `BIGINT NULL` | FK → `memory.skill_drafts(id)` ON DELETE SET NULL; NULL for the generated skill |
 | `lesson_watermark` | `BIGINT NOT NULL` | The highest lesson id the shipped skill was built from |
@@ -3655,7 +4522,7 @@ every project that existed when it ran.
 promoter removes the folder from every checkout and does not write it until the row is deleted.
 
 `memory.skill_installs`: what the promoter last wrote on each machine, keyed
-`(machine_uuid, project_id, folder)`: `machine_name`, `skill_path`, `draft_id` (NULL for the
+`(machine_uuid, project_id, folder)`: `skill_path`, `draft_id` (NULL for the
 generated skill), `lesson_watermark`, `first_written`, and once removed `retired_at` and
 `retired_reason` (`unloaded`, `corrected_above_base`, `user` or `policy`). Each report replaces
 that machine's rows.
@@ -4029,6 +4896,8 @@ Seeded rows: `duplicate`(1) `expired`(2) `trimmed`(3) `superseded`(4) `operator`
 
 ### `memory.semantic_items`
 
+`trg_semantic_anchors_row_changed` (`20261120167210_semantic_anchors_row_changed.sql`) publishes `{table: "semantic_anchors", id, session_id: null, op}` on `proxy.row_changed` for each inserted row with `kind = 'anchor'` (written by `mike semantic anchors import` and by the worker's anchor carry). The semantic worker waits for it before it asks again for anchors to carry to its current embedder; turn and directive items stay silent.
+
 | Column | Definition |
 |---|---|
 | `id` | bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY |
@@ -4147,7 +5016,7 @@ Grain: one row per judge run per session. Re-runs under the same `(session_id, j
 | `mode` | `TEXT NOT NULL DEFAULT 'live'` | `live` (the production judge; every row before migration `20260925000500`), `shadow` or `eval` (a `mike eval run --role session_judge` item). Every reader of "the session's verdict" filters `mode = 'live'`; `tests/schema/session_verdict_readers.rs` keeps it so |
 | `end_turn_id` | `BIGINT NULL` | The ending turn (the last settled genuine operator turn) the end label applies to; no FK |
 | `end_label` | `TEXT NULL` | `done`, `closed_in_frustration`, `cut_off_neutral`, `fleet_seat` or `unclear`; an operator gold `session_end` label in `eval.labels` wins at read time |
-| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule (`fleet-seat-v1`, `done-v1`) that decided it; the confidence; the full evidence quote |
+| `end_source`, `end_rule`, `end_confidence`, `end_evidence` | `TEXT NULL` | `llm` or `deterministic`; the rule that decided it (`fleet-seat-v1`; `done-v1` only on rows written before 2026-11-25, since the judge no longer applies it); the confidence; the full evidence quote |
 | `failure`, `failure_tags`, `severity` | `TEXT`, `TEXT[]`, `TEXT` | What went wrong, up to three tags from the labelling-rubric vocabulary, and how badly |
 | `rubric_id`, `slices`, `as_of`, `digest_version`, `input_text`, `llm_output` | | The v3 judge's rubric, the dossier render it read (whole) and its raw output |
 | `generation_id`, `cost_usd`, `prompt_tokens`, `completion_tokens`, `latency_ms` | | The call's usage |
@@ -4288,7 +5157,7 @@ proposer and duplicate or collide on their work.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `role` | `TEXT PRIMARY KEY` | An `llm.calls.role` value: `steerer`, `session_judge`, `judge_worker`, `eval`, `lesson_proposer`, `lesson_relations`; or the name of a scheduled job that runs on one machine per database (`learning_audit`, `compressor_loop`, `usage_audit`; see `crates/mike/src/scheduled_jobs`); or `knowledge_embedding`, the project-knowledge embedding sweep (`crates/mike-knowledge/src/embed_worker/knowledge.rs`). No CHECK, so a role needs no migration to be leased |
+| `role` | `TEXT PRIMARY KEY` | An `llm.calls.role` value: `steerer`, `session_judge`, `judge_worker`, `eval`, `lesson_proposer`, `lesson_relations`; or the name of a scheduled job that runs on one machine per database (`learning_audit`, `usage_audit`; see `crates/mike/src/scheduled_jobs`); or `knowledge_embedding`, the project-knowledge embedding sweep (`crates/mike-knowledge/src/embed_worker/knowledge.rs`). No CHECK, so a role needs no migration to be leased |
 | `machine_uuid` | `UUID NOT NULL` | The machine that owns the role, from its `machine.json` |
 | `heartbeat_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Database-clock time of the owner's last claim or renewal |
 
@@ -4296,8 +5165,43 @@ proposer and duplicate or collide on their work.
 WHERE holder = me OR heartbeat_at < now() - timeout` and reports whether a row was written. The
 timeout is the larger of 180 seconds and three times the worker loop's interval. A proxy that does
 not hold the lease skips the role's tick and logs it at debug level. A proxy with no machine
-identity file runs every role unleased. A claim result is remembered for 30 seconds, so an
-event-driven worker does not write a row per event.
+identity file runs every role unleased. The holder renews when a worker asks after half the
+timeout has passed (90 seconds at the 180-second floor). A proxy that does not hold the lease runs no
+claim: it reads the holder and its heartbeat age with `PersistHandle::llm_worker_lease_holder` and
+keeps the answer until that heartbeat would expire (at least 5 seconds), so it claims only a free,
+own or lapsed lease. A refused claim still locks the row and flushes a commit; a read does neither. Before
+2026-11-23 every machine claimed every role every 60 seconds, and about three claims in four were
+refusals.
+
+**Down holder taken over (#628):** the claim also takes the row when its holder is in this machine's
+down list: the machines `state.machine_beat` marks `stale` (`PersistHandle::machines_down`), read at
+most once every 30 s (`worker_leases/gate.rs`, `DOWN_LIST_FOR`). A machine that does not hold the
+lease does not wait out a down holder's heartbeat either. A machine whose newest boot has no
+heartbeat is never in the list.
+
+**The gate (#628):** before it claims, `holds_worker_role` (`store/persistence/worker_leases.rs`)
+asks whether this machine may hold the role at all:
+
+- When this machine's last successful heartbeat is more than 120 s old (`FENCE_AFTER_SECS`), it holds
+  no role until a beat succeeds; the change is logged once each way.
+- `gate::may_hold` decides from the role's need in the registry `crates/mike-base/src/worker_roles.rs`
+  (`KNOWN_ROLES`) and this machine's `projects.machine_capabilities`: `Yes`, `Unknown` (an older
+  build's machine, a capability not probed yet, a model setting that resolves to nothing) or
+  `No(reason)`. A model role reads `No` when its model in force cannot run here, or when the role's
+  or the provider's breaker (`role:<role>`, `provider:<name>` in `state.llm_links`) has been failing
+  for 10 minutes or more. The verdict is kept 30 s per role and dropped when this machine records
+  capabilities.
+- On `No` the machine hands the role back: it deletes its own row (`release_llm_worker_lease`), logs
+  it once, and does not claim. `Yes` and `Unknown` go on to the claim.
+
+`machine_state::join` deletes this machine's rows for roles not in `worker_roles::names()` at every
+start, and `20261209100006_dead_worker_leases.sql` deleted the `compressor_loop` and `wright_repair`
+rows, roles no build runs.
+
+**Usage limit:** while this machine's Claude calls are held back after a usage-limit refusal
+(`llm::claude::limit::GATE`), it neither claims nor renews the lease of a model role
+(`holds_llm_role`), so the lease lapses and a machine whose account still has allowance takes the
+role over.
 
 **Read path:** `GET /api/capabilities` row `llm_worker_lease` lists the roles this machine holds and
 the roles another machine holds, with that machine's uuid and heartbeat age.
@@ -4339,7 +5243,7 @@ One row per Jev call, for every outcome, written by `OpenRouterClient::decide` a
 | `seat`, `commit_sha` | `TEXT NULL` | The fleet seat and the commit the decision concerns |
 | `source_ref` | `TEXT NULL` | Unique when set; replays and imports use it to stay idempotent |
 
-Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decision_records_evaluation` on `evaluation_uuid` where set; unique `idx_decision_records_source_ref` on `source_ref` where set.
+Indexes: `idx_decision_records_point_created` `(point, created_at)`; `idx_decision_records_chosen_point_created` `(point, created_at)` where `applied = 'chosen'`, for the outcome labellers; `idx_decision_records_evaluation` on `evaluation_uuid` where set; unique `idx_decision_records_source_ref` on `source_ref` where set.
 
 ### `decisions.outcomes`
 
@@ -4372,7 +5276,7 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 `steering.evaluations`: `evaluations_arm_check` becomes `CHECK (arm IS NULL OR arm IN ('treated', 'holdback', 'precheck_held'))`, where `precheck_held` marks a live turn-guard fire the pre-check held and never delivered. `evaluations_auto_label_shadow_only` becomes `CHECK (label_source IS NULL OR label_source NOT IN ('next_message', 'session_end') OR mode = 'shadow' OR COALESCE(arm, '') IN ('holdback', 'precheck_held') OR intervention_uuid IS NULL)`, so a `precheck_held` row takes an automatic label like a holdback row. The partial index `idx_evaluations_unlabelled_precheck_held` on `(dispatched_at)` where `outcome_label IS NULL AND arm = 'precheck_held' AND status <> 'dispatched'` lets the labeller find those rows.
 
-`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24).
+`wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24; later migrations add `min_silent_calls` 20 and `fleet_points`, the points whose silence is judged only while fleets work).
 
 The fleet layer's migration `20261114190000_fleet_decisions.sql` adds `mailbox.messages.held_until_turn`, `launch.tree_checks.triage` and `launch.request_efforts`, documented under their own tables.
 
@@ -4421,6 +5325,8 @@ Seeded: `fired` (1), `suppressed_debounce` (2), `suppressed_arbitration` (3), `n
 ### `steering.steerers`
 
 One row per steerer definition. Steerers are intervention agents that can be enabled/disabled and deleted.
+
+Every insert, delete and changing update publishes `proxy.row_changed` (table `steerers`, `20261120167100`); `guard_steerer` keeps the turn-guard row in memory until it arrives, instead of reading it on every cross-session tick, label pass and demotion check.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -4603,6 +5509,7 @@ the AC5 quiescence sweep) supersedes it.
 **Indexes:**
 - `idx_evaluations_steerer_id`: `steerer_id` (BTree)
 - `idx_evaluations_operator_turn_id`: `operator_turn_id` (BTree)
+- `idx_evaluations_admitted_turn`: `operator_turn_id INCLUDE (steerer_id, question, trigger_point, dispatched_at, id) WHERE status <> 'dispatched' AND (mode = 'shadow' OR arm IN ('holdback', 'precheck_held'))` (BTree partial, `20261120160001`) — the newest admitted pass per turn for `guard_label_candidates`, read from the index
 - `idx_evaluations_session_dispatched`: `(session_id, dispatched_at DESC)` (BTree) — hot path for "latest evaluation for this session"
 - `idx_evaluations_intervention_uuid`: `intervention_uuid WHERE NOT NULL` (BTree partial)
 
@@ -4647,6 +5554,8 @@ Columns added by the judgement-context migrations (definition as migrated):
 | `change_log_id` | bigint |
 
 ### `steering.guard_thresholds`
+
+Every insert, update and delete publishes `proxy.row_changed` (table `guard_thresholds`, `20261120166400`); the cross-session worker re-reads the thresholds in force only after it, since rows change only when a threshold pass writes them.
 
 Added in migration `20260925000800_guard_thresholds.sql` (JC18). Append-only history of calibrated guard thresholds, one row per (steerer, question, scope, project) per `eval.rollups` generation: the label basis, the question and threshold modes, the labelled count, the bar, floor, ceiling and static threshold, the candidate, the threshold in force after the row, the `decision` (`applied`, `shadow_only`, `held_hysteresis`, `held_cooldown`, `held_wake_floor`, `insufficient`, `mode_off`) and every bin used in `detail`. The threshold in force is the latest `applied` row per key. `20260925000801_change_log_calibration.sql` widens `config.change_log` with `guard_threshold` and `directive_decision` subjects and the `calibration` via, and lets `steer_calibration` rates carry `metric = 'precision'` (JC18's candidate bins).
 
@@ -4698,7 +5607,7 @@ Added in migration `20261014150000_threshold_pass_runs.sql`. One row per `eval.r
 
 ### `steering.wiring_findings`
 
-Added in migration `20261114220000_steering_wiring_findings.sql` (temet-ai/mike#225). One row per feature the liveness checks found wired but doing nothing, keyed by `(check_kind, subject)`. The row stays open (`resolved_at` NULL) with its figure refreshed on every pass until a check finds the subject healthy; a subject that fails again reopens its row with a new `first_seen`. `figure_changed_at` moves only when `figure_value` moves.
+Added in migration `20261114220000_steering_wiring_findings.sql` (temet-ai/mike#225). One row per feature the liveness checks found wired but doing nothing, keyed by `(check_kind, subject)`. The row stays open (`resolved_at` NULL) with its figure refreshed on every pass until a check finds the subject healthy; a subject that fails again reopens its row with a new `first_seen`. `figure_changed_at` moves only when `figure_value` moves. A pass writes its findings and resolves the checked kinds' other open rows in one statement.
 
 | Column | Definition |
 |---|---|
@@ -4819,7 +5728,7 @@ sends and SET NULL if the sending session is deleted.
 | `consumed_at` | `TIMESTAMPTZ NULL` | Stamped by `POST /api/sessions/{id}/messages/{uuid}/ack` — explicit recipient acknowledgment; stops redelivery |
 | `dead_lettered_at` | `TIMESTAMPTZ NULL` | Stamped when `delivery_attempts` reaches `mailbox_redelivery_max_attempts` without an ack — stops redelivery |
 | `delivery_attempts` | `INT NOT NULL DEFAULT 0` | Count of successful envelope injections (first send + every redelivery) |
-| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn |
+| `held_until_turn` | `BOOLEAN NOT NULL DEFAULT false` | Added by `20261114190000_fleet_decisions.sql`. The fleet wake check judged that the message need not wake its seat; the channel claim skips it while the check is on, the drain delivers it with the seat's next turn. Lifting the hold (true to false, `release_held_mail`, or one message by `release_held_message` when the wake check answers `wake`) publishes `proxy.row_changed`, as does releasing a claim (`claimed_at` back to NULL, `unclaim_message`), since `20261120166100`: the channel claim and the dead-letter revive remember per recipient that they found nothing until the mailbox changes. Setting `claimed_at` publishes nothing |
 
 **Indexes:**
 - `idx_mailbox_messages_from_session`: `from_session_id WHERE NOT NULL` (BTree partial) — reply pointer queries
@@ -5095,7 +6004,7 @@ promotion reach query, `renew_lease_on_heartbeat.sql` and the session-flow curso
 | `stream_closed_at` | `TIMESTAMPTZ NULL` | That stream closed |
 | `local_session_uuid` | `UUID NULL` | The local session, from the first kept `attachment`/`system` payload carrying `payload.sessionId`; first-write-wins |
 | `local_cwd` | `TEXT NULL` | `payload.cwd` from the same payload; first-write-wins |
-| `client_version` | `TEXT NULL` | `payload.version` (the Claude Code version) from the same payload; first-write-wins |
+| `client_version` | `TEXT NULL` | `payload.version` (the Claude Code version) from the same payload; first-write-wins. #626's second change stops writing it (the session row's `client_version` holds the version) and its third change drops it |
 | `post_turn_summary` | `JSONB NULL` | `external_metadata.post_turn_summary` from the latest `PUT /worker` that carried one; latest-wins |
 | `post_turn_summary_at` | `TIMESTAMPTZ NULL` | |
 
@@ -5460,6 +6369,7 @@ unaffected. `kind` has a CHECK on the ten values below.
 - `(checkout, id)` (BTree): every read is one checkout's events after a given id
 - `paths` GIN: finding the events that name a file or a folder
 - `project_id` (BTree) and `session_id` (partial, where not NULL): the foreign keys' own lookups
+- `idx_change_events_commit_session_at` `(session_id, at)` where `kind = 'commit'`: a session's commits, for the change_author outcome labeller and the verifier precheck
 
 There is deliberately no index on a sha column.
 
@@ -5564,6 +6474,12 @@ later launches under the same id split panes inside it.
 | `tab_ref` | `TEXT NULL` | The backend's opaque handle for the tab. NULL when the backend has no tab placement; the run still exists so `list`/`kill --run` can group by it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `closed_at` | `TIMESTAMPTZ NULL` | |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
+| `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The checkout the run works in |
+
+`trg_runs_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
+for writers that know only the path; the migration filled existing rows the same way. A project merge moves
+`project_id`; a machine merge moves `location_uuid`. **Index:** `runs_project_id` on `project_id` (partial: not null).
 
 ### `launch.launches`
 
@@ -5605,8 +6521,8 @@ brief is the one thing a launched session was told that a captured transcript ca
 | `stderr_truncated` | `BOOLEAN NOT NULL DEFAULT FALSE` | Whether more than 64 KiB was cut |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `opened_at` / `closed_at` | `TIMESTAMPTZ NULL` each | |
-| `close_reason` | `TEXT NULL` | |
-| `close_process_exited` | `BOOLEAN NULL` | Whether the claude process had exited by the time the surface was closed. NULL when the backend could not tell |
+| `close_reason` | `TEXT NULL` | Why the row was closed. The launch reaper's `close_gone_launches` writes `session ended` (the session's registration was released after the launch was created), `process reaped` (the workspace reaper released it), `never started` (the launch never opened), `session never reached mike` (it opened but the session has no row, registration or request) or `session went quiet` (it opened and the session has no open registration and no activity in a day). Other closers write their own text |
+| `close_process_exited` | `BOOLEAN NULL` | Whether the claude process had exited by the time the surface was closed. NULL when the backend could not tell. `close_gone_launches` sets it true when the registration was released or the launch never opened, and leaves it NULL for an opened launch with no registration |
 | `identity` | `JSONB NULL` | Added in `20260920000003_launch_identity.sql`. Spawn-time identity handoff for the preassigned `session_uuid`: `{"name", "role", "instructions", "goal", "next_steps"}`, every key optional. Read once by workspace registration and applied to `sessions.session_goals`, never re-applied over a value the session has since declared for itself. One JSONB column rather than four text columns on an already forty-column table because nothing sorts, groups or searches launches by these — the only lookup is "the launch row for this session_uuid", already served by `idx_launch_launches_session_uuid` |
 
 **Indexes:**
@@ -5623,6 +6539,10 @@ brief is the one thing a launched session was told that a captured transcript ca
 ### `launch.told`
 
 Added in `20261006110000_fleet_told_ledger.sql`. mike's once-only record of the notices it sends a run by itself: one row per `(run_id, what)` (the primary key), with `told_at`. The fleet tick reads it before it mails, so a restart does not send a notice again.
+
+### `launch.run_seats` (view)
+
+Added in `20261120166700_run_seats_and_seat_sessions_touched.sql`. A fleet run's seats: one row per `(run_id, session)`, from the session's first seat launch in the run (`DISTINCT ON (run_id, session)` ordered by `created_at, id`; `status` launches and launches without a seat are not seats). Columns: `run_id`, `session_id` (`sessions.sessions.id`), `session_uuid`, `seat`, `kind` (`coordinator`, `observer`, `acceptance`, `template`, `reference` or `worker`, from the seat name) and `launched_at`. Readers filter on `run_id`, which the planner pushes below the `DISTINCT ON` into `idx_launch_launches_run_created`. Read by the run record's seat, mail, report, token, cargo-repeat and intervention statements (`fleet/run_record_sql/`).
 
 ### `launch.run_records`
 
@@ -5725,8 +6645,17 @@ managed command receipts settle. Read and written through
 | `created_by` | `UUID NULL` | The session that created the fleet. Deliberately not a foreign key: that session may have no `sessions.sessions` row yet, and the fleet must outlive it |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | `updated_at` is bumped on every write and is the compare value of `save_fleet_definition`: it writes only while `updated_at` still equals the value the writer read, so two writers cannot silently overwrite each other |
 | `ready_at` / `started_at` / `finished_at` | `TIMESTAMPTZ NULL` each | Stamped by `set_fleet_state` when the state becomes `ready`, `running`, and `failed` or `done`; replaced on each later entry to that state |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
+| `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
+
+`trg_fleets_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
+for writers that know only the path; the migration filled existing rows the same way. A project merge moves
+`project_id`; a machine merge moves `location_uuid`. `mailbox.fleet_project_id(fleet_uuid)`, which a fleet's comms
+thread uses to find its project, reads `project_id` first, then a project whose `project_path` equals the fleet's,
+then the project of the run's first launched session.
 
 **Indexes:**
+- `fleets_project_created`: `(project_id, created_at DESC)` (BTree, partial: `project_id` not null) — the per-project listing by id
 - `idx_launch_fleets_project_created`: `(project_path, created_at DESC)` (BTree) — the per-project listing, newest first
 - `idx_launch_fleets_slug_created`: `(slug, created_at DESC)` (BTree) — slug lookup, newest wins
 - `idx_launch_fleets_run_id`: `run_id WHERE run_id IS NOT NULL` (BTree partial) — the run FK's own lookup and the `ON DELETE SET NULL` walk
@@ -5875,6 +6804,10 @@ notice is retried, and `told_sql/recorded_introductions.sql` filters repeats alr
 
 ---
 
+### `memory.seat_sessions_touched(p_launch_after bigint, p_event_after bigint, p_turn_after timestamptz)`
+
+Added in `20261120166700_run_seats_and_seat_sessions_touched.sql`. A read-only SQL function returning `session_uuid`: the launched sessions with a project whose seat memory may have changed since a refresh's marks. A session counts when it has a launch above `p_launch_after`, a fleet event above `p_event_after` (its own or its run's), or a turn closed or a turn fact built after `p_turn_after`; every session of a counted session's runs counts with it. A NULL `p_launch_after` returns every launched session with a project. A function and not a view because the marks reach inside each arm of the change feed; it is a single `SELECT`, so the planner inlines it. Read by `seat_memory/refresh.sql`, which passes the result to `memory.seat_memory(uuid[])`.
+
 ### `memory.seat_memory(p_project_id bigint)`
 
 Added in `20261109130000_seat_memory_function.sql`. A read-only SQL function, not a table: the allow-listed
@@ -5885,6 +6818,11 @@ included item, each labelled with `author` (`coordinator`, `seat`, `peer`, `suba
 operator said. A function and not a view because every read is for one project: the seat set is narrowed to the
 project first, and a view over all projects could not push a project filter below its window functions (about
 530 ms per read against a 50 ms budget; the function takes about 47 ms for the largest project).
+
+`memory.seat_memory(p_session_uuids uuid[])` (`20261120120000_seat_memory_by_session.sql`) holds the body
+and narrows the seat set to the given launched sessions; the project form passes the project's launched
+sessions to it, so both return the same rows. Pass every session of a run together: brief dedupe, Stop-hook
+feedback collapse and verdicts are per run.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -6154,7 +7092,7 @@ that are still live and renders them as the card's `Related` section. Derived da
 | `ref` | `TEXT NOT NULL` | `lesson:<uuid>`, `entry:<thread_log id>`, `note:<uuid>` or `turn:<id>` |
 | `kind` | `TEXT NOT NULL` | The prefix of `ref`: `lesson`, `entry`, `note` or `turn` |
 | `score` | `REAL NOT NULL` | Reranker relevance to the thread's query text |
-| `built_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the nightly pass wrote the row |
+| `built_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the nightly pass last wrote or re-checked the thread's rows; an equal result updates it without touching the rows, and `threads_due_for_card_candidates` reads it to decide which threads to rebuild |
 
 **Triggers:** `trg_thread_card_candidates_card_sources` (statement level, insert and delete) bumps the
 `thread_card_sources` row of `memory.change_generations`; `thread_cards_behind_their_threads` counts the
@@ -6188,6 +7126,10 @@ mutation and egress toggles off on a database that has captured no requests yet.
 
 **Indexes:** none beyond the PK — the table has ≤10 rows and is read at startup and on every settings-page load.
 
+`trg_feature_toggles_in_force_generation`/`_upd` (#629) bump the `settings_in_force` row of `memory.change_generations` when a row is added or removed or `enabled` or `operator_set` changes.
+
+Migration `20261124160000_remove_compression_toggles.sql` deletes the `file_read_compression` and `shell_output_compression` rows. `trg_feature_toggles_change_log` records the delete in `config.change_log`.
+
 The `decisions` key is the master switch of the Jev decisions layer (`crates/mike-base/src/feature_toggles/meta.rs`: scope global, applies immediately). It needs no migration and no seeded row. Its code default is off, because the questions carry captured text to OpenRouter. The per-point modes are `config.settings` keys (`decisions.<point>.mode`), not toggles.
 
 Migration `20260929000001_improvement_schema.sql` (JC21) adds `judge_lessons` to the closed key
@@ -6207,6 +7149,8 @@ Rust-side against a compile-time `SETTINGS_META` registry instead of in the DB. 
 falls back to the compiled `ProxyConfig` default; writing a row overrides it; deleting the row restores the
 default.
 
+Migration `20261124160100_remove_compression_settings.sql` deletes every row whose key starts with `file_read_compression.`, `shell_output_compression.`, `compress.` or `compressor_loop.`. `trg_settings_change_log` records the delete in `config.change_log`. `compression_dedup.enabled` is untouched.
+
 | Column | Type | Purpose |
 |---|---|---|
 | `key` | `TEXT PRIMARY KEY` | Dotted config path, e.g. `steerer.request_timeout_secs` |
@@ -6214,6 +7158,8 @@ default.
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Last time this setting was written |
 
 **Indexes:** none beyond the PK — point lookups only, table stays small (~50 rows).
+
+`trg_settings_in_force_generation`/`_upd` (#629) bump the `settings_in_force` row of `memory.change_generations` when a row is added or removed or its value changes; `config.machine_settings` has the same pair. A machine's `config.machine_settings` row wins over the shared row (`state.settings_in_force`).
 
 ---
 
@@ -6370,6 +7316,8 @@ Migrations `20260925000000_llm_calls_role_eval.sql` (the `llm.calls.role` CHECK 
 | `imported_by` | text NOT NULL |
 
 ### `eval.labels`
+
+`trg_eval_labels_correction_qualifications_row_changed` (`20261120167500_correction_qualifications_row_changed.sql`) publishes `{table: "correction_qualifications", id: "eval.labels:<newest id>", session_id: null, op}` on `proxy.row_changed` once for each INSERT statement that wrote at least one `subject_kind = 'turn'`, `axis = 'reaction'`, `label = 'corrected'` row (a statement-level trigger over the new rows, so a bulk import notifies once). The semantic worker's correction tagger waits for it, or for the matching verdict notice on `memory.turn_verdicts`, before it asks again for corrections without a pattern assignment.
 
 | Column | Definition |
 |---|---|
@@ -6585,7 +7533,7 @@ restart. About fifteen rows a day per machine; no retention sweep.
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | Surrogate key |
-| `job_name` | `TEXT NOT NULL` | `Job.name`: `learning_promote`, `learning_audit`, `compressor_loop`, `lessons_commit`, `usage_audit` |
+| `job_name` | `TEXT NOT NULL` | `Job.name`: `learning_promote`, `learning_audit`, `lessons_commit`, `usage_audit` |
 | `machine_uuid` | `UUID NULL` | The machine that ran it (`machine.json`); `NULL` when that proxy had no identity. Per-machine jobs restore only their own machine's rows; leased jobs restore from any machine |
 | `trigger` | `TEXT NOT NULL` | `schedule` or `manual` (`POST /api/scheduled-jobs/{name}/run`). Only `schedule` rows restore the period slot |
 | `started_at` / `finished_at` | `TIMESTAMPTZ NOT NULL` | When the run started and ended; `finished_at >= started_at` |
@@ -6607,8 +7555,22 @@ restart. About fifteen rows a day per machine; no retention sweep.
 
 Added in migration `20261112090000_wright_checks.sql` (temet-ai/mike#72). One row per Wright check;
 the watch worker loads the enabled rows due for each pass (`PersistHandle::enabled_wright_checks`).
-Seeded with eleven checks. `GET/POST /api/wright/checks`, `PATCH/DELETE /api/wright/checks/{name}`
+Seeded with eleven checks; later migrations add and change rows. `GET/POST /api/wright/checks`, `PATCH/DELETE /api/wright/checks/{name}`
 and the `wright_checks` MCP tool read and write it while mike runs.
+
+Changes to the seeded set since then:
+
+- `20261120166500_wright_waste_checks.sql` adds `idle_polls` (a statement run often by a role in `params.roles` that changes or returns almost no rows per call), `steering_work_without_reader` (steerer LLM calls made after their steerer was disabled or deleted, and acceptance-criteria writer calls made while no verifier is enabled) and `stale_launches` (open launches the launch reaper should have closed). It deletes the check `orphan_launches` and its remedy `close_orphan_launches` with every row that referred to them (investigations, follow-ups, inbox entries, the remedy's actions and changes, the check's runs, problems, episodes and causes), and narrows the `wright.remedies` CHECK constraints to the kinds `setting` and `notice` and the actions `notify_undelivered_sender`, `set_setting` and `disable_filter_rule`.
+- `20261120166950_wright_checks_heal_unchanged_evidence.sql`: `slow_queries` (new param `stale_grace_minutes`) and `idle_polls` leave a statement unflagged, so its problem heals, when nothing has called it since its evidence, and do not reopen a closed problem from evidence that has not changed.
+- `20261120166960_wright_checks_report_current_problems.sql`: `steering_work_without_reader` and `wright_engineer_runs` report only while the last wasted call or failed run is within `params.recent_minutes`, not for the whole lookback.
+- `20261120166965_idle_polls_one_hour_window.sql` shortens `idle_polls`' window so a statement fixed early in it does not stay flagged on its old rate.
+- `20261120166800_wright_repair_22_superseded.sql` drops repair 22 and closes the two problems it served, because its target statement was replaced.
+- `20261120166990_idle_polls_statement_counters.sql` adds `wright.statement_counters` (`queryid`, `taken_at`, `calls`, `rows`, `total_ms`, `stats_since`; primary key `queryid, taken_at`). The watch runner fills it before each `idle_polls` pass (`watch/counters.rs`): a new snapshot of every statement of a role in `params.roles` once its newest is `min_window_minutes` old or its counters were reset, keeping the two newest per statement and dropping statements not seen for 6 hours. `idle_polls` now judges each statement from its newest snapshot at least `min_window_minutes` old instead of from episode bases, so a statement it never flagged is no longer judged over its whole history; the param `window_hours` goes.
+- `20261129060000_wright_corrections_without_result_daily.sql` adds `corrections_without_result` (source `workers`, daily, params `window_days` 14, `settle_days` 2, `min_lessons` 10), which until then lived only in the capture DB at cadence `regular`: it reports lessons made from corrections settled `settle_days` to `window_days` ago that never reached a session and were not rejected by the operator, grouped by why, and eligible corrections the lesson proposer never looked at. Its `reached` CTE is `MATERIALIZED`, so the delivery probes run once and not once per lesson (425,000 shared blocks a run before, 20,000 after). `20261129100000_wright_corrections_without_result_bounded.sql` ends its query in `LIMIT 200`, like every seeded query.
+- `20261124170000_wright_repeated_messages.sql` adds the check `repeated_messages`: over `window_hours` (6) of messages stored (`messages.messages.last_seen`, which is never updated after insert), it counts the copies of a message its session already stored in that window, grouped by the `predecessor_rule` of the request that first used each copy, and reports a rule with `min_repeats` (50) repeats or more that are `max_repeat_share` (0.1) or more of what it stored; the evidence names the rule, the counts, the repeated bytes, the sessions and the newest request that stored a repeat.
+- `20261127120000_wright_reads_outpace_writes_named_relations.sql` adds `wright.statement_relations(statement_text text) RETURNS TABLE (relid oid)` (SQL, `STABLE`): the relations named after FROM and JOIN in a statement, read with one regex and looked up in `pg_class` by name (an unqualified name is in schema `public`; only `r`, `p`, `v`, `m` relations outside `pg_*` and `information_schema`). `reads_outpace_writes` reads it once per busy statement instead of joining every busy statement with every relation through a per-relation regex (`b.query ~* r.pattern`), which ran busy × relations regexes on every pass.
+- `20261124150000_wright_query_checks_full_text.sql` captures the whole statement of the query checks (`slow_queries`, `reads_outpace_writes`, `idle_polls`) without touching a problem's identity. A problem is identified by `UNIQUE (check_name, scope, resource)`, and a btree entry cannot hold a whole statement (a first version of this migration that put it in the resource failed on a row of 22000 bytes), so the resource stays `query <queryid>: ` plus the first 120 characters of the collapsed text. The evidence field `query` of the three checks is the whole text (it was cut at 160, and at 4000 for `slow_queries`), and `slow_queries` compares whole collapsed texts to find a statement that came back under a new queryid (`text_key`, it compared the first 120 characters). `wright.problems.statement` (`TEXT NULL`, not indexed, null for a check that is not about a statement) holds the whole text: `open_findings.sql` sets it from the evidence `query` of a `scope = 'query'` finding on every pass and rewrites it only when it changed; the migration fills it for existing query problems, open or healthy, from `pg_stat_statements` by the queryid in the resource, where the statement is still there and starts with the text the resource names. The view `wright.cause_queue` gains `statement`, the representative problem's, after its existing columns.
+- `20261123100000_wright_reads_outpace_writes.sql` adds `wright.table_counters` (`taken_at`, `relid`, `writes`: `n_tup_ins + n_tup_upd + n_tup_del` from `pg_stat_user_tables`; primary key `taken_at, relid`) and the check `reads_outpace_writes`. The runner writes every table's counters in the same transaction as each statement snapshot and deletes a table snapshot once no statement snapshot has its `taken_at`. The check reports a read-only statement run `calls_per_hour` or more times an hour that is read `reads_per_write` or more times per row written to the tables its FROM and JOIN clauses name (through views and partitions), over the `idle_polls` window, whether or not it returns rows.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -6624,6 +7586,8 @@ and the `wright_checks` MCP tool read and write it while mike runs.
 
 `wright.check_runs.check_name` and `wright.problems.check_name` reference `wright.checks(name)` with
 `ON DELETE CASCADE`: removing a check removes its runs, problems and episodes.
+
+`wright.check_runs.boot_id` (`BIGINT`, no foreign key; `20261211100010_wright_check_runs_boot_id.sql`, #629) is the mike boot that ran the check, written by `insert_run.sql` from `mike_state::current_boot()`, so a run can be traced to the build behind it.
 
 ### `wright.followups`
 
@@ -6644,8 +7608,14 @@ through `PersistHandle::web().wright_followups_for_problem`.
 | `issue_number` / `issue_url` | `INTEGER NULL` / `TEXT NULL` | Required once the state is `filed`, `handed_off` or `fixed` (CHECK) |
 | `attempts` | `INTEGER NOT NULL DEFAULT 0` | Fixer sessions that ended without finishing |
 | `fixer_session` / `fixer_machine` | `UUID NULL` / `TEXT NULL` | Required while `handed_off` (CHECK) |
+| `fixer_machine_uuid` | `UUID NULL` | FK → `projects.machines(machine_uuid)`. The fixer's machine; the follow-up SQL reads its name from `projects.machines` by this uuid (`sql/followups/to_file.sql`, `tracked.sql`, `next_handoff.sql`). Added and backfilled from `fixer_machine` (matched against the machine's name or hostname, case ignored) by `20261209100005_followups_fixer_machine_uuid.sql` (#628) |
 | `filed_at` / `handed_off_at` / `closed_at` / `closed_reason` | `TIMESTAMPTZ NULL` / `TEXT NULL` | `closed_at` is set exactly when the state is `fixed` or `dropped` (CHECK) |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+**Trigger:** `followups_fill_fixer_machine` (BEFORE INSERT OR UPDATE) keeps `fixer_machine` and
+`fixer_machine_uuid` in step while builds older than #628 still write only the text: a name with no
+uuid fills the uuid (an exact name match first, then the hostname), a uuid with no name, or a new
+uuid beside an unchanged name, fills the name, and an update that clears one clears the other.
 
 **Indexes:** `uq_wright_followups_one_live` is unique on `(kind, COALESCE(check_name, ''),
 COALESCE(owning_part, ''))` where the state is `open`, `filed`, `handed_off` or `stuck`: a second
@@ -6664,8 +7634,8 @@ every Wright fix.
 ### `wright.fix_batches`
 
 One row per UTC day of Wright fixes (migration `20261118100000_wright_fix_batches.sql`). Repair runs and
-issue fixers commit to `branch` (`wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
-(`machine_uuid`); after the day ends the branch is rebased, gated once by the push hook, opened as one
+issue fixers commit to `branch` (`wright/fixes`; a held batch's branches are renamed `wright/held-<id>[-n]`; rows from before 2026-12-01 carry `wright/fixes-YYYY-MM-DD`) in `worktree` on the fix host
+(`machine_uuid`); after the day ends the branch is rebased, opened as one
 pull request and squash-merged. Read at `GET /api/wright/fix-batches`.
 
 | Column | Type | Purpose |
@@ -6686,6 +7656,22 @@ unique per problem over `editing`, `prepared`, `batched`, `landed` and `deployed
 `repairs_ended_has_reason` also requires a reason for `dropped`. `wright.cause_queue` counts a
 `batched` follow-up as known.
 
+The view `wright.repairable_findings` (`20261125200000_wright_own_path.sql`, made set-based without
+correlated subqueries in `20261126095000_wright_repairable_findings_set_based.sql`) lists the findings a
+repair run may take: established code defects with an owning part, whose problem is open or whose
+finding is under 14 days old and not answered elsewhere, with no attempt yet or with fewer than
+three attempts that all ended `interrupted` (a stop of mike, or a conflict with main).
+`repair_live` marks a problem that already has a live repair. The repair state `ineffective` ends a
+deployed repair whose problem opened again over 6 hours after the deploy or stayed open 8 days;
+`healthy` needs 24 quiet hours and a later run of the problem's check.
+
+The view `wright.followups_for_fixer` (`20261126100000_wright_followups_for_fixer.sql`) lists the
+ids of `filed` follow-ups a fixer may take: it leaves out a `code_defect` the repair path owns (a
+repair of its finding on the same part not ended `gate_failed`, `refused`, `dropped` or
+`ineffective`, or a finding in `wright.repairable_findings`) and a `root_cause` answered by another
+follow-up of its finding, each as a `NOT EXISTS` the planner turns into an anti-join. The hand-off picks from it, and the check `wright_followups` counts
+"issues waiting for a fixer" from it.
+
 ### `wright.followup_findings`
 
 The engineer findings that evidence a follow-up: `(followup_id, finding_id)` primary key, both
@@ -6696,8 +7682,8 @@ serves the per-problem read.
 ### `wright.inbox`
 
 Events for Wright's engineer (temet-ai/mike#321), written as they happen by statement-level
-`AFTER UPDATE` triggers on `wright.repairs` (`gate_failed`, `refused`, `landed`, `deployed`,
-`healthy`), `wright.actions` (`verified`, `failed`, `refused`, `ineffective`, `undone`,
+`AFTER UPDATE` triggers on `wright.repairs` (`gate_failed`, `refused`, `dropped`,
+`landed`, `deployed`, `healthy`, `ineffective`), `wright.actions` (`verified`, `failed`, `refused`, `ineffective`, `undone`,
 `undo_conflict`) and `wright.followups` (`filed`, `handed_off`, `fixed`, `dropped`, `stuck`), so
 every writer posts without a call site. Columns: `check_name`, `problem_id` (null for a
 follow-up), `kind` (`remedy`, `repair`, `followup`), `ref_id`, `state`, `summary`, `created_at`,
@@ -6719,7 +7705,38 @@ ON DELETE SET NULL`, partial index `idx_wright_problems_cause`) is set once per 
 The view `wright.cause_queue` has one row per cause with an open problem: its representative
 problem and episode (most observed), problem and observation counts, attempts, finding, live
 follow-up and issue, whether a remedy answers the check, and `priority = problems + ln(1 +
-observations) + days open`.
+observations) + days open + impact + ln(1 + amount)` (migration `20261125200000_wright_own_path.sql`:
+`impact` is `wright.checks.impact`, 0 to 100, 8 for checks of undone or lost work and 4 for
+`log_errors`; `amount` sums the `left_undone`, `lessons` and `failed` counts in the open episodes'
+evidence). An episode's `observations` counts the passes that reported new evidence for it
+(`open_findings.sql`): a check that reads a window of past events reports the same row on every pass,
+and that row counts once until its evidence changes (temet-ai/mike#520). A finding whose repair ended `ineffective` no longer answers its cause. Migration `20261124140000_wright_cause_operator.sql` adds the
+operator's controls to `wright.causes`: `pinned_at` (`TIMESTAMPTZ NULL`; a pinned cause comes before
+every unpinned one), `operator_priority` (`DOUBLE PRECISION NULL`, between -1e12 and 1e12; when set
+it replaces `priority` for that cause) and `group_id` (`BIGINT NULL REFERENCES
+wright.cause_groups(id) ON DELETE SET NULL`, partial index `idx_wright_causes_group`; a group only
+changes how the page shows a cause and has no effect on ranking). The view gains, after its
+existing columns, `pinned`, `operator_priority`, `rank_priority` (`COALESCE(operator_priority,
+priority)`) and `group_id`; every reader orders by `pinned DESC, rank_priority DESC, cause_id`.
+
+### `wright.cause_groups`
+
+The operator's named groups of causes (migration `20261124140000_wright_cause_operator.sql`):
+`id` (identity), `name` (`TEXT NOT NULL UNIQUE`, non-blank), `created_at`. Deleting a group sets
+`wright.causes.group_id` to null on its causes.
+
+### `wright.cause_merges`
+
+One row per cause absorbed by a merge (migration `20261124140000_wright_cause_operator.sql`): `id`
+(identity), `root_cause_id` and `absorbed_cause_id` (both `REFERENCES wright.causes(id) ON DELETE
+CASCADE`, different, indexed), `problem_ids` (`BIGINT[] NOT NULL`, the problems moved from the
+absorbed cause), `by` (`operator` or `engineer`), `created_at` and `separated_at`. An engineer
+merge (a finding's `same_cause_as`) and an operator merge (cause to cause, from the Wright page)
+both write rows. Separating is allowed only on an operator merge with `separated_at` null: it
+clears the absorbed cause's `merged_into`, moves the listed problems that still sit in the root
+cause back, and sets `separated_at`. Problems opened after the merge stay in the root, because
+triage assigned them there. The partial index `idx_wright_cause_merges_root` serves the list of
+live merges per root.
 
 ### `wright.followup_limits`
 
@@ -6743,6 +7760,12 @@ One row (`id boolean PRIMARY KEY CHECK (id)`), changed only through `PATCH
 
 The views below project domain tables for the Rust REST/MCP layer. Use the current `mike`
 schema name when querying them; `claude_proxy` was renamed in July 2026.
+
+**Project columns.** `20261209110012_views_project_ids.sql` makes every view that exposes `project_path`
+also expose the project's `project_uuid`, and `project_id` where the view lacked it, appended after the existing
+columns, so readers key by id and treat `project_path` as a display value: `memory.operator_turns_v`, `memory.skill_evidence_v`,
+`mike.session_steering_v`, `mike.session_summary_v`, `requests.requests_v`, `steering.verifier_rate_v` and
+`tools.uses_v`.
 
 ### `mike.file_touches_v`
 
@@ -6824,7 +7847,9 @@ the tri-state invariant).
 
 Columns: `session_id` (= `session_uuid::text`), `project_path`, `first_seen`, `last_seen`, `last_status`,
 `title`, `pinned`, `project_pinned`, `request_count`, `last_models`, `session_outcome`,
-`session_quality_score`, `session_judged_at`, `overview`, `overview_generated_at`.
+`session_quality_score`, `session_judged_at`, `overview`, `overview_generated_at`, `project_id`, `cwd`,
+`project_resolution`, `project_uuid`. `project_id` and `project_uuid` are NULL for an unresolved session and for
+the `(no project)` sentinel.
 
 ---
 
@@ -6838,8 +7863,41 @@ Columns: `session_id` (= `session_uuid::text`), `project_path`, `first_seen`, `l
 | `trg_sessions_row_changed` | `sessions.sessions` | AFTER UPDATE | `proxy.row_changed` |
 | `trg_filter_rules_row_changed` | `rules.rules` | AFTER INSERT OR UPDATE OR DELETE | `proxy.row_changed` |
 | `trg_prompt_compositions_row_changed` | `overrides.overrides` | AFTER INSERT OR UPDATE OR DELETE | `proxy.row_changed` |
+| `trg_mailbox_messages_row_changed_update` | `mailbox.messages` | AFTER UPDATE, when a listed column changed, a hold is lifted (`held_until_turn` true to false) or a claim is released (`claimed_at` set to NULL); `20261120166100`. Each change sends one notice naming the recipient and, when the sender is another session, one naming the sender (`20261120167800`) | `proxy.row_changed` |
+| `trg_lessons_row_changed` | `memory.lessons` | AFTER INSERT OR DELETE; `20261120166400` | `proxy.row_changed`, table `lessons` |
+| `trg_lessons_row_changed_update` | `memory.lessons` | AFTER UPDATE, only when `stage_id`, `embedded_at`, `project_id` or `source_id` changed | `proxy.row_changed`, table `lessons` |
+| `trg_lesson_shape_findings_row_changed`, `trg_lesson_shape_findings_row_changed_update` | `memory.lesson_shape_findings` | AFTER INSERT OR DELETE; AFTER UPDATE only when `resolution` or `lesson_id` changed | `proxy.row_changed`, table `lessons` |
+| `trg_rejudge_runs_row_changed`, `trg_rejudge_runs_row_changed_update` | `eval.rejudge_runs` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `rejudge_runs` |
+| `trg_guard_thresholds_row_changed`, `trg_guard_thresholds_row_changed_update` | `steering.guard_thresholds` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed | `proxy.row_changed`, table `guard_thresholds` |
+| `trg_wright_reply_jobs_row_changed` | `wright.reply_jobs` | AFTER INSERT; `20261120166600` | `proxy.row_changed`, table `wright_reply_jobs` |
+| `trg_runtime_threads_row_changed` | `runtime.threads` | AFTER INSERT; `20261120166900` | `proxy.row_changed`, table `runtime_threads` |
+| `trg_steerers_row_changed`, `trg_steerers_row_changed_update` | `steering.steerers` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed; `20261120167100` | `proxy.row_changed`, table `steerers` |
+| `trg_dossier_directives_row_changed` | `memory.dossier_entries` | AFTER INSERT when `kind = 'directive'`; `20261120167200` | `proxy.row_changed`, table `dossier_directives` |
+| `trg_semantic_anchors_row_changed` | `memory.semantic_items` | AFTER INSERT when `kind = 'anchor'`; `20261120167210` | `proxy.row_changed`, table `semantic_anchors` |
+| `trg_eval_labels_correction_qualifications_row_changed` | `eval.labels` | AFTER INSERT, once per statement that inserted a turn `reaction` label `corrected`; `20261120167500` | `proxy.row_changed`, table `correction_qualifications` |
+| `trg_turn_verdicts_correction_qualifications_row_changed` | `memory.turn_verdicts` | AFTER INSERT when `mode = 'live'`, `projected` and `reaction = 'corrected'`; `20261120167500` | `proxy.row_changed`, table `correction_qualifications` |
+| `trg_session_chunk_marks_row_changed` | `memory.session_chunk_marks` | AFTER INSERT OR UPDATE OF `chunks_embedded_at`; `20261120167510` | `proxy.row_changed`, table `session_embedding_sources`, `session_id` the session's uuid |
+| `trg_session_overviews_row_changed` | `sessions.sessions` | AFTER UPDATE OF `overview_generated_at` when it changed; `20261120167510` | `proxy.row_changed`, table `session_embedding_sources`, `session_id` the session's uuid |
+| `trg_workspace_questions_row_changed`, `trg_workspace_questions_row_changed_update` | `workspace.questions` | AFTER INSERT; AFTER UPDATE when the row changed; `20261120166992` | `proxy.row_changed`, table `workspace_questions`, `session_id` the recipient's uuid |
+| `trg_wright_repairs_row_changed`, `trg_wright_repairs_row_changed_update` | `wright.repairs` | AFTER INSERT; AFTER UPDATE OF `state` when it changed; `20261120166992` | `proxy.row_changed`, table `wright_repairs` |
+| `trg_wright_followups_row_changed`, `trg_wright_followups_row_changed_update` | `wright.followups` | AFTER INSERT; AFTER UPDATE OF `state` when it changed; `20261120166992` | `proxy.row_changed`, table `wright_followups` |
+| `trg_wright_followup_limits_row_changed`, `trg_wright_followup_limits_row_changed_update` | `wright.followup_limits` | AFTER INSERT; AFTER UPDATE when the row changed; `20261127090000` | `proxy.row_changed`, table `wright_followup_limits` |
+| `trg_wright_engineer_limits_row_changed`, `trg_wright_engineer_limits_row_changed_update` | `wright.engineer_limits` | AFTER INSERT; AFTER UPDATE when the row changed; `20261129090000` | `proxy.row_changed`, table `wright_engineer_limits` |
+| `trg_steering_enrolments_row_changed`, `trg_steering_enrolments_row_changed_update` | `steering.enrolments` | AFTER INSERT OR DELETE; AFTER UPDATE when the row changed; skipped when the session row is gone; `20261120170100` | `proxy.row_changed`, table `steering_enrolments`, `session_id` the session's uuid |
+| `trg_sessions_enrolments_row_changed_delete` | `sessions.sessions` | AFTER DELETE; `20261120170100` | `proxy.row_changed`, table `steering_enrolments`, `session_id` the deleted session's uuid |
+| `trg_change_generations_row_changed`, `trg_change_generations_row_changed_update` | `memory.change_generations` | AFTER INSERT; AFTER UPDATE OF `generation` when it changed; `20261120167900` | `proxy.row_changed`, table `change_generations`, `id` the generation's name |
+| `trg_wright_check_runs_row_changed` | `wright.check_runs` | AFTER INSERT; `20261120167900` | `proxy.row_changed`, table `wright_check_runs` |
+| `trg_wright_problems_row_changed`, `trg_wright_problems_row_changed_update` | `wright.problems` | AFTER INSERT; AFTER UPDATE OF `state`, `healthy_at` when either changed; `20261120167900` | `proxy.row_changed`, table `wright_problems` |
+| `trg_operator_turns_judge_queue_row_changed` | `memory.operator_turns` | AFTER UPDATE OF `judge_queued_at`, `judge_failure_reason`, `judge_next_attempt_at` when a turn is newly queued, or a queued turn's failure or backoff is cleared; one notice per transaction (constant payload); `20261120170500` | `proxy.row_changed`, table `judge_queue` |
+| `trg_turn_facts_semantic_turn_sources_inserted`, `trg_turn_facts_semantic_turn_sources_reclassified` | `memory.turn_facts` | AFTER INSERT when `prompt_kind = 'genuine'` and `session_class = 'operator'`; AFTER UPDATE OF `prompt_kind`, `session_class` when a row becomes one; one notice per transaction (constant payload); `20261120170510` | `proxy.row_changed`, table `semantic_turn_sources` |
+| `trg_dossier_entries_thread_card_busy_inserted`, `trg_dossier_entries_thread_card_busy_updated`, `trg_turn_verdicts_thread_card_busy_inserted`, `trg_session_notes_thread_card_busy_written` | `memory.dossier_entries`, `memory.turn_verdicts`, `workspace.session_notes` | a promise inserted, or its `recorded_at` / `close_recorded_at` moved, or a live verdict inserted, for a session linked to a work thread; a decision or finding with a `thread:` tag written; one notice per transaction per table; `20261120170520`, `20261120170521`, `20261120170522` | `proxy.row_changed`, table `thread_card_busy_sources` |
+| `trg_session_goals_row_changed`, `trg_session_goals_row_changed_upd` | `sessions.session_goals` | AFTER INSERT OR DELETE; AFTER UPDATE OF `goal`, `next_steps`, `role`, `display_name`, `instructions` when one of them changed (a write that moves only `updated_at`, `set_by` or `goal_source` is silent); skipped when the session row is gone; `20261123110000` | `proxy.row_changed`, table `session_goals`, `session_id` the session's uuid |
+| `trg_sessions_session_goals_row_changed_delete` | `sessions.sessions` | AFTER DELETE (the goal row goes by cascade after the session row, so its own trigger cannot resolve the uuid); `20261123110000` | `proxy.row_changed`, table `session_goals`, `session_id` the deleted session's uuid |
+| `trg_locations_row_changed`, `trg_locations_row_changed_update`, `trg_projects_locations_row_changed` | `projects.locations`, `projects.projects` | a location inserted or deleted, or a column the checkout readers use changed (`present_at` only when it turns NULL or non-NULL); a project's `merged_into_id` or `project_uuid` changed; one notice per transaction per machine; `20261123120000` | `proxy.row_changed`, table `locations`, `id` the machine uuid (or `projects.projects`) |
+| `trg_tool_uses_checkout_edits` | `tools.uses` | AFTER INSERT of an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` call on an absolute `file_path`; one notice per transaction (constant payload); `20261123120000` | `proxy.row_changed`, table `checkout_edits` |
+| `trg_session_registrations_row_changed`, `trg_session_registrations_row_changed_update`, `trg_rc_channels_row_changed`, `trg_rc_channels_row_changed_update`, `trg_session_facts_row_changed`, `trg_session_facts_row_changed_update` | `workspace.session_registrations`, `remote_control.channels`, `runtime.session_facts` | a registration inserted or deleted, its session, project, `cwd`, `worktree`, `registered_via`, `registered_at` or `released_at` changed, its lease shortened or renewed after it had lapsed (a renewal of a live lease sends nothing); a channel inserted or deleted, its `cse_id`, `local_session_uuid`, `session_id` or `client_version` changed, or a linked channel's heartbeat written after three heartbeat intervals (at least 20 s each) of silence; a facts row inserted or deleted, its `lifecycle` moving into or out of `ended`/`failed`, or its `observed_at` moving after 14 minutes of silence or moving back; `20261123140000` | `proxy.row_changed`, tables `workspace_session_registrations`, `remote_control_channels`, `runtime_session_facts`, `session_id` the session's uuid |
 
-There is no `trg_lessons_row_changed` in the current schema.
+This table lists the triggers added or widened to wake workers, plus the first four; every table that reaches the WS feed also has a variant in `RowChangedTable` (`store/models/proxy_event.rs`). The tables whose triggers are only for workers (`lessons`, `rejudge_runs`, `guard_thresholds`, `wright_reply_jobs`, `runtime_threads`, `steerers`, `dossier_directives`, `semantic_anchors`, `correction_qualifications`, `session_embedding_sources`, `workspace_questions`, `wright_repairs`, `wright_followups`, `steering_enrolments`, `change_generations`, `wright_check_runs`, `wright_problems`, `judge_queue`, `semantic_turn_sources`, `thread_card_busy_sources`, `session_goals`, `locations`, `checkout_edits`, `workspace_session_registrations`, `remote_control_channels`, `runtime_session_facts`) publish `session_id` NULL, except `runtime_threads`, `dossier_directives`, `session_embedding_sources`, `steering_enrolments`, `session_goals` and the last three, which publish the owning session's uuid, and `workspace_questions`, which publishes the recipient's; the SPA does not read them. Their readers wait on the change feed instead of polling ([`ARCHITECTURE.md`](ARCHITECTURE.md), "Workers Wait on the Change Feed"). Each is written a few hundred times a day at most, so the commit-time NOTIFY lock is negligible.
 
 ### Fill triggers (retired in the migration squash)
 

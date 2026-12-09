@@ -34,7 +34,7 @@ For a broader starting point, `mike features recommended` enables additional con
 | Choice | What it sets |
 |---|---|
 | `watch-only` | Feature toggles at their defaults, with `reminders.inject_lessons` off. |
-| `recommended` | Default toggles plus `recall_injector`, `agent_lessons`, `reminders` and `reminders.inject_lessons`. In builds after alpha.5 containing code-findings delivery, also enables `code_findings`, `change_record` and `code_scan`, retaining default-on `code_findings_push`. Lesson, diagnostic and code-finding context goes to Anthropic; code findings can prompt further work over Remote Control. |
+| `recommended` | Default toggles plus `recall_injector`, `agent_lessons`, `reminders` and `reminders.inject_lessons`. In builds after alpha.5 containing code-findings delivery, also enables `code_findings`, `change_record` and `code_scan`. Lesson, diagnostic and code-finding context goes to Anthropic on the session's next request. |
 | `everything` | Every switch on, plus `reminders.inject_lessons`. That includes switches that rewrite requests and ones that call a model. The ones that call a model do nothing until you have set up a provider (`mike setup models`). |
 
 Presets do not remove filter rules or reset every setting. In particular, an existing embedding configuration (or reranking on builds after alpha.5) is not disabled by choosing `watch-only`. Review [what the presets change](setup.md#choose-features) before using one on an established installation.
@@ -66,7 +66,7 @@ Related pages:
 
 ![The setup page in the browser, with steps that open in a terminal](images/settings-setup.png)
 
-[Setup](setup.md) walks through the setup steps. [Memory](memory.md), [Steering](steering.md), [Judge](judge.md), [Filters](filters.md) and [Compression](compression.md) explain the features behind these pages.
+[Setup](setup.md) walks through the setup steps. [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md) explain the features behind these pages.
 
 ## What is on and off by default
 
@@ -81,9 +81,8 @@ Defaults below are the ones in this build. "Rewrites" means the request mike for
 | `agent_lessons` | Adds lessons for a helper session started inside another. |
 | `self_identity_reminder` | Adds a note saying which session this is. |
 | `mailbox_redelivery` | Delivers messages between sessions again when they were delivered but not read. |
-| `proxy_tools` | Gives a session mike's own tools and answers their calls itself. |
 | `repeated_notices` | Removes repeats of Claude Code's standard notices from the copy sent on. |
-| `file_read_compression`, `shell_output_compression` | Shorten older file reads and command output in a conversation's history. Each starts in `shadow` mode, which only records what it would cut. See [Compression](compression.md). |
+| `compression_dedup.enabled` (Read dedup, **Rewrite duplicate reads**) | When Claude reads the same file twice and nothing has changed, replaces the repeat with a one-line note that names the earlier read and says to read again after an edit. An `Edit`, `Write` or notebook edit of that file makes the next read count as new. It looks at `Read` and plain `cat <file>` commands only. With it off, mike still counts duplicates and records what it could save, and forwards the request unchanged. Your capture keeps the full original either way. |
 | `reminder_on_token` | Replaces a marker some hooks add with a note. |
 | `code_findings` | Adds a note naming the code-check findings in the session's own recent edits. Needs `code_scan`. |
 
@@ -102,7 +101,7 @@ All of these need a model provider, such as an OpenRouter key, except where note
 | `steerer` | Runs steerers that judge drift and queue corrections for the next turn. See [Steering](steering.md). |
 | `judge_worker` | Judges each turn. See [Judge](judge.md). |
 | `session_judge` | Judges whole sessions. |
-| `judge_lessons`, `session_end_shadow` | Further judging jobs. The settings page describes each; treat them as sending captured text to your provider when on. |
+| `judge_lessons` | A further judging job. The settings page describes it; treat it as sending captured text to your provider when on. |
 | `turn_guard` | Checks a turn's closing text against a few questions. |
 | `decisions` | Asks a small model, Jev, narrow yes or no questions at mike's decision points, such as whether a turn-guard nudge is worth sending. Sends your ask, the end of the answer and what changed to OpenRouter. Each point has its own mode of off, shadow or on. See [Decisions](decisions.md). |
 | `steerer.correction.enabled` | Decides whether you were correcting the model. |
@@ -125,9 +124,8 @@ These are off, and none of the first four sends text to another service:
 | `conditions` | A session can register what it waits for (a time, another session's turn, a fleet event, a read-only SQL fact) and what mike does when it holds: return to the session, start one, or mail one. Off, registered conditions wait. |
 | `seat_memory_index` | Knowledge search also finds fleet seats' briefs, reports and mail, labelled by seat and run and ranked below your own material. Turning it back on needs a restart. |
 | `wright` | Off by default. Watches mike's faults and can apply remedies, investigate with a model, land repairs and file GitHub issues for ordinary fixer sessions. This is not a read-only monitor. Read [Wright's authority and controls](#review-wright-before-enabling-it) before switching it on. |
-| `codex_diagnostic_capture` | Keeps the complete request and response bodies of Codex sessions for diagnosis, within the byte, row and age limits shown on the settings page. Off, Codex sessions keep only bounded facts. Nothing leaves the machine. |
 
-`workspace_briefing`, `context_focus_question`, `native_peer_mail`, `mod_lesson_delivery` and the `client_serves_*` switches other than `client_serves_self_identity` are also off. They relate to fleets, messages between sessions and mods; the settings page describes each.
+`workspace_briefing`, `native_peer_mail`, `mod_lesson_delivery` and the `client_serves_*` switches other than `client_serves_self_identity` are also off. They relate to fleets, messages between sessions and mods; the settings page describes each.
 
 ### On by default
 
@@ -144,8 +142,7 @@ These are off, and none of the first four sends text to another service:
 | `prompt_assistant` | The prompt assistant; its sign-in and limits are on `/settings/assistants`. |
 | `launch_brief` | Sends a started session's long brief as mail from mike and keeps it as the session's note. Off, the brief is written to a file the session is told to read. |
 | `client_serves_self_identity` | When a client such as a Claude Code mod supplies a session's identity note, mike stands aside for that session. |
-| `code_scan` | Locally scans recorded edits with ast-grep. Needs `change_record`, which is off by default. Separate delivery switches control whether findings reach Claude. |
-| `code_findings_push` | Attempts proactive Remote Control delivery of queued code findings. Needs `code_scan` and `code_findings`; can prompt further model work. |
+| `code_scan` | Locally scans recorded edits with ast-grep. Needs `change_record`, which is off by default. `code_findings` controls whether findings reach Claude. |
 
 A switch can be on in this list and still do nothing. `semantic_context` needs an embedding service, and `embedding.enabled` is off in the boot defaults. If the settings page shows `embedding.enabled` or `lesson_relations.enabled` as on in a fresh install, that is the page's own default and the capability panel says whether it works.
 
@@ -157,12 +154,11 @@ alpha.5 release. In **Every setting**, search for these exact toggle names:
 | Your choice | Settings |
 |---|---|
 | Record and inspect, without sending findings | `change_record` and `code_scan` on; `code_findings` off |
-| Send findings only on a later request | Above, with `code_findings` on and `code_findings_push` off |
-| Also attempt proactive delivery | All four on |
+| Send findings to the session | All three on |
 
-Before applying a preset, read its row above: **recommended** chooses the third option in
+Before applying a preset, read its row above: **recommended** chooses the second option in
 these builds. The compiled defaults are different: `change_record` and `code_findings` are
-off, while `code_scan` and `code_findings_push` are on but depend on the other switches.
+off, while `code_scan` is on but depends on `change_record`.
 
 For the fictional `~/projects/site` checkout, first choose record-and-inspect. Work in a
 captured session, then open <http://localhost:9990/code-findings>. Check the watched checkout,
@@ -174,19 +170,17 @@ built-in rules running; inspect the project-rule error rather than assuming your
 
 Delivery sends paths, line numbers, rule messages and suggested fixes to Claude/Anthropic.
 The scanner itself makes no model call or code edit, but its message asks the session to fix
-the finding or explain why the code should stay. Proactive delivery can start further work
-and model usage. See [Privacy](privacy.md).
+the finding or explain why the code should stay, which can lead to further work and model
+usage. See [Privacy](privacy.md).
 
-A later request takes at most three queued findings. With proactive delivery enabled, a
-worker checks every two seconds for findings left queued for at least eight seconds and
-tries up to five over a live Remote Control channel. This is not an exact eight-second
-promise or a guarantee that the session is idle. If pushing is unavailable, the findings
-remain for a later request. A delivery record is not proof the session acted on it; a push
-can also lack a request link until a later capture, or retain no link if none arrives.
+The note goes on the session's next request, tool loops included. It groups the session's
+open warnings and errors from the last hour by file and rule (eight groups, then a count),
+waits until nothing new was added for 20 seconds, and a session gets at most one note in
+five minutes. Nothing is pushed and no idle session is woken. A delivery record is not
+proof the session acted on it.
 
-To stop proactive messages only, switch off `code_findings_push`. To stop both delivery
-paths, switch off `code_findings`. Stopping change recording alone does not cancel already
-queued feedback. The API's scanning/delivering/pushing flags describe enabled settings,
+To stop delivery, switch off `code_findings`. Stopping change recording alone does not
+cancel findings already waiting. The API's scanning and delivering flags describe enabled settings,
 not successful scans or delivery. Inspect the scan and delivery records for the session.
 
 ## Add a searchable knowledge source

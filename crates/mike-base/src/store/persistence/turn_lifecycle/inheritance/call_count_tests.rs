@@ -53,7 +53,7 @@ async fn request_write_no_dispatch_result_never_reconciles() -> anyhow::Result<(
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let before = calls();
     write(&handle, 940001, Vec::new()).await?;
     write(
@@ -74,7 +74,7 @@ async fn request_write_one_agent_result_reconciles_exactly_once() -> anyhow::Res
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_tool_use(&handle, 940010, "toolu_agent", "Agent").await?;
     seed_tool_use(&handle, 940011, "toolu_read", "Read").await?;
     let before = calls();
@@ -97,7 +97,7 @@ async fn request_write_history_agent_result_without_new_one_never_reconciles() -
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_tool_use(&handle, 940020, "toolu_agent", "Agent").await?;
     write(
         &handle,
@@ -125,7 +125,7 @@ async fn request_write_bash_result_quoting_agent_id_never_reconciles() -> anyhow
     let Some(db) = test_support::acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     seed_tool_use(&handle, 940030, "toolu_bash", "Bash").await?;
     let before = calls();
     write(

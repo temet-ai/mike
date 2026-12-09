@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 pub use compose::{FLOOR, Supply, compose};
@@ -48,10 +50,12 @@ fn remember_holds(session: &str, ids: &[i64]) {
     }
 }
 
+#[derive(Default)]
 pub struct Context<'a> {
     pub session: &'a str,
     pub request_id: i64,
     pub text: &'a str,
+    pub earlier: PromptContext,
 }
 
 impl<'a> Context<'a> {
@@ -64,6 +68,7 @@ impl<'a> Context<'a> {
             session,
             request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
             text,
+            earlier: PromptContext::default(),
         }
     }
 }
@@ -110,20 +115,19 @@ pub async fn apply(
         return ids;
     }
     let subject = DecisionSubject {
-        session_id: session_db_id(decider, context.session).await,
         request_id: Some(context.request_id),
         ..DecisionSubject::default()
     };
-    let asked = decider
-        .ask(
+    let (asked, pending) = decider
+        .ask_unrecorded(
             QUESTION_SET,
-            state::state(context.text, lessons),
+            state::state(context.text, &context.earlier, lessons),
             questions::questions(lessons),
             subject,
             json!({ "floor": FLOOR }),
         )
         .await;
-    match compose(&asked, &ids) {
+    let (kept, composed, applied) = match compose(&asked, &ids) {
         Some(supply) if decider.applies() => {
             remember_holds(context.session, &supply.hold);
             let applied = if supply.hold.is_empty() {
@@ -131,17 +135,31 @@ pub async fn apply(
             } else {
                 "held"
             };
-            decider
-                .mark(&asked, asked.composed(supply.json()), applied)
-                .await;
-            supply.keep
+            (supply.keep.clone(), asked.composed(supply.json()), applied)
         }
         other => {
             let score = other.map_or(0.0, |s| s.score);
-            decider
-                .mark(&asked, asked.composed(json!({ "score": score })), "none")
-                .await;
-            ids
+            (ids, asked.composed(json!({ "score": score })), "none")
         }
-    }
+    };
+    record_later(decider, context.session, pending, composed, applied);
+    kept
+}
+
+fn record_later(
+    decider: &Decider,
+    session: &str,
+    pending: Option<Unrecorded>,
+    composed: serde_json::Value,
+    applied: &'static str,
+) {
+    let Some(mut pending) = pending else {
+        return;
+    };
+    let decider = decider.clone();
+    let session = session.to_owned();
+    tokio::spawn(async move {
+        pending.subject_mut().session_id = session_db_id(&decider, &session).await;
+        pending.record(composed, applied).await;
+    });
 }

@@ -2,12 +2,16 @@ pub mod handle;
 pub mod provisioning;
 pub mod requirements;
 pub mod seed;
+pub mod sessions;
 pub mod stall;
 pub mod url;
 
-pub use handle::{TestDb, TestDbHandle, acquire_ephemeral_db};
+pub use handle::{
+    TEST_HOST_MACHINE, TestDb, TestDbHandle, acquire_ephemeral_db, join_test_machine,
+};
 pub use seed::{
     pin_project_for_session, pin_session_row, request_row_count, seed_captured_request,
-    seed_project, seed_session_turns, seed_two_sessions, session_pinned,
+    seed_machine, seed_named_machine, seed_project, seed_session_turns, seed_two_sessions,
+    session_pinned,
 };
 pub use stall::starve_pool;

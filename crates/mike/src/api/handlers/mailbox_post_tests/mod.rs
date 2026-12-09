@@ -1,7 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::test_support::seed_fleet_running;
-use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -22,6 +21,7 @@ use crate::store::persistence::launch::{LaunchSurfaceRefs, NewLaunch, NewRun};
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 const CHECKOUT: &str = "/tmp/mail-fleet";
+const PATIENT_MS: u64 = 60_000;
 
 mod closed_delivery;
 mod wake_hold;
@@ -58,6 +58,7 @@ impl Env {
             "--database-url",
             &db.database_url,
         ])?;
+        patient(&mut config);
         if let Some(url) = jev_base_url {
             config.set_openrouter_base_url(url.to_owned());
             config.set_openrouter_api_key("sk-test".to_owned());
@@ -147,6 +148,7 @@ impl Env {
     ) -> (StatusCode, Value) {
         let body = PostSessionMessageBody {
             from_session_id: from.map(|f| f.to_string()),
+            unsigned: from.is_none(),
             message: "please look at the mail path".to_owned(),
             thread_id: None,
             in_reply_to: None,
@@ -169,10 +171,21 @@ impl Env {
     }
 
     fn tail(&self, on: bool) {
-        let mut toggles = (**self.state.feature_toggle_overlay.load()).clone();
+        let mut toggles = (*self.state.in_force.toggles()).clone();
         toggles.change_record_tail = on;
-        self.state.feature_toggle_overlay.store(Arc::new(toggles));
+        self.state.in_force.set_toggles(toggles);
     }
+}
+
+fn patient(config: &mut ProxyConfig) {
+    config.mailbox_send_answer_ms = PATIENT_MS;
+    let pools = &mut config.db_pool;
+    pools.capture_acquire_timeout_ms = PATIENT_MS;
+    pools.capture_statement_timeout_ms = PATIENT_MS;
+    pools.interactive_acquire_timeout_ms = PATIENT_MS;
+    pools.interactive_statement_timeout_ms = PATIENT_MS;
+    pools.background_acquire_timeout_ms = PATIENT_MS;
+    pools.background_statement_timeout_ms = PATIENT_MS;
 }
 
 async fn read(result: Result<Response, Response>) -> (StatusCode, Value) {

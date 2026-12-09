@@ -1,10 +1,11 @@
 <script module lang="ts">
+	import type { ResolvedPathname } from '$app/types';
 	export interface EmbeddingGraphProps {
 		store: EmbeddingGraphStore;
 		mode: 'compact' | 'full';
 		onOpenSession: (sessionId: string) => void;
-		expandHref?: string;
-		collapseHref?: string;
+		expandHref?: ResolvedPathname;
+		collapseHref?: ResolvedPathname;
 		fetchSession?: SessionFetcher;
 	}
 </script>
@@ -74,18 +75,18 @@
 	let relayoutPresses = $state(0);
 	let autoRelayoutedGeneration = $state<number | null>(null);
 	let fittedGeneration = $state<number | null>(null);
-	let canvasEl: HTMLElement | undefined = undefined;
+	let canvasEl = $state<HTMLElement>();
 
 	let hoveredId = $state<string | null>(null);
 	const activeId = $derived(hoveredId ?? store.selectedId);
 	const incidentIds = $derived.by(() => {
 		if (activeId == null) return null;
-		const ids = new Set<string>([activeId]);
-		for (const edge of visibleEdges) {
-			if (edge.from === activeId) ids.add(edge.to);
-			else if (edge.to === activeId) ids.add(edge.from);
-		}
-		return ids;
+		return new Set<string>([
+			activeId,
+			...visibleEdges.flatMap((edge) =>
+				edge.from === activeId ? [edge.to] : edge.to === activeId ? [edge.from] : []
+			)
+		]);
 	});
 
 	let previewNode = $state<SessionPreviewNode | null>(null);
@@ -224,6 +225,7 @@
 
 	async function handleRelayout(): Promise<void> {
 		relayoutPresses += 1;
+		fillCanvas();
 		store.relayout({ seed: relayoutPresses, unpinAll: true });
 		await fitAfterRelayout();
 	}
@@ -237,10 +239,7 @@
 		const generation = store.generation;
 		if (generation === autoRelayoutedGeneration) return;
 		const currentNodes = flowNodes;
-		if (currentNodes.length === 0) {
-			autoRelayoutedGeneration = generation;
-			return;
-		}
+		if (currentNodes.length === 0) return;
 		const allMeasured = currentNodes.every(
 			(n) => (n.measured?.width ?? 0) > 0 && (n.measured?.height ?? 0) > 0
 		);
@@ -254,8 +253,29 @@
 				height: n.measured!.height!
 			}))
 		);
+		fillCanvas();
 		store.relayout();
 		void fitAfterRelayout();
+	});
+
+	/** The compact graph is a wide strip: lay the nodes out across the canvas as it is now. */
+	function fillCanvas(): void {
+		if (mode !== 'compact' || !canvasEl) return;
+		const { clientWidth: width, clientHeight: height } = canvasEl;
+		if (width > 0 && height > 0) store.setViewport({ width, height }, 'ring');
+	}
+
+	$effect(() => {
+		if (mode !== 'compact' || !canvasEl) return;
+		let lastWidth = canvasEl.clientWidth;
+		const observer = new ResizeObserver(() => {
+			const width = canvasEl?.clientWidth ?? 0;
+			if (Math.abs(width - lastWidth) < 8) return;
+			lastWidth = width;
+			void handleRelayout();
+		});
+		observer.observe(canvasEl);
+		return () => observer.disconnect();
 	});
 
 	function cardsFitWithinCanvas(): boolean {
@@ -392,7 +412,7 @@
 			edges={flowEdges}
 			{nodeTypes}
 			fitView
-			fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+			fitViewOptions={{ padding: mode === 'compact' ? 0.02 : 0.15, maxZoom: 1 }}
 			minZoom={0.1}
 			maxZoom={2}
 			nodesConnectable={false}
@@ -400,79 +420,71 @@
 			panOnScroll={mode === 'full'}
 			zoomOnScroll
 			proOptions={{ hideAttribution: true }}
-			colorMode="system"
 			{onnodedragstart}
 			{onnodedrag}
 			{onnodedragstop}
 		>
-			{#snippet children()}
-				<FlowController onReady={(fit) => (doFit = fit)} />
-				<Background variant={BackgroundVariant.Dots} gap={22} size={1} />
-				{#if mode === 'full'}
-					<Controls showLock={false} />
-					<MiniMap pannable zoomable />
-					<Panel position="top-left">
-						<div
-							class="eg-toolbar"
-							data-slot="embedding-graph-toolbar"
-							data-augmented-ui="tl-clip br-clip border"
+			<FlowController onReady={(fit) => (doFit = fit)} />
+			<Background variant={BackgroundVariant.Dots} gap={22} size={1} />
+			{#if mode === 'full'}
+				<Controls showLock={false} />
+				<MiniMap pannable zoomable />
+				<Panel position="top-left">
+					<div
+						class="eg-toolbar"
+						data-slot="embedding-graph-toolbar"
+						data-augmented-ui="tl-clip br-clip border"
+					>
+						<label class="eg-toolbar__threshold" for="eg-threshold-slider">
+							<span>Min similarity</span>
+							<Slider
+								id="eg-threshold-slider"
+								aria-label="Minimum similarity"
+								value={store.similarityThreshold * 100}
+								min={30}
+								max={100}
+								step={5}
+								onValueChange={(v) => (store.similarityThreshold = v / 100)}
+							/>
+							<span class="eg-toolbar__value">{Math.round(store.similarityThreshold * 100)}%</span>
+						</label>
+						<button
+							type="button"
+							class="eg-toolbar__btn"
+							onclick={() => void handleRelayout()}
+							aria-label="Relayout"
+							title="Relayout"
 						>
-							<label class="eg-toolbar__threshold" for="eg-threshold-slider">
-								<span>Min similarity</span>
-								<Slider
-									id="eg-threshold-slider"
-									aria-label="Minimum similarity"
-									value={store.similarityThreshold * 100}
-									min={30}
-									max={100}
-									step={5}
-									onValueChange={(v) => (store.similarityThreshold = v / 100)}
-								/>
-								<span class="eg-toolbar__value">{Math.round(store.similarityThreshold * 100)}%</span
-								>
-							</label>
-							<button
-								type="button"
-								class="eg-toolbar__btn"
-								onclick={() => void handleRelayout()}
-								aria-label="Relayout"
-								title="Relayout"
-							>
-								<RotateCcw size={12} aria-hidden="true" />
-								Relayout
-							</button>
-							<button
-								type="button"
-								class="eg-toolbar__btn"
-								onclick={() => doFit?.()}
-								aria-label="Fit to view"
-								title="Fit to view"
-							>
-								<Locate size={12} aria-hidden="true" />
-								Fit
-							</button>
-						</div>
-					</Panel>
-				{/if}
-			{/snippet}
+							<RotateCcw size={12} aria-hidden="true" />
+							Relayout
+						</button>
+						<button
+							type="button"
+							class="eg-toolbar__btn"
+							onclick={() => doFit?.()}
+							aria-label="Fit to view"
+							title="Fit to view"
+						>
+							<Locate size={12} aria-hidden="true" />
+							Fit
+						</button>
+					</div>
+				</Panel>
+			{/if}
 		</SvelteFlow>
 	</div>
 
-	{#if mode === 'compact'}
+	{#if mode === 'compact' && selected}
 		<div class="eg-caption" data-slot="embedding-graph-caption">
-			{#if selected}
-				<span class="eg-caption-title">{selected.title}</span>
-				<button
-					type="button"
-					class="eg-caption-open"
-					data-augmented-ui="tl-clip border"
-					onclick={() => onOpenSession(selected.id)}
-				>
-					Open
-				</button>
-			{:else}
-				<span class="eg-caption-hint">click a session to inspect it</span>
-			{/if}
+			<span class="eg-caption-title">{selected.title}</span>
+			<button
+				type="button"
+				class="eg-caption-open"
+				data-augmented-ui="tl-clip border"
+				onclick={() => onOpenSession(selected.id)}
+			>
+				Open
+			</button>
 		</div>
 	{/if}
 
@@ -554,9 +566,9 @@
 				</span>
 			{/each}
 			{#if minSimilarity !== null && maxSimilarity !== null}
-				<span class="eg-legend__range"
-					>Similarity {Math.round(minSimilarity * 100)}%–{Math.round(maxSimilarity * 100)}%</span
-				>
+				<span class="eg-legend__range">
+					Similarity {Math.round(minSimilarity * 100)}%–{Math.round(maxSimilarity * 100)}%
+				</span>
 			{/if}
 		</div>
 	{/if}
@@ -677,7 +689,7 @@
 		max-width: min(300px, calc(100cqw - 20px));
 		padding: 6px 10px;
 		background: var(--surface-card);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
 	.eg-toolbar__threshold {
@@ -701,7 +713,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--r-tol);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.eg-toolbar__btn:hover {
@@ -713,11 +725,18 @@
 	}
 
 	.eg-caption {
+		position: absolute;
+		left: 6px;
+		bottom: 6px;
+		z-index: 5;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-2, 8px);
-		padding-top: var(--space-2, 8px);
+		max-width: min(420px, calc(100% - 12px));
+		padding: 4px 6px;
+		background: var(--surface-card);
+		border: 1px solid var(--border-subtle);
 		font-size: var(--text-caption, 11px);
 		color: var(--text-3);
 		font-family: var(--font-mono, monospace);
@@ -734,7 +753,7 @@
 		padding: 2px 8px;
 		background: var(--surface-2);
 		color: var(--status-info-fg);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		cursor: pointer;
 	}
 	.eg-caption-open:hover {
@@ -742,9 +761,6 @@
 	}
 	.eg-caption-open:focus-visible {
 		outline: 2px solid var(--focus);
-	}
-	.eg-caption-hint {
-		font-style: italic;
 	}
 
 	.eg-details {
@@ -769,13 +785,13 @@
 		grid-template-columns: auto 1fr;
 		gap: 4px 8px;
 		margin: 0 0 var(--space-3, 12px);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 	}
 	.eg-details__grid dt {
 		color: var(--text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 	}
 	.eg-details__grid dd {
 		margin: 0;
@@ -793,7 +809,7 @@
 		border-radius: var(--r-tol);
 		background: var(--surface-2);
 		color: var(--text-2);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-family: var(--font-mono, monospace);
 	}
 	.eg-details__actions {
@@ -807,7 +823,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--r-tol);
 		color: var(--text-1);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		cursor: pointer;
 		text-align: left;
 	}
@@ -820,7 +836,7 @@
 	}
 	.eg-details__hint {
 		margin: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 		font-style: italic;
 	}
@@ -833,7 +849,7 @@
 		align-items: center;
 		gap: 12px;
 		padding: 8px 4px 0;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		border-top: 1px solid var(--border-subtle);
 	}

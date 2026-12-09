@@ -82,8 +82,8 @@
 			await canvas.findByDisplayValue("operating in the user's terminal", { exact: false })
 		).toBeInTheDocument();
 		await expect(await canvas.findByText('request #5102')).toBeInTheDocument();
-		await expect(await canvas.findByText(/529 in the last 7 days/)).toBeInTheDocument();
-		await expect(await canvas.findByText(/1,248 captured all time/)).toBeInTheDocument();
+		await expect(await canvas.findByText(/529 requests in 7 days/)).toBeInTheDocument();
+		await expect(await canvas.findByText(/1,248 captured/)).toBeInTheDocument();
 	}}
 >
 	{#snippet template({ lane, persona })}

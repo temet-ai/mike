@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { formatHeartbeat, parseJobsDetail, parseLeaseDetail } from './capabilityJobs';
+
+describe('parseLeaseDetail', () => {
+	it('splits this machine and the others into one entry per job', () => {
+		const entries = parseLeaseDetail(
+			'Machine 90da35a7-760c-49d2-a1dd-1a4be4f48e27 holds judge_worker, rerank_nightly. Another machine holds eval (machine 3c997988-11ae-42ce-a56f-7338323be562, last heartbeat 509 s ago), steerer (machine 3c997988-11ae-42ce-a56f-7338323be562, last heartbeat 29 s ago).'
+		);
+		expect(entries).toEqual([
+			{ job: 'judge_worker', machine: null, heartbeatSeconds: null },
+			{ job: 'rerank_nightly', machine: null, heartbeatSeconds: null },
+			{ job: 'eval', machine: '3c997988', heartbeatSeconds: 509 },
+			{ job: 'steerer', machine: '3c997988', heartbeatSeconds: 29 }
+		]);
+	});
+	it('yields nothing for text of another shape', () => {
+		expect(parseLeaseDetail('All workers are idle.')).toEqual([]);
+	});
+});
+
+describe('parseJobsDetail', () => {
+	it('reads status, owner and finish time per job and pairs the fix', () => {
+		const jobs = parseJobsDetail(
+			'Learning promotion: 1 run(s) in a row failed. The latest, finished 2026-12-04 03:30 UTC, exited with code 1. | Weekly learning audit: Machine 0b302364-c161-47e5-8a34-62be46ac12d5 owns this job and runs it; this machine does not. | Lesson file commit: last run finished 2026-12-04 01:30 UTC and succeeded; next 2026-12-05 01:30 UTC',
+			'Learning promotion: Run the script by hand.'
+		);
+		expect(jobs.map((j) => [j.name, j.status, j.machine])).toEqual([
+			['Learning promotion', 'failing', null],
+			['Weekly learning audit', 'elsewhere', '0b302364'],
+			['Lesson file commit', 'ok', null]
+		]);
+		expect(jobs[0]!.finishedAt).toBe('2026-12-04T03:30:00Z');
+		expect(jobs[0]!.fix).toBe('Run the script by hand.');
+	});
+});
+
+describe('formatHeartbeat', () => {
+	it('uses the largest fitting unit', () => {
+		expect(formatHeartbeat(29)).toBe('29 s ago');
+		expect(formatHeartbeat(509)).toBe('8 min ago');
+		expect(formatHeartbeat(44561)).toBe('12 h ago');
+		expect(formatHeartbeat(875074)).toBe('10 d ago');
+	});
+});
+
+describe('summarizeCapability', () => {
+	it('reduces paragraph rows to their numbers and leaves short text alone', async () => {
+		const { summarizeCapability } = await import('./capabilitySummary');
+		expect(
+			summarizeCapability(
+				'db_cost',
+				'6 statement(s) over budget; mike spent 674 DB-seconds per hour over the last 65 min (alarm 900); 214 statements per proxied request; worst: x'
+			)
+		).toBe('6 over budget · 674 DB-s/h (alarm 900) · 214 statements per request');
+		expect(
+			summarizeCapability(
+				'thread_protocol',
+				'Last hour: 335 main and subagent requests, 325 linked to the response they continue. Last day: 86% linked.'
+			)
+		).toBe('325 of 335 linked, last hour · 86% linked last day');
+		expect(summarizeCapability('steering', 'Steering active')).toBeNull();
+	});
+});

@@ -11,14 +11,14 @@ use crate::store::persistence::{PersistHandle, test_support::acquire_ephemeral_d
 
 use crate::api::handlers::ProjectDto;
 
-struct Inspect {
+pub(super) struct Inspect {
     base: String,
     client: reqwest::Client,
     server: tokio::task::JoinHandle<()>,
 }
 
 impl Inspect {
-    async fn start(state: AppState) -> anyhow::Result<Self> {
+    pub(super) async fn start(state: AppState) -> anyhow::Result<Self> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let router = crate::app::inspect_router_on(state, listener.local_addr()?);
         let base = format!("http://{}", listener.local_addr()?);
@@ -32,7 +32,7 @@ impl Inspect {
         })
     }
 
-    async fn get(&self, segments: &[&str]) -> anyhow::Result<(StatusCode, Value)> {
+    pub(super) async fn get(&self, segments: &[&str]) -> anyhow::Result<(StatusCode, Value)> {
         let mut url = reqwest::Url::parse(&self.base)?;
         url.path_segments_mut()
             .map_err(|()| anyhow::anyhow!("base url cannot carry a path"))?
@@ -57,7 +57,36 @@ impl Inspect {
         Ok(response.json().await?)
     }
 
-    fn stop(self) {
+    pub(super) async fn get_query(
+        &self,
+        route: &str,
+        query: &[(&str, &str)],
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let response = self
+            .client
+            .get(format!("{}{route}", self.base))
+            .query(query)
+            .send()
+            .await?;
+        let status = response.status();
+        Ok((status, response.json().await?))
+    }
+
+    pub(super) async fn patch(
+        &self,
+        segments: &[&str],
+        body: Value,
+    ) -> anyhow::Result<(StatusCode, Value)> {
+        let mut url = reqwest::Url::parse(&self.base)?;
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("base url cannot carry a path"))?
+            .extend(segments);
+        let response = self.client.patch(url).json(&body).send().await?;
+        let status = response.status();
+        Ok((status, response.json().await?))
+    }
+
+    pub(super) fn stop(self) {
         self.server.abort();
     }
 }
@@ -138,22 +167,10 @@ async fn project_lookup_without_persistence_returns_503() -> anyhow::Result<()> 
     Ok(())
 }
 
-#[tokio::test]
-async fn project_lookup_with_non_uuid_returns_400_naming_the_input() -> anyhow::Result<()> {
-    let inspect = Inspect::start(AppState::new(ProxyConfig::for_tests_in_memory()).await?).await?;
-    let (status, body) = inspect.get(&["api", "projects", "not-a-uuid"]).await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["project_uuid"], "not-a-uuid");
-    let message = body["error"].as_str().unwrap_or_default();
-    assert!(
-        message.contains("not-a-uuid") && message.contains("by-path"),
-        "{body}"
-    );
-    inspect.stop();
-    Ok(())
-}
-
-async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Value> {
+async fn define_project_with_locations(
+    inspect: &Inspect,
+    handle: &PersistHandle,
+) -> anyhow::Result<Value> {
     let project = inspect
         .post(
             "/api/knowledge/projects",
@@ -161,12 +178,18 @@ async fn define_project_with_locations(inspect: &Inspect) -> anyhow::Result<Valu
         )
         .await?;
     for (machine, root) in [("Studio", "/Users/test/app"), ("Laptop", "/home/test/app")] {
+        let machine_uuid = crate::store::persistence::test_support::seed_named_machine(
+            handle.pool(),
+            Uuid::new_v4(),
+            &format!("{machine} {}", Uuid::new_v4().simple()),
+        )
+        .await?;
         inspect
             .post(
                 "/api/knowledge/locations",
                 json!({
-                    "project": project["project_uuid"], "machine_uuid": Uuid::new_v4(),
-                    "machine_name": machine, "root_path": root
+                    "project": project["project_uuid"], "machine_uuid": machine_uuid,
+                    "root_path": root
                 }),
             )
             .await?;
@@ -183,10 +206,10 @@ fn field<'a>(value: &'a Value, name: &str) -> anyhow::Result<&'a str> {
 async fn assert_lookups_agree(inspect: &Inspect, project: &Value) -> anyhow::Result<()> {
     let uuid = field(project, "project_uuid")?;
     let (status, by_uuid) = inspect.get(&["api", "projects", uuid]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_uuid}");
+    assert_eq!(status, StatusCode::OK, "the lookup by uuid must succeed");
     let path = format!("mike:{uuid}");
     let (status, by_path) = inspect.get(&["api", "projects", "by-path", &path]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_path}");
+    assert_eq!(status, StatusCode::OK, "the lookup by path must succeed");
     assert_eq!(by_uuid, by_path);
     assert_eq!(by_uuid["project_uuid"], uuid);
     assert_eq!(by_uuid["project_path"], path);
@@ -194,15 +217,16 @@ async fn assert_lookups_agree(inspect: &Inspect, project: &Value) -> anyhow::Res
     assert_eq!(by_uuid["session_count"], 0);
     let machines: Vec<&str> = by_uuid["locations"]
         .as_array()
-        .ok_or_else(|| anyhow::anyhow!("locations missing: {by_uuid}"))?
+        .ok_or_else(|| anyhow::anyhow!("the project detail must carry a locations array"))?
         .iter()
         .filter_map(|l| l["machine_name"].as_str())
+        .filter_map(|name| name.split_once(' ').map(|(label, _)| label))
         .collect();
     assert_eq!(machines, ["Laptop", "Studio"]);
     let first = &by_uuid["locations"][0];
     assert_eq!(first["root_path"], "/home/test/app");
     for name in ["location_uuid", "machine_uuid", "last_seen"] {
-        assert!(first[name].is_string(), "{name}: {first}");
+        assert!(first[name].is_string(), "{name} must be a string");
     }
     Ok(())
 }
@@ -242,14 +266,23 @@ async fn assert_legacy_path_and_misses(
     handle: &PersistHandle,
 ) -> anyhow::Result<()> {
     let legacy = "/Users/legacy/repo";
-    let project_id = handle.upsert_project_returning_id(legacy).await?;
+    let project_id: i64 = sqlx::query_scalar(
+        "INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id",
+    )
+    .bind(legacy)
+    .fetch_one(handle.pool())
+    .await?;
     sqlx::query("INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2)")
         .bind(Uuid::new_v4())
         .bind(project_id)
         .execute(handle.pool())
         .await?;
     let (status, by_path) = inspect.get(&["api", "projects", "by-path", legacy]).await?;
-    assert_eq!(status, StatusCode::OK, "{by_path}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the lookup by a legacy path must succeed"
+    );
     assert_eq!(by_path["session_count"], 1);
     assert_eq!(by_path["locations"], json!([]));
     let uuid = field(&by_path, "project_uuid")?;
@@ -274,10 +307,10 @@ async fn project_lookups_return_one_identity_and_the_list_carries_it() -> anyhow
         return Ok(());
     };
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     state.persist = Some(handle.clone());
     let inspect = Inspect::start(state).await?;
-    let project = define_project_with_locations(&inspect).await?;
+    let project = define_project_with_locations(&inspect, &handle).await?;
     assert_lookups_agree(&inspect, &project).await?;
     assert_list_carries_uuids(&inspect, &project).await?;
     assert_legacy_path_and_misses(&inspect, &handle).await?;

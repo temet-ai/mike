@@ -17,7 +17,7 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
         window_end: Option<DateTime<Utc>>,
         limit: i64,
         offset: i64,
-        project_path: Option<&str>,
+        project_id: Option<i64>,
     ) -> Result<Vec<PromptClassRow>, PersistError> {
         crate::metrics::time_db("list_prompt_classes", async {
             let mut query = QueryBuilder::<Postgres>::new(
@@ -26,10 +26,10 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                     FROM system_prompts.session_prompts sp
                     JOIN requests.requests r ON r.id = sp.request_id",
             );
-            if let Some(path) = project_path {
+            if let Some(project_id) = project_id {
                 query
-                    .push(" JOIN projects.projects p ON p.id = r.project_id AND p.project_path = ")
-                    .push_bind(path);
+                    .push(" JOIN projects.projects p ON p.id = r.project_id AND COALESCE(p.merged_into_id, p.id) = ")
+                    .push_bind(project_id);
             }
             query
                 .push(" WHERE sp.created_at >= COALESCE(")
@@ -65,16 +65,18 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                     FROM system_prompts.session_prompts sp
                     JOIN requests.requests r ON r.id = sp.request_id",
             );
-            if let Some(path) = scope.project_path {
-                query
-                    .push(" JOIN projects.projects p ON p.id = r.project_id AND p.project_path = ")
-                    .push_bind(path);
-            }
             query
                 .push(" WHERE sp.lane = ")
                 .push_bind(lane)
                 .push(" AND sp.subagent_persona IS NOT DISTINCT FROM ")
-                .push_bind(persona)
+                .push_bind(persona);
+            if let Some(project_id) = scope.project_id {
+                query
+                    .push(" AND r.project_id IN (SELECT id FROM projects.projects WHERE COALESCE(merged_into_id, id) = ")
+                    .push_bind(project_id)
+                    .push(")");
+            }
+            query
                 .push(" AND sp.created_at >= COALESCE(")
                 .push_bind(window_start)
                 .push("::timestamptz, NOW() - INTERVAL '7 days') AND sp.created_at < COALESCE(")
@@ -108,10 +110,10 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                  FROM system_prompts.session_prompts sp
                  LEFT JOIN requests.requests r ON r.id = sp.request_id",
             );
-            if let Some(path) = scope.project_path {
+            if let Some(project_id) = scope.project_id {
                 query
-                    .push(" JOIN projects.projects p ON p.id = r.project_id AND p.project_path = ")
-                    .push_bind(path);
+                    .push(" JOIN projects.projects p ON p.id = r.project_id AND COALESCE(p.merged_into_id, p.id) = ")
+                    .push_bind(project_id);
             }
             query
                 .push(" WHERE sp.lane = ")

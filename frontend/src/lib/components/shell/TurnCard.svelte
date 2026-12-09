@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { formatClockLabel } from '$lib/time';
 	import { getContext, untrack } from 'svelte';
 	import {
-		ChevronDown,
 		MessageSquare,
 		Bot,
+		Bell,
 		CornerDownRight,
 		Brain,
 		Wrench,
@@ -21,10 +22,17 @@
 	import GoldLabelControl from '$lib/components/eval/GoldLabelControl.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import Tooltip from '$lib/components/shared/Tooltip.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
+	import { plainPreview } from '$lib/markdown/simpleMarkdown';
 	import PromptKindBadge from '$lib/components/shared/PromptKindBadge.svelte';
+	import { KIND_LABEL, isKnownKind } from '$lib/components/shared/promptKind';
 	import TurnVerdictChips from './TurnVerdictChips.svelte';
-	import { parseTeammateMessages, teammateMessagePreview } from './teammateMessage';
+	import {
+		parseIncomingMessages,
+		parseTeammateMessages,
+		teammateMessagePreview
+	} from './teammateMessage';
 	import { disclose } from '$lib/components/ui/motion';
 	import DisclosureMarker from '$lib/components/shared/DisclosureMarker.svelte';
 	import {
@@ -40,16 +48,26 @@
 		highlightSegments,
 		turnCollapseKey,
 		ledgerCellState,
+		type AgentCallGroup,
 		type ToolCategory
 	} from './timelineTurnView';
+	import { agentsRunningLabel } from '$lib/session-flow/sessionRunState';
 
 	interface Props {
 		turn: OperatorTurnDto;
-		index: number;
-		isFirst: boolean;
+		/** The operator turn's number; null for a turn another session started, which is not numbered. */
+		index: number | null;
+		/** The session's own calls in this turn. */
 		toolCalls: ToolUseDto[];
+		/** The calls of each agent this turn dispatched, listed under its Agent call. */
+		agentCalls?: AgentCallGroup[];
+		ledgerLoaded?: boolean;
 		ledgerUnavailable: boolean;
 		live: boolean;
+		/** The request was still marked in flight, but the session has been quiet for a long time. */
+		stalled?: boolean;
+		/** Agents this turn dispatched that are running now. */
+		agentsRunning?: number;
 		now: number;
 		defaultExpanded: boolean;
 		query: string;
@@ -68,10 +86,13 @@
 	let {
 		turn,
 		index,
-		isFirst,
 		toolCalls,
+		agentCalls = [],
+		ledgerLoaded = true,
 		ledgerUnavailable,
 		live,
+		stalled = false,
+		agentsRunning = 0,
 		now,
 		defaultExpanded,
 		query,
@@ -110,20 +131,35 @@
 	});
 
 	const outcome = $derived(turn.outcome);
-	const accentVar = $derived(outcomeColorVar(outcome, live));
+	// The outcome word is left out while the turn is in review, and when the reaction chip says the same word.
+	const showOutcome = $derived(
+		live ||
+			stalled ||
+			agentsRunning > 0 ||
+			(outcome !== 'unknown' && outcome !== '' && turn.reaction?.replaceAll('_', ' ') !== outcome)
+	);
+	const accentVar = $derived(
+		agentsRunning > 0 && !live && !stalled ? '--signal-active' : outcomeColorVar(outcome, live)
+	);
+	/** The one status word: the turn's own request in flight, and its agents running. */
+	const statusWord = $derived.by(() => {
+		if (stalled) return 'no response recorded';
+		const own = live ? 'in flight' : null;
+		const agents = agentsRunning > 0 ? agentsRunningLabel(agentsRunning) : null;
+		if (own !== null || agents !== null) return [own, agents].filter((p) => p !== null).join(' · ');
+		return outcomeLabel(outcome, false);
+	});
 	const totalTokens = $derived(
 		formatTokenCount(turn.total_input_tokens) +
 			'↓ ' +
 			formatTokenCount(turn.total_output_tokens) +
 			'↑'
 	);
-	const whenLabel = $derived(
-		new Date(turn.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-	);
+	const whenLabel = $derived(formatClockLabel(turn.created_at, now));
 
 	const displayPrompt = $derived(
 		turn.user_prompt
-			.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
+			.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/g, '')
 			.replace(
 				/<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>[\s\S]*?<\/[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?>|<[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)?\s*\/>/g,
 				''
@@ -137,15 +173,34 @@
 	);
 	const isTeammateMessage = $derived(teammateMessages.length > 0);
 	const headerPreviewText = $derived(
-		isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first
+		plainPreview(isTeammateMessage ? teammateMessagePreview(teammateMessages) : promptPreview.first)
 	);
+	/** A turn another session started is titled by who sent the message. */
+	const senderTitle = $derived.by((): string | null => {
+		if (turn.prompt_kind !== 'teammate-message') return null;
+		const senders = [...new Set(parseIncomingMessages(turn.user_prompt).map((m) => m.from))];
+		return senders.length > 0 ? `From ${senders.join(', ')}` : null;
+	});
+	/** A turn with no operator text is titled by what authored it, so the kind is not shown a second time as a tag. */
+	const kindTitle = $derived.by((): string | null => {
+		if (senderTitle !== null) return senderTitle;
+		const kind = turn.prompt_kind;
+		if (kind == null || kind === 'operator') return null;
+		const label = isKnownKind(kind) ? KIND_LABEL[kind] : kind;
+		const lower = label.toLowerCase();
+		return lower.charAt(0).toUpperCase() + lower.slice(1);
+	});
 
 	const reply = $derived(replyView(turn));
-	const replyPreview = $derived(splitFirstLine(reply.text));
+	/** Newlines become spaces so the two-line clamp shows text, not a lone ellipsis on a third line. */
+	const replyPreviewText = $derived(plainPreview(reply.text));
+	/** A turn authored by the harness gets one header line: its reply is the title. */
+	const compact = $derived(kindTitle !== null);
 
 	const stats = $derived(computeTurnToolStats(toolCalls));
+	const agentCallCount = $derived(agentCalls.reduce((n, group) => n + group.calls.length, 0));
 	const ledgerState = $derived(
-		ledgerCellState(ledgerUnavailable, toolCalls.length, turn.tool_call_count)
+		ledgerCellState(ledgerUnavailable, ledgerLoaded, toolCalls.length + agentCallCount)
 	);
 	const catChips = $derived.by(() => {
 		const cats: ToolCategory[] = ['read', 'edit', 'exec', 'dispatch'];
@@ -159,10 +214,45 @@
 			}));
 	});
 	const fileCount = $derived(filesTouchedOf(turn).length);
-	const toolSummary = $derived(
-		`${turn.tool_call_count} tool call${turn.tool_call_count === 1 ? '' : 's'}` +
-			(fileCount > 0 ? ` · ${fileCount} file${fileCount === 1 ? '' : 's'} changed` : '')
+	const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+	// Counted from the calls listed: the session's own, and those of the agents this turn dispatched.
+	const toolSummary = $derived.by(() => {
+		if (ledgerState === 'pending' || ledgerState === 'unavailable') return '';
+		const here = toolCalls.length;
+		const head =
+			agentCallCount > 0
+				? `${plural(here, 'tool call')} here · ${agentCallCount} in its agents`
+				: plural(here, 'tool call');
+		return head + (fileCount > 0 ? ` · ${plural(fileCount, 'file')} changed` : '');
+	});
+
+	/** Agents whose Agent call is listed get their calls under that row; the rest follow the list. */
+	const agentGroupByToolId = $derived(
+		new Map(
+			agentCalls
+				.filter((group) => group.dispatchToolId !== null)
+				.map((group) => [group.dispatchToolId!, group])
+		)
 	);
+	const trailingAgentGroups = $derived(
+		agentCalls.filter(
+			(group) =>
+				group.dispatchToolId === null ||
+				!visibleCalls.some((t) => t.tool_id === group.dispatchToolId)
+		)
+	);
+	const agentCallsKey = (group: AgentCallGroup): string =>
+		`turn-agent-calls:${turn.session_id}:${group.key}`;
+	let localAgentOpen = $state<Record<string, boolean>>({});
+	function agentGroupOpen(group: AgentCallGroup): boolean {
+		const key = agentCallsKey(group);
+		return collapseStore ? collapseStore.isExpanded(key, false) : (localAgentOpen[key] ?? false);
+	}
+	function toggleAgentGroup(group: AgentCallGroup): void {
+		const key = agentCallsKey(group);
+		if (collapseStore) collapseStore.toggle(key);
+		else localAgentOpen = { ...localAgentOpen, [key]: !(localAgentOpen[key] ?? false) };
+	}
 
 	let showAllTools = $state(false);
 	const SHOWN_CAP = 24;
@@ -177,11 +267,9 @@
 	const maxBytes = $derived(Math.max(1, ...toolCalls.map((t) => t.result?.content_bytes ?? 0)));
 
 	const workflowRequestIds = $derived.by(() => {
-		const seen = new Set<number>();
-		for (const t of toolCalls) {
-			if (t.tool_name === 'Workflow') seen.add(t.request_id);
-		}
-		return Array.from(seen);
+		return Array.from(
+			new Set(toolCalls.filter((t) => t.tool_name === 'Workflow').map((t) => t.request_id))
+		);
 	});
 
 	type ReasoningState =
@@ -226,7 +314,55 @@
 	});
 </script>
 
-<div class="tc-elev" data-elevation="card" data-elevation-raise data-motion="hover">
+{#snippet toolRow(tool: ToolUseDto)}
+	{@const status = statusFor(tool.request_id)}
+	{@const running = !tool.result && (status === 'Pending' || status === 'Streaming')}
+	{@const dim =
+		(toolFilter !== 'all' && tool.tool_name !== toolFilter) ||
+		(query.length > 0 && !toolCallMatchesQuery(tool, query))}
+	<ToolCallCard
+		{tool}
+		requestNumber={requestNumberFor(tool.request_id)}
+		{maxBytes}
+		{running}
+		{dim}
+		forceOpen={tool.request_id === jumpTargetRequestId}
+		onOpenDrawer={(kind) => onOpenDrawer(tool.request_id, kind)}
+	/>
+{/snippet}
+
+{#snippet agentGroupBlock(group: AgentCallGroup)}
+	{@const groupOpen = agentGroupOpen(group)}
+	<div class="tc-agent-calls" data-slot="agent-calls">
+		<button
+			type="button"
+			class="tc-agent-calls__head"
+			aria-expanded={groupOpen}
+			aria-label={`${groupOpen ? 'Hide' : 'Show'} the ${group.calls.length} tool calls of ${group.label}`}
+			onclick={() => toggleAgentGroup(group)}
+		>
+			<Bot size={11} class="shrink-0 text-[var(--text-3)]" aria-hidden="true" />
+			<span class="text-label text-[var(--text-2)]">{group.label}</span>
+			<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
+				{plural(group.calls.length, 'tool call')}
+			</span>
+		</button>
+		{#if groupOpen}
+			<div class="tc-agent-calls__list" transition:disclose>
+				{#each group.calls as tool (tool.tool_id)}
+					{@render toolRow(tool)}
+				{/each}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+<div
+	class="tc-elev group/tc @container/tc"
+	data-elevation="card"
+	data-elevation-raise
+	data-motion="hover"
+>
 	<article
 		class={cn('tc', flash && 'tc--flash')}
 		style="--tc-accent: var({accentVar});"
@@ -236,23 +372,47 @@
 		data-outcome={outcome}
 		data-augmented-ui="tl-clip br-clip border"
 	>
-		<header class="tc-header">
-			<div class="flex items-center gap-2.5 px-3 py-2">
-				<button
-					type="button"
-					class="group flex min-w-0 flex-1 items-center gap-2.5 text-left"
-					data-elevation-trigger
-					data-motion="hover"
-					aria-expanded={open}
-					aria-label={`${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
-					onclick={toggle}
-				>
-					<DisclosureMarker {open} size={14} class="shrink-0" />
+		<header class={cn('tc-header', compact && 'tc-header--compact')}>
+			<button
+				type="button"
+				class="group flex min-w-0 items-center gap-2.5 px-3 py-2 text-left"
+				class:flex-1={compact}
+				class:w-full={!compact}
+				data-elevation-trigger
+				data-motion="hover"
+				aria-expanded={open}
+				aria-label={index === null
+					? `${open ? 'Collapse' : 'Expand'} ${kindTitle ?? 'turn'}`
+					: `${open ? 'Collapse' : 'Expand'} operator turn ${index}`}
+				onclick={toggle}
+			>
+				<DisclosureMarker {open} size={14} class="shrink-0" />
+				{#if index !== null}
 					<span
 						class="font-display shrink-0 rounded-[2px] px-1.5 py-0.5 text-xs font-bold"
 						style="color: var(--tc-accent); background: color-mix(in srgb, var(--tc-accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--tc-accent) 30%, transparent);"
-						>{String(index).padStart(2, '0')}</span
 					>
+						{String(index).padStart(2, '0')}
+					</span>
+				{/if}
+				{#if compact && senderTitle !== null}
+					<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
+					<span class="shrink-0 text-xs font-semibold text-[var(--text-2)]">{senderTitle}</span>
+					<span class="tc-compact-title min-w-0 flex-1 text-xs text-[var(--text-1)]">
+						{replyPreviewText}
+					</span>
+				{:else if compact}
+					<Tooltip text={kindTitle ?? ''}>
+						{#snippet child({ props })}
+							<span {...props} class="inline-flex shrink-0" role="img" aria-label={kindTitle}>
+								<Bell size={12} class="text-[var(--text-3)]" aria-hidden="true" />
+							</span>
+						{/snippet}
+					</Tooltip>
+					<span class="tc-compact-title min-w-0 flex-1 text-xs text-[var(--text-3)]">
+						{replyPreviewText.length > 0 ? replyPreviewText : (kindTitle ?? '')}
+					</span>
+				{:else}
 					{#if isTeammateMessage}
 						<Bot size={12} class="shrink-0 text-[var(--data-teal-fg)]" aria-hidden="true" />
 					{:else}
@@ -264,46 +424,36 @@
 					{/if}
 					<span class="tc-prompt-preview min-w-0 flex-1 text-xs text-[var(--text-1)]">
 						{#if headerPreviewText.trim().length === 0}
-							<span class="font-mono text-xs italic text-[var(--text-faint)]"
-								>continuation — no operator message</span
-							>
+							<span class="font-mono text-xs text-[var(--text-3)]">
+								{kindTitle ?? 'continuation — no operator message'}
+							</span>
 						{:else}
 							{#each highlightSegments(headerPreviewText, query) as seg, i (i)}
 								{#if seg.mark}<mark
 										class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
-										>{seg.text}</mark
-									>{:else}{seg.text}{/if}
+									>
+										{seg.text}
+									</mark>{:else}{seg.text}{/if}
 							{/each}
 						{/if}
 					</span>
-				</button>
-				<Button
-					variant="outline"
-					size="sm"
-					class="shrink-0"
-					onclick={() => onOpenDrawer(turn.start_request_id, 'request')}>view request</Button
-				>
-				<span class="flex shrink-0 items-center gap-2.5">
-					<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">{whenLabel}</span
-					>
-					<span class="font-mono text-micro tabular-nums text-[var(--text-3)]">{totalTokens}</span>
-					<span
-						class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
-						style="color: var(--tc-accent);"
-					>
-						{outcomeLabel(outcome, live)}
-					</span>
-					<TurnVerdictChips {turn} />
-				</span>
-			</div>
-			<div class="flex flex-wrap items-center gap-2 px-3 pb-2 pl-9">
+				{/if}
+			</button>
+			<div
+				class={cn(
+					'flex flex-wrap items-center gap-2 px-3',
+					compact ? 'shrink-0 py-2' : 'pb-2 pl-9'
+				)}
+			>
 				<button
 					type="button"
-					class="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
+					class="whitespace-nowrap rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-1.5 py-0.5 font-mono text-micro tabular-nums text-[var(--text-3)] hover:border-[var(--interactive-active-border)] hover:text-[var(--interactive-active-fg)]"
 					title={`Requests ${reqRange}`}
-					onclick={onJumpSelf}>{reqRange}</button
+					onclick={onJumpSelf}
 				>
-				<PromptKindBadge kind={turn.prompt_kind} />
+					{reqRange}
+				</button>
+				{#if !compact}<PromptKindBadge kind={turn.prompt_kind} />{/if}
 				{#each catChips as chip (chip.cat)}
 					<span
 						class="inline-flex items-center gap-1 font-mono text-micro tabular-nums text-[var(--text-3)]"
@@ -324,6 +474,32 @@
 						{stats.errorCount} err
 					</span>
 				{/if}
+				<div class={cn('flex flex-wrap items-center justify-end gap-2.5', !compact && 'ml-auto')}>
+					<span class="font-mono text-micro tabular-nums text-[var(--text-faint)]">
+						{whenLabel}
+					</span>
+					<span class="font-mono text-micro tabular-nums text-[var(--text-3)]">{totalTokens}</span>
+					{#if showOutcome}
+						<span
+							class="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
+							style="color: var(--tc-accent);"
+						>
+							{statusWord}
+						</span>
+					{/if}
+					<TurnVerdictChips {turn} />
+					<Button
+						variant="outline"
+						size="sm"
+						class={cn(
+							'invisible group-hover/tc:visible group-focus-within/tc:visible @max-xl/tc:hidden',
+							open && 'visible @max-xl/tc:inline-flex'
+						)}
+						onclick={() => onOpenDrawer(turn.start_request_id, 'request')}
+					>
+						view request
+					</Button>
+				</div>
 			</div>
 		</header>
 
@@ -333,20 +509,20 @@
 					{#if reasoningState.kind === 'ready'}
 						<button
 							type="button"
-							class="flex w-full items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-1.5 pl-9 text-left text-[var(--text-3)] hover:text-[var(--text-strong)]"
+							class="flex w-full items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-1.5 pl-9 @max-xl/tc:pl-3.5 text-left text-[var(--text-3)] hover:text-[var(--text-strong)]"
 							aria-expanded={reasoningOpen}
 							onclick={() => (reasoningOpen = !reasoningOpen)}
 						>
 							<DisclosureMarker open={reasoningOpen} size={11} />
 							<Brain size={11} class="text-[var(--status-steering-fg)]" aria-hidden="true" />
 							<span class="text-label tracking-wide">Reasoning</span>
-							<span class="text-micro text-[var(--text-faint)]"
-								>{reasoningState.text.length} chars</span
-							>
+							<span class="text-micro text-[var(--text-faint)]">
+								{reasoningState.text.length} chars
+							</span>
 						</button>
 						{#if reasoningOpen}
 							<div
-								class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-[52px]"
+								class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-[52px] @max-xl/tc:pl-3.5"
 							>
 								<p
 									class="m-0 whitespace-pre-wrap text-label italic leading-relaxed text-[var(--text-3)]"
@@ -357,73 +533,66 @@
 						{/if}
 					{/if}
 
-					<div
-						class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9"
-					>
-						<div class="mb-2 flex items-center gap-1.5">
-							<Wrench size={11} class="text-[var(--text-3)]" aria-hidden="true" />
-							<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
-								>Tools</span
-							>
-							{#if toolSummary}
-								<span class="text-micro text-[var(--text-faint)]">{toolSummary}</span>
+					{#if ledgerState !== 'empty'}
+						<div
+							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
+						>
+							<div class="mb-2 flex items-center gap-1.5">
+								<Wrench size={11} class="text-[var(--text-3)]" aria-hidden="true" />
+								<span
+									class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
+								>
+									Tools
+								</span>
+								{#if toolSummary}
+									<span class="text-micro text-[var(--text-faint)]">{toolSummary}</span>
+								{/if}
+							</div>
+							{#if ledgerState === 'unavailable'}
+								<p class="m-0 text-label italic text-[var(--text-faint)]">
+									Tool calls unavailable — the session ledger failed to load.
+								</p>
+							{:else if ledgerState === 'pending'}
+								<p class="m-0 text-label italic text-[var(--text-faint)]">Loading tool calls…</p>
+							{:else}
+								<div class="flex flex-col">
+									{#each visibleCalls as tool (tool.tool_id)}
+										{@const group = agentGroupByToolId.get(tool.tool_id)}
+										{@render toolRow(tool)}
+										{#if group}{@render agentGroupBlock(group)}{/if}
+									{/each}
+									{#each trailingAgentGroups as group (group.key)}
+										{@render agentGroupBlock(group)}
+									{/each}
+								</div>
+								{#if hasMoreTools}
+									<span class="mt-2 inline-flex bg-[var(--surface-bg)]">
+										<button
+											type="button"
+											class="tc-showall inline-flex items-center gap-1.5 px-2.5 py-1 text-label text-[var(--text-2)] hover:text-[var(--interactive-active-fg)]"
+											data-augmented-ui="tr-clip bl-clip border"
+											onclick={() => (showAllTools = true)}
+										>
+											<DisclosureMarker open={false} size={12} />
+											Show all {toolCalls.length} tool calls
+										</button>
+									</span>
+								{/if}
 							{/if}
 						</div>
-						{#if ledgerState === 'unavailable'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">
-								Tool calls unavailable — the session ledger failed to load.
-							</p>
-						{:else if ledgerState === 'pending'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">Loading tool calls…</p>
-						{:else if ledgerState === 'empty'}
-							<p class="m-0 text-label italic text-[var(--text-faint)]">
-								No tool calls in this turn.
-							</p>
-						{:else}
-							<div class="flex flex-col">
-								{#each visibleCalls as tool (tool.tool_id)}
-									{@const status = statusFor(tool.request_id)}
-									{@const running =
-										!tool.result && (status === 'Pending' || status === 'Streaming')}
-									{@const dim =
-										(toolFilter !== 'all' && tool.tool_name !== toolFilter) ||
-										(query.length > 0 && !toolCallMatchesQuery(tool, query))}
-									<ToolCallCard
-										{tool}
-										requestNumber={requestNumberFor(tool.request_id)}
-										{maxBytes}
-										{running}
-										{dim}
-										forceOpen={tool.request_id === jumpTargetRequestId}
-										onOpenDrawer={(kind) => onOpenDrawer(tool.request_id, kind)}
-									/>
-								{/each}
-							</div>
-							{#if hasMoreTools}
-								<span class="mt-2 inline-flex bg-[var(--surface-bg)]">
-									<button
-										type="button"
-										class="tc-showall inline-flex items-center gap-1.5 px-2.5 py-1 text-label text-[var(--text-2)] hover:text-[var(--interactive-active-fg)]"
-										data-augmented-ui="tr-clip bl-clip border"
-										onclick={() => (showAllTools = true)}
-									>
-										<ChevronDown size={12} aria-hidden="true" />
-										Show all {toolCalls.length} tool calls
-									</button>
-								</span>
-							{/if}
-						{/if}
-					</div>
+					{/if}
 
 					{#if workflowRequestIds.length > 0}
 						<div
-							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9"
+							class="border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5"
 						>
 							<div class="mb-2 flex items-center gap-1.5">
 								<Workflow size={11} class="text-[var(--text-3)]" aria-hidden="true" />
-								<span class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
-									>Workflow runs</span
+								<span
+									class="text-micro font-semibold uppercase tracking-wider text-[var(--text-3)]"
 								>
+									Workflow runs
+								</span>
 							</div>
 							<div class="flex flex-col">
 								{#each workflowRequestIds as reqId (reqId)}
@@ -433,7 +602,7 @@
 						</div>
 					{/if}
 
-					<div class="px-3.5 py-2.5 pl-9">
+					<div class="px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5">
 						<div
 							class="mb-2 flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider"
 						>
@@ -445,8 +614,9 @@
 								class="ml-auto"
 								onclick={() =>
 									onOpenDrawer(turn.stop_request_id ?? turn.end_request_id, 'response')}
-								>view response</Button
 							>
+								view response
+							</Button>
 						</div>
 						{#if reply.show}
 							<div class="tc-reply text-[var(--text-1)]">
@@ -457,8 +627,9 @@
 										{#each highlightSegments(reply.text, query) as seg, i (i)}
 											{#if seg.mark}<mark
 													class="bg-[var(--interactive-active-bg)] text-[var(--interactive-active-fg)]"
-													>{seg.text}</mark
-												>{:else}{seg.text}{/if}
+												>
+													{seg.text}
+												</mark>{:else}{seg.text}{/if}
 										{/each}
 									</p>
 								{/if}
@@ -471,7 +642,7 @@
 						{/if}
 					</div>
 
-					<div class="border-t border-[var(--border-subtle)] px-3.5 py-2.5 pl-9">
+					<div class="border-t border-[var(--border-subtle)] px-3.5 py-2.5 pl-9 @max-xl/tc:pl-3.5">
 						<GoldLabelControl
 							subject={{ kind: 'turn', turnId: turn.turn_id }}
 							sessionId={turn.session_id}
@@ -481,11 +652,13 @@
 					</div>
 				</div>
 			</div>
-		{:else}
+		{:else if !compact}
 			<button
 				type="button"
-				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 text-left hover:bg-[var(--surface-2)]"
-				aria-label={`Expand operator turn ${index} (reply preview)`}
+				class="flex w-full items-start gap-2 border-t border-[var(--border-subtle)] px-3.5 py-2 pl-9 @max-xl/tc:pl-3.5 text-left hover:bg-[var(--surface-2)]"
+				aria-label={index === null
+					? `Expand ${kindTitle ?? 'turn'} (reply preview)`
+					: `Expand operator turn ${index} (reply preview)`}
 				onclick={toggle}
 			>
 				<CornerDownRight
@@ -494,7 +667,7 @@
 					aria-hidden="true"
 				/>
 				<p class="tc-reply-preview m-0 text-label leading-normal text-[var(--text-3)]">
-					{replyPreview.first.length > 0 ? replyPreview.first : '(no reply yet)'}
+					{replyPreviewText.length > 0 ? replyPreviewText : '(no reply yet)'}
 				</p>
 			</button>
 		{/if}
@@ -502,6 +675,28 @@
 </div>
 
 <style>
+	.tc-agent-calls {
+		margin: 2px 0 6px 22px;
+	}
+	.tc-agent-calls__head {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 3px 0;
+		text-align: left;
+		cursor: pointer;
+	}
+	.tc-agent-calls__head:hover span:first-of-type {
+		color: var(--interactive-active-fg);
+	}
+	.tc-agent-calls__head:focus-visible {
+		outline: 1px solid var(--interactive-active-border);
+		outline-offset: 2px;
+	}
+	.tc-agent-calls__list {
+		display: flex;
+		flex-direction: column;
+	}
 	.tc {
 		position: relative;
 		--edge: 8px;
@@ -528,6 +723,11 @@
 		background: var(--surface-card);
 		border-bottom: 1px solid var(--border-subtle);
 	}
+	@media (max-width: 37.499rem) {
+		.tc-header {
+			position: static;
+		}
+	}
 	.tc::after {
 		z-index: 11;
 		pointer-events: none;
@@ -537,10 +737,17 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.tc-reply-preview {
-		display: block;
-		max-height: calc(2 * 1.6 * var(--text-label, 11px));
+	.tc-reply-preview,
+	.tc-compact-title {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		overflow: hidden;
+	}
+	.tc-header--compact {
+		display: flex;
+		align-items: center;
 	}
 	.tc-reply {
 		max-width: 92ch;

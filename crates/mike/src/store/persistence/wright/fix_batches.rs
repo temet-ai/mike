@@ -73,6 +73,7 @@ pub(crate) struct BatchUpdate {
     pub(crate) to: &'static str,
     pub(crate) from: &'static [&'static str],
     pub(crate) branch: Option<String>,
+    pub(crate) branches: Option<Vec<String>>,
     pub(crate) base_sha: Option<String>,
     pub(crate) gate_exit: Option<i32>,
     pub(crate) gate_output: Option<String>,
@@ -144,6 +145,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(update.merge_sha.as_deref())
             .bind(update.reason.as_deref())
             .bind(update.rounds_added)
+            .bind(update.branches.as_deref())
             .fetch_optional(self.pool())
             .await?;
         Ok(moved.is_some())

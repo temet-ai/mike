@@ -26,7 +26,8 @@ async fn agent_lessons_enabled_requires_toggle_and_subagent_turn() -> anyhow::Re
         lesson_snapshot: &snapshot,
         turn_origin: &subagent,
         session_id: "s",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: Some("code-reviewer"),
     });
@@ -39,7 +40,8 @@ async fn agent_lessons_enabled_requires_toggle_and_subagent_turn() -> anyhow::Re
         lesson_snapshot: &snapshot,
         turn_origin: &subagent,
         session_id: "s",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: Some("code-reviewer"),
     });
@@ -53,7 +55,8 @@ async fn agent_lessons_enabled_requires_toggle_and_subagent_turn() -> anyhow::Re
         lesson_snapshot: &snapshot,
         turn_origin: &primary,
         session_id: "s",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: Some("code-reviewer"),
     });
@@ -78,7 +81,8 @@ async fn agent_lessons_apply_injects_and_records_manifest() -> anyhow::Result<()
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "agent-lessons-stage-apply-test",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: Some("code-reviewer"),
     });
@@ -111,7 +115,8 @@ async fn agent_lessons_apply_leaves_body_untouched_when_persona_unresolved() -> 
         lesson_snapshot: &snapshot,
         turn_origin: &turn_origin,
         session_id: "agent-lessons-stage-no-persona-test",
-        project_path: "",
+        cwd: "",
+        project_id: None,
         is_tool_loop: false,
         subagent_persona: None,
     });

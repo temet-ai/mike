@@ -5,6 +5,8 @@ import { getEvalAlarms } from '$lib/api/evalMetrics';
 import type { EvalAlarmsResponse } from '$lib/api/evalMetrics';
 import { listEvalBundles } from '$lib/api/evalRuns';
 import type { BundleDto } from '$lib/api/evalRuns';
+import { getHealth } from '$lib/api';
+import type { HealthWorkerRecord } from '$lib/types';
 
 export interface WorkersPageData {
 	features: FeatureDto[] | null;
@@ -16,6 +18,8 @@ export interface WorkersPageData {
 	alarms: EvalAlarmsResponse | null;
 	alarmsError: string | null;
 	bundles?: BundleDto[] | null;
+	/** This machine's worker records from /api/health; null when it failed or an older proxy sends none. */
+	workers?: HealthWorkerRecord[] | null;
 }
 
 function reason(result: PromiseSettledResult<unknown>): string | null {
@@ -33,9 +37,10 @@ export const load: PageLoad = async (): Promise<WorkersPageData> => {
 		getSettings(),
 		getSyncStatus()
 	]);
-	const [alarmsResult, bundlesResult] = await Promise.allSettled([
+	const [alarmsResult, bundlesResult, healthResult] = await Promise.allSettled([
 		getEvalAlarms({ state: 'open' }),
-		listEvalBundles()
+		listEvalBundles(),
+		getHealth()
 	]);
 
 	const features = featuresResult.status === 'fulfilled' ? featuresResult.value : null;
@@ -71,6 +76,7 @@ export const load: PageLoad = async (): Promise<WorkersPageData> => {
 		syncStatusError,
 		alarms: valueOf(alarmsResult),
 		alarmsError: reason(alarmsResult),
-		bundles: valueOf(bundlesResult)?.bundles ?? null
+		bundles: valueOf(bundlesResult)?.bundles ?? null,
+		workers: valueOf(healthResult)?.state?.workers ?? null
 	};
 };

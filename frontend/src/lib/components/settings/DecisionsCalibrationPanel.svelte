@@ -68,7 +68,7 @@
 		{
 			key: 'mode',
 			label: 'Mode',
-			tip: 'On acts on the answer. Shadow records it only. Off does not call Jev.',
+			tip: 'A blank cell means on: it acts on the answer. Shadow records it only. Off does not call Jev. Hover or focus a row to change its mode.',
 			numeric: false
 		},
 		{ key: 'calls', label: 'Calls', tip: 'Calls in the window.', numeric: true },
@@ -158,6 +158,11 @@
 	function intervalOf(wins: number, total: number): string {
 		return formatInterval(wilson(wins, total));
 	}
+	/** A count with thousands separators. */
+	function count(value: number): string {
+		return value.toLocaleString('en-GB');
+	}
+
 	function fixed(value: number | null, digits = 2): string {
 		return value === null ? NO_VALUE : value.toFixed(digits);
 	}
@@ -199,7 +204,7 @@
 				</span>
 				{#if spend.reached}
 					<span class="dcp-spend__reached" role="status">
-						Daily ceiling reached: every point is taking its off path until midnight UTC.
+						Daily ceiling reached: every point is taking its off path until 02:00 SAST.
 					</span>
 				{/if}
 			</div>
@@ -262,7 +267,7 @@
 										>
 											<span class="dcp-cell dcp-group__label machine">{group.area.label}</span>
 											<span class="dcp-cell dcp-group__count">{group.rows.length} points</span>
-											<span class="dcp-cell dcp-num">{totals.calls}</span>
+											<span class="dcp-cell dcp-num">{count(totals.calls)}</span>
 											<span class="dcp-cell"></span>
 											<span class="dcp-cell"></span>
 											<span class="dcp-cell"></span>
@@ -300,8 +305,16 @@
 													</Tooltip>
 												</button>
 											</span>
-											<span class="dcp-cell dcp-mode" role="cell">
+											<span
+												class="dcp-cell dcp-mode"
+												class:dcp-mode--show={err !== null || isSaving(row.point)}
+												role="cell"
+											>
 												{#if modeIsSetting(row)}
+													<!-- Only a row that is not on says its mode; the select shows on hover or focus. -->
+													<span class="dcp-mode__text" aria-hidden="true">
+														{modeOf(row) === 'on' ? '' : modeOf(row)}
+													</span>
 													<Select
 														class="dcp-select"
 														aria-label="{rowLabel(row)} mode"
@@ -328,8 +341,12 @@
 													{isOff(row) ? 'off' : 'not run'}
 												</span>
 											{:else}
-												<span class="dcp-cell dcp-num" role="cell">{score.counts.calls}</span>
-												<span class="dcp-cell dcp-num" role="cell">{score.counts.applied_on}</span>
+												<span class="dcp-cell dcp-num" role="cell">
+													{count(score.counts.calls)}
+												</span>
+												<span class="dcp-cell dcp-num" role="cell">
+													{count(score.counts.applied_on)}
+												</span>
 												<span class="dcp-cell dcp-num" role="cell">{failOpenPercent(row)}</span>
 												<span class="dcp-cell dcp-num" role="cell">{fixed(score.auroc)}</span>
 												<span class="dcp-cell dcp-num" role="cell">
@@ -338,11 +355,9 @@
 															text="Held nudges that were labelled wrong, so the hold was correct."
 														>
 															{#snippet child({ props })}
-																<span class="dcp-tip" {...props}
-																	>{right.counts}{right.interval === ''
-																		? ''
-																		: ` ${right.interval}`}</span
-																>
+																<span class="dcp-tip" {...props}>
+																	{right.counts}{right.interval === '' ? '' : ` ${right.interval}`}
+																</span>
 															{/snippet}
 														</Tooltip>
 													{:else}
@@ -388,25 +403,30 @@
 																)}
 															</dd>
 															<dt>Labelled in the window</dt>
-															<dd>{score.counts.labelled}</dd>
+															<dd>{count(score.counts.labelled)}</dd>
 															<dt>Labelled in the last 7 days</dt>
-															<dd>{score.counts.labelled_last_7d}</dd>
+															<dd>{count(score.counts.labelled_last_7d)}</dd>
 															<dt>Labels per day</dt>
 															<dd>{score.labels_per_day.toFixed(1)}</dd>
 															<dt>Labels short of the minimum</dt>
-															<dd>{score.labels_short}{#if score.labels_short > 0}: collect them now with <code>mike decisions replay --point {score.counts.point}</code>{/if}</dd>
+															<dd>
+																{count(score.labels_short)}{#if score.labels_short > 0}: collect
+																	them now with <code>
+																		mike decisions replay --point {score.counts.point}
+																	</code>{/if}
+															</dd>
 															<dt>Schema errors</dt>
-															<dd>{score.counts.schema_errors}</dd>
+															<dd>{count(score.counts.schema_errors)}</dd>
 															<dt>Refused</dt>
-															<dd>{score.counts.refused}</dd>
+															<dd>{count(score.counts.refused)}</dd>
 															<dt>Question refusals</dt>
-															<dd>{score.counts.question_refusals}</dd>
+															<dd>{count(score.counts.question_refusals)}</dd>
 															{#if row.point === TURN_GUARD_POINT}
 																<dt>Held, labelled</dt>
-																<dd>{score.held_labelled}</dd>
+																<dd>{count(score.held_labelled)}</dd>
 																<dt>Held, labelled wrong</dt>
 																<dd>
-																	{score.held_wrong}
+																	{count(score.held_wrong)}
 																	{intervalOf(score.held_wrong, score.held_labelled)}
 																</dd>
 																<dt>Sent, labelled</dt>
@@ -490,7 +510,7 @@
 		color: var(--text-3);
 	}
 	.dcp-scroll {
-		--dcp-cols: minmax(15rem, 1.8fr) 7rem 4.5rem 4.5rem 5.5rem 4.5rem 10rem 6rem 5.5rem;
+		--dcp-cols: minmax(13rem, 1.6fr) 5.5rem 4rem 4rem 5rem 3.75rem 8.5rem 4.5rem 4.5rem;
 		--dcp-fg: var(--text-1);
 		overflow-x: auto;
 		min-width: 0;
@@ -499,7 +519,7 @@
 		--dcp-fg: var(--text-3);
 	}
 	.dcp-table {
-		min-width: 62rem;
+		min-width: 53rem;
 		font-family: var(--font-mono);
 		font-size: var(--text-xs);
 		font-variant-numeric: tabular-nums;
@@ -601,10 +621,30 @@
 		color: var(--funk-cyan);
 	}
 	.dcp-mode {
+		display: grid;
+		align-items: center;
 		padding: 0 var(--space-1);
+	}
+	.dcp-mode > :global(*) {
+		grid-area: 1 / 1;
+	}
+	.dcp-mode__text {
+		padding-inline: calc(var(--edge-sm) + var(--space-1));
+		color: var(--text-1);
 	}
 	.dcp-mode :global(.dcp-select) {
 		width: 100%;
+		opacity: 0;
+	}
+	.dcp-data:hover .dcp-mode :global(.dcp-select),
+	.dcp-data:focus-within .dcp-mode :global(.dcp-select),
+	.dcp-mode--show :global(.dcp-select) {
+		opacity: 1;
+	}
+	.dcp-data:hover .dcp-mode__text,
+	.dcp-data:focus-within .dcp-mode__text,
+	.dcp-mode--show .dcp-mode__text {
+		visibility: hidden;
 	}
 	.dcp-mode :global(.dcp-select .sel__frame:has(select[data-invalid])) {
 		--edge-line: var(--status-danger-border);

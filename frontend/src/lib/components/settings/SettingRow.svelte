@@ -1,12 +1,17 @@
 <script lang="ts">
+	import AppliesTag from '$lib/components/ui/applies-tag/applies-tag.svelte';
 	import { Switch } from '$lib/components/ui/switch';
 	import { Select } from '$lib/components/ui/select';
 	import Field from '$lib/components/ui/field/field.svelte';
-	import Badge from '$lib/components/shared/Badge.svelte';
+	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import StringListControl from './StringListControl.svelte';
 	import PromptEditor from './PromptEditor.svelte';
+	import NotRunOnLine from './NotRunOnLine.svelte';
 	import Tooltip from '$lib/components/shared/Tooltip.svelte';
+	import TitleHint from '$lib/components/shared/TitleHint.svelte';
+	import { SETTING_COPY } from '$lib/settings/settingCopy';
+	import { DEFAULT_APPLIES, SETTING_APPLIES } from '$lib/settings/settingApplies';
 	import { untrack } from 'svelte';
 
 	interface Props {
@@ -16,6 +21,12 @@
 		error?: string | null;
 		onSave?: (key: string, value: SettingValue) => void;
 		compact?: boolean;
+		/** The timing the section header already states; the row marks itself only when it differs. */
+		baseApplies?: string;
+		/** The section header already says these are per-session settings. */
+		hideScope?: boolean;
+		/** Replaces the setting's own label where the section's sub-heading already names the group. */
+		title?: string;
 	}
 
 	let {
@@ -24,14 +35,13 @@
 		disabled = false,
 		error = null,
 		onSave,
-		compact = false
+		compact = false,
+		baseApplies = DEFAULT_APPLIES,
+		hideScope = false,
+		title
 	}: Props = $props();
 
-	let localValue = $state<SettingValue>(untrack(() => setting.value));
-
-	$effect(() => {
-		localValue = setting.value;
-	});
+	let localValue = $derived<SettingValue>(setting.value);
 
 	let saved = $state(false);
 	let wasSaving = false;
@@ -121,24 +131,11 @@
 		onSave?.(setting.key, text);
 	}
 
-	const scopeLabel = $derived(setting.scope === 'session' ? 'session' : 'global');
-	const APPLIES: Record<string, { label: string; detail: string }> = {
-		on_restart: { label: 'On restart', detail: 'A change applies when mike restarts.' },
-		next_cycle: {
-			label: 'Next cycle',
-			detail: "A change applies on the worker's next cycle, with no restart."
-		},
-		next_message: {
-			label: 'Next message',
-			detail: 'A change applies to the next message you send, with no restart.'
-		},
-		next_conversation: {
-			label: 'Next conversation',
-			detail:
-				'A change applies to the next conversation you start. One already open keeps what it started with.'
-		}
-	};
-	const applies = $derived(APPLIES[setting.applies] ?? null);
+	const copy = $derived(SETTING_COPY[setting.key]);
+	const description = $derived(copy?.description ?? setting.description);
+	const label = $derived(title ?? copy?.label ?? setting.label);
+	const plainDescription = $derived(description.replaceAll('`', ''));
+	const applies = $derived(SETTING_APPLIES[setting.applies] ?? null);
 
 	const boolEnabled = $derived(setting.kind === 'bool' ? (localValue as boolean) : false);
 
@@ -174,21 +171,25 @@
 					class="cfg-row-label"
 					class:cfg-row-label--dim={setting.kind === 'bool' && !boolEnabled}
 				>
-					{setting.label}
+					{label}
 				</span>
-				{#if !compact}
-					<Badge variant={setting.scope === 'session' ? 'tag-amber' : 'tag-blue'}
-						>{scopeLabel}</Badge
-					>
+				{#if copy?.hint}
+					<TitleHint text={copy.hint} label="About {label}" size={13} />
 				{/if}
-				{#if applies}
+				<!-- Mark only the rows that differ: session settings, and a change that is not the usual next cycle. -->
+				{#if !compact && !hideScope && setting.scope === 'session'}
+					<Tooltip text="Each session keeps its own value.">
+						<AppliesTag>Per session</AppliesTag>
+					</Tooltip>
+				{/if}
+				{#if applies && setting.applies !== baseApplies}
 					<Tooltip text={applies.detail}>
-						<Badge variant="tag-default">{applies.label}</Badge>
+						<AppliesTag>{applies.label}</AppliesTag>
 					</Tooltip>
 				{/if}
 			</div>
 
-			<p class="cfg-row-desc">{setting.description}</p>
+			<div class="cfg-row-desc"><MarkdownText text={description} /></div>
 
 			<p
 				class="cfg-save-status"
@@ -211,23 +212,19 @@
 			{#if jsonError !== null}
 				<p class="cfg-row-error" role="alert">{jsonError}</p>
 			{/if}
+			{#if error === null}
+				<NotRunOnLine rows={setting.not_run_on} />
+			{/if}
 		</div>
 
 		<div class="cfg-row-control">
 			{#if setting.kind === 'bool'}
 				<Switch
 					bind:checked={() => boolEnabled, () => handleBoolToggle()}
-					aria-label="{setting.label}: {setting.description}"
+					aria-label="{label}: {plainDescription}"
 					aria-describedby={error !== null ? errorId : undefined}
 					disabled={loading || disabled}
 				/>
-				<span
-					class="cfg-switch-label"
-					class:cfg-switch-label--on={boolEnabled}
-					class:cfg-switch-label--off={!boolEnabled}
-				>
-					{boolEnabled ? 'ON' : 'OFF'}
-				</span>
 			{:else if setting.kind === 'int' || setting.kind === 'float'}
 				<Field
 					type="number"
@@ -237,7 +234,7 @@
 					min={numberMin}
 					max={numberMax}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleNumberChange}
 					onblur={handleNumberBlur}
@@ -248,7 +245,7 @@
 					value={localValue as string}
 					maxlength={setting.max_len}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleStringChange}
 					onblur={handleStringBlur}
@@ -259,7 +256,7 @@
 					value={localValue as string}
 					options={(setting.enum_variants ?? []).map((variant) => ({ value: variant }))}
 					disabled={loading || disabled}
-					aria-label={setting.label}
+					aria-label={label}
 					aria-describedby={error !== null ? errorId : undefined}
 					onchange={handleEnumChange}
 				/>
@@ -285,7 +282,7 @@
 				rows={2}
 				bind:value={jsonDraft}
 				disabled={loading || disabled}
-				aria-label={setting.label}
+				aria-label={label}
 				onblur={handleJsonBlur}
 			/>
 		</div>
@@ -299,7 +296,7 @@
 				maxLen={setting.max_len}
 				{loading}
 				{disabled}
-				label="{setting.group}: {setting.label}"
+				label="{setting.group}: {label}"
 				onSave={handleTextSave}
 			/>
 		</div>
@@ -308,6 +305,7 @@
 
 <style>
 	.cfg-row {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
@@ -337,7 +335,6 @@
 
 	.cfg-row--error {
 		background: var(--status-danger-bg);
-		box-shadow: inset 2px 0 0 0 var(--status-danger-border);
 	}
 
 	.cfg-row-body {
@@ -397,17 +394,26 @@
 	.cfg-row-desc {
 		margin: 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-2);
 		line-height: 1.6;
 		overflow-wrap: break-word;
 		word-break: break-word;
 	}
 
+	.cfg-row-desc :global(.md-root) {
+		display: block;
+		font-family: inherit;
+		color: inherit;
+	}
+	.cfg-row-desc :global(.md-p) {
+		white-space: normal;
+	}
+
 	.cfg-row-error {
 		margin: 4px 0 0;
 		font-family: inherit;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--status-danger-fg);
 		line-height: 1.55;
 		overflow-wrap: break-word;
@@ -419,7 +425,9 @@
 	}
 
 	.cfg-save-status {
-		min-height: 1.55em;
+		position: absolute;
+		right: 20px;
+		bottom: 0;
 		margin: 0;
 		color: var(--text-3);
 		font-size: var(--text-xs);

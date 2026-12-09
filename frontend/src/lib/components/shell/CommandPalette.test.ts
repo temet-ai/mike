@@ -10,6 +10,10 @@ const apiMock = vi.hoisted(() => ({
 	patchSessionPin: vi.fn()
 }));
 
+const settingsApiMock = vi.hoisted(() => ({
+	getFeatures: vi.fn()
+}));
+
 const pageMock = vi.hoisted(() => ({
 	page: {
 		url: { pathname: '/', searchParams: new URLSearchParams() },
@@ -29,6 +33,7 @@ vi.mock('$lib/api', async () => {
 	const { ApiError } = await import('$lib/test-support/apiError');
 	return { ...apiMock, ApiError };
 });
+vi.mock('$lib/api/settings', () => settingsApiMock);
 vi.mock('$lib/stores/shellState.svelte', async () =>
 	(await import('$lib/test-support/shellState-mock')).makeShellMock({ commandPaletteOpen: true })
 );
@@ -48,12 +53,19 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	apiMock.listSessions.mockReset();
 	apiMock.listSessions.mockResolvedValue([]);
+	settingsApiMock.getFeatures.mockReset();
+	settingsApiMock.getFeatures.mockResolvedValue([
+		{ key: 'recall_injector', enabled: true, scope: 'session', applies: 'new_sessions' },
+		{ key: 'client_serves_recall', enabled: true, scope: 'global', applies: 'immediate' }
+	]);
 	gotoMock.mockClear();
 	shellState.commandPaletteOpen = true;
 	if (typeof window !== 'undefined') {
 		try {
 			window.localStorage.clear();
-		} catch {}
+		} catch {
+			// Storage is unavailable (private mode or full); the value is simply not kept.
+		}
 	}
 });
 
@@ -79,6 +91,13 @@ async function renderPalette(): Promise<HTMLInputElement> {
 	return input as HTMLInputElement;
 }
 
+/** The calls that carry a search query; the name scan lists sessions page by page without one. */
+function searchCalls(): unknown[][] {
+	return apiMock.listSessions.mock.calls.filter(
+		(call) => (call[0] as { search?: string } | undefined)?.search !== undefined
+	);
+}
+
 describe('CommandPalette — session search (Phase A4)', () => {
 	it('does not search for one-character or whitespace-only queries', async () => {
 		const input = await renderPalette();
@@ -86,7 +105,7 @@ describe('CommandPalette — session search (Phase A4)', () => {
 			typeQuery(input, query);
 			await vi.advanceTimersByTimeAsync(500);
 		}
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 	});
 
 	it('calls listSessions with the trimmed query and bounded limit after 200ms', async () => {
@@ -95,10 +114,10 @@ describe('CommandPalette — session search (Phase A4)', () => {
 		const input = await renderPalette();
 		typeQuery(input, '  pro  ');
 		await vi.advanceTimersByTimeAsync(100);
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 
 		await vi.advanceTimersByTimeAsync(200);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 		expect(apiMock.listSessions).toHaveBeenCalledWith({
 			search: 'pro',
 			limit: 50
@@ -116,16 +135,16 @@ describe('CommandPalette — session search (Phase A4)', () => {
 		typeQuery(input, 'pro');
 		await vi.advanceTimersByTimeAsync(50);
 		typeQuery(input, 'proj');
-		expect(apiMock.listSessions).not.toHaveBeenCalled();
+		expect(searchCalls()).toHaveLength(0);
 
 		await vi.advanceTimersByTimeAsync(250);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 		expect(apiMock.listSessions).toHaveBeenCalledWith({
 			search: 'proj',
 			limit: 50
 		});
 		await vi.advanceTimersByTimeAsync(2_000);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 	});
 
 	it('drops below-gate queries WITHOUT firing listSessions, even after a prior >=2 hit', async () => {
@@ -135,15 +154,15 @@ describe('CommandPalette — session search (Phase A4)', () => {
 
 		typeQuery(input, 'pr');
 		await vi.advanceTimersByTimeAsync(250);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 
 		typeQuery(input, 'p');
 		await vi.advanceTimersByTimeAsync(500);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 
 		typeQuery(input, '');
 		await vi.advanceTimersByTimeAsync(500);
-		expect(apiMock.listSessions).toHaveBeenCalledTimes(1);
+		expect(searchCalls()).toHaveLength(1);
 	});
 });
 
@@ -176,13 +195,25 @@ describe('CommandPalette — settings', () => {
 		expect(texts).toContain('General settings and switches');
 	});
 
-	it("opens the settings page with the switch searched for 'Mike tools'", async () => {
+	it("opens the settings page with the switch searched for 'Recall from'", async () => {
 		const input = await renderPalette();
-		typeQuery(input, 'Mike tools');
+		typeQuery(input, 'Recall from');
 		await tick();
-		expect(optionTexts()[0]).toContain('Mike tools in every session');
+		expect(optionTexts()[0]).toContain('Recall from project memory');
 		await pressEnter(input);
-		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Mike%20tools%20in%20every%20session');
+		expect(gotoMock).toHaveBeenCalledWith('/settings?find=Recall%20from%20project%20memory');
+	});
+
+	it('says where each setting lives, so two with one name are told apart', async () => {
+		const input = await renderPalette();
+		typeQuery(input, 'recall from project');
+		await tick();
+		await vi.advanceTimersByTimeAsync(50);
+		const rows = optionTexts().filter((t) => t.trim().startsWith('Recall from project memory'));
+		expect(rows).toHaveLength(2);
+		expect(rows.some((t) => t.includes('General › Session features'))).toBe(true);
+		expect(rows.some((t) => t.includes('General › Served by tether'))).toBe(true);
+		expect(optionTexts().join(' ')).not.toContain('in its search words');
 	});
 
 	it("opens the settings page with the switch searched for 'Live correction'", async () => {

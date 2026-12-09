@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.knowledge_sources s\n            SET root_path = x.root_path, root_kind = 'absolute', rel_root = NULL,\n                memory_base = NULL\n           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS x(machine_uuid, name, root_path)\n          WHERE s.machine_uuid = x.machine_uuid AND s.name = x.name\n            AND s.root_path <> x.root_path",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d16ec978934f5c7801f67c4a653392c1d673a444d9477a16cc8148c57876d400"
+}

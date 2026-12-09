@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.locations l SET last_seen = now(), gone_at = NULL\n                 FROM projects.locations before\n                WHERE l.location_uuid = $1 AND before.location_uuid = l.location_uuid\n            RETURNING before.gone_at IS NOT NULL AS \"revived!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revived!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a88493957a85ebd67ad5d7e131c0ec4fcaab35a8f53de59e05eaabfc8bd04f4f"
+}

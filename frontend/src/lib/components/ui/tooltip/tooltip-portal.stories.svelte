@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, waitFor, within } from 'storybook/test';
+	import { expect, waitFor } from 'storybook/test';
 	import { captureStorySnapshot } from '$lib/storybook/snapshots';
 	import * as Tooltip from './index';
 	import { Button } from '../button';
@@ -98,9 +98,9 @@
 						<Button variant="outline" size="sm" {...props}>Actions</Button>
 					{/snippet}
 				</Tooltip.Trigger>
-				<Tooltip.Content portalProps={{ disabled: args.disabled }}
-					>Inline (no portal)</Tooltip.Content
-				>
+				<Tooltip.Content portalProps={{ disabled: args.disabled }}>
+					Inline (no portal)
+				</Tooltip.Content>
 			</Tooltip.Root>
 		</div>
 	{/snippet}
@@ -140,9 +140,9 @@
 						<Button variant="outline" size="sm" {...props}>Custom target</Button>
 					{/snippet}
 				</Tooltip.Trigger>
-				<Tooltip.Content portalProps={{ to: '#tooltip-portal-target' }}
-					>Portalled to custom target</Tooltip.Content
-				>
+				<Tooltip.Content portalProps={{ to: '#tooltip-portal-target' }}>
+					Portalled to custom target
+				</Tooltip.Content>
 			</Tooltip.Root>
 		</div>
 	{/snippet}
@@ -179,9 +179,9 @@
 						<Button variant="outline" size="sm" {...props}>Element ref target</Button>
 					{/snippet}
 				</Tooltip.Trigger>
-				<Tooltip.Content portalProps={{ to: elementTargetEl ?? undefined }}
-					>Portalled to element ref</Tooltip.Content
-				>
+				<Tooltip.Content portalProps={{ to: elementTargetEl ?? undefined }}>
+					Portalled to element ref
+				</Tooltip.Content>
 			</Tooltip.Root>
 		</div>
 	{/snippet}

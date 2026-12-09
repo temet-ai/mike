@@ -40,7 +40,7 @@ fn deps(persist: PersistHandle, streams: ReplyStreams) -> PushDeps {
     PushDeps {
         persist: Some(persist),
         remote_control_streams: streams,
-        gate: std::sync::Arc::new(crate::injection::InjectionGate::default()),
+        gate: std::sync::Arc::new(crate::injection::InjectionGate),
         store: std::sync::Arc::new(tokio::sync::RwLock::new(RequestStore::new(
             RetentionPolicy::default(),
         ))),
@@ -52,7 +52,7 @@ async fn apply_reminders_appends_instead_of_pushing_to_a_live_channel() -> anyho
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
@@ -112,7 +112,7 @@ async fn apply_agent_lessons_appends_instead_of_pushing_to_a_live_channel() -> a
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
@@ -165,7 +165,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let session = seed_session_with_channel(&handle).await?;
     let streams = ReplyStreams::default();
     let (_registration, mut rx) = streams.register(CSE.to_string());
@@ -185,7 +185,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
         &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"Run make targets"}]}]}),
     )?;
     let snap = LessonSnapshot::from_pairs([(
-        "my-project".to_string(),
+        1,
         vec![(
             "correction".to_string(),
             "always use make targets".to_string(),
@@ -194,7 +194,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
     let outcome = super::session_lessons::apply_session_lessons(SessionLessonsRequest {
         body_bytes: &body,
         session_id: &session.to_string(),
-        project_path: "my-project",
+        project_id: Some(1),
         is_tool_loop: false,
         turn_origin: &TurnOrigin::PrimaryFirst,
         snapshot: &snap,

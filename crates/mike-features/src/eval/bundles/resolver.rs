@@ -191,7 +191,7 @@ impl BundleResolver {
 pub struct BundlePublisher {
     resolver: BundleResolver,
     smoke_run: bool,
-    overlay: Arc<ArcSwap<SettingsOverlay>>,
+    in_force: crate::mike_state::InForce,
     write_lock: Arc<Mutex<SettingsWriteGuard>>,
     last_failed: AtomicBool,
 }
@@ -199,14 +199,14 @@ pub struct BundlePublisher {
 impl BundlePublisher {
     pub fn new(
         resolver: BundleResolver,
-        overlay: Arc<ArcSwap<SettingsOverlay>>,
+        in_force: crate::mike_state::InForce,
         write_lock: Arc<Mutex<SettingsWriteGuard>>,
     ) -> Self {
         let smoke_run = resolver.inputs.smoke_run;
         Self {
             resolver,
             smoke_run,
-            overlay,
+            in_force,
             write_lock,
             last_failed: AtomicBool::new(false),
         }
@@ -231,10 +231,10 @@ impl BundlePublisher {
 
     pub async fn republish(&self, cause: BundleCause) {
         let _guard = self.write_lock.lock().await;
-        let current = self.overlay.load_full();
-        let mut next = (*current).clone();
-        next.bundles = Arc::new(self.resolve_ids(&next, cause).await);
-        self.overlay.store(Arc::new(next));
+        let current = self.in_force.settings();
+        let bundles = Arc::new(self.resolve_ids(&current, cause).await);
+        self.in_force
+            .amend_derived_settings(|settings| settings.bundles = bundles.clone());
     }
 
     pub fn needs_retry(&self) -> bool {

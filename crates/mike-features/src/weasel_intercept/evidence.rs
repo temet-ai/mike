@@ -1,8 +1,5 @@
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
-use std::sync::LazyLock;
 use std::time::Duration;
-
-use dashmap::DashSet;
 
 use crate::feature_toggles::ResolvedToggles;
 use crate::state::AppState;
@@ -14,7 +11,6 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InterceptOutcome {
     WeaselCorrection,
-    ProxyToolAnswer,
     NotScannedBuffered,
 }
 
@@ -22,7 +18,6 @@ impl InterceptOutcome {
     pub const fn code(self) -> &'static str {
         match self {
             Self::WeaselCorrection => "weasel_correction",
-            Self::ProxyToolAnswer => "proxy_tool_answer",
             Self::NotScannedBuffered => "not_scanned_buffered",
         }
     }
@@ -52,14 +47,8 @@ impl InterceptEvidence {
     }
 }
 
-static GUARDED_BY_CLIENT: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
-
-pub fn mark_guarded_by_client(session_id: &str) {
-    GUARDED_BY_CLIENT.insert(session_id.to_owned());
-}
-
 pub fn guarded_by_client(session_id: &str) -> bool {
-    GUARDED_BY_CLIENT.contains(session_id)
+    crate::client_stages::serves(session_id, crate::client_stages::WEASEL_GUARD)
 }
 
 pub fn weasel_armed(toggles: &ResolvedToggles, session_id: &str) -> bool {

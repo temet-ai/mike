@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_contexts\n                (session_id, began_at, cause, report_id, client_reported_at, reported_by)\n         SELECT $1, r.at, r.cause, r.id, r.at, r.reporter\n           FROM state.session_context_reports r\n          WHERE r.id = ANY($2)\n            AND NOT EXISTS (SELECT 1 FROM state.session_contexts c WHERE c.report_id = r.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7585144b3f68aa0fe25e0a5a6fa7d7734d252f420bb5214453e54c90c75cfa44"
+}

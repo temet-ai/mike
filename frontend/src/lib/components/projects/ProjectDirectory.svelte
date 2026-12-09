@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { ArrowUpRight, Folder, FolderOpen, GripVertical, Settings } from '@lucide/svelte';
 	import type { FleetProjectWithCounts } from '$lib/fleet/types';
+	import { projectHref } from '$lib/projectHref';
 	import {
 		buildProjectTree,
 		flattenVisibleProjectTree,
@@ -69,10 +70,6 @@
 	const toggleMode = $derived(rowMode === 'toggle');
 	let collapsedFolders = $state<Set<string>>(new Set());
 
-	function projectHref(path: string): `projects/${string}` {
-		return `projects/${encodeURIComponent(path)}`;
-	}
-
 	function countLabel(count: number, noun: string): string {
 		return `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
 	}
@@ -82,11 +79,11 @@
 	}
 
 	function toggleFolder(path: string): void {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment below, not in-place mutation
-		const next = new Set(collapsedFolders);
-		if (next.has(path)) next.delete(path);
-		else next.add(path);
-		collapsedFolders = next;
+		collapsedFolders = new Set(
+			collapsedFolders.has(path)
+				? [...collapsedFolders].filter((v) => v !== path)
+				: [...collapsedFolders, path]
+		);
 	}
 
 	const normalizedQuery = $derived(query.trim().toLowerCase());
@@ -290,9 +287,9 @@
 
 {#snippet projectVitals(p: FleetProjectWithCounts, showPinnedBadge: boolean)}
 	{#if showRowCounts}
-		<span class="pt-row-counts font-mono" data-slot="project-row-counts"
-			>{rollupLabel(p.session_count, p.request_count)}</span
-		>
+		<span class="pt-row-counts font-mono" data-slot="project-row-counts">
+			{rollupLabel(p.session_count, p.request_count)}
+		</span>
 	{/if}
 	{#if showPinnedBadge && p.pinned}
 		<span class="badge-nx badge-active" data-slot="project-row-pinned">Pinned</span>
@@ -325,26 +322,31 @@
 	showBadge: boolean,
 	slotted: boolean
 )}
-	<span class="pt-project-name font-mono" data-slot={slotted ? 'project-row-path' : undefined}
-		>{@render breakable(name)}</span
-	>
+	<span class="pt-project-name font-mono" data-slot={slotted ? 'project-row-path' : undefined}>
+		{@render breakable(name)}
+	</span>
 	{#if showPath}
-		<span class="pt-project-path font-mono" data-slot={slotted ? 'project-row-fullpath' : undefined}
-			>{@render breakable(p.project_path)}</span
+		<span
+			class="pt-project-path font-mono"
+			data-slot={slotted ? 'project-row-fullpath' : undefined}
 		>
+			{@render breakable(p.project_path)}
+		</span>
 	{/if}
 	{@render projectVitals(p, showBadge)}
 {/snippet}
 
-{#snippet openProjectLink(path: string, name: string)}
+{#snippet openProjectLink(projectUuid: string | undefined, path: string, name: string)}
 	{#if toggleMode}
 		<a
 			class="inline-flex size-6 items-center justify-center rounded-[2px] text-[var(--text-3)] hover:bg-[var(--surface-card)] hover:text-[var(--text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-			href={resolve(projectHref(path))}
+			href={resolve(projectHref(projectUuid, path))}
 			aria-label={`Open project ${name}`}
 			title="Open the project"
-			data-slot="project-open-link"><ArrowUpRight size={12} aria-hidden="true" /></a
+			data-slot="project-open-link"
 		>
+			<ArrowUpRight size={12} aria-hidden="true" />
+		</a>
 	{/if}
 {/snippet}
 
@@ -405,7 +407,7 @@
 			</button>
 		{:else}
 			<a
-				href={resolve(projectHref(p.project_path))}
+				href={resolve(projectHref(p.project_uuid, p.project_path))}
 				class="pt-project-link"
 				class:pt-project-link--expanded={expandedPath === p.project_path}
 				data-slot="project-row"
@@ -424,7 +426,7 @@
 				)}
 			</a>
 		{/if}
-		{@render openProjectLink(p.project_path, p.custom_name ?? displayName)}
+		{@render openProjectLink(p.project_uuid, p.project_path, p.custom_name ?? displayName)}
 		{@render gearButton(p.project_path)}
 		<PinToggle
 			pinned={true}
@@ -499,9 +501,9 @@
 								{:else}
 									<FolderOpen size={14} aria-hidden="true" />
 								{/if}
-								<span class="pt-folder-label font-mono"
-									>{@render breakable(folderLabel(r.node))}</span
-								>
+								<span class="pt-folder-label font-mono">
+									{@render breakable(folderLabel(r.node))}
+								</span>
 								<span class="pt-folder-meta">
 									<span class="pt-folder-rollup font-mono">
 										{rollupLabel(r.node.sessionCount, r.node.requestCount)}
@@ -540,7 +542,11 @@
 										)}
 									</button>
 									{@render gearButton(r.node.path)}
-									{@render openProjectLink(r.node.path, r.node.project.custom_name ?? r.node.name)}
+									{@render openProjectLink(
+										r.node.project.project_uuid,
+										r.node.path,
+										r.node.project.custom_name ?? r.node.name
+									)}
 									<PinToggle
 										pinned={r.node.project.pinned}
 										ariaLabel={r.node.project.pinned ? 'Unpin project' : 'Pin project'}
@@ -549,7 +555,7 @@
 								</div>
 							{:else}
 								<a
-									href={resolve(projectHref(r.node.path))}
+									href={resolve(projectHref(r.node.project.project_uuid, r.node.path))}
 									class="pt-project-link"
 									class:pt-project-link--expanded={isExpanded}
 									data-slot="project-row"
@@ -612,7 +618,7 @@
 							</button>
 						{:else}
 							<a
-								href={resolve(projectHref(p.project_path))}
+								href={resolve(projectHref(p.project_uuid, p.project_path))}
 								class="pt-project-link pt-project-link--unknown"
 								class:pt-project-link--expanded={isExpanded}
 								data-slot="project-row"
@@ -738,7 +744,7 @@
 	.pt-folder-last-seen,
 	.pt-row-counts {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -785,7 +791,7 @@
 
 	.pt-last-seen {
 		flex-shrink: 0;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-3);
 	}
@@ -799,7 +805,7 @@
 	.pt-pinned-group-header {
 		margin: 6px 0 0 4px;
 		overflow-wrap: break-word;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -860,7 +866,7 @@
 
 	.pt-unknown-note {
 		margin-bottom: 10px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -918,7 +924,7 @@
 		min-width: 0;
 		flex: 1 1 auto;
 		overflow-wrap: break-word;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.3;
 		color: var(--text-3);
 	}
@@ -929,7 +935,6 @@
 		gap: var(--space-3, 12px);
 		margin-left: calc(var(--tree-indent, 0px) + 12px);
 		padding: var(--space-2, 8px) 0 var(--space-4, 16px) var(--space-3, 12px);
-		border-left: 2px solid var(--funk-cyan-border);
 	}
 
 	.pt-project-link {

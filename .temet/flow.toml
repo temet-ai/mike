@@ -1,0 +1,105 @@
+# How temet-ai/mike's issues are planned, built and reviewed. Every filed issue but Wright's gets
+# a plan and a plan review by itself (Dawid, 5 Dec 2026). The plan that passes plan review is
+# what implement builds and what the code review judges the pull request against.
+worktrees = 1
+
+[warm]
+enabled = false
+
+[[stage]]
+name = "plan"
+program = "claude"
+model = "opus"
+effort = "high"
+checkout = "folder"
+brief = """
+First read the issue against its sections: What it is for, What changes, Done when (each line \
+says how and where it is checked, and one names the live figure that shows it running) and Out \
+of scope. When one is missing or a Done when line names no check, add them below the filer's words, which stay unchanged under `## Asked` at the top \
+of the issue (add that heading when it is missing), with `gh issue edit N -R temet-ai/mike --body-file -`, \
+and say in the plan what you added. \
+Record the plan as your result note, with the `temet note` command your prompt gives: what \
+changes, in which crates, files and functions, and how each done-when of the issue is checked: \
+a test that fails without the change, run with scripts/cx; the live figure on omit after the \
+deploy; a page of the SPA at 1440. Change no file. Read AGENTS.md and docs/SYSTEM_MAP.md first, \
+and docs/ARCHITECTURE.md for the parts you touch. Use `ask` (`about: "code"`) to map files and \
+locate symbols before reading files directly, and read only the regions you need. Where the \
+issue leaves a choice open, take the one you would defend and say why in the plan. Name the \
+folders the change works in (such as `crates/mike-fleet`, `frontend/src/lib/x`); implement \
+changes nothing outside them. End the plan with the issue's Out of scope, so whoever \
+implements it and its reviewers leave those items alone."""
+
+# Two reviewers at once on Codex, a light check that the plan is good enough to build from:
+# the architect for the issue's format, contradictions, collisions and crate boundaries, the
+# specialist for each done-when's step and check. One round, then the arbiter.
+[[stage]]
+name = "plan-review"
+program = "codex"
+reviewers = ["plan-architect", "plan-specialist"]
+rounds = 1
+model = "gpt-6.2-astra"
+effort = "high"
+on_revise = "plan"
+checkout = "folder"
+brief = """
+Judge the plan against the issue, for your part as your role file sets it. Send it back only \
+for a reason your role file lists; everything else is advice."""
+
+[[stage]]
+name = "implement"
+checkout = "worktree"
+model = "opus"
+effort = "high"
+brief = """
+Build what the approved plan says, step by step: the review judges the pull request against \
+that plan and the issue's done-when. Do only what the plan asks; where a step cannot be done \
+as written, do the nearest thing and say why in your result. Work in the folders the plan \
+names. When the issue's done-when needs a change in another folder, make it on this branch \
+and list that folder, with why, in the pull request's description. When another folder needs \
+a change the issue does not, file it as a new issue with `temet issue temet-ai/mike TITLE \
+BODY`, in the issue format, and name its number in the pull request's description. Work in the worktree and on the branch TemeT gives you, and make no other worktree, \
+clone or checkout. Build and test only through `scripts/cx`, never plain cargo and never with \
+a CARGO_TARGET_DIR of your own: cx builds into the shared build cache, so the next issue \
+reuses what you built. Test and lint only the crates you change (`scripts/cx nextest run -p \
+<crate>`, `scripts/lint-rust -p <crate>`), once each, never the whole workspace. Before you \
+push, rebase onto origin/main and run those tests again. Open the pull request with `Closes \
+#N` in its description. The review stage reviews it in a session of its own: do not run a \
+reviewer agent yourself. On a later round, fix only what the review points name, answer each \
+by its number, and run the tests of the crates you touched before you push."""
+
+[[stage]]
+name = "review"
+program = "claude"
+reviewers = ["code-reviewer"]
+# The review reads the branch in the issue's own worktree, where implement built it.
+checkout = "worktree"
+rounds = 1
+model = "opus"
+effort = "high"
+on_revise = "implement"
+brief = """
+Judge the pull request against the approved plan and the issue's done-when, as your role file \
+says. Send it back only for a reason your role file lists; everything else is advice."""
+
+[[stage]]
+name = "merge"
+merge = "squash"
+
+# Every issue filed is planned and plan-reviewed by itself, except Wright's: its follow-ups come
+# from the engineer's finding and go straight to its fixer. A session: a command's environment
+# carries no issue number (temet-herdr#225), and events that come together fold into one run, so
+# it reads every issue opened since the last run and skips pull requests and issues already on Auto.
+[[schedule]]
+name = "plan-new-issues"
+on = "opened"
+labels = "!wright"
+brief = """
+Make each issue opened since the last run run its workflow by itself, with its stop at plan-review. The `opened #N` \
+lines in what changed since the last run list them; this run was started by #{event.number}. \
+For each N: skip it when `gh pr view N -R {repo}` finds a pull request, when it carries the \
+label wright, when `gh issue view N -R {repo} --json createdAt` shows it opened more than a day \
+before this run, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
+`temet plan workflow {repo} N run --until plan-review`. Record the numbers whose workflow you set running and the \
+ones you skipped, with why, as your result, and end."""
+model = "haiku"
+effort = "low"

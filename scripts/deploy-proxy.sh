@@ -78,15 +78,20 @@
 # THE BUILD — cached, at the lowest priority, and only when HEAD is not already live.
 # ----------------------------------------------------------------------------------
 # When the live binary was deployed from HEAD with the same profile (.deploy/mike.deployed.commit
-# and .deploy/mike.deployed.profile), reports HEAD on --build-info, and the tree has no tracked
-# change, there is nothing to build: the live binary is staged as it is, and the smart-skip
-# below leaves the proxy alone (--force still cuts over to it, which re-cuts a degraded proxy).
-# Otherwise mike is built through the mbx cache into <target>/mbx-deploy under
-# `nice -n 19 ionice -c 3`: every crate compiles with a fixed identity, so units that did not
+# and .deploy/mike.deployed.profile), reports HEAD on --build-info and embeds HEAD's migration
+# files (scripts/lib/migration-guard.sh), there is nothing to build: the live binary is staged as it is, and the smart-skip below leaves the proxy alone
+# (--force still cuts over to it, which re-cuts a degraded proxy). Otherwise the commit HEAD
+# named when the deploy started is checked out in .claude/worktrees/deploy (uncommitted edits
+# in this checkout are not deployed) and mike is built there through the mbx cache into <target>/mbx-deploy as
+# a deploy build of the machine-wide build gate (scripts/lib/heavy-build.sh: a slot of its own, never
+# behind sessions' builds): every crate compiles with a fixed identity, so units that did not
 # change restore from the store, and scripts/lib/stamp_build_identity.py then writes the commit
-# into the staged copy. A staged binary whose --build-info does not report HEAD is refused before
+# into the staged copy. A staged binary whose --build-info does not report HEAD, or whose
+# --list-embedded-migrations differs from the build tree's migration files, is refused before
 # anything touches the live proxy. Without mbx (or with MIKE_DEPLOY_BUILD_CACHE=cargo) it is
-# plain cargo with MIKE_BUILD_IDENTITY=git, as before. Decisions: scripts/lib/deploy-build.sh.
+# plain cargo with MIKE_BUILD_IDENTITY=git into <target>/deploy-cargo. The main checkout's
+# frontend/build is linked into the worktree, so the UI stays embedded without a frontend
+# build. Decisions: scripts/lib/deploy-build.sh.
 #
 # Stop the deployed proxy later with ./scripts/stop-proxy.sh (frees the ports).
 #
@@ -175,6 +180,10 @@ unset HTTPS_PROXY https_proxy HTTP_PROXY http_proxy ALL_PROXY all_proxy NO_PROXY
 if ! command -v cargo >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/cargo" ]]; then
     export PATH="${HOME}/.cargo/bin:${PATH}"
 fi
+# Install the pinned Rust toolchain before the first cargo call.
+# shellcheck source=lib/rust-toolchain.sh
+source "${SCRIPT_DIR}/lib/rust-toolchain.sh"
+ensure_pinned_rust_toolchain "${PROJECT_ROOT}" || exit 1
 
 # ── arg parsing ──────────────────────────────────────────────────────────────
 # Release by default: a debug proxy spends most of its CPU on debug-only checks
@@ -223,10 +232,33 @@ fi
 # exits, however it exits. A process that outlives the script must not inherit
 # it or the lock would outlive the deploy: every spawn below closes it (9>&-),
 # and the units are started by systemd, which never sees it. Where there is no
-# flock command (macOS) there is no lock, as before.
+# flock command (macOS) the lock is the folder deploy.lock.d holding the owner's pid,
+# removed by the cleanup trap; a folder whose pid is gone is taken over.
 DEPLOY_LOCK="${DEPLOY_DIR}/deploy.lock"
+DEPLOY_LOCK_DIR=""
 DEPLOY_LOCK_WAIT_SECONDS="${DEPLOY_LOCK_WAIT_SECONDS:-1800}"
-if command -v flock >/dev/null 2>&1; then
+if ! command -v flock >/dev/null 2>&1; then
+    _lock_dir="${DEPLOY_DIR}/deploy.lock.d"
+    _lock_waited=0
+    until mkdir "${_lock_dir}" 2>/dev/null; do
+        _lock_pid="$(cat "${_lock_dir}/pid" 2>/dev/null || true)"
+        if [[ -n "${_lock_pid}" ]] && ! kill -0 "${_lock_pid}" 2>/dev/null; then
+            rm -rf "${_lock_dir}"
+            continue
+        fi
+        if (( _lock_waited == 0 )); then
+            echo "==> Another deploy is running (pid ${_lock_pid:-starting}) — waiting up to ${DEPLOY_LOCK_WAIT_SECONDS}s for it to finish"
+        fi
+        if (( _lock_waited >= DEPLOY_LOCK_WAIT_SECONDS )); then
+            echo "==> The other deploy did not finish within ${DEPLOY_LOCK_WAIT_SECONDS}s — giving up. Nothing was touched." >&2
+            exit 1
+        fi
+        sleep 2
+        _lock_waited=$(( _lock_waited + 2 ))
+    done
+    printf '%s\n' "$$" >"${_lock_dir}/pid"
+    DEPLOY_LOCK_DIR="${_lock_dir}"
+else
     exec 9>>"${DEPLOY_LOCK}"
     if ! flock -n 9; then
         echo "==> Another deploy is running ($(tail -n1 "${DEPLOY_LOCK}" 2>/dev/null || true)) — waiting up to ${DEPLOY_LOCK_WAIT_SECONDS}s for it to finish"
@@ -410,6 +442,7 @@ cleanup() {
     if [[ "${code}" -ne 0 && "${CUTOVER_DONE}" == "false" ]]; then
         echo "==> Aborted before cutover — the live proxy was not touched." >&2
     fi
+    [[ -n "${DEPLOY_LOCK_DIR}" ]] && rm -rf "${DEPLOY_LOCK_DIR}"
     exit "${code}"
 }
 trap cleanup EXIT INT TERM
@@ -461,6 +494,10 @@ source "${SCRIPT_DIR}/lib/preflight-toolchain.sh"
 source "${SCRIPT_DIR}/lib/deploy-build.sh"
 # shellcheck source=lib/heavy-build.sh
 source "${SCRIPT_DIR}/lib/heavy-build.sh"
+# shellcheck source=lib/migration-guard.sh
+source "${SCRIPT_DIR}/lib/migration-guard.sh"
+# shellcheck source=lib/machine-wait.sh
+source "${SCRIPT_DIR}/lib/machine-wait.sh"
 
 # Under the installed service the live binary is the file the service runs, not the record.
 LIVE_BIN="${DEPLOYED_BIN}"
@@ -468,17 +505,26 @@ if ${USE_SERVICE}; then
     LIVE_BIN="${SERVICE_BIN}"
 fi
 HEAD_SHA="$(git -C "${PROJECT_ROOT}" rev-parse HEAD 2>/dev/null || true)"
+# The build compiles HEAD_SHA in a worktree of its own, so commits, pulls and edits in this
+# checkout while the build runs never change what is built.
+BUILD_TREE="${PROJECT_ROOT}"
 BUILD_NEEDED="true"
 if [[ "${DRY_RUN}" == "false" && "${BUILD_ONLY}" == "false" ]] \
-    && ! deploy_build_needed "${HEAD_SHA}" "$(deploy_tree_dirty "${PROJECT_ROOT}")" "${BUILD_PROFILE}" \
+    && ! deploy_build_needed "${HEAD_SHA}" "${BUILD_PROFILE}" \
         "$(cat "${DEPLOY_DIR}/mike.deployed.commit" 2>/dev/null || true)" \
         "$(cat "${DEPLOY_DIR}/mike.deployed.profile" 2>/dev/null || true)" \
         "$(deploy_build_info_sha "${LIVE_BIN}")"; then
     BUILD_NEEDED="false"
+    # The commit stamp says nothing about what was compiled: a cache that restored a stale
+    # crate mike still carries HEAD's stamp. Rebuild when the live binary's migrations differ.
+    if ! migration_versions_at_commit "${PROJECT_ROOT}" "${HEAD_SHA}" | migration_guard "${LIVE_BIN}"; then
+        echo "==> The live mike reports HEAD ${HEAD_SHA:0:12} but not its migrations — rebuilding"
+        BUILD_NEEDED="true"
+    fi
 fi
 
 LOW_PRIORITY=()
-while IFS= read -r _word; do LOW_PRIORITY+=("${_word}"); done < <(heavy_build_priority)
+while IFS= read -r _word; do LOW_PRIORITY+=("${_word}"); done < <(heavy_build_priority deploy)
 BUILD_CACHE="$(deploy_build_cache "$(mbx_bin_path)")"
 BUILT_BIN="${MIKE_BIN}"
 if [[ "${BUILD_NEEDED}" == "false" ]]; then
@@ -486,8 +532,29 @@ if [[ "${BUILD_NEEDED}" == "false" ]]; then
     BUILT_BIN="${LIVE_BIN}"
 else
     BUILD_JOBS="$(heavy_build_jobs)"
-    heavy_build_lock "deploy-proxy.sh build" || exit 1
-    echo "==> Building mike ${RELEASE_FLAG:+(release) }through ${BUILD_CACHE} at the lowest priority (${LOW_PRIORITY[*]}), ${BUILD_JOBS} jobs"
+    if [[ -n "${HEAD_SHA}" ]]; then
+        BUILD_TREE="${PROJECT_ROOT}/.claude/worktrees/deploy"
+        # A worktree removed by hand, or a folder left without its .git, is made again.
+        git -C "${PROJECT_ROOT}" worktree prune
+        if [[ -f "${BUILD_TREE}/.git" ]] \
+            && [[ "$(git -C "${BUILD_TREE}" rev-parse --show-toplevel 2>/dev/null)" == "$(cd "${BUILD_TREE}" && pwd -P)" ]]; then
+            git -C "${BUILD_TREE}" checkout -q --detach --force "${HEAD_SHA}"
+            git -C "${BUILD_TREE}" clean -fdq
+        else
+            rm -rf "${BUILD_TREE}"
+            mkdir -p "$(dirname "${BUILD_TREE}")"
+            git -C "${PROJECT_ROOT}" worktree add -q --force --detach "${BUILD_TREE}" "${HEAD_SHA}"
+        fi
+        # frontend/build is ignored, so the worktree has none; crates/mike/build.rs embeds the
+        # UI only when it is there. Link the main checkout's, so the deploy keeps the UI it had.
+        if [[ -f "${PROJECT_ROOT}/frontend/build/index.html" && ! -e "${BUILD_TREE}/frontend/build" ]]; then
+            ln -s "${PROJECT_ROOT}/frontend/build" "${BUILD_TREE}/frontend/build"
+        fi
+        echo "==> Building ${HEAD_SHA:0:12} in ${BUILD_TREE}"
+    fi
+    # heavy_build_run deploy: the deploy slot of the machine-wide build gate, which never waits
+    # for sessions' builds, in build-deploy.slice (scripts/lib/heavy-build.sh).
+    echo "==> Building mike ${RELEASE_FLAG:+(release) }through ${BUILD_CACHE} as a deploy build (${LOW_PRIORITY[*]}), ${BUILD_JOBS} jobs"
     # Build against the committed .sqlx offline cache — this script runs with no
     # DATABASE_URL (only MIKE_DATABASE_URL, read at runtime), so without offline
     # mode the sqlx query macros try to validate online, find no DATABASE_URL, and
@@ -500,18 +567,24 @@ else
         # which must not reach the smoke, cutover or rollback processes.
         BUILT_BIN="${TARGET_DIR}/mbx-deploy/${BUILD_PROFILE}/mike"
         (
-            prepare_mbx_build_cache "${PROJECT_ROOT}" "${TARGET_DIR}/mbx-deploy"
+            cd "${BUILD_TREE}"
+            prepare_mbx_build_cache "${BUILD_TREE}" "${TARGET_DIR}/mbx-deploy"
             CARGO_BUILD_JOBS="${BUILD_JOBS}" SQLX_OFFLINE="${SQLX_OFFLINE:-true}" \
-                "${LOW_PRIORITY[@]}" "${MBX_BIN}" build ${RELEASE_FLAG} -p mike --bin mike 8>&- 9>&- \
+                heavy_build_run deploy "${MBX_BIN}" build ${RELEASE_FLAG} -p mike --bin mike 9>&- \
                 2> >(grep -vE '^[[:space:]]*(Compiling|Fresh|Checking) |^mbx\[progress\]' >&2)
         )
     else
         ensure_build_toolchain
         # MIKE_BUILD_IDENTITY=git: the deployed binary carries its commit even as a --debug build.
-        MIKE_BUILD_IDENTITY=git CARGO_BUILD_JOBS="${BUILD_JOBS}" SQLX_OFFLINE="${SQLX_OFFLINE:-true}" \
-            "${LOW_PRIORITY[@]}" cargo build ${RELEASE_FLAG} --manifest-path crates/mike/Cargo.toml --quiet 8>&- 9>&-
+        # A target folder of its own: the worktree's crates hash differently from the main
+        # checkout's, and the main checkout's builds must not wait on this one's cargo lock.
+        BUILT_BIN="${TARGET_DIR}/deploy-cargo/${BUILD_PROFILE}/mike"
+        (
+            cd "${BUILD_TREE}"
+            MIKE_BUILD_IDENTITY=git CARGO_TARGET_DIR="${TARGET_DIR}/deploy-cargo" CARGO_BUILD_JOBS="${BUILD_JOBS}" SQLX_OFFLINE="${SQLX_OFFLINE:-true}" \
+                heavy_build_run deploy cargo build ${RELEASE_FLAG} --manifest-path crates/mike/Cargo.toml --quiet 9>&-
+        )
     fi
-    heavy_build_unlock
     echo "==> Build OK in $(( SECONDS - BUILD_STARTED ))s"
 fi
 
@@ -523,13 +596,24 @@ cp "${BUILT_BIN}" "${STAGED_BIN}"
 chmod +x "${STAGED_BIN}"
 echo "==> Staged binary -> ${STAGED_BIN}"
 if [[ "${BUILD_NEEDED}" == "true" && "${BUILD_CACHE}" == "mbx" ]]; then
-    echo "==> Stamped build identity: $(python3 "${SCRIPT_DIR}/lib/stamp_build_identity.py" "${STAGED_BIN}" --repo "${PROJECT_ROOT}")"
+    echo "==> Stamped build identity: $(python3 "${SCRIPT_DIR}/lib/stamp_build_identity.py" "${STAGED_BIN}" --repo "${BUILD_TREE}")"
 fi
 STAGED_SHA="$("${STAGED_BIN}" --build-info | grep -oE '"source_sha"[[:space:]]*:[[:space:]]*"[^"]*"' | grep -oE '"[^"]*"$' | tr -d '"' || true)"
 if [[ -n "${HEAD_SHA}" && "${STAGED_SHA}" != "${HEAD_SHA}" ]]; then
     echo "==> The staged binary reports build ${STAGED_SHA:-nothing}, not HEAD ${HEAD_SHA} — refusing it. The live proxy was not touched." >&2
     exit 1
 fi
+
+if [[ "${BUILD_TREE}" != "${PROJECT_ROOT}" || -z "${HEAD_SHA}" ]]; then
+    EXPECTED_MIGRATIONS="$(migration_versions_in_dir "${BUILD_TREE}/${MIGRATION_GUARD_DIR}")"
+else
+    EXPECTED_MIGRATIONS="$(migration_versions_at_commit "${PROJECT_ROOT}" "${HEAD_SHA}")"
+fi
+if ! printf '%s\n' "${EXPECTED_MIGRATIONS}" | migration_guard "${STAGED_BIN}"; then
+    echo "==> The staged binary's embedded migrations differ from the migration files of the source it was built from — refusing it. The live proxy was not touched." >&2
+    exit 1
+fi
+echo "==> The staged binary embeds the $(printf '%s\n' "${EXPECTED_MIGRATIONS}" | grep -c .) migrations of its source"
 
 if [[ "${BUILD_ONLY}" == "true" ]]; then
     echo "==> --build-only: ${STAGED_BIN} reports ${STAGED_SHA}; no migrate-check, smoke or cutover."
@@ -777,8 +861,15 @@ if wait_healthy "${INSPECT_ADDR}" "${NEW_PID}" "new proxy"; then
         ensure_stack_units_running
     fi
     refresh_mike_cli || true
-    git -C "${PROJECT_ROOT}" rev-parse HEAD >"${DEPLOY_DIR}/mike.deployed.commit" 2>/dev/null || true
+    printf '%s\n' "${HEAD_SHA}" >"${DEPLOY_DIR}/mike.deployed.commit"
     printf '%s\n' "${BUILD_PROFILE}" >"${DEPLOY_DIR}/mike.deployed.profile"
+    # Healthy and on the right commit is not yet "this machine is up on it": wait for the new
+    # mike's boot row and heartbeat in machine state (#628). A timeout fails the deploy; the
+    # new proxy stays live, since its health check passed.
+    if ! mike_machine_wait_or_fail "${DEPLOYED_BIN}" "${HEAD_SHA}" --self 180; then
+        echo "==> The new proxy (pid ${NEW_PID}) is live, but this machine's state never showed it — deploy FAILED." >&2
+        exit 1
+    fi
     echo
     echo "==> Cutover complete. New proxy is live and healthy (pid ${NEW_PID})."
     echo "    proxy bind:   http://${MIKE_ADDR}/v1/"

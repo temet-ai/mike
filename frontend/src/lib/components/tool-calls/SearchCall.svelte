@@ -30,14 +30,14 @@
 				<span class="search-call__chip"><span class="search-call__chip-k">glob</span>{glob}</span>
 			{/if}
 			{#if fileType !== null}
-				<span class="search-call__chip"
-					><span class="search-call__chip-k">type</span>{fileType}</span
-				>
+				<span class="search-call__chip">
+					<span class="search-call__chip-k">type</span>{fileType}
+				</span>
 			{/if}
 			{#if outputMode !== null}
-				<span class="search-call__chip"
-					><span class="search-call__chip-k">mode</span>{outputMode}</span
-				>
+				<span class="search-call__chip">
+					<span class="search-call__chip-k">mode</span>{outputMode}
+				</span>
 			{/if}
 		</div>
 	{/if}
@@ -66,7 +66,7 @@
 		border: 1px solid var(--agent-3-border);
 		border-radius: 2px;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-strong);
 		word-break: break-all;
 		overflow-wrap: anywhere;

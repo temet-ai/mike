@@ -41,6 +41,7 @@
 	}
 
 	let rows = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 		const byKey = new Map<string, SliceRow>();
 		for (const rate of rates.filter((r) => r.role === role && r.window_days === null)) {
 			const key = [
@@ -130,11 +131,11 @@
 				<div class="mix-row">
 					<span class="mix-class">{rate.class}</span>
 					<span class="bar" style:width="{Math.round((rate.value ?? 0) * 100)}%"></span>
-					<span
-						>{formatShare(rate.value)} ({rate.k}/{rate.n}) against {formatShare(
+					<span>
+						{formatShare(rate.value)} ({rate.k}/{rate.n}) against {formatShare(
 							baselineOf(rate.class)?.value ?? null
-						)}</span
-					>
+						)}
+					</span>
 				</div>
 			{/each}
 			{#if band}

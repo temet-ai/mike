@@ -1,7 +1,6 @@
 use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use sqlx::postgres::PgPoolOptions;
 
-use mike::store::persistence::PersistHandle;
 use mike::store::persistence::test_support;
 
 use crate::test_db::TestDb;
@@ -13,7 +12,7 @@ async fn discover_idle_and_daily_projects_filter_by_stage() -> anyhow::Result<()
         return Ok(());
     };
     let handle_db = factory.acquire_shared().await?;
-    let handle = PersistHandle::connect(&handle_db.database_url).await?;
+    let handle = handle_db.persist().await?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&handle_db.database_url)

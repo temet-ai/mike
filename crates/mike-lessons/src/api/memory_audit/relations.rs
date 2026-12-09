@@ -89,8 +89,17 @@ pub async fn list_lesson_relations(
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
+    let project_id = match params.project.filter(|p| !p.trim().is_empty()) {
+        Some(selector) => Some(
+            handle
+                .select_project_id(&selector, handle.host_machine())
+                .await
+                .map_err(crate::web_base::selection_response)?,
+        ),
+        None => None,
+    };
     let filter = crate::store::persistence::lesson_relations::LessonRelationsFilter {
-        project: params.project.filter(|p| !p.trim().is_empty()),
+        project_id,
         kind: params.kind,
         status: params.status,
         limit: clamp_limit(params.limit),

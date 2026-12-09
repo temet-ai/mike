@@ -355,8 +355,8 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const toggle = await waitFor(() => {
-			const el = canvasElement.querySelector('input[aria-label="toggle cwd-path"]');
-			if (!el) throw new Error('toggle checkbox not yet rendered');
+			const el = canvasElement.querySelector('button[aria-label="toggle cwd-path"]');
+			if (!el) throw new Error('toggle switch not yet rendered');
 			return el as HTMLInputElement;
 		});
 		globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {

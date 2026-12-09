@@ -144,14 +144,33 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
         .await
     }
 
+    pub async fn count_verifier_evaluations_for_session(
+        self,
+        session_uuid: uuid::Uuid,
+    ) -> Result<i64, PersistError> {
+        crate::metrics::time_db("count_verifier_evaluations_for_session", async move {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*)
+                   FROM steering.evaluations e
+                   JOIN steering.steerers st ON st.id = e.steerer_id AND st.kind = 'verifier'
+                   JOIN sessions.sessions s ON s.id = e.session_id
+                  WHERE s.session_uuid = $1 AND e.mode = 'live'",
+            )
+            .bind(session_uuid)
+            .fetch_one(&self.pool)
+            .await?;
+            Ok(count)
+        })
+        .await
+    }
+
     pub async fn fetch_verifier_rate(
         self,
-        project: Option<&str>,
+        project_id: Option<i64>,
     ) -> Result<Vec<VerifierRateRow>, PersistError> {
-        let project = project.map(str::trim).filter(|s| !s.is_empty());
         crate::metrics::time_db("fetch_verifier_rate", async move {
-            let rows = match project {
-                Some(project) => {
+            let rows = match project_id {
+                Some(project_id) => {
                     sqlx::query_as!(
                         VerifierRateRow,
                         r#"SELECT
@@ -163,9 +182,12 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                                corrected_rate,
                                delivered_rate
                            FROM steering.verifier_rate_v
-                           WHERE project_path ILIKE '%' || $1 || '%'
+                           WHERE project_path IN (
+                               SELECT pp.project_path FROM projects.projects pp
+                                WHERE COALESCE(pp.merged_into_id, pp.id) = $1
+                           )
                            ORDER BY fires_count DESC"#,
-                        project,
+                        project_id,
                     )
                     .fetch_all(&self.pool)
                     .await?

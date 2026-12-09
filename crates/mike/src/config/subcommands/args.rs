@@ -13,6 +13,11 @@ pub struct PrintConfigArgs {
         help = "Print resolved installation paths as JSON without contacting services"
     )]
     pub paths: bool,
+    #[arg(
+        long,
+        help = "Name or uuid of the machine whose settings in force to list (default: this machine)"
+    )]
+    pub machine: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -61,6 +66,12 @@ pub struct CompactRequestBodiesArgs {
     pub min_idle_days: i32,
     #[arg(long, default_value_t = DEFAULT_COMPACTION_BATCH_SIZE)]
     pub batch_size: i64,
+    /// First request id to consider; with --to, runners on disjoint ranges can run side by side.
+    #[arg(long, default_value_t = 0)]
+    pub from: i64,
+    /// Last request id to consider (inclusive).
+    #[arg(long, default_value_t = i64::MAX)]
+    pub to: i64,
     #[arg(long, conflicts_with = "execute")]
     pub dry_run: bool,
     #[arg(long)]
@@ -69,7 +80,23 @@ pub struct CompactRequestBodiesArgs {
 
 const DEFAULT_COMPACTION_MIN_IDLE_DAYS: i32 = 14;
 
-const DEFAULT_COMPACTION_BATCH_SIZE: i64 = 500;
+const DEFAULT_COMPACTION_BATCH_SIZE: i64 = 50;
+
+#[derive(Debug, Clone, Args)]
+pub struct BackfillSentContentArgs {
+    #[arg(long, default_value_t = 1)]
+    pub from: i64,
+    #[arg(long)]
+    pub to: Option<i64>,
+    #[arg(long, default_value_t = DEFAULT_SENT_CONTENT_BATCH_SIZE)]
+    pub batch_size: i64,
+    #[arg(long, conflicts_with = "execute")]
+    pub dry_run: bool,
+    #[arg(long)]
+    pub execute: bool,
+}
+
+const DEFAULT_SENT_CONTENT_BATCH_SIZE: i64 = 50;
 
 #[derive(Debug, Clone, Args)]
 pub struct RepairSessionPromptsArgs {
@@ -83,6 +110,18 @@ pub struct RestampSidecarOriginsArgs {
     pub batch_size: i64,
     #[arg(long)]
     pub dry_run: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct RepairRepeatedMessagesArgs {
+    #[arg(long)]
+    pub execute: bool,
+    #[arg(long, default_value_t = 2000)]
+    pub batch_size: usize,
+    #[arg(long, default_value_t = usize::MAX)]
+    pub max_batches: usize,
+    #[arg(long, default_value_t = 60)]
+    pub idle_minutes: i32,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -237,8 +276,6 @@ pub struct DossierRenderArgs {
     pub audience: String,
     #[arg(long)]
     pub turn: Option<i64>,
-    #[arg(long)]
-    pub slices: Option<String>,
     #[arg(long)]
     pub sections: Option<String>,
     #[arg(long)]

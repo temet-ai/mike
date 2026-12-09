@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::injection::InjectionGate;
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, SystemReminder};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 use crate::store::retention::RetentionPolicy;
 
@@ -50,14 +49,10 @@ async fn repush_pending_delivers_a_reminder_queued_before_the_stream_opened() ->
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
-    let deps = deps(
-        handle.clone(),
-        streams.clone(),
-        Arc::new(InjectionGate::default()),
-    );
+    let deps = deps(handle.clone(), streams.clone(), Arc::new(InjectionGate));
     deps.store
         .write()
         .await
@@ -103,11 +98,11 @@ async fn repush_pending_ignores_a_stream_for_a_different_channel() -> anyhow::Re
     let Some(db) = acquire_ephemeral_db().await? else {
         return Ok(());
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let (session, intervention_uuid) = seed(&handle).await?;
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
-    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate::default()));
+    let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
     deps.store
         .write()
         .await

@@ -77,7 +77,7 @@ async fn deleted_newest_chunk_does_not_make_the_session_a_candidate_again() -> a
 
     let candidates = persist
         .knowledge()
-        .list_sessions_needing_embedding(10)
+        .list_sessions_needing_embedding(10, "test-model")
         .await?;
     assert_eq!(
         candidates.iter().map(|c| c.session_id).collect::<Vec<_>>(),
@@ -85,32 +85,33 @@ async fn deleted_newest_chunk_does_not_make_the_session_a_candidate_again() -> a
         "a session with chunks and no embedding is a candidate"
     );
 
-    let (embedding, chunk_count, max_embedded_at) = persist
+    let centroid = persist
         .knowledge()
-        .session_chunk_centroid(session_uuid)
+        .session_chunk_centroid(session_uuid, "test-model")
         .await?
+        .centroid
         .context("one chunk remains")?;
-    assert_eq!(chunk_count, 1);
+    assert_eq!(centroid.chunk_count, 1);
     assert_eq!(
-        max_embedded_at, now,
+        centroid.built_at, now,
         "the centroid reports the session mark, so the sweep records what it compares against"
     );
     persist
         .knowledge()
         .upsert_session_embedding(SessionEmbeddingWrite {
             session_id: session_uuid,
-            embedding: &embedding,
+            embedding: &centroid.embedding,
             model: "test-model",
             source: "centroid",
-            chunk_count: i32::try_from(chunk_count)?,
-            source_updated_at: max_embedded_at,
+            chunk_count: i32::try_from(centroid.chunk_count)?,
+            source_updated_at: centroid.built_at,
         })
         .await?;
 
     assert!(
         persist
             .knowledge()
-            .list_sessions_needing_embedding(10)
+            .list_sessions_needing_embedding(10, "test-model")
             .await?
             .is_empty(),
         "once embedded against the mark, the session is not served again"
@@ -143,7 +144,7 @@ async fn session_with_mark_but_no_chunks_is_not_a_candidate() -> anyhow::Result<
     assert!(
         persist
             .knowledge()
-            .list_sessions_needing_embedding(10)
+            .list_sessions_needing_embedding(10, "test-model")
             .await?
             .is_empty()
     );

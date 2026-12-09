@@ -45,14 +45,15 @@ pub async fn post_session_recall(
     };
     let answer = match state.persist.clone() {
         Some(persist) => {
-            let (project, topics) = (request.project.clone(), request.topics.clone());
+            let project = crate::extract::signals::session_project(&state, &id, &request.project);
+            let topics = request.topics.clone();
             let deadline = Instant::now() + RECALL_BUDGET;
             let learning = state.decision_env().map(|env| NearMissLearning {
                 env,
                 session: Uuid::parse_str(&id).ok(),
             });
             let answer = by_deadline(deadline, async move {
-                recall_injector::answer_recall_with(&persist, &project, &topics, &cfg, learning)
+                recall_injector::answer_recall_with(&persist, project, &topics, &cfg, learning)
                     .await
             })
             .await;
@@ -68,7 +69,7 @@ pub async fn post_session_recall(
         }
         None => RecallAnswer::default(),
     };
-    recall_injector::mark_served(&id);
+    crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::RECALL]);
     Ok(Json(RecallResponse {
         topics: request.topics,
         lesson_ids: answer.lesson_ids,

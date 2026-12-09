@@ -4,31 +4,78 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use dashmap::DashMap;
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
 use crate::llm::LlmRole;
+use crate::machine_state::Verdict as MachineVerdict;
+use crate::worker_roles::{self, RoleSpec};
 
+pub mod gate;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod worker_role_gate;
 
 pub const MIN_LEASE_TIMEOUT: Duration = Duration::from_secs(180);
-const RENEW_EVERY: Duration = Duration::from_secs(30);
 const TIMEOUT_IN_TICKS: u32 = 3;
+const RECHECK_FLOOR: Duration = Duration::from_secs(5);
 
 pub fn lease_timeout(loop_interval: Duration) -> Duration {
     MIN_LEASE_TIMEOUT.max(loop_interval.saturating_mul(TIMEOUT_IN_TICKS))
 }
 
+pub fn renew_after(timeout: Duration) -> Duration {
+    timeout / 2
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Verdict {
+    held: bool,
+    fresh_for: Duration,
+}
+
+impl Verdict {
+    fn claimed(held: bool, timeout: Duration) -> Self {
+        let fresh_for = if held {
+            renew_after(timeout)
+        } else {
+            RECHECK_FLOOR
+        };
+        Self { held, fresh_for }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeaseHolder {
+    pub machine_uuid: Uuid,
+    pub age: Duration,
+}
+
+fn wait_for_holder(
+    holder: Option<&LeaseHolder>,
+    machine: Uuid,
+    timeout: Duration,
+    down: &[Uuid],
+) -> Option<Verdict> {
+    holder.filter(|h| {
+        h.machine_uuid != machine && h.age < timeout && !down.contains(&h.machine_uuid)
+    })?;
+    Some(Verdict {
+        held: false,
+        fresh_for: RECHECK_FLOOR,
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Decision {
-    at: Instant,
+    until: Instant,
     held: bool,
 }
 
 fn decision_is_fresh(decision: Decision, now: Instant) -> bool {
-    now.saturating_duration_since(decision.at) < RENEW_EVERY
+    now < decision.until
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -41,26 +88,38 @@ type ClaimGate = Arc<Mutex<Option<Attempt>>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct LeaseMemo {
-    machine: Arc<OnceCell<Uuid>>,
     decisions: Arc<DashMap<&'static str, Decision>>,
     claims: Arc<DashMap<&'static str, ClaimGate>>,
 }
 
 impl LeaseMemo {
-    fn for_machine(machine: Uuid) -> Self {
-        Self {
-            machine: Arc::new(OnceCell::new_with(Some(machine))),
-            ..Self::default()
-        }
-    }
-
     fn remembered(&self, role: &'static str, now: Instant) -> Option<bool> {
         let decision = *self.decisions.get(role)?;
         decision_is_fresh(decision, now).then_some(decision.held)
     }
 
-    fn remember(&self, role: &'static str, held: bool, now: Instant) {
-        self.decisions.insert(role, Decision { at: now, held });
+    fn last_held(&self, role: &'static str) -> Option<bool> {
+        self.decisions.get(role).map(|decision| decision.held)
+    }
+
+    fn remember(&self, role: &'static str, verdict: Verdict, now: Instant) {
+        let decision = Decision {
+            until: now + verdict.fresh_for,
+            held: verdict.held,
+        };
+        self.decisions.insert(role, decision);
+    }
+
+    #[cfg(test)]
+    pub(super) fn forget_all(&self) {
+        self.decisions.clear();
+    }
+
+    #[cfg(test)]
+    pub(super) fn pass_time(&self, by: Duration) {
+        for mut decision in self.decisions.iter_mut() {
+            decision.until = decision.until.checked_sub(by).unwrap_or(decision.until);
+        }
     }
 
     fn claim_gate(&self, role: &'static str) -> ClaimGate {
@@ -69,8 +128,8 @@ impl LeaseMemo {
 
     async fn decide<F, Fut>(&self, role: &'static str, claim: F) -> Option<bool>
     where
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = Option<bool>>,
+        F: FnOnce(Option<bool>) -> Fut,
+        Fut: Future<Output = Option<Verdict>>,
     {
         let asked = Instant::now();
         if let Some(held) = self.remembered(role, asked) {
@@ -83,11 +142,12 @@ impl LeaseMemo {
         {
             return attempt.held;
         }
-        let held = claim().await;
+        let verdict = claim(self.last_held(role)).await;
         let finished = Instant::now();
-        if let Some(held) = held {
-            self.remember(role, held, finished);
+        if let Some(verdict) = verdict {
+            self.remember(role, verdict, finished);
         }
+        let held = verdict.map(|verdict| verdict.held);
         *last = Some(Attempt { finished, held });
         held
     }
@@ -102,31 +162,12 @@ pub struct WorkerLeaseRow {
 }
 
 impl PersistHandle {
-    #[must_use]
-    pub fn with_llm_machine(mut self, machine: Uuid) -> Self {
-        self.llm_leases = LeaseMemo::for_machine(machine);
-        self
-    }
-
-    pub async fn llm_machine_uuid(&self) -> Option<Uuid> {
-        self.llm_leases
-            .machine
-            .get_or_try_init(|| async {
-                crate::machine_identity::load_default()
-                    .await
-                    .map(|identity| identity.machine_uuid)
-            })
-            .await
-            .inspect_err(|error| tracing::debug!(%error, "llm worker lease: no machine identity"))
-            .ok()
-            .copied()
-    }
-
     pub async fn claim_llm_worker_lease(
         &self,
         role: &str,
         machine: Uuid,
         timeout: Duration,
+        down: &[Uuid],
     ) -> Result<bool, PersistError> {
         crate::metrics::time_db("claim_llm_worker_lease", async move {
             let held = sqlx::query_scalar!(
@@ -138,16 +179,58 @@ impl PersistHandle {
                               heartbeat_at = now()
                         WHERE lease.machine_uuid = EXCLUDED.machine_uuid
                            OR lease.heartbeat_at < now() - make_interval(secs => $3::float8)
+                           OR lease.machine_uuid = ANY($4::uuid[])
                     RETURNING 1
                    )
                    SELECT EXISTS (SELECT 1 FROM claimed) AS "held!""#,
                 role,
                 machine,
                 timeout.as_secs_f64(),
+                down,
             )
             .fetch_one(&self.pool)
             .await?;
             Ok(held)
+        })
+        .await
+    }
+
+    pub async fn release_llm_worker_lease(
+        &self,
+        role: &str,
+        machine: Uuid,
+    ) -> Result<bool, PersistError> {
+        crate::metrics::time_db("release_llm_worker_lease", async move {
+            let done = sqlx::query!(
+                "DELETE FROM llm.worker_leases WHERE role = $1 AND machine_uuid = $2",
+                role,
+                machine,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
+        .await
+    }
+
+    pub async fn llm_worker_lease_holder(
+        &self,
+        role: &str,
+    ) -> Result<Option<LeaseHolder>, PersistError> {
+        crate::metrics::time_db("llm_worker_lease_holder", async move {
+            let row = sqlx::query!(
+                r#"SELECT machine_uuid,
+                          GREATEST(EXTRACT(EPOCH FROM now() - heartbeat_at), 0)::float8 AS "age_secs!"
+                     FROM llm.worker_leases
+                    WHERE role = $1"#,
+                role,
+            )
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|row| LeaseHolder {
+                machine_uuid: row.machine_uuid,
+                age: Duration::try_from_secs_f64(row.age_secs).unwrap_or(Duration::MAX),
+            }))
         })
         .await
     }
@@ -171,16 +254,36 @@ impl PersistHandle {
     }
 
     pub async fn holds_llm_role(&self, role: LlmRole, loop_interval: Duration) -> bool {
-        let Some(name) = role.as_db_value() else {
+        let Some(spec) = worker_roles::llm(role) else {
             return true;
         };
-        self.holds_worker_role(name, loop_interval).await
+        let name = spec.name;
+        if crate::llm::claude::limit::GATE.holding(Instant::now()) {
+            tracing::debug!(
+                role = name,
+                "llm worker lease: this machine's Claude usage limit is reached; leaving the lease for another machine"
+            );
+            return false;
+        }
+        self.holds_worker_role(spec, loop_interval).await
     }
 
-    pub async fn holds_worker_role(&self, name: &'static str, loop_interval: Duration) -> bool {
-        let Some(machine) = self.llm_machine_uuid().await else {
+    pub async fn holds_worker_role(
+        &self,
+        spec: &'static RoleSpec,
+        loop_interval: Duration,
+    ) -> bool {
+        let name = spec.name;
+        let Some(machine) = self.host_machine() else {
             return true;
         };
+        if gate::fenced(self) {
+            return false;
+        }
+        if let MachineVerdict::No(_) = gate::may_hold(self, spec).await {
+            self.hand_back(name, machine).await;
+            return false;
+        }
         match self.lease_decision(name, machine, loop_interval).await {
             Some(true) => true,
             Some(false) => {
@@ -194,14 +297,38 @@ impl PersistHandle {
         }
     }
 
+    async fn hand_back(&self, role: &'static str, machine: Uuid) {
+        if self.llm_leases.last_held(role) == Some(false) {
+            return;
+        }
+        match self.release_llm_worker_lease(role, machine).await {
+            Ok(released) => {
+                log_handed_back(role, released);
+                self.llm_leases.remember(
+                    role,
+                    Verdict::claimed(false, RECHECK_FLOOR),
+                    Instant::now(),
+                );
+            }
+            Err(error) => tracing::warn!(
+                role,
+                %error,
+                "llm worker lease: could not give the lease back"
+            ),
+        }
+    }
+
     async fn lease_decision(
         &self,
         role: &'static str,
         machine: Uuid,
         loop_interval: Duration,
     ) -> Option<bool> {
+        let timeout = lease_timeout(loop_interval);
         self.llm_leases
-            .decide(role, || self.claim_or_skip(role, machine, loop_interval))
+            .decide(role, |last_held| {
+                self.claim_or_skip(role, machine, timeout, last_held)
+            })
             .await
     }
 
@@ -209,13 +336,32 @@ impl PersistHandle {
         &self,
         role: &'static str,
         machine: Uuid,
-        loop_interval: Duration,
-    ) -> Option<bool> {
+        timeout: Duration,
+        last_held: Option<bool>,
+    ) -> Option<Verdict> {
+        if last_held != Some(true) {
+            let holder = self
+                .llm_worker_lease_holder(role)
+                .await
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        role,
+                        %error,
+                        "llm worker lease: could not read the holder; skipping this tick"
+                    );
+                })
+                .ok()?;
+            let down = gate::down_machines(self).await;
+            if let Some(wait) = wait_for_holder(holder.as_ref(), machine, timeout, &down) {
+                return Some(wait);
+            }
+        }
+        let down = gate::down_machines(self).await;
         match self
-            .claim_llm_worker_lease(role, machine, lease_timeout(loop_interval))
+            .claim_llm_worker_lease(role, machine, timeout, &down)
             .await
         {
-            Ok(held) => Some(held),
+            Ok(held) => Some(Verdict::claimed(held, timeout)),
             Err(error) => {
                 tracing::warn!(
                     role,
@@ -225,5 +371,14 @@ impl PersistHandle {
                 None
             }
         }
+    }
+}
+
+fn log_handed_back(role: &'static str, released: bool) {
+    if released {
+        tracing::info!(
+            role,
+            "llm worker lease: gave the lease back because this machine cannot run the role"
+        );
     }
 }

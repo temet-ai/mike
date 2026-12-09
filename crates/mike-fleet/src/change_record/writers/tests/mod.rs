@@ -25,7 +25,7 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(None);
     };
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     Ok(Some(Fixture { db, handle }))
 }
 
@@ -86,9 +86,9 @@ pub async fn seed_session(
     _label: &str,
     cwd: &Path,
 ) -> anyhow::Result<Seeded> {
-    let project_id = match handle.find_project_id_by_path(test_seed::CHECKOUT).await? {
-        Some(id) => id,
-        None => test_seed::project(handle.pool()).await?,
+    let project_id = match handle.select_project_id(test_seed::CHECKOUT, None).await {
+        Ok(id) => id,
+        Err(_) => test_seed::project(handle.pool()).await?,
     };
     let cwd_text = cwd.to_string_lossy().into_owned();
     let session_id = test_seed::session(handle.pool(), project_id, Some(&cwd_text)).await?;

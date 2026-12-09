@@ -7,10 +7,11 @@ such run it says so and how to start one.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import type { EvalRunDto } from '$lib/api/evalRuns';
 	import { Button } from '$lib/components/ui/button';
 	import {
-		LABELLING_QUERY,
+		accuracyRunsHref,
 		QUESTION_NAME,
 		questionScore,
 		runName,
@@ -46,7 +47,7 @@ such run it says so and how to start one.
 		role === 'session_judge' ? 'mike eval run --role session_judge' : 'mike eval run'
 	);
 
-	function runHref(id: number): string {
+	function runHref(id: number): ResolvedPathname {
 		return resolve(`sessions/labelling/accuracy/${id}` as `sessions/labelling/accuracy/${string}`);
 	}
 </script>
@@ -64,10 +65,9 @@ such run it says so and how to start one.
 			</p>
 		{:else}
 			<p class="jap-text">
-				<a class="jap-link" href={runHref(run.id)}>{runName(run)}</a> · {turnSetWords(
-					run
-				)}{#if run.repeat_of_run_id !== null}{' '}· a repeat of an earlier run on the same turns, to
-					see how much the result moves by chance{/if}
+				<a class="jap-link" href={runHref(run.id)}>{runName(run)}</a> · {turnSetWords(run)}
+				{#if run.repeat_of_run_id !== null}· a repeat of an earlier run on the same turns, to see
+					how much the result moves by chance{/if}
 			</p>
 			<div class="jap-scores">
 				{#if role === 'session_judge'}
@@ -111,16 +111,14 @@ such run it says so and how to start one.
 							size="sm"
 							href={resolve(
 								`sessions/labelling/accuracy/${run.id}/review` as `sessions/labelling/accuracy/${string}/review`
-							)}>Review labels</Button
+							)}
 						>
+							Review labels
+						</Button>
 					{/if}
 				</div>
 			{/if}
-			<a
-				class="jap-link jap-all"
-				href={`${resolve('/sessions/labelling/accuracy')}${LABELLING_QUERY[role]}`}
-				>All labelling accuracy runs</a
-			>
+			<a class="jap-link jap-all" href={accuracyRunsHref(role)}>All labelling accuracy runs</a>
 		{/if}
 	</div>
 </section>

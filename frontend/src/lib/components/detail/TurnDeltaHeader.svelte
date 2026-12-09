@@ -135,7 +135,7 @@
 		gap: 12px;
 		padding: calc(var(--edge) + 4px) 10px;
 		background: transparent;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		min-height: 32px;
 	}
@@ -150,7 +150,7 @@
 	.turn-delta-header__shape {
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -173,7 +173,7 @@
 		--aug-border-bg: var(--status-warning-border);
 		display: inline-block;
 		padding: calc(var(--edge) - 1px) calc(var(--edge) + 4px);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		font-weight: 600;
@@ -201,7 +201,7 @@
 		align-items: center;
 		gap: 4px;
 		padding: calc(var(--edge) + 1px) calc(var(--edge) + 6px);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		color: var(--text-2);

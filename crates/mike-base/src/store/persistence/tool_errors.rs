@@ -54,17 +54,20 @@ const ERRORS_PAGE_SELECT: &str = "SELECT r.id AS result_id,
   LEFT JOIN projects.projects p ON p.id = rq.project_id
  WHERE r.is_error";
 
-fn push_error_filters(qb: &mut QueryBuilder<Postgres>, filter: &ToolErrorFilter) {
+fn push_error_filters(
+    qb: &mut QueryBuilder<Postgres>,
+    filter: &ToolErrorFilter,
+    project_id: Option<i64>,
+) {
     if let Some(since) = filter.since {
         qb.push(" AND r.created_at >= ").push_bind(since);
     }
     if let Some(until) = filter.until {
         qb.push(" AND r.created_at < ").push_bind(until);
     }
-    if let Some(project) = &filter.project {
-        qb.push(" AND p.project_path ILIKE '%' || ")
-            .push_bind(project.clone())
-            .push(" || '%'");
+    if let Some(project_id) = project_id {
+        qb.push(" AND COALESCE(p.merged_into_id, p.id) = ")
+            .push_bind(project_id);
     }
     if let Some(tool_name) = &filter.tool_name {
         qb.push(" AND tu.tool_name = ").push_bind(tool_name.clone());
@@ -82,8 +85,9 @@ impl PersistHandle {
         filter: &ToolErrorFilter,
     ) -> Result<ToolErrorPage, PersistError> {
         crate::metrics::time_db("list_tool_errors", async move {
-            let probed = self.count_tool_errors(filter).await?;
-            let rows = self.tool_errors_page(filter).await?;
+            let project_id = self.project_filter(filter.project.as_deref()).await?;
+            let probed = self.count_tool_errors(filter, project_id).await?;
+            let rows = self.tool_errors_page(filter, project_id).await?;
             let (rows, next_cursor) = split_page(rows, filter.limit, |row| KeysetCursor {
                 at: row.created_at,
                 id: row.result_id,
@@ -97,7 +101,11 @@ impl PersistHandle {
         .await
     }
 
-    async fn count_tool_errors(&self, filter: &ToolErrorFilter) -> Result<i64, PersistError> {
+    async fn count_tool_errors(
+        &self,
+        filter: &ToolErrorFilter,
+        project_id: Option<i64>,
+    ) -> Result<i64, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(
             "SELECT count(*) FROM (SELECT 1
                FROM tools.results r
@@ -106,7 +114,7 @@ impl PersistHandle {
                LEFT JOIN projects.projects p ON p.id = rq.project_id
               WHERE r.is_error",
         );
-        push_error_filters(&mut qb, filter);
+        push_error_filters(&mut qb, filter, project_id);
         qb.push(" LIMIT ")
             .push_bind(probe_limit(COUNT_CAP))
             .push(") capped");
@@ -117,9 +125,10 @@ impl PersistHandle {
     async fn tool_errors_page(
         &self,
         filter: &ToolErrorFilter,
+        project_id: Option<i64>,
     ) -> Result<Vec<ToolErrorRow>, PersistError> {
         let mut qb = QueryBuilder::<Postgres>::new(ERRORS_PAGE_SELECT);
-        push_error_filters(&mut qb, filter);
+        push_error_filters(&mut qb, filter, project_id);
         let (cmp, direction) = match filter.order {
             SortOrder::Desc => ("<", "DESC"),
             SortOrder::Asc => (">", "ASC"),

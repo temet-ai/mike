@@ -1,15 +1,13 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::admission::Locks;
 use super::sandbox::Binaries;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 
@@ -62,7 +60,7 @@ pub(crate) struct Upstream {
 #[derive(Clone)]
 pub(crate) struct EngineerContext {
     pub(crate) persist: PersistHandle,
-    pub(crate) toggles: Arc<ArcSwap<FeatureToggles>>,
+    pub(crate) toggles: InForce,
     pub(crate) shutdown: CancellationToken,
     pub(crate) machine: Machine,
     pub(crate) paths: EnginePaths,
@@ -244,7 +242,7 @@ fn loopback_url(addr: &str) -> String {
 }
 
 pub(crate) fn upstream(proxy_addr: &str, inspect_addr: &str) -> Result<Upstream, String> {
-    let client = reqwest::Client::builder()
+    let client = mike_base::http_client::builder("context")
         .no_proxy()
         .connect_timeout(Duration::from_secs(10))
         .build()
@@ -256,7 +254,7 @@ pub(crate) fn upstream(proxy_addr: &str, inspect_addr: &str) -> Result<Upstream,
     })
 }
 
-fn host_name() -> String {
+pub(crate) fn host_name() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|h| h.trim().to_owned())
         .ok()
@@ -264,13 +262,10 @@ fn host_name() -> String {
         .unwrap_or_else(|| "unknown-host".to_owned())
 }
 
-pub(crate) async fn machine() -> Machine {
+pub(crate) fn machine(persist: &PersistHandle) -> Machine {
     Machine {
         host: host_name(),
-        uuid: crate::machine_identity::load_default()
-            .await
-            .ok()
-            .map(|m| m.machine_uuid),
+        uuid: persist.host_machine(),
     }
 }
 
@@ -282,10 +277,10 @@ impl EngineerContext {
             .ok_or("mike has no database, so the engineer has nowhere to record its runs")?;
         let config = state.config();
         Ok(Self {
+            machine: machine(&persist),
             persist,
-            toggles: state.feature_toggle_overlay.clone(),
+            toggles: state.in_force.clone(),
             shutdown: state.shutdown(),
-            machine: machine().await,
             paths: resolve_paths()?,
             upstream: upstream(&config.proxy_listen_addr, &config.inspect_listen_addr)?,
             poll: POLL,

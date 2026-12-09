@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::seed::seed_run;
 use super::{fixture, new_fleet};
-use crate::store::persistence::test_support::seed_fleet_running;
+use crate::store::persistence::test_support::{seed_fleet_running, seed_project};
 
 #[tokio::test]
 async fn insert_returns_the_draft_row_with_defaults() -> anyhow::Result<()> {
@@ -76,6 +76,9 @@ async fn list_filters_by_project_and_returns_newest_first_within_the_limit() -> 
     let Some(f) = fixture().await? else {
         return Ok(());
     };
+    let project_a = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    seed_project(f.handle.pool(), "/tmp/fleet-b").await?;
+    let nowhere = seed_project(f.handle.pool(), "/tmp/nowhere").await?;
     let first = f
         .handle
         .fleet()
@@ -100,7 +103,7 @@ async fn list_filters_by_project_and_returns_newest_first_within_the_limit() -> 
     let scoped = f
         .handle
         .fleet()
-        .list_fleet_headers(Some("/tmp/fleet-a"), 10)
+        .list_fleet_headers(Some(project_a), 10)
         .await?;
     let ids: Vec<_> = scoped.iter().map(|r| r.fleet_uuid).collect();
     assert_eq!(
@@ -111,7 +114,7 @@ async fn list_filters_by_project_and_returns_newest_first_within_the_limit() -> 
     let limited = f
         .handle
         .fleet()
-        .list_fleet_headers(Some("/tmp/fleet-a"), 2)
+        .list_fleet_headers(Some(project_a), 2)
         .await?;
     assert_eq!(limited.len(), 2);
     assert_eq!(limited[0].fleet_uuid, third.fleet_uuid);
@@ -123,7 +126,7 @@ async fn list_filters_by_project_and_returns_newest_first_within_the_limit() -> 
     assert!(
         f.handle
             .fleet()
-            .list_fleet_headers(Some("/tmp/nowhere"), 10)
+            .list_fleet_headers(Some(nowhere), 10)
             .await?
             .is_empty()
     );

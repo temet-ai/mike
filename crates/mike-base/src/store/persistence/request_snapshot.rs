@@ -1,8 +1,8 @@
 use serde_json::Value as JsonValue;
 
 use super::assemble;
-use super::id_resolvers::resolve_session_and_project_id;
 use super::request_snapshot_prep::{SnapshotPrep, extract_title_for_snapshot};
+use super::session_tree::{SightedVia, admit};
 use super::turn_lifecycle::{self, TurnLifecycleCtx};
 use super::{PersistError, PersistHandle};
 use crate::store::models::{self, InterceptedRequest};
@@ -229,7 +229,10 @@ impl PersistHandle {
              SET last_seen   = GREATEST(last_seen, $2),
                  last_status = $3,
                  title       = COALESCE($4, title)
-             WHERE id = $1",
+             WHERE id = $1
+               AND (last_status IS DISTINCT FROM $3
+                    OR last_seen < $2
+                    OR title IS DISTINCT FROM COALESCE($4, title))",
             session_db_id,
             req.created_at,
             status_str,
@@ -271,16 +274,13 @@ impl PersistHandle {
             };
             let title: Option<String> = self.resolve_title_for_snapshot(req).await?;
 
+            let sighting = self
+                .sighting_of(&req.session_id, SightedVia::Snapshot)?
+                .with_message_count(Some(req.message_count as i32));
             let session_epoch = self.session_epoch();
             let mut tx = self.pool.begin().await?;
 
-            let (session_db_id, project_id) = resolve_session_and_project_id(
-                &mut *tx,
-                &req.session_id,
-                None,
-                Some(req.message_count as i32),
-            )
-            .await?;
+            let (session_db_id, project_id) = admit(&mut tx, &sighting).await?.ids();
 
             update_request_status_and_error(&mut tx, &prep, req.completed_at).await?;
             let stream_blocks_gapped = check_stream_blocks_gapped(
@@ -329,6 +329,8 @@ impl PersistHandle {
                         disposition,
                         human_prompt: req.human_prompt.clone(),
                         is_streaming: req.is_streaming,
+                        inherits_turn: super::agent_instance_capture::inherits_dispatch_turn(req),
+                        has_agent_id: req.claude_code_agent_id.is_some(),
                     };
                     turn_lifecycle::apply_operator_turn_lifecycle(
                         &mut tx,

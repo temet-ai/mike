@@ -262,17 +262,19 @@
 				</div>
 				<div class="kv-turn">
 					<span class="badge-nx badge-muted kv-turn-tag">assistant</span>
-					<span class="kv-turn-text"
-						>The single tool that queries the vector index has never been called: <mark
-							class="kv-mark">recall_similar_turns</mark
-						> shows 0 uses across 80,822 captured tool calls.</span
-					>
+					<span class="kv-turn-text">
+						The single tool that queries the vector index has never been called: <mark
+							class="kv-mark"
+						>
+							recall_similar_turns
+						</mark> shows 0 uses across 80,822 captured tool calls.
+					</span>
 				</div>
 				<div class="kv-turn">
 					<span class="badge-nx badge-muted kv-turn-tag">prompt</span>
-					<span class="kv-turn-text"
-						>check whether anything actually reads the <mark class="kv-mark">embeddings</mark> we generate</span
-					>
+					<span class="kv-turn-text">
+						check whether anything actually reads the <mark class="kv-mark">embeddings</mark> we generate
+					</span>
 				</div>
 			</div>
 		</div>

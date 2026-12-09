@@ -428,7 +428,6 @@
   "compress": "proxy",
   "config": "model",
   "config/subcommands": "cli",
-  "context_focus": "proxy",
   "cross_session": "steerer",
   "db_cost": "state",
   "db_listener": "serve",
@@ -814,7 +813,7 @@
   }
  },
  "ratchet": {
-  "comment": "Upper bounds checked by scripts/crate-plan --check and scripts/schema-plan --check in the pre-push hook. Lower them when a change reduces the count; never raise them.",
+  "comment": "Upper bounds for scripts/crate-plan --check and scripts/schema-plan --check. Nothing runs those checks now, so the bounds are not enforced.",
   "crate_seams": 321,
   "foreign_writes": 105
  }

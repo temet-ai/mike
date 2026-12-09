@@ -52,9 +52,11 @@
 	);
 
 	let active = $state<Set<string>>(new Set());
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- plain local scratch or imperative bookkeeping, never read reactively; a Svelte reactive collection mutated during a derived throws state_unsafe_mutation
 	const seenKeys = new Set<string>();
 	$effect(() => {
 		const keys = callerOrder;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cloned, mutated, then reassigned wholesale; reactivity comes from the reassignment, not in-place mutation
 		const next = new Set(active);
 		let changed = false;
 		for (const k of keys) {
@@ -81,17 +83,14 @@
 	}
 
 	const days = $derived.by((): DayBar[] => {
-		const byDay = new Map<string, Map<string, LlmSpendDayCallerDto>>();
-		for (const row of byDayCaller) {
-			if (!active.has(row.key)) continue;
-			const dayMap = byDay.get(row.day) ?? new Map<string, LlmSpendDayCallerDto>();
-			dayMap.set(row.key, row);
-			byDay.set(row.day, dayMap);
-		}
+		const byDay = Map.groupBy(
+			byDayCaller.filter((row) => active.has(row.key)),
+			(row) => row.day
+		);
 		return [...byDay.keys()]
 			.sort((a, b) => a.localeCompare(b))
 			.map((day) => {
-				const dayMap = byDay.get(day) ?? new Map<string, LlmSpendDayCallerDto>();
+				const dayMap = new Map((byDay.get(day) ?? []).map((row) => [row.key, row] as const));
 				const segments: DaySegment[] = [];
 				let total = 0;
 				for (const key of callerOrder) {
@@ -153,13 +152,7 @@
 	}
 
 	function groupedTooltipSections(bar: DayBar): TooltipGroupSection[] {
-		const byRole = new Map<string, DaySegment[]>();
-		for (const seg of bar.segments) {
-			const role = roleByKey.get(seg.key) ?? seg.key;
-			const list = byRole.get(role) ?? [];
-			list.push(seg);
-			byRole.set(role, list);
-		}
+		const byRole = Map.groupBy(bar.segments, (seg) => roleByKey.get(seg.key) ?? seg.key);
 		return [...byRole.entries()]
 			.map(([role, segments]): TooltipGroupSection => ({
 				groupKey: role,
@@ -219,8 +212,9 @@
 										{/each}
 									</svg>
 								</div>
-								<span class="sc-col-label">{i % labelStep === 0 ? shortDayLabel(bar.day) : ''}</span
-								>
+								<span class="sc-col-label">
+									{i % labelStep === 0 ? shortDayLabel(bar.day) : ''}
+								</span>
 							</div>
 						{/snippet}
 					</TooltipTrigger>
@@ -232,11 +226,11 @@
 								<div class="sc-tip-group">
 									<div class="sc-tip-group-head">
 										<span class="sc-tip-group-label">{section.groupLabel}</span>
-										<span class="sc-tip-group-subtotal"
-											>{formatUsd(section.cost)} ({section.calls} call{section.calls === 1
+										<span class="sc-tip-group-subtotal">
+											{formatUsd(section.cost)} ({section.calls} call{section.calls === 1
 												? ''
-												: 's'})</span
-										>
+												: 's'})
+										</span>
 									</div>
 									<ul class="sc-tip-list">
 										{#each section.segments as seg (seg.key)}
@@ -247,14 +241,12 @@
 													style="background: var({colorByKey.get(seg.key) ?? PALETTE[0]})"
 													aria-hidden="true"
 												></span>
-												<span class="sc-tip-label"
-													>{member ? memberDisplayLabel(member) : seg.key}</span
-												>
-												<span class="sc-tip-cost"
-													>{formatUsd(seg.cost)} ({seg.calls} call{seg.calls === 1
-														? ''
-														: 's'})</span
-												>
+												<span class="sc-tip-label">
+													{member ? memberDisplayLabel(member) : seg.key}
+												</span>
+												<span class="sc-tip-cost">
+													{formatUsd(seg.cost)} ({seg.calls} call{seg.calls === 1 ? '' : 's'})
+												</span>
 											</li>
 										{/each}
 									</ul>
@@ -292,7 +284,7 @@
 	}
 	.sc-empty {
 		margin: 0;
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sc-legend-groups {
@@ -313,7 +305,7 @@
 		border-left: none;
 	}
 	.sc-legend-caption {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-3);
@@ -354,7 +346,7 @@
 		transition: height 150ms ease-out;
 	}
 	.sc-col-label {
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		white-space: nowrap;
 		height: 12px;
@@ -367,10 +359,10 @@
 	}
 	.sc-tip-day {
 		color: var(--text-strong);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 	}
 	.sc-tip-total {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 	.sc-tip-group {
@@ -389,7 +381,7 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: 8px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		color: var(--text-3);
@@ -411,7 +403,7 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-1);
 	}
 	.sc-tip-swatch {

@@ -3,7 +3,7 @@ use super::*;
 pub(crate) async fn get_diagnostic_stats(
     State(state): State<AppState>,
     Query(params): Query<DiagnosticStatsParams>,
-) -> Result<Json<DiagnosticStats>, StatusCode> {
+) -> Result<Json<DiagnosticStats>, Response> {
     let Some(handle) = state.persist() else {
         let view = {
             let store = state.store.read().await;
@@ -37,12 +37,15 @@ pub(crate) async fn get_diagnostic_stats(
                 last_24h,
             }))
         }
+        Err(e @ crate::store::persistence::PersistError::UnknownProject(_)) => {
+            Err(crate::web_base::persist_error_response(e))
+        }
         Err(e) => {
             tracing::warn!(
                 error = %e,
                 "get_diagnostic_stats: DB query failed"
             );
-            Err(StatusCode::SERVICE_UNAVAILABLE)
+            Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
 }
@@ -81,6 +84,9 @@ pub(crate) async fn get_diagnostic_findings(
         .await;
     let rows = match rows_result {
         Ok(rows) => rows,
+        Err(e @ crate::store::persistence::PersistError::UnknownProject(_)) => {
+            return crate::web_base::persist_error_response(e);
+        }
         Err(e) => {
             tracing::warn!(error = %e, "get_diagnostic_findings: DB query failed");
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -162,6 +168,11 @@ pub(crate) fn finding_dto_from_row(
         })
         .unwrap_or((0, 0));
     let other_hits: usize = row.other_hits.as_array().map(|arr| arr.len()).unwrap_or(0);
+    let project = row
+        .project_path
+        .clone()
+        .filter(|p| p != crate::store::persistence::SENTINEL_PROJECT_PATH);
+    let project_uuid = row.project_uuid.filter(|_| project.is_some());
     Some(FindingDto {
         request_id,
         session_id: row.session_id.clone(),
@@ -176,10 +187,8 @@ pub(crate) fn finding_dto_from_row(
             model: row.request_model.clone(),
             status: row.request_status.clone(),
             path: row.request_path.clone(),
-            project: row
-                .project_path
-                .clone()
-                .filter(|p| p != crate::store::persistence::SENTINEL_PROJECT_PATH),
+            project,
+            project_uuid,
             human_prompt: row.request_human_prompt.clone(),
             created_at: row.request_created_at.to_rfc3339(),
         },

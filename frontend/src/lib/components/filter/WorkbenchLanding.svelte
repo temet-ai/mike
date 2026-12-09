@@ -101,10 +101,11 @@
 	}
 
 	function toggleGroup(key: string): void {
-		const next = new Set(expandedGroups);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		expandedGroups = next;
+		expandedGroups = new Set(
+			expandedGroups.has(key)
+				? [...expandedGroups].filter((v) => v !== key)
+				: [...expandedGroups, key]
+		);
 	}
 
 	const collapseStore = getContext<CollapseStore | undefined>(COLLAPSE_STORE_KEY);
@@ -127,10 +128,11 @@
 			collapseStore.toggle(key);
 			return;
 		}
-		const next = new Set(localCollapsedKeys);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		localCollapsedKeys = next;
+		localCollapsedKeys = new Set(
+			localCollapsedKeys.has(key)
+				? [...localCollapsedKeys].filter((v) => v !== key)
+				: [...localCollapsedKeys, key]
+		);
 	}
 </script>
 
@@ -165,11 +167,11 @@
 					<p class="wbl-rules__note">checking prompt…</p>
 				{:else if classGroup.currentSampleStatus === 'error'}
 					<div class="wbl-rules__note wbl-rules__note--error">
-						<span
-							>couldn't load prompt content{classGroup.currentSampleError !== null
+						<span>
+							couldn't load prompt content{classGroup.currentSampleError !== null
 								? `: ${classGroup.currentSampleError}`
-								: ''}</span
-						>
+								: ''}
+						</span>
 						<button
 							type="button"
 							class="wbl-retry-btn"
@@ -189,9 +191,9 @@
 						{matches.length} edit{matches.length === 1 ? '' : 's'}
 						{matches.length === 1 ? 'changes' : 'change'} this
 					</span>
-					<span class="wbl-match-titles"
-						>{matches.map((m) => deriveRuleTitle(m.rule)).join(' · ')}</span
-					>
+					<span class="wbl-match-titles">
+						{matches.map((m) => deriveRuleTitle(m.rule)).join(' · ')}
+					</span>
 				{:else if totalEnabledRules === 0 && orderedRules.length > 0}
 					<span class="wbl-rules__note">
 						{orderedRules.length} rule{orderedRules.length === 1 ? '' : 's'}
@@ -217,7 +219,7 @@
 			Every model, its captured prompt classes, and their Claude Code release history.
 		</span>
 	</header>
-	<!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard-focusable scroll region (axe scrollable-region-focusable); carries role=region + aria-label -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard-focusable scroll region [axe scrollable-region-focusable]; carries role=region + aria-label) -->
 	<div
 		class="wb-pane-scroll wbl-scroll"
 		role="region"
@@ -379,7 +381,7 @@
 	.wb-pane-label {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 800;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.07em;
 		color: var(--text-3);
@@ -401,7 +403,7 @@
 	}
 
 	.wbl-status {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		line-height: 1.6;
 		margin: 12px 4px;
@@ -427,7 +429,7 @@
 
 	.wbl-retry-btn {
 		padding: 3px 10px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-2);
 		background: transparent;
 		border: 1px dashed var(--border-default);
@@ -487,7 +489,7 @@
 	}
 
 	.wbl-model__meta {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -528,7 +530,7 @@
 		align-items: center;
 		flex-shrink: 0;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -540,7 +542,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 7px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		letter-spacing: 0.03em;
 		border-radius: 3px;
 		background: var(--surface-2);
@@ -553,11 +555,10 @@
 		flex-direction: column;
 		gap: 4px;
 		padding: 5px 8px;
-		border-left: 2px solid var(--border-subtle);
 	}
 
 	.wbl-row--current {
-		border-left-color: var(--interactive-active-border);
+		background: var(--surface-2);
 	}
 
 	.wbl-row__identity {
@@ -571,7 +572,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 6px;
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		border-radius: 3px;
@@ -592,7 +593,7 @@
 	}
 
 	.wbl-row__count {
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -607,7 +608,7 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 1px 6px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		border-radius: 3px;
 		color: var(--interactive-active-fg);
 		background: var(--interactive-active-bg);
@@ -620,14 +621,14 @@
 	}
 
 	.wbl-match-titles {
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		overflow-wrap: break-word;
 	}
 
 	.wbl-rules__note {
 		margin: 0;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-style: italic;
 		color: var(--text-3);
 		display: flex;
@@ -676,7 +677,7 @@
 		gap: 5px;
 		align-self: flex-start;
 		padding: 2px 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		background: transparent;
 		border: none;

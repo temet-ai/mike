@@ -1,3 +1,4 @@
+pub mod captured;
 pub mod compose;
 pub mod prior;
 pub mod questions;
@@ -13,6 +14,7 @@ mod tests;
 
 use serde_json::json;
 
+pub use captured::{Captured, prior_with, signals_with};
 pub use compose::{APPLY_AT, Origin, Verdict, compose};
 pub use prior::{Prior, prior_context};
 pub use questions::{POINT, QUESTION_SET};
@@ -40,8 +42,23 @@ async fn write(persist: &PersistHandle, request_id: i64, verdict: &Verdict) -> b
     }
 }
 
+async fn with_kind(persist: &PersistHandle, input: &Unmatched) -> Unmatched {
+    let mut input = input.clone();
+    if input.signals.kind.is_none() {
+        input.signals.kind = match persist.stored_kind(input.session_db_id).await {
+            Ok(stored) => stored.map(|stored| stored.kind),
+            Err(error) => {
+                tracing::warn!(%error, session_id = input.session_db_id, "text origin: the session's kind could not be read");
+                None
+            }
+        };
+    }
+    input
+}
+
 pub async fn classify(env: &DecisionEnv, input: &Unmatched) -> Option<Verdict> {
     let decider = env.decider(POINT)?;
+    let input = &with_kind(env.persist(), input).await;
     let asked = decider
         .ask(
             QUESTION_SET,

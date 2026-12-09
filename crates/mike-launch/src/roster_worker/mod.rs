@@ -11,11 +11,15 @@ use crate::llm::{LlmRole, OpenRouterClient};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist;
 use crate::store::persistence::roster_side_call::{RosterCandidate, RosterWindow, SideCallRoster};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
 
 pub mod prompt;
 
-const LEASE_ROLE: &str = "side_call_roster";
+const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SIDE_CALL_ROSTER;
 const PASS_EVERY: Duration = Duration::from_secs(60);
+
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("side_call_roster", Cadence::Every(PASS_EVERY)).role(LEASE_ROLE);
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const FAILURE_BACKOFF_MINUTES: i64 = 30;
 const FALLBACK_CALLS_PER_HOUR: u32 = 12;
@@ -46,54 +50,81 @@ pub fn spawn_roster_worker(state: &BaseState) {
 struct Worker {
     persist: PersistHandle,
     state: BaseState,
-    chain: Option<(Vec<String>, Arc<SideCallChain>)>,
+    chain: Option<(Vec<String>, u64, Arc<SideCallChain>)>,
     backoff: HashMap<i64, DateTime<Utc>>,
 }
 
 impl Worker {
     async fn run(mut self, shutdown: CancellationToken) {
+        let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
         loop {
             tokio::select! {
                 biased;
                 () = shutdown.cancelled() => break,
                 () = tokio::time::sleep(PASS_EVERY) => {}
             }
-            if !self.state.feature_toggle_overlay.load().side_calls {
+            if !self.state.in_force.toggles().side_calls {
+                record.skipped(Skip::ToggleOff);
                 continue;
             }
             if !self.persist.holds_worker_role(LEASE_ROLE, PASS_EVERY).await {
+                record.skipped(Skip::LeaseHeldElsewhere);
                 continue;
             }
-            self.pass().await;
+            record.started();
+            match self.pass().await {
+                Some(found) => {
+                    record
+                        .ran(Ran::scheduled(found == 0, DueReason::Scheduled))
+                        .await;
+                }
+                None => {
+                    record
+                        .failed(
+                            "candidate query failed",
+                            Ran::scheduled(false, DueReason::Scheduled),
+                        )
+                        .await;
+                }
+            }
         }
     }
 
-    fn chain(&mut self) -> Arc<SideCallChain> {
-        let models = self.state.settings_overlay.load().side_call_models.clone();
-        if let Some((built_for, chain)) = &self.chain
+    async fn chain(&mut self) -> Arc<SideCallChain> {
+        let models = self.state.in_force.settings().side_call_models.clone();
+        let version = self.persist.capabilities_version();
+        if let Some((built_for, built_at, chain)) = &self.chain
             && *built_for == models
+            && *built_at == version
         {
             return chain.clone();
         }
+        let capabilities = self.persist.capabilities().await;
         let chain = Arc::new(
-            SideCallChain::from_models(&models, |model| build_client(&self.state, model))
-                .with_max_fallback_calls_per_hour(FALLBACK_CALLS_PER_HOUR),
+            SideCallChain::from_models(&models, &capabilities, |model| {
+                build_client(&self.state, model)
+            })
+            .with_max_fallback_calls_per_hour(FALLBACK_CALLS_PER_HOUR),
         );
-        self.chain = Some((models, chain.clone()));
+        self.chain = Some((models, version, chain.clone()));
         chain
     }
 
-    async fn pass(&mut self) {
-        let candidates = match self.persist.launch().roster_candidates(WINDOW).await {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::warn!(error = %e, "side_call_roster: candidate query failed");
-                return;
-            }
-        };
+    async fn candidates(&self) -> Option<Vec<RosterCandidate>> {
+        self.persist
+            .launch()
+            .roster_candidates(WINDOW)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "side_call_roster: candidate query failed"))
+            .ok()
+    }
+
+    async fn pass(&mut self) -> Option<usize> {
+        let candidates = self.candidates().await?;
+        let found = candidates.len();
         let now = Utc::now();
         self.backoff.retain(|_, until| *until > now);
-        let chain = self.chain();
+        let chain = self.chain().await;
         for candidate in candidates {
             if self.backoff.contains_key(&candidate.session_id) {
                 continue;
@@ -108,6 +139,7 @@ impl Worker {
                 }
             }
         }
+        Some(found)
     }
 
     async fn refresh(

@@ -344,14 +344,14 @@
 	.wb-pane-label {
 		font-family: var(--font-display, 'Syne Variable', sans-serif);
 		font-weight: 700;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-1);
 	}
 
 	.wb-pane-meta {
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-3);
 	}
 
@@ -393,7 +393,7 @@
 		align-items: center;
 		gap: 4px;
 		padding: 2px 7px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		background: transparent;
 		border: 1px dashed var(--border-default);
@@ -417,14 +417,14 @@
 	}
 
 	.wb-rules-error {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--status-danger-fg);
 		margin: 0;
 		padding: 6px 12px;
 	}
 
 	.wb-rules-loading {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		margin: 0;
 		padding: 6px 12px;
@@ -435,12 +435,12 @@
 		text-align: center;
 	}
 	.wb-empty-title {
-		font: 12px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(12px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-strong);
 		margin: 0 0 6px;
 	}
 	.wb-empty-hint {
-		font: 11px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(11px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		margin: 0;
 		padding: 8px 12px;
@@ -467,7 +467,7 @@
 		margin: 6px 10px 2px;
 		align-self: flex-start;
 		padding: 3px 8px;
-		font: 10px var(--font-mono, 'JetBrains Mono Variable', monospace);
+		font: max(10px, var(--text-floor, 0px)) var(--font-mono, 'JetBrains Mono Variable', monospace);
 		color: var(--text-2);
 		background: transparent;
 		border: 1px solid var(--border-default);

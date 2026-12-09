@@ -89,7 +89,7 @@
 		gap: 6px;
 		padding: 2px 7px;
 		font-family: var(--font-mono);
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		color: var(--text-2);
 		cursor: pointer;
 	}

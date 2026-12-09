@@ -11,6 +11,8 @@
 	interface Props {
 		label: string;
 		count?: number;
+		/** What the count leaves out, said beside it. */
+		note?: string;
 		summary?: string;
 		state?: ColumnState;
 		control?: ColumnControl;
@@ -22,6 +24,7 @@
 	let {
 		label,
 		count,
+		note,
 		summary,
 		state = 'quiet',
 		control = 'none',
@@ -46,6 +49,9 @@
 		<span class="board-column__label">{label}</span>
 		{#if count !== undefined}
 			<span class="board-column__count">{count}</span>
+		{/if}
+		{#if note}
+			<span class="board-column__note">{note}</span>
 		{/if}
 		{#if summary}
 			<span class="board-column__state" style="color: {summaryColor};">{summary}</span>
@@ -84,18 +90,25 @@
 		left: 16px;
 		right: 16px;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2, 8px);
-		font-size: 9px;
+		gap: 2px var(--space-2, 8px);
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-2);
 	}
+	.board-column__label {
+		white-space: nowrap;
+	}
+	.board-column__note,
 	.board-column__count {
+		white-space: nowrap;
 		color: var(--text-3);
 	}
 	.board-column__state {
 		white-space: nowrap;
 	}
 	.board-column__control {
+		position: relative;
 		margin-left: auto;
 		flex: 0 0 auto;
 		width: 20px;
@@ -107,5 +120,11 @@
 		padding: 0;
 		color: var(--text-2);
 		cursor: pointer;
+	}
+	/* A 32px hit area around the 20px button; it grows inward of the caption, so nothing overflows. */
+	.board-column__control::after {
+		content: '';
+		position: absolute;
+		inset: -6px;
 	}
 </style>

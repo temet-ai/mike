@@ -6,9 +6,7 @@ use bytes::Bytes;
 use chrono::Utc;
 use serde_json::json;
 
-use super::super::arm::{KeeperArm, arm_for};
 use super::super::resolve::ThreadFacts;
-use super::super::served::mark_served;
 use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
 use super::*;
 use crate::extract::request::TurnOrigin;
@@ -19,16 +17,8 @@ use crate::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 
 const ROOT: &str = "/work/stage-app";
 
-fn session_in(arm: KeeperArm) -> Result<Uuid> {
-    nth_session_in(arm, 0)
-}
-
-fn nth_session_in(arm: KeeperArm, skip: usize) -> Result<Uuid> {
-    (1..2000_u128)
-        .map(|n| Uuid::from_u128(n * 7919))
-        .filter(|id| arm_for(&id.to_string()) == arm)
-        .nth(skip)
-        .ok_or_else(|| anyhow::anyhow!("no session in arm {arm:?}"))
+fn nth_session(n: u128) -> Uuid {
+    Uuid::from_u128((n + 1) * 7919)
 }
 
 fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
@@ -59,7 +49,7 @@ fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
     KeeperSnapshot {
         generation: 1,
         projects,
-        roots: vec![(ROOT.to_owned(), 3)],
+        loaded: true,
     }
 }
 
@@ -73,6 +63,7 @@ fn body(prompt: &str) -> Result<Vec<u8>> {
 async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
+    crate::state::serve_every_stage_for_tests(&state);
     state
         .keeper_snapshot
         .store(Arc::new(snapshot_with_linked(session)));
@@ -88,18 +79,21 @@ async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
         lesson_snapshot: &lessons,
         turn_origin: &origin,
         session_id: &id,
-        project_path: ROOT,
+        cwd: ROOT,
+        project_id: Some(3),
         is_tool_loop: false,
         subagent_persona: None,
     });
-    let mut stage_body = StageBody::new(Bytes::from(body(prompt)?), "orig".to_owned());
+    let raw = body(prompt)?;
+    crate::held_blocks::begin(&id, 1, &raw);
+    let mut stage_body = StageBody::new(Bytes::from(raw), "orig".to_owned());
     MemoryKeeperStage.apply(&ctx, &mut stage_body).await;
     Ok(stage_body)
 }
 
 #[tokio::test]
 async fn apply_continue_prompt_appends_the_card_to_the_last_user_turn() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let out = run_stage(session, "can we continue with the open epic").await?;
     assert!(out.filter_applied());
     let text = String::from_utf8_lossy(out.body()).into_owned();
@@ -110,7 +104,7 @@ async fn apply_continue_prompt_appends_the_card_to_the_last_user_turn() -> Resul
 
 #[tokio::test]
 async fn apply_same_prompt_twice_gives_byte_identical_bodies() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let first = run_stage(session, "where are we").await?;
     let second = run_stage(session, "where are we").await?;
     assert_eq!(first.body(), second.body());
@@ -119,7 +113,7 @@ async fn apply_same_prompt_twice_gives_byte_identical_bodies() -> Result<()> {
 
 #[tokio::test]
 async fn apply_body_already_carrying_a_card_marker_is_left_unchanged() -> Result<()> {
-    let session = session_in(KeeperArm::Keeper)?;
+    let session = nth_session(0);
     let out = run_stage(session, "continue [keeper:abcdef012345] earlier card").await?;
     assert!(!out.filter_applied());
     Ok(())
@@ -127,16 +121,8 @@ async fn apply_body_already_carrying_a_card_marker_is_left_unchanged() -> Result
 
 #[tokio::test]
 async fn apply_session_served_by_a_client_is_left_unchanged() -> Result<()> {
-    let session = nth_session_in(KeeperArm::Keeper, 1)?;
-    mark_served(&session.to_string());
-    let out = run_stage(session, "continue").await?;
-    assert!(!out.filter_applied());
-    Ok(())
-}
-
-#[tokio::test]
-async fn apply_control_arm_session_is_left_unchanged() -> Result<()> {
-    let session = session_in(KeeperArm::Control)?;
+    let session = nth_session(1);
+    crate::client_stages::declare(&session.to_string(), &[crate::client_stages::MEMORY_KEEPER]);
     let out = run_stage(session, "continue").await?;
     assert!(!out.filter_applied());
     Ok(())
@@ -146,4 +132,43 @@ async fn apply_control_arm_session_is_left_unchanged() -> Result<()> {
 fn carries_marker_finds_the_marker_only_when_present() {
     assert!(carries_marker(b"x [keeper:0123] y"));
     assert!(!carries_marker(b"no card here"));
+}
+
+#[tokio::test]
+async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_requests() -> Result<()>
+{
+    let config = crate::config::ProxyConfig::for_tests_in_memory();
+    let state = crate::state::AppState::new(config).await?;
+    let id = nth_session(2).to_string();
+    let mut earlier = crate::reminders::test_support::sample_request(
+        crate::store::models::RequestId::next(),
+        &id,
+    );
+    earlier.human_prompt = "fix the deploy script".to_owned();
+    state.store.write().await.insert(earlier);
+    let toggles = state.resolve_session_toggles(&id);
+    let filter_cfg = FilterConfig::default();
+    let lessons = LessonSnapshot::default();
+    let origin = TurnOrigin::Primary;
+    let ctx = make_ctx(StageCtxFixture {
+        state: &state,
+        session_toggles: &toggles,
+        filter_cfg: &filter_cfg,
+        lesson_snapshot: &lessons,
+        turn_origin: &origin,
+        session_id: &id,
+        cwd: ROOT,
+        project_id: Some(3),
+        is_tool_loop: false,
+        subagent_persona: None,
+    });
+    let continuation = serde_json::to_vec(&json!({
+        "thread": {"type": "continue", "previous_message_id": "msg_1"},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "and now the tests"}]}],
+    }))?;
+
+    let prompts = keeper_prompts(&ctx, &continuation).await;
+
+    assert_eq!(prompts, vec!["and now the tests", "fix the deploy script"]);
+    Ok(())
 }

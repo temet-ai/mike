@@ -3,14 +3,25 @@ use serde_json::{Map, Value};
 
 use crate::client::InspectClient;
 
+pub(crate) mod codex;
 pub(crate) mod retrospective;
 
-const SESSION_TAGGED_TOOLS: [&str; 5] = [
+#[derive(Clone, Copy)]
+pub(crate) enum CallerSession<'a> {
+    Codex(&'a str),
+    Process(&'a str),
+}
+
+const SESSION_TAGGED_TOOLS: [&str; 9] = [
+    "what_changed",
     "work_thread_checkpoint",
     "work_thread_add_entry",
     "search_project_knowledge",
     "recall_similar_turns",
     "recall_project_context",
+    "wait_for",
+    "get_fleet",
+    "record_lesson",
 ];
 
 const CALLER_IDENTIFIED_TOOLS: [&str; 2] = ["find_text", "search_session_content"];
@@ -59,7 +70,16 @@ fn supply_caller_identity(
         );
     }
     supply_author(name, &mut arguments, session);
+    supply_relayer(name, &mut arguments, session);
     Some(arguments)
+}
+
+fn supply_relayer(name: &str, arguments: &mut Map<String, Value>, session: Option<&str>) {
+    if let Some(session) = session.filter(|value| name == "relay_label" && is_session_uuid(value)) {
+        arguments
+            .entry("relayed_by_session_id".to_string())
+            .or_insert_with(|| Value::String(session.to_string()));
+    }
 }
 
 fn supply_author(name: &str, arguments: &mut Map<String, Value>, session: Option<&str>) {
@@ -81,7 +101,13 @@ async fn supply_required(
 ) -> Result<Option<Map<String, Value>>, ErrorData> {
     let field = match name {
         "ask" | "answer" | "decline" => "from",
-        "write_session_note" => "session_id",
+        "write_session_note"
+        | "get_session_messages"
+        | "get_session_threads"
+        | "ack_session_message"
+        | "verify_session_message"
+        | "verify_message_read"
+        | "workspace_heartbeat" => "session_id",
         "work_thread_list"
         | "work_thread_get"
         | "work_thread_checkpoint"
@@ -100,8 +126,9 @@ async fn supply_required(
             ErrorData::invalid_params(
                 format!(
                     "{name} requires `{field}` when trusted caller context is unavailable. \
-                 Pass it explicitly, or launch mike-mcp with a valid CLAUDE_CODE_SESSION_ID \
-                 (or MIKE_SESSION_ID), for example 00000000-0000-4000-8000-000000000001."
+                 Pass it explicitly, enable Mike observation for this Codex thread, or launch \
+                 mike-mcp with a valid CLAUDE_CODE_SESSION_ID (or MIKE_SESSION_ID), for example \
+                 00000000-0000-4000-8000-000000000001."
                 ),
                 None,
             )
@@ -151,8 +178,8 @@ async fn caller_project(
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    text("/summary/project")
-        .filter(|project| *project != NO_PROJECT)
+    text("/summary/project_uuid")
+        .or_else(|| text("/summary/project").filter(|project| *project != NO_PROJECT))
         .or_else(|| text("/summary/cwd").filter(|cwd| cwd.starts_with('/')))
         .map(str::to_string)
         .ok_or_else(|| {
@@ -168,6 +195,8 @@ async fn caller_project(
 
 #[cfg(test)]
 mod author_tests;
+#[cfg(test)]
+mod catalogue_tests;
 #[cfg(test)]
 mod cwd_tests;
 #[cfg(test)]

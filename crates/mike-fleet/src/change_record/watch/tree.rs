@@ -1,9 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::git::{Git, GitError};
+use super::skip::{IgnoreCache, StatCache, build_excludes, is_build_output};
 use crate::launch::fleet::watch::{Seen, parse_index, parse_status};
 
-const STATUS: [&str; 4] = ["status", "--porcelain=v2", "-z", "--untracked-files=all"];
+const STATUS: [&str; 6] = [
+    "status",
+    "--porcelain=v2",
+    "-z",
+    "--untracked-files=all",
+    "--",
+    ".",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeltaKind {
@@ -39,6 +47,8 @@ pub struct Observed {
 #[derive(Debug, Default)]
 pub struct KnownTree {
     known: BTreeMap<String, String>,
+    stamps: StatCache,
+    ignores: IgnoreCache,
 }
 
 enum OnDisk {
@@ -50,9 +60,36 @@ enum OnDisk {
 
 impl KnownTree {
     pub async fn baseline(git: &Git) -> Result<Self, GitError> {
+        let mut stamps = StatCache::default();
+        let known = current(git, &mut stamps).await?;
         Ok(Self {
-            known: current(git).await?,
+            known,
+            stamps,
+            ignores: IgnoreCache::default(),
         })
+    }
+
+    pub async fn written_since(
+        &self,
+        git: &Git,
+        since: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<FileDelta>, GitError> {
+        let base = before_commits_since(git, since).await;
+        let since = std::time::SystemTime::from(since);
+        let head = git
+            .run(&["ls-tree", "-r", "-z", &base])
+            .await
+            .map(|raw| parse_tree(&raw))
+            .unwrap_or_default();
+        Ok(differences(&head, &self.known)
+            .into_iter()
+            .filter(|delta| delta.after_sha.is_some())
+            .filter(|delta| {
+                std::fs::symlink_metadata(git.absolute(&delta.path))
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|at| at >= since)
+            })
+            .collect())
     }
 
     pub fn directories(&self) -> BTreeSet<String> {
@@ -71,7 +108,7 @@ impl KnownTree {
         let mut files = Vec::new();
         let mut dirs = Vec::new();
         let mut gone = Vec::new();
-        for path in paths {
+        for path in paths.iter().filter(|p| !is_build_output(p)) {
             match on_disk(git, path) {
                 OnDisk::File => files.push(path.clone()),
                 OnDisk::Dir => dirs.push(path.clone()),
@@ -84,8 +121,7 @@ impl KnownTree {
             observed.deltas.extend(self.forget(path));
         }
         let mut wanted: Vec<String> = files.iter().chain(dirs.iter()).cloned().collect();
-        let ignored: BTreeSet<String> = git.ignored(&wanted).await?.into_iter().collect();
-        wanted.retain(|p| !ignored.contains(p));
+        self.ignores.drop_ignored(git, paths, &mut wanted).await?;
         let mut to_hash: BTreeSet<String> = BTreeSet::new();
         for path in wanted {
             if dirs.contains(&path) {
@@ -109,7 +145,8 @@ impl KnownTree {
     }
 
     pub async fn backstop(&mut self, git: &Git) -> Result<Vec<FileDelta>, GitError> {
-        let now = current(git).await?;
+        self.ignores.clear();
+        let now = current(git, &mut self.stamps).await?;
         let deltas = differences(&self.known, &now);
         self.known = now;
         Ok(deltas)
@@ -152,6 +189,30 @@ impl KnownTree {
     }
 }
 
+async fn before_commits_since(git: &Git, since: chrono::DateTime<chrono::Utc>) -> String {
+    let after = format!("--since={}", since.to_rfc3339());
+    let log = git
+        .run(&["log", "-g", &after, "--format=%H %gs", "HEAD"])
+        .await
+        .unwrap_or_default();
+    String::from_utf8_lossy(&log)
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .rfind(|(_, action)| action.starts_with("commit: "))
+        .map_or_else(|| "HEAD".to_owned(), |(sha, _)| format!("{sha}^"))
+}
+
+fn parse_tree(raw: &[u8]) -> BTreeMap<String, String> {
+    super::git::split_nul(raw)
+        .iter()
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            let sha = meta.split(' ').nth(2)?;
+            Some((path.to_owned(), sha.to_owned()))
+        })
+        .collect()
+}
+
 fn on_disk(git: &Git, path: &str) -> OnDisk {
     match std::fs::symlink_metadata(git.absolute(path)) {
         Ok(meta) if meta.file_type().is_file() => OnDisk::File,
@@ -167,8 +228,11 @@ pub fn parents(path: &str) -> impl Iterator<Item = String> + '_ {
         .map(move |(i, _)| path[..i].to_string())
 }
 
-async fn current(git: &Git) -> Result<BTreeMap<String, String>, GitError> {
-    let status = git.run(&STATUS).await?;
+async fn current(git: &Git, stamps: &mut StatCache) -> Result<BTreeMap<String, String>, GitError> {
+    let excludes = build_excludes();
+    let mut args: Vec<&str> = STATUS.to_vec();
+    args.extend(excludes.iter().map(String::as_str));
+    let status = git.run(&args).await?;
     let index = git.run(&["ls-files", "-s", "-z"]).await?;
     let mut now = parse_index(&index);
     let seen = parse_status(&status);
@@ -182,7 +246,7 @@ async fn current(git: &Git) -> Result<BTreeMap<String, String>, GitError> {
         }
     }
     present.retain(|p| matches!(on_disk(git, p), OnDisk::File));
-    let hashed = git.hash_paths(&present).await?;
+    let hashed = stamps.hash(git, &present).await?;
     let hashed_paths: BTreeSet<&String> = hashed.iter().map(|(p, _)| p).collect();
     let missing: Vec<String> = present
         .iter()

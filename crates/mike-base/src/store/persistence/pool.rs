@@ -94,6 +94,7 @@ pub struct PoolShape {
     pub acquire_timeout: Duration,
     pub statement_timeout: Duration,
     pub read_only: bool,
+    pub application_name: &'static str,
 }
 
 const SINGLE_POOL_MAX_CONNECTIONS: u32 = 8;
@@ -106,6 +107,7 @@ impl PoolShape {
             acquire_timeout,
             statement_timeout: SINGLE_POOL_STATEMENT_TIMEOUT,
             read_only,
+            application_name: "claude-proxy",
         }
     }
 }
@@ -126,12 +128,17 @@ pub fn shaped_connect_options(
         .map_err(|e: sqlx::Error| connect_error(database_url, e))?;
     let statement_timeout = format!("{}ms", shape.statement_timeout.as_millis());
     let mut settings = vec![
-        ("application_name", "claude-proxy"),
+        ("application_name", shape.application_name),
         ("statement_timeout", statement_timeout.as_str()),
         ("idle_in_transaction_session_timeout", "60s"),
         ("lock_timeout", "5s"),
         ("jit", "off"),
         ("plan_cache_mode", "force_custom_plan"),
+        // A commit returns once its WAL is written, not flushed: the writer
+        // flushes within ~3x wal_writer_delay. A Postgres or OS crash can lose
+        // that last fraction of a second of mike's writes, never corrupt them.
+        // Migrations keep durable commits on their own connection.
+        ("synchronous_commit", "off"),
     ];
     if shape.read_only {
         settings.push(("default_transaction_read_only", "on"));
@@ -144,6 +151,7 @@ pub fn shaped_pool_options(shape: &PoolShape) -> PgPoolOptions {
         .max_connections(shape.max_connections.max(1))
         .min_connections(0)
         .acquire_timeout(shape.acquire_timeout)
+        .acquire_slow_threshold(shape.acquire_timeout / 2)
         .idle_timeout(Some(Duration::from_secs(300)))
 }
 
@@ -258,6 +266,11 @@ mod tests {
             lock_timeout == "5s" || lock_timeout == "5000ms",
             "lock_timeout reported as {lock_timeout:?} — expected 5s/5000ms"
         );
+
+        let sync: String = sqlx::query_scalar("SELECT current_setting('synchronous_commit')")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(sync, "off", "pool commits do not wait for the WAL flush");
 
         pool.close().await;
         db.cleanup().await?;

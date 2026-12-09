@@ -2,25 +2,28 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::analysis::embeddings::{EmbeddingConfig, EmbeddingService};
 use crate::circuit_breaker::CircuitBreaker;
-use crate::feature_toggles::FeatureToggles;
+use crate::mike_state::InForce;
 use crate::semantic::KnowledgeState;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::semantic::{EmbedderRow, SemanticWindow};
+use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
-use super::anchor_carry::carry_anchors;
+use super::anchor_carry::{Carried, carry_anchors};
 use super::builder::{BuildReport, Builder};
 use super::config::SemanticConfig;
 use super::drift_job::DriftRun;
+use super::floor_watch::{FloorAnswer, FloorWatch};
 use super::floors_job::FloorRun;
 use super::knowledge_state::DriftAlarms;
+use super::source_steps::{SourceStep, SourceSteps};
 use super::tag_job::{group_weekly, tag_tick};
+use super::turn_sweep::TurnSweep;
 use super::{SemanticError, SemanticHandle, check};
 
 const BREAKER_THRESHOLD: u32 = 3;
@@ -28,10 +31,13 @@ const BREAKER_BASE: Duration = Duration::from_secs(300);
 const BREAKER_MAX: Duration = Duration::from_secs(3_600);
 const DIRECTIVE_BATCH: i64 = 64;
 
+pub const WORKER: WorkerSpec =
+    WorkerSpec::new("semantic", Cadence::Every(Duration::from_secs(300)));
+
 pub struct SemanticWorker {
     pub persist: PersistHandle,
     pub embedding: EmbeddingService,
-    pub toggles: Arc<ArcSwap<FeatureToggles>>,
+    pub toggles: InForce,
     pub handle: SemanticHandle,
     pub alarms: Arc<dyn DriftAlarms>,
     pub base: crate::base_state::BaseState,
@@ -41,8 +47,10 @@ pub struct SemanticWorker {
 pub struct LoopState {
     last_snapshot: Option<(String, String, usize)>,
     last_check: Option<DateTime<Utc>>,
-    cursor: i64,
+    turns: TurnSweep,
     breaker_was_open: bool,
+    sources: SourceSteps,
+    floors: FloorWatch,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -59,7 +67,7 @@ fn snapshot_key(c: &EmbeddingConfig) -> (String, String, usize) {
     (c.model.clone(), c.url.clone(), c.chunk_max_chars)
 }
 
-fn older_than(t: Option<DateTime<Utc>>, hours: i64) -> bool {
+pub(super) fn older_than(t: Option<DateTime<Utc>>, hours: i64) -> bool {
     t.is_none_or(|t| Utc::now() - t > chrono::Duration::hours(hours))
 }
 
@@ -80,11 +88,11 @@ fn log_failed(e: &SemanticError) {
     tracing::warn!(error = %e, "semantic: tick failed");
 }
 
-fn log_carried(embedder: &str, carried: Result<u64, SemanticError>) {
+fn log_carried(embedder: &str, carried: &Result<Carried, SemanticError>) {
     match carried {
-        Ok(0) => {}
-        Ok(carried) => log_carry_count(embedder, carried),
-        Err(e) => log_carry_error(&e),
+        Ok(Carried { written: 0, .. }) => {}
+        Ok(carried) => log_carry_count(embedder, carried.written),
+        Err(e) => log_carry_error(e),
     }
 }
 
@@ -144,8 +152,13 @@ impl SemanticWorker {
         &self,
         embedder: &EmbedderRow,
         last_attempt: Option<DateTime<Utc>>,
+        watch: &mut FloorWatch,
     ) -> Result<bool, SemanticError> {
         let key = &embedder.embedder_key;
+        let now = Instant::now();
+        if let FloorAnswer::Known(due) = watch.answer(key, last_attempt, now) {
+            return Ok(due);
+        }
         let has_floors = self
             .persist
             .knowledge()
@@ -156,10 +169,18 @@ impl SemanticWorker {
             .knowledge()
             .semantic_floors_last_computed_at(key)
             .await?;
+        watch.remember(key, has_floors, last_computed, now);
         Ok(floors_due(has_floors, last_computed, last_attempt))
     }
 
-    async fn carry(&self, cfg: &SemanticConfig, embedder: &EmbedderRow) {
+    async fn carry(&self, cfg: &SemanticConfig, embedder: &EmbedderRow, sources: &mut SourceSteps) {
+        let feed = &self.base.change_feed;
+        let key = &embedder.embedder_key;
+        let now = Instant::now();
+        if sources.nothing_new(SourceStep::Anchors, feed, key, now) {
+            return;
+        }
+        let ticket = SourceSteps::ticket(feed);
         let carried = carry_anchors(
             &self.persist,
             &self.embedding,
@@ -167,7 +188,90 @@ impl SemanticWorker {
             cfg.allow_remote_embedding,
         )
         .await;
-        log_carried(&embedder.embedder_key, carried);
+        if let Ok(Carried { found, .. }) = carried {
+            sources.settle(SourceStep::Anchors, ticket, key, found, now);
+        }
+        log_carried(key, &carried);
+    }
+
+    async fn directives(
+        &self,
+        builder: &Builder<'_>,
+        sources: &mut SourceSteps,
+    ) -> Result<u64, SemanticError> {
+        let feed = &self.base.change_feed;
+        let key = &builder.embedder.embedder_key;
+        let now = Instant::now();
+        if sources.nothing_new(SourceStep::Directives, feed, key, now) {
+            return Ok(0);
+        }
+        let ticket = SourceSteps::ticket(feed);
+        let built = builder.build_directives(DIRECTIVE_BATCH).await?;
+        sources.settle(SourceStep::Directives, ticket, key, built.found, now);
+        Ok(built.embedded)
+    }
+
+    async fn tag(
+        &self,
+        cfg: &SemanticConfig,
+        embedder: &EmbedderRow,
+        built: bool,
+        sources: &mut SourceSteps,
+    ) -> Result<u64, SemanticError> {
+        let feed = &self.base.change_feed;
+        let key = &embedder.embedder_key;
+        let now = Instant::now();
+        if built {
+            sources.forget(SourceStep::Corrections);
+        }
+        if sources.nothing_new(SourceStep::Corrections, feed, key, now) {
+            return Ok(0);
+        }
+        let ticket = SourceSteps::ticket(feed);
+        let env = self.base.decision_env();
+        let tagged = tag_tick(&self.persist, cfg, embedder, env.as_ref()).await?;
+        if !tagged.no_floor {
+            sources.settle(
+                SourceStep::Corrections,
+                ticket,
+                key,
+                tagged.corrections,
+                now,
+            );
+        }
+        Ok(tagged.written)
+    }
+
+    async fn build(
+        &self,
+        builder: &Builder<'_>,
+        limit: i64,
+        state: &mut LoopState,
+    ) -> Result<BuildReport, SemanticError> {
+        let feed = &self.base.change_feed;
+        let key = &builder.embedder.embedder_key;
+        let now = Instant::now();
+        if state.turns.between_passes()
+            && state.sources.nothing_new(SourceStep::Turns, feed, key, now)
+        {
+            return Ok(BuildReport::default());
+        }
+        let page = state.turns.page(key, SourceSteps::ticket(feed), Utc::now());
+        let window = SemanticWindow {
+            from: None,
+            until: None,
+            after_turn: page.after_turn,
+            limit,
+        };
+        let build = builder
+            .build_batch_since(&window, page.facts_built_from)
+            .await?;
+        if let Some(done) = state.turns.record(build.turns, build.last_turn) {
+            state
+                .sources
+                .settle(SourceStep::Turns, done.ticket, key, done.found, now);
+        }
+        Ok(build)
     }
 
     async fn periodic(
@@ -175,15 +279,17 @@ impl SemanticWorker {
         cfg: &SemanticConfig,
         embedder: &EmbedderRow,
         report: &mut TickReport,
+        state: &mut LoopState,
     ) -> Result<(), SemanticError> {
         let status = self.handle.load().status.clone();
         let weekly_due = older_than(status.last_weekly_run, 24 * 7);
         if self
-            .floors_are_due(embedder, status.last_floor_attempt)
+            .floors_are_due(embedder, status.last_floor_attempt, &mut state.floors)
             .await?
         {
             self.handle
                 .update(|s| s.status.last_floor_attempt = Some(Utc::now()));
+            state.floors.forget();
             let run = FloorRun {
                 persist: &self.persist,
                 embedder,
@@ -193,11 +299,9 @@ impl SemanticWorker {
             };
             report.floors_written = run.compute_all().await?.len();
         }
-        self.carry(cfg, embedder).await;
-        let env = self.base.decision_env();
-        report.tagged = tag_tick(&self.persist, cfg, embedder, env.as_ref())
-            .await?
-            .written;
+        self.carry(cfg, embedder, &mut state.sources).await;
+        let built = report.build.copied > 0 || report.build.embedded > 0;
+        report.tagged = self.tag(cfg, embedder, built, &mut state.sources).await?;
         if older_than(status.last_daily_run, 24) {
             let run = DriftRun {
                 persist: &self.persist,
@@ -224,7 +328,7 @@ impl SemanticWorker {
     }
 
     pub async fn tick(&self, state: &mut LoopState) -> Result<TickReport, SemanticError> {
-        if !self.toggles.load().semantic_context {
+        if !self.toggles.toggles().semantic_context {
             return Ok(TickReport {
                 status: "disabled".to_owned(),
                 ..TickReport::default()
@@ -241,14 +345,7 @@ impl SemanticWorker {
             config: &cfg,
             embedder: &embedder,
         };
-        let window = SemanticWindow {
-            from: None,
-            until: None,
-            after_turn: state.cursor,
-            limit: cfg.batch_turns,
-        };
-        let build = builder.build_batch(&window).await?;
-        state.cursor = if build.turns == 0 { 0 } else { build.last_turn };
+        let build = self.build(&builder, cfg.batch_turns, state).await?;
         let mut report = TickReport {
             status: if build.egress_blocked {
                 "egress_blocked"
@@ -257,10 +354,10 @@ impl SemanticWorker {
             }
             .to_owned(),
             build,
-            directives: builder.build_directives(DIRECTIVE_BATCH).await?,
+            directives: self.directives(&builder, &mut state.sources).await?,
             ..TickReport::default()
         };
-        self.periodic(&cfg, &embedder, &mut report).await?;
+        self.periodic(&cfg, &embedder, &mut report, state).await?;
         Ok(report)
     }
 
@@ -281,23 +378,32 @@ impl SemanticWorker {
         });
     }
 
-    async fn guarded_tick(&self, state: &mut LoopState, breaker: &mut CircuitBreaker) {
+    async fn guarded_tick(
+        &self,
+        state: &mut LoopState,
+        breaker: &mut CircuitBreaker,
+        worker: &WorkerRecord,
+    ) {
+        worker.started();
         let result = self.tick(state).await;
         let ok = !matches!(&result, Err(e) if e.trips_breaker());
         breaker.record(ok, Instant::now());
         self.record(&result, breaker.should_skip(Instant::now()));
         log_tick(&result);
+        record_tick(worker, &result).await;
     }
 
     async fn run(self, shutdown: CancellationToken) {
+        let worker = crate::worker_state::record(Some(&self.persist), WORKER).await;
         let mut state = LoopState::default();
         let mut breaker = CircuitBreaker::new(BREAKER_THRESHOLD, BREAKER_BASE, BREAKER_MAX);
         loop {
             let interval = Duration::from_secs(self.handle.config().sweep_interval_secs.max(60));
             if breaker.should_skip(Instant::now()) {
                 state.breaker_was_open = true;
+                worker.skipped(Skip::BreakerOpen);
             } else {
-                self.guarded_tick(&mut state, &mut breaker).await;
+                self.guarded_tick(&mut state, &mut breaker, &worker).await;
             }
             tokio::select! {
                 biased;
@@ -308,6 +414,26 @@ impl SemanticWorker {
     }
 }
 
+async fn record_tick(worker: &WorkerRecord, result: &Result<TickReport, SemanticError>) {
+    let ran = |empty| Ran::scheduled(empty, DueReason::Scheduled);
+    match result {
+        Ok(report) if report.status == "disabled" => worker.skipped(Skip::ToggleOff),
+        Ok(report) => worker.ran(ran(report_is_empty(report))).await,
+        Err(e) if e.is_embedding_disabled() => worker.skipped(Skip::CannotServe),
+        Err(e) => worker.failed(&e.to_string(), ran(false)).await,
+    }
+}
+
+fn report_is_empty(report: &TickReport) -> bool {
+    report.build.turns == 0
+        && report.build.copied == 0
+        && report.build.embedded == 0
+        && report.directives == 0
+        && report.tagged == 0
+        && report.floors_written == 0
+        && report.drift_days == 0
+}
+
 pub fn spawn_semantic_worker(state: &KnowledgeState) {
     let Some(persist) = state.persist.clone() else {
         tracing::info!("semantic: not spawning, no persistence");
@@ -316,7 +442,7 @@ pub fn spawn_semantic_worker(state: &KnowledgeState) {
     let worker = SemanticWorker {
         persist,
         embedding: state.embedding_service(),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         handle: state.semantic(),
         alarms: state.drift_alarms.clone(),
         base: state.base.clone(),
@@ -333,7 +459,7 @@ pub async fn run_semantic_once(state: &KnowledgeState) -> anyhow::Result<TickRep
     let worker = SemanticWorker {
         persist,
         embedding: state.embedding_service(),
-        toggles: state.feature_toggle_overlay.clone(),
+        toggles: state.in_force.clone(),
         handle: state.semantic(),
         alarms: state.drift_alarms.clone(),
         base: state.base.clone(),

@@ -62,7 +62,7 @@ impl Env {
             return Ok(None);
         };
         let db = factory.acquire_isolated().await?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let project = seed_project(handle.pool(), &format!("/outcomes/{}", Uuid::new_v4())).await?;
         let session_uuid = Uuid::new_v4();
         seed_two_sessions(

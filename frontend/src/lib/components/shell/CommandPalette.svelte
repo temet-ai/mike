@@ -4,22 +4,16 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { resolveStatic } from '$lib/resolveHref';
+	import { resolvedPathWithSearch, resolveStatic } from '$lib/resolveHref';
 	import {
 		AlertTriangle,
 		BookOpen,
 		Braces,
 		Compass,
 		ExternalLink,
-		FileText,
 		Filter,
-		FolderGit2,
-		HardDrive,
-		DatabaseZap,
 		History,
 		Home,
-		LineChart,
-		ScanSearch,
 		MessageSquare,
 		Pin,
 		Search,
@@ -29,20 +23,22 @@
 		ArrowDown,
 		CornerDownLeft,
 		Sparkles,
-		Star,
-		Users
+		Star
 	} from '@lucide/svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { shellState } from '$lib/stores/shellState.svelte';
 	import { match } from '$lib/utils/fuzzyMatch';
 	import { listSessions, ApiError } from '$lib/api';
+	import { getFeatures } from '$lib/api/settings';
 	import type { SessionSummary } from '$lib/types';
 	import { shortSessionId } from '$lib/format';
-	import { SETTINGS_DESTINATIONS } from '$lib/settings/destinations';
+	import { folderName, sessionDisplayName, sessionWhere } from '$lib/sessionName';
+	import { SETTINGS_DESTINATIONS, SETTINGS_HINTS } from '$lib/settings/destinations';
 	import { FEATURE_COPY, OTHER_PAGE_FEATURES } from '$lib/settings/featureCopy';
 	import { REPO_BASE, PROJECT_DOCS } from '$lib/help/externalDocs';
+	import { NAV, type NavHref } from './destinationNav';
 
-	type SectionId = 'sessions' | 'recent' | 'pages' | 'actions' | 'help';
+	type SectionId = 'sessions' | 'recent' | 'pages' | 'settings' | 'actions' | 'help';
 
 	const SESSION_SEARCH_MIN_QUERY = 2;
 	const SESSION_SEARCH_DEBOUNCE_MS = 200;
@@ -55,6 +51,8 @@
 		description: string;
 		icon: typeof Home;
 		keywords?: string;
+		/** Words of the query that matched inside a session's content, shown under the description. */
+		matched?: string;
 		search?: string;
 		disabled?: boolean;
 		disabledReason?: string;
@@ -76,6 +74,7 @@
 		| '/diagnostics/memory'
 		| '/prompts/volatile-lines'
 		| '/help/glossary'
+		| NavHref
 		| (typeof SETTINGS_DESTINATIONS)[number]['href'];
 
 	type Entry =
@@ -139,30 +138,65 @@
 		writeRecent(next);
 	}
 
-	const SETTINGS_ENTRIES: Entry[] = [
-		...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
-			kind: 'route',
-			id: `settings:${d.href}`,
-			section: 'pages',
-			title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
-			description: d.href === '/settings' ? 'General settings and switches' : 'Settings tab',
-			keywords: 'settings',
-			icon: d.icon,
-			href: d.href
-		})),
-		...[...Object.values(FEATURE_COPY), ...Object.values(OTHER_PAGE_FEATURES)].map<Entry>((f) => ({
-			kind: 'route',
-			id: `setting:${f.label}`,
-			section: 'pages',
-			title: f.label,
-			description: f.description,
-			keywords: `settings switch ${f.find ?? ''}`,
-			icon: Settings,
-			href: '/settings',
-			search: `?find=${encodeURIComponent(f.label)}`
-		}))
-	];
+	/** What a settings tab holds, taken from the sidebar's own line for it; a tab it does not describe shows none. */
+	const NAV_HINTS = new Map<string, string>(
+		NAV.flatMap((g) => g.items.map((i) => [i.href, i.hint]))
+	);
 
+	/** Where a switch sits on the General page: its section, by the scope the server gives it and by whether tether serves it. */
+	function generalSection(key: string, scope: 'session' | 'global' | undefined): string {
+		if (key.startsWith('client_serves_')) return 'Served by tether';
+		return scope === 'session' ? 'Session features' : 'Global settings';
+	}
+
+	function buildSettingsEntries(scopes: Readonly<Record<string, 'session' | 'global'>>): Entry[] {
+		return [
+			...SETTINGS_DESTINATIONS.map<Entry>((d) => ({
+				kind: 'route',
+				id: `settings:${d.href}`,
+				section: 'settings',
+				title: d.href === '/settings' ? 'Settings' : `${d.label} settings`,
+				description:
+					d.href === '/settings'
+						? 'General settings and switches'
+						: (NAV_HINTS.get(d.href) ?? SETTINGS_HINTS[d.href] ?? ''),
+				keywords: 'settings',
+				icon: d.icon,
+				href: d.href
+			})),
+			...[...Object.entries(FEATURE_COPY), ...Object.entries(OTHER_PAGE_FEATURES)].map<Entry>(
+				([key, f]) => ({
+					kind: 'route',
+					id: `setting:${key}`,
+					section: 'settings',
+					title: f.label,
+					// A switch's row is its name and where it lives; its description is searched, not listed.
+					description:
+						'page' in f ? `${f.page} settings` : `General › ${generalSection(key, scopes[key])}`,
+					keywords: `settings switch ${f.description} ${f.find ?? ''}`,
+					icon: Settings,
+					href: '/settings',
+					search: `?find=${encodeURIComponent(f.label)}`
+				})
+			)
+		];
+	}
+
+	let featureScopes = $state<Record<string, 'session' | 'global'>>({});
+	const SETTINGS_ENTRIES = $derived(buildSettingsEntries(featureScopes));
+
+	$effect(() => {
+		if (!shellState.commandPaletteOpen) return;
+		void getFeatures()
+			.then((rows) => {
+				featureScopes = Object.fromEntries(rows.map((r) => [r.key, r.scope]));
+			})
+			.catch(() => {
+				// Without the list a switch's hint falls back to the General page's global section.
+			});
+	});
+
+	/** Every sidebar destination (one list, the sidebar's own), then the pages only the palette reaches. */
 	const PAGES: ReadonlyArray<{
 		id: string;
 		title: string;
@@ -170,96 +204,28 @@
 		href: KnownPathname;
 		icon: typeof Home;
 	}> = [
-		{
-			id: 'page:home',
-			title: 'Home',
-			description: 'Captured requests across active sessions.',
-			href: '/',
-			icon: Home
-		},
-		{
-			id: 'page:projects',
-			title: 'Projects',
-			description: 'Every codebase or workspace captured on the wire.',
-			href: '/projects',
-			icon: FolderGit2
-		},
-		{
-			id: 'page:sessions',
-			title: 'Sessions',
-			description: 'Active and recent Claude Code sessions.',
-			href: '/sessions',
-			icon: MessageSquare
-		},
-		{
-			id: 'page:agents',
-			title: 'Agents',
-			description: 'Spawned Claude agents in captured sessions.',
-			href: '/agents',
-			icon: Users
-		},
-		{
-			id: 'page:prompts',
-			title: 'Prompts',
-			description: 'System-prompt compositions captured from recent requests.',
-			href: '/prompts',
-			icon: FileText
-		},
-		{
-			id: 'page:analysis',
-			title: 'Analysis',
-			description: 'Weasel-pattern findings across captured request bodies.',
-			href: '/analysis',
-			icon: LineChart
-		},
-		{
-			id: 'page:code-findings',
-			title: 'Code findings',
-			description: 'Which code rules fire and whether sessions fix them.',
-			href: '/code-findings',
-			icon: ScanSearch
-		},
+		...NAV.flatMap((g) => g.items)
+			.filter((i) => !i.href.startsWith('/settings'))
+			.map((i) => ({
+				id: `page:${i.href}`,
+				title: i.label,
+				description: i.hint,
+				href: i.href as KnownPathname,
+				icon: i.icon as typeof Home
+			})),
 		{
 			id: 'page:tool-errors',
 			title: 'Tool errors',
-			description: 'Errored tool calls — the errors-only view of the Tools feed.',
+			description: 'Only the calls that failed',
 			href: '/tools#errors',
 			icon: AlertTriangle
 		},
 		{
-			id: 'page:agent-dispatches',
-			title: 'Agent dispatches',
-			description: 'Cross-session list of sub-agent spawns (Task tool calls).',
-			href: '/diagnostics/agent-dispatches',
-			icon: Users
-		},
-		{
-			id: 'page:prompt-cache',
-			title: 'Prompt cache breaks',
-			description: 'Requests that rewrote prompt cache they should have read, and the cause.',
-			href: '/diagnostics/prompt-cache',
-			icon: DatabaseZap
-		},
-		{
-			id: 'page:memory',
-			title: 'Memory diagnostics',
-			description: 'Live RSS, store byte budget, and SPA eviction pressure.',
-			href: '/diagnostics/memory',
-			icon: HardDrive
-		},
-		{
 			id: 'page:volatile-lines',
 			title: 'Volatile lines',
-			description: 'Regex catalogue for session-derived volatile prompt lines.',
+			description: 'Patterns that match per-session text in prompts',
 			href: '/prompts/volatile-lines',
 			icon: Braces
-		},
-		{
-			id: 'page:glossary',
-			title: 'Glossary',
-			description: 'Vocabulary used in this app.',
-			href: '/help/glossary',
-			icon: BookOpen
 		}
 	];
 
@@ -337,7 +303,7 @@
 			id: 'action:filter-workbench',
 			section: 'actions',
 			title: 'Open filter workbench',
-			description: 'Author and manage filter rules on the dedicated workbench page.',
+			description: 'Write and manage rewrite rules',
 			icon: Filter,
 			run: () => {
 				void goto(resolve('/filter/workbench'));
@@ -456,72 +422,223 @@
 		});
 	});
 
+	/**
+	 * The inspect API's `search` matches a whole session id or a title, never the start of an id, so an
+	 * id typed in part is matched here against the newest sessions, a few pages at a time and kept for a minute.
+	 */
+	const ID_PREFIX_RE = /^[0-9a-f]{4,}(?:-[0-9a-f]+)*$/i;
+	const ID_SCAN_PAGE = 200;
+	const ID_SCAN_PAGES = 5;
+	const ID_SCAN_TTL_MS = 60_000;
+	let idScan = $state<{ at: number; sessions: SessionSummary[] } | null>(null);
+	let idScanning: Promise<void> | null = null;
+
+	async function scanSessionIds(): Promise<void> {
+		if (idScan !== null && Date.now() - idScan.at < ID_SCAN_TTL_MS) return;
+		if (idScanning !== null) return idScanning;
+		idScanning = (async () => {
+			const all: SessionSummary[] = [];
+			try {
+				for (let page = 0; page < ID_SCAN_PAGES; page += 1) {
+					const rows = await listSessions({ offset: page * ID_SCAN_PAGE, limit: ID_SCAN_PAGE });
+					all.push(...rows);
+					if (rows.length < ID_SCAN_PAGE) break;
+				}
+				idScan = { at: Date.now(), sessions: all };
+			} catch {
+				idScan = { at: Date.now(), sessions: all };
+			} finally {
+				idScanning = null;
+			}
+		})();
+		return idScanning;
+	}
+
+	$effect(() => {
+		const q = queryTrimmed;
+		if (q.length >= SESSION_SEARCH_MIN_QUERY) untrack(() => void scanSessionIds());
+	});
+
+	const idPrefixHits = $derived.by<SessionSummary[]>(() => {
+		const q = queryTrimmed.toLowerCase();
+		if (!ID_PREFIX_RE.test(q) || idScan === null) return [];
+		return idScan.sessions.filter((sess) => sess.id.toLowerCase().startsWith(q));
+	});
+
+	/**
+	 * Sessions whose display name or working folder holds every word of the query. The API's `search`
+	 * sees titles and ids only, so a session called after its folder ("ask-kit") is found here.
+	 */
+	const nameHits = $derived.by<SessionSummary[]>(() => {
+		const tokens = queryTrimmed.toLowerCase().split(/\s+/).filter(Boolean);
+		if (tokens.length === 0 || idScan === null) return [];
+		return idScan.sessions
+			.filter((sess) => {
+				const hay =
+					`${sessionDisplayName(sess)} ${folderName(sess.cwd) ?? ''} ${folderName(sess.project) ?? ''}`.toLowerCase();
+				return tokens.every((t) => hay.includes(t));
+			})
+			.slice(0, SESSION_SEARCH_MAX_HITS);
+	});
+
+	/** Where in a session a free-text query matched, for sessions the API returned that are not an id match. */
+	function contentMatch(sess: SessionSummary, q: string): string | undefined {
+		const needle = q.toLowerCase();
+		if (sess.title?.toLowerCase().includes(needle)) return undefined;
+		if (sessionDisplayName(sess).toLowerCase().includes(needle)) return undefined;
+		if (folderName(sessionWhere(sess))?.toLowerCase().includes(needle))
+			return `“${q}” in the folder`;
+		if (sess.originating_operator_prompt?.toLowerCase().includes(needle)) {
+			return `“${q}” in the first prompt`;
+		}
+		if (sess.narrative_overview?.toLowerCase().includes(needle)) {
+			return `“${q}” in the session overview`;
+		}
+		return `“${q}” in the session's requests`;
+	}
+
 	const sessionHitEntries = $derived<Entry[]>(
-		sessionHits.map((sess) => {
-			const title = shortSessionId(sess.id);
+		[
+			...idPrefixHits,
+			...[...sessionHits, ...nameHits].filter(
+				(hit, i, all) =>
+					!idPrefixHits.some((sess) => sess.id === hit.id) &&
+					all.findIndex((other) => other.id === hit.id) === i
+			)
+		].map((sess) => {
+			const isIdMatch = idPrefixHits.some((hit) => hit.id === sess.id);
+			const where = sess.cwd ?? sess.project;
+			const name = sessionDisplayName(sess);
 			const descParts: string[] = [];
-			if (sess.project) descParts.push(sess.project);
+			if (name !== shortSessionId(sess.id)) descParts.push(shortSessionId(sess.id));
+			if (where && name !== folderName(where)) descParts.push(where);
 			descParts.push(`${sess.request_count} request${sess.request_count === 1 ? '' : 's'}`);
 			return {
 				kind: 'route',
 				id: `session:${sess.id}`,
 				section: 'sessions',
-				title,
+				title: name,
 				description: descParts.join(' · '),
+				matched: isIdMatch ? undefined : contentMatch(sess, queryTrimmed),
 				icon: MessageSquare,
 				href: `/sessions/${encodeURIComponent(sess.id)}` as KnownPathname
 			};
 		})
 	);
 
+	/** How well an entry's title matches: 4 exact, 3 starts with it, 2 holds it (or every word), 1 only its description or search words. */
+	function titleTier(q: string, e: Entry): number {
+		const needle = q.toLowerCase();
+		const title = e.title.toLowerCase();
+		if (title === needle) return 4;
+		if (title.startsWith(needle)) return 3;
+		const tokens = needle.split(/\s+/).filter(Boolean);
+		if (title.includes(needle) || tokens.every((t) => title.includes(t))) return 2;
+		return 1;
+	}
+
+	/** Where a query matched an entry that is not matched by its title, so the row says why it is listed. */
+	function entryMatchedIn(q: string, e: Entry): string | undefined {
+		// A settings row already says where it lives; why it matched adds nothing to that.
+		if (e.matched !== undefined || e.section === 'settings' || titleTier(q, e) > 1)
+			return undefined;
+		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+		const words = tokens.join(' ');
+		if (tokens.every((t) => e.description.toLowerCase().includes(t))) {
+			return `“${words}” in the description`;
+		}
+		// "settings" and "switch" sit on every setting's search words; naming them says nothing.
+		const named = tokens.filter((t) => !['settings', 'switch'].includes(t));
+		if (
+			named.length > 0 &&
+			named.every((t) =>
+				`${e.title} ${e.description} ${e.keywords ?? ''}`.toLowerCase().includes(t)
+			)
+		) {
+			return `“${words}” in its search words`;
+		}
+		return undefined;
+	}
+
+	/**
+	 * A query's words must each appear whole inside an entry's text (a substring, so "recall" finds "Recall"
+	 * but not "Tool errors"); only when no entry matches that way do scattered letters count. Title hits lead
+	 * descriptions and search words, in every group.
+	 */
+	function rankEntries(q: string, entries: readonly Entry[]): Entry[] {
+		const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+		const hay = (e: Entry) => `${e.title} ${e.description} ${e.keywords ?? ''}`.toLowerCase();
+		const strict = entries.filter((e) => tokens.every((t) => hay(e).includes(t)));
+		if (strict.length === 0) {
+			// Scattered letters only rescue a misspelt title; they never list a setting by its description.
+			return match(q, entries, (e) => e.title).map((r) => r.item);
+		}
+		return strict
+			.map((e, i) => ({ e, i, t: titleTier(q, e) }))
+			.sort((a, b) => b.t - a.t || a.i - b.i)
+			.map((r) => ({ ...r.e, matched: entryMatchedIn(q, r.e) }) as Entry);
+	}
+
+	/** Sessions lead only when the query reads as the start of a session id. */
+	const sessionsFirst = $derived(ID_PREFIX_RE.test(queryTrimmed));
+
 	const visibleEntries = $derived.by(() => {
 		const q = queryTrimmed;
 		if (q.length === 0) return allEntries;
-		const fuzzy = match(
-			q,
-			allEntries,
-			(e) => `${e.title} ${e.description} ${e.keywords ?? ''}`
-		).map((r) => r.item);
-		return [...sessionHitEntries, ...fuzzy];
+		return [...sessionHitEntries, ...rankEntries(q, allEntries)];
 	});
+
+	const SECTION_ORDER: Array<{ id: SectionId; label: string }> = [
+		{ id: 'recent', label: 'Recent' },
+		{ id: 'pages', label: 'Pages' },
+		{ id: 'settings', label: 'Settings' },
+		{ id: 'actions', label: 'Actions' },
+		{ id: 'help', label: 'Help' }
+	];
 
 	const groupedSections = $derived.by<Array<{ id: SectionId; label: string; entries: Entry[] }>>(
 		() => {
-			const order: Array<{ id: SectionId; label: string }> = [
-				{ id: 'recent', label: 'Recent' },
-				{ id: 'pages', label: 'Pages' },
-				{ id: 'actions', label: 'Actions' },
-				{ id: 'help', label: 'Help' }
-			];
-
-			if (queryTrimmed.length > 0) {
-				const sections: Array<{ id: SectionId; label: string; entries: Entry[] }> = [];
-				const sessionEntries = visibleEntries.filter((e) => e.section === 'sessions');
-				const fuzzyEntries = visibleEntries.filter((e) => e.section !== 'sessions');
-				if (sessionEntries.length > 0) {
-					sections.push({
-						id: 'sessions',
-						label: `Sessions · ${sessionEntries.length}`,
-						entries: sessionEntries
-					});
-				}
-				if (fuzzyEntries.length > 0) {
-					sections.push({
-						id: 'pages',
-						label: `Results · ${fuzzyEntries.length}`,
-						entries: fuzzyEntries
-					});
-				}
-				return sections;
-			}
-
-			return order
-				.map((o) => ({
+			if (queryTrimmed.length === 0) {
+				return SECTION_ORDER.map((o) => ({
 					id: o.id,
 					label: o.label,
 					entries: visibleEntries.filter((e) => e.section === o.id)
-				}))
-				.filter((s) => s.entries.length > 0);
+				})).filter((s) => s.entries.length > 0);
+			}
+			const q = queryTrimmed;
+			const sessionEntries = visibleEntries.filter((e) => e.section === 'sessions');
+			const candidates: Array<{
+				id: SectionId;
+				label: string;
+				entries: Entry[];
+				best: number;
+				order: number;
+			}> = [];
+			SECTION_ORDER.forEach((o, order) => {
+				const entries = visibleEntries.filter((e) => e.section === o.id);
+				if (entries.length === 0) return;
+				const best = Math.max(...entries.map((e) => titleTier(q, e)));
+				candidates.push({
+					id: o.id,
+					label: `${o.label} · ${entries.length}`,
+					entries,
+					best,
+					order
+				});
+			});
+			if (sessionEntries.length > 0) {
+				const best = Math.max(...sessionEntries.map((e) => titleTier(q, e)));
+				candidates.push({
+					id: 'sessions',
+					label: `Sessions · ${sessionEntries.length}`,
+					entries: sessionEntries,
+					best: sessionsFirst ? 99 : best,
+					order: 2.5
+				});
+			}
+			return candidates
+				.sort((a, b) => b.best - a.best || a.order - b.order)
+				.map(({ id, label, entries }) => ({ id, label, entries }));
 		}
 	);
 
@@ -588,8 +705,7 @@
 		shellState.commandPaletteOpen = false;
 
 		if (entry.kind === 'route') {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolveStatic() resolves the route before its saved search parameters are appended.
-			await goto(`${resolveStatic(entry.href)}${entry.search ?? ''}`);
+			await goto(resolvedPathWithSearch(resolveStatic(entry.href), entry.search ?? ''));
 		} else if (entry.kind === 'external') {
 			if (typeof window !== 'undefined') {
 				window.open(entry.href, '_blank', 'noopener,noreferrer');
@@ -674,10 +790,10 @@
 <Dialog.Root open={shellState.commandPaletteOpen} onOpenChange={handleOpenChange}>
 	<Dialog.Content class="!p-0 !gap-0 cmdk-content" scrollBody={false} showCloseButton={false}>
 		<Dialog.Title class="sr-only">Command palette</Dialog.Title>
-		<Dialog.Description class="sr-only"
-			>Search pages, sessions, actions and help. Use the up and down arrow keys to choose a result,
-			then Enter to open it.</Dialog.Description
-		>
+		<Dialog.Description class="sr-only">
+			Search pages, sessions, actions and help. Use the up and down arrow keys to choose a result,
+			then Enter to open it.
+		</Dialog.Description>
 
 		<div class="cmdk-search">
 			<Search class="size-4 text-[var(--text-3)]" aria-hidden="true" />
@@ -763,20 +879,25 @@
 									<entry.icon class="size-4 cmdk-row-icon" aria-hidden="true" />
 									<span class="cmdk-row-text">
 										<span class="cmdk-row-title">
-											<span>{entry.title}</span>
+											<span class="cmdk-row-name" title={entry.title}>{entry.title}</span>
 											{#if entry.kind === 'external'}
 												<ExternalLink class="size-3 cmdk-row-external" aria-hidden="true" />
 											{/if}
 										</span>
-										<span class="cmdk-row-desc">
-											{entry.disabled && entry.disabledReason
-												? entry.disabledReason
-												: entry.description}
-										</span>
+										{#if entry.disabled ? entry.disabledReason || entry.description : entry.description}
+											<span class="cmdk-row-desc">
+												{entry.disabled && entry.disabledReason
+													? entry.disabledReason
+													: entry.description}
+											</span>
+										{/if}
+										{#if entry.matched}
+											<span class="cmdk-row-desc" data-slot="cmdk-row-matched">
+												{entry.matched}
+											</span>
+										{/if}
 									</span>
-									{#if queryTrimmed.length > 0 && entry.section !== 'recent'}
-										<span class="cmdk-row-tag">{entry.section}</span>
-									{:else if entry.section === 'recent'}
+									{#if entry.section === 'recent'}
 										<Star class="size-3 cmdk-row-recent" aria-hidden="true" />
 									{/if}
 								</li>
@@ -789,9 +910,9 @@
 
 		<div class="cmdk-foot" aria-hidden="true">
 			<span class="cmdk-foot-keys">
-				<kbd class="cmdk-kbd"><ArrowUp class="size-3" /></kbd><kbd class="cmdk-kbd"
-					><ArrowDown class="size-3" /></kbd
-				>
+				<kbd class="cmdk-kbd"><ArrowUp class="size-3" /></kbd><kbd class="cmdk-kbd">
+					<ArrowDown class="size-3" />
+				</kbd>
 				navigate
 			</span>
 			<span class="cmdk-foot-keys">
@@ -915,7 +1036,6 @@
 	}
 	.cmdk-row--selected {
 		background: var(--funk-cyan-dim);
-		box-shadow: inset 2px 0 0 var(--funk-cyan);
 	}
 	.cmdk-row--disabled {
 		cursor: not-allowed;
@@ -940,8 +1060,15 @@
 		min-width: 0;
 		flex: 1 1 auto;
 	}
+	.cmdk-row-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.cmdk-row-title {
-		display: inline-flex;
+		display: flex;
+		min-width: 0;
 		align-items: center;
 		gap: var(--space-2);
 		color: var(--text-strong);
@@ -953,17 +1080,6 @@
 	.cmdk-row-desc {
 		font-size: var(--text-sm);
 		color: var(--text-2);
-	}
-	.cmdk-row-tag {
-		flex: 0 0 auto;
-		font-family: var(--font-machine);
-		font-size: var(--text-xs);
-		text-transform: uppercase;
-		letter-spacing: var(--track-machine);
-		color: var(--text-3);
-		padding: var(--space-1) var(--space-2);
-		border: 1px solid var(--border-subtle);
-		border-radius: var(--r-tol);
 	}
 	.cmdk-row :global(.cmdk-row-recent) {
 		flex: 0 0 auto;

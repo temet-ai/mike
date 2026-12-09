@@ -77,8 +77,8 @@ fn lessons_settings_toml_sections_load_into_typed_config() -> anyhow::Result<()>
             .max_lessons_per_topic,
         2
     );
-    let toggles = crate::feature_toggles::build_feature_toggle_overlay(&config);
-    assert!(!toggles.load().harvester);
+    let toggles = crate::feature_toggles::boot_feature_toggles(&config);
+    assert!(!toggles.harvester);
     Ok(())
 }
 

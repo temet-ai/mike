@@ -101,6 +101,9 @@ Setup runs these for you.
 | `mike spawn kill --session <UUID> [--json]` | Stops one of them. |
 | `mike spawn doctor [--json]` | Opens and closes a scratch workspace to check that the terminal you chose works. |
 | `mike spawn warm`, `fork`, `templates`, `reap` | Keep a named, already-loaded session and fork new sessions from it; `reap [--yes]` cleans up finished ones. Used by fleets. |
+| `mike findings list` | Lists this session's open code findings. Run it inside a Claude Code session. |
+| `mike findings keep <id> --reason <text>` | Keeps flagged code, with the fact that makes it right. A weak reason is refused; an error-level finding, a fourth keep of one rule in a day and a third try after two refusals go to you on the code findings page. |
+| `mike findings not-mine <id>` | Says a flagged change is not this session's. Refused when mike recorded the session making it. |
 | `mike fleet list` | Lists defined fleets, newest first. |
 | `mike fleet status <FLEET> [--watch <SECONDS>] [--json]` | Shows where a fleet stands: tasks, seats, verdicts and what is blocked. |
 | `mike fleet start <FLEET>` | Starts a fleet that is ready and waiting for your go-ahead. |
@@ -110,6 +113,8 @@ Setup runs these for you.
 | `mike fleet focus <FLEET> [SEAT]` | Brings a seat's pane to the front. |
 | `mike thread import [--repo <PATH>] [--registry <FILE>] [--dry-run]` | Imports work threads kept as files. See [Threads](threads.md). |
 | `mike project move <FROM> <TO> [--machine <UUID>]` | Tells mike that a checkout moved from one folder to another. `<FROM>` is the old folder or the location's id. The location keeps its id, so its sessions, worktrees and project knowledge follow it to the new folder. `--machine` names another machine's location; the default is this machine. See [Projects](projects.md). |
+| `mike project show <PROJECT>` | Shows one project: its id, key, pin and retention, every location on every machine (marking those that are gone or that hold other projects), and its sessions grouped by location with the ten most recent of each. `<PROJECT>` is the project's uuid or id, a path (a checkout's folder on this machine, a folder inside it, a folder the checkout had before it moved, or the project's key), or a name (its current or a former name, or the last folder name of one of its checkouts), such as `mike project show ~/projects/site` or `mike project show site`. When more than one project matches, it lists them; when none does, it names close ones. |
+| `mike project show --unresolved [--machine <NAME\|UUID\|all>] [--since <TIME>] [--until <TIME>]` | Shows where the sessions first seen in a window sit: sessions with no project, by reason; placed sessions, with how many sit in a location mike would not choose for their folder today; sessions you assigned. Then the filter rules, fleets and runs whose folder names no single project, and the projects with no location. The default machine is this one, `all` takes every machine, and the window defaults to the 30 days before `--until`, which defaults to now. Give times as `2026-12-01T00:00:00Z`. |
 
 `mike fleet commit`, `check`, `gate` and `where` are for the sessions inside a fleet: they commit a seat's files, share one project check, run the full gate and find where a name is defined. You do not need them to run a fleet.
 
@@ -144,7 +149,7 @@ The sidecar lets Claude Code's Remote Control traffic be captured, and keeps Cla
 | `mike decisions ask <STATE> <QUESTIONS>` | Puts a set of questions, read from two JSON files, to the decision model and prints its answers. Needs the provider key described on the Decisions page. |
 | `mike decisions replay --point <POINT> --out <FILE> [--limit <N>] [--since <TIME>]` | Re-runs a supported decision point on historical evidence using the current question set, and writes new answers to a file. Calls the model again; this is not an offline log read or proof of live accuracy. See [replay limits](decisions.md#replay-without-overclaiming). |
 | `mike decisions import-replay --kind <precheck\|seat\|replay> <FILE>` | Loads answers from a replay file into the database. |
-| `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. |
+| `mike structural wiring [--range <A..B>] [--json] [--rules <FILE>] [--fail-on <KIND>]` | Run inside a git checkout. Lists code that nothing calls, registers or reads. With `--range`, lists only what the second commit adds. `--rules` names a different rules file; by default it uses `.mike/structural/wiring.yml` in the repository. `--fail-on` makes the command exit with an error when it lists a finding of that kind: `pub_fn_no_caller`, `stage_unregistered`, `worker_unspawned`, `setting_unread` or `route_unconsumed`. Give it once for each kind. |
 
 ## Remove mike
 
@@ -173,18 +178,18 @@ Install `mike` and `mike-mcp` from the same release, and restart Claude Code aft
 
 You will rarely run these. Most print what they would do with `--dry-run` or change nothing until you pass `--execute`; read `mike <command> --help` and use `--dry-run` first. Run them when a release note, [troubleshooting](troubleshooting.md) or `mike doctor` tells you to.
 
-The `learning promote`, `learning-audit` and `compressor-loop` commands below require
+The `learning promote` and `learning-audit` commands below require
 post-alpha.5 builds with the Rust learning jobs. Their presence in current source does not
 prove your service runs that build.
 
 | Commands | When you would need one |
 |---|---|
-| `backfill-session-prompts`, `backfill-predecessors`, `backfill-flow-admission`, `backfill-tool-definitions`, `backfill-request-envelopes`, `backfill-request-system-prompts`, `backfill-lesson-injections`, `origin-backfill` | After an upgrade adds something mike shows about older captures, to fill it in for sessions captured earlier. Several take `--from`, `--to` and `--batch-size` to work in pieces. |
+| `backfill-session-prompts`, `backfill-predecessors`, `backfill-flow-admission`, `backfill-tool-definitions`, `backfill-request-envelopes`, `backfill-request-system-prompts`, `backfill-lesson-injections`, `backfill-sent-content`, `origin-backfill` | After an upgrade adds something mike shows about older captures, to fill it in for sessions captured earlier. Several take `--from`, `--to` and `--batch-size` to work in pieces. |
 | `reclassify-system-prompts`, `repair-session-prompts`, `restamp-sidecar-origins`, `demote-duplicate-first-turns` | To correct how older captures were labelled. |
-| `compact-request-bodies`, `reclaim-space --table <TABLE>`, `sweep-orphaned-messages`, `forget-retracted-migrations` | To free disk space or tidy the database. `compact-request-bodies` leaves sessions idle for under 14 days alone by default (`--min-idle-days`) and needs `--execute`. |
+| `compact-request-bodies`, `repair-repeated-messages`, `reclaim-space --table <TABLE>`, `sweep-orphaned-messages`, `forget-retracted-migrations` | To free disk space or tidy the database. `compact-request-bodies` leaves sessions idle for under 14 days alone by default (`--min-idle-days`) and needs `--execute`. |
+| `resolve-session-projects [--execute]`, `resolve-session-projects --rule replace [--execute]` | To give this machine's captured sessions without a project the project their folder belongs to. With `--rule replace`, to move this machine's sessions whose recorded location is not the one mike would choose for their folder today. This repairs sessions placed before an upgrade; when you add a checkout later, mike moves the sessions under it by itself. Each works only on sessions of the machine it runs on, so run it on each machine. It prints counts and examples; `--execute` writes them. |
 | `learning promote [--dry-run]` | To decide now how each accepted lesson reaches its project and write the standing ones to `.claude/rules/mike-lessons.md` in the checkout. The scheduled `learning_promote` job runs it hourly overnight; `--dry-run` reports without persistent promotion writes, but can still call the configured embedding service for coverage. It exits 1 when a generated file was edited by hand and was left alone. |
 | `learning-audit [--weekly] [--end <TIME>] [--output <FOLDER>]` | To write the learning audit report now. It reads the database and makes no model call; `--weekly` audits the last complete Monday-to-Monday week UTC, and the default folder is `artifacts/learning-audit` in a checkout. |
-| `compressor-loop [--days <N>] [--apply] [--evidence <FILE>]` | To score the [compressor](compression.md)'s shortened and full file reads now. Without `--apply` it changes nothing. |
 | `detect-lesson-relations [--project <PROJECT>]` | To compare stored lessons on demand. It sends lesson text to a model; see [Privacy](privacy.md). |
 | `eval`, `semantic`, `guard`, `steer-questions`, `directives`, `verifier-replay`, `dossier-backfill`, `dossier-parity`, `dossier-render`, `export-analysis-corpus --out <FOLDER>`, `discover` | Measurement and research tools for tuning the judge and steerers. `verifier-replay` and the `--execute` forms can call a model and spend money: `verifier-replay` stops starting new items at 15 USD unless you pass `--max-usd`. Ordinary use never needs them. |
 

@@ -64,18 +64,17 @@
 		</div>
 
 		<div class="as-row">
-			<span class="as-row-label"
-				>Today
-				<Tooltip text={TODAY_TOOLTIP}><span class="as-hint" aria-hidden="true">?</span></Tooltip
-				></span
-			>
+			<span class="as-row-label">
+				Today
+				<Tooltip text={TODAY_TOOLTIP}><span class="as-hint" aria-hidden="true">?</span></Tooltip>
+			</span>
 			{#if todayError !== null}
-				<span class="as-row-value as-row-value--error"
-					>Could not load: {todayError}
+				<span class="as-row-value as-row-value--error">
+					Could not load: {todayError}
 					{#if onRetryToday}
-						<button type="button" class="as-inline-retry" onclick={() => onRetryToday?.()}
-							>Retry</button
-						>
+						<button type="button" class="as-inline-retry" onclick={() => onRetryToday?.()}>
+							Retry
+						</button>
 					{/if}
 				</span>
 			{:else if today === null}
@@ -83,11 +82,11 @@
 			{:else}
 				<span class="as-row-value">
 					{formatUsd(today.spent_usd)}
-					<span class="as-row-of"
-						>of
+					<span class="as-row-of">
+						of
 						<Tooltip text={CEILING_TOOLTIP}><span class="as-term">ceiling</span></Tooltip>
-						{today.ceiling_enabled ? formatUsd(today.ceiling_usd) : 'none set'}</span
-					>
+						{today.ceiling_enabled ? formatUsd(today.ceiling_usd) : 'none set'}
+					</span>
 					{#if today.over_ceiling}
 						<span class="as-badge as-badge--danger">over ceiling</span>
 					{:else if today.over_alert_threshold}
@@ -107,13 +106,12 @@
 					<Tooltip text={RECORDED_TOOLTIP}><span class="as-term">Recorded</span></Tooltip> by mike
 					<strong>{formatUsd(usage?.recorded_month_usd ?? null)}</strong>
 					<span class="as-sep">·</span>
-					<Tooltip text={UNRECORDED_TOOLTIP}
-						><span class="as-term" class:as-term--danger={unrecordedHighlighted}>Unrecorded</span
-						></Tooltip
-					>
-					<strong class:as-unrecorded--danger={unrecordedHighlighted}
-						>{formatUsd(usage?.unrecorded_month_usd ?? null)}</strong
-					>
+					<Tooltip text={UNRECORDED_TOOLTIP}>
+						<span class="as-term" class:as-term--danger={unrecordedHighlighted}>Unrecorded</span>
+					</Tooltip>
+					<strong class:as-unrecorded--danger={unrecordedHighlighted}>
+						{formatUsd(usage?.unrecorded_month_usd ?? null)}
+					</strong>
 				</span>
 			{:else}
 				<span class="as-row-value as-row-value--muted">{NOT_AVAILABLE}</span>
@@ -170,7 +168,7 @@
 		align-items: center;
 		gap: 4px;
 		flex: 0 0 90px;
-		font-size: 11px;
+		font-size: max(11px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.06em;
 		color: var(--text-3);
@@ -183,7 +181,7 @@
 		height: 13px;
 		border-radius: 50%;
 		border: 1px solid var(--text-3);
-		font-size: 9px;
+		font-size: max(9px, var(--text-floor, 0px));
 		color: var(--text-3);
 		cursor: help;
 	}
@@ -208,7 +206,7 @@
 		font-weight: 600;
 	}
 	.as-row-of {
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		color: var(--text-3);
 		display: inline-flex;
 		align-items: center;
@@ -242,7 +240,7 @@
 		align-items: center;
 		padding: 2px 7px;
 		border-radius: 4px;
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;

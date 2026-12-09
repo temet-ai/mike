@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { verdictSource, sourceTip, reactionTip, verdictHistoryHref } from './turnVerdictChips';
+import { verdictSource, sourceTip, reactionTip } from './turnVerdictChips';
+import { turnVerdictsPath } from '$lib/api/turnVerdicts';
 
 describe('verdictSource', () => {
 	it('names the projection source', () => {
@@ -26,6 +27,6 @@ describe('verdictSource', () => {
 		expect(sourceTip('operator')).toContain('gold label');
 		expect(reactionTip('corrected')).toContain('wrong');
 		expect(reactionTip('future')).toBe('future');
-		expect(verdictHistoryHref(42)).toBe('/api/operator-turns/42/verdicts');
+		expect(turnVerdictsPath(42)).toBe('/api/operator-turns/42/verdicts');
 	});
 });

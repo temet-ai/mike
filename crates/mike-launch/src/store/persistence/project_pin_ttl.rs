@@ -1,10 +1,12 @@
 use super::PersistError;
 use super::meta;
+use crate::store::persistence::project_state::{ProjectState, Selection};
+use crate::store::persistence::session_tree::{SightedVia, admit};
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn pin_session(self, session_id: &str) -> Result<(), PersistError> {
         crate::metrics::time_db("pin_session", async move {
-            let db_id = self.ensure_session_exists(session_id).await?;
+            let db_id = self.find_session_id(session_id).await?;
             sqlx::query!(
                 "UPDATE sessions.sessions
                  SET pinned = TRUE,
@@ -38,7 +40,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         ttl: Option<std::time::Duration>,
     ) -> Result<(), PersistError> {
         crate::metrics::time_db("set_session_ttl", async move {
-            let db_id = self.ensure_session_exists(session_id).await?;
+            let db_id = self.find_session_id(session_id).await?;
             let ttl_pg: Option<sqlx::postgres::types::PgInterval> =
                 ttl.map(|d| sqlx::postgres::types::PgInterval {
                     months: 0,
@@ -61,92 +63,49 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         })
         .await
     }
-    pub async fn pin_project(self, project_path: &str) -> Result<(), PersistError> {
-        let project_path = project_path.to_owned();
-        let display_name = crate::extract::request::project_display_name(
-            crate::extract::request::compute_project_root(&project_path),
-        );
-        crate::metrics::time_db("pin_project", async move {
-            sqlx::query!(
-                "INSERT INTO projects.projects
-                    (project_path, display_name, first_seen, last_seen, pinned, pin_created_at)
-                 VALUES ($1, $2, NOW(), NOW(), TRUE, NOW())
-                 ON CONFLICT (project_path) DO UPDATE
-                 SET pinned = TRUE,
-                     pin_created_at = COALESCE(projects.projects.pin_created_at, NOW()),
-                     last_seen = NOW()",
-                project_path.as_str(),
-                display_name.as_str(),
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(())
-        })
-        .await
-    }
-    pub async fn unpin_project(self, project_path: &str) -> Result<(), PersistError> {
-        let project_path = project_path.to_owned();
-        crate::metrics::time_db("unpin_project", async move {
-            sqlx::query!(
-                "UPDATE projects.projects
-                 SET pinned = FALSE, pin_created_at = NULL
-                 WHERE project_path = $1",
-                project_path,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(())
-        })
-        .await
-    }
-    pub async fn set_project_custom_name(
+    pub async fn pin_project(
         self,
-        project_path: &str,
-        custom_name: Option<&str>,
-    ) -> Result<bool, PersistError> {
-        let project_path = project_path.to_owned();
-        crate::metrics::time_db("set_project_custom_name", async move {
-            let result = sqlx::query!(
-                "UPDATE projects.projects
-                 SET custom_name = $2
-                 WHERE project_path = $1",
-                project_path,
-                custom_name,
-            )
-            .execute(&self.pool)
+        selector: &str,
+        pinned: bool,
+    ) -> Result<ProjectState, Selection> {
+        let id = self
+            .select_project_id(selector, self.host_machine())
             .await?;
-            Ok(result.rows_affected() > 0)
-        })
-        .await
+        sqlx::query!(
+            "UPDATE projects.projects
+                SET pinned = $2,
+                    pin_created_at = CASE WHEN $2 THEN COALESCE(pin_created_at, NOW()) END
+              WHERE id = $1",
+            id,
+            pinned,
+        )
+        .execute(&self.pool)
+        .await?;
+        self.project_state(id)
+            .await?
+            .ok_or(Selection::Unknown { near: vec![] })
     }
     pub async fn set_project_ttl(
         self,
-        project_path: &str,
+        selector: &str,
         ttl: Option<std::time::Duration>,
-    ) -> Result<(), PersistError> {
-        let project_path = project_path.to_owned();
-        let display_name = crate::extract::request::project_display_name(
-            crate::extract::request::compute_project_root(&project_path),
-        );
-        crate::metrics::time_db("set_project_ttl", async move {
-            sqlx::query!(
-                "INSERT INTO projects.projects
-                    (project_path, display_name, first_seen, last_seen, ttl_override, ttl_override_set_at)
-                 VALUES ($1, $3, NOW(), NOW(), $2::interval,
-                         CASE WHEN $2::interval IS NULL THEN NULL ELSE NOW() END)
-                 ON CONFLICT (project_path) DO UPDATE
-                 SET ttl_override = EXCLUDED.ttl_override,
-                     ttl_override_set_at = EXCLUDED.ttl_override_set_at,
-                     last_seen = NOW()",
-                project_path.as_str(),
-                ttl as _,
-                display_name.as_str(),
-            )
-            .execute(&self.pool)
+    ) -> Result<ProjectState, Selection> {
+        let id = self
+            .select_project_id(selector, self.host_machine())
             .await?;
-            Ok(())
-        })
-        .await
+        sqlx::query!(
+            "UPDATE projects.projects
+                SET ttl_override = $2::interval,
+                    ttl_override_set_at = CASE WHEN $2::interval IS NULL THEN NULL ELSE NOW() END
+              WHERE id = $1",
+            id,
+            ttl as _,
+        )
+        .execute(&self.pool)
+        .await?;
+        self.project_state(id)
+            .await?
+            .ok_or(Selection::Unknown { near: vec![] })
     }
     pub async fn effective_ttl_for_session(
         self,
@@ -197,8 +156,20 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
 
     async fn insert_or_find_session(self, session_id: &str) -> Result<i64, PersistError> {
         crate::metrics::time_db("ensure_session_exists", async move {
-            super::id_resolvers::resolve_session_id(&self.pool, session_id, None, None).await
+            let sighting = self.sighting_of(session_id, SightedVia::Notebook)?;
+            let mut conn = self.pool.acquire().await?;
+            Ok(admit(&mut conn, &sighting).await?.session_id)
         })
         .await
     }
+
+    pub async fn find_session_id(self, session_id: &str) -> Result<i64, PersistError> {
+        self.resolve_session_db_id(session_id)
+            .await?
+            .ok_or_else(|| PersistError::SessionNotFound(session_id.to_owned()))
+    }
 }
+
+#[cfg(test)]
+#[path = "project_pin_ttl_db_tests.rs"]
+mod db_tests;

@@ -19,7 +19,7 @@ impl Harness {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let handle = PersistHandle::connect(&db.database_url).await?;
+        let handle = db.persist().await?;
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -63,10 +63,10 @@ impl Harness {
         machine: Uuid,
         root: &str,
     ) -> anyhow::Result<(StatusCode, Value)> {
+        crate::store::persistence::test_support::seed_machine(self.handle.pool(), machine).await?;
         self.post(
             "/api/knowledge/locations",
-            json!({"project": project, "machine_uuid": machine,
-                   "machine_name": "machine", "root_path": root}),
+            json!({"project": project, "machine_uuid": machine, "root_path": root}),
         )
         .await
     }
@@ -160,7 +160,7 @@ async fn location_registration_repeated_returns_the_same_location_without_a_dupl
 }
 
 #[tokio::test]
-async fn workspace_register_with_a_location_resolves_the_project_as_operator() -> anyhow::Result<()>
+async fn workspace_register_with_a_location_resolves_the_project_as_location() -> anyhow::Result<()>
 {
     let harness = Harness::boot().await?;
     let project = harness.project("Portable").await?;
@@ -172,7 +172,7 @@ async fn workspace_register_with_a_location_resolves_the_project_as_operator() -
     let (status, body) = harness.register(session, location).await?;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["project_resolution"], "operator");
+    assert_eq!(body["project_resolution"], "location");
     assert_eq!(harness.bound_location(session).await?, Some(location));
     harness.cleanup().await
 }
@@ -196,7 +196,7 @@ async fn workspace_register_repeated_with_the_same_location_is_idempotent() -> a
     assert_eq!(first_status, StatusCode::OK, "{first}");
     assert_eq!(second_status, StatusCode::OK, "{second}");
     assert_eq!(first["project_id"], second["project_id"]);
-    assert_eq!(second["project_resolution"], "operator");
+    assert_eq!(second["project_resolution"], "location");
     assert_eq!(harness.bound_location(session).await?, Some(location));
     assert_eq!(harness.location_rows().await?, 1);
     harness.cleanup().await

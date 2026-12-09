@@ -68,11 +68,6 @@ pub(super) const ROUTES: &[RouteEntry] = &[
     ),
     route(
         "GET",
-        "/api/tool-results/{tool_use_id}/original",
-        Coverage::Tool("get_request_body"),
-    ),
-    route(
-        "GET",
         "/api/requests/{id}/body/request_sent",
         Coverage::Tool("get_request_sent_body"),
     ),
@@ -150,7 +145,7 @@ pub(super) const ROUTES: &[RouteEntry] = &[
         "GET",
         "/api/tool-uses/counts",
         Coverage::Exempt {
-            reason: "grouped tool-use counts read by mike-ask's inspect client; sessions reach it through ask, not an MCP tool",
+            reason: "grouped tool-use counts read by the ask-kit mike kit's inspect client; sessions reach it through ask, not an MCP tool",
         },
     ),
     route(
@@ -231,7 +226,7 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
             "/api/diagnostics/spa_delta_fallback",
             handlers::spa_delta_fallback_route(),
         )
-        .route("/api/health", get(handlers::health))
+        .route("/api/health", get(handlers::health_route))
         .route("/api/connection-info", get(handlers::connection_info))
         .route("/api/capabilities", get(handlers::capabilities))
         .route("/api/scheduled-jobs", get(handlers::scheduled_jobs))
@@ -254,10 +249,6 @@ pub(super) fn register(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/api/requests/{id}/body/request",
             get(handlers::get_request_body),
-        )
-        .route(
-            "/api/tool-results/{tool_use_id}/original",
-            get(handlers::get_tool_result_original),
         )
         .route(
             "/api/requests/{id}/body/request_sent",

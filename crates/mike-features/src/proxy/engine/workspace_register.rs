@@ -31,7 +31,6 @@ pub fn maybe_register_workspace_session(
     let project_path = project_path.to_owned();
     let tracker = state.tracker.clone();
     crate::observability::spans::spawn_tracked(&tracker, async move {
-        state.resolve_host_machine_uuid().await;
         register_via_cell(&state, &session_id, &project_path).await;
     });
 }
@@ -73,7 +72,7 @@ async fn register_via_cell(
 
     let result = cell
         .get_or_try_init(|| async {
-            let mut registered = persist
+            let registered = persist
                 .register_workspace_session(RegisterWorkspaceSession {
                     session_uuid,
                     project_path: None,
@@ -87,14 +86,6 @@ async fn register_via_cell(
                     pid: None,
                 })
                 .await?;
-            super::workspace_location::bind_host_location(
-                state,
-                persist,
-                session_uuid,
-                project_path,
-                &mut registered,
-            )
-            .await;
             Ok::<_, crate::store::persistence::PersistError>(registered)
         })
         .await;

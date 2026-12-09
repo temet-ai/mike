@@ -34,7 +34,6 @@ pub struct CapturePrepOutcome {
     pub human_prompt_for_classification: String,
     pub is_new_session: bool,
     pub session_id: String,
-    pub project_path: String,
     pub turn_origin: TurnOrigin,
     pub turn_type: TurnType,
 }
@@ -71,7 +70,7 @@ pub async fn prepare_capture(inputs: CapturePrepInputs<'_>) -> CapturePrepOutcom
         subagent_persona,
         request_headers: masked_headers,
         claude_code_agent_id,
-        project_path: lesson_project_path,
+        cwd,
         ..
     } = signals;
     let turn_type = turn_type_enum.to_string();
@@ -81,7 +80,8 @@ pub async fn prepare_capture(inputs: CapturePrepInputs<'_>) -> CapturePrepOutcom
 
     let streaming_model = model.clone();
 
-    let (resolved_project, is_new_session) = resolve_project(state, &session_id).await;
+    let (adopted_cwd, is_new_session) = resolve_project(state, &session_id).await;
+    let resolved_project = Some(cwd).filter(|cwd| !cwd.is_empty()).or(adopted_cwd);
 
     let human_prompt_for_classification = human_prompt.clone();
 
@@ -126,7 +126,6 @@ pub async fn prepare_capture(inputs: CapturePrepInputs<'_>) -> CapturePrepOutcom
         human_prompt_for_classification,
         is_new_session,
         session_id,
-        project_path: lesson_project_path,
         turn_origin: turn_origin_enum,
         turn_type: turn_type_enum,
     }

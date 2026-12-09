@@ -102,7 +102,10 @@ fn replace_block(value: &mut Value, msg_idx: usize, block_idx: usize, answer: &s
     if let Some(block) = block_mut(value, msg_idx, block_idx).and_then(Value::as_object_mut) {
         block.insert(
             "text".to_string(),
-            Value::String(format!("<system-reminder>\n{answer}\n</system-reminder>")),
+            Value::String(crate::wire::system_reminder::block(
+                crate::wire::system_reminder::Producer::HookAnswer,
+                answer,
+            )),
         );
     }
 }
@@ -127,12 +130,11 @@ fn strip_block(value: &mut Value, msg_idx: usize, block_idx: usize, text: &str, 
 
 fn is_empty_hook_shell(text: &str) -> bool {
     let mut inner = text.trim();
-    inner = inner
-        .strip_prefix("<system-reminder>")
-        .unwrap_or(inner)
+    inner = crate::wire::system_reminder::open_tag_len(inner)
+        .map_or(inner, |len| &inner[len..])
         .trim();
     inner = inner
-        .strip_suffix("</system-reminder>")
+        .strip_suffix(crate::wire::system_reminder::CLOSE)
         .unwrap_or(inner)
         .trim();
     if let Some(pos) = inner.find("hook additional context:") {
@@ -258,9 +260,9 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("content[1].text is not a string"))?;
         assert_eq!(
             text,
-            "<system-reminder>\nRESOLVED ANSWER\n</system-reminder>"
+            "<system-reminder source=\"proxy-hook-answer\">\nRESOLVED ANSWER\n</system-reminder>"
         );
-        assert_eq!(text.matches("<system-reminder>").count(), 1);
+        assert_eq!(text.matches("<system-reminder").count(), 1);
         assert_eq!(content[1]["cache_control"]["ttl"], "1h");
         Ok(())
     }

@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::seed::seed_project;
 
 use serde_json::{Value, json};
 
@@ -40,6 +41,8 @@ async fn proxy_with_proposer(
         .bind(proposer_on)
         .execute(&pool)
         .await?;
+    seed_project(&pool, "test-lesson-shape").await?;
+    seed_project(&pool, "test-lesson-shape-off").await?;
     let (_proxy_url, inspect_url, _shutdown) =
         db_helpers::start_proxy_with_db_at(&mock.uri(), &test_db.database_url).await?;
     Ok(Some((inspect_url, test_db, mock)))

@@ -3,11 +3,28 @@
 	import type { Snippet } from 'svelte';
 	import type { WrightProblem } from '$lib/api/wright';
 	import Badge from '$lib/components/shared/Badge.svelte';
+	import InlineMarkdown from '$lib/components/shared/InlineMarkdown.svelte';
 	import LinkChipRow, { type LinkChip } from '$lib/components/shared/LinkChipRow.svelte';
-	import { dayAndTime, evidenceFigures, problemLinks, problemTitle } from '$lib/wright/present';
+	import {
+		dayAndTime,
+		dayAndTimeInline,
+		evidenceFigures,
+		problemLinks,
+		problemTitle,
+		resourceDisplay
+	} from '$lib/wright/present';
 
 	interface Props {
 		problem: WrightProblem;
+		/** The state the section is named for ("Open now"): its rows carry no badge for it. */
+		unmarkedState?: 'open' | 'healthy' | null;
+		/** When most rows of the list were last seen: the section's count says it, so a row names its own time only when it differs. */
+		commonLastSeen?: string | null;
+		/** The row sits under a heading that names its kind and the figures every row shares. */
+		grouped?: boolean;
+		/** The row sits under a cause of this one problem, whose row already says the resource: only the figures, dates and links show. */
+		bare?: boolean;
+		sharedFigures?: readonly string[];
 		/** A link to this row (`#problem-id`) asks for its detail to be open. */
 		requestOpen?: boolean;
 		/** Called the first time the detail opens, so the page can load it. */
@@ -16,7 +33,17 @@
 		children?: Snippet;
 	}
 
-	const { problem, requestOpen = false, onOpen, children }: Props = $props();
+	const {
+		problem,
+		unmarkedState = null,
+		commonLastSeen = null,
+		grouped = false,
+		bare = false,
+		sharedFigures = [],
+		requestOpen = false,
+		onOpen,
+		children
+	}: Props = $props();
 
 	let open = $state(false);
 
@@ -33,7 +60,21 @@
 	});
 
 	const healthy = $derived(problem.state === 'healthy');
-	const figures = $derived(evidenceFigures(problem.latest_evidence));
+	const lastSeen = $derived(dayAndTime(problem.last_seen_at));
+	const shown = $derived(
+		resourceDisplay(
+			problem.statement,
+			problem.resource,
+			problem.check_name,
+			problem.latest_evidence
+		)
+	);
+	const figures = $derived(
+		evidenceFigures(problem.latest_evidence).filter((figure) => !sharedFigures.includes(figure))
+	);
+	/** Four figures show; the rest are in the row's hover. */
+	const shownFigures = $derived(figures.slice(0, 4));
+	const hiddenFigures = $derived(figures.slice(4));
 	const links = $derived<LinkChip[]>(
 		problemLinks(problem).map((link) => ({
 			icon: link.kind === 'problem' ? Link : FileSearch,
@@ -53,25 +94,41 @@
 		aria-controls="problem-{problem.id}-detail"
 		onclick={() => (open = !open)}
 	>
-		<span class="problem__head">
-			<span class="problem__title">{problemTitle(problem.check_name)}</span>
-			<span class="problem__badge">
-				<Badge variant={healthy ? 'chip-active' : 'chip-warning'}
-					>{healthy ? 'Healthy' : 'Open'}</Badge
-				>
-			</span>
+		<span
+			class="problem__head"
+			class:problem__head--bare={grouped && (healthy ? 'healthy' : 'open') === unmarkedState}
+		>
+			{#if !grouped}<span class="problem__title">{problemTitle(problem.check_name)}</span>{/if}
+			{#if (healthy ? 'healthy' : 'open') !== unmarkedState}
+				<span class="problem__badge">
+					<Badge variant={healthy ? 'chip-active' : 'chip-warning'}>
+						{healthy ? 'Healthy' : 'Open'}
+					</Badge>
+				</span>
+			{/if}
 		</span>
-		<span class="problem__resource">{problem.resource}</span>
+		{#if !bare || figures.length === 0}
+			<span class="problem__resource" title={shown.title}>
+				<InlineMarkdown text={shown.text} />
+			</span>
+		{/if}
+		{#if figures.length > 0}<span
+				class="problem__meta"
+				title={hiddenFigures.length > 0 ? `Also: ${hiddenFigures.join(' · ')}` : undefined}
+			>
+				<InlineMarkdown text={shownFigures.join(' · ')} />
+			</span>{/if}
+	</button>
+	<div class="problem__metaline">
 		<span class="problem__meta">
-			Opened {dayAndTime(problem.opened_at)}
-			{#if healthy && problem.healthy_at}· healthy {dayAndTime(problem.healthy_at)}
-			{:else}· last seen {dayAndTime(problem.last_seen_at)}{/if}
+			Opened {dayAndTimeInline(problem.opened_at)}
+			{#if healthy && problem.healthy_at}· healthy {dayAndTimeInline(problem.healthy_at)}
+			{:else if lastSeen !== commonLastSeen}· last seen {dayAndTimeInline(
+					problem.last_seen_at
+				)}{/if}
 			· {problem.episodes}
 			{problem.episodes === 1 ? 'episode' : 'episodes'}
 		</span>
-		{#if figures.length > 0}<span class="problem__meta">{figures.join(' · ')}</span>{/if}
-	</button>
-	<div class="problem__links">
 		<LinkChipRow items={links} label="Evidence for problem {problem.id}" />
 	</div>
 	{#if open}
@@ -102,6 +159,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
+		min-width: 0;
 		padding: 0;
 		border: 0;
 		background: transparent;
@@ -120,6 +178,10 @@
 		display: flex;
 		align-items: flex-start;
 		gap: var(--space-2);
+	}
+
+	.problem__head--bare {
+		display: none;
 	}
 
 	.problem__title {
@@ -143,14 +205,24 @@
 		font-size: var(--text-sm);
 		line-height: 1.5;
 		color: var(--text-1);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
 	}
 
 	.problem__meta {
 		font-family: var(--font-mono);
 		font-size: var(--text-caption);
 		color: var(--text-3);
+	}
+
+	.problem__metaline {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 	}
 
 	.problem__detail {

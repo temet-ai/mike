@@ -67,6 +67,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                 },
                 None => None,
             };
+            let project_id = self.project_filter(filter.project.as_deref()).await?;
             let mut qb = QueryBuilder::<Postgres>::new("SELECT ");
             qb.push(group.key_sql())
                 .push(" AS key, count(*) AS count FROM tools.uses tu");
@@ -75,7 +76,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             }
             qb.push(" WHERE TRUE");
             push_use_filters(&mut qb, filter, session);
-            push_scope_filters(&mut qb, filter);
+            push_scope_filters(&mut qb, filter, project_id);
             qb.push(" GROUP BY 1 ORDER BY 2 DESC, 1");
             Ok(qb
                 .build_query_as::<ToolUseCount>()

@@ -11,20 +11,24 @@
 #   scripts/build-local-release <target> [--sha <commit>] [--out <dir>] [--deploy]
 #
 # --deploy builds for a deploy to our own machines, never for a release: the infra
-# profile (no cross-crate LTO, more codegen units) through the mbx cache on half the
-# processors, in .claude/worktrees/deploy-<target>, into target/local-deploys by default.
-# A commit then restores every crate it did not change. scripts/deploy-infra uses it.
+# profile (no cross-crate LTO, more codegen units) through the mbx cache, in
+# .claude/worktrees/deploy-<target>, into target/local-deploys by default.
+# A commit then restores every crate it did not change. scripts/deploy-arm-local uses it
+# on deus.
 #
 # Where each target builds:
 #   aarch64-apple-darwin       natively on an Apple Silicon Mac
 #   x86_64-unknown-linux-gnu   on x86_64 Linux, with cargo-zigbuild at glibc 2.35
-#   aarch64-unknown-linux-gnu  on x86_64 Linux, cross-built with cargo-zigbuild at
-#                              glibc 2.35 and smoke-tested under qemu-aarch64
-# An ARM64 Linux machine never builds mike; it installs what omit built.
+#   aarch64-unknown-linux-gnu  natively on ARM64 Linux (deus), or on x86_64 Linux
+#                              smoke-tested under qemu-aarch64; with cargo-zigbuild at
+#                              glibc 2.35 either way, so infra's older glibc runs it
 #
 # The commit defaults to origin/main. It builds in the detached worktree
 # .claude/worktrees/release-<target>, which keeps its build directory between
-# runs. The compile runs under `nice -n 10` and takes no machine-wide lock.
+# runs. The compile is a deploy build of the machine-wide build gate (scripts/lib/heavy-build.sh):
+# the deploy slot, never behind sessions' builds, in its own scope under build-deploy.slice, at
+# nice 10, on half the processors (MIKE_BUILD_JOBS overrides). Started over ssh it lands in
+# the same slice, because the ssh login reaches the user's systemd manager.
 set -euo pipefail
 
 GLIBC_FLOOR=2.35
@@ -38,6 +42,7 @@ SYSROOT_DEBS=(
 )
 
 die() { echo "build-local-release: $*" >&2; exit 1; }
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 target="" want="" out="" deploy=0
 while [ $# -gt 0 ]; do
@@ -45,7 +50,7 @@ while [ $# -gt 0 ]; do
     --sha) want="${2:?--sha needs a commit}"; shift 2 ;;
     --out) out="${2:?--out needs a directory}"; shift 2 ;;
     --deploy) deploy=1; shift ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$target" ] || die "one target at a time"; target="$1"; shift ;;
   esac
@@ -56,7 +61,7 @@ host="$(uname -s)/$(uname -m)"
 case "$target@$host" in
   aarch64-apple-darwin@Darwin/arm64) glibc="" ;;
   x86_64-unknown-linux-gnu@Linux/x86_64|aarch64-unknown-linux-gnu@Linux/x86_64) glibc="$GLIBC_FLOOR" ;;
-  *@Linux/aarch64) die "this ARM64 Linux machine never builds mike; build $target on omit and install it here" ;;
+  aarch64-unknown-linux-gnu@Linux/aarch64) glibc="$GLIBC_FLOOR" ;;
   *) die "$target is not built on $host" ;;
 esac
 
@@ -76,11 +81,16 @@ fi
 
 
 worktree="$root/.claude/worktrees/$kind-$target"
-if git -C "$worktree" rev-parse --git-dir >/dev/null 2>&1; then
+# The folder sits inside the main checkout, so only its own .git file proves it is the
+# worktree; otherwise git would answer for the main checkout.
+git -C "$root" worktree prune
+if [ -f "$worktree/.git" ] &&
+  [ "$(git -C "$worktree" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$worktree" && pwd -P)" ]; then
   git -C "$worktree" checkout -q --detach "$sha"
   git -C "$worktree" clean -fdq
 else
-  git -C "$root" worktree add -q --detach "$worktree" "$sha"
+  rm -rf "$worktree"
+  git -C "$root" worktree add -q --force --detach "$worktree" "$sha"
 fi
 cd "$worktree"
 if [ -n "$glibc" ] && ! grep -q -- '--glibc' scripts/release/prepare.py; then
@@ -103,6 +113,11 @@ else
   die "need Node $node_version: install it with mise or nvm (nvm install $node_version)"
 fi
 export PATH="$node_bin:$HOME/.cargo/bin:$PATH"
+# The pinned Rust toolchain of the commit being built (this directory is its worktree),
+# installed with this checkout's helper because an older commit may not have one.
+# shellcheck source=lib/rust-toolchain.sh
+source "$script_dir/lib/rust-toolchain.sh"
+ensure_pinned_rust_toolchain "$PWD" || die "the pinned Rust toolchain is not installed"
 [ "$(pnpm --version)" = "$pnpm_version" ] || die "need pnpm $pnpm_version on PATH, found $(pnpm --version)"
 
 toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
@@ -118,7 +133,7 @@ if [ -n "$glibc" ]; then
 fi
 
 # A user-space sysroot whose loader and C library let qemu run the ARM64 binaries.
-if [ "$target" = aarch64-unknown-linux-gnu ]; then
+if [ "$target" = aarch64-unknown-linux-gnu ] && [ "$(uname -m)" != aarch64 ]; then
   [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || die "register qemu-aarch64 with binfmt to smoke-test ARM64 binaries"
   sysroot="${XDG_CACHE_HOME:-$HOME/.cache}/mike-release/sysroot-aarch64-glibc$GLIBC_FLOOR"
   if [ ! -e "$sysroot/lib/ld-linux-aarch64.so.1" ]; then
@@ -138,16 +153,20 @@ if [ "$target" = aarch64-unknown-linux-gnu ]; then
 fi
 
 mkdir -p "$out/$sha"
-echo "==> Building $target at ${sha:0:9} for a $kind; log: $log"
+# shellcheck source=lib/heavy-build.sh
+source "$script_dir/lib/heavy-build.sh"
+low_priority=()
+while IFS= read -r word; do low_priority+=("$word"); done < <(heavy_build_priority deploy)
+CARGO_BUILD_JOBS="$(heavy_build_jobs)"
+export CARGO_BUILD_JOBS MIKE_BUILD_JOBS="$CARGO_BUILD_JOBS"
+echo "==> Building $target at ${sha:0:9} for a $kind as a deploy build (${low_priority[*]}), $CARGO_BUILD_JOBS jobs; log: $log"
 started=$SECONDS
+release_args=(--target "$target" ${glibc:+--glibc "$glibc"})
+[ "$deploy" = 0 ] || release_args+=(--deploy-build)
 {
   cargo fetch --locked
   (cd frontend && rm -rf node_modules && pnpm fetch --frozen-lockfile)
-  if [ "$deploy" = 0 ]; then
-    nice -n 10 env CI=true scripts/release.sh --target "$target" ${glibc:+--glibc "$glibc"}
-  else
-    nice -n 10 env CI=true scripts/release.sh --target "$target" ${glibc:+--glibc "$glibc"} --deploy-build
-  fi
+  CI=true heavy_build_run deploy scripts/release.sh "${release_args[@]}"
 } >"$log" 2>&1 || die "the build failed; see $log"
 
 candidate="$(sed -n 's/^Candidate: //p' "$log" | tail -1)"
@@ -165,4 +184,11 @@ mkdir -p "$dest.partial"
 cp "$candidate"/*.tar.gz "$candidate"/*.tar.gz.sha256 "$dest.partial/"
 cp "$candidate/manifest.json" "$dest.partial/manifest-$target.json"
 mv "$dest.partial" "$dest"
+# Only the newest build is kept: older ones are never installed again (a downgrade is
+# refused). A folder with a build still in progress is left alone.
+for old in "$out"/*/; do
+  name="$(basename "$old")"
+  [ "$name" != "$sha" ] && [[ "$name" =~ ^[0-9a-f]{40}$ ]] || continue
+  compgen -G "$old*.partial" >/dev/null || rm -rf "$old"
+done
 echo "Release build: $dest"

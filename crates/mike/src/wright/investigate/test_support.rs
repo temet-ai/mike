@@ -1,15 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::context::{EnginePaths, EngineerContext, Machine, Program, upstream};
 use super::sandbox::Binaries;
 use crate::feature_toggles::FeatureToggles;
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 pub(super) const BWRAP: &str = "/usr/bin/bwrap";
@@ -62,11 +59,14 @@ pub(super) fn paths(root: &Path) -> anyhow::Result<EnginePaths> {
     })
 }
 
-pub(super) fn toggles(wright: bool) -> Arc<ArcSwap<FeatureToggles>> {
-    Arc::new(ArcSwap::from_pointee(FeatureToggles {
-        wright,
-        ..FeatureToggles::default()
-    }))
+pub(super) fn toggles(wright: bool) -> crate::mike_state::InForce {
+    crate::mike_state::InForce::new(
+        FeatureToggles {
+            wright,
+            ..FeatureToggles::default()
+        },
+        crate::settings::SettingsOverlay::default(),
+    )
 }
 
 pub(super) struct Rig {
@@ -80,7 +80,7 @@ impl Rig {
         let db = acquire_ephemeral_db()
             .await?
             .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-        let persist = PersistHandle::connect(&db.database_url).await?;
+        let persist = db.persist().await?;
         let tmp = tempfile::tempdir()?;
         let ctx = EngineerContext {
             persist,

@@ -3,7 +3,10 @@
 
 <div class="ssn-thead" aria-hidden="true">
 	<span></span>
-	<span>Session</span>
+	<span class="ssn-thead-session">
+		<span>Session</span>
+		<span class="ssn-thead-state">State</span>
+	</span>
 	<span class="ssn-thead-right">Req</span>
 	<span>Started</span>
 	<span>Last active</span>
@@ -26,6 +29,16 @@
 		color: var(--text-faint);
 	}
 	.ssn-thead-right {
+		text-align: right;
+	}
+	.ssn-thead-session {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+	.ssn-thead-state {
+		flex: 0 0 24ch;
+		margin-left: auto;
 		text-align: right;
 	}
 </style>

@@ -30,6 +30,25 @@ async fn request_failures_opens_one_finding_per_error_shape_seen_five_times() ->
 }
 
 #[tokio::test]
+async fn request_failures_client_cancellations_open_no_finding() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    let session = db.session(Uuid::new_v4(), "1 minute").await?;
+    for _ in 0..8 {
+        let request = db.request(session, "5 minutes", "primary").await?;
+        db.request_error(request, "client cancelled").await?;
+    }
+    for _ in 0..5 {
+        let request = db.request(session, "5 minutes", "primary").await?;
+        db.request_error(request, "stream aborted").await?;
+    }
+
+    let findings = db.findings("request_failures").await?;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].resource, "stream aborted");
+    db.cleanup().await
+}
+
+#[tokio::test]
 async fn mcp_tool_errors_groups_by_tool_and_error_kind() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let session = db.session(Uuid::new_v4(), "1 minute").await?;
@@ -150,6 +169,52 @@ async fn session_tool_errors_needs_three_sessions_hitting_the_same_error() -> an
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].resource, "Read: File does not exist: /tmp/x");
     assert_eq!(findings[0].evidence["sessions"], 3);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn session_tool_errors_ignores_bash_commands_that_exit_non_zero() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    for _ in 0..3 {
+        let session = db.session(Uuid::new_v4(), "1 minute").await?;
+        let request = db.request(session, "10 minutes", "primary").await?;
+        for body in [
+            "Exit code 255",
+            "Exit code 1\n74 finding(s) in 3 file(s)\ndocs/a.md:43:1 P-RESTATE Repeats.",
+            "Exit code 1\nTraceback (most recent call last):\nKeyError: 'timestamp'",
+            "Command timed out after 2m 0.0s",
+        ] {
+            for _ in 0..4 {
+                db.tool_error(request, session, "Bash", body).await?;
+            }
+        }
+    }
+    let findings = db.findings("session_tool_errors").await?;
+    let resources: Vec<&str> = findings.iter().map(|f| f.resource.as_str()).collect();
+    assert_eq!(resources, ["Bash: Command timed out after Nm N.Ns"]);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn session_tool_errors_ignores_claude_code_worktree_isolation_refusals() -> anyhow::Result<()>
+{
+    let db = Db::boot().await?;
+    for _ in 0..3 {
+        let session = db.session(Uuid::new_v4(), "1 minute").await?;
+        let request = db.request(session, "10 minutes", "primary").await?;
+        for n in 0..10 {
+            let refusal = format!(
+                "This agent is isolated in the worktree /repo/.claude/worktrees/agent-{n}, but this \
+                 command is too complex to verify that it stays inside the worktree. Refusing to run it."
+            );
+            db.tool_error(request, session, "Bash", &refusal).await?;
+            db.tool_error(request, session, "Bash", "Permission denied: /etc/shadow")
+                .await?;
+        }
+    }
+    let findings = db.findings("session_tool_errors").await?;
+    let resources: Vec<&str> = findings.iter().map(|f| f.resource.as_str()).collect();
+    assert_eq!(resources, ["Bash: Permission denied: /etc/shadow"]);
     db.cleanup().await
 }
 
@@ -332,19 +397,26 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
         names,
         [
             "cold_forks",
+            "corrections_without_result",
             "decisions_health",
             "hook_errors",
+            "idle_polls",
+            "injection_repeats",
             "llm_role_errors",
             "log_errors",
             "log_warnings",
             "mcp_tool_errors",
-            "orphan_launches",
             "page_client_errors",
             "prompt_cache_breaks",
+            "reads_outpace_writes",
+            "repeated_messages",
             "request_failures",
             "scheduled_job_failures",
             "session_tool_errors",
             "slow_queries",
+            "stale_launches",
+            "steerers_evaluating",
+            "steering_work_without_reader",
             "tool_contract_errors",
             "undelivered_mail",
             "wright_engineer_runs",
@@ -356,7 +428,7 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
     let warnings = checks.iter().find(|c| c.name == "log_warnings");
     assert_eq!(
         warnings.map(|c| c.params.clone()),
-        Some(json!({"level": "WARN", "repeats": 30, "window_minutes": 60}))
+        Some(json!({"level": "WARN", "min_minutes": 5, "repeats": 30, "window_minutes": 60}))
     );
     db.cleanup().await
 }

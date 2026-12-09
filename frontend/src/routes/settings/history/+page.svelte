@@ -102,9 +102,14 @@
 	<ChangeLogTable {rows} />
 
 	{#if nextBeforeId !== null}
-		<Button variant="outline" class="self-start" disabled={loading} onclick={() => void loadOlder()}
-			>Load older</Button
+		<Button
+			variant="outline"
+			class="self-start"
+			disabled={loading}
+			onclick={() => void loadOlder()}
 		>
+			Load older
+		</Button>
 	{:else if rows.length > 0}
 		<p class="hist-end">This is the start of the change log.</p>
 	{/if}

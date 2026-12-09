@@ -29,7 +29,8 @@ pub(crate) struct FollowupRow {
     pub(crate) issue_url: Option<String>,
     pub(crate) attempts: i32,
     pub(crate) fixer_session: Option<Uuid>,
-    pub(crate) fixer_machine: Option<String>,
+    pub(crate) fixer_machine_uuid: Option<Uuid>,
+    pub(crate) fixer_machine_name: Option<String>,
     pub(crate) filed_at: Option<DateTime<Utc>>,
     pub(crate) handed_off_at: Option<DateTime<Utc>>,
     pub(crate) closed_at: Option<DateTime<Utc>>,
@@ -108,7 +109,7 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
         self,
         followup: &NewFollowup<'_>,
     ) -> Result<i64, PersistError> {
-        Ok(sqlx::query_scalar(RECORD)
+        let id = sqlx::query_scalar(RECORD)
             .bind(followup.kind)
             .bind(followup.check_name)
             .bind(followup.owning_part)
@@ -117,7 +118,12 @@ impl crate::store::persistence::web_repo::WebDb<'_> {
             .bind(followup.finding_id)
             .bind(followup.same_as)
             .fetch_one(self.pool())
-            .await?)
+            .await?;
+        // A finding linked to a live follow-up fires no trigger, and it can change which
+        // causes a root cause split into.
+        self.feed_memos
+            .record(crate::store::models::RowChangedTable::WrightFollowups, None);
+        Ok(id)
     }
 
     pub(crate) async fn live_wright_followups(

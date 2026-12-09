@@ -45,7 +45,7 @@ export const KIND_LABEL: Record<KnownPromptKind, string> = {
 	operator: 'OPERATOR',
 	'activity-label': 'ACTIVITY LABEL',
 	'hook-feedback': 'HOOK FEEDBACK',
-	'teammate-message': 'TEAMMATE MSG',
+	'teammate-message': 'TEAMMATE MESSAGE',
 	'session-recap': 'SESSION RECAP',
 	'background-event': 'BACKGROUND EVENT',
 	compaction: 'COMPACTION',

@@ -16,7 +16,6 @@
 		heading,
 		note,
 		text,
-		footerNote,
 		openLabel = null,
 		onOpenDispatch = null
 	}: {
@@ -28,12 +27,12 @@
 		heading: string;
 		note: string;
 		text: string;
-		footerNote: string;
 		openLabel?: string | null;
 		onOpenDispatch?: (() => void) | null;
 	} = $props();
 
 	let raw = $state(false);
+	let bodyEl: HTMLDivElement | null = $state(null);
 	$effect(() => {
 		if (!open) raw = false;
 	});
@@ -46,7 +45,11 @@
 			data-slot="dialog-content"
 			data-augmented-ui="tl-clip br-clip border"
 			class="fpm-content fixed top-1/2 left-1/2 z-50 -translate-x-1/2 -translate-y-1/2 outline-none"
-			style="--ident-fg: var(--ident-{identityFamily}-fg); --ident-fill: var(--ident-{identityFamily}-fill); --ident-line: var(--ident-{identityFamily}-line); --ident-plate: var(--ident-{identityFamily}-plate);"
+			onOpenAutoFocus={(event) => {
+				event.preventDefault();
+				bodyEl?.focus();
+			}}
+			style="--ident-fg: var(--ident-{identityFamily}-fg, var(--funk-ident-{identityFamily}-fg)); --ident-fill: var(--ident-{identityFamily}-fill, var(--funk-ident-{identityFamily}-fill)); --ident-line: var(--ident-{identityFamily}-line, var(--funk-ident-{identityFamily}-line)); --ident-plate: var(--ident-{identityFamily}-plate, var(--funk-ident-{identityFamily}-plate));"
 		>
 			<div class="fpm-head">
 				<span class="fpm-plate" aria-hidden="true"><Icon size={16} /></span>
@@ -71,7 +74,7 @@
 				</Dialog.Close>
 			</div>
 
-			<div class="fpm-body">
+			<div class="fpm-body" bind:this={bodyEl} tabindex="-1">
 				{#if raw}
 					<pre class="fpm-raw">{text}</pre>
 				{:else}
@@ -79,34 +82,32 @@
 				{/if}
 			</div>
 
-			<div class="fpm-foot">
-				<span class="fpm-foot__note">{footerNote} · Esc or click outside to close</span>
-				{#if openLabel && onOpenDispatch}
+			{#if openLabel && onOpenDispatch}
+				<div class="fpm-foot">
 					<button type="button" class="fpm-btn" onclick={onOpenDispatch}>
 						Open {openLabel}
 						<ArrowUpRight size={11} aria-hidden="true" />
 					</button>
-				{/if}
-			</div>
+				</div>
+			{/if}
 		</DialogPrimitive.Content>
 	</Dialog.Portal>
 </Dialog.Root>
 
 <style>
 	:global([data-slot='dialog-content'].fpm-content) {
-		width: min(860px, calc(100vw - 2 * var(--space-4)));
+		width: min(640px, calc(100vw - 2 * var(--space-4)));
 		max-width: none;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
 		max-height: min(1100px, calc(100dvh - 2 * var(--space-4)));
-		background:
-			linear-gradient(
-				105deg,
-				color-mix(in oklab, var(--ident-fg) 10%, transparent),
-				transparent 30%
-			),
-			var(--surface-card);
+		background-color: var(--surface-card);
+		background-image: linear-gradient(
+			105deg,
+			color-mix(in oklab, var(--ident-fg) 10%, transparent),
+			transparent 30%
+		);
 		--aug-tl: var(--edge-md, 10px);
 		--aug-br: var(--edge-md, 10px);
 		--aug-border-all: 1px;
@@ -143,7 +144,7 @@
 	}
 	.fpm-kind {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--ident-fg);
@@ -159,10 +160,24 @@
 	.fpm-note {
 		flex: 0 0 auto;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		color: var(--text-3);
 		text-align: right;
 		white-space: nowrap;
+	}
+	@media (max-width: 35.999rem) {
+		.fpm-head {
+			flex-wrap: wrap;
+		}
+		.fpm-note {
+			flex: 1 0 100%;
+			order: 3;
+			white-space: normal;
+			text-align: left;
+		}
+		.fpm-foot {
+			flex-wrap: wrap;
+		}
 	}
 	:global(.fpm-btn) {
 		--edge: 4px;
@@ -176,7 +191,7 @@
 		background: var(--surface-2);
 		color: var(--text-2);
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: max(10px, var(--text-floor, 0px));
 		font-weight: 600;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
@@ -200,13 +215,14 @@
 		justify-content: center;
 	}
 	.fpm-body {
+		outline: none;
 		padding: var(--space-4) var(--space-5, 26px);
 		overflow: auto;
 	}
 	.fpm-raw {
 		margin: 0;
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: max(12px, var(--text-floor, 0px));
 		line-height: 1.6;
 		color: var(--text-1);
 		white-space: pre-wrap;
@@ -216,27 +232,20 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
-		max-width: 72ch;
 		font-family: var(--font-mono);
-		font-size: 12.5px;
+		font-size: max(12.5px, var(--text-floor, 0px));
 		line-height: 1.7;
 		color: var(--text-1);
 	}
 	.fpm-md :global(.md-marker) {
-		color: var(--ident-agent-fg);
+		color: var(--ident-fg);
 	}
 	.fpm-foot {
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
+		justify-content: flex-end;
 		padding: var(--space-3) var(--space-4);
 		border-top: var(--hairline) solid var(--border-subtle);
-	}
-	.fpm-foot__note {
-		font-family: var(--font-mono);
-		font-size: 10px;
-		color: var(--text-3);
-		flex: 1 1 auto;
-		min-width: 0;
 	}
 </style>

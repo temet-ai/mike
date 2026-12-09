@@ -29,6 +29,18 @@ fn same_machine(row: &LiveRun, me: &Machine) -> bool {
 }
 
 fn elsewhere(row: &LiveRun, overdue: bool) -> Verdict {
+    if row.machine_restarted {
+        return Verdict::Reconcile(format!(
+            "mike on {} restarted after the run started, so the run's process is gone",
+            row.host
+        ));
+    }
+    if row.machine_down {
+        return Verdict::Reconcile(format!(
+            "{} has stopped writing its heartbeat, so the run was interrupted",
+            row.host
+        ));
+    }
     if !overdue {
         return Verdict::Keep;
     }
@@ -102,6 +114,15 @@ pub(crate) async fn reconcile(
     persist: &PersistHandle,
     me: &Machine,
 ) -> Result<Vec<i64>, PersistError> {
+    Ok(settle(persist, me).await?.done)
+}
+
+pub(crate) struct Settled {
+    pub(crate) done: Vec<i64>,
+    pub(crate) kept: usize,
+}
+
+pub(crate) async fn settle(persist: &PersistHandle, me: &Machine) -> Result<Settled, PersistError> {
     let live = persist.web().live_wright_runs().await?;
     let now = Utc::now();
     let checks = Liveness {
@@ -121,8 +142,9 @@ pub(crate) async fn reconcile(
         }
         ids.push(row.id);
     }
+    let kept = live.len() - ids.len();
     if ids.is_empty() {
-        return Ok(ids);
+        return Ok(Settled { done: ids, kept });
     }
     let done = persist.web().reconcile_wright_runs(&ids, &reasons).await?;
     for id in &done {
@@ -131,5 +153,5 @@ pub(crate) async fn reconcile(
             "wright: reconciled an engineer run that did not record its end"
         );
     }
-    Ok(done)
+    Ok(Settled { done, kept })
 }

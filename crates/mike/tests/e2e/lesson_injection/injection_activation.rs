@@ -10,8 +10,8 @@ use wiremock::{Mock, MockServer};
 use test_db::TestDb;
 
 use super::support::{
-    body_with_working_dir, boot_proxy, create_project, insert_lesson, ok_response,
-    project_id_for_path, send_request,
+    body_with_working_dir, boot_proxy, create_project, insert_lesson, locate_project_at,
+    ok_response, project_id_of_location, send_request,
 };
 
 fn last_block_text(body: &Value) -> anyhow::Result<&str> {
@@ -44,16 +44,17 @@ async fn run_first_request_scenario(
     .await?;
 
     let project_id = create_project(pool, working_dir).await?;
+    locate_project_at(state, project_id, working_dir).await?;
     assert_eq!(
-        project_id_for_path(pool, working_dir).await?,
+        project_id_of_location(state, working_dir).await?,
         Some(project_id),
-        "the seeded lesson's project must be reachable by the path injection keys on"
+        "the seeded lesson's project must be reachable through the location injection keys on"
     );
 
     insert_lesson(pool, project_id, "correction", lesson_text, "daily").await?;
     mike::lesson_worker::refresh_lesson_cache(state).await;
 
-    let snap = state.injectable_lessons(working_dir);
+    let snap = state.injectable_lessons(Some(project_id));
     assert_eq!(snap.len(), 1, "snapshot must hold the seeded lesson");
     assert_eq!(snap[0].text, lesson_text);
 
@@ -88,62 +89,8 @@ async fn run_first_request_scenario(
     Ok(())
 }
 
-async fn run_legacy_and_canonical_scenario(
-    state: &AppState,
-    pool: &PgPool,
-    client: &reqwest::Client,
-    proxy_url: &str,
-    mock: &MockServer,
-) -> anyhow::Result<()> {
-    let working_dir = "/Users/tester/projects/split-key-demo";
-    let legacy_key = "projects/split-key-demo";
-    let canonical_lesson = "canonical row lesson: prefer make targets";
-    let legacy_lesson = "legacy row lesson: never edit the generated file";
-
-    let canonical_id = create_project(pool, working_dir).await?;
-    let legacy_id = create_project(pool, legacy_key).await?;
-    assert_ne!(
-        canonical_id, legacy_id,
-        "the split this test reproduces requires two distinct project rows"
-    );
-    insert_lesson(pool, canonical_id, "correction", canonical_lesson, "daily").await?;
-    insert_lesson(pool, legacy_id, "convention", legacy_lesson, "daily").await?;
-    mike::lesson_worker::refresh_lesson_cache(state).await;
-
-    let session = uuid::Uuid::new_v4().to_string();
-    send_request(
-        client,
-        proxy_url,
-        &session,
-        &body_with_working_dir(working_dir, "make targets and edit the generated file"),
-    )
-    .await?;
-
-    let received = mock
-        .received_requests()
-        .await
-        .ok_or_else(|| anyhow::anyhow!("wiremock recorded no requests"))?;
-    let forwarded: Value = serde_json::from_slice(
-        &received
-            .last()
-            .ok_or_else(|| anyhow::anyhow!("wiremock recorded no requests"))?
-            .body,
-    )?;
-    let text = last_block_text(&forwarded)?;
-
-    assert!(
-        text.contains(canonical_lesson),
-        "the canonical row's lesson must be injected, got: {text}"
-    );
-    assert!(
-        text.contains(legacy_lesson),
-        "the legacy-key row's lesson must be injected too, got: {text}"
-    );
-    Ok(())
-}
-
 #[tokio::test]
-async fn lessons_injected_first_request_and_from_legacy_and_canonical_rows() -> anyhow::Result<()> {
+async fn lessons_injected_on_the_first_request_in_a_located_project() -> anyhow::Result<()> {
     let mock = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
@@ -153,7 +100,7 @@ async fn lessons_injected_first_request_and_from_legacy_and_canonical_rows() -> 
 
     let Some(factory) = TestDb::bootstrap().await? else {
         eprintln!(
-            "MIKE_TEST_ADMIN_URL unset; skipping lessons_injected_first_request_and_from_legacy_and_canonical_rows"
+            "MIKE_TEST_ADMIN_URL unset; skipping lessons_injected_on_the_first_request_in_a_located_project"
         );
         return Ok(());
     };
@@ -176,7 +123,6 @@ async fn lessons_injected_first_request_and_from_legacy_and_canonical_rows() -> 
     let client = reqwest::Client::new();
 
     run_first_request_scenario(&state, &pool, &client, &proxy_url, &mock).await?;
-    run_legacy_and_canonical_scenario(&state, &pool, &client, &proxy_url, &mock).await?;
 
     shutdown.cancel();
     pool.close().await;

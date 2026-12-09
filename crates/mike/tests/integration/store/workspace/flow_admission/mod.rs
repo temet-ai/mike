@@ -11,6 +11,21 @@ use mike::store::persistence::workspace::RegisterWorkspaceSession;
 
 use crate::store::workspace::support::{shared_handle, unique};
 
+fn sighting(
+    handle: &mike::store::persistence::PersistHandle,
+    session_uuid: Uuid,
+    cwd: &str,
+) -> anyhow::Result<mike::store::persistence::session_tree::Sighting> {
+    Ok(handle
+        .sighting(
+            session_uuid,
+            mike::store::persistence::session_tree::SightedVia::Registration(
+                mike::workspace::RegisteredVia::Hook,
+            ),
+        )?
+        .with_cwd(Some(cwd)))
+}
+
 fn input(session_uuid: Uuid, cwd: &str) -> RegisterWorkspaceSession<'_> {
     RegisterWorkspaceSession {
         session_uuid,
@@ -63,7 +78,7 @@ async fn registration_reports_evidence_capture_already_admitted() -> anyhow::Res
     let cwd = unique("flow-admission-evidence");
 
     mike::store::persistence::id_resolvers::resolve_session_id(
-        handle.pool(),
+        &mut *handle.pool().acquire().await?,
         &session.to_string(),
         None,
         Some(1),

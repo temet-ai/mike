@@ -73,9 +73,9 @@
 			style="padding: 16px; background: var(--surface-base); display: flex; align-items: center; gap: 8px;"
 		>
 			<Sparkline {...args} />
-			<span style="font-size: 11px; color: var(--text-3);"
-				>flat — all values equal, sits at y=20 (bottom edge)</span
-			>
+			<span style="font-size: 11px; color: var(--text-3);">
+				flat — all values equal, sits at y=20 (bottom edge)
+			</span>
 		</div>
 	{/snippet}
 </Story>
@@ -86,9 +86,9 @@
 			style="padding: 16px; background: var(--surface-base); display: flex; align-items: center; gap: 8px;"
 		>
 			<Sparkline {...args} />
-			<span style="font-size: 11px; color: var(--text-3);"
-				>[0.001, 1000] — wide absolute scale, shape fills height</span
-			>
+			<span style="font-size: 11px; color: var(--text-3);">
+				[0.001, 1000] — wide absolute scale, shape fills height
+			</span>
 		</div>
 	{/snippet}
 </Story>
@@ -116,9 +116,9 @@
 			style="padding: 16px; background: var(--surface-base); display: flex; align-items: center; gap: 8px;"
 		>
 			<Sparkline {...args} />
-			<span style="font-size: 11px; color: var(--text-3);"
-				>kpi=true — 60×16px with margin-top 4px</span
-			>
+			<span style="font-size: 11px; color: var(--text-3);">
+				kpi=true — 60×16px with margin-top 4px
+			</span>
 		</div>
 	{/snippet}
 </Story>

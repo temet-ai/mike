@@ -134,9 +134,8 @@
 		const badge = canvasElement.querySelector('.sab-category-badge');
 		await expect(badge).toHaveTextContent(/justifying shortcuts/i);
 
-		const checkName = canvasElement.querySelector('.sab-analyzer');
-		await expect(checkName).toHaveTextContent(/justifying shortcuts/i);
-		await expect(checkName?.textContent).not.toMatch(/_analyzer/i);
+		// The check name only repeats the category badge here, so it is left out.
+		await expect(canvasElement.querySelector('.sab-analyzer')).not.toBeInTheDocument();
 
 		const reqLink = canvas.getByRole('link', { name: /Go to request #42/i });
 		await expect(reqLink).toBeInTheDocument();

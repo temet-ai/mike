@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+
+use crate::state_store::{MemoKind, MemoView, Read};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
@@ -23,12 +25,12 @@ pub struct FleetArgs {
     pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,
     pub llm: OpenRouterClient,
     pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: crate::mike_state::InForce,
     pub config: SteererConfig,
     pub shutdown: CancellationToken,
     pub remote_control_streams: crate::proxy::remote_control::ReplyStreams,
     pub injection_gate: Arc<crate::injection::InjectionGate>,
-    pub settings: crate::settings::SharedSettingsOverlay,
+    pub settings: crate::mike_state::InForce,
     pub live_config: Option<Arc<crate::config::live::LiveConfig>>,
 }
 
@@ -39,12 +41,12 @@ pub struct FleetCtx {
     pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,
     pub llm: OpenRouterClient,
     pub key_slot: crate::llm::key::OpenRouterKeySlot,
-    pub toggles: Arc<ArcSwap<crate::feature_toggles::FeatureToggles>>,
+    pub toggles: crate::mike_state::InForce,
     pub config: SteererConfig,
     pub shutdown: CancellationToken,
     pub remote_control_streams: crate::proxy::remote_control::ReplyStreams,
     pub injection_gate: Arc<crate::injection::InjectionGate>,
-    pub settings: crate::settings::SharedSettingsOverlay,
+    pub settings: crate::mike_state::InForce,
 }
 
 impl FleetCtx {
@@ -58,12 +60,35 @@ impl FleetCtx {
     }
 }
 
+static DEBOUNCE: MemoView<u32> = MemoView::new(MemoKind::SteerDebounce);
+
 #[derive(Debug, Default)]
 pub struct DebounceLedger {
     suppressed_topics: HashMap<String, u32>,
+    owner: Option<(String, i64)>,
 }
 
 impl DebounceLedger {
+    pub fn load(session_id: &str, steerer_id: i64) -> Option<Self> {
+        let Read::Known(entries) = DEBOUNCE.entries(session_id) else {
+            return None;
+        };
+        let prefix = format!("{steerer_id}:");
+        let suppressed_topics = entries
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(subkey, left)| {
+                subkey
+                    .strip_prefix(&prefix)
+                    .map(|topic| (topic.to_owned(), *left))
+            })
+            .collect();
+        Some(Self {
+            suppressed_topics,
+            owner: Some((session_id.to_owned(), steerer_id)),
+        })
+    }
+
     pub fn check_and_record_fire(&mut self, topic: &str, debounce_turns: u32) -> bool {
         if let Some(remaining) = self.suppressed_topics.get(topic)
             && *remaining > 0
@@ -72,10 +97,12 @@ impl DebounceLedger {
         }
         self.suppressed_topics
             .insert(topic.to_owned(), debounce_turns);
+        self.save(topic);
         true
     }
 
     pub fn tick(&mut self) {
+        let topics: Vec<String> = self.suppressed_topics.keys().cloned().collect();
         self.suppressed_topics.retain(|_, remaining| {
             if *remaining == 0 {
                 false
@@ -84,11 +111,48 @@ impl DebounceLedger {
                 true
             }
         });
+        for topic in topics {
+            self.save(&topic);
+        }
     }
 
     pub fn allow_retry(&mut self) {
         self.suppressed_topics.remove("_");
+        self.save("_");
     }
+
+    fn save(&self, topic: &str) {
+        let Some((session_id, steerer_id)) = &self.owner else {
+            return;
+        };
+        let subkey = format!("{steerer_id}:{topic}");
+        match self.suppressed_topics.get(topic) {
+            Some(left) => DEBOUNCE.put(session_id, &subkey, *left, None),
+            None => DEBOUNCE.delete(session_id, &subkey),
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn forget_debounce(session_id: &str) {
+    if let Read::Known(Some(entries)) = DEBOUNCE.entries(session_id) {
+        for (subkey, _) in entries {
+            DEBOUNCE.delete(session_id, &subkey);
+        }
+    }
+}
+
+pub fn ledger_for<'m>(
+    debounce: &'m mut HashMap<(String, i64), DebounceLedger>,
+    session_id: &str,
+    steerer_id: i64,
+) -> Option<&'m mut DebounceLedger> {
+    let ledger = DebounceLedger::load(session_id, steerer_id)?;
+    let slot = debounce
+        .entry((session_id.to_owned(), steerer_id))
+        .or_default();
+    *slot = ledger;
+    Some(slot)
 }
 
 #[derive(Debug, Default)]

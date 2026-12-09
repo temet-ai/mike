@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { ApiError } from '$lib/api';
 	import { patchSetting } from '$lib/api/settings';
@@ -7,7 +7,7 @@
 	import type { ScheduledJob, ScheduledJobsResponse } from '$lib/api/scheduledJobs';
 	import SectionCard from '$lib/components/detail/SectionCard.svelte';
 	import type { Segment } from './jobClock';
-	import { localClock } from './jobClock';
+	import { SAST_ZONE, localClock, zoneName } from './jobClock';
 	import ScheduledJobRow from './ScheduledJobRow.svelte';
 	import ScheduledJobsAxis from './ScheduledJobsAxis.svelte';
 	import { groupJobs, isBusy, rowView } from './scheduledJobs';
@@ -23,7 +23,7 @@
 		setEnabled?: (key: string, on: boolean) => Promise<void>;
 		/** How often to refresh while a job is queued or running. */
 		busyPollMs?: number;
-		/** The zone the local clock shows; the browser's by default. */
+		/** The zone every time shows in; South African time by default. */
 		timeZone?: string;
 	}
 
@@ -36,7 +36,7 @@
 			await patchSetting(key, on, 'Scheduled jobs panel on Home');
 		},
 		busyPollMs = 2_000,
-		timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+		timeZone = SAST_ZONE
 	}: Props = $props();
 
 	const NOT_ACCEPTED = 'The proxy did not accept the request.';
@@ -61,7 +61,7 @@
 	const groups = $derived(groupJobs(jobs));
 	const stale = $derived(
 		refreshFailed && lastGoodAt !== null
-			? `not refreshed since ${localClock(lastGoodAt, timeZone)}`
+			? `not refreshed since ${localClock(lastGoodAt, timeZone)} ${zoneName(timeZone, lastGoodAt)}`
 			: null
 	);
 
@@ -78,13 +78,16 @@
 		}
 	}
 
-	/** Rows that need a look are open on the first load only; a later poll never opens one. */
+	/** The first row that needs a look is open on the first load only; a later poll never opens one. */
 	function seedOpen(next: ScheduledJobsResponse): void {
 		if (seeded) return;
 		seeded = true;
 		for (const job of next.jobs) {
 			const ctx = { queued: false, machineUuid: next.machine_uuid, now, timeZone };
-			if (rowView(job, ctx).attention) openIds.add(job.id);
+			if (rowView(job, ctx).attention) {
+				openIds.add(job.id);
+				break;
+			}
 		}
 	}
 
@@ -110,6 +113,15 @@
 		}
 		arm();
 	}
+
+	// A link to /#scheduled-jobs lands before the panel exists, so the browser finds no target.
+	// Scroll once, when the first jobs have rendered.
+	let scrolledToHash = false;
+	$effect(() => {
+		if (scrolledToHash || jobs.length === 0 || window.location.hash !== '#scheduled-jobs') return;
+		scrolledToHash = true;
+		void tick().then(() => document.getElementById('scheduled-jobs')?.scrollIntoView());
+	});
 
 	onMount(() => {
 		alive = true;
@@ -158,18 +170,17 @@
 </script>
 
 {#if jobs.length > 0}
-	<div data-slot="scheduled-jobs">
+	<div data-slot="scheduled-jobs" id="scheduled-jobs">
 		<SectionCard
 			title="Scheduled jobs"
-			description="What mike runs on a timer, and when. The nightly learning jobs run in order, each after the one before it."
 			titleTooltip="Each bar is the window in which a job may start; the line under it is its last run. Run now starts one right away; the switch stops or resumes its schedule."
 		>
 			{#snippet headerActions()}
 				{#if response?.machine_name}
-					<span class="sj-machine" data-slot="scheduled-jobs-machine"
-						>{response.machine_name}{#if stale}
-							<span class="sj-stale" data-slot="scheduled-jobs-stale"> · {stale}</span>{/if}</span
-					>
+					<span class="sj-machine" data-slot="scheduled-jobs-machine">
+						{response.machine_name}{#if stale}
+							<span class="sj-stale" data-slot="scheduled-jobs-stale"> · {stale}</span>{/if}
+					</span>
 				{/if}
 			{/snippet}
 			<div class="sj-wrap">
@@ -219,7 +230,8 @@
 		container-type: inline-size;
 	}
 	.sj-list {
-		--sj-cols: minmax(10rem, 15rem) 8.5rem minmax(14rem, 1fr) 12rem 2.25rem 7.5rem;
+		--sj-cols: minmax(10rem, 15rem) minmax(8.5rem, min-content) minmax(14rem, 1fr) 12rem 2.25rem
+			7.5rem;
 		position: relative;
 		padding-inline: var(--space-3);
 	}

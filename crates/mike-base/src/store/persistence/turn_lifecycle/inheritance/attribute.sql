@@ -1,12 +1,19 @@
 WITH RECURSIVE parents AS NOT MATERIALIZED (
-    SELECT * FROM memory.request_dispatch_parents
+    -- Only a parent in the request's own session (#619, #637): a session started with
+    -- spawn_session links every request to the spawning call in the other session, which
+    -- must neither give a turn nor make an agent's own dispatch link look ambiguous.
+    SELECT p.request_id, p.parent_request_id
+    FROM memory.request_dispatch_parents p
+    JOIN requests.requests child ON child.id = p.request_id
+    JOIN requests.requests parent ON parent.id = p.parent_request_id
+    WHERE parent.session_id = child.session_id
 ), targets AS (
     SELECT r.id, r.session_id
     FROM requests.requests r
     JOIN requests.turn_origins o ON o.id = r.turn_origin_id
     WHERE r.operator_turn_id IS NULL
       AND r.id = ANY($1::bigint[])
-      AND o.code = 'subagent'
+      AND (o.code IN ('subagent', 'workflow_subagent') OR r.claude_code_agent_id IS NOT NULL)
 ), ancestry AS (
     SELECT id AS request_id, id AS ancestor_id, session_id FROM targets
     UNION
@@ -30,6 +37,9 @@ WITH RECURSIVE parents AS NOT MATERIALIZED (
         SELECT count(*) AS count FROM parents WHERE request_id = r.id
     ) links
     WHERE r.operator_turn_id IS NULL
+      -- A worker request with an agent id waits for its dispatch instead of taking the
+      -- turn open at its time (#637): a background agent outlives its dispatching turn.
+      AND r.claude_code_agent_id IS NULL
       AND (start.created_at, start.id) <= (r.created_at, r.id)
       AND links.count = 0
     ORDER BY r.id, start.created_at DESC, start.id DESC

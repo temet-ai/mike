@@ -13,16 +13,18 @@ use super::prompt_turn;
 use super::registration;
 use super::run_seat;
 use super::runner::Runner;
+use crate::launch::codex::interactive;
 use crate::launch::{
     AssembleOptions, BackendId, ChannelCheck, LaunchError, LaunchOutput, LaunchSpec, OpenRequest,
     Placement, SplitLaunchArgs, Surface, WorktreeKind, brief, split_launch_args, worktree,
 };
+use crate::runtime::RuntimeKind;
 
 pub const MCP_MISSING: &str = "mike_mcp_missing";
 
 #[derive(Debug)]
 pub struct OpenFailure {
-    pub output: Option<LaunchOutput>,
+    pub output: Option<Box<LaunchOutput>>,
     pub error: LaunchError,
 }
 
@@ -97,10 +99,10 @@ pub async fn execute(
 
 pub fn fail(output: LaunchOutput, error: LaunchError, reason: &str) -> OpenFailure {
     OpenFailure {
-        output: Some(LaunchOutput {
+        output: Some(Box::new(LaunchOutput {
             reason: Some(reason.to_string()),
             ..output
-        }),
+        })),
         error,
     }
 }
@@ -132,7 +134,7 @@ fn strip_no_trust(tokens: Vec<String>) -> (Vec<String>, bool) {
 fn take_folder(split: &mut SplitLaunchArgs) -> Result<String, LaunchError> {
     if split.claude_args.is_empty() || split.claude_args[0].starts_with('-') {
         return Err(LaunchError::Usage(
-            "the folder must come first: mike spawn open <folder> [spawn flags] [claude args...]"
+            "the folder must come first: mike spawn open <folder> [spawn flags] [runtime args...]"
                 .into(),
         ));
     }
@@ -185,9 +187,14 @@ pub async fn prepare(
         let files = worktree::carry_over_files(runner.config.worktree_config.as_deref());
         open_gates::report_carry_over(&worktree::carry_over(main_root, &folder, &files));
     }
-    let target = open_gates::trust_gate(runner, &folder, &split, no_trust, &output).await?;
-    super::mcp_preflight::apply(runner, &folder, &mut split)
-        .map_err(|e| fail(output.clone(), e, MCP_MISSING))?;
+    let target = if split.runtime == RuntimeKind::Codex {
+        crate::launch::trust::trust_target(&folder).await
+    } else {
+        let target = open_gates::trust_gate(runner, &folder, &split, no_trust, &output).await?;
+        super::mcp_preflight::apply(runner, &folder, &mut split)
+            .map_err(|e| fail(output.clone(), e, MCP_MISSING))?;
+        target
+    };
     open_gates::surface_cap(runner, &output).await?;
     let prompt = match &split.prompt_file {
         Some(source) => Some(
@@ -207,6 +214,9 @@ pub async fn prepare(
 }
 
 pub fn with_operator_args(mut split: SplitLaunchArgs, operator: &[String]) -> SplitLaunchArgs {
+    if split.runtime == RuntimeKind::Codex {
+        return split;
+    }
     let mut args = operator.to_vec();
     args.append(&mut split.claude_args);
     split.claude_args = args;
@@ -223,9 +233,11 @@ pub async fn start(runner: &Runner<'_>, p: Prepared) -> Result<Started, OpenFail
         .await
         .map_err(|error| fail(p.output.clone(), error, "fleet_admission"))?;
     let mut split = with_operator_args(p.split.clone(), &runner.config.claude_args);
-    crate::launch::seat::before_open(&runner.ledger, &mut split)
-        .await
-        .map_err(|e| fail(p.output.clone(), e, "fleet_settings"))?;
+    if split.runtime == RuntimeKind::Claude {
+        crate::launch::seat::before_open(&runner.ledger, &mut split)
+            .await
+            .map_err(|e| fail(p.output.clone(), e, "fleet_settings"))?;
+    }
     let opts = AssembleOptions {
         program: "claude".to_string(),
         proxy: runner.proxy.as_ref(),
@@ -236,15 +248,21 @@ pub async fn start(runner: &Runner<'_>, p: Prepared) -> Result<Started, OpenFail
     };
     let mut spec = LaunchSpec::assemble(split, p.prompt.clone(), &opts)
         .map_err(|e| fail(p.output.clone(), e, "usage"))?;
-    let prompt_in_argv = runner.backend.capabilities().prompt_in_argv;
+    if spec.flags.runtime == RuntimeKind::Codex {
+        interactive::prepare(runner, &mut spec)
+            .await
+            .map_err(|error| fail(p.output.clone(), error, "codex_setup"))?;
+    }
+    let prompt_in_argv =
+        spec.flags.runtime == RuntimeKind::Codex || runner.backend.capabilities().prompt_in_argv;
     let mut delivery = Delivery::split(&spec, prompt_in_argv);
     let placed = run_seat::resolve(runner, &p.split).await;
     let launch_id = open_record::record_start(runner, &p, &spec, &delivery).await;
-    if admission.is_some() && launch_id.is_none() {
+    if (admission.is_some() || spec.flags.runtime == RuntimeKind::Codex) && launch_id.is_none() {
         return Err(fail(
             p.output,
             LaunchError::Failed(
-                "fleet launch was not durably recorded; no backend open was attempted".into(),
+                "launch was not durably recorded; no backend open was attempted".into(),
             ),
             "fleet_ledger_unavailable",
         ));
@@ -319,20 +337,19 @@ pub async fn finish(runner: &Runner<'_>, started: Started) -> OpenResult {
     if let Err(error) = record_opened(runner, admission, launch_id, &request, &surface).await {
         record_unconfirmed(runner, launch_id, &error).await;
         return Err(OpenFailure {
-            output: Some(opened_output(output, &spec, &surface, &delivery)),
+            output: Some(Box::new(opened_output(output, &spec, &surface, &delivery))),
             error,
         });
     }
-    if let Some(session) = spec.session {
-        registration::register_opened_surface(
-            runner.inspect_addr.as_deref(),
-            session,
-            &request.folder,
-            repo_root.as_deref(),
-            surface.pid,
-        )
-        .await;
+    if spec.flags.runtime == RuntimeKind::Codex {
+        let output = interactive::opened(output, &spec, &surface);
+        runner
+            .ledger
+            .record_outcome(launch_id, &success_outcome(&output, false))
+            .await;
+        return Ok(output);
     }
+    register_surface(runner, &spec, &request, repo_root.as_deref(), &surface).await;
     let mut output = opened_output(output, &spec, &surface, &delivery);
     let captured = request.env.contains_key("HTTPS_PROXY");
     prompt_turn::confirm_from_capture(&runner.ledger, watch.as_ref(), captured, &mut output).await;
@@ -368,10 +385,29 @@ pub async fn finish(runner: &Runner<'_>, started: Started) -> OpenResult {
     if unconfirmed {
         return Err(OpenFailure {
             error: delivery::unconfirmed_error(&output, &surface),
-            output: Some(output),
+            output: Some(Box::new(output)),
         });
     }
     Ok(output)
+}
+
+async fn register_surface(
+    runner: &Runner<'_>,
+    spec: &LaunchSpec,
+    request: &OpenRequest,
+    repo_root: Option<&Path>,
+    surface: &Surface,
+) {
+    if let Some(session) = spec.session {
+        registration::register_opened_surface(
+            runner.inspect_addr.as_deref(),
+            session,
+            &request.folder,
+            repo_root,
+            surface.pid,
+        )
+        .await;
+    }
 }
 
 async fn record_opened(

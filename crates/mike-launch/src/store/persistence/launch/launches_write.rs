@@ -1,5 +1,6 @@
 use super::{LaunchOutcome, LaunchSurfaceRefs, NewLaunch};
-use crate::store::persistence::PersistError;
+use crate::session_state::EndReason;
+use crate::store::persistence::{PersistError, PersistHandle};
 
 fn missing_launch(id: i64, step: &str) -> PersistError {
     PersistError::DataInvariant(format!(
@@ -100,6 +101,17 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         reason: &str,
         process_exited: Option<bool>,
     ) -> Result<(), PersistError> {
+        self.record_launch_closed_ending(id, reason, process_exited, EndReason::LaunchClosed)
+            .await
+    }
+
+    pub async fn record_launch_closed_ending(
+        self,
+        id: i64,
+        reason: &str,
+        process_exited: Option<bool>,
+        end: EndReason,
+    ) -> Result<(), PersistError> {
         crate::metrics::time_db("launch_record_launch_closed", async move {
             let run_id: Option<Option<String>> =
                 sqlx::query_scalar("SELECT run_id FROM launch.launches WHERE id = $1")
@@ -109,19 +121,39 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             let run_id = run_id.ok_or_else(|| missing_launch(id, "close"))?;
             if let Some(run_id) = run_id.filter(|run| run.starts_with("fleet-")) {
                 return self
-                    .record_fleet_launch_closure(id, &run_id, reason, process_exited)
+                    .record_fleet_launch_closure_ending(id, &run_id, reason, process_exited, end)
                     .await;
             }
+            let mut tx = self.pool.begin().await?;
+            lock_launch_sessions(&mut tx, id).await?;
             let hit = sqlx::query_file_scalar!(
                 "src/store/persistence/launch/record_launch_closed.sql",
                 id,
                 reason,
                 process_exited,
+                end.as_str(),
             )
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await?;
+            tx.commit().await?;
             hit.map(|_| ()).ok_or_else(|| missing_launch(id, "close"))
         })
         .await
     }
+}
+
+pub(super) async fn lock_launch_sessions(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    launch_id: i64,
+) -> Result<(), PersistError> {
+    let sessions = sqlx::query_scalar!(
+        "SELECT s.id
+           FROM launch.launches l
+           JOIN sessions.sessions s ON s.session_uuid = l.session_uuid
+          WHERE l.id = $1",
+        launch_id,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    PersistHandle::lock_sessions(tx, &sessions).await
 }

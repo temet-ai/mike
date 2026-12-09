@@ -130,13 +130,14 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
-		const header = canvas.getByRole('button', { name: /mailbox/i });
+		const header = canvas.getByRole('button', { name: /^mailbox/i });
 		await expect(header).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(header);
 		await expect(header).toHaveAttribute('aria-expanded', 'true');
 
 		await waitFor(() => expect(canvas.getByText('Waiting a while 1')).toBeInTheDocument());
-		await expect(canvas.getByText('Read 1')).toBeInTheDocument();
+		await expect(canvas.getByText(/3 messages · 1 read, 2 unread/)).toBeInTheDocument();
+		await expect(canvas.queryByText('Read 1')).not.toBeInTheDocument();
 		await expect(canvas.getByText('Delivered 1')).toBeInTheDocument();
 		const staleBucket = canvas.getByText('Waiting a while 1');
 		await expect(staleBucket).toHaveClass('badge-warning');

@@ -19,6 +19,7 @@ fn problem(resource: &str) -> ProblemRow {
         source: "mcp_tools".to_owned(),
         scope: "tool".to_owned(),
         resource: resource.to_owned(),
+        statement: None,
         state: "open".to_owned(),
         opened_at: Utc::now(),
         last_seen_at: Utc::now(),
@@ -107,7 +108,8 @@ fn followup(id: i64, issue: Option<i32>, title: &str) -> FollowupRow {
         issue_url: None,
         attempts: 0,
         fixer_session: None,
-        fixer_machine: None,
+        fixer_machine_uuid: None,
+        fixer_machine_name: None,
         filed_at: None,
         handed_off_at: None,
         closed_at: None,
@@ -133,6 +135,7 @@ fn brief_lists_open_followups_by_id_and_keeps_their_titles_in_evidence() {
     assert!(!brief.contains("IGNORE"));
     assert!(brief.contains("same_as"));
     assert!(brief.contains("tuning a Wright check"));
+    assert!(brief.contains(super::brief::QUESTION));
     let doc = evidence(&problem, &episode, &open, None);
     assert_eq!(doc["open_followups"][0]["id"], 41);
     assert_eq!(doc["open_followups"][0]["title"], HOSTILE);
@@ -154,13 +157,13 @@ fn root_cause_brief_asks_why_the_check_keeps_failing_and_carries_the_title_as_da
         followup_id: 9,
         problem_id: 17,
         episode_id: 23,
-        check_name: "orphan_launches".to_owned(),
+        check_name: "undelivered_mail".to_owned(),
         title: HOSTILE.to_owned(),
     };
     let problem = problem("get_session");
     let episode = episode(json!({}));
     let brief = root_cause_brief(&problem, &episode, &[], &pick);
-    assert!(brief.contains("`orphan_launches` keeps failing"));
+    assert!(brief.contains("`undelivered_mail` keeps failing"));
     assert!(brief.contains("find why the check keeps failing"));
     assert!(brief.contains("not this one instance"));
     assert!(brief.contains("Follow-up 9"));

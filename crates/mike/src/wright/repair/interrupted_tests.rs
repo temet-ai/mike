@@ -51,7 +51,7 @@ async fn shutdown_during_a_failed_engineer_run_leaves_the_repair_editing() -> an
     let (_, finding) = bench.defect().await?;
     bench.ctx.shutdown.cancel();
 
-    let report = tick(&bench.ctx, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
     assert!(matches!(report.attempted, Some((_, AttemptEnd::Ended))));
     assert_eq!(bench.repair_of(finding).await?.state, states::EDITING);
     assert_eq!(
@@ -78,14 +78,14 @@ async fn recovery_leaves_batched_fixes_alone_and_resets_only_the_interrupted_fix
         anyhow::bail!("expected two findings");
     };
 
-    let report = tick(&bench.ctx, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
     assert_eq!(
         report.attempted.map(|(_, end)| end),
         Some(AttemptEnd::Batched)
     );
     let head = sh(&bench.batch_dir(), &["rev-parse", "HEAD"])?;
     bench.ctx.shutdown.cancel();
-    let report = tick(&bench.ctx, true).await?;
+    let report = tick(&bench.ctx, true, true).await?;
     assert!(matches!(report.attempted, Some((_, AttemptEnd::Ended))));
     assert_eq!(bench.repair_of(second).await?.state, states::EDITING);
     assert_eq!(
@@ -133,7 +133,7 @@ async fn repair_interrupted_while_editing_is_settled_and_the_finding_is_repaired
     assert!(interrupted_flag(&bench, first.id).await?);
     assert_eq!(sh(&bench.batch_dir(), &["status", "--porcelain"])?, "");
 
-    let again = tick(&bench.ctx, true).await?;
+    let again = tick(&bench.ctx, true, true).await?;
     assert!(
         matches!(again.attempted, Some((_, AttemptEnd::Batched))),
         "{again:?}"
@@ -203,5 +203,23 @@ async fn finding_with_a_repair_that_ended_for_its_own_reasons_is_not_claimed_aga
             .is_empty()
     );
     assert_eq!(repairs_of(&bench, finding).await?.len(), 1);
+    bench.cleanup().await
+}
+
+#[tokio::test]
+async fn repair_waiting_with_a_live_fixer_is_false_so_investigations_go_on() -> anyhow::Result<()> {
+    let bench = Bench::boot(WritesFiles::new(&[])).await?;
+    bench.defect().await?;
+    let web = bench.ctx.persist.web();
+    assert!(web.wright_repair_waiting().await?);
+    sqlx::query(
+        "WITH m AS (INSERT INTO projects.machines (machine_uuid, name) VALUES (gen_random_uuid(), 'omit') RETURNING machine_uuid)
+         INSERT INTO wright.followups (kind, title, body, state, issue_number, fixer_session, fixer_machine_uuid, handed_off_at)
+         SELECT 'code_defect', 'live fixer', 'a fixer holds the day worktree', 'handed_off', 9001, $1, m.machine_uuid, now() FROM m",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .execute(bench.ctx.persist.pool())
+    .await?;
+    assert!(!web.wright_repair_waiting().await?);
     bench.cleanup().await
 }

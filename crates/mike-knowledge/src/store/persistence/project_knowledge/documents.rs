@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -24,6 +24,29 @@ pub struct MachineSourceInput {
 pub struct RegisteredSource {
     pub source_uuid: Uuid,
     pub generation: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceOwner {
+    Location(Uuid),
+    Machine(Uuid),
+}
+
+impl SourceOwner {
+    pub fn uuid(self) -> Uuid {
+        match self {
+            Self::Location(uuid) | Self::Machine(uuid) => uuid,
+        }
+    }
+}
+
+impl std::fmt::Display for SourceOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Location(uuid) => write!(f, "location {uuid}"),
+            Self::Machine(uuid) => write!(f, "machine {uuid}"),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -72,142 +95,6 @@ impl ScanInput {
 }
 
 impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
-    pub async fn register_knowledge_source(
-        self,
-        input: &SourceInput,
-    ) -> Result<Value, PersistError> {
-        let registered = self
-            .register_knowledge_sources(std::slice::from_ref(input))
-            .await?
-            .pop()
-            .flatten()
-            .ok_or_else(|| invalid("Source name already refers to a different root"))?;
-        Ok(json!({"source_uuid": registered.source_uuid, "generation": registered.generation}))
-    }
-
-    pub async fn register_knowledge_sources(
-        self,
-        inputs: &[SourceInput],
-    ) -> Result<Vec<Option<RegisteredSource>>, PersistError> {
-        if inputs
-            .iter()
-            .any(|input| input.name.trim().is_empty() || input.root_path.trim().is_empty())
-        {
-            return Err(invalid("Source name and root path must not be empty"));
-        }
-        let locations: Vec<Uuid> = inputs.iter().map(|input| input.location_uuid).collect();
-        let names: Vec<String> = inputs.iter().map(|input| input.name.clone()).collect();
-        let roots: Vec<String> = inputs.iter().map(|input| input.root_path.clone()).collect();
-        sqlx::query!(
-            "UPDATE memory.knowledge_sources s SET root_path = x.root_path
-               FROM unnest($1::uuid[], $2::text[], $3::text[]) AS x(location_uuid, name, root_path)
-              WHERE s.location_uuid = x.location_uuid AND s.name = x.name
-                AND s.root_path <> x.root_path",
-            &locations,
-            &names,
-            &roots
-        )
-        .execute(self.pool())
-        .await?;
-        let rows = sqlx::query!(
-            r#"WITH input AS (
-                   SELECT x.ord, x.location_uuid, x.name, x.root_path
-                     FROM unnest($1::uuid[], $2::text[], $3::text[])
-                          WITH ORDINALITY AS x(location_uuid, name, root_path, ord)
-               ), inserted AS (
-                   INSERT INTO memory.knowledge_sources(location_uuid, name, root_path)
-                   SELECT location_uuid, name, root_path FROM input ORDER BY ord
-                   ON CONFLICT (location_uuid, name) DO SELECT
-                   RETURNING location_uuid, name, source_uuid, generation, root_path
-               )
-               SELECT i.ord AS "ord!", n.source_uuid AS "source_uuid!", n.generation AS "generation!"
-                 FROM input i
-                 JOIN inserted n ON n.location_uuid = i.location_uuid AND n.name = i.name
-                                AND n.root_path = i.root_path"#,
-            &locations,
-            &names,
-            &roots
-        )
-        .fetch_all(self.pool())
-        .await?;
-        let mut registered: Vec<Option<RegisteredSource>> =
-            std::iter::repeat_with(|| None).take(inputs.len()).collect();
-        for row in rows {
-            let slot = usize::try_from(row.ord - 1)
-                .ok()
-                .and_then(|index| registered.get_mut(index))
-                .ok_or_else(|| invalid("Source registration answered an unknown position"))?;
-            *slot = Some(RegisteredSource {
-                source_uuid: row.source_uuid,
-                generation: row.generation,
-            });
-        }
-        Ok(registered)
-    }
-
-    pub async fn register_machine_knowledge_sources(
-        self,
-        inputs: &[MachineSourceInput],
-    ) -> Result<Vec<Option<RegisteredSource>>, PersistError> {
-        if inputs
-            .iter()
-            .any(|input| input.name.trim().is_empty() || input.root_path.trim().is_empty())
-        {
-            return Err(invalid("Source name and root path must not be empty"));
-        }
-        let machines: Vec<Uuid> = inputs.iter().map(|input| input.machine_uuid).collect();
-        let names: Vec<String> = inputs.iter().map(|input| input.name.clone()).collect();
-        let roots: Vec<String> = inputs.iter().map(|input| input.root_path.clone()).collect();
-        let rows = sqlx::query!(
-            r#"WITH input AS (
-                   SELECT x.ord, x.machine_uuid, x.name, x.root_path
-                     FROM unnest($1::uuid[], $2::text[], $3::text[])
-                          WITH ORDINALITY AS x(machine_uuid, name, root_path, ord)
-               ), adopted AS (
-                   UPDATE memory.knowledge_sources s
-                      SET machine_uuid = i.machine_uuid
-                     FROM input i
-                    WHERE s.machine_uuid IS NULL AND s.location_uuid IS NULL
-                      AND s.name = i.name AND s.root_path = i.root_path
-                      AND NOT EXISTS (SELECT 1 FROM memory.knowledge_sources o
-                                       WHERE o.machine_uuid = i.machine_uuid AND o.name = i.name)
-                   RETURNING s.machine_uuid, s.name, s.source_uuid, s.generation, s.root_path
-               ), inserted AS (
-                   INSERT INTO memory.knowledge_sources(machine_uuid, name, root_path)
-                   SELECT i.machine_uuid, i.name, i.root_path FROM input i
-                    WHERE NOT EXISTS (SELECT 1 FROM adopted a
-                                       WHERE a.machine_uuid = i.machine_uuid AND a.name = i.name)
-                    ORDER BY i.ord
-                   ON CONFLICT (machine_uuid, name) WHERE machine_uuid IS NOT NULL DO SELECT
-                   RETURNING machine_uuid, name, source_uuid, generation, root_path
-               ), registered AS (
-                   SELECT * FROM adopted UNION ALL SELECT * FROM inserted
-               )
-               SELECT i.ord AS "ord!", n.source_uuid AS "source_uuid!", n.generation AS "generation!"
-                 FROM input i
-                 JOIN registered n ON n.machine_uuid = i.machine_uuid AND n.name = i.name
-                                AND n.root_path = i.root_path"#,
-            &machines,
-            &names,
-            &roots
-        )
-        .fetch_all(self.pool())
-        .await?;
-        let mut registered: Vec<Option<RegisteredSource>> =
-            std::iter::repeat_with(|| None).take(inputs.len()).collect();
-        for row in rows {
-            let slot = usize::try_from(row.ord - 1)
-                .ok()
-                .and_then(|index| registered.get_mut(index))
-                .ok_or_else(|| invalid("Source registration answered an unknown position"))?;
-            *slot = Some(RegisteredSource {
-                source_uuid: row.source_uuid,
-                generation: row.generation,
-            });
-        }
-        Ok(registered)
-    }
-
     pub async fn ingest_knowledge_scan(
         self,
         source: Uuid,
@@ -258,6 +145,51 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         tx.commit().await?;
         Ok(serde_json::json!({"generation": generation + 1,
             "documents": input.documents.len(), "revisions_written": changed}))
+    }
+}
+
+impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
+    /// Records the fingerprint of the document set an ingest produced at
+    /// `generation`, so a later scan of the same set can skip the ingest.
+    pub async fn record_scan_fingerprint(
+        self,
+        source: Uuid,
+        generation: i64,
+        fingerprint: &str,
+    ) -> Result<(), PersistError> {
+        sqlx::query!(
+            "UPDATE memory.knowledge_sources
+                SET scan_fingerprint = $3, scan_fingerprint_generation = $2
+              WHERE source_uuid = $1 AND generation = $2",
+            source,
+            generation,
+            fingerprint
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Whether the source's last recorded ingest, at `generation`, had this
+    /// fingerprint.
+    pub async fn scan_fingerprint_matches(
+        self,
+        source: Uuid,
+        generation: i64,
+        fingerprint: &str,
+    ) -> Result<bool, PersistError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM memory.knowledge_sources
+                  WHERE source_uuid = $1
+                    AND scan_fingerprint_generation = $2
+                    AND scan_fingerprint = $3) AS "matches!""#,
+            source,
+            generation,
+            fingerprint
+        )
+        .fetch_one(self.pool())
+        .await?)
     }
 }
 

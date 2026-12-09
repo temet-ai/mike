@@ -12,6 +12,10 @@ pub fn limits(rate: u32, ceiling: u32, shares: RoleShares) -> LimiterLimits {
     }
 }
 
+fn in_force_with(settings: SettingsOverlay) -> crate::mike_state::InForce {
+    crate::mike_state::InForce::new(crate::feature_toggles::FeatureToggles::default(), settings)
+}
+
 pub fn admit_n(limiter: &CallLimiter, role: LlmRole, attempts: u32, now: Instant) -> u32 {
     (0..attempts)
         .filter(|_| limiter.admit_at(role, None, now).is_ok())
@@ -105,6 +109,7 @@ fn role_inside_its_share_is_never_refused_while_another_role_saturates() {
         lesson_relations: 5,
         lesson_proposer: 0,
         decision: 0,
+        side_call: 0,
         eval: 0,
         other: 0,
     });
@@ -130,6 +135,7 @@ fn role_saturating_the_shared_pool_cannot_touch_reserved_slots() {
         lesson_relations: 5,
         lesson_proposer: 0,
         decision: 0,
+        side_call: 0,
         eval: 0,
         other: 0,
     });
@@ -154,6 +160,7 @@ fn borrowed_capacity_is_reclaimed_when_the_window_rolls() {
         lesson_relations: 5,
         lesson_proposer: 0,
         decision: 0,
+        side_call: 0,
         eval: 0,
         other: 0,
     });
@@ -180,6 +187,7 @@ fn rate_window_applies_the_same_per_role_guarantee() {
         lesson_relations: 0,
         lesson_proposer: 0,
         decision: 0,
+        side_call: 0,
         eval: 0,
         other: 0,
     });
@@ -228,8 +236,8 @@ fn available_reports_calls_now_and_ceiling_headroom_separately() {
     let budget = limiter.available_at(LlmRole::Unattributed, Instant::now());
     assert_eq!(budget.calls_now, 3);
     assert_eq!(
-        budget.window_remaining_calls, 7,
-        "the ceiling window offers the role its 5% guarantee (2) plus the 5 calls no role is guaranteed"
+        budget.window_remaining_calls, 10,
+        "the ceiling window offers the role its 5% guarantee (2) plus the 8 calls the rounded-down shares leave unguaranteed"
     );
 }
 
@@ -242,6 +250,7 @@ fn available_predicts_exactly_how_many_admits_succeed() {
         lesson_relations: 5,
         lesson_proposer: 0,
         decision: 0,
+        side_call: 0,
         eval: 0,
         other: 0,
     });
@@ -255,22 +264,22 @@ fn available_predicts_exactly_how_many_admits_succeed() {
 
 #[test]
 fn live_overlay_limits_apply_to_a_role_with_no_runtime_settings() -> anyhow::Result<()> {
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay {
+    let overlay = in_force_with(SettingsOverlay {
         llm_ceiling_max_calls: 1000,
         llm_rate_limit_per_minute: 1000,
         ..SettingsOverlay::default()
-    }));
+    });
     let limiter = CallLimiter::new(1, MINUTE, 1, HOUR);
     limiter.install_runtime(overlay.clone(), None);
     let now = Instant::now();
 
     assert_eq!(admit_n(&limiter, LlmRole::SessionJudge, 10, now), 10);
 
-    overlay.store(Arc::new(SettingsOverlay {
+    overlay.set_settings(SettingsOverlay {
         llm_ceiling_max_calls: 12,
         llm_rate_limit_per_minute: 1000,
         ..SettingsOverlay::default()
-    }));
+    });
     let err = limiter.admit_at(LlmRole::SessionJudge, None, now);
     assert!(
         matches!(err, Err(LlmError::CeilingExceeded { limit: 12, .. })),
@@ -281,7 +290,7 @@ fn live_overlay_limits_apply_to_a_role_with_no_runtime_settings() -> anyhow::Res
 
 #[test]
 fn live_overlay_shares_change_the_guarantee_immediately() {
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay {
+    let overlay = in_force_with(SettingsOverlay {
         llm_ceiling_max_calls: 100,
         llm_rate_limit_per_minute: 1000,
         llm_budget_steerer_share_pct: 10,
@@ -290,14 +299,15 @@ fn live_overlay_shares_change_the_guarantee_immediately() {
         llm_budget_lesson_relations_share_pct: 10,
         llm_budget_other_share_pct: 10,
         llm_budget_decision_share_pct: 0,
+        llm_budget_side_call_share_pct: 0,
         ..SettingsOverlay::default()
-    }));
+    });
     let limiter = CallLimiter::new(1, MINUTE, 1, HOUR);
     limiter.install_runtime(overlay.clone(), None);
     let now = Instant::now();
     assert_eq!(limiter.available_at(LlmRole::Steerer, now).calls_now, 50);
 
-    overlay.store(Arc::new(SettingsOverlay {
+    overlay.set_settings(SettingsOverlay {
         llm_ceiling_max_calls: 100,
         llm_rate_limit_per_minute: 1000,
         llm_budget_steerer_share_pct: 90,
@@ -306,8 +316,9 @@ fn live_overlay_shares_change_the_guarantee_immediately() {
         llm_budget_lesson_relations_share_pct: 0,
         llm_budget_other_share_pct: 0,
         llm_budget_decision_share_pct: 0,
+        llm_budget_side_call_share_pct: 0,
         ..SettingsOverlay::default()
-    }));
+    });
     assert_eq!(limiter.available_at(LlmRole::Steerer, now).calls_now, 90);
     assert_eq!(
         limiter.available_at(LlmRole::SessionJudge, now).calls_now,
@@ -331,20 +342,18 @@ fn exhaust_and_reset_seams_cover_every_role() {
 
 #[test]
 fn proposer_share_overlay_applies_to_live_limiter() {
-    let overlay = Arc::new(ArcSwap::from_pointee(SettingsOverlay {
+    let overlay = in_force_with(SettingsOverlay {
         llm_ceiling_max_calls: 100,
         llm_rate_limit_per_minute: 1000,
         llm_budget_eval_share_pct: 20,
         llm_daily_spend_ceiling_usd: 10.0,
         ..SettingsOverlay::default()
-    }));
+    });
     let limiter = CallLimiter::new(1000, MINUTE, 100, HOUR);
     limiter.install_runtime(overlay.clone(), None);
     let now = Instant::now();
     assert!(limiter.available_at(LlmRole::LessonProposer, now).calls_now > 0);
-    let mut disabled = (**overlay.load()).clone();
-    disabled.llm_budget_lesson_proposer_share_pct = 0;
-    overlay.store(Arc::new(disabled));
+    overlay.update_settings(|settings| settings.llm_budget_lesson_proposer_share_pct = 0);
     assert_eq!(
         limiter.available_at(LlmRole::LessonProposer, now).calls_now,
         0

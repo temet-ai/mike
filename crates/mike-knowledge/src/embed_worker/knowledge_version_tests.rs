@@ -33,6 +33,7 @@ async fn embedder(model: &str) -> (MockServer, EmbeddingService) {
         url: server.uri(),
         model: model.into(),
         chunk_max_chars: 80,
+        allow_remote: false,
     });
     (server, service)
 }
@@ -59,7 +60,7 @@ async fn seeded() -> anyhow::Result<Seeded> {
     let db = acquire_ephemeral_db()
         .await?
         .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
-    let handle = PersistHandle::connect(&db.database_url).await?;
+    let handle = db.persist().await?;
     let project = handle
         .knowledge()
         .define_knowledge_project("Versions", Uuid::new_v4())

@@ -11,11 +11,34 @@
 		iso,
 		realJobs,
 		realJobsWith,
-		response
+		response,
+		workerStatusJobs
 	} from '../__fixtures__/scheduledJobs';
 	import ScheduledJobsPanel from './ScheduledJobsPanel.svelte';
 
 	const MIN = 60_000;
+
+	/**
+	 * The words and tone each worker mark shows, by role status and by worker status; null where the
+	 * status needs no look and the row shows no mark.
+	 */
+	const ROLE_WORDS: Record<string, [string, string] | null> = {
+		running: null,
+		quiet_on_schedule: null,
+		off: ['worker off', 'quiet'],
+		stopped: ['stopped', 'danger'],
+		holder_down: ['machine down', 'danger'],
+		held_by_nobody: ['nobody holds it', 'warning'],
+		retired: ['retired', 'warning'],
+		build_predates_state: ['older build', 'info']
+	};
+	const WORKER_WORDS: Record<string, [string, string] | null> = {
+		declined: ['not started: no checkout', 'info'],
+		off: ['worker off', 'quiet'],
+		not_started: ['not started', 'info'],
+		running: null,
+		idle: null
+	};
 
 	const respond = (jobs: ScheduledJob[]) => () => Promise.resolve(response(jobs));
 
@@ -85,7 +108,24 @@
 
 	const row = (root: HTMLElement, id: string): HTMLElement =>
 		root.querySelector(`[data-job-id="${id}"]`) as HTMLElement;
+	/** The mark for the job's own status, not its worker's. */
+	const state = (root: HTMLElement): HTMLElement =>
+		root.querySelector('[data-slot="scheduled-job-state"]') as HTMLElement;
 	const box = (el: Element): DOMRect => el.getBoundingClientRect();
+
+	/**
+	 * Every row's status cell is exactly the reserved width, mark or none, so the lanes start at the same
+	 * place whether or not a worker mark shows, and a mark appearing on a poll moves nothing.
+	 */
+	async function expectStatusReserve(root: HTMLElement): Promise<void> {
+		const cells = [...root.querySelectorAll<HTMLElement>('.sj-status')];
+		await expect(cells.length).toBeGreaterThan(0);
+		const reserve = parseFloat(getComputedStyle(cells[0]!).minInlineSize);
+		await expect(reserve).toBeGreaterThan(100);
+		for (const cell of cells) await expect(box(cell).width).toBeCloseTo(reserve, 0);
+		const lanes = [...root.querySelectorAll('[data-slot="scheduled-job-lane"]')];
+		for (const lane of lanes) await expect(box(lane).left).toBeCloseTo(box(lanes[0]!).left, 0);
+	}
 	/** The percentage in a style value such as "61.1%" or "calc(61.1% - 0.6px)". */
 	const pct = (el: HTMLElement, prop: 'left' | 'width'): number =>
 		parseFloat(/-?[\d.]+(?=%)/.exec(el.style[prop])?.[0] ?? 'NaN');
@@ -135,8 +175,8 @@
 			'lesson_relations',
 			'learning_audit',
 			'lessons_commit',
+			'kit_reviews',
 			'memory_review',
-			'compressor_loop',
 			'usage_audit',
 			'cargo_sweep',
 			'nightly_tests'
@@ -144,8 +184,7 @@
 		await expect(canvasElement.querySelector('[aria-expanded="true"]')).toBeNull();
 		const text = (slot: string): (string | null)[] =>
 			[...canvasElement.querySelectorAll(`[data-slot="${slot}"]`)].map((el) => el.textContent);
-		await expect(text('axis-utc')).toEqual(['12', '15', '18', '21', '00', '03', '06', '09', '12']);
-		await expect(text('axis-local')).toEqual([
+		await expect(text('axis-label')).toEqual([
 			'14',
 			'17',
 			'20',
@@ -156,6 +195,9 @@
 			'11',
 			'14'
 		]);
+		await expect(
+			canvasElement.querySelector('[data-slot="scheduled-jobs-legend"]')
+		).toHaveTextContent('SAST');
 		const now = canvasElement.querySelector('[data-slot="scheduled-jobs-now"]') as HTMLElement;
 		await expect(pct(now, 'left')).toBeCloseTo(89.58, 1);
 		const audit = row(canvasElement, 'learning_audit').querySelector(
@@ -167,16 +209,18 @@
 		) as HTMLElement;
 		await expect(pct(relations, 'left')).toBeCloseTo(41.67, 1);
 		await expect(pct(relations, 'width')).toBeCloseTo(8.33, 1);
-		await expect(canvas.getAllByText('ok')).toHaveLength(9);
+		await expect(canvas.getAllByText('ok')).toHaveLength(ids.length);
+		await expect(canvasElement.querySelector('[data-slot="scheduled-job-worker"]')).toBeNull();
+		await expectStatusReserve(canvasElement);
 		await expectGridInsideLanes(canvasElement);
 		const loopLinks = canvas.getAllByRole('link', { name: 'See it in the loop' });
-		await expect(loopLinks).toHaveLength(5);
+		await expect(loopLinks).toHaveLength(6);
 		await expect(loopLinks[0]).toHaveAttribute('href', expect.stringMatching(/\/memory$/));
 		await expect(
 			within(row(canvasElement, 'cargo_sweep')).queryByRole('link', { name: 'See it in the loop' })
 		).toBeNull();
 		await expect(
-			within(row(canvasElement, 'cargo_sweep')).getByText('ran 3h ago · on schedule')
+			within(row(canvasElement, 'cargo_sweep')).getByText('ran 3h ago')
 		).toBeInTheDocument();
 	}}
 >
@@ -224,13 +268,13 @@
 			return el;
 		});
 		await expect(nightly.getAttribute('data-status')).toBe('running');
-		await expect(within(nightly).getByText('running')).toBeInTheDocument();
-		await expect(within(nightly).getByText('started 40m ago · on schedule')).toBeInTheDocument();
+		await expect(state(nightly)).toHaveTextContent('running');
+		await expect(within(nightly).getByText('started 40m ago')).toBeInTheDocument();
 		const strip = nightly.querySelector('[data-slot="scheduled-job-strip"]') as HTMLElement;
 		const now = canvasElement.querySelector('[data-slot="scheduled-jobs-now"]') as HTMLElement;
 		await expect(pct(strip, 'left') + pct(strip, 'width')).toBeCloseTo(pct(now, 'left'), 1);
 		const commit = row(canvasElement, 'lessons_commit');
-		await expect(within(commit).getByText('ran 1h ago · on schedule')).toBeInTheDocument();
+		await expect(within(commit).getByText('ran 1h ago')).toBeInTheDocument();
 		const run = canvas.getByRole('button', { name: 'Run Nightly full Rust test run now' });
 		await expect(run).toBeDisabled();
 		await expect(run.querySelector('[data-motion~="wait-spin"]')).toBeNull();
@@ -262,7 +306,7 @@
 		const toggle = await canvas.findByRole('button', { name: 'Learning promotion' });
 		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 		await expect(canvas.getByText('failing')).toBeInTheDocument();
-		await expect(canvas.getByText('The last 4 runs exited with code 2.')).toBeInTheDocument();
+		await expect(canvas.queryByText('The last 4 runs exited with code 2.')).toBeNull();
 		await expect(canvas.getByRole('link', { name: '/settings' })).toBeInTheDocument();
 		await expect(canvas.getByText('Exit code')).toBeInTheDocument();
 		const output = canvasElement.querySelector('[data-slot="scheduled-job-output"]') as HTMLElement;
@@ -303,11 +347,12 @@
 			return el;
 		});
 		await expect(within(review).getByText('overdue')).toBeInTheDocument();
-		await expect(within(review).getByText('ran 1d ago · on schedule')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1d ago')).toBeInTheDocument();
 		await expect(within(review).getByText('due now')).toBeInTheDocument();
+		// The server's paragraph is not repeated in the open row.
 		await expect(
-			canvas.getByText('It was due at 05:15 UTC today and has not run since 05:15 UTC yesterday.')
-		).toBeInTheDocument();
+			canvas.queryByText('It was due at 05:15 UTC today and has not run since 05:15 UTC yesterday.')
+		).toBeNull();
 		await expect(
 			canvas.getByRole('button', { name: 'Run Daily memory review now' })
 		).toHaveAttribute('data-variant', 'default');
@@ -345,7 +390,7 @@
 			if (!el) throw new Error('not loaded');
 			return el;
 		});
-		await expect(within(review).getByText('ran 1m ago · by hand')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1m ago · started by hand')).toBeInTheDocument();
 		await expect(review.textContent?.toLowerCase()).not.toContain('overdue');
 		await expect(review.getAttribute('data-status')).toBe('ok');
 		const bar = review.querySelector('[data-slot="scheduled-job-bar"]') as HTMLElement;
@@ -415,6 +460,7 @@
 				cargo_sweep: {
 					scope: 'one_machine',
 					owner_machine_uuid: OTHER_MACHINE,
+					owner_machine_name: 'mac',
 					last_started_at: null,
 					last_finished_at: null,
 					next_run_at: null,
@@ -440,8 +486,8 @@
 		});
 		const unavailable = row(canvasElement, 'nightly_tests');
 		await expect(remote.getAttribute('data-status')).toBe('elsewhere');
-		await expect(within(remote).getByText('elsewhere')).toBeInTheDocument();
-		await expect(canvas.getAllByText('runs on another machine')).toHaveLength(1);
+		await expect(within(remote).getByText('mac')).toBeInTheDocument();
+		await expect(canvas.queryByText('runs on another machine')).toBeNull();
 		await expect(within(remote).queryByText('never ran')).toBeNull();
 		await expect(unavailable.getAttribute('data-status')).toBe('unavailable');
 		await expect(within(unavailable).getByText('no scripts')).toBeInTheDocument();
@@ -496,7 +542,7 @@
 		await expect(box(sweep).height).toBe(idleRow);
 
 		scenario.release();
-		await waitFor(() => expect(within(sweep).getByText('running')).toBeInTheDocument());
+		await waitFor(() => expect(state(sweep)).toHaveTextContent('running'));
 		await expect(healthy).toBeDisabled();
 		await expect(within(sweep).getByText(/by hand/)).toBeInTheDocument();
 		await expect(box(healthy).left).toBe(idleBox.left);
@@ -603,7 +649,7 @@
 		await expect(button).toBeEnabled();
 		await expect(box(button).left).toBe(before.left);
 		await expect(box(button).width).toBe(before.width);
-		await expect(within(review).getByText('ran 1d ago · on schedule')).toBeInTheDocument();
+		await expect(within(review).getByText('ran 1d ago')).toBeInTheDocument();
 	}}
 >
 	{#snippet template(args)}
@@ -695,6 +741,59 @@
 </Story>
 
 <Story
+	name="Worker statuses"
+	args={{
+		now: NOW_DAY,
+		load: respond(workerStatusJobs()),
+		timeZone: TIME_ZONE,
+		runJob: fn(),
+		setEnabled: fn()
+	}}
+	play={async ({ canvasElement }) => {
+		await within(canvasElement).findByText('Learning and memory');
+		/**
+		 * The job mark's offset from its row's top, by row height (a loop link makes a row taller): the
+		 * same whether a worker mark shows under it or not.
+		 */
+		const offsets = new Map<number, { offset: Set<number>; marked: Set<boolean> }>();
+		for (const job of workerStatusJobs()) {
+			const li = row(canvasElement, job.id);
+			const mark = li.querySelector('[data-slot="scheduled-job-worker"]') as HTMLElement | null;
+			const expected =
+				job.role_status !== null
+					? ROLE_WORDS[job.role_status]
+					: WORKER_WORDS[job.worker_status ?? ''];
+			// The job's own status still shows above its worker's.
+			await expect(state(li)).toHaveTextContent('ok');
+			const height = Math.round(box(li).height);
+			const entry = offsets.get(height) ?? { offset: new Set(), marked: new Set() };
+			entry.offset.add(Math.round(box(state(li)).top - box(li).top));
+			entry.marked.add(mark !== null);
+			offsets.set(height, entry);
+			if (expected === null || expected === undefined) {
+				await expect(mark).toBeNull();
+				continue;
+			}
+			const [word, tone] = expected;
+			await expect(mark).toHaveTextContent(word);
+			await expect(mark).toHaveAttribute('data-tone', tone);
+			await expect(mark).toHaveAttribute('data-status', job.role_status ?? job.worker_status);
+		}
+		for (const entry of offsets.values()) await expect(entry.offset.size).toBe(1);
+		// At least one row height holds rows both with and without a worker mark.
+		await expect([...offsets.values()].some((entry) => entry.marked.size === 2)).toBe(true);
+		await expectStatusReserve(canvasElement);
+		await expectGridInsideLanes(canvasElement);
+	}}
+>
+	{#snippet template(args)}
+		<div class="w-[1200px]">
+			<ScheduledJobsPanel {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
 	name="Phone width"
 	args={{
 		now: NOW_DAY,
@@ -709,11 +808,11 @@
 		const panel = canvasElement.querySelector('[data-slot="scheduled-jobs"]') as HTMLElement;
 		await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
 		await expectGridInsideLanes(canvasElement);
-		const visible = [...canvasElement.querySelectorAll('[data-slot="axis-utc"]')].filter(
+		const visible = [...canvasElement.querySelectorAll('[data-slot="axis-label"]')].filter(
 			(el) => getComputedStyle(el).display !== 'none'
 		);
-		await expect(visible.map((el) => el.textContent)).toEqual(['12', '18', '00', '06', '12']);
-		const axisLeft = box(canvasElement.querySelector('.sj-label-row--utc') as HTMLElement).left;
+		await expect(visible.map((el) => el.textContent)).toEqual(['14', '20', '02', '08', '14']);
+		const axisLeft = box(canvasElement.querySelector('.sj-label-row') as HTMLElement).left;
 		for (const lane of canvasElement.querySelectorAll('[data-slot="scheduled-job-lane"]')) {
 			await expect(box(lane).left).toBeCloseTo(axisLeft, 0);
 		}

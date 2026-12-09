@@ -39,14 +39,18 @@
 				{#each columns as column (column.key)}
 					<th class="panel-subhd" scope="col" data-align={column.align ?? 'start'}>
 						<span class="dt-th">
-							<span>{column.label}</span>
 							{#if column.tooltip}
-								<TooltipUI.Root>
-									<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
-										<Info size={11} aria-hidden="true" />
-									</TooltipUI.Trigger>
-									<TooltipUI.Content side="top">{column.tooltip}</TooltipUI.Content>
-								</TooltipUI.Root>
+								{@const words = column.label.split(/ (?=[^ ]*$)/)}
+								{words.length > 1 ? `${words[0]} ` : ''}<span class="dt-tail">
+									{words[words.length - 1]}<TooltipUI.Root>
+										<TooltipUI.Trigger class="dt-help" aria-label={column.tooltip}>
+											<Info size={11} aria-hidden="true" />
+										</TooltipUI.Trigger>
+										<TooltipUI.Content side="top">{column.tooltip}</TooltipUI.Content>
+									</TooltipUI.Root>
+								</span>
+							{:else}
+								{column.label}
 							{/if}
 						</span>
 					</th>
@@ -75,17 +79,29 @@
 		text-align: right;
 	}
 	.dt-th {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1);
+		display: inline-block;
+		white-space: nowrap;
+	}
+	/* The icon stays in the text flow after the last word, so a wrapped header never strands it. */
+	.dt-tail {
+		white-space: nowrap;
 	}
 	.dt-th :global(.dt-help) {
+		position: relative;
 		display: inline-flex;
+		margin-left: var(--space-1);
+		vertical-align: -1px;
 		padding: 0;
 		border: 0;
 		background: transparent;
 		color: var(--text-3);
 		cursor: inherit;
+	}
+	/* A 32px hit area around the 11px icon. */
+	.dt-th :global(.dt-help)::after {
+		content: '';
+		position: absolute;
+		inset: -11px;
 	}
 	.dt-th :global(.dt-help:focus-visible) {
 		outline: 2px solid var(--interactive-focus-ring);

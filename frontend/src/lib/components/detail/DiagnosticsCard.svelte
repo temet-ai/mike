@@ -2,7 +2,7 @@
 	import { onMount, tick, getContext } from 'svelte';
 	import { resolve } from '$app/paths';
 	import type { Diagnostic, DiagnosticCategory } from '$lib/types';
-	import { CATEGORY_META, checkLabel } from '$lib/diagnostics';
+	import { CATEGORY_META, checkLabelBesideCategory } from '$lib/diagnostics';
 	import SectionCard from './SectionCard.svelte';
 	import Tooltip from '../shared/Tooltip.svelte';
 	import { ArrowRight } from '@lucide/svelte';
@@ -119,6 +119,7 @@
 				{#each diagnostics as diagnostic, idx (idx)}
 					{@const meta = CATEGORY_META[diagnostic.category]}
 					{@const help = CATEGORY_HELP[diagnostic.category]}
+					{@const checkName = checkLabelBesideCategory(diagnostic.analyzer, diagnostic.category)}
 					<li class="rounded-[2px] border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-3">
 						<div class="flex flex-wrap items-center gap-2">
 							<Tooltip text={help.text} slug={help.slug}>
@@ -126,14 +127,16 @@
 									{meta.label}
 								</span>
 							</Tooltip>
-							<Tooltip text="The check that flagged this finding.">
-								<span
-									class="font-mono text-label text-[var(--text-3)]"
-									data-slot="diagnostics-analyzer-name"
-								>
-									{checkLabel(diagnostic.analyzer)}
-								</span>
-							</Tooltip>
+							{#if checkName}
+								<Tooltip text="The check that flagged this finding.">
+									<span
+										class="font-mono text-label text-[var(--text-3)]"
+										data-slot="diagnostics-analyzer-name"
+									>
+										{checkName}
+									</span>
+								</Tooltip>
+							{/if}
 							{#if diagnostic.other_hits > 0}
 								<Tooltip text="Additional matches dedup'd into this finding.">
 									<span
@@ -153,8 +156,9 @@
 						</Tooltip>
 						<code
 							class="mt-2 block whitespace-pre-wrap break-all rounded-[2px] bg-[var(--surface-bg)] px-2 py-1.5 font-mono text-label text-[var(--text-strong)]"
-							>{diagnostic.matched_text}</code
 						>
+							{diagnostic.matched_text}
+						</code>
 					</li>
 				{/each}
 			</ul>

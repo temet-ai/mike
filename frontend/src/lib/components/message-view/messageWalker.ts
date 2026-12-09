@@ -266,7 +266,7 @@ export function firstUserMessageTextBlocks(parsed: unknown): string[] {
 	return out;
 }
 
-const REMINDER_WRAP_RE = /^<system-reminder>[\s\S]*<\/system-reminder>\s*$/;
+const REMINDER_WRAP_RE = /^<system-reminder(?:\s[^>]*)?>[\s\S]*<\/system-reminder>\s*$/;
 
 export function isReminderBlock(text: string): boolean {
 	return REMINDER_WRAP_RE.test(text.trim());

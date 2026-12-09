@@ -71,7 +71,7 @@ async fn stamp_one_reminder_sent(
         | ReminderSource::Recall
         | ReminderSource::SelfIdentity
         | ReminderSource::WorkspaceBriefing
-        | ReminderSource::CodeFindings => {}
+        | ReminderSource::MemoryKeeper => {}
     }
 }
 

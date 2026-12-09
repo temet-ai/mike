@@ -4,12 +4,12 @@ use uuid::Uuid;
 
 use super::block::{Block, KEEPER_MARKER_OPEN};
 use super::record::spawn_record;
-use super::served::served_by_client;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
-use crate::conversation::EarlierTurns;
+use crate::held_blocks::InContext;
+use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::appender::append_block_to_last_user_message;
-use crate::reminders::session_lessons_query::recent_user_prompts;
+use crate::reminders::session_lessons_query::{captured_prompts, recent_user_prompts};
+use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::AppliedStage;
 
 pub const STAGE: &str = "memory_keeper";
@@ -24,29 +24,52 @@ impl RequestStage for MemoryKeeperStage {
     }
 
     fn enabled(&self, ctx: &StageContext<'_>) -> bool {
-        ctx.state.feature_toggle_overlay.load().memory_keeper
-            && is_session_own_lane(ctx)
-            && !ctx.is_tool_loop
+        ctx.state.in_force.toggles().memory_keeper && is_session_own_lane(ctx) && !ctx.is_tool_loop
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if served_by_client(ctx.session_id) || carries_marker_with(body.body(), body.earlier()) {
+        let served = crate::client_stages::left_to_client(
+            ctx.state,
+            ctx.session_id,
+            crate::client_stages::MEMORY_KEEPER,
+        );
+        let held = crate::held_blocks::in_context(
+            ctx.session_id,
+            crate::wire::system_reminder::Producer::MemoryKeeper.source(),
+            body.body(),
+            KEEPER_MARKER_OPEN,
+        );
+        if served || held == InContext::Held || carries_marker(body.body()) {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_served_by_client");
+            return;
+        }
+        if held == InContext::Unknown {
+            body.record_unchanged(STAGE, STAGE, "memory_keeper_record_unknown");
             return;
         }
         let Ok(session) = Uuid::parse_str(ctx.session_id) else {
             return;
         };
-        let Some(block) = card(ctx, session, body.body(), body.earlier()).await else {
+        let Some(block) = card(ctx, session, body.body()).await else {
             body.record_unchanged(STAGE, STAGE, "memory_keeper_nothing_to_supply");
             return;
         };
-        let Some(new_body) =
-            append_block_to_last_user_message(body.body(), &block.text, ctx.request_id)
-        else {
-            body.record_unchanged(STAGE, STAGE, "memory_keeper_no_user_turn");
-            return;
+        let card = SystemReminder {
+            source: ReminderSource::MemoryKeeper,
+            payload: block.text.clone(),
         };
+        let new_body =
+            match crate::injection::append(ctx.session_id, &card, body.body(), ctx.request_id) {
+                Ok(new_body) => new_body,
+                Err(Refusal::Suppressed(_)) => {
+                    body.record_unchanged(STAGE, STAGE, "memory_keeper_card_already_held");
+                    return;
+                }
+                Err(Refusal::NoUserTurn) => {
+                    body.record_unchanged(STAGE, STAGE, "memory_keeper_no_user_turn");
+                    return;
+                }
+            };
         let new_bytes = Bytes::from(new_body);
         body.rewrite(
             new_bytes.clone(),
@@ -67,22 +90,18 @@ impl RequestStage for MemoryKeeperStage {
     }
 }
 
-fn carries_marker_with(body: &[u8], earlier: &EarlierTurns) -> bool {
-    carries_marker(body) || earlier.contains_text(KEEPER_MARKER_OPEN)
-}
-
 fn carries_marker(body: &[u8]) -> bool {
     let marker = KEEPER_MARKER_OPEN.as_bytes();
     body.windows(marker.len()).any(|window| window == marker)
 }
 
-async fn card(
-    ctx: &StageContext<'_>,
-    session: Uuid,
-    body: &[u8],
-    earlier: &EarlierTurns,
-) -> Option<Block> {
-    let (prompts, _) = recent_user_prompts(body, earlier, RECENT_PROMPTS);
+async fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
+    let captured = captured_prompts(ctx, RECENT_PROMPTS).await;
+    recent_user_prompts(body, &captured, RECENT_PROMPTS).0
+}
+
+async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Block> {
+    let prompts = keeper_prompts(ctx, body).await;
     let (prompt, recent) = prompts.split_first()?;
     let snapshot = ctx.state.keeper_snapshot.load();
     let env = ctx.state.decision_env();
@@ -91,7 +110,7 @@ async fn card(
         &snapshot,
         &SupplyRequest {
             session,
-            project_path: ctx.project_path,
+            project_id: ctx.project_id,
             prompt: Some(prompt),
             cwd: None,
             branch: None,
@@ -110,7 +129,3 @@ async fn card(
 #[cfg(test)]
 #[path = "stage_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "earlier_tests.rs"]
-mod earlier_tests;

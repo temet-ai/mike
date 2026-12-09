@@ -159,7 +159,7 @@
 <Story name="AllThemes" tags={['design-exploration']}>
 	{#snippet template()}
 		<div style="display: flex; flex-direction: column; gap: 2rem; padding: 1rem;">
-			{#each ['forge', 'glacier', 'void', 'phosphor', 'crimson'] as theme}
+			{#each ['forge', 'glacier', 'void', 'phosphor', 'crimson'] as theme (theme)}
 				<div
 					class={theme}
 					style="background: var(--surface-1, var(--bg-base)); border-radius: 0.5rem; padding: 1rem;"
@@ -473,10 +473,12 @@
 					<Tabs.Trigger value="sessions">Sessions</Tabs.Trigger>
 					<Tabs.Trigger value="requests">Requests</Tabs.Trigger>
 				</Tabs.List>
-				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">Sessions pane</Tabs.Content
-				>
-				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">Requests pane</Tabs.Content
-				>
+				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">
+					Sessions pane
+				</Tabs.Content>
+				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">
+					Requests pane
+				</Tabs.Content>
 			</Tabs.Root>
 		</div>
 	{/snippet}
@@ -554,12 +556,15 @@
 					<Tabs.Trigger value="requests">Requests</Tabs.Trigger>
 					<Tabs.Trigger value="analysis">Analysis</Tabs.Trigger>
 				</Tabs.List>
-				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">Sessions pane</Tabs.Content
-				>
-				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">Requests pane</Tabs.Content
-				>
-				<Tabs.Content value="analysis" class="pt-4 text-[var(--text-1)]">Analysis pane</Tabs.Content
-				>
+				<Tabs.Content value="sessions" class="pt-4 text-[var(--text-1)]">
+					Sessions pane
+				</Tabs.Content>
+				<Tabs.Content value="requests" class="pt-4 text-[var(--text-1)]">
+					Requests pane
+				</Tabs.Content>
+				<Tabs.Content value="analysis" class="pt-4 text-[var(--text-1)]">
+					Analysis pane
+				</Tabs.Content>
 			</Tabs.Root>
 		</div>
 	{/snippet}
@@ -643,7 +648,7 @@
 >
 	{#snippet template()}
 		<div style="display: flex; flex-direction: column; gap: 2rem; padding: 1rem;">
-			{#each ['forge', 'glacier', 'void', 'phosphor', 'crimson'] as theme}
+			{#each ['forge', 'glacier', 'void', 'phosphor', 'crimson'] as theme (theme)}
 				<div
 					class={theme}
 					style="background: var(--surface-1, var(--bg-base)); border-radius: 0.5rem; padding: 1rem;"
@@ -659,15 +664,15 @@
 							<Tabs.Trigger value="inactive">Inactive</Tabs.Trigger>
 							<Tabs.Trigger value="locked" disabled>Disabled</Tabs.Trigger>
 						</Tabs.List>
-						<Tabs.Content value="active" class="pt-3 text-[var(--text-1)] text-sm"
-							>Active</Tabs.Content
-						>
-						<Tabs.Content value="inactive" class="pt-3 text-[var(--text-1)] text-sm"
-							>Inactive</Tabs.Content
-						>
-						<Tabs.Content value="locked" class="pt-3 text-[var(--text-1)] text-sm"
-							>Locked</Tabs.Content
-						>
+						<Tabs.Content value="active" class="pt-3 text-[var(--text-1)] text-sm">
+							Active
+						</Tabs.Content>
+						<Tabs.Content value="inactive" class="pt-3 text-[var(--text-1)] text-sm">
+							Inactive
+						</Tabs.Content>
+						<Tabs.Content value="locked" class="pt-3 text-[var(--text-1)] text-sm">
+							Locked
+						</Tabs.Content>
 					</Tabs.Root>
 				</div>
 			{/each}
