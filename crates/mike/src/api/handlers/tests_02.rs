@@ -314,6 +314,10 @@ pub(crate) fn session_summary_serializes_with_expected_keys() -> anyhow::Result<
         "pending_inbox_count",
         "projects_touched",
         "machine",
+        "kind",
+        "lifecycle",
+        "ended_at",
+        "ended_reason",
     ]
     .into_iter()
     .map(str::to_string)
