@@ -161,7 +161,7 @@ async fn three_fixes_of_a_day_land_through_one_gate_and_one_pull_request() -> an
         .unwrap_or_default()
     {
         let verb = verb(&cmd);
-        if cmd.program != Program::Cx {
+        if cmd.program != Program::Shell {
             assert!(
                 ALLOWED.contains(&verb.as_str()),
                 "unexpected command {}",

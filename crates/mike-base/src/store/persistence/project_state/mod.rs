@@ -2,9 +2,11 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+pub mod checks;
 pub mod locate;
 pub mod location_index;
 pub mod place;
+mod read;
 pub mod refresh;
 pub mod replace;
 pub mod select;
@@ -15,6 +17,8 @@ pub mod transient;
 pub mod unresolved;
 pub mod write;
 
+pub use crate::workspace::instruction_files::{InstructionFile, InstructionKind};
+pub use checks::{CheckCommand, CheckKind, CheckSetter, ProjectChecks};
 pub use location_index::{IndexedLocation, LocationIndex};
 pub use place::{Placement, PlacementSource};
 pub use select::Selection;
@@ -30,6 +34,7 @@ pub struct ProjectState {
     pub pinned: bool,
     pub ttl_seconds: Option<i64>,
     pub locations: Vec<LocationState>,
+    pub checks: ProjectChecks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -41,6 +46,8 @@ pub struct LocationState {
     pub parent_location_uuid: Option<Uuid>,
     pub gone_at: Option<DateTime<Utc>>,
     pub holds_projects: bool,
+    pub default_branch: Option<String>,
+    pub instruction_files: Vec<InstructionFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -114,3 +121,7 @@ mod history_db_tests;
 #[cfg(test)]
 #[path = "stub_db_tests.rs"]
 mod stub_db_tests;
+
+#[cfg(test)]
+#[path = "checks_db_tests.rs"]
+mod checks_db_tests;

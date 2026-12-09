@@ -140,8 +140,10 @@
     "workspace::checkout_watch::tests",
     "workspace::git_repo",
     "workspace::home_folder",
+    "workspace::instruction_files",
     "workspace::tests",
-    "workspace_reaper"
+    "workspace_reaper",
+    "wright::repair::check::check_tests"
   ],
   "fast_mike_harnesses": [
     "provider_setup_contracts",

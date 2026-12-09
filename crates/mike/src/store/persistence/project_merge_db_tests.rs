@@ -209,3 +209,43 @@ async fn merge_keeps_session_resolution_then_deeper_location_replaces() -> anyho
     assert!(!listed.contains(&"/src/side".to_string()));
     Ok(())
 }
+
+#[tokio::test]
+async fn merge_carries_check_commands_and_keeps_the_survivors() -> anyhow::Result<()> {
+    use crate::store::persistence::project_state::{CheckKind, CheckSetter};
+    let db = db().await?;
+    let handle = &db.handle;
+    let survivor = seed_project(handle.pool(), "/src/checks-main").await?;
+    let merged = seed_project(handle.pool(), "/src/checks-wt").await?;
+    handle
+        .set_project_check(
+            survivor,
+            CheckKind::Test,
+            "make test",
+            CheckSetter::Operator,
+        )
+        .await?;
+    handle
+        .set_project_check(merged, CheckKind::Test, "cargo test", CheckSetter::Operator)
+        .await?;
+    handle
+        .set_project_check(merged, CheckKind::Lint, "make lint", CheckSetter::Fleet)
+        .await?;
+
+    handle
+        .web()
+        .merge_project_into(&merged.to_string(), uuid_of(handle, survivor).await?)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+
+    let checks = handle.project_checks(survivor).await?;
+    assert_eq!(
+        checks.test.map(|check| check.command).as_deref(),
+        Some("make test")
+    );
+    assert_eq!(
+        checks.lint.map(|check| (check.command, check.set_by)),
+        Some(("make lint".to_owned(), CheckSetter::Fleet))
+    );
+    Ok(())
+}

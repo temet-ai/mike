@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects.project_checks AS c (project_id, kind, command, set_by)\n               SELECT COALESCE(p.merged_into_id, p.id), $2, $3, $4\n                 FROM projects.projects p WHERE p.id = $1\n               ON CONFLICT (project_id, kind) DO UPDATE\n                  SET command = EXCLUDED.command, set_by = EXCLUDED.set_by, updated_at = now()\n                WHERE (c.set_by = 'fleet' OR EXCLUDED.set_by = 'operator')\n                  AND (c.command, c.set_by) IS DISTINCT FROM (EXCLUDED.command, EXCLUDED.set_by)\n               RETURNING 1 AS \"written!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "written!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "360b96b27b5094b02e3006bf247daeeacadbb1d56ff8f78f656694cb86a6b361"
+}

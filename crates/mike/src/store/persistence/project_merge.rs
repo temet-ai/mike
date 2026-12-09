@@ -103,7 +103,11 @@ async fn move_project_rows(
     t9 AS (UPDATE workspace.coordination_events SET project_id = $2 WHERE project_id = $1),
     t10 AS (UPDATE steering.steerers SET project_id = $2 WHERE project_id = $1),
     t11 AS (UPDATE mailbox.threads SET project_id = $2 WHERE project_id = $1),
-    t12 AS (UPDATE projects.locations SET project_id = $2 WHERE project_id = $1)
+    t12 AS (UPDATE projects.locations SET project_id = $2 WHERE project_id = $1),
+    t13 AS (INSERT INTO projects.project_checks (project_id, kind, command, set_by, updated_at)
+            SELECT $2, kind, command, set_by, updated_at FROM projects.project_checks
+             WHERE project_id = $1
+            ON CONFLICT (project_id, kind) DO NOTHING)
 UPDATE work.threads s SET project_id = $2 WHERE s.project_id = $1
     AND NOT EXISTS (SELECT 1 FROM work.threads t WHERE t.project_id = $2 AND t.slug = s.slug)",
         source,

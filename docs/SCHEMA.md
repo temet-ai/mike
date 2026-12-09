@@ -245,6 +245,52 @@ older than #628, and every reader treats its capabilities as unknown. No row eve
 
 ---
 
+### `projects.location_instruction_files`
+
+Added by `20261216120000_location_instruction_files.sql` (#645). One row per instruction file a
+location loads, as its machine's checkout watcher (`workspace/checkout_watch.rs`,
+`store/persistence/location_instructions.rs`) last read it: `CLAUDE.md`, `.claude/CLAUDE.md`,
+`CLAUDE.local.md` and `AGENTS.md` at the root, `.claude/rules/**/*.md`, `.claude/agents/**/*.md` and
+`.claude/skills/*/SKILL.md`. A row is written only when its file is added or its kind, hash or size
+changes, and deleted when the file is gone; a gone location keeps its rows. Read by
+`project_state/read.rs` into `LocationState.instruction_files` (`mike project show`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `location_uuid` | `UUID NOT NULL` | FK → `projects.locations(location_uuid)` ON DELETE CASCADE |
+| `rel_path` | `TEXT NOT NULL` | Path relative to the location's root |
+| `kind` | `TEXT NOT NULL` | CHECK `claude_md`, `agents_md`, `rule`, `agent`, `skill` |
+| `sha256` | `TEXT NOT NULL` | Hex sha256 of the contents (not indexed) |
+| `bytes` | `BIGINT NOT NULL` | Size; CHECK `>= 0` |
+| `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When this version of the file was first recorded |
+
+**Primary key:** `(location_uuid, rel_path)`.
+
+---
+
+### `projects.project_checks`
+
+Added by `20261216120002_project_checks.sql` (#645). A project's check commands. The operator sets
+them with `mike project checks <project> [--test CMD] [--build CMD] [--lint CMD] [--clear KIND]`; a
+fleet definition's `check.test_command` is recorded as the test command with `set_by = 'fleet'`
+when the operator set none (`set_project_check` never lets a fleet overwrite an operator's row).
+Read by `project_state/checks.rs` into `ProjectState.checks`: fleets fill an empty
+`check.test_command` from `test`, and Wright's repair check runs `build` with `{packages}`
+expanded. A project merge copies the merged project's rows to the survivor, keeping the survivor's
+on conflict (`project_merge.rs`).
+
+| Column | Type | Purpose |
+|---|---|---|
+| `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
+| `kind` | `TEXT NOT NULL` | CHECK `test`, `build`, `lint` |
+| `command` | `TEXT NOT NULL` | Shell command; CHECK not blank. `{packages}` stands for `-p <crate>` per crate a Wright fix touched |
+| `set_by` | `TEXT NOT NULL` | CHECK `operator`, `fleet` |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Last change |
+
+**Primary key:** `(project_id, kind)`.
+
+---
+
 ### `projects.locations`
 
 Added by `20260920000008_project_knowledge.sql`. A machine-qualified checkout of a logical project;
@@ -272,6 +318,7 @@ queries, `mailbox.session_real_project_id()` (a session's project from its worki
 | `present_at` | `TIMESTAMPTZ` | Last time the machine's knowledge scan found the root on disk, refreshed at most every 10 minutes. NULL until first seen; an automatic move needs it |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the row was registered (rows older than the migration carry its time). An automatic move only targets a checkout registered after the missing one was last seen |
 | `replacement_done_at` | `TIMESTAMPTZ` | When the owning machine last re-placed the automatic sessions under this root (`project_state/replace.rs`). NULL means a re-placement is owed; the owning machine's location refresher claims it. `20261209110000_project_state_locations.sql` stamped every existing row |
+| `default_branch` | `TEXT` | The branch the checkout's `refs/remotes/origin/HEAD` names, written by `workspace/checkout_watch.rs` on each knowledge scan when it differs; NULL when the checkout has none. A gone location keeps its last value (`20261216120001_locations_default_branch.sql`, #645) |
 
 `root_path` changes in place when a checkout moves (`store/persistence/location_move.rs`, `mike project move`, `POST /api/projects/locations/move`, or the automatic move in `workspace/checkout_watch.rs`); `location_uuid` stays, and the old root goes to `projects.location_former_roots`.
 
@@ -2246,6 +2293,7 @@ legacy singular `alias` column as a name variant, drops that child table, and re
 | `definition_path` | `TEXT NULL` | Where the agent is defined on disk |
 | `description` | `TEXT NULL` | Operator-facing notes |
 | `source_id` | `BIGINT NOT NULL DEFAULT 1` | FK → `agents.sources(id)` |
+| `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The deepest location on the scanning machine that holds the folder the agents scanner (`agents/scanner/mod.rs`) found the file in; NULL for `~/.claude/agents` (`20261216120003_agents_location.sql`, #645) |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 

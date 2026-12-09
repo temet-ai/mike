@@ -78,6 +78,9 @@ pub mod plan;
 pub mod plan_briefs;
 pub mod problems;
 pub mod process_tripwire;
+pub mod project_defaults;
+#[cfg(test)]
+pub mod project_defaults_db_tests;
 pub mod propose;
 pub mod propose_tick;
 pub mod push;

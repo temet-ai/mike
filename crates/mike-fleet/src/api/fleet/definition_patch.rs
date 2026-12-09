@@ -223,7 +223,8 @@ async fn save_once(
         }
         Err(_) => BTreeSet::new(),
     };
-    let (definition, parsed) = merged_done(&row.definition, body.patch.as_ref(), &done)?;
+    let (mut definition, mut parsed) = merged_done(&row.definition, body.patch.as_ref(), &done)?;
+    crate::launch::fleet::project_defaults::apply(persist, &mut definition, &mut parsed).await?;
     let mut missing = check_definition(&parsed);
     if body.ready {
         missing.extend(environment_problems(state, row.fleet_uuid, &parsed).await);

@@ -9,7 +9,7 @@ use std::time::Duration;
 pub(crate) enum Program {
     Git,
     Gh,
-    Cx,
+    Shell,
     PerfCheck,
 }
 
@@ -18,7 +18,7 @@ impl Program {
         match self {
             Program::Git => "git",
             Program::Gh => "gh",
-            Program::Cx => "scripts/cx",
+            Program::Shell => "sh",
             Program::PerfCheck => "scripts/db-perf-check",
         }
     }
@@ -127,7 +127,7 @@ pub(crate) struct ProcessRunner;
 impl CommandRunner for ProcessRunner {
     async fn run(&self, cmd: &Cmd) -> io::Result<CmdOutput> {
         let program = match cmd.program {
-            Program::Cx | Program::PerfCheck => cmd.cwd.join(cmd.program.name()).into_os_string(),
+            Program::PerfCheck => cmd.cwd.join(cmd.program.name()).into_os_string(),
             other => other.name().into(),
         };
         let child = tokio::process::Command::new(program)

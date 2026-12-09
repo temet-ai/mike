@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects.location_instruction_files\n                (location_uuid, rel_path, kind, sha256, bytes)\n         SELECT f.location_uuid, f.rel_path, f.kind, f.sha256, f.bytes\n           FROM unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::int8[])\n                AS f(location_uuid, rel_path, kind, sha256, bytes)\n           JOIN projects.locations l\n             ON l.location_uuid = f.location_uuid AND l.machine_uuid = $1\n         ON CONFLICT (location_uuid, rel_path) DO UPDATE\n            SET kind = EXCLUDED.kind, sha256 = EXCLUDED.sha256,\n                bytes = EXCLUDED.bytes, seen_at = now()\n          WHERE (location_instruction_files.kind, location_instruction_files.sha256,\n                 location_instruction_files.bytes)\n                IS DISTINCT FROM (EXCLUDED.kind, EXCLUDED.sha256, EXCLUDED.bytes)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3a89fbc25c266176c18f5abf08cec639640ea4f3a867efb65d9209bd0370b57"
+}

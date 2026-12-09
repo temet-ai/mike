@@ -71,7 +71,12 @@ fn basics(def: &FleetDefinition, found: &mut Vec<Missing>) {
     require(&def.goal, "goal", found);
     require(&def.ask, "ask", found);
     require(&def.repo, "repo", found);
-    require(&def.branch, "branch", found);
+    if def.branch.trim().is_empty() {
+        found.push(Missing::new(
+            "branch",
+            "is empty and the project's location records no default branch; name one or run `git remote set-head origin -a` in the checkout",
+        ));
+    }
     if !def.repo.trim().is_empty() && !def.repo.starts_with('/') {
         found.push(Missing::new("repo", "must be a full path"));
     }

@@ -114,8 +114,9 @@ pub async fn create_fleet(
     crate::launch::fleet::operation_profile::apply(&body.project_path, &mut requested)
         .await
         .map_err(DefinitionError::InvalidDefinition)?;
-    let (definition, parsed) = parse_new(Some(requested))?;
+    let (mut definition, mut parsed) = parse_new(Some(requested))?;
     let persist = persistence(&state)?;
+    crate::launch::fleet::project_defaults::apply(persist, &mut definition, &mut parsed).await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

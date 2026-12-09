@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.location_uuid, f.rel_path, f.kind, f.sha256, f.bytes\n                 FROM projects.location_instruction_files f\n                 JOIN projects.locations l ON l.location_uuid = f.location_uuid\n                WHERE l.project_id = $1\n                ORDER BY f.location_uuid, f.rel_path COLLATE \"C\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "projects.location_instruction_files",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rel_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.location_instruction_files",
+            "name": "rel_path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.location_instruction_files",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sha256",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects.location_instruction_files",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "projects.location_instruction_files",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0c7b91825ebc86cc718b3c17b0051471a2a47aa4d84d226cf965c436d39486fa"
+}

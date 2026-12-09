@@ -8,6 +8,7 @@ pub struct RepoIdentity {
     pub checkout_root: PathBuf,
     pub main_root: PathBuf,
     pub origin_url: Option<String>,
+    pub default_branch: Option<String>,
 }
 
 pub async fn off_request_threads<T: Send + 'static>(
@@ -66,6 +67,7 @@ pub fn repo_identity(cwd: &Path) -> Option<RepoIdentity> {
         checkout_root: checkout_root.to_path_buf(),
         main_root,
         origin_url: origin_url(&common_dir),
+        default_branch: default_branch(&common_dir),
     })
 }
 
@@ -129,6 +131,16 @@ fn origin_url(common_dir: &Path) -> Option<String> {
         }
     }
     None
+}
+
+fn default_branch(common_dir: &Path) -> Option<String> {
+    let head = std::fs::read_to_string(common_dir.join("refs/remotes/origin/HEAD")).ok()?;
+    let name = head
+        .trim()
+        .strip_prefix("ref:")?
+        .trim()
+        .strip_prefix("refs/remotes/origin/")?;
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 pub fn normalize_remote(url: &str) -> String {
