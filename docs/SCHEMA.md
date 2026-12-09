@@ -3130,7 +3130,7 @@ Added in `20261117160000_lesson_holdings.sql`. Which lesson, at which revision, 
 the `session_lessons` stage never injects a lesson the session holds, across restarts. Written by
 `record_lesson_holdings` (`store/persistence/lesson_injections/holdings.rs`) from `POST
 /api/lessons/for-prompt` (route `mod`) and from the stage (`proxy` when it injects, `body` for a lesson tag
-it sees in a request); a client `refresh` deletes the session's rows (`forget_lesson_holdings`). Read at
+it sees in a request); a client `refresh` changes no holding (a compaction makes the lessons offerable again through the context record). Read at
 startup by `recent_lesson_holdings` (the last seven days) into the in-memory record the stage and the
 client route's selection check. A lesson the proxy injected counts as held only while the session's current
 thread root holds the block that carried it (`block_source`, `block_sha256`, added in

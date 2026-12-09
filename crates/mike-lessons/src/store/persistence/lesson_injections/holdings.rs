@@ -54,19 +54,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .await
     }
 
-    pub async fn forget_lesson_holdings(self, session_uuid: &str) -> Result<u64, PersistError> {
-        crate::metrics::time_db("forget_lesson_holdings", async move {
-            let result = sqlx::query!(
-                "DELETE FROM memory.lesson_holdings WHERE session_uuid = $1::text::uuid",
-                session_uuid,
-            )
-            .execute(&self.pool)
-            .await?;
-            Ok(result.rows_affected())
-        })
-        .await
-    }
-
     pub async fn recent_client_sessions(
         self,
         since: DateTime<Utc>,
