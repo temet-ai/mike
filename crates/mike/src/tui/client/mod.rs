@@ -118,6 +118,8 @@ pub struct SessionSummary {
     #[serde(default)]
     pub title: Option<String>,
     pub busy: bool,
+    #[serde(default)]
+    pub lifecycle: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

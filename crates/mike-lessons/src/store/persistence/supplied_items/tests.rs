@@ -113,7 +113,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     assert_eq!(
         f.handle
             .lessons()
-            .record_supplied_lessons(first, f.session, &lessons)
+            .record_supplied_lessons(first, f.session, &lessons, Default::default())
             .await?,
         2
     );
@@ -129,7 +129,7 @@ async fn supplied_items_for_request_lists_lessons_and_cards_with_route_score_and
     let again = f
         .handle
         .lessons()
-        .record_supplied_lessons(second, f.session, &lessons)
+        .record_supplied_lessons(second, f.session, &lessons, Default::default())
         .await?;
     assert_eq!(
         again, 1,
@@ -193,7 +193,7 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
     ];
     f.handle
         .lessons()
-        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
     f.handle
         .lessons()
@@ -242,7 +242,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     ];
     f.handle
         .lessons()
-        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .record_supplied_lessons(f.requests[0], f.session, &lessons, Default::default())
         .await?;
     let now = Utc::now() + Duration::hours(1);
     let pending = f

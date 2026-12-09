@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(\n                    (SELECT r.completed_at FROM requests.requests r\n                      WHERE r.session_id = $1 AND r.id < $2 AND r.completed_at IS NOT NULL\n                        AND r.turn_origin_id = ANY($3) AND r.claude_code_agent_id IS NULL\n                      ORDER BY r.completed_at DESC LIMIT 1),\n                    s.first_seen) AS \"began!\"\n             FROM sessions.sessions s WHERE s.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "began!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d9a5616db898bf52e2e4b54fa12b1afababc87dc4833aede3145105e32d101c4"
+}

@@ -28,6 +28,7 @@ pub struct StageBody {
     filter_applied: bool,
     firing_rule_ids: Vec<i64>,
     injected_lesson_ids: Vec<i64>,
+    injected_topics: Vec<String>,
     manifest: ManifestBuilder,
     reply: ContinuedReply,
 }
@@ -41,6 +42,7 @@ impl StageBody {
             filter_applied: false,
             firing_rule_ids: Vec::new(),
             injected_lesson_ids: Vec::new(),
+            injected_topics: Vec::new(),
             manifest: ManifestBuilder::new(original_sha256),
             reply: ContinuedReply::none(),
         }
@@ -77,6 +79,10 @@ impl StageBody {
 
     pub fn injected_lesson_ids(&self) -> &[i64] {
         &self.injected_lesson_ids
+    }
+
+    pub fn injected_topics(&self) -> &[String] {
+        &self.injected_topics
     }
 
     pub fn rewrite(&mut self, new_bytes: Bytes, stage: AppliedStage<'_>) {
@@ -150,6 +156,14 @@ impl StageBody {
         }
     }
 
+    pub fn merge_topics(&mut self, topics: impl IntoIterator<Item = String>) {
+        for topic in topics {
+            if !self.injected_topics.contains(&topic) {
+                self.injected_topics.push(topic);
+            }
+        }
+    }
+
     pub fn into_parts(self) -> StageBodyParts {
         StageBodyParts {
             original: self.original,
@@ -158,6 +172,7 @@ impl StageBody {
             filter_applied: self.filter_applied,
             firing_rule_ids: self.firing_rule_ids,
             injected_lesson_ids: self.injected_lesson_ids,
+            injected_topics: self.injected_topics,
             manifest: self.manifest,
             reply: self.reply,
         }
@@ -171,6 +186,7 @@ impl StageBody {
             filter_applied: parts.filter_applied,
             firing_rule_ids: parts.firing_rule_ids,
             injected_lesson_ids: parts.injected_lesson_ids,
+            injected_topics: parts.injected_topics,
             manifest: parts.manifest,
             reply: parts.reply,
         }
@@ -184,6 +200,7 @@ pub struct StageBodyParts {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
+    pub injected_topics: Vec<String>,
     pub manifest: ManifestBuilder,
     pub reply: ContinuedReply,
 }

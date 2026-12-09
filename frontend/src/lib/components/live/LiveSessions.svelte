@@ -4,7 +4,11 @@
 	import { shortSessionId } from '$lib/format';
 	import { formatDuration, formatRelative, parseIso } from '$lib/time';
 	import { sessionDisplayName } from '$lib/sessionName';
-	import { deriveSessionActivity } from '$lib/sessionActivity';
+	import {
+		deriveSessionActivity,
+		sessionLifecycle,
+		sessionLifecycleLabel
+	} from '$lib/sessionActivity';
 	import StreamingIndicator from '$lib/components/shared/StreamingIndicator.svelte';
 
 	interface Props {
@@ -111,6 +115,16 @@
 									</span>
 								{/if}
 								<span class="ls-sep">·</span>
+								{#if sessionLifecycle(session)}
+									<span
+										class="ls-lifecycle ls-lifecycle--{sessionLifecycle(session)}"
+										data-lifecycle={sessionLifecycle(session)}
+										title="Session state: active (a request in the last 15 minutes), open (still registered, no recent request), idle (no request or heartbeat in 15 minutes), or ended with its reason."
+									>
+										{sessionLifecycleLabel(session)}
+									</span>
+									<span class="ls-sep">·</span>
+								{/if}
 								<span title={statusTooltip(status.kind)} class="ls-status ls-status--{status.kind}">
 									{status.label.toLowerCase()}
 								</span>
@@ -268,6 +282,16 @@
 	}
 
 	.ls-sep {
+		color: var(--text-faint);
+	}
+
+	.ls-lifecycle--active {
+		color: var(--text-strong);
+	}
+	.ls-lifecycle--open {
+		color: var(--text-2);
+	}
+	.ls-lifecycle--ended {
 		color: var(--text-faint);
 	}
 

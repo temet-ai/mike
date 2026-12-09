@@ -112,12 +112,18 @@ pub async fn apply_session_lessons_with_floor(
     .await
 }
 
-fn catalog_topics(all_lessons: &[&InjectableLesson], snapshot: &LessonSnapshot) -> Vec<String> {
+fn catalog_topics(
+    session_id: &str,
+    all_lessons: &[&InjectableLesson],
+    snapshot: &LessonSnapshot,
+) -> Vec<String> {
+    let holdings = snapshot.relevance.holdings();
     let mut seen = std::collections::HashSet::new();
     all_lessons
         .iter()
         .filter(|lesson| snapshot.withholds_content(lesson))
         .filter_map(|lesson| lesson.topic.clone())
+        .filter(|topic| !holdings.holds_topic(session_id, topic))
         .filter(|topic| seen.insert(topic.clone()))
         .collect()
 }
@@ -136,7 +142,7 @@ pub fn build_session_lesson_reminder_text(
         return formatter::build_lessons_reminder_text(&injectable);
     }
 
-    let unique_topics = catalog_topics(all_lessons, snapshot);
+    let unique_topics = catalog_topics(session_id, all_lessons, snapshot);
     let content_lessons: Vec<(String, String)> = all_lessons
         .iter()
         .filter(|l| !snapshot.withholds_content(l))

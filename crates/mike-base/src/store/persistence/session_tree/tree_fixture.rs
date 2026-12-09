@@ -44,6 +44,7 @@ pub(crate) fn sighting(fx: &Fixture, session: Uuid, via: SightedVia) -> Sighting
         cwd: None,
         via,
         admits: false,
+        first: crate::session_state::FirstSight::default(),
     }
 }
 

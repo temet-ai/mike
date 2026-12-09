@@ -7,7 +7,7 @@ pub use crate::wire::text_span::parse_spans;
 
 use super::ended_on::{ENDED_ON_VERSION, non_sidecar_text};
 use super::resolve::{AsOf, TurnResolved};
-use super::session_class::ClassResult;
+use crate::store::persistence::session_state::StoredKind;
 use crate::store::persistence::turn_facts::{
     BashUseRecord, StopFacts, TextFacts, TurnFactsRow, TurnRecord,
 };
@@ -45,7 +45,7 @@ pub struct RowInputs<'a> {
     pub resolved: &'a TurnResolved,
     pub existing: Option<&'a TurnFactsRow>,
     pub derived: Derived,
-    pub class: &'a ClassResult,
+    pub kind: StoredKind,
     pub now: DateTime<Utc>,
 }
 
@@ -188,8 +188,8 @@ pub fn assemble_row(inputs: &RowInputs<'_>) -> TurnFactsRow {
         checks_failed: derived.checks_failed,
         ended_on: derived.ended_on.clone(),
         ended_on_version: derived.ended_on_version.clone(),
-        session_class: inputs.class.class.code().to_string(),
-        session_class_rule: inputs.class.rule.to_string(),
+        session_class: inputs.kind.kind.class_code().to_string(),
+        session_class_rule: inputs.kind.rule.as_str().to_string(),
     }
 }
 

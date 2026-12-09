@@ -35,7 +35,43 @@ fn list_launches_builder(filter: &LaunchListFilter) -> QueryBuilder<Postgres> {
     builder
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSeatRow {
+    pub kind: Option<String>,
+    pub seat_role: Option<String>,
+    pub run_id: Option<String>,
+    pub seat: Option<String>,
+    pub template_id: Option<i64>,
+}
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
+    pub async fn session_seat_row(
+        self,
+        session_uuid: Uuid,
+    ) -> Result<Option<SessionSeatRow>, PersistError> {
+        crate::metrics::time_db("launch_session_seat_row", async move {
+            Ok(sqlx::query_as!(
+                SessionSeatRow,
+                r#"SELECT s.kind AS "kind?", s.seat_role AS "seat_role?",
+                          la.run_id AS "run_id?", la.seat AS "seat?",
+                          la.template_id AS "template_id?"
+                     FROM (SELECT $1::uuid AS session_uuid) q
+                     LEFT JOIN sessions.sessions s ON s.session_uuid = q.session_uuid
+                     LEFT JOIN LATERAL (
+                          SELECT l.run_id, l.seat, l.template_id
+                            FROM launch.launches l
+                           WHERE l.session_uuid = q.session_uuid
+                           ORDER BY (l.closed_at IS NULL) DESC, l.created_at DESC, l.id DESC
+                           LIMIT 1
+                     ) la ON TRUE"#,
+                session_uuid,
+            )
+            .fetch_optional(&self.pool)
+            .await?)
+        })
+        .await
+    }
+
     pub async fn find_launch_by_session(
         self,
         session_uuid: Uuid,

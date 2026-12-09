@@ -22,8 +22,13 @@
                 ranked.machine_name,
                 COALESCE(mbx.pending_inbox_count, 0) AS pending_inbox_count,
          pt.projects_touched,
-                ranked.project_uuid
+                ranked.project_uuid,
+                ranked.kind,
+                lc.lifecycle,
+                lc.ended_at,
+                lc.ended_reason
          FROM ranked
+         JOIN sessions.session_lifecycle lc ON lc.session_id = ranked.id
          LEFT JOIN runtime.session_observation_v observation ON observation.session_id = ranked.id
          LEFT JOIN LATERAL (
              -- Per-session request count + distinct project_id set (issue #32),

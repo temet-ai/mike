@@ -6,6 +6,16 @@ WITH closed AS (
      WHERE id = $1
     RETURNING id, session_uuid
 ),
+ended AS (
+    UPDATE sessions.sessions s
+       SET ended_at = greatest(now(), l.last_active_at),
+           ended_reason = $4
+      FROM closed c, sessions.session_lifecycle l
+     WHERE s.session_uuid = c.session_uuid
+       AND l.session_id = s.id
+       AND l.ended_at IS NULL
+    RETURNING s.id
+),
 released AS (
     UPDATE workspace.session_registrations r
        SET released_at = now()

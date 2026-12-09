@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::dossier::steering_facts::SteeringFacts;
+use crate::dossier::steering_facts::{ClassFact, SteeringFacts};
 use crate::steerer::guard::Question;
 
 pub const ASK_CHARS: usize = 1500;
@@ -65,7 +65,7 @@ fn facts_state(facts: Option<&SteeringFacts>) -> Value {
         "observed_after_last_change": o.observed_after_change,
         "last_observation_kind": o.observation_kind,
         "wait_backing": f.wait_backing.code(),
-        "fleet_seat": f.session_class.as_ref().is_some_and(|c| c.seat.is_some()),
+        "fleet_seat": f.session_class.as_ref().is_some_and(ClassFact::is_seat),
     })
 }
 

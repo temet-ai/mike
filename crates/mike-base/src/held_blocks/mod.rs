@@ -46,11 +46,15 @@ pub struct Delivered {
 pub struct Observation {
     pub root: RequestRef,
     pub delivered: Vec<Delivered>,
+    pub summary: Option<[u8; 32]>,
+    pub continues: bool,
 }
 
 impl Observation {
     pub fn settled(self, in_flight: u64, captured: u64) -> Self {
         Observation {
+            summary: self.summary,
+            continues: self.continues,
             root: self.root.settled(in_flight, captured),
             delivered: self
                 .delivered
@@ -208,6 +212,8 @@ fn observe_with(
     Observed::Recorded(Observation {
         root: epoch.root,
         delivered,
+        summary: None,
+        continues: true,
     })
 }
 
@@ -220,6 +226,7 @@ fn start_epoch(
 ) -> Observation {
     let mut epoch = Epoch::new(request_id, HashMap::new(), None);
     let recreated = thread == Thread::Create && !sent_blocks.compacted;
+    let summary = sent_blocks.summary;
     let mut delivered = seed(&mut epoch, request_id, sent_blocks.history, thread);
     delivered.extend(deliver(&mut epoch, request_id, sent_blocks.tail, client));
     make_room(session);
@@ -233,6 +240,8 @@ fn start_epoch(
     Observation {
         root: request_id,
         delivered,
+        summary,
+        continues: false,
     }
 }
 

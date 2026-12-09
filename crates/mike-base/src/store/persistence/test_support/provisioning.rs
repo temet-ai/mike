@@ -1,5 +1,7 @@
-use sqlx::AssertSqlSafe;
+use std::borrow::Cow;
 
+use sqlx::AssertSqlSafe;
+use sqlx::migrate::Migrator;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Executor, PgPool};
 
@@ -285,6 +287,43 @@ fn ignore_duplicate_database(res: Result<(), sqlx::Error>) -> anyhow::Result<()>
         }
         Err(e) => Err(e.into()),
     }
+}
+
+pub async fn migrator_up_to(version: i64) -> anyhow::Result<Migrator> {
+    let installed = installed_migrator().await?;
+    let migrations: Vec<_> = installed
+        .migrations
+        .iter()
+        .filter(|m| m.version <= version)
+        .cloned()
+        .collect();
+    Ok(Migrator {
+        migrations: Cow::Owned(migrations),
+        ignore_missing: installed.ignore_missing,
+        locking: installed.locking,
+        no_tx: installed.no_tx,
+        table_name: installed.table_name.clone(),
+        create_schemas: installed.create_schemas.clone(),
+    })
+}
+
+pub async fn create_database_at_version(
+    admin_url: &str,
+    db_name: &str,
+    version: i64,
+) -> anyhow::Result<()> {
+    let admin_pool = connect_single(admin_url).await?;
+    let created = admin_pool
+        .execute(AssertSqlSafe(format!("CREATE DATABASE \"{db_name}\"")))
+        .await;
+    admin_pool.close().await;
+    created?;
+    let migrator = migrator_up_to(version).await?;
+    let pool = connect_single(&replace_db_name(admin_url, db_name)?).await?;
+    let ran = migrator.run(&pool).await;
+    pool.close().await;
+    ran?;
+    Ok(())
 }
 
 pub async fn drop_database(admin_url: &str, db_name: &str) -> anyhow::Result<()> {

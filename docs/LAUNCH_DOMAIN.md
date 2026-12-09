@@ -2,7 +2,7 @@
 title: Launch Domain
 status: active
 created: 2026-09-17
-updated: 2026-11-06
+updated: 2026-12-08
 summary: mike's own terminal launcher — the TerminalBackend trait and its adapters, the mike spawn CLI verbs, the spawn_session/list_launches/kill_session MCP tools, how a launch's lifecycle is observed, and how mike runs a fleet of launched sessions.
 ---
 
@@ -345,6 +345,29 @@ adapter's tracked pid) — there is no interactive window-close dialog to answer
 process under it can still take on the order of ten to twenty seconds to exit after the surface
 is gone, so `list_launches`/`mike spawn list` reporting the surface closed is not by itself proof
 the process has too.
+
+### How a session ends
+
+A session's end is recorded on its own row, `sessions.sessions.ended_at` and `ended_reason`, and read
+through the view `sessions.session_lifecycle`, which also says whether it is `active`, `open`, `idle` or
+`ended` (temet-ai/mike#626; [`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state)). To find out
+why a launched session stopped, read `ended_reason` from the view rather than the launch's
+`close_reason`: the launch row says why the surface closed, the session row says what ended the
+session. Every writer below records its reason only when the view does not already read the session as
+ended, so the first reason of an end is kept, and a later request, heartbeat or registration reopens the
+session with no write. A writer that also releases the session's workspace registration ends the
+session first, in the same transaction or statement, so its own reason shows instead of `released`.
+
+| `ended_reason` | Written by | When |
+|---|---|---|
+| `released` | `end_workspace_registration` (`store/persistence/workspace/registration.rs`) | The session's SessionEnd hook ends its registration. The view also shows `released`, with no reason stored, when a binary from before #626 released the registration after the session's last activity |
+| `reaped_dead_pid` | The workspace reaper (`workspace_reaper.rs`, `workspace/reap_end.sql`) | The pid registered on this boot is no longer running |
+| `lease_lapsed` | The workspace reaper | The registration's lease expired more than `LAPSED_LEASE_GRACE` (24 hours) ago |
+| `lapsed` | The hourly `session_lifecycle_sweep` (`session_state/sweep.rs`) | Nothing (request, heartbeat or lease renewal) has been seen from the session for 24 hours |
+| `killed` | `kill::execute` (`launch/cli/kill.rs`), through the launch ledger's close (`record_launch_closed_ending`, or `POST /api/launch-ledger/launches/{id}/closed` with `ended: "killed"` when the CLI has no database connection) | `DELETE /api/launches/{session}`, `mike spawn kill` or MCP `kill_session` closed the session's surface; also the fleet's own kills through `kill_for_server` |
+| `launch_closed` | `record_launch_closed.sql` and `record_fleet_launch_closure.sql` (a launch closed without a kill, `mike fleet stop` included), and the gone-launch closure (`close_gone_launches`, `launch/gone_closure.rs`, run by the mailbox reaper) | The launch was recorded closed for any other reason, or closed because its session's registration was released or the session went quiet |
+| `budget_released` | `end_runtime_workspace_registration` (`store/persistence/runtime/identity_budget.rs`) | The runtime gives up a session's registration. Nothing calls it at this commit |
+| `runtime_ended` | `observation_write::apply` through `follow_runtime_lifecycle` (`store/persistence/session_state/record.rs`); migration `20261213100011` for Codex sessions recorded before #626 | A Codex observation reports the session's lifecycle as ended or failed. A later observation that reports it running clears this end |
 
 ## 4. Storage
 

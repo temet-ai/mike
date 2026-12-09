@@ -1,3 +1,4 @@
+pub mod entrypoint;
 pub mod fields;
 pub mod human_prompt;
 pub mod message_shape;

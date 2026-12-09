@@ -20,6 +20,8 @@ mod migration;
 mod rebuild;
 #[path = "turn_facts/resolution.rs"]
 pub(crate) mod resolution;
+#[path = "turn_facts/session_kind.rs"]
+mod session_kind;
 #[path = "turn_facts/settings.rs"]
 mod settings;
 #[path = "turn_facts/stop.rs"]

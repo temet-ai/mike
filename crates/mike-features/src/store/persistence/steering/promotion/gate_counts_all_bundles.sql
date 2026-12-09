@@ -10,12 +10,13 @@ WITH window_rows AS (
 ),
 classed AS (
     SELECT w.outcome_label, w.label_source, w.verdict_json, w.label_evidence,
-           COALESCE(tf.session_class, 'unknown') AS session_class,
+           COALESCE(coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, tf.session_class), 'unknown') AS session_class,
            (r.claude_code_agent_id IS NOT NULL OR r.agent_instance_id IS NOT NULL) AS non_actor,
            (w.label_evidence ->> 'next_genuine_after_secs')::bigint AS next_after
       FROM window_rows w
       LEFT JOIN requests.requests r ON r.id = w.trigger_request_id
       LEFT JOIN memory.turn_facts tf ON tf.operator_turn_id = w.operator_turn_id
+      LEFT JOIN sessions.sessions ks ON ks.id = tf.session_id
 )
 SELECT count(*)::bigint AS "would_fire!",
        count(*) FILTER (WHERE outcome_label = 'right' AND NOT non_actor)::bigint AS "labelled_right!",

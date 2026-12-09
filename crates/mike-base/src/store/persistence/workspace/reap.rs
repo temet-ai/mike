@@ -1,4 +1,5 @@
 use super::{ReapCandidate, ReapOutcome};
+use crate::session_state::EndReason;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 impl PersistHandle {
@@ -34,37 +35,27 @@ impl PersistHandle {
 
     pub async fn reap_dead_registrations(
         &self,
-        session_ids: &[i64],
+        reaped: &[(i64, EndReason)],
     ) -> Result<ReapOutcome, PersistError> {
-        if session_ids.is_empty() {
+        if reaped.is_empty() {
             return Ok(ReapOutcome { reaped: 0 });
         }
+        let session_ids: Vec<i64> = reaped.iter().map(|(id, _)| *id).collect();
+        let reasons: Vec<String> = reaped
+            .iter()
+            .map(|(_, reason)| reason.as_str().to_owned())
+            .collect();
         crate::metrics::time_db("workspace_reap_dead_registrations", async move {
-            let row = sqlx::query!(
-                r#"WITH reaped AS (
-                       UPDATE workspace.session_registrations r
-                          SET released_at = now(),
-                              reaped_at   = now()
-                        WHERE r.session_id = ANY($1)
-                          AND r.released_at IS NULL
-                    RETURNING r.session_id, r.project_id
-                   ),
-                   ledger AS (
-                       INSERT INTO workspace.coordination_events
-                           (project_id, session_id, actor_label, kind_id, subject, detail)
-                       SELECT reaped.project_id, reaped.session_id, 'workspace-reaper',
-                              ek.id, s.session_uuid::text, '{}'::jsonb
-                         FROM reaped
-                         JOIN sessions.sessions s ON s.id = reaped.session_id
-                         CROSS JOIN workspace.event_kinds ek
-                        WHERE ek.code = 'reaped'
-                       RETURNING 1
-                   )
-                   SELECT count(*) AS "count!" FROM reaped"#,
-                session_ids,
+            let mut tx = self.pool.begin().await?;
+            PersistHandle::lock_sessions(&mut tx, &session_ids).await?;
+            let row = sqlx::query_file!(
+                "src/store/persistence/workspace/reap_end.sql",
+                &session_ids,
+                &reasons,
             )
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await?;
+            tx.commit().await?;
             if row.count > 0 {
                 self.note_registration_released();
                 self.registrations_changed(None);

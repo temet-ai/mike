@@ -21,6 +21,7 @@ pub struct MutationOutcome {
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
     pub injected_lesson_ids: Vec<i64>,
+    pub injected_topics: Vec<String>,
     pub manifest: ManifestBuilder,
     pub injected_reminders: Vec<SystemReminder>,
     pub held: Option<pipeline::held::Pending>,
@@ -32,6 +33,7 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
         filter_applied: false,
         firing_rule_ids: Vec::new(),
         injected_lesson_ids: Vec::new(),
+        injected_topics: Vec::new(),
         manifest: ManifestBuilder::new(sha256_hex(body_bytes.as_ref())),
         injected_reminders: Vec::new(),
         held: None,
@@ -97,6 +99,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         mut filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         mut manifest,
         reply,
     } = body.into_parts();
@@ -121,6 +124,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         manifest,
         reply,
     });
@@ -131,6 +135,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         manifest,
         ..
     } = body.into_parts();
@@ -140,6 +145,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_applied,
         firing_rule_ids,
         injected_lesson_ids,
+        injected_topics,
         manifest,
         injected_reminders,
         held,

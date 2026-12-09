@@ -178,16 +178,16 @@ async fn assert_document(f: &Fixture, second: i64, large: &[u8]) -> anyhow::Resu
 }
 
 async fn assert_capture_activity(f: &Fixture, input: &CaptureExchangeInput) -> anyhow::Result<()> {
-    let before = session_activity(f).await?;
+    let before = observed_activity(f).await?;
     f.handle.runtime().upsert_capture_exchange(input).await?;
-    let inserted = session_activity(f).await?;
+    let inserted = observed_activity(f).await?;
     assert!(inserted > before);
     f.handle.runtime().upsert_capture_exchange(input).await?;
-    assert_eq!(session_activity(f).await?, inserted);
+    assert_eq!(observed_activity(f).await?, inserted);
     let mut updated = input.clone();
     updated.metadata["capture_changed"] = json!(true);
     f.handle.runtime().upsert_capture_exchange(&updated).await?;
-    assert!(session_activity(f).await? > inserted);
+    assert!(observed_activity(f).await? > inserted);
     let observations = sqlx::query_scalar!(
         "SELECT count(*) AS \"count!\" FROM runtime.session_facts WHERE session_id = $1",
         f.session_db
@@ -198,7 +198,7 @@ async fn assert_capture_activity(f: &Fixture, input: &CaptureExchangeInput) -> a
     Ok(())
 }
 
-async fn session_activity(f: &Fixture) -> anyhow::Result<chrono::DateTime<Utc>> {
+async fn observed_activity(f: &Fixture) -> anyhow::Result<chrono::DateTime<Utc>> {
     Ok(sqlx::query_scalar!(
         "SELECT last_seen FROM sessions.sessions WHERE id = $1",
         f.session_db

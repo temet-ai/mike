@@ -380,6 +380,44 @@ all five machines run #630.
 **Rows are created in one place.** `session_tree::admit::admit` (`store/persistence/session_tree/admit.rs`)
 is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` holds this).
 
+**Session state columns (#626, `20261213100001`, validated by `20261213100002`).** The session's own
+facts, all nullable with no default. Who writes each and how readers use them:
+[`ARCHITECTURE.md` §18c](ARCHITECTURE.md#18c-session-state).
+
+| Column | Type | Definition |
+|---|---|---|
+| `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `unknown` |
+| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `seat_role` | `TEXT NULL` | CHECK `sessions_seat_role_check`: `plain`, `template`, `fork`; set for launched sessions |
+| `client`, `client_version` | `TEXT NULL` | The client (for example `claude_code`) and its version: first sight, then the session's main-lane requests, Codex observations (`copy_runtime_session_facts`), and Remote Control, which fills `client_version` only when it is NULL (`fill_client_version`) |
+| `permission_mode` | `TEXT NULL` | From the sighting, the launch's `--permission-mode`, or `dontAsk` for a Wright investigation |
+| `model` | `TEXT NULL` | The model of the newest main-lane request |
+| `context_window` | `INTEGER NULL` | Reported by a client (Codex); NULL for Claude Code sessions |
+| `request_facts_at` | `TIMESTAMPTZ NULL` | Capture time of the main-lane request that last wrote `client`, `client_version` and `model`; an older request writes none of them |
+| `parent_session_id` | `BIGINT NULL` | FK `sessions_parent_session_id_fkey` → `sessions.sessions(id)` ON DELETE SET NULL |
+| `last_heartbeat_at` | `TIMESTAMPTZ NULL` | Set by registration, `renew_workspace_lease` and Remote Control's `renew_lease_on_heartbeat.sql` |
+| `ended_at` | `TIMESTAMPTZ NULL` | When the session ended, at or after its last activity; read through `sessions.session_lifecycle`, which also counts later activity |
+| `ended_reason` | `TEXT NULL` | CHECK `sessions_ended_reason_check`: `released`, `reaped_dead_pid`, `lease_lapsed`, `lapsed`, `killed`, `launch_closed`, `budget_released`, `runtime_ended` ([`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#how-a-session-ends) lists the writer of each) |
+
+The CHECKs and the foreign key were added `NOT VALID` with a 2-second lock timeout and validated in the
+next migration, which does not block writers. Indexes: `sessions_parent_session_idx` on
+`parent_session_id WHERE parent_session_id IS NOT NULL`, and `sessions_kind_pending_idx`
+(`20261213100005`) on `id WHERE kind IS NULL OR kind_rule = 'none'`, the hourly sweep's kind candidates.
+Migration `20261213100011` copied the Codex facts of the existing `runtime.session_facts` rows onto their
+session rows (client, version, model and window through `coalesce(new, stored)`, kind `codex` where none,
+`runtime_ended` for a terminal lifecycle the view did not already read as ended).
+
+**Session state functions (`20261213100003`).** Each has a Rust mirror in `crates/mike-base/src/session_state/`
+and a parity test.
+
+| Function | Returns |
+|---|---|
+| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; the three probe rules share 7; NULL for an unknown rule |
+| `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
+| `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
+| `sessions.lifecycle(last_seen, last_heartbeat_at, ended_at, lease_renewed_at, released_at) → text` | STABLE. `ended` when the later of the two ends is at or after the latest activity (or there is an end and no activity); `active` with a request in the last 15 minutes; `open` with a heartbeat or lease renewal in the last 15 minutes; `idle` otherwise |
+| `sessions.effective_end(…same five…) → timestamptz` | STABLE. The later of the two ends when the lifecycle is `ended`, else NULL |
+
 ### `sessions.session_places` (view)
 
 Added by `20261212100011_session_places.sql` (#630). The one reader of a session's place: one row per
@@ -387,6 +425,44 @@ session, `session_id`, `session_uuid`, `machine_uuid`, `machine_name`, `location
 `project_id`, `project_uuid`, `project_resolution`. Joins `projects.projects` and left-joins
 `projects.locations` and `projects.machines`. Read by `PersistHandle::session_place(SessionRef)` and
 `session_places(&[i64])` (`session_tree/place.rs`).
+
+### `sessions.session_lifecycle` (view)
+
+Added by `20261213100004_session_lifecycle_view.sql` (#626). The one reader of whether a session is
+running and how it ended: one row per session, `session_id`, `lifecycle` (`active`, `open`, `idle`,
+`ended`), `ended_at`, `ended_reason`, `last_active_at` (the latest of `last_seen`, `last_heartbeat_at` and
+the lease renewal). It left-joins `workspace.session_registrations` on `session_id`, because binaries from
+before #626 write only the registration: their release (`released_at`) ends the session, and their
+re-registration or lease renewal counts as activity through `lease_renewed_at`, the later of
+`registered_at` and `lease_expires_at - interval '15 minutes'`. When the session's own `ended_at` is at or
+after its last activity, the view shows that end and its `ended_reason`, so a later release does not
+replace it; otherwise the end is the release and the reason reads `released`. Both columns are NULL
+while the session is not ended. Read by the roster (`fetch_session_liveness`), mail recipients
+(`resolve_recipients.sql`), condition presence (`presence.sql`), the fleet correlation nodes, the
+gone-launch closure, the end writers' guard (`end_guarded`, `reap_end.sql`, `record_launch_closed.sql`,
+`record_fleet_launch_closure.sql`), the lapse sweep and the Wright `stale_launches` check (rewritten onto
+the view by `20261213100010`).
+
+### Later schema changes from #626
+
+#626 is released in three changes, so that a binary from before it can keep running beside the new one
+while each machine is upgraded. The first change, on this branch, adds every object above and keeps
+writing `memory.turn_facts.session_class` and `session_class_rule` from the kind; its readers fall back
+to the stored class while a session's kind is NULL or its rule is `none`. The second and third changes
+wait until every machine runs the change before them and the count of sessions with no kind but an
+old class row reads 0. Their SQL is kept as test fixtures in
+`crates/mike-base/src/store/persistence/session_state/release_pairs/`:
+
+- The second change stops naming `memory.turn_facts.session_class`, `session_class_rule`,
+  `runtime.session_activity()` and `remote_control.channels.client_version`, drops the `legacy_class`
+  rule from the sweep, and runs migration g (`b_migration_g.sql`), which drops NOT NULL from the two
+  class columns.
+- The third change drops those two columns, `runtime.session_activity(bigint)` and
+  `remote_control.channels.client_version` (`c_drops.sql`). The drops fail today, because these objects
+  still name the columns: the view `eval.turn_population_v`, the triggers
+  `trg_turn_facts_semantic_turn_sources_inserted` and `trg_turn_facts_semantic_turn_sources_reclassified`
+  on `memory.turn_facts`, the trigger `trg_rc_channels_row_changed_update` on `remote_control.channels`,
+  and the function `memory.seat_memory(uuid[])`. The second change must redefine each of them first.
 
 ### `sessions.session_goals`
 
@@ -799,6 +875,54 @@ through `PersistHandle::read_mike_now` (`store/persistence/state/mike_now.sql`) 
 
 `ledger_ahead` and `settings_behind` are NULL for a boot of a build that does not record the fact.
 
+### `state.session_context_reports`
+
+Added by `20261213100006_state_session_context_reports.sql` (#626). A client's report that a session's
+context was compacted or cleared, stored once. Written by `PersistHandle::record_context_start`
+(`store/persistence/session_state/contexts.rs`) with `ON CONFLICT (session_id, event_id) DO NOTHING`, so
+a resent report changes nothing. No production code calls it yet; tether's reports come with #631.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `event_id` | `UUID NOT NULL` | The client's id for the event, kept across retries; unique with `session_id` (`session_context_reports_event_key`) |
+| `cause` | `TEXT NOT NULL` | CHECK `compacted`, `cleared` |
+| `at` | `TIMESTAMPTZ NOT NULL` | The client's time of the event |
+| `reporter` | `TEXT NOT NULL` | CHECK `tether` |
+| `received_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+### `state.session_contexts`
+
+Added by `20261213100007_state_session_contexts.sql` (#626). One row per context of a session: the first
+one, each compaction, each clear. Written by `session_state::first_sight::apply` inside `admit` (the
+`first` row), and by `record_proxy_compaction` and `record_context_start`, both under the advisory lock
+`hashtextextended('state.session_contexts', session_id)` and both ending in the reconcile that matches
+client reports to proxy sightings (`session_state::contexts::assign`). Created empty.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `began_at` | `TIMESTAMPTZ NOT NULL` | When the context began: `first_seen` for `first`; for a proxy sighting `proxy_began_at`, or the earlier of the matched report's time and `sighted_at`; for an unmatched report its time |
+| `cause` | `TEXT NOT NULL` | CHECK `first`, `compacted`, `cleared` |
+| `summary_sha256` | `BYTEA NULL` | SHA-256 of the compaction summary the proxy saw; compared within one session's rows under the lock, not indexed |
+| `root_request_id` | `BIGINT NULL` | FK → `requests.requests(id)` ON DELETE SET NULL; the request that opened with the summary |
+| `proxy_began_at` | `TIMESTAMPTZ NULL` | Completion of the session's last main-lane request before `root_request_id`, else `first_seen` |
+| `sighted_at` | `TIMESTAMPTZ NULL` | When the held stage first saw the request with the summary |
+| `report_id` | `BIGINT NULL` | FK → `state.session_context_reports(id)` ON DELETE SET NULL; the report that confirms this row |
+| `client_reported_at` | `TIMESTAMPTZ NULL` | That report's `at` |
+| `reported_by` | `TEXT NOT NULL` | CHECK `proxy`, `tether`, `first_sight`: who wrote the row first |
+
+**Indexes:** `session_contexts_report_key` UNIQUE on `report_id WHERE report_id IS NOT NULL`;
+`session_contexts_session_began_idx` on `(session_id, began_at DESC, id DESC)`;
+`session_contexts_root_request_idx` on `root_request_id WHERE root_request_id IS NOT NULL`.
+
+**Function:** `state.current_context(p_session_id bigint) RETURNS SETOF state.session_contexts`, STABLE,
+`ROWS 1`: the row that began last, the higher id on a tie. Read by `PersistHandle::current_context` and
+`current_context_of`, and by `record_lessons.sql`, `record_topics.sql` and `record_lesson_holdings`. A
+session with no row reads as one context.
+
 ---
 
 ## Domain: `runtime`
@@ -821,6 +945,13 @@ deletions and cascades; these are logical limits, not a physical Postgres disk-s
 One row per session, cascading on session deletion. Stores runtime, source provenance,
 independently ordered lifecycle/control/model/usage facts and nullable token counts.
 No prompt, tool input, tool output or response text is retained.
+
+It stays the runtime's record of what it observed, written by `observation_write::apply` through
+`upsert_session.sql`. The facts every client has (client, version, model, context window, a terminal
+lifecycle) also live on `sessions.sessions`: migration `20261213100011` copied the existing rows there,
+and `apply` copies them in the observation's own transaction (`copy_runtime_session_facts`,
+`follow_runtime_lifecycle`), never clearing a value the session row holds. `runtime.session_activity()` has no reader since #626 and is dropped by its
+third change.
 
 ### `runtime.observation_receipts`
 
@@ -3128,23 +3259,30 @@ route, score and chance `memory.supplied_items` copies for a card.
 ### `memory.supplied_items`
 
 Added in `20261111170500_supplied_items.sql` (issue #164). One row per lesson or work-thread card
-supplied with a request, written from a task spawned right after the request id is minted
-(`lesson_delivery/supplied.rs`, called from `proxy/engine/capture_register.rs`; SQL
-`store/persistence/supplied_items/record_lessons.sql`, `record_cards.sql`). Lessons the proxy stage
-added come from the stage's injected ids; lessons the mike mod added are the `[lesson:<id>]` lines under
-its heading, tether's the `Lesson recorded from earlier sessions in this project [lesson:<id>]` lines;
-cards are the `[keeper:<hash>]` markers, in the client's body (mod or tether) or only in the forwarded
-body (proxy), joined to the newest `memory.keeper_supplies` row of the session with that `block_hash`.
-A client-added item is in every later request of the session, so it is recorded once per session and
-route, on the first request that carried it; a proxy-added item is recorded on each request. Read by
-`GET /api/supplied-items` (MCP `list_supplied_items`) and `/figures`, and by the overnight verdict pass.
+supplied with a request, and since #626 (`20261213100008`, validated by `20261213100009`) each recall topic, written
+from a task spawned right after the request id is minted (`lesson_delivery/supplied.rs`, called from
+`proxy/engine/capture_register.rs`; SQL `store/persistence/supplied_items/record_lessons.sql`,
+`record_topics.sql`, `record_cards.sql`). Lessons the proxy stage added come from the stage's injected
+ids; lessons the mike mod added are the `[lesson:<id>]` lines under its heading, tether's the `Lesson
+recorded from earlier sessions in this project [lesson:<id>]` lines; cards are the `[keeper:<hash>]`
+markers, in the client's body (mod or tether) or only in the forwarded body (proxy), joined to the newest
+`memory.keeper_supplies` row of the session with that `block_hash`. Proxy topics come from the stage's
+injected list; mod and tether topics are read from the body by `recall_injector::client_topics::topics_of`.
+A client-added lesson or topic is in every later request of the context, so it is recorded once per
+session, route and item in each context (`state.current_context`): a row is skipped when one exists since
+the current context began, except on a request that starts a context or continues a thread, which
+records every client item it carries. A proxy-added item is recorded on each request, and no write adds a
+second row for its own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
+`/figures`, by the overnight verdict pass, which skips topic rows (`pending_verdicts.sql`), and at boot to
+restore the topics each session holds in its current context.
 
 | Column | Type | Purpose |
 |---|---|---|
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
 | `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
 | `request_id` | `BIGINT NOT NULL` | FK → `requests.requests(id)` ON DELETE CASCADE; the request that carried the item |
-| `item_kind` | `TEXT NOT NULL` | CHECK `IN ('lesson', 'card')` |
+| `item_kind` | `TEXT NOT NULL` | CHECK `supplied_items_kind_check` `IN ('lesson', 'card', 'topic')` |
+| `topic` | `TEXT NULL` | The recall topic; set exactly for a topic row (CHECK `supplied_items_topic_shape`) |
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; set exactly for a lesson |
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE SET NULL; a card's thread when it named one |
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
@@ -3918,8 +4056,8 @@ on insert.
 | `checks_failed` | `INTEGER NOT NULL` | elements with a positive exit code |
 | `ended_on` | `TEXT NOT NULL` | how the non-sidecar text ends: `report`, `question`, `handback`, `promise_or_wait`, `other` or `none`; an input for judges and steerers, never a trigger |
 | `ended_on_version` | `TEXT NOT NULL` | `ended-on-v1` |
-| `session_class` | `TEXT NOT NULL` | `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`, as of `built_at` |
-| `session_class_rule` | `TEXT NOT NULL` | which rule of `session-class-v1` fired |
+| `session_class` | `TEXT NOT NULL` | `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`. Since #626 written from the session's kind (`sessions.session_class_of(kind)`), falling back to the class a binary from before #626 wrote; readers do the same. Dropped by #626's third change |
+| `session_class_rule` | `TEXT NOT NULL` | Since #626 the session's `kind_rule`; rows written by binaries from before #626 hold the name of the old classifier's rule that fired. Dropped by #626's third change |
 
 **Indexes:** the primary key; `idx_turn_facts_session` on `(session_id, operator_turn_id)`;
 `idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`; `idx_turn_facts_built_at` on
@@ -3943,7 +4081,7 @@ and inserts its `config.feature_toggles` row with `operator_set = false`.
 | `steering_facts_version` | `SMALLINT NOT NULL DEFAULT 0` | 0 until computed; `mike dossier-backfill --stage steering-facts` recomputes rows below the current version |
 
 Every source is bounded by the as-of moment, and none reads a verdict or a label, so a replay at T sees only what existed at T.
-The session class stays in `session_class` / `session_class_rule`; its evidence is returned by the REST view
+The session class stays in `session_class` / `session_class_rule` until #626's third change; the session's kind on `sessions.sessions` decides it. The class and its rule are returned by the REST view
 `GET /api/sessions/{id}/turns/{turn_id}/steering-facts?as_of=`, which shows the computed facts next to the persisted row.
 
 ---
@@ -5866,7 +6004,7 @@ promotion reach query, `renew_lease_on_heartbeat.sql` and the session-flow curso
 | `stream_closed_at` | `TIMESTAMPTZ NULL` | That stream closed |
 | `local_session_uuid` | `UUID NULL` | The local session, from the first kept `attachment`/`system` payload carrying `payload.sessionId`; first-write-wins |
 | `local_cwd` | `TEXT NULL` | `payload.cwd` from the same payload; first-write-wins |
-| `client_version` | `TEXT NULL` | `payload.version` (the Claude Code version) from the same payload; first-write-wins |
+| `client_version` | `TEXT NULL` | `payload.version` (the Claude Code version) from the same payload; first-write-wins. #626's second change stops writing it (the session row's `client_version` holds the version) and its third change drops it |
 | `post_turn_summary` | `JSONB NULL` | `external_metadata.post_turn_summary` from the latest `PUT /worker` that carried one; latest-wins |
 | `post_turn_summary_at` | `TIMESTAMPTZ NULL` | |
 

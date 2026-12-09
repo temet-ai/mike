@@ -176,7 +176,8 @@ fn get_session_head_tool() -> Tool {
              (the user_prompt of the first operator-kind turn; null until one exists), \
              prompt_kind_counts (turn count per prompt_kind code: operator, activity-label, \
              hook-feedback, teammate-message, session-recap, background-event, compaction, \
-             analysis-probe; every code is present, 0 when none). \
+             analysis-probe; every code is present, 0 when none), kind, lifecycle \
+             (active, open, idle or ended), ended_at and ended_reason. \
              No requests array, no tool_names.",
         ),
         schema,

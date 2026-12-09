@@ -1,4 +1,5 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use uuid::Uuid;
@@ -6,9 +7,12 @@ use uuid::Uuid;
 use super::held::find;
 use super::origin::{heading_block_ids, tether_line_ids};
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
+use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{CarriedCard, SuppliedLesson};
+use crate::store::persistence::supplied_items::{
+    CarriedCard, Placement, SuppliedLesson, SuppliedTopic,
+};
 
 const CARD_HASH_CHARS: usize = 12;
 const CARD_RECORD_RETRY: Duration = Duration::from_secs(2);
@@ -19,6 +23,7 @@ pub use crate::lesson_cache::scores::{chosen_score, remember_scores};
 pub struct SupplyEvidence {
     pub lessons: Vec<SuppliedLesson>,
     pub cards: Vec<CarriedCard>,
+    pub topics: Vec<SuppliedTopic>,
 }
 
 pub fn read_evidence(
@@ -65,7 +70,36 @@ pub fn read_evidence(
                 added_by_proxy: true,
             }),
     );
-    SupplyEvidence { lessons, cards }
+    SupplyEvidence {
+        lessons,
+        cards,
+        topics: Vec::new(),
+    }
+}
+
+pub fn read_topics(
+    original: &[u8],
+    known_topics: &BTreeSet<String>,
+    proxy_topics: &[String],
+) -> Vec<SuppliedTopic> {
+    let mut topics: Vec<SuppliedTopic> = proxy_topics
+        .iter()
+        .map(|topic| SuppliedTopic {
+            topic: topic.clone(),
+            route: "proxy",
+            text: format!("{SINGULAR_LINE}{topic}."),
+        })
+        .collect();
+    topics.extend(
+        topics_of(original, known_topics)
+            .into_iter()
+            .map(|carried| SuppliedTopic {
+                topic: carried.topic,
+                route: carried.route.as_str(),
+                text: carried.text,
+            }),
+    );
+    topics
 }
 
 pub fn card_hashes(body: &[u8]) -> Vec<String> {
@@ -100,21 +134,33 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     let (Some(persist), Ok(session)) = (&state.persist, Uuid::parse_str(capture.session_id)) else {
         return;
     };
-    let evidence = read_evidence(
+    let snapshot = state.lesson_cache.load();
+    let known = super::select::known_topics(&snapshot, capture.project_id);
+    let mut evidence = read_evidence(
         capture.session_id,
         capture.original,
         capture.sent,
         capture.proxy_lessons,
     );
-    if evidence.lessons.is_empty() && evidence.cards.is_empty() {
+    evidence.topics = read_topics(capture.original, &known, capture.proxy_topics);
+    if evidence.lessons.is_empty() && evidence.cards.is_empty() && evidence.topics.is_empty() {
         return;
     }
+    let held: Vec<String> = evidence.topics.iter().map(|t| t.topic.clone()).collect();
+    snapshot
+        .relevance
+        .holdings()
+        .hold_topics(capture.session_id, &held);
+    let placement = Placement {
+        starts_context: capture.starts_context,
+        continues: capture.continues,
+    };
     let persist = persist.clone();
     let request_id = capture.request_id.as_u64() as i64;
     let session_id = capture.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         let evidence = scored_after_prime(&session_id, evidence).await;
-        record_evidence(&persist, request_id, session, &evidence).await;
+        record_evidence(&persist, (request_id, session), &evidence, placement).await;
     });
 }
 
@@ -133,11 +179,12 @@ async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> Supp
 
 pub async fn record_evidence(
     persist: &PersistHandle,
-    request_id: i64,
-    session: Uuid,
+    (request_id, session): (i64, Uuid),
     evidence: &SupplyEvidence,
+    placement: Placement,
 ) {
-    record_lessons(persist, request_id, session, &evidence.lessons).await;
+    record_lessons(persist, (request_id, session), &evidence.lessons, placement).await;
+    record_topics(persist, (request_id, session), &evidence.topics, placement).await;
     let (proxy, client): (Vec<CarriedCard>, Vec<CarriedCard>) = evidence
         .cards
         .iter()
@@ -149,16 +196,31 @@ pub async fn record_evidence(
 
 async fn record_lessons(
     persist: &PersistHandle,
-    request_id: i64,
-    session: Uuid,
+    (request_id, session): (i64, Uuid),
     lessons: &[SuppliedLesson],
+    placement: Placement,
 ) {
     let written = persist
         .lessons()
-        .record_supplied_lessons(request_id, session, lessons)
+        .record_supplied_lessons(request_id, session, lessons, placement)
         .await;
     if let Err(error) = written {
         tracing::warn!(request_id, %error, "supplied lessons not recorded");
+    }
+}
+
+async fn record_topics(
+    persist: &PersistHandle,
+    (request_id, session): (i64, Uuid),
+    topics: &[SuppliedTopic],
+    placement: Placement,
+) {
+    let written = persist
+        .lessons()
+        .record_supplied_topics(request_id, session, topics, placement)
+        .await;
+    if let Err(error) = written {
+        tracing::warn!(request_id, %error, "supplied topics not recorded");
     }
 }
 

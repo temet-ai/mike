@@ -277,6 +277,12 @@ export interface SessionSummary {
 	narrative_overview?: string | null;
 	narrative_overview_generated_at?: string | null;
 	pending_inbox_count?: number;
+	/** What the session is (interactive, print, fleet_seat, …), from the stored kind. */
+	kind?: string | null;
+	/** Where the session is in its life, from the server: active, open, idle or ended. */
+	lifecycle?: 'active' | 'open' | 'idle' | 'ended' | null;
+	ended_at?: string | null;
+	ended_reason?: string | null;
 }
 
 export interface SessionProjectAssignmentResponse {
@@ -420,6 +426,10 @@ export interface SessionHead {
 	newest_request_number?: number;
 	originating_operator_prompt?: string;
 	prompt_kind_counts: Record<string, number>;
+	kind?: string | null;
+	lifecycle?: 'active' | 'open' | 'idle' | 'ended' | null;
+	ended_at?: string | null;
+	ended_reason?: string | null;
 }
 
 export interface BodyPayload {

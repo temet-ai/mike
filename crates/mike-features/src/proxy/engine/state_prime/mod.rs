@@ -54,7 +54,7 @@ impl MemoSource for Rows {
         Box::pin(async move {
             Ok(SessionRows {
                 memos,
-                held: Vec::new(),
+                held: Default::default(),
             })
         })
     }

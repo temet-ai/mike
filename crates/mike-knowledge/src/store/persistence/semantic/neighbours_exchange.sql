@@ -8,11 +8,12 @@ pool AS (
            NULL::text AS qualification, NULL::bigint AS corrected_turn_id
       FROM memory.semantic_items i
       JOIN memory.turn_facts f ON f.operator_turn_id = i.operator_turn_id
+      JOIN sessions.sessions ks ON ks.id = f.session_id
      WHERE i.kind IN ('turn_prompt', 'turn_ending') AND i.embedder_key = $3
        AND i.effective_at < $4
        AND ($5 OR i.recorded_at <= $4)
        AND (CASE WHEN $5 THEN f.prompt_kind_at_close ELSE f.prompt_kind END) = 'genuine'
-       AND f.session_class = 'operator'
+       AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'operator'
        AND i.operator_turn_id IS DISTINCT FROM $6
        AND ($7 = 'operator' OR ($7 = 'project' AND i.project_id IS NOT DISTINCT FROM $8)
             OR ($7 = 'session' AND i.session_id = $9))

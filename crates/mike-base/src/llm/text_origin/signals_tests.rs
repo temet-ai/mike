@@ -34,6 +34,7 @@ fn signals_of_a_cron_prompt_count_its_earlier_copies_and_name_the_scheduler() {
             sent_before: 1,
             scheduled_by: Some("CronCreate".to_owned()),
             entrypoint: Some("cli".to_owned()),
+            kind: None,
         }
     );
 }

@@ -67,11 +67,19 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
         crate::metrics::time_db("persisted_steering_facts", async move {
             Ok(sqlx::query_as!(
                 PersistedSteeringFacts,
-                "SELECT operator_turn_id, wait_backing, wait_backing_refs, observed_after_change,
-                        last_change_use_id, last_change_at, last_observation_use_id,
-                        last_observation_at, observation_kind, steering_facts_version,
-                        session_class, session_class_rule
-                   FROM memory.turn_facts WHERE operator_turn_id = $1",
+                r#"SELECT f.operator_turn_id, f.wait_backing, f.wait_backing_refs,
+                        f.observed_after_change, f.last_change_use_id, f.last_change_at,
+                        f.last_observation_use_id, f.last_observation_at, f.observation_kind,
+                        f.steering_facts_version,
+                        coalesce(case when ks.kind_rule is distinct from 'none'
+                                      then sessions.session_class_of(ks.kind) end,
+                                 f.session_class) AS "session_class!",
+                        coalesce(case when ks.kind_rule is distinct from 'none'
+                                       and ks.kind is not null then ks.kind_rule end,
+                                 f.session_class_rule) AS "session_class_rule!"
+                   FROM memory.turn_facts f
+                   LEFT JOIN sessions.sessions ks ON ks.id = f.session_id
+                  WHERE f.operator_turn_id = $1"#,
                 turn_id,
             )
             .fetch_optional(&self.pool)

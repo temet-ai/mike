@@ -89,6 +89,7 @@ async fn placement_failure_keeps_committed_registration() -> anyhow::Result<()> 
         cwd: None,
         via: SightedVia::Registration(RegisteredVia::Hook),
         admits: false,
+        first: crate::session_state::FirstSight::default(),
     }
     .with_cwd(Some(&cwd));
     let mut tx = fx.handle.pool().begin().await?;

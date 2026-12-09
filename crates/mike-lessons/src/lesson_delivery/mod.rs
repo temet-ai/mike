@@ -35,3 +35,5 @@ pub fn client_holds_lessons(
 pub mod origin_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod topic_holdings_tests;

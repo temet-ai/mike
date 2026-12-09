@@ -2,6 +2,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
+use crate::session_state::EndReason;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch::{LaunchSurfaceRefs, NewLaunch};
 use crate::store::persistence::test_support::{self, TestDbHandle, seed};
@@ -140,7 +141,9 @@ async fn close_gone_launches_session_reaped_closes_as_process_reaped() -> anyhow
     register(&f.handle, session).await?;
     let id = launch(&f.handle, Some(session), true).await?;
     let row = session_row_id(&f.handle, session).await?;
-    f.handle.reap_dead_registrations(&[row]).await?;
+    f.handle
+        .reap_dead_registrations(&[(row, EndReason::ReapedDeadPid)])
+        .await?;
 
     f.handle.launch().close_gone_launches(day_ago()).await?;
 
@@ -314,6 +317,44 @@ async fn close_gone_launches_reports_when_time_can_next_close_a_launch() -> anyh
     assert!(
         next > Utc::now() + Duration::hours(23),
         "it is due a grace after it was created"
+    );
+    f.db.cleanup().await
+}
+
+#[tokio::test]
+async fn gone_closure_ends_with_launch_closed() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let session = Uuid::new_v4();
+    let project = seed::seed_project(f.handle.pool(), PROJECT).await?;
+    seed::seed_captured_request(
+        f.handle.pool(),
+        &session.to_string(),
+        project,
+        "primary",
+        b"{}",
+    )
+    .await?;
+    let id = launch(&f.handle, Some(session), true).await?;
+    backdate_launch(&f.handle, id).await?;
+
+    f.handle.launch().close_gone_launches(after_now()).await?;
+
+    assert_eq!(
+        closure(&f.handle, id).await?,
+        closed("session went quiet", None)
+    );
+    let row = session_row_id(&f.handle, session).await?;
+    let ended: (String, Option<String>) = sqlx::query_as(
+        "SELECT lifecycle, ended_reason FROM sessions.session_lifecycle WHERE session_id = $1",
+    )
+    .bind(row)
+    .fetch_one(f.handle.pool())
+    .await?;
+    assert_eq!(
+        ended,
+        ("ended".to_owned(), Some("launch_closed".to_owned()))
     );
     f.db.cleanup().await
 }

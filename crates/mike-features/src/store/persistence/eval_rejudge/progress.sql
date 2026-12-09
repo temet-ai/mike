@@ -3,13 +3,14 @@ WITH run AS (
 ),
 window_turns AS (
     SELECT t.id, t.judge_failure_reason, t.outcome_source,
-           (f.prompt_kind = 'genuine' AND f.session_class <> 'synthetic'
+           (f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
             AND q.claude_code_agent_id IS NULL
             AND f.next_state IN ('resolved', 'none_session_settled')) AS eligible
       FROM run
       JOIN memory.operator_turns t
         ON t.closed_at >= run.window_since AND t.closed_at < run.window_until
       JOIN memory.turn_facts f ON f.operator_turn_id = t.id
+      JOIN sessions.sessions ks ON ks.id = f.session_id
       JOIN requests.requests q ON q.id = t.start_request_id
 ),
 verdicts AS (

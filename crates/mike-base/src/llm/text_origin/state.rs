@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use super::signals::Signals;
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::text::{head_chars, tail_chars};
+use crate::session_state::SessionKind;
 
 const TEXT_HEAD_CHARS: usize = 900;
 const TEXT_TAIL_CHARS: usize = 300;
@@ -30,12 +31,24 @@ fn sent_before(count: usize) -> String {
     }
 }
 
-fn client(entrypoint: Option<&str>) -> &'static str {
-    match entrypoint {
-        Some(e) if e.starts_with("sdk") => {
-            "a program started this session as a non-interactive run (claude -p or the SDK); nobody types into it"
-        }
-        Some(_) => "an interactive Claude Code session a person can type into",
+const PROGRAM_RUN: &str = "a program started this session as a non-interactive run (claude -p or the SDK); nobody types into it";
+const TYPED_INTO: &str = "an interactive Claude Code session a person can type into";
+
+fn client_of_kind(kind: SessionKind) -> Option<&'static str> {
+    match kind {
+        SessionKind::Interactive => Some(TYPED_INTO),
+        SessionKind::Print | SessionKind::AskKit | SessionKind::WrightEngineer => Some(PROGRAM_RUN),
+        _ => None,
+    }
+}
+
+fn client(signals: &Signals) -> &'static str {
+    if let Some(known) = signals.kind.and_then(client_of_kind) {
+        return known;
+    }
+    match signals.entrypoint.as_deref() {
+        Some(e) if e.starts_with("sdk") => PROGRAM_RUN,
+        Some(_) => TYPED_INTO,
         None => "not known",
     }
 }
@@ -47,7 +60,7 @@ fn facts(signals: &Signals) -> Value {
             || "no scheduler in this session was given this text".to_owned(),
             |tool| format!("this session set up {tool} with exactly this text as its prompt"),
         ),
-        "client": client(signals.entrypoint.as_deref()),
+        "client": client(signals),
     })
 }
 

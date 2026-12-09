@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
 
 use std::sync::LazyLock;
 
@@ -36,6 +37,7 @@ pub struct Scanned {
     pub history: Vec<BlockKey>,
     pub tail: Vec<BlockKey>,
     pub compacted: bool,
+    pub summary: Option<[u8; 32]>,
 }
 
 #[derive(Deserialize)]
@@ -71,8 +73,14 @@ pub fn scan(body: &[u8]) -> Option<(Thread, Scanned)> {
         Thread::Continue => 0,
         Thread::Create | Thread::Whole => after_last_assistant(&parsed.messages),
     };
+    let summary = if thread == Thread::Continue {
+        None
+    } else {
+        opening_summary(&parsed.messages)
+    };
     let mut scanned = Scanned {
-        compacted: thread != Thread::Continue && opens_with_a_summary(&parsed.messages),
+        compacted: summary.is_some(),
+        summary,
         ..Scanned::default()
     };
     for (index, raw) in parsed.messages.iter().enumerate() {
@@ -89,17 +97,17 @@ pub fn scan(body: &[u8]) -> Option<(Thread, Scanned)> {
     Some((thread, scanned))
 }
 
-fn opens_with_a_summary(messages: &[&RawValue]) -> bool {
-    messages.iter().take(SUMMARY_MESSAGES).any(|raw| {
-        let Ok(message) = serde_json::from_str::<Message>(raw.get()) else {
-            return false;
-        };
+fn opening_summary(messages: &[&RawValue]) -> Option<[u8; 32]> {
+    messages.iter().take(SUMMARY_MESSAGES).find_map(|raw| {
+        let message = serde_json::from_str::<Message>(raw.get()).ok()?;
         let mut texts = Vec::new();
         collect_texts(&message.content, &mut texts);
-        texts.iter().any(|text| {
+        texts.iter().find_map(|text| {
             let leading = text.trim_start();
             let end = floor_char_boundary(leading, SUMMARY_WINDOW_BYTES);
-            leading[..end].contains(COMPACTION_CONTINUATION_MARKER)
+            leading[..end]
+                .contains(COMPACTION_CONTINUATION_MARKER)
+                .then(|| Sha256::digest(text.as_bytes()).into())
         })
     })
 }

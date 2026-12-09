@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::SessionMemos;
 use super::memo::{Memo, Stored};
-use crate::lesson_cache::HeldRow;
+use crate::lesson_cache::RestoredHoldings;
 use crate::state_store::health::note_read_timeout;
 use crate::state_store::rows::{MemoKind, RowKey, RowValue};
 use crate::store::persistence::PersistError;
@@ -25,7 +25,7 @@ pub struct MemoRow {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SessionRows {
     pub memos: Vec<MemoRow>,
-    pub held: Vec<HeldRow>,
+    pub held: RestoredHoldings,
 }
 
 pub trait MemoSource: Send + Sync {
@@ -80,14 +80,14 @@ impl SessionMemos {
                 let memos = overlay(rows.memos, session, pending);
                 self.fill(session, memos, worker_reload, true);
                 if let Some(holdings) = self.holdings() {
-                    holdings.apply_held_rows(rows.held);
+                    holdings.apply_restored(rows.held);
                 }
                 Primed::Loaded
             }
         }
     }
 
-    pub fn fill_boot(&self, rows: Vec<MemoRow>, primed: &[String], held: Vec<HeldRow>) {
+    pub fn fill_boot(&self, rows: Vec<MemoRow>, primed: &[String], held: RestoredHoldings) {
         let mut by_session: HashMap<String, Vec<MemoRow>> = HashMap::new();
         for row in rows {
             by_session.entry(row.session.clone()).or_default().push(row);
@@ -100,7 +100,7 @@ impl SessionMemos {
             self.fill(&session, memos, false, false);
         }
         if let Some(holdings) = self.holdings() {
-            holdings.apply_held_rows(held);
+            holdings.apply_restored(held);
         }
     }
 

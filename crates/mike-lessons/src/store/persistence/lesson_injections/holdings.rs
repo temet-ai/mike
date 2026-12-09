@@ -20,7 +20,13 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let block_sha256 = carrier.map(|key| key.sha256.clone());
         crate::metrics::time_db("record_lesson_holdings", async move {
             let result = sqlx::query!(
-                "INSERT INTO memory.lesson_holdings
+                "WITH context AS (
+                      SELECT c.began_at
+                        FROM sessions.sessions s
+                        JOIN LATERAL state.current_context(s.id) c ON true
+                       WHERE s.session_uuid = $1::text::uuid
+                  )
+                  INSERT INTO memory.lesson_holdings
                       (session_uuid, lesson_id, revision, route, block_source, block_sha256)
                   SELECT $1::text::uuid, l.id, u.revision, $2, $5, $6
                     FROM UNNEST($3::bigint[], $4::int[]) AS u(lesson_id, revision)
@@ -32,7 +38,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                      block_sha256 = EXCLUDED.block_sha256,
                      held_at = now()
                    WHERE memory.lesson_holdings.revision IS DISTINCT FROM EXCLUDED.revision
-                      OR memory.lesson_holdings.block_sha256 IS DISTINCT FROM EXCLUDED.block_sha256",
+                      OR memory.lesson_holdings.block_sha256 IS DISTINCT FROM EXCLUDED.block_sha256
+                      OR memory.lesson_holdings.held_at < (SELECT began_at FROM context)",
                 session_uuid,
                 route,
                 &ids,

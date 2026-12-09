@@ -1,12 +1,16 @@
-use super::session_class::{LaneSummary, LaunchFacts, SessionClass, SessionClassInput, classify};
+use super::session_class::{
+    LaneSummary, LaunchFacts, SessionClassInput, kind_evidence, probe_candidate,
+};
+use crate::dossier::probe_point::Reason;
+use crate::session_state::kind::{KindRule, SessionKind, classify};
 
-fn launch(seat: Option<&str>, run: Option<&str>, fork: bool) -> LaunchFacts {
+fn launch(seat: Option<&str>, run: Option<&str>) -> LaunchFacts {
     LaunchFacts {
         launch_id: 1,
         run_id: run.map(str::to_string),
         seat: seat.map(str::to_string),
         template_id: None,
-        fork,
+        fork: false,
     }
 }
 
@@ -21,168 +25,102 @@ fn base() -> SessionClassInput {
     }
 }
 
-fn class_and_rule(input: &SessionClassInput) -> (SessionClass, &'static str) {
-    let result = classify(input);
-    (result.class, result.rule)
+fn kind_of(input: &SessionClassInput) -> (SessionKind, KindRule) {
+    classify(&kind_evidence(input))
 }
 
 #[test]
-fn template_session_is_template() {
+fn kind_evidence_template_session_is_template_seat() {
     let input = SessionClassInput {
         is_template_session: true,
         ..base()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Template, "template"));
+    assert_eq!(
+        kind_of(&input),
+        (SessionKind::Template, KindRule::LaunchSeat)
+    );
 }
 
 #[test]
-fn launched_seat_is_fleet_seat_by_launch() {
+fn kind_evidence_run_launch_is_fleet_seat() {
     let input = SessionClassInput {
-        launches: vec![launch(Some("jc21-b"), Some("run-1"), false)],
+        launches: vec![launch(Some("rust-developer-T1"), Some("run-1"))],
         ..base()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::FleetSeat, "launch"));
+    assert_eq!(
+        kind_of(&input),
+        (SessionKind::FleetSeat, KindRule::LaunchSeat)
+    );
 }
 
 #[test]
-fn tmp_project_path_is_synthetic() {
+fn kind_evidence_coordinator_launch_is_plain() {
     let input = SessionClassInput {
-        project_path: Some("/tmp/probe-x".to_string()),
+        launches: vec![launch(Some("coordinator"), Some("run-1"))],
         ..base()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Synthetic, "path"));
-    let scratch = SessionClassInput {
-        project_path: Some("/home/u/x/scratchpad/y".to_string()),
-        ..base()
-    };
-    assert_eq!(class_and_rule(&scratch).1, "path");
+    assert_eq!(
+        kind_of(&input),
+        (SessionKind::Interactive, KindRule::LaunchPlain)
+    );
 }
 
 #[test]
-fn probe_first_prompt_is_synthetic() {
+fn kind_evidence_tmp_cwd_is_print_by_path() {
     let input = SessionClassInput {
-        first_prompt: Some("Reply with exactly the word OK".to_string()),
+        cwd: Some("/tmp/x".to_string()),
         ..base()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Synthetic, "probe"));
-    let greeting = SessionClassInput {
-        first_prompt: Some("Say hello".to_string()),
-        ..base()
-    };
-    assert_eq!(class_and_rule(&greeting).1, "probe");
+    assert_eq!(kind_of(&input), (SessionKind::Print, KindRule::Path));
 }
 
 #[test]
-fn only_workflow_agent_lanes_is_workflow() {
-    let input = SessionClassInput {
+fn kind_evidence_probe_then_negative_verdict_falls_back_to_flow() {
+    let matched = SessionClassInput {
+        first_prompt: Some("Reply with exactly OK".to_string()),
+        flow: true,
+        ..base()
+    };
+    assert_eq!(kind_of(&matched), (SessionKind::Print, KindRule::Probe));
+    let rejected = SessionClassInput {
+        probe_verdict: Some(false),
+        ..matched
+    };
+    assert_eq!(
+        kind_of(&rejected),
+        (SessionKind::Interactive, KindRule::ProbeRejected)
+    );
+}
+
+#[test]
+fn kind_evidence_agent_lanes_only_is_workflow_or_subagent() {
+    let lanes = |workflow| SessionClassInput {
         lanes: LaneSummary {
             primary_without_agent_id: 0,
-            agent_id_requests: 4,
-            workflow_agent_requests: 4,
+            agent_id_requests: 3,
+            workflow_agent_requests: workflow,
         },
         ..SessionClassInput::default()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Workflow, "workflow"));
+    assert_eq!(kind_of(&lanes(3)), (SessionKind::Workflow, KindRule::Lane));
+    assert_eq!(kind_of(&lanes(1)), (SessionKind::Subagent, KindRule::Lane));
 }
 
 #[test]
-fn only_agent_id_requests_is_subagent() {
-    let input = SessionClassInput {
-        lanes: LaneSummary {
-            primary_without_agent_id: 0,
-            agent_id_requests: 4,
-            workflow_agent_requests: 1,
-        },
-        ..SessionClassInput::default()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Subagent, "subagent"));
+fn kind_evidence_nothing_known_is_unknown() {
+    assert_eq!(kind_of(&base()), (SessionKind::Unknown, KindRule::None));
 }
 
 #[test]
-fn role_reviewer_without_a_fleet_launch_is_operator() {
-    let input = SessionClassInput {
-        role: Some("reviewer".to_string()),
+fn probe_candidate_skips_seat_and_takes_regex_match() {
+    let prompt = SessionClassInput {
+        first_prompt: Some("Please greet me".to_string()),
         ..base()
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn role_coordinator_is_operator() {
-    let input = SessionClassInput {
-        role: Some("coordinator".to_string()),
-        ..base()
+    assert_eq!(probe_candidate(&prompt), Some(Reason::RegexMatch));
+    let seat = SessionClassInput {
+        launches: vec![launch(Some("db-dev-T2"), Some("run-2"))],
+        ..prompt
     };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn precedence_template_over_launch() {
-    let input = SessionClassInput {
-        is_template_session: true,
-        launches: vec![launch(Some("seat"), Some("run"), false)],
-        ..base()
-    };
-    assert_eq!(classify(&input).class, SessionClass::Template);
-}
-
-#[test]
-fn template_seat_name_is_template() {
-    let input = SessionClassInput {
-        launches: vec![launch(Some("template-rust"), Some("run"), false)],
-        ..base()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Template, "template"));
-}
-
-#[test]
-fn fork_without_run_is_operator() {
-    let input = SessionClassInput {
-        launches: vec![launch(None, None, true)],
-        ..base()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn coordinator_seat_is_operator() {
-    let input = SessionClassInput {
-        launches: vec![launch(Some("coordinator-1"), Some("run"), false)],
-        ..base()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn runless_seat_with_later_genuine_turn_is_operator() {
-    let input = SessionClassInput {
-        launches: vec![launch(Some("dawid"), None, false)],
-        later_genuine_turn_id: Some(99),
-        ..base()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn runless_seat_with_only_brief_is_operator() {
-    let input = SessionClassInput {
-        launches: vec![launch(Some("dawid"), None, false)],
-        ..base()
-    };
-    assert_eq!(class_and_rule(&input), (SessionClass::Operator, "default"));
-}
-
-#[test]
-fn evidence_names_the_deciding_launch() {
-    let input = SessionClassInput {
-        launches: vec![launch(Some("jc21-b"), Some("run-1"), true)],
-        role: Some("rust-developer".to_string()),
-        ..base()
-    };
-    let evidence = classify(&input).evidence;
-    assert_eq!(evidence.rule, "launch");
-    assert_eq!(evidence.launch_id, Some(1));
-    assert_eq!(evidence.seat.as_deref(), Some("jc21-b"));
-    assert!(evidence.fork);
-    assert_eq!(evidence.role.as_deref(), Some("rust-developer"));
+    assert_eq!(probe_candidate(&seat), None);
 }

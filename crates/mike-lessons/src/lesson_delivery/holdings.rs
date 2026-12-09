@@ -34,18 +34,6 @@ pub fn spawn_record_holdings(
     });
 }
 
-pub fn spawn_forget_holdings(state: &AppState, session: &str) {
-    let Some(persist) = state.persist.clone() else {
-        return;
-    };
-    let session = session.to_owned();
-    crate::observability::spans::spawn_tracked(&state.tracker, async move {
-        if let Err(error) = persist.lessons().forget_lesson_holdings(&session).await {
-            tracing::warn!(session_id = %session, %error, "lesson holdings release failed");
-        }
-    });
-}
-
 pub fn spawn_record_call(state: &AppState, session: &str, lessons: i32, bytes: i64) {
     let Some(persist) = state.persist.clone() else {
         return;

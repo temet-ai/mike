@@ -195,6 +195,7 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
         .load_session_state(session_uuid)
         .await?
         .held
+        .lessons
         .into_iter()
         .map(|row| (row.lesson_id, row.revision, row.carrier))
         .collect();
@@ -206,6 +207,7 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
             .load_session_state(session_uuid)
             .await?
             .held
+            .lessons
             .is_empty()
     );
     Ok(())

@@ -1,6 +1,6 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
@@ -146,14 +146,28 @@ fn revision(lesson: &InjectableLesson) -> String {
     ))
 }
 
+pub fn known_topics(snapshot: &LessonSnapshot, project_id: Option<i64>) -> BTreeSet<String> {
+    project_pool(snapshot, project_id)
+        .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter_map(|lesson| lesson.topic.clone())
+        .collect()
+}
+
 pub fn catalog_for_prompt(
     snapshot: &LessonSnapshot,
     session: &str,
     project_id: Option<i64>,
     prompt: &str,
 ) -> Vec<String> {
+    let holdings = snapshot.relevance.holdings();
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter(|lesson| {
+            lesson
+                .topic
+                .as_deref()
+                .is_none_or(|topic| !holdings.holds_topic(session, topic))
+        })
         .collect();
     let selected = snapshot.relevance.select(&candidates, session, prompt, 3);
     let mut topics: Vec<_> = selected

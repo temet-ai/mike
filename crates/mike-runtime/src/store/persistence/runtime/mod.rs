@@ -22,6 +22,8 @@ pub mod tests_identity;
 pub mod tests_observation_boundaries;
 #[cfg(test)]
 pub mod tests_observation_retention;
+#[cfg(test)]
+mod tests_observation_session_row;
 #[cfg(any(test, feature = "test-seams"))]
 pub mod tests_observation_support;
 

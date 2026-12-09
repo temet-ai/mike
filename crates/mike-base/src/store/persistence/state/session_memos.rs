@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use super::super::{PersistError, PersistHandle};
 use crate::held_blocks::BlockKey;
-use crate::lesson_cache::HeldRow;
+use crate::lesson_cache::{HeldRow, HeldTopicRow, RestoredHoldings};
 use crate::state_store::{MemoKind, MemoRow, MemoSource, RowKey, RowValue, SessionRows};
 
 type PrimeRow = (
@@ -17,6 +17,7 @@ type PrimeRow = (
     Option<i32>,
     Option<String>,
     Option<String>,
+    Option<DateTime<Utc>>,
 );
 
 type BootMemoRow = (
@@ -26,13 +27,30 @@ type BootMemoRow = (
     serde_json::Value,
     Option<DateTime<Utc>>,
 );
-type BootHeldRow = (Uuid, i64, i32, Option<String>, Option<String>);
+type BootHeldRow = (
+    Uuid,
+    i64,
+    i32,
+    Option<String>,
+    Option<String>,
+    DateTime<Utc>,
+);
+type TopicRow = (Uuid, String, DateTime<Utc>);
+
+const CURRENT_TOPICS: &str = r"SELECT s.session_uuid, i.topic, max(i.supplied_at)
+       FROM sessions.sessions s
+       JOIN memory.supplied_items i ON i.session_id = s.id
+       LEFT JOIN LATERAL state.current_context(s.id) c ON true
+      WHERE s.session_uuid = ANY($1)
+        AND i.item_kind = 'topic'
+        AND i.supplied_at >= coalesce(c.began_at, '-infinity'::timestamptz)
+      GROUP BY s.session_uuid, i.topic";
 
 #[derive(Debug, Default)]
 pub struct BootMemos {
     pub rows: Vec<MemoRow>,
     pub primed: Vec<String>,
-    pub held: Vec<HeldRow>,
+    pub held: RestoredHoldings,
 }
 
 impl MemoSource for PersistHandle {
@@ -46,31 +64,42 @@ impl PersistHandle {
         crate::metrics::time_db("load_session_state", async move {
             let rows: Vec<PrimeRow> = sqlx::query_as(
                 r"SELECT 'memo', kind, subkey, value, expires_at,
-                         NULL::bigint, NULL::int, NULL::text, NULL::text
+                         NULL::bigint, NULL::int, NULL::text, NULL::text, NULL::timestamptz
                     FROM state.session_memos
                    WHERE session_uuid = $1 AND (expires_at IS NULL OR expires_at > now())
                   UNION ALL
                   SELECT 'held', NULL, NULL, NULL, NULL,
-                         lesson_id, revision, block_source, block_sha256
+                         lesson_id, revision, block_source, block_sha256, held_at
                     FROM memory.lesson_holdings
                    WHERE session_uuid = $1",
             )
             .bind(session)
             .fetch_all(&self.pool)
             .await?;
+            let topics: Vec<TopicRow> = sqlx::query_as(CURRENT_TOPICS)
+                .bind([session].as_slice())
+                .fetch_all(&self.pool)
+                .await?;
             let session = session.to_string();
             let mut out = SessionRows::default();
             for row in rows {
-                let (src, kind, subkey, value, expires_at, lesson_id, revision, source, sha) = row;
+                let (src, kind, subkey, value, expires_at, lesson_id, revision, source, sha, at) =
+                    row;
                 if src == "held" {
-                    if let (Some(lesson_id), Some(revision)) = (lesson_id, revision) {
-                        out.held
-                            .push(held_row(&session, lesson_id, revision, source, sha));
+                    if let (Some(lesson_id), Some(revision), Some(at)) = (lesson_id, revision, at) {
+                        let carrier = carrier_of(source, sha);
+                        out.held.lessons.push(held_row(
+                            &session,
+                            (lesson_id, revision),
+                            carrier,
+                            at,
+                        ));
                     }
                 } else if let Some(row) = memo_row(&session, kind, subkey, value, expires_at) {
                     out.memos.push(row);
                 }
             }
+            out.held.topics = topic_rows(topics);
             Ok(out)
         })
         .await
@@ -121,13 +150,17 @@ impl PersistHandle {
             .fetch_all(&self.pool)
             .await?;
             let held: Vec<BootHeldRow> = sqlx::query_as(
-                r"SELECT session_uuid, lesson_id, revision, block_source, block_sha256
+                r"SELECT session_uuid, lesson_id, revision, block_source, block_sha256, held_at
                     FROM memory.lesson_holdings
                    WHERE session_uuid = ANY($1)",
             )
             .bind(&primed_uuids)
             .fetch_all(&self.pool)
             .await?;
+            let topics: Vec<TopicRow> = sqlx::query_as(CURRENT_TOPICS)
+                .bind(&primed_uuids)
+                .fetch_all(&self.pool)
+                .await?;
             Ok(BootMemos {
                 rows: memos
                     .into_iter()
@@ -142,12 +175,16 @@ impl PersistHandle {
                     })
                     .collect(),
                 primed: primed_uuids.iter().map(Uuid::to_string).collect(),
-                held: held
-                    .into_iter()
-                    .map(|(uuid, lesson_id, revision, source, sha)| {
-                        held_row(&uuid.to_string(), lesson_id, revision, source, sha)
-                    })
-                    .collect(),
+                held: RestoredHoldings {
+                    lessons: held
+                        .into_iter()
+                        .map(|(uuid, lesson_id, revision, source, sha, at)| {
+                            let carrier = carrier_of(source, sha);
+                            held_row(&uuid.to_string(), (lesson_id, revision), carrier, at)
+                        })
+                        .collect(),
+                    topics: topic_rows(topics),
+                },
             })
         })
         .await
@@ -272,17 +309,31 @@ fn memo_row(
 
 fn held_row(
     session: &str,
-    lesson_id: i64,
-    revision: i32,
-    source: Option<String>,
-    sha256: Option<String>,
+    (lesson_id, revision): (i64, i32),
+    carrier: Option<BlockKey>,
+    held_at: DateTime<Utc>,
 ) -> HeldRow {
     HeldRow {
         session: session.to_owned(),
         lesson_id,
         revision,
-        carrier: source
-            .zip(sha256)
-            .map(|(source, sha256)| BlockKey { source, sha256 }),
+        carrier,
+        held_at,
     }
+}
+
+fn carrier_of(source: Option<String>, sha256: Option<String>) -> Option<BlockKey> {
+    source
+        .zip(sha256)
+        .map(|(source, sha256)| BlockKey { source, sha256 })
+}
+
+fn topic_rows(rows: Vec<TopicRow>) -> Vec<HeldTopicRow> {
+    rows.into_iter()
+        .map(|(session, topic, held_at)| HeldTopicRow {
+            session: session.to_string(),
+            topic,
+            held_at,
+        })
+        .collect()
 }

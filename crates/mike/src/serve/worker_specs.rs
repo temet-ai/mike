@@ -34,6 +34,7 @@ pub(crate) static WORKERS: &[WorkerSpec] = &[
     crate::channel_link_sweep::WORKER,
     crate::proxy::remote_control::repush::WORKER,
     crate::workspace_reaper::WORKER,
+    crate::session_state::sweep::WORKER,
     crate::launch::fleet::display::WORKER,
     crate::launch::fleet::retrospective_worker::WORKER,
     crate::change_record::watch::supervisor::WORKER,

@@ -4,6 +4,7 @@ mod holds;
 mod machine_down;
 mod next_armed;
 mod presence;
+mod presence_lifecycle;
 mod spec;
 mod sql_condition;
 mod words;

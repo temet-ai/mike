@@ -119,7 +119,12 @@ pub async fn record_closed(
     match state.persist() {
         Some(h) => done(
             h.launch()
-                .record_launch_closed(id, &body.reason, body.process_exited)
+                .record_launch_closed_ending(
+                    id,
+                    &body.reason,
+                    body.process_exited,
+                    body.end_reason(),
+                )
                 .await,
         ),
         None => unavailable(),

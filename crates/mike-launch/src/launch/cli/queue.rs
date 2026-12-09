@@ -206,6 +206,7 @@ mod tests {
         let closed = ClosedBody {
             reason: "kill --session".into(),
             process_exited: Some(true),
+            ended: None,
         };
         queue
             .save_close(session, closed.clone())
@@ -234,6 +235,7 @@ mod tests {
         let closed = ClosedBody {
             reason: "kill --session".into(),
             process_exited: None,
+            ended: None,
         };
         queue
             .save_close(Uuid::new_v4(), closed)

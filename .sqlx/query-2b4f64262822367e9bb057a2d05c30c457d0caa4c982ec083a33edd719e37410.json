@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH reaped AS (\n    UPDATE workspace.session_registrations r\n       SET released_at = now(),\n           reaped_at   = now()\n     WHERE r.session_id = ANY($1)\n       AND r.released_at IS NULL\n RETURNING r.session_id, r.project_id\n),\nended AS (\n    UPDATE sessions.sessions s\n       SET ended_at = greatest(now(), l.last_active_at),\n           ended_reason = e.reason\n      FROM unnest($1::bigint[], $2::text[]) AS e(session_id, reason)\n      JOIN reaped ON reaped.session_id = e.session_id\n      JOIN sessions.session_lifecycle l ON l.session_id = e.session_id\n     WHERE s.id = e.session_id\n       AND l.ended_at IS NULL\n RETURNING s.id\n),\nledger AS (\n    INSERT INTO workspace.coordination_events\n        (project_id, session_id, actor_label, kind_id, subject, detail)\n    SELECT reaped.project_id, reaped.session_id, 'workspace-reaper',\n           ek.id, s.session_uuid::text, '{}'::jsonb\n      FROM reaped\n      JOIN sessions.sessions s ON s.id = reaped.session_id\n     CROSS JOIN workspace.event_kinds ek\n     WHERE ek.code = 'reaped'\n RETURNING 1\n)\nSELECT (SELECT count(*) FROM reaped) AS \"count!\",\n       (SELECT count(*) FROM ended) AS \"ended!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "ended!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "2b4f64262822367e9bb057a2d05c30c457d0caa4c982ec083a33edd719e37410"
+}

@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidates AS (\n    SELECT s.id, s.session_uuid, s.cwd\n      FROM sessions.sessions s\n     WHERE (s.kind IS NULL OR s.kind_rule = 'none')\n       AND (s.kind IS NULL\n            OR EXISTS (\n                SELECT 1\n                  FROM memory.turn_facts tf\n                 WHERE tf.session_id = s.id\n                   AND tf.session_class_rule <> 'none'\n                   AND tf.session_class IN ('operator', 'synthetic', 'fleet_seat', 'template',\n                                            'workflow', 'subagent')))\n     ORDER BY s.id\n     LIMIT $1\n)\nSELECT c.id AS \"id!\",\n       c.cwd AS \"cwd?\",\n       la.id IS NOT NULL AS \"launched!\",\n       la.run_id AS \"run_id?\",\n       la.seat AS \"seat?\",\n       la.template_id AS \"template_id?\",\n       EXISTS (SELECT 1 FROM wright.investigations w WHERE w.session_uuid = c.session_uuid)\n           AS \"wright!\",\n       cls.session_class AS \"legacy_class?\"\n  FROM candidates c\n  LEFT JOIN LATERAL (\n       SELECT l.id, l.run_id, l.seat, l.template_id\n         FROM launch.launches l\n        WHERE l.session_uuid = c.session_uuid\n        ORDER BY l.created_at DESC, l.id DESC\n        LIMIT 1\n  ) la ON TRUE\n  LEFT JOIN LATERAL (\n       SELECT tf.session_class\n         FROM memory.turn_facts tf\n        WHERE tf.session_id = c.id\n          AND tf.session_class_rule <> 'none'\n          AND tf.session_class IN ('operator', 'synthetic', 'fleet_seat', 'template',\n                                   'workflow', 'subagent')\n        ORDER BY tf.operator_turn_id DESC\n        LIMIT 1\n  ) cls ON TRUE\n ORDER BY c.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cwd?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "cwd"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "launched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "run_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "seat?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "template_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "template_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "wright!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "legacy_class?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "session_class"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      true,
+      true,
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "40f364088d5f71b6c90a270b0f09cd93e19aebf58b8fcd72b765df04de894452"
+}

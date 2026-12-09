@@ -4,9 +4,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::lesson_delivery::holdings::{
-    spawn_forget_holdings, spawn_record_call, spawn_record_holdings,
-};
+use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::{self, CLIENT_ROUTE, DeliveredLesson, PromptLessons};
 use crate::lesson_worker::LessonSnapshot;
@@ -17,6 +15,7 @@ use crate::memory_keeper::supply::Carrier;
 use crate::recall_injector::formatter;
 use crate::state::AppState;
 use crate::state_store;
+use mike_base::session_state::{ContextRow, current};
 
 #[derive(Debug, Deserialize)]
 pub struct ForPromptRequest {
@@ -27,8 +26,8 @@ pub struct ForPromptRequest {
     held: Vec<i64>,
     #[serde(default)]
     held_versions: Option<std::collections::HashMap<i64, String>>,
-    #[serde(default)]
-    refresh: bool,
+    #[serde(default, rename = "refresh")]
+    _refresh: bool,
     #[serde(default)]
     cwd: Option<String>,
     #[serde(default = "wants_card")]
@@ -67,9 +66,10 @@ pub async fn post_for_prompt(
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
     request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
-    let (context, primed) = tokio::join!(
+    let (context, primed, ()) = tokio::join!(
         PromptContext::load(state.persist(), session),
         state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
+        refresh_current_context(&state, session),
     );
     let lessons = if primed.known() {
         chosen(&state, &request, context).await
@@ -78,7 +78,13 @@ pub async fn post_for_prompt(
     };
     if primed.known() && lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
-        record_given(&state, &snapshot, &request.session, &lessons.lessons);
+        let confirms = request.held_versions.is_some();
+        record_given(
+            &state,
+            &snapshot,
+            (&request.session, confirms),
+            &lessons.lessons,
+        );
     }
     let card = if request.card {
         card(&state, session, &request).await
@@ -219,13 +225,32 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     }
 }
 
+async fn refresh_current_context(state: &AppState, session: Uuid) {
+    let Some(persist) = state.persist() else {
+        return;
+    };
+    match read_current_context(persist, session).await {
+        Ok(Some(row)) => current::remember(&session.to_string(), row),
+        Ok(None) => {}
+        Err(problem) => {
+            tracing::warn!(session_id = %session, %problem, "lesson delivery: the current context was not read; holdings keep their last answer");
+        }
+    }
+}
+
+async fn read_current_context(
+    persist: &crate::store::persistence::PersistHandle,
+    session: Uuid,
+) -> Result<Option<ContextRow>, String> {
+    let budget = state_store::REQUEST_PRIME_BUDGET;
+    match tokio::time::timeout(budget, persist.current_context_of(session)).await {
+        Ok(read) => read.map_err(|error| error.to_string()),
+        Err(_) => Err(format!("ran past its {} ms budget", budget.as_millis())),
+    }
+}
+
 fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &ForPromptRequest) {
     let session = request.session.as_str();
-    if request.refresh {
-        snapshot.relevance.holdings().forget(session);
-        spawn_forget_holdings(state, session);
-        return;
-    }
     let Some(versions) = request.held_versions.as_ref() else {
         return;
     };
@@ -237,15 +262,17 @@ fn track_client_holdings(state: &AppState, snapshot: &LessonSnapshot, request: &
 fn record_given(
     state: &AppState,
     snapshot: &LessonSnapshot,
-    session: &str,
+    (session, client_confirms): (&str, bool),
     lessons: &[DeliveredLesson],
 ) {
-    let given: Vec<(i64, i32)> = lessons
-        .iter()
-        .map(|lesson| (lesson.id, lesson.rev))
-        .collect();
-    let fresh = snapshot.relevance.holdings().hold(session, &given);
-    spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
+    if !client_confirms {
+        let given: Vec<(i64, i32)> = lessons
+            .iter()
+            .map(|lesson| (lesson.id, lesson.rev))
+            .collect();
+        let fresh = snapshot.relevance.holdings().hold(session, &given);
+        spawn_record_holdings(state, session, CLIENT_ROUTE, fresh, None);
+    }
     let bytes: usize = lessons.iter().map(|lesson| lesson.text.len()).sum();
     spawn_record_call(
         state,
@@ -258,3 +285,7 @@ fn record_given(
 #[cfg(test)]
 #[path = "lesson_delivery_for_prompt_unprimed.rs"]
 mod for_prompt_unprimed;
+
+#[cfg(test)]
+#[path = "lesson_delivery_holdings_tests.rs"]
+mod holdings_tests;

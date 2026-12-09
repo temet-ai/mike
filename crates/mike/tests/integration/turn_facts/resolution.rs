@@ -292,8 +292,13 @@ async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     .execute(f.handle.pool())
     .await?;
     let briefed_only = build(&f).await?;
-    assert_eq!(briefed_only.updated, 0);
-    assert_eq!(row_of(&facts(&f).await?, turn)?.session_class, "operator");
+    assert_eq!(
+        briefed_only.updated, 1,
+        "the plain launch supersedes the none rule"
+    );
+    let briefed = facts(&f).await?;
+    assert_eq!(row_of(&briefed, turn)?.session_class, "operator");
+    assert_eq!(row_of(&briefed, turn)?.session_class_rule, "launch_plain");
     let run = format!("fleet-jc02-{}", f.session_id);
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'herdr')")
         .bind(&run)
@@ -311,7 +316,7 @@ async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     assert_eq!(report.updated, 1);
     let row = facts(&f).await?;
     assert_eq!(row_of(&row, turn)?.session_class, "fleet_seat");
-    assert_eq!(row_of(&row, turn)?.session_class_rule, "launch");
+    assert_eq!(row_of(&row, turn)?.session_class_rule, "launch_seat");
     f.db.cleanup().await?;
     Ok(())
 }

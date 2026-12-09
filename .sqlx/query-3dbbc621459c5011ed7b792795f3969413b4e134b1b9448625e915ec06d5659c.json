@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH closed AS (\n    UPDATE launch.launches\n       SET closed_at            = COALESCE(closed_at, now()),\n           close_reason         = COALESCE(close_reason, $2),\n           close_process_exited = COALESCE(close_process_exited, $3)\n     WHERE id = $1\n    RETURNING id, session_uuid\n),\nended AS (\n    UPDATE sessions.sessions s\n       SET ended_at = greatest(now(), l.last_active_at),\n           ended_reason = $4\n      FROM closed c, sessions.session_lifecycle l\n     WHERE s.session_uuid = c.session_uuid\n       AND l.session_id = s.id\n       AND l.ended_at IS NULL\n    RETURNING s.id\n),\nreleased AS (\n    UPDATE workspace.session_registrations r\n       SET released_at = now()\n      FROM closed c\n      JOIN sessions.sessions s ON s.session_uuid = c.session_uuid\n     WHERE r.session_id = s.id\n       AND r.released_at IS NULL\n    RETURNING r.session_id\n)\nSELECT id AS \"id!\" FROM closed\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3dbbc621459c5011ed7b792795f3969413b4e134b1b9448625e915ec06d5659c"
+}
