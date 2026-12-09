@@ -24,9 +24,10 @@ a test that fails without the change, run with scripts/cx; the live figure on om
 deploy; a page of the SPA at 1440. Change no file. Read AGENTS.md and docs/SYSTEM_MAP.md first, \
 and docs/ARCHITECTURE.md for the parts you touch. Use `ask` (`about: "code"`) to map files and \
 locate symbols before reading files directly, and read only the regions you need. Where the \
-issue leaves a choice open, take the one you would defend and say why in the plan. End the \
-plan with the issue's Out of scope, so whoever implements it and its reviewers leave those \
-items alone."""
+issue leaves a choice open, take the one you would defend and say why in the plan. Name the \
+folders the change works in (such as `crates/mike-fleet`, `frontend/src/lib/x`); implement \
+changes nothing outside them. End the plan with the issue's Out of scope, so whoever \
+implements it and its reviewers leave those items alone."""
 
 # Two reviewers at once on Codex, a light check that the plan is good enough to build from:
 # the architect for the issue's format, contradictions, collisions and crate boundaries, the
@@ -52,11 +53,17 @@ effort = "high"
 brief = """
 Build what the approved plan says, step by step: the review judges the pull request against \
 that plan and the issue's done-when. Do only what the plan asks; where a step cannot be done \
-as written, do the nearest thing and say why in your result. Test and lint only the crates you \
-change (`scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`). Open the pull \
-request with `Closes #N` in its description. The review stage reviews it in a session of its \
-own: do not run a reviewer agent yourself. On a later round, fix only what the review points \
-name, answer each by its number, and run the tests of the crates you touched before you push."""
+as written, do the nearest thing and say why in your result. Change files only in the folders \
+the plan names; a change another folder needs goes in your result for a person, not in this \
+branch. Work in the worktree and on the branch TemeT gives you, and make no other worktree, \
+clone or checkout. Build and test only through `scripts/cx`, never plain cargo and never with \
+a CARGO_TARGET_DIR of your own: cx builds into the shared build cache, so the next issue \
+reuses what you built. Test and lint only the crates you change (`scripts/cx nextest run -p \
+<crate>`, `scripts/lint-rust -p <crate>`), once each, never the whole workspace. Before you \
+push, rebase onto origin/main and run those tests again. Open the pull request with `Closes \
+#N` in its description. The review stage reviews it in a session of its own: do not run a \
+reviewer agent yourself. On a later round, fix only what the review points name, answer each \
+by its number, and run the tests of the crates you touched before you push."""
 
 [[stage]]
 name = "review"
