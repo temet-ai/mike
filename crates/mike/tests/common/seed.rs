@@ -38,7 +38,7 @@ pub async fn seed_location(
 ) -> anyhow::Result<uuid::Uuid> {
     sqlx::query(
         "INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'test-host-' || $1::uuid::text)
-         ON CONFLICT (machine_uuid) DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(machine)
     .execute(pool)
