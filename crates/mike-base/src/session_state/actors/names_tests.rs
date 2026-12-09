@@ -5,7 +5,9 @@ const FIGURE_SQL: &str = include_str!(
 );
 
 fn figure_actor_array() -> Vec<String> {
-    let start = FIGURE_SQL.find("ARRAY[").map_or(0, |at| at + "ARRAY[".len());
+    let start = FIGURE_SQL
+        .find("ARRAY[")
+        .map_or(0, |at| at + "ARRAY[".len());
     let end = FIGURE_SQL[start..].find(']').map_or(start, |at| start + at);
     FIGURE_SQL[start..end]
         .split(',')

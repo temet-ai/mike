@@ -189,3 +189,29 @@ async fn labeller_sends_the_previous_reply_tail_as_a_fact() -> anyhow::Result<()
     assert!(body.contains("previous_reply_tail"));
     Ok(())
 }
+
+#[tokio::test]
+async fn prod_detect_skips_ended_session() -> anyhow::Result<()> {
+    let Some((_db, persist)) = persist().await? else {
+        return Ok(());
+    };
+    let ended_at = chrono::Utc::now() - chrono::Duration::days(2);
+    crate::actor_test_support::remember_view(crate::session_state::actors::SessionView {
+        last_active_at: Some(ended_at),
+        ended_at: Some(ended_at),
+        ..crate::actor_test_support::ended_view(
+            930_001,
+            crate::session_state::SessionKind::Interactive,
+        )
+    });
+    let server = stub(200, answered(0.95)).await;
+    let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
+    let row = GuardLabelCandidate {
+        session_id: 930_001,
+        ..candidate(9_100_040, Some(LONG_NUDGE))
+    };
+
+    assert_eq!(answers.of(&row).await, Some(false));
+    assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
+    Ok(())
+}

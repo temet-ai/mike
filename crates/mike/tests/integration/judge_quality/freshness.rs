@@ -1,15 +1,14 @@
 use chrono::{Duration, Utc};
-use mike::store::persistence::eval_rejudge::RejudgeWindow;
 use mike::store::persistence::eval_repo::EvalPersist as _;
 use mike::store::persistence::operator_turns::projection::ProjectionMode;
-use mike::store::persistence::operator_turns::{LiveClaim, LiveFailure};
+use mike::store::persistence::operator_turns::LiveClaim;
 use mike::store::persistence::turn_verdicts::VerdictMode;
 
 use super::promotion_support::{bundle, closed_turn, facts, params, projected, verdict};
 use crate::turn_facts::fixture;
 
 #[tokio::test]
-async fn changed_followup_reclaims_and_reprojects_without_losing_history() -> anyhow::Result<()> {
+async fn changed_followup_does_not_reclaim_a_judged_turn() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
@@ -35,51 +34,14 @@ async fn changed_followup_reclaims_and_reprojects_without_losing_history() -> an
     .execute(f.handle.pool())
     .await?;
     f.handle.reconcile_judge_queue(b).await?;
-    assert_eq!(f.handle.claim_live_candidates(claim).await?, vec![turn]);
-    f.handle.release_judge_leases(&[turn]).await?;
-    let window = RejudgeWindow {
-        bundle_id: b,
-        since: claim.since,
-        until: Utc::now() + Duration::hours(1),
-    };
-    assert_eq!(
-        f.handle
-            .eval()
-            .claim_rejudge_candidates(&window, 10)
-            .await?,
-        vec![turn]
-    );
-    f.handle.reproject_final_turns(&p, 7).await?;
-    assert_eq!(
-        projected(&f, turn).await?.outcome_source.as_deref(),
-        Some("no_verdict")
-    );
-    assert!(f.handle.reproject_final_turns(&p, 7).await?.is_empty());
-    let failure = LiveFailure {
-        turn_id: turn,
-        reason: "transient_exhausted",
-        bundle_id: b,
-        backoff_base_secs: 60,
-        backoff_max_secs: 3600,
-    };
-    assert!(f.handle.mark_live_judge_failed(failure).await?);
     assert!(f.handle.claim_live_candidates(claim).await?.is_empty());
-    let mut fresh = verdict(turn, VerdictMode::Live, b, ("accepted", "shipped"), 0.9);
-    fresh.next_genuine_request_id = Some(3);
-    let (fresh_id, _) = f
-        .handle
-        .eval()
-        .insert_live_verdict_and_promote(fresh, &p)
-        .await?;
-    assert_eq!(projected(&f, turn).await?.live_verdict_id, Some(fresh_id));
-    assert!(!f.handle.mark_live_judge_failed(failure).await?);
-    assert!(f.handle.claim_live_candidates(claim).await?.is_empty());
+    assert_eq!(projected(&f, turn).await?.live_verdict_id, Some(old_id));
     let history: i64 =
         sqlx::query_scalar("SELECT count(*) FROM memory.turn_verdicts WHERE operator_turn_id = $1")
             .bind(turn)
             .fetch_one(f.handle.pool())
             .await?;
-    assert_eq!(history, 2);
+    assert_eq!(history, 1);
     f.db.cleanup().await?;
     Ok(())
 }

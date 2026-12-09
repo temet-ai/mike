@@ -274,6 +274,7 @@ fn criteria_decider(
         &ctx.settings.settings(),
         crate::steerer::criteria_point::POINT,
     )
+    .map(|decider| decider.with_policy(&crate::steerer::criteria_point::POLICY))
 }
 
 /// Whether the session is enrolled in an enabled verifier, the only steerer

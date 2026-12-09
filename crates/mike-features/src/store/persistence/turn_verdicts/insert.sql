@@ -20,6 +20,5 @@ dequeued AS (
      WHERE t.id = ins.operator_turn_id
        AND t.judge_queued_at IS NOT NULL
        AND ins.mode = 'live'
-       AND ins.reaction IS NOT NULL
-       AND ins.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id)
+       AND ins.reaction IS NOT NULL)
 SELECT id AS "id!" FROM ins

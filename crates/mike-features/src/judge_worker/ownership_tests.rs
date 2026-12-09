@@ -80,7 +80,7 @@ async fn history_consumers_share_daily_admission() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn refreshed_next_evidence_allows_legitimate_rejudgement() -> anyhow::Result<()> {
+async fn judged_turn_with_refreshed_evidence_is_not_judged_again() -> anyhow::Result<()> {
     let Some(f) = Fixture::new(2).await? else {
         return Ok(());
     };
@@ -97,9 +97,9 @@ async fn refreshed_next_evidence_allows_legitimate_rejudgement() -> anyhow::Resu
     .execute(f.persist.pool())
     .await?;
     f.persist.reconcile_judge_queue(f.bundle.id).await?;
-    assert_eq!(f.judge_turns(&f.peer, &first).await?.promoted, 1);
-    assert_eq!(f.model.calls(), 2);
-    assert_eq!(f.verdict_count().await?, 2);
+    assert_eq!(f.judge_turns(&f.peer, &first).await?.promoted, 0);
+    assert_eq!(f.model.calls(), 1);
+    assert_eq!(f.verdict_count().await?, 1);
     f.cleanup().await
 }
 

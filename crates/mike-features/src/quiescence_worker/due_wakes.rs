@@ -1,10 +1,15 @@
 use crate::store::persistence::steerer_repo::SteererPersist as _;
 pub mod decide;
 
+#[cfg(test)]
+#[path = "due_wakes/policy_tests.rs"]
+mod policy_tests;
+
 use chrono::Utc;
 
 use super::wake_recheck::{self, Checked};
 use crate::llm::decisions::point::Decider;
+use crate::session_state::actors::{self, Inputs, Screen, Skip};
 
 use decide::{WakeAction, WakeFacts, classify_reach, decide_due_wake};
 
@@ -126,6 +131,7 @@ async fn claim_rows(ctx: &SweepContext<'_>) -> Vec<DueWakeRow> {
 struct WakeJev {
     decider: Option<Decider>,
     failed: bool,
+    screen: Screen,
 }
 
 impl WakeJev {
@@ -144,10 +150,14 @@ impl WakeJev {
         Self {
             decider,
             failed: false,
+            screen: Screen::default(),
         }
     }
 
     async fn check(&mut self, ctx: &SweepContext<'_>, row: &DueWakeRow) -> Option<Checked> {
+        if !self.screen.acts(row.session_id) {
+            return None;
+        }
         let decider = self.decider.as_ref().filter(|_| !self.failed)?;
         let checked = wake_recheck::check(decider, ctx.persist, row).await;
         if checked.is_none() && decider.applies() {
@@ -158,6 +168,9 @@ impl WakeJev {
 }
 
 async fn push_or_skip(ctx: &SweepContext<'_>, row: &DueWakeRow, jev: &mut WakeJev) -> WakeFinal {
+    if let Some(final_state) = left_alone(row, &jev.screen) {
+        return final_state;
+    }
     let checked = jev.check(ctx, row).await;
     let (Some(decider), Some(checked)) = (jev.decider.as_ref(), checked) else {
         return WakeFinal {
@@ -180,6 +193,17 @@ async fn push_or_skip(ctx: &SweepContext<'_>, row: &DueWakeRow, jev: &mut WakeJe
         id: row.id,
         state,
         expire: false,
+    }
+}
+
+fn left_alone(row: &DueWakeRow, screen: &Screen) -> Option<WakeFinal> {
+    match screen.decision(row.session_id).skip() {
+        None | Some(Skip::OverCap) => None,
+        Some(_) => Some(WakeFinal {
+            id: row.id,
+            state: "unreachable",
+            expire: true,
+        }),
     }
 }
 
@@ -246,6 +270,14 @@ async fn process_rows(ctx: &SweepContext<'_>, rows: &[DueWakeRow]) {
         .wake_cap_per_session_hour;
     let mut pass = DuePass::default();
     let mut jev = WakeJev::new(ctx);
+    let sessions: Vec<i64> = rows.iter().map(|row| row.session_id).collect();
+    jev.screen = actors::screen(
+        ctx.persist,
+        &wake_recheck::POLICY,
+        Inputs::with_cap(i64::MAX),
+        &sessions,
+    )
+    .await;
     for row in rows {
         decide_row(ctx, row, cap, &mut pass, &mut jev).await;
     }

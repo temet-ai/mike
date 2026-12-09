@@ -2,8 +2,7 @@ WITH e AS (
     SELECT t.id,
            EXISTS (SELECT 1 FROM memory.turn_verdicts v
                     WHERE v.operator_turn_id = t.id AND v.mode = 'live' AND v.bundle_id = $3
-                      AND v.reaction IS NOT NULL
-                      AND v.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id)
+                      AND v.reaction IS NOT NULL)
                AS judged
       FROM memory.operator_turns t
       JOIN memory.turn_facts f ON f.operator_turn_id = t.id

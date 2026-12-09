@@ -283,7 +283,7 @@ impl OpenRouterClient {
         }
     }
 
-    fn refuse_over_cap(&self) -> Result<(), LlmError> {
+    pub(crate) fn refuse_over_cap(&self) -> Result<(), LlmError> {
         self.admit_session().inspect_err(|e| {
             self.record_error_if_known(
                 e,
@@ -299,6 +299,7 @@ impl OpenRouterClient {
     }
 
     fn admit_paid(&self, provider: Provider) -> Result<(), LlmError> {
+        self.refuse_over_cap()?;
         self.admit_credit(provider)?;
         self.admit_for(provider)
     }
@@ -312,7 +313,6 @@ impl OpenRouterClient {
         let live_owned = self.effective_settings();
         let live = live_owned.as_ref();
         let target = ModelRef::parse(&self.inner.model);
-        self.refuse_over_cap()?;
         if target.provider == Provider::Local {
             return self
                 .attempt_local_verdict(&target.model, system, user, schema, live)

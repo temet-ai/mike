@@ -10,8 +10,11 @@ use serde_json::json;
 
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 pub use compose::{Warning, compose};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::Commit;
 
 pub struct Checked {

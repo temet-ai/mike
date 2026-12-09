@@ -47,6 +47,7 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                 since.map(|m| m.launch),
                 since.map(|m| m.fleet_event),
                 since.map(|m| m.turn_closed),
+                crate::seat_memory_worker::POLICY.skip_ended,
             )
             .fetch_one(self.pool())
             .await?;

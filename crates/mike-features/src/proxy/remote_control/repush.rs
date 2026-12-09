@@ -6,12 +6,18 @@ use tokio::time::{MissedTickBehavior, interval};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use crate::session_state::actors::{self, EVERY_KIND, Policy};
 use crate::state::AppState;
 use crate::store::models::SystemReminder;
+use crate::store::persistence::PersistHandle;
 
 use super::inject::{PushDeps, push_source, try_push_reminder};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10);
+
+pub const POLICY: Policy = Policy::new("remote_control_inject", EVERY_KIND)
+    .skipping_ended()
+    .uncounted();
 
 pub const WORKER: crate::worker_state::WorkerSpec = crate::worker_state::WorkerSpec::new(
     "repush_sweep",
@@ -148,8 +154,13 @@ async fn wakeable_sessions(deps: &PushDeps) -> Vec<Uuid> {
                 .iter()
                 .any(|reminder| is_wakeable(deps, session_id, reminder))
         })
+        .filter(|session_id| !left_alone(deps.persist.as_ref(), store.session_id(session_id)))
         .filter_map(|session_id| session_id.parse().ok())
         .collect()
+}
+
+pub fn left_alone(persist: Option<&PersistHandle>, session_db_id: Option<i64>) -> bool {
+    session_db_id.is_some_and(|id| !actors::decide_cached(persist, &POLICY, id).acts())
 }
 
 async fn recipients_with_stream(

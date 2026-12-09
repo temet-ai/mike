@@ -67,7 +67,10 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
     let session = session_row(fx.handle.pool(), fx.sentinel).await?;
     seed_calls(fx.handle.pool(), session, DEFAULT_DAILY_CALL_CAP).await?;
     let views = views_for(&fx.handle, &[session]).await;
-    assert_eq!(views.get(&session).map(|v| v.calls_24h), Some(DEFAULT_DAILY_CALL_CAP));
+    assert_eq!(
+        views.get(&session).map(|v| v.calls_24h),
+        Some(DEFAULT_DAILY_CALL_CAP)
+    );
 
     let server = answering_server().await;
     let sink = Arc::new(TestSink::default());
@@ -95,8 +98,9 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
     let refused = judge.verdict::<TestVerdict>("s", "u", test_schema()).await;
     assert!(matches!(refused, Err(LlmError::SessionCapReached { .. })));
 
-    let chain = SideCallChain::new(vec![base.with_role(LlmRole::SideCall)])
-        .with_call_context(LlmCallContext::for_session(Some(session), "roster_side_call"));
+    let chain = SideCallChain::new(vec![base.with_role(LlmRole::SideCall)]).with_call_context(
+        LlmCallContext::for_session(Some(session), "roster_side_call"),
+    );
     let side = chain.verdict::<TestVerdict>("s", "u", test_schema()).await;
     assert!(matches!(side, Err(LlmError::SessionCapReached { .. })));
 
@@ -106,7 +110,9 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
     let rejudge = base
         .with_role(LlmRole::SessionJudge)
         .with_call_context(LlmCallContext::for_session(Some(session), "rejudge"));
-    let allowed = rejudge.verdict::<TestVerdict>("s", "u", test_schema()).await;
+    let allowed = rejudge
+        .verdict::<TestVerdict>("s", "u", test_schema())
+        .await;
     assert!(allowed.is_ok(), "{allowed:?}");
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
     fx.db.cleanup().await
@@ -217,22 +223,15 @@ async fn side_call_chain_record_carries_session_and_actor() -> anyhow::Result<()
 #[test]
 fn claude_cli_call_record_carries_session() -> anyhow::Result<()> {
     let sink = Arc::new(TestSink::default());
-    let client = crate::llm::OpenRouterClient::new(
-        String::new(),
-        "claude/haiku".to_owned(),
-        None,
-        None,
-    )?
-    .with_role(LlmRole::SideCall)
-    .with_usage_sink(sink.clone() as Arc<dyn LlmUsageSink>)
-    .with_call_context(LlmCallContext::for_session(Some(9), "roster_side_call"));
+    let client =
+        crate::llm::OpenRouterClient::new(String::new(), "claude/haiku".to_owned(), None, None)?
+            .with_role(LlmRole::SideCall)
+            .with_usage_sink(sink.clone() as Arc<dyn LlmUsageSink>)
+            .with_call_context(LlmCallContext::for_session(Some(9), "roster_side_call"));
     let body = client.cli_sent_body("claude", "s", "u", "low");
     let payload = valid_response(true);
-    let verdict = client.finish_cli_verdict::<TestVerdict>(
-        std::time::Instant::now(),
-        &body,
-        Ok(payload),
-    );
+    let verdict =
+        client.finish_cli_verdict::<TestVerdict>(std::time::Instant::now(), &body, Ok(payload));
     assert!(verdict.is_ok(), "{verdict:?}");
     let recorded = sink.recorded();
     assert_eq!(recorded.len(), 1);

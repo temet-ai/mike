@@ -28,6 +28,8 @@ pub mod ownership_test_support;
 #[cfg(test)]
 pub mod ownership_tests;
 #[cfg(test)]
+mod turn_policy_db_tests;
+#[cfg(test)]
 pub mod turn_sweep_tests;
 
 pub use session_poll::spawn_session_judge_worker;

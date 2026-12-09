@@ -56,6 +56,7 @@ async fn insert_minimal_call(
             session_id: None,
             steerer_id: None,
             operator_turn_id: None,
+            actor: None,
             request_body: None,
             response_body: None,
         })
@@ -180,6 +181,7 @@ async fn insert_llm_call_round_trips_full_request_body_and_stores_null_when_abse
             session_id: None,
             steerer_id: None,
             operator_turn_id: None,
+            actor: None,
             request_body: Some(body.clone()),
             response_body: Some(serde_json::json!({"answers": {"q": {"type": "refusal"}}})),
         })
@@ -223,6 +225,7 @@ async fn insert_llm_call_round_trips_full_request_body_and_stores_null_when_abse
             session_id: None,
             steerer_id: None,
             operator_turn_id: None,
+            actor: None,
             request_body: None,
             response_body: Some(serde_json::json!("not json")),
         })

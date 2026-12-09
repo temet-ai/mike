@@ -72,7 +72,8 @@ pub async fn run(
         window.ctx.toggles.toggles().decisions,
         &window.ctx.settings.settings(),
         POINT,
-    )?;
+    )?
+    .with_policy(&verifier_precheck::POLICY);
     let input = FireInput {
         operator_ask: &window.eval_inputs.operator_ask,
         turn_end: &window.eval_inputs.eval_text,

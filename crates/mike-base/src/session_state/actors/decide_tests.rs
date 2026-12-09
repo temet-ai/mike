@@ -7,7 +7,12 @@ use crate::session_state::{Lifecycle, SessionKind};
 const JUDGE: Policy = Policy::new("session_judge", PEOPLE).within(DAY);
 const SEAT_ONLY: Policy = Policy::new("fleet_stop_check", SEATS).skipping_ended();
 
-fn view(kind: Option<SessionKind>, lifecycle: Lifecycle, quiet_hours: i64, calls: i64) -> SessionView {
+fn view(
+    kind: Option<SessionKind>,
+    lifecycle: Lifecycle,
+    quiet_hours: i64,
+    calls: i64,
+) -> SessionView {
     SessionView {
         kind,
         lifecycle,
@@ -25,7 +30,10 @@ fn decide_order_and_reasons() {
         feature_on: false,
         ..Inputs::with_cap(500)
     };
-    assert_eq!(decide(&all_wrong, &JUDGE, off, now), Decision::Skip(Skip::FeatureOff));
+    assert_eq!(
+        decide(&all_wrong, &JUDGE, off, now),
+        Decision::Skip(Skip::FeatureOff)
+    );
     let cannot = Inputs {
         can_run: false,
         ..Inputs::with_cap(500)
@@ -35,13 +43,25 @@ fn decide_order_and_reasons() {
         Decision::Skip(Skip::MachineCannotRun)
     );
     let on = Inputs::with_cap(500);
-    assert_eq!(decide(&all_wrong, &JUDGE, on, now), Decision::Skip(Skip::Kind));
+    assert_eq!(
+        decide(&all_wrong, &JUDGE, on, now),
+        Decision::Skip(Skip::Kind)
+    );
     let ended_seat = view(Some(SessionKind::FleetSeat), Lifecycle::Ended, 1, 0);
-    assert_eq!(decide(&ended_seat, &SEAT_ONLY, on, now), Decision::Skip(Skip::Ended));
+    assert_eq!(
+        decide(&ended_seat, &SEAT_ONLY, on, now),
+        Decision::Skip(Skip::Ended)
+    );
     let old_person = view(Some(SessionKind::Interactive), Lifecycle::Ended, 30, 900);
-    assert_eq!(decide(&old_person, &JUDGE, on, now), Decision::Skip(Skip::PastWindow));
+    assert_eq!(
+        decide(&old_person, &JUDGE, on, now),
+        Decision::Skip(Skip::PastWindow)
+    );
     let busy = view(Some(SessionKind::Interactive), Lifecycle::Active, 0, 500);
-    assert_eq!(decide(&busy, &JUDGE, on, now), Decision::Skip(Skip::OverCap));
+    assert_eq!(
+        decide(&busy, &JUDGE, on, now),
+        Decision::Skip(Skip::OverCap)
+    );
     assert_eq!(decide(&busy, &JUDGE.uncounted(), on, now), Decision::Act);
     let fine = view(Some(SessionKind::Interactive), Lifecycle::Active, 0, 499);
     assert_eq!(decide(&fine, &JUDGE, on, now), Decision::Act);
@@ -51,7 +71,10 @@ fn decide_order_and_reasons() {
 fn decide_unclassified_session_counts_as_unknown() {
     let now = Utc::now();
     let unclassified = view(None, Lifecycle::Idle, 1, 0);
-    assert_eq!(decide(&unclassified, &JUDGE, Inputs::with_cap(500), now), Decision::Act);
+    assert_eq!(
+        decide(&unclassified, &JUDGE, Inputs::with_cap(500), now),
+        Decision::Act
+    );
     assert_eq!(
         decide(&unclassified, &SEAT_ONLY, Inputs::with_cap(500), now),
         Decision::Skip(Skip::Kind)
@@ -62,5 +85,8 @@ fn decide_unclassified_session_counts_as_unknown() {
 fn decide_session_ended_inside_window_is_judged() {
     let now = Utc::now();
     let just_ended = view(Some(SessionKind::Interactive), Lifecycle::Ended, 2, 0);
-    assert_eq!(decide(&just_ended, &JUDGE, Inputs::with_cap(500), now), Decision::Act);
+    assert_eq!(
+        decide(&just_ended, &JUDGE, Inputs::with_cap(500), now),
+        Decision::Act
+    );
 }

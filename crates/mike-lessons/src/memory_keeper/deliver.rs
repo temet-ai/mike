@@ -4,9 +4,20 @@ use uuid::Uuid;
 use super::block::Block;
 use super::record::spawn_record;
 use super::supply::{Carrier, SupplyRequest, supply_decided};
+use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::state::AppState;
+use crate::store::persistence::PersistHandle;
 
 const RECENT_PROMPTS: usize = 3;
+
+pub static POLICY: Policy = Policy::new("memory_keeper_card", PEOPLE_SEATS_AND_CODEX).uncounted();
+
+pub fn gets_cards(persist: Option<&PersistHandle>, session: Uuid) -> bool {
+    let Some(session_id) = persist.and_then(|persist| persist.id_cache.session(&session)) else {
+        return true;
+    };
+    actors::decide_cached(persist, &POLICY, session_id) == Decision::Act
+}
 
 pub struct CardAsk<'a> {
     pub session: Uuid,
@@ -21,6 +32,9 @@ pub fn serves_cards(state: &AppState) -> bool {
 }
 
 pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
+    if !gets_cards(state.persist(), ask.session) {
+        return None;
+    }
     let recent = recent_prompts(state, &ask.session.to_string()).await;
     let snapshot = state.keeper_snapshot.load();
     let env = state.decision_env();
@@ -62,3 +76,7 @@ async fn recent_prompts(state: &AppState, session_id: &str) -> Vec<String> {
         .take(RECENT_PROMPTS)
         .collect()
 }
+
+#[cfg(test)]
+#[path = "deliver_tests.rs"]
+mod deliver_tests;

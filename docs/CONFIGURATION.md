@@ -894,4 +894,6 @@ All are live-read by the eval metrics worker on its next 15-minute tick; none mu
 
 `steerer.quiescence_minutes` selects nothing on its own any more: the idle sweep evaluates only steerers whose config sets `quiescence_after_secs`, and a value of 0 there copies this default.
 
+`session_actors.daily_call_cap` (default 500, LLM budget group, applies on the next call) is the most model calls mike makes for one session in 24 hours, over every part that acts on a session (#634). Each counting actor checks it before it acts, and the LLM client refuses a call over it with outcome `refused_session_cap`; lessons and blocks the session already holds stay as they are. Rejudge and evaluation runs are not limited by it.
+
 `llm.budget.eval.share_pct` (default 0) is the evaluation role's guaranteed share of the LLM limits. At 0 the offline `mike eval` runs draw only on the unguaranteed pool, so they can never take a production worker's share.

@@ -145,6 +145,7 @@ async fn judge(
         session_id: Some(c.session_id),
         steerer_id: Some(c.steerer_id),
         operator_turn_id: Some(c.operator_turn_id),
+        actor: Some("reply_label"),
     });
     let verdict = call_reply_labeller(
         &llm,

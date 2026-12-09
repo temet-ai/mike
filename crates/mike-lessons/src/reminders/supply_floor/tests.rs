@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::compose::compose;
 use super::questions::{key, questions};
 use super::state::state;
-use super::{Candidate, is_held, remember_holds};
+use super::{Candidate, decided, is_held};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::Answer;
 use crate::llm::decisions::point::Asked;
@@ -100,7 +100,7 @@ fn state_carries_the_earlier_ask_and_the_end_of_the_assistant_action() {
 
 #[test]
 fn held_lessons_are_remembered_per_session() {
-    remember_holds("supply-floor-test-session", &[41]);
+    decided::remember("supply-floor-test-session", 0, &[], &[41]);
     assert!(is_held("supply-floor-test-session", 41));
     assert!(!is_held("supply-floor-test-session", 42));
     assert!(!is_held("another-session", 41));

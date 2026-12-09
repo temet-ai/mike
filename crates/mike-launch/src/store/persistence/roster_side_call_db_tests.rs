@@ -2,6 +2,7 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
 use super::roster_side_call::RosterWindow;
+use crate::session_state::actors::PEOPLE_SEATS_AND_CODEX;
 use crate::store::persistence::test_support::{
     acquire_ephemeral_db, seed_project, seed_session_turns,
 };
@@ -11,6 +12,7 @@ const WINDOW: RosterWindow = RosterWindow {
     settle_secs: 0,
     min_gap_minutes: 0,
     limit: 1000,
+    kinds: PEOPLE_SEATS_AND_CODEX,
 };
 
 #[tokio::test]

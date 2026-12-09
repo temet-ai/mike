@@ -101,6 +101,9 @@ async fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
 }
 
 async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Block> {
+    if !super::deliver::gets_cards(ctx.state.persist(), session) {
+        return None;
+    }
     let prompts = keeper_prompts(ctx, body).await;
     let (prompt, recent) = prompts.split_first()?;
     let snapshot = ctx.state.keeper_snapshot.load();

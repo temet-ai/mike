@@ -13,6 +13,9 @@ use super::{FleetDecisions, text};
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, noul, record_outcome};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{self, Policy, SEATS};
+
+pub const POLICY: Policy = Policy::new("fleet_stop_check", SEATS).skipping_ended();
 
 pub const QUESTION_SET: &str = "fleet_stop_check_v1";
 pub const CLAIM_ABOVE: f64 = 0.6;
@@ -235,6 +238,16 @@ pub async fn judge(
     (facts, request): (&StopFacts, &StopRequest),
     (session, session_db_id, fleet_id): (Uuid, Option<i64>, i64),
 ) -> (Decision, String) {
+    if let Some(db_id) = session_db_id
+        && let Some(skip) = actors::decide_one(decider.persist(), &POLICY, db_id)
+            .await
+            .skip()
+    {
+        return (
+            Decision::Off,
+            format!("the stop check leaves this seat alone ({})", skip.as_str()),
+        );
+    }
     let message = message_for_jev(request.final_message.as_deref().unwrap_or(""));
     let state: Value = facts.state(&message);
     let subject = DecisionSubject {

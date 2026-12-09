@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Field from '$lib/components/ui/field/field.svelte';
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import { SETTING_COPY } from '$lib/settings/settingCopy';
@@ -13,9 +14,19 @@
 		loading?: Record<string, boolean>;
 		error?: Record<string, string | null>;
 		onSave?: (key: string, value: SettingValue) => void;
+		children?: Snippet;
 	}
 
-	const { title, id, help, settings, loading = {}, error = {}, onSave }: Props = $props();
+	const {
+		title,
+		id,
+		help,
+		settings,
+		loading = {},
+		error = {},
+		onSave,
+		children
+	}: Props = $props();
 
 	const total = $derived(settings.reduce((sum, s) => sum + (Number(s.value) || 0), 0));
 
@@ -60,6 +71,7 @@
 			{/each}
 		</ul>
 	</div>
+	{@render children?.()}
 </SettingsSection>
 
 <style>

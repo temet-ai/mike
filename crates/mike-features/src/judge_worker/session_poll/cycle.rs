@@ -5,11 +5,13 @@ use std::time::Instant;
 
 use uuid::Uuid;
 
+use crate::actor_scope::ActorScope;
 use crate::analysis::EmbeddingService;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::features_settings::sections::session_judge::SessionJudgeConfig;
 use crate::llm::limiter::Reservation;
 use crate::llm::{LlmCallContext, OpenRouterClient};
+use crate::session_state::actors::{self, Inputs};
 use crate::store::persistence::judge::JudgeDigestRow;
 use crate::store::persistence::{PersistError, PersistHandle, SessionForJudgment};
 
@@ -72,7 +74,7 @@ pub async fn run_poll(
         limit: i64::from(reservation.granted()),
         max_attempts_per_day: runtime.max_attempts_per_day,
     };
-    let sessions = fetch_sessions(deps.persist, &query).await;
+    let sessions = judgeable_sessions(deps.persist, &query).await;
     if sessions.is_empty() {
         return;
     }
@@ -82,11 +84,10 @@ pub async fn run_poll(
     log_judging(sessions.len());
 
     for session in sessions {
-        let session_llm = llm.with_call_context(LlmCallContext {
-            session_id: Some(session.session_db_id),
-            steerer_id: None,
-            operator_turn_id: None,
-        });
+        let session_llm = llm.with_call_context(LlmCallContext::for_session(
+            Some(session.session_db_id),
+            super::POLICY.actor,
+        ));
         let ctx = SessionJudgeCtx {
             persist: deps.persist,
             llm: &session_llm,
@@ -212,11 +213,29 @@ fn settled_before_cutoff(min_session_age_secs: u64) -> chrono::DateTime<chrono::
         - chrono::Duration::from_std(min_age).unwrap_or(chrono::Duration::seconds(60))
 }
 
+pub(super) async fn judgeable_sessions(
+    persist: &PersistHandle,
+    query: &crate::store::persistence::NeedsJudgmentQuery<'_>,
+) -> Vec<SessionForJudgment> {
+    let sessions = fetch_sessions(persist, query).await;
+    let ids: Vec<i64> = sessions.iter().map(|s| s.session_db_id).collect();
+    let screen = actors::screen(persist, &super::POLICY, Inputs::with_cap(i64::MAX), &ids).await;
+    sessions
+        .into_iter()
+        .filter(|s| screen.acts(s.session_db_id))
+        .collect()
+}
+
 async fn fetch_sessions(
     persist: &PersistHandle,
     query: &crate::store::persistence::NeedsJudgmentQuery<'_>,
 ) -> Vec<SessionForJudgment> {
-    match persist.eval().fetch_sessions_needing_judgment(query).await {
+    let scope = ActorScope::of(&super::POLICY, chrono::Utc::now());
+    match persist
+        .eval()
+        .fetch_sessions_needing_judgment(query, &scope)
+        .await
+    {
         Ok(s) => s,
         Err(e) => {
             log_poll_query_failed(&e);

@@ -303,11 +303,11 @@ async fn call_and_decide(
     record.input_chars = Some(input.chars().count());
     record.calibration =
         Some(json!({"thresholds": super::threshold_select::to_json(&choices), "block": block}));
-    let llm = turn.llm.with_call_context(LlmCallContext {
-        session_id: Some(turn.session_db_id),
-        steerer_id: Some(turn.steerer_id),
-        operator_turn_id: Some(turn.operator_turn_id),
-    });
+    let llm = turn.llm.with_call_context(
+        LlmCallContext::for_session(Some(turn.session_db_id), super::actor_gate::POLICY.actor)
+            .with_turn(Some(turn.operator_turn_id))
+            .with_steerer(Some(turn.steerer_id)),
+    );
     let threshold = |q: Question| choices.get(&q).map_or(cfg.threshold(q), |c| c.value);
     let request = super::call::CallRequest {
         system: &system,
@@ -338,7 +338,7 @@ async fn call_and_decide(
 }
 
 async fn run(turn: &GuardTurn<'_>) -> GuardOutcome {
-    if !turn.toggle_on {
+    if !turn.toggle_on || super::actor_gate::leaves_alone(turn) {
         return GuardOutcome::quiet(GuardStep::Continue);
     }
     let asked = asked_questions(turn).await;

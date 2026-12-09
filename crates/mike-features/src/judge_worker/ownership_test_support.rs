@@ -160,7 +160,8 @@ async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::Result<Vec<i
     seed_two_sessions(persist.pool(), &session, &other, project).await?;
     seed_session_turns(persist.pool(), &session, project, count).await?;
     sqlx::query(
-        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'
+        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli',
+                ended_at = now(), ended_reason = 'released'
           WHERE project_id = $1",
     )
     .bind(project)

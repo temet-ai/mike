@@ -350,6 +350,9 @@ fn spawn_text_origin(
     else {
         return;
     };
+    if !super::text_origin_gate::asks(state.persist.as_ref(), recorded.session_db_id) {
+        return;
+    }
     let Some(env) = state.decision_env() else {
         return;
     };

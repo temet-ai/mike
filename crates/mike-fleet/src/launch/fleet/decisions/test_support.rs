@@ -75,6 +75,13 @@ impl DecisionsFixture {
         launch(&handle, &run, coordinator, "coordinator").await?;
         let launch_id = launch(&handle, &run, worker, "worker-T1").await?;
         let peer_launch = launch(&handle, &run, peer, "worker-T2").await?;
+        sqlx::query(
+            "UPDATE sessions.sessions SET kind = 'fleet_seat', kind_rule = 'launch_seat'
+              WHERE session_uuid = ANY($1)",
+        )
+        .bind(vec![coordinator, worker, peer])
+        .execute(handle.pool())
+        .await?;
         let fleet = handle
             .fleet()
             .insert_fleet(&NewFleet {

@@ -15,6 +15,7 @@ use crate::judge_worker::session_end::run::{
 };
 use crate::judge_worker::session_end::{EndRule, SessionEndLabel};
 use crate::llm::{LlmCallContext, OpenRouterClient};
+use crate::session_state::actors::{self, Inputs};
 use crate::store::persistence::eval_runs::NewEvalRun;
 use crate::store::persistence::session_end::{NewSessionEndItem, SessionEndLabelItem};
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -126,11 +127,10 @@ async fn judge_item(
     req: &SessionEndRunRequest,
     item: &SessionEndLabelItem,
 ) -> ItemResult {
-    let llm = llm.with_call_context(LlmCallContext {
-        session_id: Some(item.session_id),
-        steerer_id: None,
-        operator_turn_id: Some(item.end_turn_id),
-    });
+    let llm = llm.with_call_context(
+        LlmCallContext::for_session(Some(item.session_id), crate::eval::POLICY.actor)
+            .with_turn(Some(item.end_turn_id)),
+    );
     let subject = SessionSubject {
         session_db_id: item.session_id,
         as_of: AsOf {
@@ -235,7 +235,15 @@ async fn judge_all(
 ) -> Result<(&'static str, Vec<EndItem>), PersistError> {
     let mut spent = 0.0;
     let mut scored = Vec::with_capacity(items.len());
-    for item in items {
+    let ids: Vec<i64> = items.iter().map(|item| item.session_id).collect();
+    let screen = actors::screen(
+        persist,
+        &crate::eval::POLICY,
+        Inputs::with_cap(i64::MAX),
+        &ids,
+    )
+    .await;
+    for item in items.iter().filter(|item| screen.acts(item.session_id)) {
         if spent >= req.max_usd {
             return Ok(("paused_budget", scored));
         }

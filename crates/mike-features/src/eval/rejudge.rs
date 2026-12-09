@@ -197,7 +197,14 @@ pub async fn plan_session_rejudge(
     let eligible = i64::try_from(
         persist
             .eval()
-            .session_rejudge_candidates(&window, 1_000_000)
+            .session_rejudge_candidates(
+                &window,
+                1_000_000,
+                &crate::actor_scope::ActorScope::of(
+                    &crate::judge_worker::session_end::rejudge::POLICY,
+                    chrono::Utc::now(),
+                ),
+            )
             .await?
             .len(),
     )

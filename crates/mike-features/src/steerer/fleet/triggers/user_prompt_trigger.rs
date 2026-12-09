@@ -77,6 +77,7 @@ fn correction_decider(
         &ctx.settings.settings(),
         crate::steerer::correction_classifier::POINT,
     )
+    .map(|decider| decider.with_policy(&crate::steerer::correction_classifier::POLICY))
 }
 
 async fn accrete_ask_ledger(
@@ -101,6 +102,37 @@ async fn accrete_ask_ledger(
     reauthor_intake_criteria(ctx, ph, session_uuid).await;
 }
 
+async fn worth_evaluating(ctx: &FleetCtx, raw_id: u64, session_id: &str, text: &str) -> bool {
+    typed_by_a_person(raw_id, session_id, text) && session_attended(ctx, raw_id, session_id).await
+}
+
+fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
+    if let Some(kind) = machine_text::classify(text) {
+        log_machine_authored_user_prompt(raw_id, session_id, kind);
+        return false;
+    }
+    if !is_genuine_text(text) {
+        debug!(
+            request_id = raw_id,
+            session_id, "steerer fleet: non-genuine user prompt — skipping evaluation"
+        );
+        return false;
+    }
+    true
+}
+
+async fn session_attended(ctx: &FleetCtx, raw_id: u64, session_id: &str) -> bool {
+    let session_db_id = ctx.store.read().await.session_id(session_id);
+    let acts = crate::steerer::correction_classifier::acts(ctx.persist.as_ref(), session_db_id);
+    if !acts {
+        debug!(
+            request_id = raw_id,
+            session_id, "steerer fleet: session left alone — skipping user_prompt evaluation"
+        );
+    }
+    acts
+}
+
 pub async fn evaluate_user_prompt_triggers(
     raw_id: u64,
     session_id: String,
@@ -123,15 +155,7 @@ pub async fn evaluate_user_prompt_triggers(
         return;
     };
 
-    if let Some(kind) = machine_text::classify(&stripped_user_text) {
-        log_machine_authored_user_prompt(raw_id, &session_id, kind);
-        return;
-    }
-    if !is_genuine_text(&stripped_user_text) {
-        debug!(
-            request_id = raw_id,
-            session_id, "steerer fleet: non-genuine user prompt — skipping evaluation"
-        );
+    if !worth_evaluating(ctx, raw_id, &session_id, &stripped_user_text).await {
         return;
     }
 

@@ -30,6 +30,7 @@ pub struct V3Selection<'a> {
     pub lookback_hours: i32,
     pub max_attempts_per_day: i64,
     pub limit: i64,
+    pub scope: &'a crate::actor_scope::ActorScope,
 }
 
 impl crate::store::persistence::eval_repo::EvalDb<'_> {
@@ -46,6 +47,8 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 q.lookback_hours,
                 q.max_attempts_per_day,
                 q.limit,
+                &q.scope.kinds,
+                q.scope.active_since,
             )
             .fetch_all(&self.pool)
             .await?)
@@ -57,6 +60,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         self,
         w: &SessionRejudgeWindow<'_>,
         limit: i64,
+        scope: &crate::actor_scope::ActorScope,
     ) -> Result<Vec<RejudgeCandidate>, PersistError> {
         crate::metrics::time_db("session_rejudge_candidates", async move {
             Ok(sqlx::query_file_as!(
@@ -67,6 +71,7 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
                 w.until,
                 limit,
                 w.judge_model,
+                &scope.kinds,
             )
             .fetch_all(&self.pool)
             .await?)

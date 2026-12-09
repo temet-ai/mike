@@ -20,14 +20,16 @@ impl GuardDeciders {
         overlay: &crate::settings::SettingsOverlay,
     ) -> Self {
         Self {
-            ended_on: Decider::for_point(base, persist, toggle_on, overlay, ended_on_point::POINT),
+            ended_on: Decider::for_point(base, persist, toggle_on, overlay, ended_on_point::POINT)
+                .map(|decider| decider.with_policy(&ended_on_point::POLICY)),
             step_class: Decider::for_point(
                 base,
                 persist,
                 toggle_on,
                 overlay,
                 step_class_point::POINT,
-            ),
+            )
+            .map(|decider| decider.with_policy(&step_class_point::POLICY)),
         }
     }
 }

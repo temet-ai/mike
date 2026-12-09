@@ -191,3 +191,37 @@ async fn answer_shadow_and_off_modes_do_not_decide() -> anyhow::Result<()> {
     let _ = Uuid::nil();
     fx.finish().await
 }
+
+#[tokio::test]
+async fn fleet_stop_check_skips_ended_seat() -> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let server = stub(200, answers(0.05, 0.05, 0.05)).await;
+    let (decisions, _) = layer(&server, &fx, true)?;
+    assert_eq!(
+        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        Decision::PushBack
+    );
+    let asked_before = server.received_requests().await.unwrap_or_default().len();
+    assert_eq!(asked_before, 1);
+
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_seen = now() - interval '2 hours', ended_at = now() - interval '1 hour',
+                ended_reason = 'released'
+          WHERE session_uuid = $1",
+    )
+    .bind(fx.worker)
+    .execute(fx.handle.pool())
+    .await?;
+    crate::session_state::actors::calls::clear();
+
+    assert_eq!(
+        decide(&decisions, Mode::On, (facts(0), said_done()), &fx).await,
+        Decision::Off
+    );
+    let asked_after = server.received_requests().await.unwrap_or_default().len();
+    assert_eq!(asked_after, asked_before);
+    fx.finish().await
+}

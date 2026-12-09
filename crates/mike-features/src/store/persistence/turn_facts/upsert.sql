@@ -115,8 +115,7 @@ WITH cleared AS (
                      SELECT 1 FROM memory.turn_verdicts v
                       WHERE v.operator_turn_id = ot.id
                         AND v.mode = 'live'
-                        AND v.reaction IS NOT NULL
-                        AND v.next_genuine_request_id IS NOT DISTINCT FROM x.next_genuine_request_id)
+                        AND v.reaction IS NOT NULL)
                 ) AS eligible
            FROM written w
            JOIN jsonb_to_recordset($1::jsonb) AS x(

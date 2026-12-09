@@ -2,6 +2,7 @@ use super::EvalWindow;
 use super::jev_note::{JevNote, deliver};
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::Policy;
 use crate::steerer::commit_message as commit_point;
 use crate::steerer::guard::GuardTurn;
 use crate::steerer::note_gate;
@@ -18,15 +19,16 @@ struct TurnScope<'a> {
     calls: Vec<CallRow>,
 }
 
-fn decider_for(window: &EvalWindow<'_>, point: &'static str) -> Option<Decider> {
+fn decider_for(window: &EvalWindow<'_>, policy: &'static Policy) -> Option<Decider> {
     let persist = window.ctx.persist.as_ref()?;
     Decider::for_point(
         window.base_llm,
         persist,
         window.ctx.toggles.toggles().decisions,
         &window.ctx.settings.settings(),
-        point,
+        policy.actor,
     )
+    .map(|decider| decider.with_policy(policy))
 }
 
 fn subject(turn: &GuardTurn<'_>) -> DecisionSubject {
@@ -135,7 +137,7 @@ async fn rule_note(
         tool_lines: &tools.lines,
         final_text: &window.eval_inputs.eval_text,
     };
-    let gate = decider_for(window, note_gate::POINT);
+    let gate = decider_for(window, &note_gate::POLICY);
     let admitted = checked.outcome.violated
         && note_gate::admits(gate.as_ref(), &gate_input, subject(scope.turn)).await;
     let note = JevNote {
@@ -148,8 +150,8 @@ async fn rule_note(
 }
 
 pub async fn after_turn(window: &EvalWindow<'_>, steerer: &Steerer, turn: &GuardTurn<'_>) {
-    let commit_decider = decider_for(window, commit_point::POINT);
-    let rule_decider = decider_for(window, rule_point::POINT);
+    let commit_decider = decider_for(window, &commit_point::POLICY);
+    let rule_decider = decider_for(window, &rule_point::POLICY);
     if commit_decider.is_none() && rule_decider.is_none() {
         return;
     }

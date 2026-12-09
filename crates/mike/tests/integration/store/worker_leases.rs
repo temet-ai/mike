@@ -324,6 +324,7 @@ async fn insert_llm_call_records_the_machine_that_made_the_call() -> anyhow::Res
             session_id: None,
             steerer_id: None,
             operator_turn_id: None,
+            actor: None,
             request_body: None,
             response_body: None,
         })

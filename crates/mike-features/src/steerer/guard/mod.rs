@@ -1,3 +1,4 @@
+pub mod actor_gate;
 pub mod bars;
 pub mod calibration_input;
 pub mod call;
@@ -30,6 +31,9 @@ pub mod step_class;
 pub mod test_seams;
 pub mod threshold_select;
 
+#[cfg(test)]
+#[path = "tests/actor_gate_tests.rs"]
+mod actor_gate_tests;
 #[cfg(test)]
 #[path = "tests/gates_tests.rs"]
 pub mod gates_tests;

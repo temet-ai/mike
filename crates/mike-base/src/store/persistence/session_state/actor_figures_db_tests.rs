@@ -21,7 +21,12 @@ async fn figures(pool: &PgPool) -> anyhow::Result<BTreeMap<String, i64>> {
     Ok(rows.into_iter().collect())
 }
 
-async fn role_call(pool: &PgPool, session_id: Option<i64>, role: &str, actor: Option<&str>) -> anyhow::Result<()> {
+async fn role_call(
+    pool: &PgPool,
+    session_id: Option<i64>,
+    role: &str,
+    actor: Option<&str>,
+) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome, session_id, actor)
          VALUES ($2, 'test/model', 'ok', $1, $3)",
@@ -123,8 +128,16 @@ async fn state_session_actor_figures_counts_each_measure() -> anyhow::Result<()>
     assert_eq!(got.get("calls_on_unattended_kinds"), Some(&3), "{got:?}");
     assert_eq!(got.get("calls_after_quiet_day"), Some(&1), "{got:?}");
     assert_eq!(got.get("turns_judged_twice"), Some(&1), "{got:?}");
-    assert_eq!(got.get("lesson_questions_repeated_in_context"), Some(&1), "{got:?}");
-    assert_eq!(got.get("session_calls_without_session"), Some(&1), "{got:?}");
+    assert_eq!(
+        got.get("lesson_questions_repeated_in_context"),
+        Some(&1),
+        "{got:?}"
+    );
+    assert_eq!(
+        got.get("session_calls_without_session"),
+        Some(&1),
+        "{got:?}"
+    );
     assert_eq!(got.get("max_calls_one_session_24h"), Some(&3), "{got:?}");
     assert_eq!(got.get("daily_call_cap"), Some(&500), "{got:?}");
     fx.db.cleanup().await

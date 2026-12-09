@@ -8,6 +8,8 @@ pub mod verdict_write;
 #[cfg(test)]
 pub mod digest_tests;
 #[cfg(test)]
+mod policy_db_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
@@ -21,12 +23,15 @@ use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::features_settings::sections::session_judge::SessionJudgeConfig;
 use crate::llm::{LlmRole, OpenRouterClient};
 use crate::mike_state::InForce;
+use crate::session_state::actors::{DAY, PEOPLE, Policy};
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
 
 use cycle::{SessionPollDeps, run_poll};
 use digest::SESSION_JUDGE_SYSTEM_PROMPT;
+
+pub const POLICY: Policy = Policy::new("session_judge", PEOPLE).within(DAY);
 
 pub const WORKER: WorkerSpec =
     WorkerSpec::new("session_judge", Cadence::Every(Duration::from_secs(120)))

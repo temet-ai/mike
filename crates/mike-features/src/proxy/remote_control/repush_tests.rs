@@ -122,3 +122,16 @@ async fn repush_pending_ignores_a_stream_for_a_different_channel() -> anyhow::Re
     db.cleanup().await?;
     Ok(())
 }
+
+#[test]
+fn remote_control_repush_skips_ended_session() {
+    use crate::actor_test_support::{ended_view, remember_view, view};
+    use crate::session_state::SessionKind;
+
+    remember_view(ended_view(960_001, SessionKind::Interactive));
+    remember_view(view(960_002, SessionKind::Interactive));
+
+    assert!(super::repush::left_alone(None, Some(960_001)));
+    assert!(!super::repush::left_alone(None, Some(960_002)));
+    assert!(!super::repush::left_alone(None, None));
+}

@@ -92,7 +92,11 @@ async fn turn_judge_waits_for_reaction_then_judges_once() -> anyhow::Result<()> 
     let pool = fx.handle.pool();
     let b = bundle(pool).await?;
     let id = session_with_turn(pool, fx.sentinel, "interactive").await?;
-    assert_eq!(claimable(pool, b, id).await?, 0, "no reaction yet, session open");
+    assert_eq!(
+        claimable(pool, b, id).await?,
+        0,
+        "no reaction yet, session open"
+    );
     replied(pool, id).await?;
     assert_eq!(claimable(pool, b, id).await?, 1, "the operator replied");
     judge(pool, b, id).await?;
@@ -105,7 +109,11 @@ async fn turn_judge_waits_for_reaction_then_judges_once() -> anyhow::Result<()> 
     .bind(id)
     .execute(pool)
     .await?;
-    assert_eq!(claimable(pool, b, id).await?, 0, "a later reply does not judge it again");
+    assert_eq!(
+        claimable(pool, b, id).await?,
+        0,
+        "a later reply does not judge it again"
+    );
     fx.db.cleanup().await
 }
 
@@ -122,21 +130,33 @@ async fn turn_judge_judges_settled_turn_once_session_ended() -> anyhow::Result<(
     .bind(id)
     .execute(pool)
     .await?;
-    assert_eq!(claimable(pool, b, id).await?, 1, "ended: the settled turn is judged");
+    assert_eq!(
+        claimable(pool, b, id).await?,
+        1,
+        "ended: the settled turn is judged"
+    );
     judge(pool, b, id).await?;
     assert_eq!(claimable(pool, b, id).await?, 0);
 
     let quiet = session_with_turn(pool, fx.sentinel, "interactive").await?;
-    sqlx::query("UPDATE sessions.sessions SET last_seen = now() - interval '21 hours' WHERE id = $1")
-        .bind(quiet)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() - interval '21 hours' WHERE id = $1",
+    )
+    .bind(quiet)
+    .execute(pool)
+    .await?;
     assert_eq!(claimable(pool, b, quiet).await?, 1, "quiet 20 h: judged");
-    sqlx::query("UPDATE sessions.sessions SET last_seen = now() - interval '25 hours' WHERE id = $1")
-        .bind(quiet)
-        .execute(pool)
-        .await?;
-    assert_eq!(claimable(pool, b, quiet).await?, 0, "quiet past the 24 h window: left alone");
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() - interval '25 hours' WHERE id = $1",
+    )
+    .bind(quiet)
+    .execute(pool)
+    .await?;
+    assert_eq!(
+        claimable(pool, b, quiet).await?,
+        0,
+        "quiet past the 24 h window: left alone"
+    );
     fx.db.cleanup().await
 }
 

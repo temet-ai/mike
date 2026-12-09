@@ -11,11 +11,14 @@ use serde_json::json;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::DecisionRequest;
 use crate::llm::decisions::record::DecisionContext;
+use crate::session_state::actors::{DAY, PEOPLE, Policy};
 use crate::steerer::guard::Question;
 use compose::{Verdict, compose};
 use state::{PrecheckInput, state};
 
 pub const POINT: &str = "turn_guard_precheck";
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE).within(DAY);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Precheck {

@@ -1,4 +1,7 @@
 pub use mike_knowledge::*;
+pub mod actor_scope;
+#[cfg(test)]
+pub mod actor_test_support;
 pub mod analysis;
 pub mod api;
 pub mod capture;

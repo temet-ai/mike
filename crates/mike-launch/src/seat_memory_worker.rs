@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::base_state::BaseState;
 use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::mike_state::InForce;
+use crate::session_state::actors::{Policy, SEATS};
 use crate::store::persistence::seat_memory::{SeatMemoryMarks, SeatMemoryRefresh};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
@@ -14,10 +15,17 @@ use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpe
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod skip_tests;
+
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SEAT_MEMORY_INDEX;
 const TICK: Duration = Duration::from_secs(30);
 const BACKSTOP: Duration = Duration::from_secs(30 * 60);
 const MIN_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+pub const POLICY: Policy = Policy::new("seat_memory", SEATS)
+    .skipping_ended()
+    .uncounted();
 
 pub const WORKER: WorkerSpec =
     WorkerSpec::new("seat_memory_index", Cadence::Every(TICK)).role(LEASE_ROLE);

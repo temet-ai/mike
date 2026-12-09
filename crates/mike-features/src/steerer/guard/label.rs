@@ -239,6 +239,7 @@ async fn label_turn(
         session_id: Some(first.session_id),
         steerer_id: Some(steerer_id),
         operator_turn_id: Some(first.operator_turn_id),
+        actor: Some("turn_guard_label"),
     });
     let verdict = call_labeller(
         &llm,

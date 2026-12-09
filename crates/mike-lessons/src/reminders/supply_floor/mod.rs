@@ -1,16 +1,16 @@
 pub mod compose;
+pub mod decided;
 pub mod questions;
 pub mod rows;
 pub mod state;
 
 #[cfg(test)]
+#[path = "actor_tests.rs"]
+mod actor_tests;
+#[cfg(test)]
 pub mod rows_tests;
 #[cfg(test)]
 mod tests;
-
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -18,36 +18,16 @@ use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::llm::decisions::deferred::Unrecorded;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{self, Decision, PEOPLE_SEATS_AND_CODEX, Policy};
+use crate::state_store::{REQUEST_PRIME_BUDGET, prime_session};
 pub use compose::{FLOOR, Supply, compose};
+use decided::Decided;
 pub use questions::{POINT, QUESTION_SET};
 
-const HOLD_FOR: Duration = Duration::from_secs(600);
-const HELD_CAPACITY: usize = 4096;
-
-static HELD: LazyLock<Mutex<HashMap<(String, i64), Instant>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX);
 
 pub fn is_held(session: &str, lesson_id: i64) -> bool {
-    let Ok(held) = HELD.lock() else {
-        return false;
-    };
-    held.get(&(session.to_owned(), lesson_id))
-        .is_some_and(|at| at.elapsed() < HOLD_FOR)
-}
-
-fn remember_holds(session: &str, ids: &[i64]) {
-    let Ok(mut held) = HELD.lock() else {
-        return;
-    };
-    if held.len() >= HELD_CAPACITY {
-        held.retain(|_, at| at.elapsed() < HOLD_FOR);
-    }
-    if held.len() >= HELD_CAPACITY {
-        held.clear();
-    }
-    for id in ids {
-        held.insert((session.to_owned(), *id), Instant::now());
-    }
+    decided::decision(session, lesson_id) == Some(Decided::Held)
 }
 
 #[derive(Default)]
@@ -73,9 +53,9 @@ impl<'a> Context<'a> {
     }
 }
 
-async fn session_db_id(decider: &Decider, session: &str) -> Option<i64> {
+fn session_db_id(decider: &Decider, session: &str) -> Option<i64> {
     let uuid = uuid::Uuid::parse_str(session).ok()?;
-    decider.persist().session_row_id(uuid).await.ok().flatten()
+    decider.persist().id_cache.session(&uuid)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,31 +85,92 @@ pub async fn keep_above_floor<'a>(
         .collect()
 }
 
+struct Sorted<'a> {
+    sent: Vec<i64>,
+    fresh: Vec<Candidate<'a>>,
+}
+
+fn sort_decided<'a>(session: &str, context: i64, lessons: &[Candidate<'a>]) -> Sorted<'a> {
+    let mut sorted = Sorted {
+        sent: Vec::new(),
+        fresh: Vec::new(),
+    };
+    for lesson in lessons {
+        match decided::decision_in(session, context, lesson.id) {
+            Some(Decided::Sent) => sorted.sent.push(lesson.id),
+            Some(Decided::Held) => {}
+            None => sorted.fresh.push(*lesson),
+        }
+    }
+    sorted
+}
+
 pub async fn apply(
     decider: &Decider,
     context: &Context<'_>,
     lessons: &[Candidate<'_>],
 ) -> Vec<i64> {
-    let ids: Vec<i64> = lessons.iter().map(|l| l.id).collect();
-    if ids.is_empty() {
-        return ids;
+    if lessons.is_empty() {
+        return Vec::new();
     }
+    let _primed = prime_session(context.session, REQUEST_PRIME_BUDGET).await;
+    let session_id = session_db_id(decider, context.session);
+    let context_id = decided::context_of(context.session);
+    let sorted = sort_decided(context.session, context_id, lessons);
+    let acts = session_id.is_none_or(|id| {
+        actors::decide_cached(Some(decider.persist()), &POLICY, id) == Decision::Act
+    });
+    if !acts || sorted.fresh.is_empty() {
+        return in_order(lessons, &sorted.sent);
+    }
+    let mut kept = sorted.sent;
+    let asked = Asking {
+        session_id,
+        context_id,
+        lessons: &sorted.fresh,
+    };
+    kept.extend(ask(decider, context, &asked).await);
+    in_order(lessons, &kept)
+}
+
+fn in_order(lessons: &[Candidate<'_>], kept: &[i64]) -> Vec<i64> {
+    lessons
+        .iter()
+        .map(|lesson| lesson.id)
+        .filter(|id| kept.contains(id))
+        .collect()
+}
+
+struct Asking<'a, 'b> {
+    session_id: Option<i64>,
+    context_id: i64,
+    lessons: &'a [Candidate<'b>],
+}
+
+async fn ask(decider: &Decider, context: &Context<'_>, asking: &Asking<'_, '_>) -> Vec<i64> {
+    let ids: Vec<i64> = asking.lessons.iter().map(|l| l.id).collect();
     let subject = DecisionSubject {
         request_id: Some(context.request_id),
+        session_id: asking.session_id,
         ..DecisionSubject::default()
     };
     let (asked, pending) = decider
         .ask_unrecorded(
             QUESTION_SET,
-            state::state(context.text, &context.earlier, lessons),
-            questions::questions(lessons),
+            state::state(context.text, &context.earlier, asking.lessons),
+            questions::questions(asking.lessons),
             subject,
             json!({ "floor": FLOOR }),
         )
         .await;
     let (kept, composed, applied) = match compose(&asked, &ids) {
         Some(supply) if decider.applies() => {
-            remember_holds(context.session, &supply.hold);
+            decided::remember(
+                context.session,
+                asking.context_id,
+                &supply.keep,
+                &supply.hold,
+            );
             let applied = if supply.hold.is_empty() {
                 "sent"
             } else {
@@ -142,24 +183,15 @@ pub async fn apply(
             (ids, asked.composed(json!({ "score": score })), "none")
         }
     };
-    record_later(decider, context.session, pending, composed, applied);
+    record_later(pending, composed, applied);
     kept
 }
 
-fn record_later(
-    decider: &Decider,
-    session: &str,
-    pending: Option<Unrecorded>,
-    composed: serde_json::Value,
-    applied: &'static str,
-) {
-    let Some(mut pending) = pending else {
+fn record_later(pending: Option<Unrecorded>, composed: serde_json::Value, applied: &'static str) {
+    let Some(pending) = pending else {
         return;
     };
-    let decider = decider.clone();
-    let session = session.to_owned();
     tokio::spawn(async move {
-        pending.subject_mut().session_id = session_db_id(&decider, &session).await;
         pending.record(composed, applied).await;
     });
 }

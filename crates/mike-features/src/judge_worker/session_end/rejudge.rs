@@ -3,16 +3,20 @@ use std::time::Instant;
 
 use chrono::Duration;
 
+use crate::actor_scope::ActorScope;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::dossier::view::types::{AsOf, AsOfMode};
 use crate::llm::LlmCallContext;
 use crate::logged::ok_or_warn;
+use crate::session_state::actors::{self, Inputs, PEOPLE, Policy};
 use crate::store::persistence::eval_rejudge::{RejudgeFinish, RejudgeRunRow};
 use crate::store::persistence::session_end::{RejudgeCandidate, SessionRejudgeWindow};
 
 use super::config::SessionJudgeV3Config;
 use super::live::{LivePoll, load_config, verdict_row};
 use super::run::{SessionJudgeFailure, SessionSubject, judge_session_v3};
+
+pub const POLICY: Policy = Policy::new("rejudge", PEOPLE).uncounted();
 
 const MAX_PER_POLL: i64 = 10;
 const SETTLE_MINUTES: i64 = 30;
@@ -31,11 +35,10 @@ async fn judge_one(
     c: &RejudgeCandidate,
     breaker: &mut CircuitBreaker,
 ) -> bool {
-    let llm = poll.llm.with_call_context(LlmCallContext {
-        session_id: Some(c.session_db_id),
-        steerer_id: None,
-        operator_turn_id: Some(c.end_turn_id),
-    });
+    let llm = poll.llm.with_call_context(
+        LlmCallContext::for_session(Some(c.session_db_id), POLICY.actor)
+            .with_turn(Some(c.end_turn_id)),
+    );
     let at = c
         .closed_at
         .map_or_else(chrono::Utc::now, |t| t + Duration::minutes(SETTLE_MINUTES));
@@ -95,7 +98,11 @@ async fn claim_candidates(
     let candidates = ok_or_warn(
         poll.persist
             .eval()
-            .session_rejudge_candidates(window, size.max(1))
+            .session_rejudge_candidates(
+                window,
+                size.max(1),
+                &ActorScope::of(&POLICY, chrono::Utc::now()),
+            )
             .await,
         "session_rejudge.claim",
     )?;
@@ -158,8 +165,14 @@ async fn drain_owned_run(
         );
         return None;
     }
+    let ids: Vec<i64> = candidates.iter().map(|c| c.session_db_id).collect();
+    let screen = actors::screen(poll.persist, &POLICY, Inputs::with_cap(i64::MAX), &ids).await;
     let mut judged = 0;
-    for c in candidates.iter().take(usize::try_from(size).unwrap_or(0)) {
+    for c in candidates
+        .iter()
+        .take(usize::try_from(size).unwrap_or(0))
+        .filter(|c| screen.acts(c.session_db_id))
+    {
         if !judge_one(poll, &cfg, c, breaker).await {
             break;
         }

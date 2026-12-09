@@ -1,4 +1,7 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+#[cfg(test)]
+#[path = "actor_tests.rs"]
+mod actor_tests;
 mod deferred;
 pub mod jev;
 pub mod prompt;
@@ -20,13 +23,16 @@ use crate::lesson_proposer::ProposerSettings;
 use crate::lessons_settings::meta_memory_loop::SUPPLY_VERDICT_PROMPT_KEY;
 use crate::llm::{LlmCallContext, LlmError, LlmRole, OpenRouterClient};
 use crate::memory_workers::{SUPPLY_VERDICT, Skip};
+use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{NewVerdict, PendingVerdict};
+use crate::store::persistence::supplied_items::{NewVerdict, PendingSessions, PendingVerdict};
 use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec, find_or_open};
 pub use prompt::SYSTEM as SYSTEM_PROMPT;
 use prompt::{Answer, SYSTEM, schema, user_message, valid};
+
+pub static POLICY: Policy = Policy::new("supply_verdict", PEOPLE_AND_SEATS).within(DAY);
 
 const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SUPPLY_VERDICT;
 const TICK_INTERVAL: Duration = Duration::from_secs(600);
@@ -133,11 +139,10 @@ impl SupplyJudge for ModelJudge {
     }
 
     async fn judge(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
-        let llm = self.llm.with_call_context(LlmCallContext {
-            session_id: Some(item.session_id),
-            steerer_id: None,
-            operator_turn_id: Some(item.turn_id),
-        });
+        let llm = self.llm.with_call_context(
+            LlmCallContext::for_session(Some(item.session_id), POLICY.actor)
+                .with_turn(Some(item.turn_id)),
+        );
         Ok(llm.verdict::<Answer>(&self.system, user, schema()).await?)
     }
 }
@@ -309,6 +314,7 @@ async fn ready_items(
 ) -> Result<Vec<PendingVerdict>, crate::store::persistence::PersistError> {
     let mut reloaded = deferred::Reloaded::default();
     let mut limit = BATCH;
+    let sessions = PendingSessions::of(POLICY.kinds, now - policy_window());
     loop {
         let items = persist
             .lessons()
@@ -316,6 +322,7 @@ async fn ready_items(
                 limit,
                 now - chrono::Duration::days(LOOKBACK_DAYS),
                 now - chrono::Duration::minutes(SETTLE_MINUTES),
+                &sessions,
             )
             .await?;
         let listed = items.len();
@@ -326,11 +333,27 @@ async fn ready_items(
             || full
             || listed < usize::try_from(limit).unwrap_or(0)
         {
-            return Ok(ready.items);
+            return Ok(screened(persist, ready.items).await);
         }
         limit =
             BATCH.saturating_add(i64::try_from(ready.skipped.saturating_mul(2)).unwrap_or(BATCH));
     }
+}
+
+fn policy_window() -> chrono::Duration {
+    POLICY
+        .window
+        .and_then(|window| chrono::Duration::from_std(window).ok())
+        .unwrap_or(chrono::Duration::days(1))
+}
+
+async fn screened(persist: &PersistHandle, items: Vec<PendingVerdict>) -> Vec<PendingVerdict> {
+    let sessions: Vec<i64> = items.iter().map(|item| item.session_id).collect();
+    let screen = actors::screen(persist, &POLICY, Inputs::with_cap(i64::MAX), &sessions).await;
+    items
+        .into_iter()
+        .filter(|item| screen.acts(item.session_id))
+        .collect()
 }
 
 pub async fn judge_batch(

@@ -59,13 +59,22 @@ async fn facts_upsert_moves_the_queue_column_with_eligibility() -> anyhow::Resul
 }
 
 #[tokio::test]
-async fn a_matching_live_verdict_dequeues_and_a_changed_followup_requeues() -> anyhow::Result<()> {
+async fn a_matching_live_verdict_dequeues_and_a_changed_followup_keeps_it_judged()
+-> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
     let b = bundle(&f).await?;
     let turn = closed_turn(&f, 31_101).await?;
     facts(&f, turn, "genuine", "resolved").await?;
+    let mut shadow = verdict(turn, VerdictMode::Shadow, b, ("accepted", "shipped"), 0.9);
+    shadow.next_genuine_request_id = Some(2);
+    f.handle.eval().insert_turn_verdict(shadow).await?;
+    f.handle.reconcile_judge_queue(b).await?;
+    assert!(
+        queued_at(&f, turn).await?.is_some(),
+        "a shadow verdict does not settle the turn"
+    );
     let mut live = verdict(turn, VerdictMode::Live, b, ("accepted", "shipped"), 0.9);
     live.next_genuine_request_id = Some(2);
     f.handle
@@ -74,25 +83,16 @@ async fn a_matching_live_verdict_dequeues_and_a_changed_followup_requeues() -> a
         .await?;
     assert!(
         queued_at(&f, turn).await?.is_none(),
-        "a live verdict matching the facts settles the turn"
+        "a live verdict settles the turn"
     );
     assert!(f.handle.claim_live_candidates(claim(b)).await?.is_empty());
 
     facts_with_next(&f, turn, 3).await?;
     assert!(
-        queued_at(&f, turn).await?.is_some(),
-        "a new follow-up makes the verdict stale"
+        queued_at(&f, turn).await?.is_none(),
+        "a turn is judged once: a new follow-up does not requeue it"
     );
-    assert_eq!(f.handle.claim_live_candidates(claim(b)).await?, vec![turn]);
-    f.handle.release_judge_leases(&[turn]).await?;
-
-    let mut shadow = verdict(turn, VerdictMode::Shadow, b, ("accepted", "shipped"), 0.9);
-    shadow.next_genuine_request_id = Some(3);
-    f.handle.eval().insert_turn_verdict(shadow).await?;
-    assert!(
-        queued_at(&f, turn).await?.is_some(),
-        "a shadow verdict does not settle the turn"
-    );
+    assert!(f.handle.claim_live_candidates(claim(b)).await?.is_empty());
     Ok(())
 }
 

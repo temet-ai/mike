@@ -15,9 +15,12 @@ ends AS (
 SELECT s.id AS session_db_id, s.session_uuid::text AS "session_uuid!", e.end_turn_id AS "end_turn_id!"
   FROM ends e
   JOIN sessions.sessions s ON s.id = e.session_id
+  JOIN sessions.session_lifecycle l ON l.session_id = s.id
   LEFT JOIN session_judges.attempts att
          ON att.session_id = s.id AND att.judge_model = $1 AND att.rubric_version = 3
  WHERE e.next_state = 'none_session_settled'
+   AND coalesce(s.kind, 'unknown') = ANY($6::text[])
+   AND ($7::timestamptz IS NULL OR l.last_active_at > $7)
    AND NOT EXISTS (
        SELECT 1 FROM session_judges.verdicts v
         WHERE v.mode = 'live' AND v.end_turn_id = e.end_turn_id AND v.bundle_id = $2)

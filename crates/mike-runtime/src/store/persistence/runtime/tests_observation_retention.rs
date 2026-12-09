@@ -141,3 +141,41 @@ async fn observation_notification_reservation_survives_reopen_without_consuming_
     assert_eq!(swept.notification_targets_removed, 1);
     f.cleanup().await
 }
+
+#[tokio::test]
+async fn identity_retention_reads_last_active() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    f.handle
+        .runtime()
+        .apply_session_observation(&observation(f.session)?)
+        .await?;
+    sqlx::query("DELETE FROM workspace.session_registrations WHERE session_id = $1")
+        .bind(f.session_db)
+        .execute(f.handle.pool())
+        .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_seen = now() - interval '200 days',
+                last_heartbeat_at = now() - interval '10 days'
+          WHERE id = $1",
+    )
+    .bind(f.session_db)
+    .execute(f.handle.pool())
+    .await?;
+
+    let swept = f
+        .handle
+        .runtime()
+        .sweep_runtime_observations(Utc::now(), 100)
+        .await?;
+
+    assert_eq!(swept.identities_removed, 0);
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions.sessions WHERE id = $1")
+        .bind(f.session_db)
+        .fetch_one(f.handle.pool())
+        .await?;
+    assert_eq!(remaining, 1);
+    f.cleanup().await
+}

@@ -166,9 +166,8 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let second = keep_rows(Some(&decider), &context, rows(), row_candidate).await;
     assert_eq!(ids(&second), vec![1]);
     let bodies = asked_bodies(&server).await;
-    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies.len(), 1);
     assert!(bodies[0].contains("lesson_2"));
-    assert!(!bodies[1].contains("lesson_2"));
     persist.pool().close().await;
     db.cleanup().await
 }
