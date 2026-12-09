@@ -22,7 +22,7 @@ async fn seed_host_identity(database_url: &str) -> anyhow::Result<()> {
     sqlx::query!(
         "INSERT INTO projects.machines (machine_uuid, name, host_name)
          VALUES ($1, $2, $2)
-         ON CONFLICT (machine_uuid) DO NOTHING",
+         ON CONFLICT DO NOTHING",
         host,
         format!("test-host-{host}"),
     )

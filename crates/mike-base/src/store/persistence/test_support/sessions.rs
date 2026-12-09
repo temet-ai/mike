@@ -8,7 +8,7 @@ pub async fn ensure_test_machine(conn: &mut sqlx::PgConnection) -> Result<Uuid, 
     sqlx::query!(
         "INSERT INTO projects.machines (machine_uuid, name, host_name)
          VALUES ($1, 'mike-test-host', 'mike-test-host')
-         ON CONFLICT (machine_uuid) DO NOTHING",
+         ON CONFLICT DO NOTHING",
         TEST_HOST_MACHINE,
     )
     .execute(conn)

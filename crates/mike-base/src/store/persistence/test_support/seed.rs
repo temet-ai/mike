@@ -194,7 +194,7 @@ pub async fn seed_machine(pool: &PgPool, machine: uuid::Uuid) -> anyhow::Result<
     sqlx::query(
         "INSERT INTO projects.machines (machine_uuid, name, host_name)
          VALUES ($1, 'test-' || $1::uuid::text, 'test-' || $1::uuid::text)
-         ON CONFLICT (machine_uuid) DO NOTHING",
+         ON CONFLICT DO NOTHING",
     )
     .bind(machine)
     .execute(pool)
