@@ -21,7 +21,7 @@ Say REVISE only for one of these, and name which one each point is:
 1. A done-when line is not met, or the test for it does not test it (it would pass on the base commit).
 2. A plan step is not done, and the implement result gives no reason.
 3. The change breaks something that worked: a failing check, a test removed or weakened, or behaviour outside the plan changed by mistake.
-4. The change adds a substantial piece of work that the plan does not ask for, or changes files outside the folders the plan names.
+4. The change adds a substantial piece of work that the plan does not ask for, or changes a folder the plan does not name without the pull request's description saying which done-when needs it.
 
 Anything else you notice goes under Advice: naming, style, comments, a helper that could be reused, a design you would prefer, a risk the plan accepted. Advice never makes the verdict REVISE. The implementer takes it or leaves it.
 
