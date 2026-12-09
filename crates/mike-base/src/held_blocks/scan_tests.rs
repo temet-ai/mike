@@ -139,7 +139,10 @@ fn scan_summary_hash_same_for_resend_and_differs_for_new_summary() -> anyhow::Re
     let second = "This session is being continued from a previous conversation. Summary two.";
     let hash = |raw: Vec<u8>| scan(&raw).and_then(|(_, scanned)| scanned.summary);
     let created = hash(summary_body(first, Some("create")));
-    anyhow::ensure!(created.is_some(), "a create body opening with a summary has a hash");
+    anyhow::ensure!(
+        created.is_some(),
+        "a create body opening with a summary has a hash"
+    );
     assert_eq!(created, hash(summary_body(first, None)));
     assert_ne!(created, hash(summary_body(second, Some("create"))));
     assert_eq!(hash(summary_body(first, Some("continue"))), None);

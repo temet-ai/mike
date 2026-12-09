@@ -1,6 +1,4 @@
-use super::test_rows::{
-    HOUR, lifecycle, pre_a_reregistration, register, session, shift_back,
-};
+use super::test_rows::{HOUR, lifecycle, pre_a_reregistration, register, session, shift_back};
 use crate::session_state::EndReason;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::project_state::fixture::Fixture;
@@ -95,10 +93,12 @@ async fn lapse_then_later_release_keeps_lapsed_reason() -> anyhow::Result<()> {
 async fn end_at_activity_stamped_ahead_reads_ended() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let id = session(fx.handle.pool(), fx.sentinel, 0).await?;
-    sqlx::query("UPDATE sessions.sessions SET last_seen = now() + interval '2 seconds' WHERE id = $1")
-        .bind(id)
-        .execute(fx.handle.pool())
-        .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() + interval '2 seconds' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(fx.handle.pool())
+    .await?;
     assert!(end(&fx.handle, id, EndReason::Killed).await?);
     assert_eq!(lifecycle(fx.handle.pool(), id).await?.0, "ended");
     fx.db.cleanup().await

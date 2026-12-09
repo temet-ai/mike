@@ -352,6 +352,9 @@ async fn gone_closure_ends_with_launch_closed() -> anyhow::Result<()> {
     .bind(row)
     .fetch_one(f.handle.pool())
     .await?;
-    assert_eq!(ended, ("ended".to_owned(), Some("launch_closed".to_owned())));
+    assert_eq!(
+        ended,
+        ("ended".to_owned(), Some("launch_closed".to_owned()))
+    );
     f.db.cleanup().await
 }

@@ -43,7 +43,14 @@ async fn presence_not_live_after_lease_lapse() -> anyhow::Result<()> {
         return Ok(());
     };
     let session = seeded_session(&f.handle).await?;
-    place(&f.handle, &session, "20 minutes", "40 minutes", "-5 minutes").await?;
+    place(
+        &f.handle,
+        &session,
+        "20 minutes",
+        "40 minutes",
+        "-5 minutes",
+    )
+    .await?;
     assert!(!live(&f.handle, &session).await?);
     f.db.cleanup().await
 }

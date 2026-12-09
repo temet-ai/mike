@@ -49,7 +49,10 @@ async fn register(handle: &PersistHandle, session: Uuid) -> anyhow::Result<i64> 
 }
 
 async fn run(handle: &PersistHandle, sql: &'static str, session: Uuid) -> anyhow::Result<()> {
-    sqlx::query(sql).bind(session).execute(handle.pool()).await?;
+    sqlx::query(sql)
+        .bind(session)
+        .execute(handle.pool())
+        .await?;
     Ok(())
 }
 
@@ -61,7 +64,10 @@ async fn recipients(fx: &Fx, project: i64) -> anyhow::Result<Vec<Uuid>> {
         .await?)
 }
 
-async fn lifecycle(handle: &PersistHandle, session: Uuid) -> anyhow::Result<(String, Option<String>)> {
+async fn lifecycle(
+    handle: &PersistHandle,
+    session: Uuid,
+) -> anyhow::Result<(String, Option<String>)> {
     Ok(sqlx::query_as(
         "SELECT l.lifecycle, l.ended_reason
            FROM sessions.session_lifecycle l

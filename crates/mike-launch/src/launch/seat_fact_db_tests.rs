@@ -75,7 +75,6 @@ async fn is_fleet_seat_launch_row_slower_than_the_request_budget_still_finds_the
     db.cleanup().await
 }
 
-
 #[tokio::test]
 async fn seat_fact_reads_session_row() -> anyhow::Result<()> {
     let Some(db) = acquire_ephemeral_db().await? else {

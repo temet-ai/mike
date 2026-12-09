@@ -8,10 +8,7 @@ fn ago(at: Option<DateTime<Utc>>) -> Option<f64> {
     at.map(|at| (now() - at).num_milliseconds() as f64 / 1000.0)
 }
 
-async fn sql_lifecycle(
-    fx: &Fixture,
-    facts: &LifecycleFacts,
-) -> anyhow::Result<(String, bool)> {
+async fn sql_lifecycle(fx: &Fixture, facts: &LifecycleFacts) -> anyhow::Result<(String, bool)> {
     Ok(sqlx::query_as(
         "WITH f AS (
              SELECT now() - make_interval(secs => $1) AS last_seen,

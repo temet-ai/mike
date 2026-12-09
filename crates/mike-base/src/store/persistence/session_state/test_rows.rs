@@ -1,12 +1,16 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::store::persistence::workspace::RegisterWorkspaceSession;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::workspace::RegisterWorkspaceSession;
 
 pub(super) const HOUR: i64 = 3600;
 
-pub(super) async fn session(pool: &PgPool, project: i64, seen_secs_ago: i64) -> anyhow::Result<i64> {
+pub(super) async fn session(
+    pool: &PgPool,
+    project: i64,
+    seen_secs_ago: i64,
+) -> anyhow::Result<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1, $2, now() - make_interval(secs => $3 + 60), now() - make_interval(secs => $3))

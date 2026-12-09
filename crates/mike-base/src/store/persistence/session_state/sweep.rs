@@ -1,9 +1,9 @@
 use chrono::{DateTime, Duration, Utc};
 
 use super::record::end_guarded;
+use crate::session_state::EndReason;
 use crate::session_state::kind::{KindEvidence, LaunchSeat, SeatRole, classify};
 use crate::session_state::lifecycle::LAPSED_AFTER_HOURS;
-use crate::session_state::EndReason;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const SWEEP_BATCH: i64 = 500;
@@ -47,9 +47,9 @@ impl KindWrites {
         let mut writes = KindWrites::default();
         for candidate in candidates {
             let evidence = KindEvidence {
-                launch: candidate
-                    .launched
-                    .then(|| LaunchSeat::of(candidate.run_id.as_deref(), candidate.seat.as_deref())),
+                launch: candidate.launched.then(|| {
+                    LaunchSeat::of(candidate.run_id.as_deref(), candidate.seat.as_deref())
+                }),
                 wright: candidate.wright,
                 cwd: candidate.cwd.clone(),
                 legacy_class: candidate.legacy_class.clone(),
