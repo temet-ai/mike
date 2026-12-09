@@ -38,7 +38,7 @@ export function sessionLifecycle(
 		: null;
 }
 
-/** The lifecycle as a short label; an ended session carries its reason ("ended · lapsed"). */
+/** The lifecycle as a short label; an ended session carries its reason ("ended (lapsed)"). */
 export function sessionLifecycleLabel(
 	s: Pick<SessionSummary, 'lifecycle' | 'ended_reason'> | null | undefined
 ): string | null {
@@ -47,7 +47,7 @@ export function sessionLifecycleLabel(
 	if (lifecycle !== 'ended') return lifecycle;
 	const reason = s?.ended_reason;
 	if (!reason) return 'ended';
-	return `ended · ${END_REASON_WORDS[reason] ?? reason.replaceAll('_', ' ')}`;
+	return `ended (${END_REASON_WORDS[reason] ?? reason.replaceAll('_', ' ')})`;
 }
 
 export interface SessionActivity {

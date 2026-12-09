@@ -100,7 +100,7 @@
 		const words = Array.from(canvasElement.querySelectorAll('.ls-lifecycle')).map((el) =>
 			el.textContent?.replace(/\s+/g, ' ').trim()
 		);
-		await expect(words).toEqual(['active', 'open', 'idle', 'ended · lapsed']);
+		await expect(words).toEqual(['active', 'open', 'idle', 'ended (lapsed)']);
 	}}
 />
 

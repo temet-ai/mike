@@ -28,10 +28,13 @@ describe('sessionLifecycleLabel', () => {
 		expect(sessionLifecycleLabel({ lifecycle: 'idle' })).toBe('idle');
 		expect(sessionLifecycleLabel({ lifecycle: 'ended' })).toBe('ended');
 		expect(sessionLifecycleLabel({ lifecycle: 'ended', ended_reason: 'lapsed' })).toBe(
-			'ended · lapsed'
+			'ended (lapsed)'
 		);
 		expect(sessionLifecycleLabel({ lifecycle: 'ended', ended_reason: 'reaped_dead_pid' })).toBe(
-			'ended · process gone'
+			'ended (process gone)'
+		);
+		expect(sessionLifecycleLabel({ lifecycle: 'ended', ended_reason: 'budget_released' })).toBe(
+			'ended (budget released)'
 		);
 	});
 

@@ -119,7 +119,7 @@
 									<span
 										class="ls-lifecycle ls-lifecycle--{sessionLifecycle(session)}"
 										data-lifecycle={sessionLifecycle(session)}
-										title="Session state: active (a request in the last 15 minutes), open (the Claude Code process is still there, no recent request), idle, or ended with its reason."
+										title="Session state: active (a request in the last 15 minutes), open (still registered, no recent request), idle (no request or heartbeat in 15 minutes), or ended with its reason."
 									>
 										{sessionLifecycleLabel(session)}
 									</span>
@@ -286,7 +286,10 @@
 	}
 
 	.ls-lifecycle--active {
-		color: var(--status-success-fg);
+		color: var(--text-strong);
+	}
+	.ls-lifecycle--open {
+		color: var(--text-2);
 	}
 	.ls-lifecycle--ended {
 		color: var(--text-faint);

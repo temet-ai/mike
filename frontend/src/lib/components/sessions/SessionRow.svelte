@@ -46,7 +46,7 @@
 	const activity = $derived(deriveSessionActivity(s, wsEvent, now));
 	const status = $derived(activity.status);
 	const isLive = $derived(activity.isLive);
-	/** The server's lifecycle word (active, open, idle, or "ended · reason"), not derived from the last request. */
+	/** The server's lifecycle word (active, open, idle, or "ended (reason)"), not derived from the last request. */
 	const lifecycleLabel = $derived(sessionLifecycleLabel(s));
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
@@ -127,6 +127,7 @@
 			<span
 				class="ssn-lifecycle ssn-lifecycle--{activity.lifecycle ?? 'unknown'}"
 				data-lifecycle={activity.lifecycle ?? undefined}
+				title={lifecycleLabel ?? undefined}
 			>
 				{lifecycleLabel ?? ''}
 			</span>
@@ -321,7 +322,7 @@
 	}
 	/* A fixed-width slot, so a state change repaints the word and moves nothing. */
 	.ssn-lifecycle {
-		flex: 0 0 15ch;
+		flex: 0 0 24ch;
 		order: 2;
 		margin-left: auto;
 		text-align: right;

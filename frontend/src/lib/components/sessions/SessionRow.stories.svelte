@@ -135,7 +135,7 @@
 			first_seen: '2026-06-20T09:00:00Z',
 			last_seen: '2026-06-20T09:45:00Z',
 			lifecycle: 'ended',
-			ended_reason: 'lapsed'
+			ended_reason: 'budget_released'
 		}),
 		now: STATIC_NOW,
 		detail: DETAIL
@@ -147,9 +147,9 @@
 		// The id appears once, in its own column.
 		await expect(canvasElement.querySelectorAll('.ssn-id-text').length).toBe(1);
 		await expect(canvas.queryAllByText('0a09ce94')).toHaveLength(1);
-		// An ended session shows its end reason beside the word.
-		await expect(canvasElement.querySelector('.ssn-lifecycle')?.textContent?.trim()).toBe(
-			'ended · lapsed'
-		);
+		// An ended session shows its end reason beside the word, and the longest reason fits its slot.
+		const word = canvasElement.querySelector('.ssn-lifecycle') as HTMLElement;
+		await expect(word.textContent?.trim()).toBe('ended (budget released)');
+		await expect(word.scrollWidth).toBeLessThanOrEqual(word.clientWidth);
 	}}
 />
