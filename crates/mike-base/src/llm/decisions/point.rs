@@ -295,12 +295,6 @@ impl Asked {
         }
     }
 
-    pub fn was_skipped(&self) -> bool {
-        self.error
-            .as_deref()
-            .is_some_and(|error| error.starts_with(SKIPPED_PREFIX))
-    }
-
     pub fn failed_with(error: &str) -> Self {
         Self {
             error: Some(error.to_owned()),

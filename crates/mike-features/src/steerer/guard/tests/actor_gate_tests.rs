@@ -71,7 +71,13 @@ async fn turn_guard_point_skips_print_session_without_call() -> anyhow::Result<(
         )
         .await;
 
-    assert!(asked.was_skipped(), "asked: {asked:?}");
+    assert!(
+        asked
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(crate::llm::decisions::point::SKIPPED_PREFIX)),
+        "asked: {asked:?}"
+    );
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
     assert!(
         sink.calls

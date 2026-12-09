@@ -189,7 +189,13 @@ async fn decider_with_policy_skips_print_session_without_call() -> anyhow::Resul
     let asked = decider
         .ask("q_v1", json!({}), one_question(), subject, json!({}))
         .await;
-    assert!(asked.was_skipped(), "{asked:?}");
+    assert!(
+        asked
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(crate::llm::decisions::point::SKIPPED_PREFIX)),
+        "{asked:?}"
+    );
     assert!(sink.recorded().is_empty());
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
     fx.db.cleanup().await
