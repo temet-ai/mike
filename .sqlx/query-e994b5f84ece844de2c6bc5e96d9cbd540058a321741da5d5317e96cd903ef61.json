@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM projects.location_instruction_files s\n          USING projects.locations l\n          WHERE l.machine_uuid = $1 AND l.location_uuid = ANY($2::uuid[])\n            AND s.location_uuid = l.location_uuid\n            AND NOT EXISTS (\n                SELECT 1 FROM unnest($3::uuid[], $4::text[]) AS f(location_uuid, rel_path)\n                 WHERE f.location_uuid = s.location_uuid AND f.rel_path = s.rel_path)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e994b5f84ece844de2c6bc5e96d9cbd540058a321741da5d5317e96cd903ef61"
+}

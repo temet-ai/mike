@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM projects.project_checks\n              WHERE kind = $2 AND project_id =\n                    (SELECT COALESCE(merged_into_id, id) FROM projects.projects WHERE id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c49e46dabd8050518c96dd414a396240afcfd046f9c36602ea0468c346f1c5f2"
+}

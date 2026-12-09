@@ -2,6 +2,7 @@ use super::attempt::AttemptEnd;
 use super::fixtures_tests::{BUGGY, Bench, FIXED, WritesFiles, sh};
 use super::port::RepairRun;
 use super::{states, tick};
+use crate::store::persistence::project_state::CheckKind;
 use crate::store::persistence::wright::RepairRow;
 
 async fn ended(engineer: WritesFiles) -> anyhow::Result<(Bench, i64, RepairRow)> {
@@ -116,6 +117,38 @@ async fn repair_whose_crate_check_fails_is_taken_off_the_branch() -> anyhow::Res
         "one check names every crate the fix touched"
     );
     assert_eq!(sh(&bench.batch_dir(), &["rev-parse", "HEAD"])?, head);
+    bench.cleanup().await
+}
+
+#[tokio::test]
+async fn repair_touching_a_crate_in_a_project_without_a_build_command_is_refused()
+-> anyhow::Result<()> {
+    let bench = Bench::boot(WritesFiles::new(&[(
+        "crates/demo/src/lib.rs",
+        "pub fn add() {}\n",
+    )]))
+    .await?;
+    let root = bench.scratch.root.to_string_lossy().into_owned();
+    let project = bench
+        .ctx
+        .persist
+        .select_project(&root, None)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    bench
+        .ctx
+        .persist
+        .clear_project_check(project.id, CheckKind::Build)
+        .await?;
+    let (_, finding) = bench.defect().await?;
+    tick(&bench.ctx, true, true).await?;
+    let repair = bench.repair_of(finding).await?;
+    assert_eq!(repair.state, states::REFUSED);
+    assert_eq!(
+        repair.reason.unwrap_or_default(),
+        "project has no build command; set it with mike project checks"
+    );
+    assert!(bench.ctx.runner.cx_runs().is_empty());
     bench.cleanup().await
 }
 

@@ -28,6 +28,7 @@ fn seen(checkout: &str, main: &str) -> Seen {
             checkout_root: PathBuf::from(checkout),
             main_root: PathBuf::from(main),
             origin_url: None,
+            default_branch: None,
         }),
         knowledge_project: None,
     }

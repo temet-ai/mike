@@ -308,7 +308,8 @@ impl ScratchGh {
     pub(super) fn cx_runs(&self) -> Vec<String> {
         self.programs()
             .into_iter()
-            .filter(|line| line.starts_with("scripts/cx"))
+            .filter_map(|line| line.strip_prefix("sh -c ").map(str::to_owned))
+            .filter(|command| command.starts_with("scripts/cx"))
             .collect()
     }
 
@@ -412,7 +413,7 @@ impl CommandRunner for ScratchGh {
         match cmd.program {
             Program::Git => ProcessRunner.run(cmd).await,
             Program::Gh => self.gh(cmd),
-            Program::Cx => self.cx(),
+            Program::Shell => self.cx(),
             Program::PerfCheck => self.perf(cmd),
         }
     }

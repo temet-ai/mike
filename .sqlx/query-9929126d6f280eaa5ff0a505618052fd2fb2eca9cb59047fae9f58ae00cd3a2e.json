@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projects.locations l SET default_branch = m.branch\n           FROM unnest($2::uuid[], $3::text[]) AS m(location_uuid, branch)\n          WHERE l.machine_uuid = $1 AND l.location_uuid = m.location_uuid\n            AND l.default_branch IS DISTINCT FROM m.branch",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9929126d6f280eaa5ff0a505618052fd2fb2eca9cb59047fae9f58ae00cd3a2e"
+}

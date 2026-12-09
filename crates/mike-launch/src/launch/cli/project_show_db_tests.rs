@@ -3,6 +3,10 @@ use uuid::Uuid;
 
 use super::{render_breakdown, render_project};
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::location_instructions::LocationInstructions;
+use crate::store::persistence::project_state::{
+    CheckKind, CheckSetter, InstructionFile, InstructionKind,
+};
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 struct Db {
@@ -115,6 +119,54 @@ async fn project_show_lists_sessions_by_location() -> anyhow::Result<()> {
         text.contains("no location  (1 sessions)"),
         "the unlocated session has its own group"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn project_show_prints_branch_instruction_files_and_checks() -> anyhow::Result<()> {
+    let db = db().await?;
+    let root = format!("/srv/show-facts-{}", db.machine.simple());
+    let project = seed_project(db.handle.pool(), &root).await?;
+    let main = location(&db, project, &root).await?;
+    let bare = location(&db, project, &format!("{root}-bare")).await?;
+    db.handle
+        .record_location_instructions(
+            db.machine,
+            &[
+                LocationInstructions {
+                    location_uuid: main,
+                    default_branch: Some("main".to_owned()),
+                    files: vec![InstructionFile {
+                        rel_path: "AGENTS.md".to_owned(),
+                        kind: InstructionKind::AgentsMd,
+                        sha256: "0123456789abcdef".repeat(4),
+                        bytes: 10,
+                    }],
+                },
+                LocationInstructions {
+                    location_uuid: bare,
+                    default_branch: None,
+                    files: vec![],
+                },
+            ],
+        )
+        .await?;
+    db.handle
+        .set_project_check(project, CheckKind::Test, "make test", CheckSetter::Operator)
+        .await?;
+
+    let state = db
+        .handle
+        .select_project(&root, Some(db.machine))
+        .await
+        .map_err(|selection| anyhow::anyhow!("{selection}"))?;
+    let text = render_project(&state, &[]);
+
+    assert!(text.contains("    default branch: main\n    instruction files: 1\n"));
+    assert!(text.contains("      agents_md  AGENTS.md  0123456789ab\n"));
+    assert!(text.contains("    default branch: none\n    instruction files: 0\n"));
+    assert!(text.contains("checks:\n  test   make test  (set by operator)\n"));
+    assert!(text.contains("  build  none\n"));
     Ok(())
 }
 

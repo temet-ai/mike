@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agents.agents a SET location_uuid = m.location_uuid, updated_at = NOW()\n               FROM UNNEST($1::TEXT[], $2::UUID[]) AS m(name, location_uuid)\n              WHERE LOWER(a.name) = LOWER(m.name)\n                AND a.location_uuid IS DISTINCT FROM m.location_uuid",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a67f49c7e3525fd038016479d164c47d894f42cfa30ba824bfbaf9fbeb9752f"
+}

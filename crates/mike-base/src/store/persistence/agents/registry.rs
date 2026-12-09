@@ -67,6 +67,24 @@ impl PersistHandle {
         .await
     }
 
+    pub async fn record_agent_locations(
+        &self,
+        names: &[String],
+        locations: &[Option<uuid::Uuid>],
+    ) -> Result<(), PersistError> {
+        sqlx::query!(
+            "UPDATE agents.agents a SET location_uuid = m.location_uuid, updated_at = NOW()
+               FROM UNNEST($1::TEXT[], $2::UUID[]) AS m(name, location_uuid)
+              WHERE LOWER(a.name) = LOWER(m.name)
+                AND a.location_uuid IS DISTINCT FROM m.location_uuid",
+            names as &[String],
+            locations as &[Option<uuid::Uuid>],
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn fetch_agent_ids_by_names(
         &self,
         names: &[String],

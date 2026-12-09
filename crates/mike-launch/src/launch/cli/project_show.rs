@@ -7,9 +7,11 @@ use uuid::Uuid;
 
 use crate::config::ProxyConfig;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::project_state::ProjectState;
 use crate::store::persistence::project_state::sessions::LocationSessions;
 use crate::store::persistence::project_state::unresolved::Breakdown;
+use crate::store::persistence::project_state::{
+    CheckKind, LocationState, ProjectChecks, ProjectState,
+};
 
 const RECENT_PER_LOCATION: i64 = 10;
 
@@ -90,27 +92,9 @@ pub fn render_project(state: &ProjectState, sessions: &[LocationSessions]) -> St
     let _ = writeln!(out, "  pinned: {}  retention: {ttl}", state.pinned);
     let _ = writeln!(out, "locations:");
     for location in &state.locations {
-        let flags = [
-            location.gone_at.map(|_| "gone"),
-            location.holds_projects.then_some("holds projects"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ");
-        let _ = writeln!(
-            out,
-            "  {}  {}:{}{}",
-            location.location_uuid,
-            location.machine_name,
-            location.root_path,
-            if flags.is_empty() {
-                String::new()
-            } else {
-                format!("  ({flags})")
-            }
-        );
+        render_location(&mut out, location);
     }
+    render_checks(&mut out, &state.checks);
     let _ = writeln!(out, "sessions:");
     for group in sessions {
         let label = match (&group.machine, &group.root) {
@@ -130,6 +114,56 @@ pub fn render_project(state: &ProjectState, sessions: &[LocationSessions]) -> St
         }
     }
     out
+}
+
+fn render_location(out: &mut String, location: &LocationState) {
+    let flags = [
+        location.gone_at.map(|_| "gone"),
+        location.holds_projects.then_some("holds projects"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ");
+    let _ = writeln!(
+        out,
+        "  {}  {}:{}{}",
+        location.location_uuid,
+        location.machine_name,
+        location.root_path,
+        if flags.is_empty() {
+            String::new()
+        } else {
+            format!("  ({flags})")
+        }
+    );
+    let branch = location.default_branch.as_deref().unwrap_or("none");
+    let _ = writeln!(out, "    default branch: {branch}");
+    let _ = writeln!(
+        out,
+        "    instruction files: {}",
+        location.instruction_files.len()
+    );
+    for file in &location.instruction_files {
+        let _ = writeln!(
+            out,
+            "      {:<9}  {}  {}",
+            file.kind.as_db_str(),
+            file.rel_path,
+            file.sha256.get(..12).unwrap_or(&file.sha256)
+        );
+    }
+}
+
+fn render_checks(out: &mut String, checks: &ProjectChecks) {
+    let _ = writeln!(out, "checks:");
+    for kind in CheckKind::ALL {
+        let line = checks.get(kind).map_or_else(
+            || "none".to_string(),
+            |check| format!("{}  (set by {})", check.command, check.set_by.as_db_str()),
+        );
+        let _ = writeln!(out, "  {:<5}  {line}", kind.as_db_str());
+    }
 }
 
 pub fn render_breakdown(

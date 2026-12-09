@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use tokio::fs;
+use uuid::Uuid;
 
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -163,16 +164,18 @@ fn resolve_scan_dirs() -> Vec<PathBuf> {
     targets
 }
 
+type AgentRow = (String, String, Option<String>, Option<Uuid>);
+
 async fn collect_agent_files(
+    persist: &PersistHandle,
     targets: &[PathBuf],
-) -> (
-    Vec<(String, String, Option<String>)>,
-    std::collections::BTreeMap<String, String>,
-) {
-    let mut triples: Vec<(String, String, Option<String>)> = Vec::new();
+) -> Result<(Vec<AgentRow>, std::collections::BTreeMap<String, String>), PersistError> {
+    let mut rows: Vec<AgentRow> = Vec::new();
     let mut personas: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
+    let user_dir = user_agents_dir();
     for dir in targets {
+        let location = location_of(persist, dir, user_dir.as_deref()).await?;
         let files = read_agent_files_in(dir).await;
         for (abs_path, parsed) in files {
             let name = parsed.name.clone().unwrap_or_else(|| {
@@ -188,10 +191,32 @@ async fn collect_agent_files(
             {
                 personas.insert(name.clone(), persona.clone());
             }
-            triples.push((name, path_str, parsed.description));
+            rows.push((name, path_str, parsed.description, location));
         }
     }
-    (triples, personas)
+    Ok((rows, personas))
+}
+
+fn user_agents_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".claude/agents"))
+}
+
+async fn location_of(
+    persist: &PersistHandle,
+    dir: &Path,
+    user_dir: Option<&Path>,
+) -> Result<Option<Uuid>, PersistError> {
+    let Some(machine) = persist.host_machine() else {
+        return Ok(None);
+    };
+    if user_dir == Some(dir) {
+        return Ok(None);
+    }
+    let folder = dir.to_string_lossy();
+    Ok(persist
+        .locate_path(machine, &folder)
+        .await?
+        .map(|found| found.location_uuid))
 }
 
 async fn upsert_resolved_personas(
@@ -223,9 +248,16 @@ pub async fn scan_dirs(
     persist: &PersistHandle,
     targets: &[PathBuf],
 ) -> Result<usize, PersistError> {
-    let (triples, personas) = collect_agent_files(targets).await;
+    let (rows, personas) = collect_agent_files(persist, targets).await?;
+    let location_by_name: std::collections::BTreeMap<String, Option<Uuid>> = rows
+        .iter()
+        .map(|(name, _, _, location)| (name.clone(), *location))
+        .collect();
 
-    let by_name = dedupe_by_name(triples);
+    let by_name = dedupe_by_name(
+        rows.into_iter()
+            .map(|(name, path, description, _)| (name, path, description)),
+    );
     if by_name.is_empty() {
         return Ok(0);
     }
@@ -234,7 +266,9 @@ pub async fn scan_dirs(
     let mut names: Vec<String> = Vec::with_capacity(total);
     let mut paths: Vec<String> = Vec::with_capacity(total);
     let mut descriptions: Vec<Option<String>> = Vec::with_capacity(total);
+    let mut locations: Vec<Option<Uuid>> = Vec::with_capacity(total);
     for (name, (path, description)) in by_name {
+        locations.push(location_by_name.get(&name).copied().flatten());
         names.push(name);
         paths.push(path);
         descriptions.push(description);
@@ -243,6 +277,7 @@ pub async fn scan_dirs(
     let inserted = persist
         .bulk_upsert_file_backed_agents(&names, &paths, &descriptions)
         .await?;
+    persist.record_agent_locations(&names, &locations).await?;
 
     seed_persona_aliases(persist, &personas).await?;
 

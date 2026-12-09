@@ -222,6 +222,47 @@ fn folder_outside_any_repo_has_no_identity() -> anyhow::Result<()> {
 }
 
 #[test]
+fn default_branch_with_origin_head_names_its_branch_in_main_and_worktree() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = fs::canonicalize(tmp.path())?;
+    let main = root.join("repo");
+    let wt = root.join("wt");
+    init_repo(&main)?;
+    git(&main, &["commit", "-q", "--allow-empty", "-m", "initial"])?;
+    git(
+        &main,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/trunk",
+        ],
+    )?;
+    git(
+        &main,
+        &["worktree", "add", "-q", "-b", "side", &wt.to_string_lossy()],
+    )?;
+
+    let in_main = repo_identity(&main).and_then(|id| id.default_branch);
+    let in_worktree = repo_identity(&wt).and_then(|id| id.default_branch);
+
+    assert_eq!(in_main.as_deref(), Some("trunk"));
+    assert_eq!(in_worktree.as_deref(), Some("trunk"));
+    Ok(())
+}
+
+#[test]
+fn default_branch_without_origin_head_is_none() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let main = fs::canonicalize(tmp.path())?.join("repo");
+    init_repo(&main)?;
+
+    let id = repo_identity(&main).ok_or_else(|| anyhow::anyhow!("a checkout has an identity"))?;
+
+    assert_eq!(id.default_branch, None);
+    Ok(())
+}
+
+#[test]
 fn ssh_and_https_remotes_normalize_alike() {
     assert_eq!(
         normalize_remote("git@github.com:temet-ai/temet-proxy.git"),

@@ -9,7 +9,7 @@ use crate::store::persistence::project_state::{ProjectState, Selection};
 pub(super) enum ScopeChange {
     Keep,
     Global,
-    Project(ProjectState),
+    Project(Box<ProjectState>),
 }
 
 pub(super) async fn resolve_selector(
@@ -38,7 +38,9 @@ pub(super) async fn resolve_change(
         OptionalField::Null => Ok(ScopeChange::Global),
         OptionalField::Some(selector) => Ok(resolve_selector(persist, Some(&selector))
             .await?
-            .map_or(ScopeChange::Global, ScopeChange::Project)),
+            .map_or(ScopeChange::Global, |project| {
+                ScopeChange::Project(Box::new(project))
+            })),
     }
 }
 
@@ -46,7 +48,7 @@ pub(super) fn apply_change(rule: &mut FilterRule, change: ScopeChange) {
     match change {
         ScopeChange::Keep => {}
         ScopeChange::Global => set_scope(rule, None),
-        ScopeChange::Project(project) => set_scope(rule, Some(&project)),
+        ScopeChange::Project(project) => set_scope(rule, Some(project.as_ref())),
     }
 }
 

@@ -372,7 +372,18 @@ where
     if let Some(reason) = refused {
         return abandon(ctx, fix, states::REFUSED, reason).await;
     }
-    if let Err(reason) = check::run(&ctx.runner, fix.path, &check::crates_of(files)).await {
+    let crates = check::crates_of(files);
+    let command = if crates.is_empty() {
+        String::new()
+    } else {
+        match check::project_build_command(ctx).await? {
+            Ok(command) => command,
+            Err(refusal) => {
+                return abandon(ctx, fix, states::REFUSED, refusal.into_string()).await;
+            }
+        }
+    };
+    if let Err(reason) = check::run(&ctx.runner, fix.path, &command, &crates).await {
         if ctx.stopping() {
             return Ok(AttemptEnd::Ended);
         }

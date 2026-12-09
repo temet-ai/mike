@@ -17,6 +17,7 @@ pub struct ProjectArgs {
 pub enum ProjectCommand {
     Move(MoveArgs),
     Show(super::project_show::ShowArgs),
+    Checks(super::project_checks::ChecksArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -32,6 +33,7 @@ pub async fn run(args: ProjectArgs, overrides: CliOverrides) -> anyhow::Result<(
     match args.command {
         ProjectCommand::Move(request) => move_location(&config.inspect_listen_addr, request).await,
         ProjectCommand::Show(request) => super::project_show::run(&config, request).await,
+        ProjectCommand::Checks(request) => super::project_checks::run(&config, request).await,
     }
 }
 

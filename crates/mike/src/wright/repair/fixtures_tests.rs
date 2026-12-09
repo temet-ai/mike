@@ -12,6 +12,7 @@ use super::port::{LiveBuild, RepairEngineer, RepairJob, RepairRun};
 use super::runner::ProcessRunner;
 use super::scratch_tests::{CHECK_NAME, Scratch, ScratchGh, write};
 use super::worktree::RepoLayout;
+use crate::store::persistence::project_state::{CheckKind, CheckSetter};
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 use crate::store::persistence::wright::{FixBatchRow, ProblemRow, RepairRow};
 use crate::wright::{CheckOutcome, CheckRun, Finding};
@@ -107,6 +108,8 @@ impl LiveBuild for FixedLive {
     }
 }
 
+const BUILD_COMMAND: &str = "scripts/cx check --lib {packages}";
+
 pub(super) type Ctx = RepairContext<ScratchGh, WritesFiles, FixedLive>;
 
 pub(super) struct Bench {
@@ -123,6 +126,16 @@ impl Bench {
         let persist = db.persist().await?;
         let scratch = Arc::new(Scratch::create()?);
         let repo = RepoLayout::discover(&ProcessRunner, &scratch.root).await?;
+        let root = scratch.root.to_string_lossy().into_owned();
+        let project = seed_project(persist.pool(), &root).await?;
+        persist
+            .set_project_check(
+                project,
+                CheckKind::Build,
+                BUILD_COMMAND,
+                CheckSetter::Operator,
+            )
+            .await?;
         let ctx = RepairContext {
             persist,
             runner: ScratchGh::new(scratch.clone()),

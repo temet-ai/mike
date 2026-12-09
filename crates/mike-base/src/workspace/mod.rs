@@ -5,6 +5,7 @@ pub mod checkout_watch;
 pub mod checkouts;
 pub mod git_repo;
 pub mod home_folder;
+pub mod instruction_files;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisteredVia {
