@@ -1,7 +1,7 @@
 use chrono::{Duration, Utc};
 use mike::store::persistence::eval_repo::EvalPersist as _;
-use mike::store::persistence::operator_turns::projection::ProjectionMode;
 use mike::store::persistence::operator_turns::LiveClaim;
+use mike::store::persistence::operator_turns::projection::ProjectionMode;
 use mike::store::persistence::turn_verdicts::VerdictMode;
 
 use super::promotion_support::{bundle, closed_turn, facts, params, projected, verdict};
