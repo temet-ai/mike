@@ -5,7 +5,7 @@ pub mod view;
 
 pub use calls::{
     DEFAULT_DAILY_CALL_CAP, Screen, cap, decide_cached, decide_one, note_call, over_cap, screen,
-    views_for,
+    screen_views, views_for,
 };
 pub use decide::{Decision, Inputs, Skip, decide};
 pub use policy::{

@@ -1,10 +1,9 @@
 use super::left_alone;
 use super::wake_recheck::POLICY;
-use crate::actor_test_support::{ended_view, remember_view, view};
+use crate::actor_test_support::{ended_view, view};
 use crate::session_state::SessionKind;
 use crate::session_state::actors::{self, Inputs};
 use crate::store::persistence::steering::promotion::DueWakeRow;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
 
 fn row(id: i64, session_id: i64) -> DueWakeRow {
     DueWakeRow {
@@ -29,23 +28,14 @@ fn row(id: i64, session_id: i64) -> DueWakeRow {
     }
 }
 
-#[tokio::test]
-async fn due_wake_skips_ended_session() -> anyhow::Result<()> {
-    let Some(db) = acquire_ephemeral_db().await? else {
-        return Ok(());
-    };
-    let persist = db.persist().await?;
+#[test]
+fn due_wake_skips_ended_session() {
     let (ended, live) = (950_001, 950_002);
-    remember_view(ended_view(ended, SessionKind::FleetSeat));
-    remember_view(view(live, SessionKind::FleetSeat));
-
-    let screen = actors::screen(
-        &persist,
-        &POLICY,
-        Inputs::with_cap(i64::MAX),
-        &[ended, live],
-    )
-    .await;
+    let views = [
+        ended_view(ended, SessionKind::FleetSeat),
+        view(live, SessionKind::FleetSeat),
+    ];
+    let screen = actors::screen_views(&views, &POLICY, Inputs::with_cap(i64::MAX));
 
     let skipped = left_alone(&row(1, ended), &screen);
     assert_eq!(
@@ -53,6 +43,4 @@ async fn due_wake_skips_ended_session() -> anyhow::Result<()> {
         Some(("unreachable", true))
     );
     assert!(left_alone(&row(2, live), &screen).is_none());
-    persist.pool().close().await;
-    db.cleanup().await
 }

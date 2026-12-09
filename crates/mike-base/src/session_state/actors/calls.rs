@@ -138,16 +138,7 @@ pub async fn screen(
     session_ids: &[i64],
 ) -> Screen {
     let views = views_for(persist, session_ids).await;
-    let now = chrono::Utc::now();
-    let inputs = Inputs {
-        cap: inputs.cap.min(cap()),
-        ..inputs
-    };
-    let decisions: HashMap<i64, Decision> = views
-        .iter()
-        .map(|(id, view)| (*id, decide(view, policy, inputs, now)))
-        .collect();
-    let screen = Screen { decisions };
+    let screen = screen_views(views.values(), policy, inputs);
     if screen.skipped() > 0 {
         tracing::debug!(
             actor = policy.actor,
@@ -156,6 +147,23 @@ pub async fn screen(
         );
     }
     screen
+}
+
+pub fn screen_views<'a>(
+    views: impl IntoIterator<Item = &'a SessionView>,
+    policy: &Policy,
+    inputs: Inputs,
+) -> Screen {
+    let now = chrono::Utc::now();
+    let inputs = Inputs {
+        cap: inputs.cap.min(cap()),
+        ..inputs
+    };
+    let decisions = views
+        .into_iter()
+        .map(|view| (view.session_id, decide(view, policy, inputs, now)))
+        .collect();
+    Screen { decisions }
 }
 
 pub async fn decide_one(persist: &PersistHandle, policy: &Policy, session_id: i64) -> Decision {
