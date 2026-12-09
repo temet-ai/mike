@@ -446,8 +446,8 @@ the view by `20261213100010`).
 ### Later schema changes from #626
 
 #626 is released in three changes, so that a binary from before it can keep running beside the new one
-while each machine is upgraded. Each change waits until every machine runs the one before it and the
-count of sessions with no kind but an old class row reads 0.
+while each machine is upgraded. Each change merges when its checks pass and is deployed to every
+machine at once; none waits for machines to run the one before it.
 
 - The first change adds every object above and writes `memory.turn_facts.session_class` and
   `session_class_rule` from the kind; its readers fell back to the stored class while a session's kind
