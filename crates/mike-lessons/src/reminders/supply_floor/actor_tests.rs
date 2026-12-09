@@ -230,6 +230,8 @@ async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()
 
     session_memos().forget_all();
     session_memos().install_source(Arc::new(persist.clone()));
+    let _primed =
+        crate::state_store::prime_session(&session, std::time::Duration::from_secs(10)).await;
     let again = apply(&decider, &context(&session), asked).await;
     assert_eq!(again, vec![1]);
     assert!(is_held(&session, 2));
