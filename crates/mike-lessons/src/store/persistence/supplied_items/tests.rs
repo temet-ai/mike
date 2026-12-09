@@ -2,11 +2,18 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
-use super::{CarriedCard, NewVerdict, SuppliedLesson};
+use super::{CarriedCard, NewVerdict, PendingSessions, SuppliedLesson};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
     TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
 };
+
+pub fn any_session(now: chrono::DateTime<Utc>) -> PendingSessions {
+    PendingSessions::of(
+        crate::session_state::actors::EVERY_KIND,
+        now - Duration::days(14),
+    )
+}
 
 pub struct Fixture {
     pub _db: TestDbHandle,
@@ -225,7 +232,7 @@ async fn pending_verdict_full_batch_takes_the_newest_of_each_kind() -> anyhow::R
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(2, now - Duration::days(14), now)
+        .supplied_items_pending_verdict(2, now - Duration::days(14), now, &any_session(now))
         .await?;
     assert_eq!(pending.len(), 2);
     assert!(pending.iter().any(|p| p.item_kind == "card"));
@@ -248,7 +255,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now)
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
         .await?;
     assert_eq!(pending.len(), 2);
     for (item, verdict) in pending.iter().zip(["used", "ignored"]) {
@@ -269,7 +276,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     let left = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(10, now - Duration::days(14), now)
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
         .await?;
     assert!(left.is_empty());
 

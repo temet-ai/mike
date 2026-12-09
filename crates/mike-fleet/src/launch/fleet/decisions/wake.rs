@@ -12,9 +12,12 @@ use crate::launch::seat_fact::is_fleet_seat;
 use crate::llm::decisions::Question;
 use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{self, Policy, SEATS};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
+
+pub const POLICY: Policy = Policy::new("fleet_wake_check", SEATS).skipping_ended();
 
 pub const QUESTION_SET: &str = "fleet_wake_check_v1";
 pub const HOLD_ABOVE: f64 = 0.6;
@@ -203,6 +206,14 @@ async fn judge(
         .await
         .ok()
         .flatten();
+    if let Some(session_id) = session_id
+        && actors::decide_one(persist, &POLICY, session_id)
+            .await
+            .skip()
+            .is_some()
+    {
+        return false;
+    }
     let subject = DecisionSubject {
         session_id,
         fleet_run_id: Some(seat.fleet_id),

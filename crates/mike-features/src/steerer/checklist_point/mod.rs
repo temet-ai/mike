@@ -15,10 +15,13 @@ use serde_json::{Value, json};
 pub use compose::{Checklist, Item, NOT_DONE_AT, Status, compose};
 pub use facts::{earlier_turns, ends_with_operator_question};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::{Criterion, Evidence, MAX_CRITERIA, intake_criteria, is_rule, thread_criteria};
 
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 
 pub struct Checked {
     pub checklist: Checklist,

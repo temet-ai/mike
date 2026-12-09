@@ -28,6 +28,7 @@ pub fn resolve_effective_client(
         session_id: scope.map(|s| s.session_db_id),
         steerer_id: Some(steerer.id),
         operator_turn_id: scope.map(|s| s.operator_turn_id),
+        actor: Some("fleet_steerer"),
     })
 }
 

@@ -8,3 +8,7 @@ pub mod rejudge;
 pub mod run;
 pub mod score;
 pub mod session_end;
+
+use crate::session_state::actors::{PEOPLE, Policy};
+
+pub const POLICY: Policy = Policy::new("eval", PEOPLE).uncounted();

@@ -26,10 +26,11 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
     pub async fn fetch_sessions_needing_judgment(
         self,
         query: &judge::NeedsJudgmentQuery<'_>,
+        scope: &crate::actor_scope::ActorScope,
     ) -> Result<Vec<judge::SessionForJudgment>, PersistError> {
         crate::metrics::time_db(
             "fetch_sessions_needing_judgment",
-            judge::fetch_sessions_needing_judgment(&self.pool, query),
+            judge::fetch_sessions_needing_judgment_in(&self.pool, query, scope),
         )
         .await
     }

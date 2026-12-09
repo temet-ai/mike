@@ -19,6 +19,7 @@ fn decider_for(window: &EvalWindow<'_>) -> Option<Decider> {
         &window.ctx.settings.settings(),
         checklist_point::POINT,
     )
+    .map(|decider| decider.with_policy(&checklist_point::POLICY))
 }
 
 pub async fn run(

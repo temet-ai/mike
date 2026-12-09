@@ -175,5 +175,5 @@ fn criteria_source_decider(ctx: &FleetCtx, ph: &PersistHandle) -> Option<Decider
         &ctx.settings.settings(),
         criteria_source_point::POINT,
     )
-    .map(Decider::inline)
+    .map(|decider| decider.with_policy(&criteria_source_point::POLICY).inline())
 }

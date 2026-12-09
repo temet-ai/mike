@@ -39,6 +39,7 @@ async fn every_role_records_the_ids_it_was_given() -> anyhow::Result<()> {
                 session_id: Some(7),
                 steerer_id: Some(3),
                 operator_turn_id: Some(11),
+                actor: None,
             },
         ),
         (
@@ -47,6 +48,7 @@ async fn every_role_records_the_ids_it_was_given() -> anyhow::Result<()> {
                 session_id: Some(8),
                 steerer_id: None,
                 operator_turn_id: None,
+                actor: None,
             },
         ),
         (
@@ -55,6 +57,7 @@ async fn every_role_records_the_ids_it_was_given() -> anyhow::Result<()> {
                 session_id: Some(9),
                 steerer_id: None,
                 operator_turn_id: Some(12),
+                actor: None,
             },
         ),
         (LlmRole::LessonRelations, LlmCallContext::default()),
@@ -118,6 +121,7 @@ async fn refused_call_is_not_recorded_but_carries_no_row_for_any_role() -> anyho
             session_id: Some(1),
             steerer_id: None,
             operator_turn_id: Some(2),
+            actor: None,
         });
 
     assert!(call(&client).await.is_err());

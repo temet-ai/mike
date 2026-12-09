@@ -51,19 +51,23 @@ impl PersistHandle {
         crate::metrics::time_db("claim_unjudged_turns", async move {
             let rows = sqlx::query_as!(
                 JudgeCandidateRow,
-                r#"SELECT id                                        AS turn_id,
-                          COALESCE(user_prompt, '')           AS "user_prompt!",
-                          COALESCE(final_assistant_text, '')  AS "final_assistant_text!",
-                          COALESCE(tool_call_count, 0)::int   AS "tool_call_count!",
-                          COALESCE(tool_error_count, 0)::int  AS "tool_error_count!"
-                     FROM memory.operator_turns
-                    WHERE closed_at   IS NOT NULL
-                      AND outcome_id  = 1
-                      AND (opened_by IS NULL OR opened_by = 'operator')
-                      AND (judge_rubric_version IS NULL OR judge_rubric_version <> $1)
-                      AND judge_failure_reason IS DISTINCT FROM 'permanent'
-                      AND (judge_next_attempt_at IS NULL OR judge_next_attempt_at <= NOW())
-                    ORDER BY closed_at DESC
+                r#"SELECT t.id                                        AS turn_id,
+                          COALESCE(t.user_prompt, '')           AS "user_prompt!",
+                          COALESCE(t.final_assistant_text, '')  AS "final_assistant_text!",
+                          COALESCE(t.tool_call_count, 0)::int   AS "tool_call_count!",
+                          COALESCE(t.tool_error_count, 0)::int  AS "tool_error_count!"
+                     FROM memory.operator_turns t
+                     JOIN sessions.sessions s ON s.id = t.session_id
+                     JOIN sessions.session_lifecycle l ON l.session_id = t.session_id
+                    WHERE t.closed_at   IS NOT NULL
+                      AND t.outcome_id  = 1
+                      AND (t.opened_by IS NULL OR t.opened_by = 'operator')
+                      AND (t.judge_rubric_version IS NULL OR t.judge_rubric_version <> $1)
+                      AND t.judge_failure_reason IS DISTINCT FROM 'permanent'
+                      AND (t.judge_next_attempt_at IS NULL OR t.judge_next_attempt_at <= NOW())
+                      AND coalesce(s.kind, 'unknown') IN ('interactive', 'unknown')
+                      AND l.last_active_at > NOW() - interval '24 hours'
+                    ORDER BY t.closed_at DESC
                     LIMIT $2"#,
                 rubric_version,
                 batch,

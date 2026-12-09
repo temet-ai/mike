@@ -165,10 +165,12 @@ async fn answer_cut(cut: Cut, stitch: StitchPoint, body_tx: ClientTx, ctx: Forwa
         word, text, kept, ..
     } = cut;
     record_intercept(&ctx, InterceptOutcome::WeaselCorrection, &word);
+    let session_db_id = ctx.state.store.read().await.session_id(&ctx.session_id);
     after::spawn_ask(
         ctx.state.decision_env(),
         &ctx.state.tracker,
         ctx.original_request_id,
+        session_db_id,
         &word,
         &text,
     );

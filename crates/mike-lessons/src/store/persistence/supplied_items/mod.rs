@@ -80,6 +80,21 @@ pub struct PendingVerdict {
     pub next_message: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingSessions {
+    pub kinds: Vec<String>,
+    pub active_since: DateTime<Utc>,
+}
+
+impl PendingSessions {
+    pub fn of(kinds: &[crate::session_state::SessionKind], active_since: DateTime<Utc>) -> Self {
+        Self {
+            kinds: kinds.iter().map(|kind| kind.as_str().to_owned()).collect(),
+            active_since,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewVerdict<'a> {
     pub item_id: i64,
@@ -270,12 +285,15 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         limit: i64,
         supplied_since: DateTime<Utc>,
         closed_before: DateTime<Utc>,
+        sessions: &PendingSessions,
     ) -> Result<Vec<PendingVerdict>, PersistError> {
         let rows = sqlx::query_file!(
             "src/store/persistence/supplied_items/pending_verdicts.sql",
             limit,
             supplied_since,
-            closed_before
+            closed_before,
+            &sessions.kinds,
+            sessions.active_since
         )
         .fetch_all(self.pool())
         .await?;

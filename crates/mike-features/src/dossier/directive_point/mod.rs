@@ -13,12 +13,15 @@ use serde_json::json;
 
 pub use compose::{DECIDE_AT, Decided, Decision, compose, rewrite};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::Unit;
 
 use crate::llm::decisions::env::{DecisionEnv, Pace};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 use crate::store::persistence::dossier_entries::{DirectiveSourceRow, NewDossierEntry};
 
 const GROUP: usize = 6;
@@ -129,6 +132,7 @@ pub async fn refine(
     let Some(decider) = env.and_then(|e| e.decider(POINT)) else {
         return entries;
     };
+    let decider = decider.with_policy(&POLICY);
     let units = state::units(sources);
     ask_pending(&decider, &units).await;
     if !decider.applies() {

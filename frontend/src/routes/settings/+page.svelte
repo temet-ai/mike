@@ -430,15 +430,18 @@
 					{@render settingRows(groupSettings)}
 				</LaunchBackendValidationCard>
 			{:else if group === 'LLM budget'}
+				{@const shares = groupSettings.filter((s) => s.key.endsWith('.share_pct'))}
 				<BudgetSharesGrid
 					title={group}
 					id={toSlug(group)}
-					help={SETTING_COPY[groupSettings[0]?.key ?? '']?.hint}
-					settings={groupSettings}
+					help={SETTING_COPY[shares[0]?.key ?? '']?.hint}
+					settings={shares}
 					loading={settingRowLoading}
 					error={settingRowError}
 					onSave={(key, value) => void handleSettingSave(key, value)}
-				/>
+				>
+					{@render settingRows(groupSettings.filter((s) => !s.key.endsWith('.share_pct')))}
+				</BudgetSharesGrid>
 			{:else if group === 'LLM provider'}
 				<ProviderModelsGrid
 					title={group}

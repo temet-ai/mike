@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sessions.sessions WHERE id IN (\n    SELECT s.id FROM sessions.sessions s\n    JOIN runtime.session_identities i ON i.session_id = s.id\n    JOIN sessions.session_lifecycle lc ON lc.session_id = s.id\n    WHERE lc.last_active_at < $1::timestamptz - interval '90 days' AND NOT s.pinned\n      AND NOT EXISTS (SELECT 1 FROM runtime.capture_exchanges e WHERE e.session_id = s.id)\n    ORDER BY lc.last_active_at LIMIT $2\n)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "36419311a03d5579e322d16d05135ac107cecbbae0fb0953e36dcf88d52e7bcb"
+}

@@ -11,8 +11,11 @@ use serde_json::json;
 
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 pub use compose::{APPLIES_AT, HOLD_AT, Outcome, WARN_AT, compose};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use rules::{Rule, TurnTools};
 pub use state::TurnInput;
 

@@ -8,12 +8,14 @@ use serde_json::{Value, json};
 use crate::llm::decisions::env::{DecisionEnv, Pace, head_chars, tail_chars};
 use crate::llm::decisions::point::{Asked, choice, record_outcome};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::session_state::actors::{PEOPLE_AND_SEATS, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_repo::EvalPersist as _;
 use crate::store::persistence::eval_runs::turn_texts::PrelabelTurn;
 use crate::store::persistence::operator_turns::projection::REACTIONS;
 
 pub const POINT: &str = "label_prelabel";
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS);
 pub const QUESTION_SET: &str = "label_prelabel_v2";
 pub const SURE_ABOVE: f64 = 0.8;
 const GROUP: usize = 5;
@@ -188,6 +190,7 @@ async fn fill(env: &DecisionEnv, persist: &PersistHandle, missing: &[i64]) {
     let Some(decider) = env.decider(POINT) else {
         return;
     };
+    let decider = decider.with_policy(&POLICY);
     let mut pace = Pace::new(MAX_CALLS);
     for group in refs.chunks(GROUP) {
         if let Some((record_id, asked)) = crate::llm::decisions::reuse::recent_answers(

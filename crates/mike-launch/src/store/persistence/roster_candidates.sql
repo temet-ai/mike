@@ -16,8 +16,10 @@ SELECT s.id AS "session_id!",
        sg.goal_source AS "goal_source?"
   FROM last_turn lt
   JOIN sessions.sessions s ON s.id = lt.session_id
+  JOIN sessions.session_lifecycle lc ON lc.session_id = s.id
   LEFT JOIN sessions.session_goals sg ON sg.session_id = s.id
- WHERE s.kind = 'interactive'
+ WHERE COALESCE(s.kind, 'unknown') = ANY($5::text[])
+   AND lc.lifecycle <> 'ended'
    AND (sg.session_id IS NULL
         OR (sg.updated_at < lt.closed_at
             AND sg.updated_at < now() - make_interval(mins => $3::int)))

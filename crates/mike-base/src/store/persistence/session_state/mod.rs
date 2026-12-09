@@ -1,3 +1,4 @@
+pub mod actor_views;
 pub mod client_facts;
 pub mod contexts;
 pub mod first_sight;

@@ -12,9 +12,12 @@ use serde_json::{Value, json};
 pub use compose::{PROD_AT, Verdict, compose};
 pub use questions::{POINT, QUESTION_SET};
 
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
+
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::{head_chars, tail_chars};
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 use crate::steerer::guard::label_rules::is_prod;
 
 const MESSAGE_CHARS: usize = 600;

@@ -9,9 +9,12 @@ use serde_json::{Map, Value, json};
 pub use asks::Asks;
 pub use questions::{POINT, QUESTION_SET, key};
 
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
+
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::head_chars;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 use mike_launch::store::persistence::work_threads::criteria::ThreadCriteria;
 
 pub const ACCEPT_AT: f64 = 0.8;

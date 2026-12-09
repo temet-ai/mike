@@ -268,7 +268,38 @@ impl OpenRouterClient {
         Err(LlmError::OutOfCredit { scope })
     }
 
+    pub(crate) fn admit_session(&self) -> Result<(), LlmError> {
+        let context = self.inner.call_context;
+        let (Some(session_id), Some(actor)) = (context.session_id, context.actor) else {
+            return Ok(());
+        };
+        match crate::session_state::actors::over_cap(session_id, actor) {
+            Some(calls) => Err(LlmError::SessionCapReached {
+                session_id,
+                calls,
+                cap: crate::session_state::actors::cap(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn refuse_over_cap(&self) -> Result<(), LlmError> {
+        self.admit_session().inspect_err(|e| {
+            self.record_error_if_known(
+                e,
+                RecordFields {
+                    usage: None,
+                    generation_id: None,
+                    http_status: None,
+                    latency: std::time::Duration::ZERO,
+                    request_body: None,
+                },
+            );
+        })
+    }
+
     fn admit_paid(&self, provider: Provider) -> Result<(), LlmError> {
+        self.refuse_over_cap()?;
         self.admit_credit(provider)?;
         self.admit_for(provider)
     }

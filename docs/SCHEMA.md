@@ -706,8 +706,8 @@ sessions and rows expired more than an hour ago).
 | Column | Type | Purpose |
 |---|---|---|
 | `session_uuid` | `UUID NOT NULL` | |
-| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's) |
-| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, or `''` |
+| `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`) |
+| `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` |
 | `value` | `JSONB NOT NULL` | |
 | `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the deferral's end |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
@@ -5112,13 +5112,19 @@ allows.
 | `steerer_id` | `BIGINT NULL` | No FK — see grain note above |
 | `operator_turn_id` | `BIGINT NULL` | No FK — see grain note above |
 | `request_body` | `JSONB NULL` | Added in `20260902000001_llm_calls_request_body.sql`. The full outbound request body (system + messages + parameters) exactly as sent, captured once by `crates/mike/src/llm/openrouter.rs` and stored unchanged — never a slice or a summary. `NULL` on rows predating this column and on refused calls, which never build a body in the first place. This is what lets the session judge's related-sessions block (the neighbour-session context spliced into the judge prompt) be read back off the live system after the fact. |
+| `actor` | `TEXT NULL` | Added in `20261216063401_llm_calls_actor.sql` (#634). The part of mike that made the call for a session: a decision point, a judge, a steerer, the turn guard or the roster side call, one of `session_state::actors::SESSION_ACTORS`. Set from the client's `LlmCallContext` beside `session_id`; `NULL` on calls made for no session and on rows before the column. |
 | `machine_uuid` | `UUID NULL` | Added in `20261014130000_llm_worker_leases.sql`. The `machine_uuid` from `machine.json` of the proxy that made the call, filled by `PersistHandle::insert_llm_call`. `NULL` on rows recorded before the column existed and on rows from a proxy with no machine identity file. Not indexed: the per-machine audit reads a bounded time window through `idx_llm_calls_created_at`. |
 
 Migration `20261114180000_llm_decisions.sql` widens the `role` CHECK (and `llm.daily_spend.role`'s) with `decision`, the role of every call to OpenRouter's Decisions endpoint, widens the `outcome` CHECK with `schema_error` (a reply that did not parse into typed answers, recorded before the error is returned), and adds `response_body JSONB NULL`: for role `decision` the typed answers, or the unparsed reply on a schema error. The full record of each decision is `decisions.records` below.
 
+Migration `20261216063401_llm_calls_actor.sql` (#634) widens the `outcome` CHECK with `refused_session_cap`, a call the client refused because its session had made `session_actors.daily_call_cap` calls in 24 hours (validated by `20261216063403`); `decisions.records.outcome` gains the same value (`20261216063406`, validated by `20261216063407`).
+
 **Indexes:**
 - `idx_llm_calls_created_at`: `created_at` (BRIN) — append-only time series
 - `idx_llm_calls_role_created_at`: `(role, created_at)` (BTree) — backs the per-role spend rollup behind `GET /api/llm/spend`
+- `llm_calls_session_created_idx`: `(session_id, created_at) WHERE session_id IS NOT NULL` (`20261216063402`, built concurrently) — the session view's 24-hour call count and the session-actors figure
+
+**Function** `state.session_actor_figures(p_from timestamptz, p_to timestamptz) RETURNS TABLE(measure text, value bigint)` (`20261216063405`, #634): what the parts that act on a session did in a period, from `decisions.records` and `llm.calls`, so a period before the `actor` column reads the same way as one after. Measures: `calls_on_unattended_kinds` (judge, lesson-supply and who-wrote-this calls on print, ask_kit, wright_engineer, codex and agy sessions), `calls_after_quiet_day` (the same calls made more than 24 h after the session's previous request), `turns_judged_twice` (turns with more than one live verdict for one bundle, the first in the period), `lesson_questions_repeated_in_context` (lesson-supply questions about a lesson already asked about in the same session context), `session_calls_without_session` (calls whose actor acts on one session and that carry no session), `max_calls_one_session_24h` (most calls for one session on one UTC day) and `daily_call_cap` (the setting in force). Its actor list mirrors `SESSION_ACTORS`, checked by `session_actor_names_match_figure_sql`.
 
 **Read path:** `GET /api/llm/spend` (`crates/mike/src/api/handlers.rs::get_llm_spend`) serves the three aggregate rollups (`llm_spend_by_day` / `_by_model` / `_by_role`) — cost, call count, and token totals grouped by day/model/role, never per-row bodies. There is no per-call listing route; reading one call's `request_body` (or any other single-row field) is a direct SQL read against `llm.calls`, e.g. with `psql`.
 

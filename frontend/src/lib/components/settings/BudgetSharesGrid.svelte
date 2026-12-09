@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Field from '$lib/components/ui/field/field.svelte';
 	import type { SettingMeta, SettingValue } from '$lib/api/settings';
 	import { SETTING_COPY } from '$lib/settings/settingCopy';
@@ -13,9 +14,10 @@
 		loading?: Record<string, boolean>;
 		error?: Record<string, string | null>;
 		onSave?: (key: string, value: SettingValue) => void;
+		children?: Snippet;
 	}
 
-	const { title, id, help, settings, loading = {}, error = {}, onSave }: Props = $props();
+	const { title, id, help, settings, loading = {}, error = {}, onSave, children }: Props = $props();
 
 	const total = $derived(settings.reduce((sum, s) => sum + (Number(s.value) || 0), 0));
 
@@ -31,35 +33,40 @@
 
 <SettingsSection {title} {id} {help} level="h3">
 	{#snippet action()}
-		<span class="bsg-total" role="status" class:bsg-total--over={total > 100}>
-			{total} of 100 reserved
-		</span>
+		{#if settings.length > 0}
+			<span class="bsg-total" role="status" class:bsg-total--over={total > 100}>
+				{total} of 100 reserved
+			</span>
+		{/if}
 	{/snippet}
-	<div class="bsg" data-slot="budget-shares-grid">
-		<ul class="bsg-grid" role="list">
-			{#each settings as s (s.key)}
-				<li class="bsg-cell" id={`setting-${s.key}`} title={SETTING_COPY[s.key]?.description}>
-					<label class="bsg-name" for={`bsg-${s.key}`}>{name(s)}</label>
-					<span class="bsg-input">
-						<Field
-							id={`bsg-${s.key}`}
-							type="number"
-							class="bsg-field"
-							value={String(s.value ?? '')}
-							min="0"
-							max="100"
-							step="1"
-							disabled={loading[s.key] ?? false}
-							aria-invalid={error[s.key] ? true : undefined}
-							onblur={(e: Event) => save(s, e)}
-						/>
-						<span class="bsg-pct" aria-hidden="true">%</span>
-					</span>
-					{#if error[s.key]}<span class="bsg-error" role="alert">{error[s.key]}</span>{/if}
-				</li>
-			{/each}
-		</ul>
-	</div>
+	{#if settings.length > 0}
+		<div class="bsg" data-slot="budget-shares-grid">
+			<ul class="bsg-grid" role="list">
+				{#each settings as s (s.key)}
+					<li class="bsg-cell" id={`setting-${s.key}`} title={SETTING_COPY[s.key]?.description}>
+						<label class="bsg-name" for={`bsg-${s.key}`}>{name(s)}</label>
+						<span class="bsg-input">
+							<Field
+								id={`bsg-${s.key}`}
+								type="number"
+								class="bsg-field"
+								value={String(s.value ?? '')}
+								min="0"
+								max="100"
+								step="1"
+								disabled={loading[s.key] ?? false}
+								aria-invalid={error[s.key] ? true : undefined}
+								onblur={(e: Event) => save(s, e)}
+							/>
+							<span class="bsg-pct" aria-hidden="true">%</span>
+						</span>
+						{#if error[s.key]}<span class="bsg-error" role="alert">{error[s.key]}</span>{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+	{@render children?.()}
 </SettingsSection>
 
 <style>

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use super::DecisionRequest;
-use super::record::{Applied, CallResult, DecisionContext, DecisionSubject, RecordInsert};
+use super::record::{Applied, CallResult, DecisionContext, RecordInsert};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 const ATTEMPTS: u32 = 5;
@@ -21,10 +21,6 @@ pub struct Unrecorded {
 }
 
 impl Unrecorded {
-    pub fn subject_mut(&mut self) -> &mut DecisionSubject {
-        &mut self.context.subject
-    }
-
     pub async fn record(self, composed: Value, applied: &'static str) -> Option<i64> {
         let mark = Applied {
             composed,

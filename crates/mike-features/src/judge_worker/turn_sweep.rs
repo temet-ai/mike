@@ -11,6 +11,7 @@ use crate::analysis::judge::{
 use crate::circuit_breaker::CircuitBreaker;
 use crate::llm::limiter::Reservation;
 use crate::llm::{CallUsage, LlmCallContext, OpenRouterClient};
+use crate::session_state::actors::{self, DAY, PEOPLE, Policy};
 use crate::store::persistence::turn_verdicts::{
     LegacyStamp, TurnVerdictInsert, VerdictJudgement, VerdictMode, VerdictShape,
 };
@@ -23,6 +24,8 @@ use super::turn_sweep_log::{
     log_turn_session_lookup_failed,
 };
 use super::v2_judge::verdict_usage;
+
+pub const POLICY: Policy = Policy::new("turn_judge", PEOPLE).within(DAY);
 
 pub struct JudgeSweepParams<'a> {
     pub model_label: &'a str,
@@ -160,7 +163,9 @@ async fn judge_candidates(
 ) -> usize {
     let mut labeled = 0usize;
     for c in candidates {
-        let turn_llm = attribute_turn(persist, llm, reservation, c.turn_id).await;
+        let Some(turn_llm) = attribute_turn(persist, llm, reservation, c.turn_id).await else {
+            continue;
+        };
         match judge_one_turn(persist, &turn_llm, breaker, params, c).await {
             ControlFlow::Break(()) => break,
             ControlFlow::Continue(true) => labeled += 1,
@@ -193,7 +198,7 @@ pub async fn attribute_turn(
     llm: &OpenRouterClient,
     reservation: &Reservation,
     turn_id: i64,
-) -> OpenRouterClient {
+) -> Option<OpenRouterClient> {
     let session_id = match persist.session_id_for_turn(turn_id).await {
         Ok(id) => id,
         Err(e) => {
@@ -201,12 +206,24 @@ pub async fn attribute_turn(
             None
         }
     };
-    llm.with_reservation(reservation)
-        .with_call_context(LlmCallContext {
-            session_id,
-            steerer_id: None,
-            operator_turn_id: Some(turn_id),
-        })
+    if let Some(id) = session_id
+        && let Some(skip) = actors::decide_one(persist, &POLICY, id).await.skip()
+    {
+        log_turn_left_alone(turn_id, id, skip.as_str());
+        return None;
+    }
+    Some(llm.with_reservation(reservation).with_call_context(
+        LlmCallContext::for_session(session_id, POLICY.actor).with_turn(Some(turn_id)),
+    ))
+}
+
+fn log_turn_left_alone(turn_id: i64, session_id: i64, reason: &str) {
+    tracing::debug!(
+        turn_id,
+        session_id,
+        reason,
+        "turn judge: session left alone; no judge call"
+    );
 }
 
 async fn judge_one_turn(

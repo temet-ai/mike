@@ -113,6 +113,7 @@ fn call_record(cost: Option<f64>) -> LlmCallRecord {
         session_id: None,
         steerer_id: None,
         operator_turn_id: None,
+        actor: None,
         request_body: Some(json!({"messages": []})),
         response_body: None,
     }

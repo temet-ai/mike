@@ -172,3 +172,62 @@ async fn running_items_close_as_unknown_only_once_their_session_went_quiet() -> 
     db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn work_items_abandon_reads_lifecycle_end() -> anyhow::Result<()> {
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let session = session_with_a_request(&handle).await?;
+    launch(
+        &handle,
+        session,
+        (WorkKind::Agent, "agent1", "toolu_agent1"),
+        None,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_seen = now() - interval '30 hours', last_heartbeat_at = now()
+          WHERE id = $1",
+    )
+    .bind(session)
+    .execute(&handle.pool)
+    .await?;
+    assert!(
+        handle
+            .launch()
+            .sessions_with_abandoned_items(24)
+            .await?
+            .is_empty()
+    );
+    assert_eq!(handle.launch().close_abandoned_items(24).await?, 0);
+
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_heartbeat_at = NULL,
+                ended_at = now() - interval '26 hours',
+                ended_reason = 'released'
+          WHERE id = $1",
+    )
+    .bind(session)
+    .execute(&handle.pool)
+    .await?;
+    sqlx::query("UPDATE agents.work_items SET launched_at = now() - interval '40 hours' WHERE session_id = $1")
+        .bind(session)
+        .execute(&handle.pool)
+        .await?;
+    assert_eq!(handle.launch().close_abandoned_items(24).await?, 1);
+    let finished_at_end: bool = sqlx::query_scalar(
+        "SELECT w.finished_at = s.ended_at
+           FROM agents.work_items w JOIN sessions.sessions s ON s.id = w.session_id
+          WHERE w.session_id = $1",
+    )
+    .bind(session)
+    .fetch_one(&handle.pool)
+    .await?;
+    assert!(finished_at_end);
+    db.cleanup().await?;
+    Ok(())
+}

@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id                                        AS turn_id,\n                          COALESCE(t.user_prompt, '')           AS \"user_prompt!\",\n                          COALESCE(t.final_assistant_text, '')  AS \"final_assistant_text!\",\n                          COALESCE(t.tool_call_count, 0)::int   AS \"tool_call_count!\",\n                          COALESCE(t.tool_error_count, 0)::int  AS \"tool_error_count!\"\n                     FROM memory.operator_turns t\n                     JOIN sessions.sessions s ON s.id = t.session_id\n                     JOIN sessions.session_lifecycle l ON l.session_id = t.session_id\n                    WHERE t.closed_at   IS NOT NULL\n                      AND t.outcome_id  = 1\n                      AND (t.opened_by IS NULL OR t.opened_by = 'operator')\n                      AND (t.judge_rubric_version IS NULL OR t.judge_rubric_version <> $1)\n                      AND t.judge_failure_reason IS DISTINCT FROM 'permanent'\n                      AND (t.judge_next_attempt_at IS NULL OR t.judge_next_attempt_at <= NOW())\n                      AND coalesce(s.kind, 'unknown') IN ('interactive', 'unknown')\n                      AND l.last_active_at > NOW() - interval '24 hours'\n                    ORDER BY t.closed_at DESC\n                    LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_prompt!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "final_assistant_text!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "tool_call_count!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "tool_error_count!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2b60b790a1eba35be7b1f6bdd52ed57a6eabe2e546d55133a5085a0df80597c9"
+}

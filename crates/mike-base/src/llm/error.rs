@@ -52,6 +52,15 @@ pub enum LlmError {
         "OpenRouter key {scope} is out of credit (HTTP 402 within the last 15 minutes); no paid OpenRouter call until a top-up or a later success clears it"
     )]
     OutOfCredit { scope: String },
+
+    #[error(
+        "session {session_id} has had {calls} model calls in 24 h, at or over the limit of {cap} (session_actors.daily_call_cap)"
+    )]
+    SessionCapReached {
+        session_id: i64,
+        calls: i64,
+        cap: i64,
+    },
 }
 
 impl LlmError {
@@ -64,6 +73,7 @@ impl LlmError {
                 | LlmError::ProviderUnavailable { .. }
                 | LlmError::UsageLimited { .. }
                 | LlmError::OutOfCredit { .. }
+                | LlmError::SessionCapReached { .. }
         )
     }
 

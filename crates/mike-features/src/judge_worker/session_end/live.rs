@@ -4,6 +4,7 @@ use std::time::Instant;
 use chrono::Utc;
 use uuid::Uuid;
 
+use crate::actor_scope::ActorScope;
 use crate::analysis::EmbeddingService;
 use crate::circuit_breaker::CircuitBreaker;
 use crate::dossier::view::types::AsOf;
@@ -15,6 +16,7 @@ use crate::judge_worker::session_poll::verdict_write::{
 };
 use crate::llm::{LlmCallContext, OpenRouterClient};
 use crate::logged::ok_or_warn;
+use crate::session_state::actors::{self, DAY, Inputs, PEOPLE, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::operator_turns::projection::{ProjectionMode, ProjectionParams};
 use crate::store::persistence::session_end::{SessionVerdictV3Row, V3Candidate, V3Selection};
@@ -22,6 +24,8 @@ use crate::store::persistence::session_end::{SessionVerdictV3Row, V3Candidate, V
 use super::config::SessionJudgeV3Config;
 use super::rubric::RUBRIC_VERSION;
 use super::run::{SessionJudgeFailure, SessionJudgementV3, SessionSubject, judge_session_v3};
+
+pub const POLICY: Policy = Policy::new("session_end_judge", PEOPLE).within(DAY);
 
 pub struct LivePoll<'a> {
     pub persist: &'a PersistHandle,
@@ -204,11 +208,10 @@ impl LivePoll<'_> {
         c: &V3Candidate,
         breaker: &mut CircuitBreaker,
     ) -> bool {
-        let llm = self.llm.with_call_context(LlmCallContext {
-            session_id: Some(c.session_db_id),
-            steerer_id: None,
-            operator_turn_id: Some(c.end_turn_id),
-        });
+        let llm = self.llm.with_call_context(
+            LlmCallContext::for_session(Some(c.session_db_id), POLICY.actor)
+                .with_turn(Some(c.end_turn_id)),
+        );
         let subject = SessionSubject {
             session_db_id: c.session_db_id,
             as_of: AsOf::knowledge(Utc::now()),
@@ -267,12 +270,14 @@ impl LivePoll<'_> {
         let Some(cfg) = load_config(self.persist, &self.config_memo, self.bundle_id).await else {
             return 0;
         };
+        let scope = ActorScope::of(&POLICY, Utc::now());
         let selection = V3Selection {
             judge_model: &cfg.model,
             bundle_id: self.bundle_id,
             lookback_hours: i32::try_from(self.lookback_hours).unwrap_or(72),
             max_attempts_per_day: self.max_attempts_per_day,
             limit: self.batch,
+            scope: &scope,
         };
         let Some(candidates) = ok_or_warn(
             self.persist
@@ -283,8 +288,10 @@ impl LivePoll<'_> {
         ) else {
             return 0;
         };
+        let ids: Vec<i64> = candidates.iter().map(|c| c.session_db_id).collect();
+        let screen = actors::screen(self.persist, &POLICY, Inputs::with_cap(i64::MAX), &ids).await;
         let mut judged = 0;
-        for c in &candidates {
+        for c in candidates.iter().filter(|c| screen.acts(c.session_db_id)) {
             if !self.one(&cfg, c, breaker).await {
                 break;
             }

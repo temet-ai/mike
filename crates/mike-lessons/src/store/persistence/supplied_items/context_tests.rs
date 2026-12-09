@@ -1,7 +1,7 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use chrono::{Duration, Utc};
 
-use super::tests::Fixture;
+use super::tests::{Fixture, any_session};
 use super::{Placement, SuppliedLesson, SuppliedTopic};
 
 const CONTINUES: Placement = Placement {
@@ -218,7 +218,12 @@ async fn topic_rows_skip_verdict_queue_and_coverage() -> anyhow::Result<()> {
     let pending = f
         .handle
         .lessons()
-        .supplied_items_pending_verdict(100, now - Duration::days(14), closed_before)
+        .supplied_items_pending_verdict(
+            100,
+            now - Duration::days(14),
+            closed_before,
+            &any_session(now),
+        )
         .await?;
     assert_eq!(pending.len(), 25);
     assert!(pending.iter().all(|p| p.item_kind == "lesson"));

@@ -66,9 +66,9 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
             let ids = sqlx::query_scalar!(
                 r#"SELECT DISTINCT w.session_id AS "session_id!"
                      FROM agents.work_items w
-                     JOIN sessions.sessions s ON s.id = w.session_id
+                     JOIN sessions.session_lifecycle lc ON lc.session_id = w.session_id
                     WHERE w.state = 'running'
-                      AND s.last_seen < now() - make_interval(hours => $1::int)"#,
+                      AND lc.last_active_at < now() - make_interval(hours => $1::int)"#,
                 quiet_hours,
             )
             .fetch_all(&self.pool)

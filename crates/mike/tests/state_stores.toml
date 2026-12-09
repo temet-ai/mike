@@ -1393,6 +1393,15 @@ reason = "each session's current context, loaded on a miss by the held stage and
 owner = "#626"
 
 [[store]]
+file = "crates/mike-base/src/session_state/actors/calls.rs"
+name = "VIEWS"
+kind = "cache_of"
+table = "sessions.sessions"
+reason = "each session's view for the parts that act on it (kind, lifecycle, calls in 24 h), fresh for 60 s and bumped by the usage sink"
+owner = "#634"
+clear_ok = [{ fn = "clear", reason = "tests start from an empty view cache; no production caller" }]
+
+[[store]]
 file = "crates/mike-launch/src/launch/session_tail.rs"
 name = "TAIL"
 kind = "local"
@@ -1403,13 +1412,6 @@ file = "crates/mike-launch/src/launch/stack_starter.rs"
 name = "STARTER"
 kind = "local"
 reason = "hook or seam set once at startup"
-
-[[store]]
-file = "crates/mike-launch/src/roster_worker/mod.rs"
-name = "Worker.backoff"
-kind = "local"
-reason = "roster failure backoff per session"
-owner = "#634"
 
 [[store]]
 file = "crates/mike-launch/src/store/persistence/session_notes/note_writes.rs"
@@ -1501,14 +1503,6 @@ kind = "cache_of"
 table = "sessions.sessions"
 reason = "session uuid to its live place (project id and location), loaded at boot, kept current from the sessions change feed and published after a committed capture or registration"
 clear_ok = [{ fn = "replace_all", reason = "reloads every placed session's place from sessions.sessions at boot and on a change-feed resync" }]
-
-[[store]]
-file = "crates/mike-lessons/src/reminders/supply_floor/mod.rs"
-name = "HELD"
-kind = "local"
-reason = "supply-floor holds per session and lesson"
-owner = "#634"
-clear_ok = [{ fn = "remember_holds", reason = "#634 deletes this store" }]
 
 [[store]]
 file = "crates/mike-mcp/src/tools/arg_check.rs"

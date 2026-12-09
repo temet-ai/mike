@@ -35,7 +35,8 @@ pub async fn verifier_admits(window: &EvalWindow<'_>, steerer: &Steerer, nudge: 
         window.ctx.toggles.toggles().decisions,
         &window.ctx.settings.settings(),
         note_gate::POINT,
-    ) else {
+    )
+    .map(|decider| decider.with_policy(&note_gate::POLICY)) else {
         return true;
     };
     let scope = window.scope();

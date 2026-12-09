@@ -7,6 +7,7 @@ use crate::circuit_breaker::CircuitBreaker;
 use crate::llm::OpenRouterClient;
 use crate::logged::ok_or_warn;
 use crate::mike_state::InForce;
+use crate::session_state::actors;
 use crate::settings::SettingsOverlay;
 use crate::store::models::ProxyEvent;
 use crate::store::persistence::PersistHandle;
@@ -93,6 +94,12 @@ impl ImmediateJudge {
             self.persist.resolve_session_db_id(session_uuid).await,
             "immediate_judge.session_lookup",
         )??;
+        if !actors::decide_one(&self.persist, &super::turn_sweep::POLICY, session_db_id)
+            .await
+            .acts()
+        {
+            return None;
+        }
         ok_or_warn(
             crate::dossier::worker::build_for_sessions(&self.persist, &[session_db_id]).await,
             "immediate_judge.turn_facts_build",

@@ -4,10 +4,26 @@
 -- The time mark handed back is a minute before this statement's start, so a turn whose
 -- transaction commits after this snapshot is still seen next time. All three NULL recomputes
 -- every seat session (the worker's daily sweep). The marks to pass next time come back in the
--- last three columns.
+-- last three columns. $4 (the seat memory policy's skip_ended) leaves out, from a scoped refresh,
+-- a seat that ended before the previous refresh's time mark and has no launch or run event
+-- since: its items were final then.
 WITH seat_sessions AS MATERIALIZED (
     SELECT t.session_uuid
       FROM memory.seat_sessions_touched($1::bigint, $2::bigint, $3::timestamptz) t
+     WHERE $1::bigint IS NULL
+        OR NOT $4::boolean
+        OR NOT EXISTS (SELECT 1
+                         FROM sessions.sessions s
+                         JOIN sessions.session_lifecycle lc ON lc.session_id = s.id
+                        WHERE s.session_uuid = t.session_uuid
+                          AND lc.lifecycle = 'ended'
+                          AND lc.ended_at <= $3::timestamptz)
+        OR EXISTS (SELECT 1
+                     FROM launch.launches l
+                    WHERE l.session_uuid = t.session_uuid
+                      AND (l.id > $1::bigint
+                           OR l.run_id IN (SELECT e.run_id FROM launch.fleet_events e
+                                            WHERE e.id > $2::bigint)))
 ), fresh AS MATERIALIZED (
     SELECT DISTINCT ON (sm.project_id, sm.item_kind, sm.source_ref, sm.session_uuid) sm.*
       FROM (SELECT array_agg(k.session_uuid) AS sessions FROM seat_sessions k) keys

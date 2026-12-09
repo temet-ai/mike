@@ -21,6 +21,7 @@ fn record_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
         LlmError::Transport(_) => Some(LlmCallOutcome::TransportError),
         LlmError::UsageLimited { ran: true, .. } => Some(LlmCallOutcome::RefusedRate),
         LlmError::UsageLimited { ran: false, .. } => None,
+        LlmError::SessionCapReached { .. } => Some(LlmCallOutcome::RefusedSessionCap),
         LlmError::CeilingExceeded { .. }
         | LlmError::RateLimited { .. }
         | LlmError::SpendCeilingExceeded { .. }
@@ -55,6 +56,7 @@ impl OpenRouterClient {
             session_id: self.inner.call_context.session_id,
             steerer_id: self.inner.call_context.steerer_id,
             operator_turn_id: self.inner.call_context.operator_turn_id,
+            actor: self.inner.call_context.actor,
             request_body: fields.request_body.cloned(),
             response_body: None,
         });

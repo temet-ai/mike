@@ -9,9 +9,12 @@ use serde_json::json;
 pub use compose::{DONE_AT, ENDS_ON_AT, Ending, Reading, apply, compose};
 pub use questions::{POINT, QUESTION_SET};
 
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE).within(DAY);
+
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::tail_chars;
+use crate::session_state::actors::{DAY, PEOPLE, Policy};
 use crate::steerer::guard::gates::PhraseGates;
 
 const ENDING_CHARS: usize = 1_500;

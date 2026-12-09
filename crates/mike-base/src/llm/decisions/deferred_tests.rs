@@ -70,7 +70,10 @@ async fn ask_unrecorded_answers_and_record_writes_one_row_with_its_mark_and_ask_
             "set_v1",
             json!({"text": "The build passed."}),
             one_question(),
-            DecisionSubject::default(),
+            DecisionSubject {
+                request_id: Some(42),
+                ..DecisionSubject::default()
+            },
             json!({}),
         )
         .await;
@@ -85,9 +88,8 @@ async fn ask_unrecorded_answers_and_record_writes_one_row_with_its_mark_and_ask_
         .await?;
     assert_eq!(rows, 0);
 
-    let mut pending =
+    let pending =
         pending.ok_or_else(|| anyhow::anyhow!("an answered call has a record to write"))?;
-    pending.subject_mut().request_id = Some(42);
     let id = pending
         .record(json!({"verdict": "kept"}), "sent")
         .await

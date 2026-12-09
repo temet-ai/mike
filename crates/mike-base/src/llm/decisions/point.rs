@@ -5,9 +5,12 @@ use serde_json::{Value, json};
 use super::deferred::Unrecorded;
 use super::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
 use super::{Answer, DecisionRequest, Question};
-use crate::llm::OpenRouterClient;
+use crate::llm::{LlmCallContext, OpenRouterClient};
+use crate::session_state::actors::{self, Decision, Policy, Skip};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::PersistHandle;
+
+pub const SKIPPED_PREFIX: &str = "left alone: ";
 
 pub const INLINE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1200);
 
@@ -26,6 +29,7 @@ pub struct Decider {
     persist: PersistHandle,
     pub point: &'static str,
     pub mode: DecisionMode,
+    policy: Option<&'static Policy>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -79,7 +83,30 @@ impl Decider {
             persist: persist.clone(),
             point,
             mode,
+            policy: None,
         })
+    }
+
+    pub fn with_policy(mut self, policy: &'static Policy) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+
+    pub fn screen(&self, subject: &DecisionSubject) -> Option<Skip> {
+        let (Some(policy), Some(session_id)) = (self.policy, subject.session_id) else {
+            return None;
+        };
+        match actors::decide_cached(Some(&self.persist), policy, session_id) {
+            Decision::Act => None,
+            Decision::Skip(skip) => Some(skip),
+        }
+    }
+
+    fn client_for(&self, subject: &DecisionSubject) -> OpenRouterClient {
+        self.client.with_call_context(
+            LlmCallContext::for_session(subject.session_id, self.point)
+                .with_turn(subject.operator_turn_id),
+        )
     }
 
     pub fn applies(&self) -> bool {
@@ -107,13 +134,17 @@ impl Decider {
         subject: DecisionSubject,
         thresholds: Value,
     ) -> Asked {
+        if let Some(skip) = self.screen(&subject) {
+            return Asked::skipped(skip, questions.len());
+        }
+        let client = self.client_for(&subject);
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
         if let Some(refused) = breaker_open(now, expected) {
             return refused;
         }
-        let outcome = self.client.decide(&request, &context).await;
+        let outcome = client.decide(&request, &context).await;
         settle(now, expected, outcome.record_id, outcome.result)
     }
 
@@ -125,6 +156,10 @@ impl Decider {
         subject: DecisionSubject,
         thresholds: Value,
     ) -> (Asked, Option<Unrecorded>) {
+        if let Some(skip) = self.screen(&subject) {
+            return (Asked::skipped(skip, questions.len()), None);
+        }
+        let client = self.client_for(&subject);
         let (context, request) = self.prepare(question_set, state, questions, subject, thresholds);
         let expected = request.questions.len();
         let now = std::time::Instant::now();
@@ -132,7 +167,7 @@ impl Decider {
             return (refused, None);
         }
         let asked_at = chrono::Utc::now();
-        let (body, call, result) = self.client.decide_unrecorded(&request).await;
+        let (body, call, result) = client.decide_unrecorded(&request).await;
         let asked = settle(now, expected, None, result);
         let pending = Unrecorded {
             persist: self.persist.clone(),
@@ -252,6 +287,14 @@ pub async fn record_outcome(
 }
 
 impl Asked {
+    pub fn skipped(skip: Skip, expected: usize) -> Self {
+        Self {
+            expected,
+            error: Some(format!("{SKIPPED_PREFIX}{}", skip.as_str())),
+            ..Self::default()
+        }
+    }
+
     pub fn failed_with(error: &str) -> Self {
         Self {
             error: Some(error.to_owned()),

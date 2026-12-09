@@ -55,6 +55,11 @@ impl LlmUsageSink for PersistLlmUsageSink {
         if let Some(cost) = call.cost_usd {
             self.spent_today.add(call.role, cost);
         }
+        if let Some(session_id) = call.session_id
+            && !call.outcome.as_str().starts_with("refused")
+        {
+            crate::session_state::actors::note_call(session_id);
+        }
 
         let Some(role) = call.role.as_db_value() else {
             tracing::warn!(
@@ -83,6 +88,7 @@ impl LlmUsageSink for PersistLlmUsageSink {
                 session_id: call.session_id,
                 steerer_id: call.steerer_id,
                 operator_turn_id: call.operator_turn_id,
+                actor: call.actor,
                 request_body: call.request_body,
                 response_body: call.response_body,
             };

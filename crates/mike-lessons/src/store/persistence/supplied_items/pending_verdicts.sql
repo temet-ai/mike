@@ -17,9 +17,13 @@ ready AS (
       JOIN requests.requests r ON r.id = i.request_id
       JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id
       LEFT JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
+      JOIN sessions.sessions s ON s.id = i.session_id
+      JOIN sessions.session_lifecycle l ON l.session_id = i.session_id
      WHERE ot.closed_at IS NOT NULL
        AND ot.closed_at < $3
        AND (f.next_state IS NULL OR f.next_state <> 'pending')
+       AND coalesce(s.kind, 'unknown') = ANY($4::text[])
+       AND (l.last_active_at IS NULL OR l.last_active_at >= $5)
 ),
 chosen AS (
     SELECT id FROM ready

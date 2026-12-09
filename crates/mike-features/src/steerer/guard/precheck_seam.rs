@@ -9,6 +9,7 @@ use super::{GuardTurn, Question};
 use crate::dossier::steering_facts::STEERING_FACTS_VERSION;
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::record::{Applied, DecisionContext, DecisionMode, DecisionSubject};
+use crate::session_state::actors;
 use crate::steerer::precheck::state::PrecheckInput;
 use crate::steerer::precheck::{self, POINT, Precheck};
 
@@ -85,6 +86,9 @@ pub async fn run_prechecks(
     let Some(decisions) = turn.decisions.as_ref() else {
         return;
     };
+    if !actors::decide_cached(Some(turn.persist), &precheck::POLICY, turn.session_db_id).acts() {
+        return;
+    }
     let firing: Vec<(Question, String)> = record
         .decisions
         .values()

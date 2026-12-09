@@ -285,3 +285,29 @@ async fn survey_writes_nothing() -> anyhow::Result<()> {
     db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn request_body_compaction_reads_last_active() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+
+    let seeded = seed_session(&handle.pool, 30, &[true, true, true]).await?;
+    sqlx::query("UPDATE sessions.sessions SET last_heartbeat_at = now() WHERE id = $1")
+        .bind(seeded.session_id)
+        .execute(&handle.pool)
+        .await?;
+
+    let survey = handle.survey_request_body_compaction(14).await?;
+    assert_eq!(survey.candidate_rows, 0);
+
+    let outcome = handle.compact_request_bodies(14, 100, 0..=i64::MAX).await?;
+    assert_eq!(outcome.cleared_rows, 0);
+    for request_id in &seeded.request_ids {
+        assert!(body_of(&handle.pool, *request_id).await?.is_some());
+    }
+
+    db.cleanup().await?;
+    Ok(())
+}

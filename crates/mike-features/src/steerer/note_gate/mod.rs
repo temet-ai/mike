@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 pub use questions::{ABOUT_AT, OPEN_AT, POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
 pub use state::NoteInput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

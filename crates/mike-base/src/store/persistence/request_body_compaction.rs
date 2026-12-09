@@ -49,9 +49,9 @@ impl PersistHandle {
                          FILTER (WHERE r.request_envelope IS NULL), 0)
                      AS "refused_no_envelope_bytes!"
                FROM requests.requests r
-               JOIN sessions.sessions s ON s.id = r.session_id
+               JOIN sessions.session_lifecycle lc ON lc.session_id = r.session_id
               WHERE r.request_body IS NOT NULL
-                AND s.last_seen < now() - make_interval(days => $1)
+                AND lc.last_active_at < now() - make_interval(days => $1)
                 AND EXISTS (
                     SELECT 1
                       FROM requests.requests later
@@ -156,12 +156,12 @@ async fn compaction_candidates(
                   r.request_body AS "request_body!",
                   (r.filtered_request_body IS NOT NULL) AS "has_filtered_body!"
              FROM requests.requests r
-             JOIN sessions.sessions s ON s.id = r.session_id
+             JOIN sessions.session_lifecycle lc ON lc.session_id = r.session_id
             WHERE r.id >= $1
               AND r.id <= $4
               AND r.request_body IS NOT NULL
               AND r.request_envelope IS NOT NULL
-              AND s.last_seen < now() - make_interval(days => $2)
+              AND lc.last_active_at < now() - make_interval(days => $2)
               AND EXISTS (
                   SELECT 1
                     FROM requests.requests later

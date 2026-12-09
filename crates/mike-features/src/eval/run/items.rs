@@ -9,6 +9,7 @@ use crate::judge_worker::v2_judge::{
     V2InsertTarget, V2JudgeConfig, context_from_row, judge_turn_v2_sliced, verdict_usage,
 };
 use crate::llm::{CallUsage, LlmCallContext, LlmRuntimeSettings, OpenRouterClient};
+use crate::session_state::actors;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::eval_runs::LabelSetItem;
 use crate::store::persistence::operator_turns::JudgeCandidateRow;
@@ -129,11 +130,10 @@ fn failure(outcome: JudgeOutcome) -> ItemResult {
 }
 
 fn attributed(llm: &OpenRouterClient, row: &JudgeTurnContextRow) -> OpenRouterClient {
-    llm.with_call_context(LlmCallContext {
-        session_id: Some(row.session_id),
-        steerer_id: None,
-        operator_turn_id: Some(row.turn_id),
-    })
+    llm.with_call_context(
+        LlmCallContext::for_session(Some(row.session_id), crate::eval::POLICY.actor)
+            .with_turn(Some(row.turn_id)),
+    )
 }
 
 pub struct ItemJob<'a> {
@@ -236,6 +236,10 @@ async fn judge_r3(
 }
 
 pub async fn judge_item(job: &ItemJob<'_>) -> anyhow::Result<ItemResult> {
+    let decision = actors::decide_one(job.persist, &crate::eval::POLICY, job.row.session_id).await;
+    if !decision.acts() {
+        return Ok(ItemResult::Skipped);
+    }
     match job.judge {
         RunJudge::V2(cfg) => judge_v2(job, cfg).await,
         RunJudge::R3 {

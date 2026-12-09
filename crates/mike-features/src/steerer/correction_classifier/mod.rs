@@ -4,6 +4,8 @@ pub mod questions;
 pub mod state;
 
 #[cfg(test)]
+mod policy_tests;
+#[cfg(test)]
 mod tests;
 
 use serde_json::json;
@@ -11,11 +13,18 @@ use serde_json::json;
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{self, DAY, PEOPLE_AND_SEATS, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::dossier_repo::DossierPersist as _;
 use crate::store::persistence::operator_turns::ListTurnsFilter;
 pub use compose::{CLARIFICATION_AT, CORRECTION_AT, Classified, compose};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
+
+pub fn acts(persist: Option<&PersistHandle>, session_db_id: Option<i64>) -> bool {
+    session_db_id.is_none_or(|id| actors::decide_cached(persist, &POLICY, id).acts())
+}
 
 pub struct Message<'a> {
     pub session_db_id: i64,

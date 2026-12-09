@@ -314,7 +314,7 @@ async fn judge_fresh(
         "live_judge.refresh_context",
     )??;
     let ctx = context_from_row(&row)?;
-    let turn_llm = attribute_turn(judge.persist, judge.llm, reservation, turn_id).await;
+    let turn_llm = attribute_turn(judge.persist, judge.llm, reservation, turn_id).await?;
     if let Some(decider) = judge.jev.as_ref()
         && let Some(judged) =
             super::jev_turn::judge_v2(decider, &turn_llm, &judge.bundle.cfg, &ctx, judge.threshold)

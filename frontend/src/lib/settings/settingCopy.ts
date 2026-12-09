@@ -144,6 +144,10 @@ export const SETTING_COPY: Record<string, SettingCopy> = {
 	'judge_worker.max_output_tokens': {
 		description: 'Most output tokens one turn judge call may generate. 0 uses the shared limit.'
 	},
+	'session_actors.daily_call_cap': {
+		description:
+			'Most model calls mike makes for one session in 24 hours, across every part that acts on a session. Rejudge and evaluation runs are exempt.'
+	},
 	'llm.budget.steerer.share_pct': {
 		description: 'Guaranteed share for the steerer.',
 		hint: BUDGET_SHARE_HINT

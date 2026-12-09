@@ -145,6 +145,7 @@ fn falls_through(error: &LlmError) -> bool {
         | LlmError::UsageLimited { .. }
         | LlmError::OutOfCredit { .. } => true,
         LlmError::Http { status } => matches!(status, 500..=599 | 401 | 402 | 403 | 404 | 429),
+        LlmError::SessionCapReached { .. } => false,
     }
 }
 
@@ -231,6 +232,21 @@ impl SideCallChain {
         let mut chain = Self::new(clients);
         chain.left_out = left_out;
         chain
+    }
+
+    pub fn with_call_context(mut self, context: super::LlmCallContext) -> Self {
+        for link in &mut self.links {
+            link.client = link.client.with_call_context(context);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn contexts(&self) -> Vec<super::LlmCallContext> {
+        self.links
+            .iter()
+            .map(|link| link.client.call_context())
+            .collect()
     }
 
     pub fn left_out(&self) -> &[String] {

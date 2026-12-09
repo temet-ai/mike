@@ -277,3 +277,39 @@ async fn hold_a_point_set_off_in_the_definition_never_holds() -> anyhow::Result<
     assert!(!honouring_with(&fx.handle, true, fx.worker).await);
     fx.finish().await
 }
+
+#[tokio::test]
+async fn fleet_wake_check_skips_ended_seat() -> anyhow::Result<()> {
+    let Some(fx) = DecisionsFixture::boot(json!({})).await? else {
+        return Ok(());
+    };
+    let server = stub(200, choice_body("not_yet")).await;
+    let on = layer(&server, &fx, true)?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET last_seen = now() - interval '2 hours', ended_at = now() - interval '1 hour',
+                ended_reason = 'released'
+          WHERE session_uuid = $1",
+    )
+    .bind(fx.worker)
+    .execute(fx.handle.pool())
+    .await?;
+    crate::session_state::actors::calls::clear();
+
+    let held = hold_with(
+        &fx.handle,
+        Some(&on.decisions),
+        &mail(&fx, Some(fx.peer), "fyi"),
+    )
+    .await;
+
+    assert!(!held);
+    assert!(
+        server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .is_empty()
+    );
+    fx.finish().await
+}

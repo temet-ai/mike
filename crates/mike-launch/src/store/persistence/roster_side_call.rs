@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 
 use super::PersistError;
 pub use super::workspace::side_call_roster::{SIDE_CALL_SOURCE, SideCallRoster};
+use crate::session_state::SessionKind;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RosterWindow {
@@ -9,6 +10,7 @@ pub struct RosterWindow {
     pub settle_secs: i32,
     pub min_gap_minutes: i32,
     pub limit: i64,
+    pub kinds: &'static [SessionKind],
 }
 
 #[derive(Debug, Clone)]
@@ -43,12 +45,18 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         self,
         window: RosterWindow,
     ) -> Result<Vec<RosterCandidate>, PersistError> {
+        let kinds: Vec<String> = window
+            .kinds
+            .iter()
+            .map(|kind| kind.as_str().to_owned())
+            .collect();
         let rows = sqlx::query_file!(
             "src/store/persistence/roster_candidates.sql",
             window.lookback_hours,
             window.settle_secs,
             window.min_gap_minutes,
             window.limit,
+            &kinds,
         )
         .fetch_all(&self.pool)
         .await?;

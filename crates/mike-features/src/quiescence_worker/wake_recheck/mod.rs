@@ -10,10 +10,13 @@ use serde_json::json;
 use crate::dossier::steering_facts::SteeringFacts;
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors::{EVERY_KIND, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::steering::promotion::DueWakeRow;
 pub use compose::{NEEDED_BELOW, Recheck, compose};
 pub use questions::{POINT, QUESTION_SET};
+
+pub const POLICY: Policy = Policy::new(POINT, EVERY_KIND).skipping_ended();
 
 pub struct Checked {
     pub recheck: Recheck,

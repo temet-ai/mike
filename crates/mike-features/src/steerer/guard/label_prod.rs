@@ -5,6 +5,7 @@ use super::label_rules::is_prod;
 use crate::bounded_map::BoundedMap;
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
+use crate::session_state::actors;
 use crate::steerer::prod_point;
 use crate::store::persistence::steering::guard::GuardLabelCandidate;
 
@@ -35,6 +36,12 @@ impl ProdAnswers {
             return Some(known);
         }
         if self.stopped.load(Ordering::Relaxed) {
+            return Some(is_prod(message));
+        }
+        if !actors::decide_one(decider.persist(), &prod_point::POLICY, c.session_id)
+            .await
+            .acts()
+        {
             return Some(is_prod(message));
         }
         let detected = prod_point::detect_checked(

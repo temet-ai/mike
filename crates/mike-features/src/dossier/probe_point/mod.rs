@@ -3,6 +3,8 @@ pub mod questions;
 pub mod state;
 
 #[cfg(test)]
+mod policy_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::LazyLock;
@@ -18,6 +20,8 @@ use crate::llm::decisions::env::{DecisionEnv, Pace};
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
+use crate::session_state::actors::{self, EVERY_KIND, Inputs, Policy, SessionView, decide};
+use crate::session_state::{KindRule, SessionKind};
 
 const GROUP: usize = 5;
 const MAX_CALLS: usize = 4;
@@ -70,8 +74,32 @@ async fn reuse_group(decider: &Decider, group: &[&Candidate]) -> bool {
     true
 }
 
+pub const POLICY: Policy = Policy::new(POINT, EVERY_KIND);
+
+fn kind_still_open(view: &SessionView) -> bool {
+    matches!(view.kind, None | Some(SessionKind::Unknown))
+        || view
+            .kind_rule
+            .is_none_or(|rule| rule.rank() < KindRule::Probe.rank())
+}
+
+async fn still_open(env: &DecisionEnv, candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let ids: Vec<i64> = candidates.iter().map(|c| c.session_id).collect();
+    let views = actors::views_for(env.persist(), &ids).await;
+    let now = chrono::Utc::now();
+    let inputs = Inputs::with_cap(actors::cap());
+    candidates
+        .into_iter()
+        .filter(|c| {
+            views.get(&c.session_id).is_none_or(|view| {
+                kind_still_open(view) && decide(view, &POLICY, inputs, now).acts()
+            })
+        })
+        .collect()
+}
+
 pub async fn fill(env: &DecisionEnv, candidates: Vec<Candidate>) {
-    let wanted = pending(candidates);
+    let wanted = still_open(env, pending(candidates)).await;
     if wanted.is_empty() {
         return;
     }

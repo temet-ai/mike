@@ -132,6 +132,7 @@ impl OpenRouterClient {
         schema: &Value,
         live: Option<&LlmRuntimeSettings>,
     ) -> Result<(T, CallUsage), LlmError> {
+        self.refuse_over_cap()?;
         let endpoint = local_endpoint();
         let Some(base_url) = endpoint.base_url().map(str::to_owned) else {
             return Err(self.local_unavailable());

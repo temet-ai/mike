@@ -119,6 +119,14 @@ impl OpenRouterClient {
         if let Err(e) = self.require_api_key() {
             return (failed("no_key", &e, started), Err(e));
         }
+        if let Err(e) = self.admit_session() {
+            self.record_spend(
+                Spend::failed(LlmCallOutcome::RefusedSessionCap, None, None),
+                request,
+                started,
+            );
+            return (failed("refused_session_cap", &e, started), Err(e));
+        }
         if let Err(e) = self.admit_credit(Provider::OpenRouter) {
             return (failed("refused_spend", &e, started), Err(e));
         }
@@ -313,6 +321,7 @@ impl OpenRouterClient {
             session_id: self.inner.call_context.session_id,
             steerer_id: self.inner.call_context.steerer_id,
             operator_turn_id: self.inner.call_context.operator_turn_id,
+            actor: self.inner.call_context.actor,
             request_body: Some(request.clone()),
             response_body,
         });

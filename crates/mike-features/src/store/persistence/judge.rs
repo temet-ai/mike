@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use super::error::PersistError;
+use crate::actor_scope::ActorScope;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionForJudgment {
@@ -63,6 +64,14 @@ pub async fn fetch_sessions_needing_judgment(
     pool: &PgPool,
     query: &NeedsJudgmentQuery<'_>,
 ) -> Result<Vec<SessionForJudgment>, PersistError> {
+    fetch_sessions_needing_judgment_in(pool, query, &ActorScope::every_session()).await
+}
+
+pub async fn fetch_sessions_needing_judgment_in(
+    pool: &PgPool,
+    query: &NeedsJudgmentQuery<'_>,
+    scope: &ActorScope,
+) -> Result<Vec<SessionForJudgment>, PersistError> {
     let rows = sqlx::query_file_as!(
         SessionForJudgment,
         "src/store/persistence/judge/needing_judgment.sql",
@@ -71,6 +80,8 @@ pub async fn fetch_sessions_needing_judgment(
         query.rubric_version,
         query.limit,
         query.max_attempts_per_day,
+        &scope.kinds,
+        scope.active_since,
     )
     .fetch_all(pool)
     .await?;

@@ -9,9 +9,12 @@ use serde_json::{Map, Value, json};
 pub use compose::{ACCEPT_AT, compose, mean_confidence};
 pub use questions::{POINT, QUESTION_SET};
 
+pub const POLICY: Policy = Policy::new(POINT, PEOPLE_AND_SEATS).within(DAY);
+
 use crate::llm::decisions::point::Decider;
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::text::head_chars;
+use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
 
 const CRITERION_CHARS: usize = 500;
 const MAX_CRITERIA: usize = 20;

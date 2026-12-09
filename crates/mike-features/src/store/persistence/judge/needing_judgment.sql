@@ -4,6 +4,7 @@ SELECT s.id AS session_db_id,
         OR (judged.is_unknown
             AND turned.last_turn_at > judged.judged_at)) AS "needs_verdict!"
   FROM sessions.sessions s
+  JOIN sessions.session_lifecycle l ON l.session_id = s.id
   LEFT JOIN (
        SELECT DISTINCT ON (v.session_id)
               v.session_id,
@@ -26,7 +27,9 @@ SELECT s.id AS session_db_id,
          ON att.session_id = s.id
         AND att.judge_model = $2
         AND att.rubric_version = $3
- WHERE s.last_seen < $1
+ WHERE l.last_active_at < $1
+   AND ($7::timestamptz IS NULL OR l.last_active_at > $7)
+   AND coalesce(s.kind, 'unknown') = ANY($6::text[])
    AND turned.session_id IS NOT NULL
    AND (
        att.session_id IS NULL
@@ -49,5 +52,5 @@ SELECT s.id AS session_db_id,
        OR (judged.is_unknown AND turned.last_turn_at > judged.judged_at)
        OR s.overview IS NULL
    )
- ORDER BY s.last_seen DESC
+ ORDER BY l.last_active_at DESC
  LIMIT $4
