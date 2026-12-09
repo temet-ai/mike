@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n                SELECT\n                    c.cse_id                          AS \"cse_id!\",\n                    c.local_session_uuid              AS \"local_session_uuid?\",\n                    c.last_heartbeat_at                AS \"last_heartbeat_at?\",\n                    c.last_heartbeat_interval_seconds  AS \"last_heartbeat_interval_seconds?\",\n                    c.last_idle_seconds                AS \"last_idle_seconds?\",\n                    c.worker_status                    AS \"worker_status?\",\n                    c.worker_status_at                 AS \"worker_status_at?\",\n                    (c.stream_opened_at IS NOT NULL\n                       AND (c.stream_closed_at IS NULL\n                            OR c.stream_closed_at < c.stream_opened_at)) AS \"stream_open!\",\n                    c.stream_opened_at                 AS \"stream_opened_at?\",\n                    c.last_delivery_at                 AS \"last_delivery_at?\",\n                    c.post_turn_summary                AS \"post_turn_summary?\",\n                    c.post_turn_summary_at             AS \"post_turn_summary_at?\",\n                    c.client_version                   AS \"client_version?\"\n                  FROM remote_control.channels c\n                 WHERE c.local_session_uuid = ANY($1::uuid[])\n                ",
+  "query": "\n                SELECT\n                    c.cse_id                          AS \"cse_id!\",\n                    c.local_session_uuid              AS \"local_session_uuid?\",\n                    c.last_heartbeat_at                AS \"last_heartbeat_at?\",\n                    c.last_heartbeat_interval_seconds  AS \"last_heartbeat_interval_seconds?\",\n                    c.last_idle_seconds                AS \"last_idle_seconds?\",\n                    c.worker_status                    AS \"worker_status?\",\n                    c.worker_status_at                 AS \"worker_status_at?\",\n                    (c.stream_opened_at IS NOT NULL\n                       AND (c.stream_closed_at IS NULL\n                            OR c.stream_closed_at < c.stream_opened_at)) AS \"stream_open!\",\n                    c.stream_opened_at                 AS \"stream_opened_at?\",\n                    c.last_delivery_at                 AS \"last_delivery_at?\",\n                    c.post_turn_summary                AS \"post_turn_summary?\",\n                    c.post_turn_summary_at             AS \"post_turn_summary_at?\",\n                    coalesce(s.client_version, c.client_version) AS \"client_version?\"\n                  FROM remote_control.channels c\n                  LEFT JOIN sessions.sessions s ON s.session_uuid = c.local_session_uuid\n                 WHERE c.local_session_uuid = ANY($1::uuid[])\n                ",
   "describe": {
     "columns": [
       {
@@ -134,12 +134,7 @@
         "ordinal": 12,
         "name": "client_version?",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "remote_control.channels",
-            "name": "client_version"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -160,8 +155,8 @@
       true,
       true,
       true,
-      true
+      null
     ]
   },
-  "hash": "cad8b39e9e3cd58682cc70663b983ca51f35e945dec1d1e69a075876a854e6c8"
+  "hash": "5d40a70b704e936aa14f8e704e73243d9567463c5f590481c6f2976576f767db"
 }

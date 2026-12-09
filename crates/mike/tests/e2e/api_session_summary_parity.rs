@@ -9,7 +9,14 @@ use serde_json::Value;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-const FALLBACK_OMITTED_FIELDS: &[&str] = &["ttl_override", "pending_inbox_count"];
+const FALLBACK_OMITTED_FIELDS: &[&str] = &[
+    "ttl_override",
+    "pending_inbox_count",
+    "kind",
+    "lifecycle",
+    "ended_at",
+    "ended_reason",
+];
 
 async fn send_request(
     client: &reqwest::Client,

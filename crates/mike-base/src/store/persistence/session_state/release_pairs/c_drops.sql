@@ -10,6 +10,6 @@ ALTER TABLE memory.turn_facts
     DROP COLUMN IF EXISTS session_class,
     DROP COLUMN IF EXISTS session_class_rule;
 
-DROP FUNCTION IF EXISTS runtime.session_activity(bigint);
+DROP FUNCTION IF EXISTS runtime."session_activity"(bigint);
 
 ALTER TABLE remote_control.channels DROP COLUMN IF EXISTS client_version;

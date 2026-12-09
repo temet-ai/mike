@@ -77,6 +77,14 @@ pub(crate) struct SessionSummary {
         ts(type = "{ uuid: string; name: string | null } | null")
     )]
     pub(crate) machine: Option<crate::store::persistence::session_machine::MachineRef>,
+    #[serde(default)]
+    pub(crate) kind: Option<String>,
+    #[serde(default)]
+    pub(crate) lifecycle: Option<String>,
+    #[serde(default)]
+    pub(crate) ended_at: Option<String>,
+    #[serde(default)]
+    pub(crate) ended_reason: Option<String>,
 }
 
 impl SessionSummary {
@@ -90,6 +98,10 @@ impl SessionSummary {
         "narrative_overview_generated_at",
         "pending_inbox_count",
         "projects_touched",
+        "kind",
+        "lifecycle",
+        "ended_at",
+        "ended_reason",
     ];
 }
 
@@ -121,6 +133,10 @@ impl From<&SessionView> for SessionSummary {
             pending_inbox_count: 0,
             projects_touched: Vec::new(),
             machine: None,
+            kind: None,
+            lifecycle: None,
+            ended_at: None,
+            ended_reason: None,
             busy: !status_is_terminal(&view.last_status),
         }
     }
@@ -168,6 +184,10 @@ impl From<&SessionSummaryRow> for SessionSummary {
                 row.machine_uuid,
                 row.machine_name.clone(),
             ),
+            kind: row.kind.clone(),
+            lifecycle: Some(row.lifecycle.clone()),
+            ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
+            ended_reason: row.ended_reason.clone(),
             busy: !status_is_terminal(&row.last_status.clone().unwrap_or_default()),
         }
     }

@@ -110,6 +110,17 @@ fn draw_body(frame: &mut Frame, area: Rect, state: &SessionsState) {
     frame.render_widget(Paragraph::new(visible), area);
 }
 
+fn lifecycle_status(s: &SessionSummary) -> (char, ratatui::style::Color, &'static str) {
+    match s.lifecycle.as_deref() {
+        Some("active") => (glyph::FILLED_CIRCLE, theme::ACID, "active"),
+        Some("open") => (glyph::OPEN_CIRCLE, theme::ACID, "open"),
+        Some("ended") => (glyph::OPEN_DIAMOND, theme::FG_3, "ended"),
+        Some(_) => (glyph::OPEN_CIRCLE, theme::FG_3, "idle"),
+        None if s.busy => (glyph::FILLED_CIRCLE, theme::ACID, "active"),
+        None => (glyph::OPEN_CIRCLE, theme::FG_3, "idle"),
+    }
+}
+
 fn row_lines(state: &SessionsState) -> Vec<Line<'static>> {
     if state.sessions.is_empty() {
         return vec![Line::styled(
@@ -124,11 +135,7 @@ fn row_lines(state: &SessionsState) -> Vec<Line<'static>> {
         .map(|(idx, s)| {
             let selected = idx == state.selected;
             let marker = if selected { glyph::SELECTION } else { ' ' };
-            let (status_glyph, status_color, status_word) = if s.busy {
-                (glyph::FILLED_CIRCLE, theme::ACID, "busy")
-            } else {
-                (glyph::OPEN_CIRCLE, theme::FG_3, "idle")
-            };
+            let (status_glyph, status_color, status_word) = lifecycle_status(s);
             let id_style = if selected {
                 Style::default().fg(theme::UV).add_modifier(Modifier::BOLD)
             } else {
@@ -233,30 +240,64 @@ mod tests {
             project: Some("temet-proxy".to_string()),
             title: Some("fix the thing".to_string()),
             busy,
+            lifecycle: None,
         }
     }
 
+    fn with_lifecycle(mut s: SessionSummary, lifecycle: &str) -> SessionSummary {
+        s.lifecycle = Some(lifecycle.to_string());
+        s
+    }
+
     #[test]
-    fn renders_one_status_vocabulary_busy_and_idle_never_up_or_down() {
+    fn renders_the_lifecycle_vocabulary_never_busy_up_or_down() {
         let mut state = SessionsState::new();
         state.sessions = vec![
-            session(
-                "aaaaaaaa-0000-0000-0000-000000000001",
-                "2026-08-16T09:00:00Z",
-                true,
-                3,
+            with_lifecycle(
+                session(
+                    "aaaaaaaa-0000-0000-0000-000000000001",
+                    "2026-08-16T09:00:00Z",
+                    false,
+                    3,
+                ),
+                "active",
+            ),
+            with_lifecycle(
+                session(
+                    "bbbbbbbb-0000-0000-0000-000000000002",
+                    "2026-08-15T09:00:00Z",
+                    true,
+                    1,
+                ),
+                "ended",
+            ),
+            with_lifecycle(
+                session(
+                    "cccccccc-0000-0000-0000-000000000003",
+                    "2026-08-14T09:00:00Z",
+                    false,
+                    1,
+                ),
+                "open",
             ),
             session(
-                "bbbbbbbb-0000-0000-0000-000000000002",
-                "2026-08-15T09:00:00Z",
+                "dddddddd-0000-0000-0000-000000000004",
+                "2026-08-13T09:00:00Z",
                 false,
                 1,
             ),
         ];
         let text = render_to_string(140, 20, |frame, area| draw(frame, area, &mut state));
-        assert!(text.contains("busy"), "{text}");
-        assert!(text.contains("idle"), "{text}");
-        for banned in ["up", "down", "active", "UP", "DOWN", "ACTIVE"] {
+        for (id, word) in [
+            ("aaaaaaaa", "active"),
+            ("bbbbbbbb", "ended"),
+            ("cccccccc", "open"),
+            ("dddddddd", "idle"),
+        ] {
+            let row = text.lines().find(|line| line.contains(id)).unwrap_or("");
+            assert!(row.contains(word), "{id} should read {word}: {text}");
+        }
+        for banned in ["busy", "up", "down", "BUSY", "UP", "DOWN"] {
             assert!(
                 !text.contains(banned),
                 "banned status word {banned:?} leaked onto the sessions screen: {text}"
@@ -332,7 +373,8 @@ mod tests {
                         "models": [],
                         "last_status": "Complete",
                         "project": "proj-a",
-                        "busy": false
+                        "busy": false,
+                        "lifecycle": "ended"
                     },
                     {
                         "id": "bbbbbbbb-0000-0000-0000-000000000002",

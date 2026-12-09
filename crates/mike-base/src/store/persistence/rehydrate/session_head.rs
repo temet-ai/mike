@@ -9,6 +9,10 @@ pub struct SessionHeadRow {
     pub newest_request_id: Option<i64>,
     pub newest_request_number: Option<i64>,
     pub originating_operator_prompt: Option<String>,
+    pub kind: Option<String>,
+    pub lifecycle: String,
+    pub ended_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub ended_reason: Option<String>,
 }
 
 pub async fn fetch_session_head(

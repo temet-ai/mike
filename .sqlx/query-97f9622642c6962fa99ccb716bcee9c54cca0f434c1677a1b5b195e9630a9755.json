@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions\n            SET ended_at = NULL, ended_reason = NULL\n          WHERE id = $1\n            AND ended_reason = 'runtime_ended'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97f9622642c6962fa99ccb716bcee9c54cca0f434c1677a1b5b195e9630a9755"
+}

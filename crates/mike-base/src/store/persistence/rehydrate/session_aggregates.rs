@@ -30,6 +30,10 @@ pub struct SessionSummaryRow {
     pub pending_inbox_count: i32,
     pub projects_touched: Vec<String>,
     pub project_uuid: Option<uuid::Uuid>,
+    pub kind: Option<String>,
+    pub lifecycle: String,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub ended_reason: Option<String>,
 }
 
 impl SessionSummaryRow {

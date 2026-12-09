@@ -158,8 +158,9 @@ impl PersistHandle {
                     c.last_delivery_at                 AS "last_delivery_at?",
                     c.post_turn_summary                AS "post_turn_summary?",
                     c.post_turn_summary_at             AS "post_turn_summary_at?",
-                    c.client_version                   AS "client_version?"
+                    coalesce(s.client_version, c.client_version) AS "client_version?"
                   FROM remote_control.channels c
+                  LEFT JOIN sessions.sessions s ON s.session_uuid = c.local_session_uuid
                  WHERE c.local_session_uuid = ANY($1::uuid[])
                 "#,
                 session_uuids,

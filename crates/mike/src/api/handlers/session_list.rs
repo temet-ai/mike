@@ -13,6 +13,13 @@ pub(crate) struct SessionHead {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) originating_operator_prompt: Option<String>,
     pub(crate) prompt_kind_counts: BTreeMap<String, i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) kind: Option<String>,
+    pub(crate) lifecycle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_reason: Option<String>,
 }
 
 pub(crate) async fn get_session_head(
@@ -59,6 +66,10 @@ pub(crate) async fn get_session_head(
         newest_request_number: row.newest_request_number.map(|n| n as u64),
         originating_operator_prompt: row.originating_operator_prompt,
         prompt_kind_counts,
+        kind: row.kind,
+        lifecycle: row.lifecycle,
+        ended_at: row.ended_at.map(|dt| dt.to_rfc3339()),
+        ended_reason: row.ended_reason,
     }))
 }
 

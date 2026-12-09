@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n                SET client         = coalesce(f.runtime, s.client),\n                    client_version = coalesce(f.source_version, s.client_version),\n                    model          = coalesce(f.observed_model, f.requested_model, s.model),\n                    context_window = coalesce(f.context_window::integer, s.context_window)\n               FROM runtime.session_facts f\n              WHERE s.id = $1\n                AND f.session_id = s.id\n                AND (s.client, s.client_version, s.model, s.context_window)\n                    IS DISTINCT FROM (\n                        coalesce(f.runtime, s.client),\n                        coalesce(f.source_version, s.client_version),\n                        coalesce(f.observed_model, f.requested_model, s.model),\n                        coalesce(f.context_window::integer, s.context_window))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a4e6ab52895a8b25b083d4fb8c2a745b84614430a51b48205efd39c0c5df4191"
+}

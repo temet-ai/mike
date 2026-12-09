@@ -37,8 +37,13 @@ SELECT s.session_uuid::text AS "session_id!",
                 FILTER (WHERE rp.project_path IS NOT NULL),
             ARRAY[]::text[]
         ) AS "projects_touched!",
-        CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS "project_uuid?"
+        CASE WHEN s.project_resolution = 'unresolved' OR p.project_path = '(no project)' THEN NULL ELSE live.project_uuid END AS "project_uuid?",
+        s.kind AS "kind?",
+        lc.lifecycle AS "lifecycle!",
+        lc.ended_at AS "ended_at?",
+        lc.ended_reason AS "ended_reason?"
  FROM sessions.sessions s
+ JOIN sessions.session_lifecycle lc ON lc.session_id = s.id
  LEFT JOIN runtime.session_observation_v observation ON observation.session_id = s.id
  JOIN projects.projects p ON p.id = s.project_id
  JOIN projects.projects live ON live.id = COALESCE(p.merged_into_id, p.id)
@@ -158,4 +163,4 @@ SELECT s.session_uuid::text AS "session_id!",
  WHERE s.id = $1
  GROUP BY s.id, p.id, live.id, mm.machine_uuid, first_op.user_prompt, first_text.human_prompt,
           sjq.session_outcome, sjq.session_quality_score, sjq.session_judged_at,
-          mbx.pending_inbox_count
+          mbx.pending_inbox_count, lc.lifecycle, lc.ended_at, lc.ended_reason

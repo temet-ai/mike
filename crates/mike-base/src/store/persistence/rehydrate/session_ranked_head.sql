@@ -8,6 +8,7 @@ WITH ranked AS (
            s.first_seen,
            s.last_seen,
            s.last_status,
+           s.kind,
            s.title,
            s.pinned,
            p.pinned AS project_pinned,

@@ -4,8 +4,8 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::provisioning::{
-    create_database_from_template, drop_database, ensure_run_db, guard_against_capture_instance,
-    guard_against_dev_db, prepare_template_db, run_db_name,
+    create_database_at_version, create_database_from_template, drop_database, ensure_run_db,
+    guard_against_capture_instance, guard_against_dev_db, prepare_template_db, run_db_name,
 };
 use super::url::replace_db_name;
 
@@ -95,6 +95,20 @@ impl TestDb {
             cleaned_up: false,
             shared: false,
         })
+    }
+
+    pub async fn acquire_at_version(&self, version: i64) -> anyhow::Result<TestDbHandle> {
+        let db_name = format!("claude_proxy_test_{}", Uuid::new_v4().simple());
+        let handle = TestDbHandle {
+            database_url: replace_db_name(&self.ctx.admin_url, &db_name)?,
+            admin_url: self.ctx.admin_url.clone(),
+            db_name,
+            cleaned_up: false,
+            shared: false,
+        };
+        create_database_at_version(&handle.admin_url, &handle.db_name, version).await?;
+        seed_host_identity(&handle.database_url).await?;
+        Ok(handle)
     }
 }
 

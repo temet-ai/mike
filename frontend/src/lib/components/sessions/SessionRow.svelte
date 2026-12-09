@@ -2,7 +2,7 @@
 	import type { DetailMetrics, SessionMatchInfo } from './sessionRowTypes';
 	import { ChevronDown, Inbox } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import { deriveSessionActivity } from '$lib/sessionActivity';
+	import { deriveSessionActivity, sessionLifecycleLabel } from '$lib/sessionActivity';
 	import { shortSessionId } from '$lib/format';
 	import { sessionDisplayName } from '$lib/sessionName';
 	import { operatorPromptText } from '$lib/sessionPrompt';
@@ -46,6 +46,8 @@
 	const activity = $derived(deriveSessionActivity(s, wsEvent, now));
 	const status = $derived(activity.status);
 	const isLive = $derived(activity.isLive);
+	/** The server's lifecycle word (active, open, idle, or "ended · reason"), not derived from the last request. */
+	const lifecycleLabel = $derived(sessionLifecycleLabel(s));
 	const hasTitle = $derived(typeof s.title === 'string' && s.title.length > 0);
 	const prompt = $derived(operatorPromptText(s.originating_operator_prompt));
 	/** The session's one name (title, else its folder), the same as the palette and the page header. */
@@ -100,7 +102,7 @@
 	<a
 		href={resolve(`sessions/${encodeURIComponent(s.id)}` as const)}
 		class="ssn-row"
-		aria-label={`${headlineText}, ${status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
+		aria-label={`${headlineText}, ${lifecycleLabel ?? status.label}, ${s.request_count} ${reqWord}, last active ${formatClockLabel(s.last_seen, now)}`}
 	>
 		{#if showStatusDot}
 			<Tooltip text={status.label}>
@@ -121,6 +123,12 @@
 		<span class="ssn-headline">
 			<span class="ssn-headline-text" class:ssn-headline-text--placeholder={headlineIsPlaceholder}>
 				{headlineText}
+			</span>
+			<span
+				class="ssn-lifecycle ssn-lifecycle--{activity.lifecycle ?? 'unknown'}"
+				data-lifecycle={activity.lifecycle ?? undefined}
+			>
+				{lifecycleLabel ?? ''}
 			</span>
 			{#if pendingInboxCount > 0}
 				<Tooltip
@@ -311,7 +319,29 @@
 		font-weight: 400;
 		color: var(--text-3);
 	}
+	/* A fixed-width slot, so a state change repaints the word and moves nothing. */
+	.ssn-lifecycle {
+		flex: 0 0 15ch;
+		order: 2;
+		margin-left: auto;
+		text-align: right;
+		font-size: var(--text-label);
+		color: var(--text-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ssn-lifecycle--active {
+		color: var(--status-success-fg);
+	}
+	.ssn-lifecycle--open {
+		color: var(--text-2);
+	}
+	.ssn-lifecycle--ended {
+		color: var(--text-faint);
+	}
 	.ssn-mail-badge {
+		order: 1;
 		flex-shrink: 0;
 		font-variant-numeric: tabular-nums;
 	}

@@ -1,4 +1,5 @@
 use chrono::{DateTime, SubsecRound, Utc};
+use mike::store::persistence::PersistHandle;
 use mike::store::persistence::fleet_repo::FleetPersist as _;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
@@ -273,21 +274,14 @@ async fn fetch_workspace_roster_reports_activity_for_idle_and_busy_sessions() ->
     Ok(())
 }
 
-#[tokio::test]
-async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_activity()
--> anyhow::Result<()> {
-    let Some(handle) = shared_handle().await? else {
-        return Ok(());
-    };
-    let Some((pool, _)) = shared_pool_and_url().await? else {
-        return Ok(());
-    };
-
+async fn seed_lapsed_leases_with_activity(
+    handle: &PersistHandle,
+    pool: &sqlx::PgPool,
+    busy_but_stale: uuid::Uuid,
+    quiet_no_requests: uuid::Uuid,
+    quiet_old_activity: uuid::Uuid,
+) -> anyhow::Result<i64> {
     let project_path = unique("roster-activity-membership");
-    let busy_but_stale = uuid::Uuid::new_v4();
-    let quiet_no_requests = uuid::Uuid::new_v4();
-    let quiet_old_activity = uuid::Uuid::new_v4();
-
     let mut project_id = None;
     for session in [busy_but_stale, quiet_no_requests, quiet_old_activity] {
         let registered = handle
@@ -307,13 +301,13 @@ async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_ac
               )",
     )
     .bind(&sessions[..])
-    .execute(&pool)
+    .execute(pool)
     .await?;
-    age_heartbeats(&pool, &sessions).await?;
+    age_heartbeats(pool, &sessions).await?;
 
     let now = Utc::now();
     seed_activity_request(
-        &pool,
+        pool,
         busy_but_stale,
         project_id,
         now - chrono::Duration::minutes(2),
@@ -321,11 +315,35 @@ async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_ac
     )
     .await?;
     seed_activity_request(
-        &pool,
+        pool,
         quiet_old_activity,
         project_id,
         now - chrono::Duration::minutes(20),
         1,
+    )
+    .await?;
+    Ok(project_id)
+}
+
+#[tokio::test]
+async fn fetch_workspace_roster_live_scope_keeps_lapsed_lease_row_with_recent_activity()
+-> anyhow::Result<()> {
+    let Some(handle) = shared_handle().await? else {
+        return Ok(());
+    };
+    let Some((pool, _)) = shared_pool_and_url().await? else {
+        return Ok(());
+    };
+
+    let busy_but_stale = uuid::Uuid::new_v4();
+    let quiet_no_requests = uuid::Uuid::new_v4();
+    let quiet_old_activity = uuid::Uuid::new_v4();
+    let project_id = seed_lapsed_leases_with_activity(
+        &handle,
+        &pool,
+        busy_but_stale,
+        quiet_no_requests,
+        quiet_old_activity,
     )
     .await?;
 

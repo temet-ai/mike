@@ -37,6 +37,26 @@ impl PersistHandle {
         end_guarded(tx, ends, None).await
     }
 
+    pub async fn follow_runtime_lifecycle(
+        tx: &mut Transaction<'_, Postgres>,
+        session_id: i64,
+    ) -> Result<bool, PersistError> {
+        let lifecycle = sqlx::query_scalar!(
+            "SELECT lifecycle FROM runtime.session_facts WHERE session_id = $1",
+            session_id,
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+        match lifecycle.as_deref() {
+            Some("ended" | "failed") => {
+                Self::end_session(tx, session_id, EndReason::RuntimeEnded).await
+            }
+            Some(_) => reopen_runtime_end(tx, session_id).await,
+            None => Ok(false),
+        }
+    }
+
     pub async fn end_session_by_uuid(
         tx: &mut Transaction<'_, Postgres>,
         session_uuid: uuid::Uuid,
@@ -53,6 +73,22 @@ impl PersistHandle {
             None => Ok(false),
         }
     }
+}
+
+async fn reopen_runtime_end(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: i64,
+) -> Result<bool, PersistError> {
+    let reopened = sqlx::query!(
+        "UPDATE sessions.sessions
+            SET ended_at = NULL, ended_reason = NULL
+          WHERE id = $1
+            AND ended_reason = 'runtime_ended'",
+        session_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(reopened.rows_affected() > 0)
 }
 
 pub(crate) async fn end_guarded(

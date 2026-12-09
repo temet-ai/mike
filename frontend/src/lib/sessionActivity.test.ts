@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveSessionActivity, sessionLastSeenMs } from './sessionActivity';
+import { deriveSessionActivity, sessionLastSeenMs, sessionLifecycleLabel } from './sessionActivity';
 import { buildSessionSummary } from './components/__fixtures__/session';
 import type { ProxyEvent } from './types';
 
@@ -18,6 +18,26 @@ describe('sessionLastSeenMs', () => {
 			sessionLastSeenMs(buildSessionSummary({ last_seen: null as unknown as string }))
 		).toBeNull();
 		expect(sessionLastSeenMs(buildSessionSummary({ last_seen: 'not-a-date' }))).toBeNull();
+	});
+});
+
+describe('sessionLifecycleLabel', () => {
+	it('names the four states and gives an ended session its reason', () => {
+		expect(sessionLifecycleLabel({ lifecycle: 'active' })).toBe('active');
+		expect(sessionLifecycleLabel({ lifecycle: 'open' })).toBe('open');
+		expect(sessionLifecycleLabel({ lifecycle: 'idle' })).toBe('idle');
+		expect(sessionLifecycleLabel({ lifecycle: 'ended' })).toBe('ended');
+		expect(sessionLifecycleLabel({ lifecycle: 'ended', ended_reason: 'lapsed' })).toBe(
+			'ended · lapsed'
+		);
+		expect(sessionLifecycleLabel({ lifecycle: 'ended', ended_reason: 'reaped_dead_pid' })).toBe(
+			'ended · process gone'
+		);
+	});
+
+	it('is null when the server sent no lifecycle', () => {
+		expect(sessionLifecycleLabel({})).toBeNull();
+		expect(sessionLifecycleLabel(null)).toBeNull();
 	});
 });
 
@@ -80,6 +100,34 @@ describe('deriveSessionActivity', () => {
 		);
 		expect(a.isLive).toBe(false);
 		expect(a.isActive).toBe(false);
+	});
+
+	it('reads the server lifecycle, not the last request status', () => {
+		const ended = deriveSessionActivity(
+			buildSessionSummary({
+				last_status: 'Streaming',
+				last_seen: minsAgo(40),
+				lifecycle: 'ended',
+				ended_reason: 'killed'
+			}),
+			null,
+			NOW
+		);
+		expect(ended.lifecycle).toBe('ended');
+		expect(ended.isActive).toBe(false);
+		const open = deriveSessionActivity(
+			buildSessionSummary({ last_status: 'Complete', last_seen: minsAgo(1), lifecycle: 'open' }),
+			null,
+			NOW
+		);
+		expect(open.lifecycle).toBe('open');
+		expect(open.isActive).toBe(false);
+		const active = deriveSessionActivity(
+			buildSessionSummary({ last_status: 'Complete', last_seen: minsAgo(40), lifecycle: 'active' }),
+			null,
+			NOW
+		);
+		expect(active.isActive).toBe(true);
 	});
 
 	it('live WS frames override staleness → live even with an old last_seen', () => {

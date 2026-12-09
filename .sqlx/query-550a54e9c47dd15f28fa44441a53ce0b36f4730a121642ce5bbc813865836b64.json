@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.session_id       AS \"session_id!\",\n                          s.session_uuid     AS \"session_uuid!\",\n                          r.cwd              AS \"cwd!\",\n                          r.worktree         AS \"worktree?\",\n                          r.registered_via   AS \"registered_via!\",\n                          r.registered_at    AS \"registered_at!\",\n                          r.released_at      AS \"released_at?\",\n                          c.id               AS \"channel_id?\",\n                          c.cse_id           AS \"cse_id?\",\n                          c.client_version   AS \"client_version?\"\n                     FROM workspace.session_registrations r\n                     JOIN sessions.sessions s ON s.id = r.session_id\n                     LEFT JOIN remote_control.channels c ON c.local_session_uuid = s.session_uuid\n                    WHERE r.project_id = $1\n                      AND ($2 OR r.released_at IS NULL)\n                    ORDER BY r.registered_at DESC, r.session_id, c.id",
+  "query": "SELECT r.session_id       AS \"session_id!\",\n                          s.session_uuid     AS \"session_uuid!\",\n                          r.cwd              AS \"cwd!\",\n                          r.worktree         AS \"worktree?\",\n                          r.registered_via   AS \"registered_via!\",\n                          r.registered_at    AS \"registered_at!\",\n                          r.released_at      AS \"released_at?\",\n                          c.id               AS \"channel_id?\",\n                          c.cse_id           AS \"cse_id?\",\n                          coalesce(s.client_version, c.client_version) AS \"client_version?\"\n                     FROM workspace.session_registrations r\n                     JOIN sessions.sessions s ON s.id = r.session_id\n                     LEFT JOIN remote_control.channels c ON c.local_session_uuid = s.session_uuid\n                    WHERE r.project_id = $1\n                      AND ($2 OR r.released_at IS NULL)\n                    ORDER BY r.registered_at DESC, r.session_id, c.id",
   "describe": {
     "columns": [
       {
@@ -106,12 +106,7 @@
         "ordinal": 9,
         "name": "client_version?",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "remote_control.channels",
-            "name": "client_version"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -130,8 +125,8 @@
       true,
       false,
       false,
-      true
+      null
     ]
   },
-  "hash": "eba726eea5b4ea845d481179ebbac51a3575046771668d78a46e93de325449c6"
+  "hash": "550a54e9c47dd15f28fa44441a53ce0b36f4730a121642ce5bbc813865836b64"
 }
