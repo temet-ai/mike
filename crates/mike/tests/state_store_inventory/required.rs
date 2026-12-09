@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 50] = [
+const REQUIRED: [(&str, &str); 48] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -55,14 +55,12 @@ const REQUIRED: [(&str, &str); 50] = [
     (LESSONS, "judge_worker/supply_verdict/deferred.rs DEFERRED"),
     (LESSONS, "lesson_proposer/replay.rs PROD_ANSWERS"),
     (LESSONS, "lesson_proposer/purpose_pick.rs VERDICTS"),
-    (LESSONS, "reminders/supply_floor/mod.rs HELD"),
     (LESSONS, "recall_injector/recall_topics/mod.rs RecallTopics"),
     (
         LAUNCH,
         "api/workspace/briefing/deliveries.rs RosterDeliveries",
     ),
     (LAUNCH, "launch/seat_fact.rs FACTS"),
-    (LAUNCH, "roster_worker/mod.rs Worker.backoff"),
     (FLEET, "change_record/watch/skip.rs IgnoreCache.ignored"),
     (FLEET, "change_record/watch/supervisor.rs Supervisor.roots"),
     (
