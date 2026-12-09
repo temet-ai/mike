@@ -96,6 +96,17 @@ impl Env {
 
     async fn seat(&self, name: &str) -> anyhow::Result<Seat> {
         let id = test_seed::session(self.persist.pool(), self.project, Some(CHECKOUT)).await?;
+        let kind = if name.starts_with("coordinator") {
+            ("interactive", "launch_plain")
+        } else {
+            ("fleet_seat", "launch_seat")
+        };
+        sqlx::query("UPDATE sessions.sessions SET kind = $2, kind_rule = $3 WHERE id = $1")
+            .bind(id)
+            .bind(kind.0)
+            .bind(kind.1)
+            .execute(self.persist.pool())
+            .await?;
         let session = self
             .persist
             .session_identities(&[id])
