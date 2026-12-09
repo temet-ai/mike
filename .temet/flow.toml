@@ -71,6 +71,8 @@ by its number, and run the tests of the crates you touched before you push."""
 name = "review"
 program = "claude"
 reviewers = ["code-reviewer"]
+# The review reads the branch in the issue's own worktree, where implement built it.
+checkout = "worktree"
 rounds = 1
 model = "opus"
 effort = "high"
