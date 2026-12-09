@@ -244,6 +244,44 @@ pub(super) async fn seed_registration(
     Ok(())
 }
 
+pub(super) async fn make_session_stale(
+    pool: &PgPool,
+    session_uuid: uuid::Uuid,
+    project_id: i64,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "WITH seeded AS (
+             INSERT INTO requests.requests (
+                session_id, project_id, method_id, path, is_streaming,
+                message_count, is_tool_loop, status_id,
+                params, last_user_message, human_prompt, turn_type_id, turn_origin_id,
+                created_at, completed_at, request_number
+             )
+             SELECT ss.id, $2, rm.id, '/v1/messages', false,
+                    0, false, rs.id, '{}'::jsonb, '', '', rtt.id, rto.id,
+                    now() - interval '30 minutes', now() - interval '30 minutes', 1
+               FROM sessions.sessions ss,
+                    requests.methods rm, requests.statuses rs,
+                    requests.turn_types rtt, requests.turn_origins rto
+              WHERE ss.session_uuid = $1
+                AND rm.code = 'POST' AND rs.code = 'complete'
+                AND rtt.code = 'user_prompt' AND rto.code = 'primary'
+             RETURNING session_id),
+         aged AS (
+             UPDATE sessions.sessions s SET last_seen = now() - interval '30 minutes'
+              WHERE s.id IN (SELECT session_id FROM seeded)
+             RETURNING s.id)
+         UPDATE workspace.session_registrations r
+            SET registered_at = now() - interval '2 hours'
+          WHERE r.session_id IN (SELECT id FROM aged)",
+    )
+    .bind(session_uuid)
+    .bind(project_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn count_failed_sends(
     pool: &PgPool,
     attempted_to: &str,

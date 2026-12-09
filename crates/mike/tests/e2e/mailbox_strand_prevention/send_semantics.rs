@@ -1,7 +1,8 @@
 use sqlx::postgres::PgPoolOptions;
 
 use super::support::{
-    TestDb, boot_proxy, count_failed_sends, post_message, seed_registration, seed_session,
+    TestDb, boot_proxy, count_failed_sends, make_session_stale, post_message, seed_registration,
+    seed_session,
 };
 
 #[tokio::test]
@@ -102,6 +103,7 @@ async fn send_to_stale_session_still_queues_201() -> anyhow::Result<()> {
             .fetch_one(&pool)
             .await?;
     seed_registration(&pool, session_id, project_id, -1200, false).await?;
+    make_session_stale(&pool, session, project_id).await?;
 
     let (status, body) = post_message(&client, &inspect_url, session, "hello").await?;
     assert_eq!(status, reqwest::StatusCode::CREATED, "{body:?}");
