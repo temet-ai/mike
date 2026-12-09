@@ -130,6 +130,30 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
     Ok(())
 }
 
+async fn genuine_interactive_turns(pool: &sqlx::PgPool) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO memory.turn_facts
+            (operator_turn_id, session_id, builder_version, built_at, max_request_id,
+             prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
+             text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
+             ended_on_version)
+         SELECT id, session_id, 'test', now(), start_request_id, 'genuine', 'genuine',
+                'none_session_settled', 'none_session_settled',
+                0, 0, false, false, 'next_prompt', 'none', 'test'
+           FROM memory.operator_turns
+         ON CONFLICT (operator_turn_id) DO NOTHING",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'
+          WHERE kind IS NULL AND id IN (SELECT session_id FROM memory.operator_turns)",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_session_start()
 -> anyhow::Result<()> {
@@ -155,20 +179,7 @@ async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_s
     .bind(&f.lessons[..2])
     .execute(pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO memory.turn_facts
-            (operator_turn_id, session_id, builder_version, built_at, max_request_id,
-             prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
-             text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
-             ended_on_version, session_class, session_class_rule)
-         SELECT id, session_id, 'test', now(), start_request_id, 'genuine', 'genuine',
-                'none_session_settled', 'none_session_settled',
-                0, 0, false, false, 'next_prompt', 'none', 'test', 'operator', 'test'
-           FROM memory.operator_turns
-         ON CONFLICT (operator_turn_id) DO NOTHING",
-    )
-    .execute(pool)
-    .await?;
+    genuine_interactive_turns(pool).await?;
     sqlx::query(
         "INSERT INTO memory.semantic_embedders
                 (embedder_key, model, dim, chunk_max_chars, prefix_version, urls_seen,

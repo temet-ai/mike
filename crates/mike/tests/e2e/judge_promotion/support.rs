@@ -68,8 +68,8 @@ ins AS (
 proj AS (
     SELECT id FROM p UNION ALL SELECT id FROM ins
 )
-INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-SELECT $1::text::uuid, proj.id, now(), now() FROM proj
+INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen, kind, kind_rule)
+SELECT $1::text::uuid, proj.id, now(), now(), 'interactive', 'entrypoint_cli' FROM proj
 RETURNING id",
     )
     .bind(session_uuid)
@@ -140,7 +140,7 @@ fn facts_row(turn: i64, session_id: i64, prompt_kind: &str) -> TurnFactsRow {
         ended_on: "other".to_string(),
         ended_on_version: "ended-on-v1".to_string(),
         session_class: "operator".to_string(),
-        session_class_rule: "default".to_string(),
+        session_class_rule: "entrypoint_cli".to_string(),
     }
 }
 

@@ -63,9 +63,10 @@ async fn operator_class(f: &Fixture, turn_id: i64) -> anyhow::Result<()> {
     let row = crate::turn_facts::sample_row(turn_id, f.session_id, chrono::Utc::now());
     f.handle.dossier().upsert_turn_facts(&[row]).await?;
     sqlx::query(
-        "UPDATE memory.turn_facts SET session_class = 'operator' WHERE operator_turn_id = $1",
+        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'
+          WHERE id = $1",
     )
-    .bind(turn_id)
+    .bind(f.session_id)
     .execute(f.handle.pool())
     .await?;
     Ok(())

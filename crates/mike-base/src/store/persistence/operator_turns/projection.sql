@@ -16,7 +16,7 @@ live AS (
        AND v.reaction IS NOT NULL
        AND r.claude_code_agent_id IS NULL
        AND (f.operator_turn_id IS NULL OR (
-           f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
+           f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) <> 'synthetic'
            AND f.next_state IN ('resolved', 'none_session_settled')
            AND v.next_genuine_request_id IS NOT DISTINCT FROM f.next_genuine_request_id))
      ORDER BY v.operator_turn_id, v.id DESC
@@ -54,7 +54,7 @@ ends AS (
       LEFT JOIN end_gold eg ON eg.turn_id = t.turn_id
       LEFT JOIN end_live el ON el.turn_id = t.turn_id
      WHERE COALESCE(eg.label, el.label) = 'closed_in_frustration'
-       AND f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
+       AND f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) <> 'synthetic'
        AND r.claude_code_agent_id IS NULL
 ),
 gold_axes AS (

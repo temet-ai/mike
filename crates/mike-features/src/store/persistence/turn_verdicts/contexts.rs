@@ -40,7 +40,7 @@ const CONTEXT_COLUMNS: &str = "SELECT t.id AS turn_id, t.session_id, \
         t.closed_at, f.next_state, f.next_genuine_request_id, \
         COALESCE(nt.user_prompt, nr.human_prompt) AS next_genuine_text, \
         f.next_genuine_at, f.text_cut_at, f.prompt_kind, \
-        coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) AS session_class, \
+        sessions.session_class_of(coalesce(ks.kind, 'unknown')) AS session_class, \
         f.stop_reason, \
         f.aborted, f.checks_count, f.checks_failed, f.checks_run, f.ended_on, \
         COALESCE(cardinality(t.files_touched), 0)::int AS files_changed";

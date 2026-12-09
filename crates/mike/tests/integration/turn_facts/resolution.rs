@@ -4,7 +4,8 @@ use mike::store::persistence::dossier_repo::DossierPersist as _;
 use mike::store::persistence::turn_facts::TurnFactsRow;
 
 use super::{
-    Fixture, NewTurn, Req, attach, fixture, insert_request, insert_text_block, insert_turn,
+    Fixture, NewTurn, Req, attach, fixture, insert_request, insert_text_block,
+    insert_unclassified_turn_in,
 };
 
 const PEER: &str = "<teammate-message teammate_id=\"peer\">status update please</teammate-message>";
@@ -35,8 +36,9 @@ pub(crate) async fn message(
     closed_secs: Option<i64>,
 ) -> anyhow::Result<i64> {
     insert_request(f, &Req::primary(id, at_secs, text)).await?;
-    let turn = insert_turn(
+    let turn = insert_unclassified_turn_in(
         f,
+        f.session_id,
         &NewTurn {
             closed_secs,
             ..NewTurn::closed(id, id, at_secs, 0)
@@ -269,12 +271,21 @@ async fn build_sessions_on_missing_session_is_ok_and_writes_nothing() -> anyhow:
     Ok(())
 }
 
+async fn session_class_and_rule(f: &Fixture) -> anyhow::Result<(String, String)> {
+    Ok(sqlx::query_as(
+        "SELECT sessions.session_class_of(kind), kind_rule FROM sessions.sessions WHERE id = $1",
+    )
+    .bind(f.session_id)
+    .fetch_one(f.handle.pool())
+    .await?)
+}
+
 #[tokio::test]
 async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let turn = message(
+    message(
         &f,
         9100,
         0,
@@ -283,7 +294,7 @@ async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     )
     .await?;
     build(&f).await?;
-    assert_eq!(row_of(&facts(&f).await?, turn)?.session_class, "operator");
+    assert_eq!(session_class_and_rule(&f).await?.0, "operator");
     sqlx::query(
         "INSERT INTO launch.launches (session_uuid, backend, folder, seat)
          SELECT session_uuid, 'herdr', '/work', 'jc02-seat' FROM sessions.sessions WHERE id = $1",
@@ -291,14 +302,12 @@ async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     .bind(f.session_id)
     .execute(f.handle.pool())
     .await?;
-    let briefed_only = build(&f).await?;
+    build(&f).await?;
     assert_eq!(
-        briefed_only.updated, 1,
+        session_class_and_rule(&f).await?,
+        ("operator".to_owned(), "launch_plain".to_owned()),
         "the plain launch supersedes the none rule"
     );
-    let briefed = facts(&f).await?;
-    assert_eq!(row_of(&briefed, turn)?.session_class, "operator");
-    assert_eq!(row_of(&briefed, turn)?.session_class_rule, "launch_plain");
     let run = format!("fleet-jc02-{}", f.session_id);
     sqlx::query("INSERT INTO launch.runs (run_id, backend) VALUES ($1, 'herdr')")
         .bind(&run)
@@ -312,11 +321,11 @@ async fn session_class_follows_the_launch_row() -> anyhow::Result<()> {
     .bind(&run)
     .execute(f.handle.pool())
     .await?;
-    let report = build(&f).await?;
-    assert_eq!(report.updated, 1);
-    let row = facts(&f).await?;
-    assert_eq!(row_of(&row, turn)?.session_class, "fleet_seat");
-    assert_eq!(row_of(&row, turn)?.session_class_rule, "launch_seat");
+    build(&f).await?;
+    assert_eq!(
+        session_class_and_rule(&f).await?,
+        ("fleet_seat".to_owned(), "launch_seat".to_owned())
+    );
     f.db.cleanup().await?;
     Ok(())
 }

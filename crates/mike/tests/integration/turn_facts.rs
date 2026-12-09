@@ -226,6 +226,26 @@ pub(crate) async fn insert_turn_in(
     session_id: i64,
     t: &NewTurn<'_>,
 ) -> anyhow::Result<i64> {
+    mark_interactive(f.handle.pool(), session_id).await?;
+    insert_unclassified_turn_in(f, session_id, t).await
+}
+
+pub(crate) async fn mark_interactive(pool: &PgPool, session_id: i64) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'
+          WHERE id = $1 AND kind IS NULL",
+    )
+    .bind(session_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn insert_unclassified_turn_in(
+    f: &Fixture,
+    session_id: i64,
+    t: &NewTurn<'_>,
+) -> anyhow::Result<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO memory.operator_turns
              (session_id, project_id, start_request_id, end_request_id,
@@ -318,6 +338,6 @@ pub(crate) fn sample_row(turn_id: i64, session_id: i64, built_at: DateTime<Utc>)
         ended_on: "other".to_string(),
         ended_on_version: "ended-on-v1".to_string(),
         session_class: "operator".to_string(),
-        session_class_rule: "default".to_string(),
+        session_class_rule: "entrypoint_cli".to_string(),
     }
 }

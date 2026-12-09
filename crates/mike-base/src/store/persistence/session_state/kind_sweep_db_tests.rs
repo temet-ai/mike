@@ -1,15 +1,15 @@
-use super::kind_rows::{class_row, judge_eligible, kind, kind_of, set_kind};
+use super::kind_rows::{genuine_turn_row, judge_eligible, kind, kind_of, set_kind};
 use super::test_rows::{HOUR, session};
 use crate::store::persistence::project_state::fixture::Fixture;
 
 #[tokio::test]
-async fn kind_sweep_fills_null_from_legacy_class() -> anyhow::Result<()> {
+async fn kind_sweep_turn_facts_alone_give_unknown() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let pool = fx.handle.pool();
     let id = session(pool, fx.sentinel, 60 * 24 * HOUR).await?;
-    class_row(pool, id, fx.sentinel, "synthetic", "probe").await?;
+    genuine_turn_row(pool, id, fx.sentinel).await?;
     fx.handle.fill_pending_kinds().await?;
-    assert_eq!(kind_of(pool, id).await?, kind("print", "legacy_class"));
+    assert_eq!(kind_of(pool, id).await?, kind("unknown", "none"));
     fx.db.cleanup().await
 }
 
@@ -19,7 +19,7 @@ async fn kind_sweep_skips_sessions_with_a_kind() -> anyhow::Result<()> {
     let pool = fx.handle.pool();
     let id = session(pool, fx.sentinel, HOUR).await?;
     set_kind(pool, id, "interactive", "entrypoint_cli").await?;
-    class_row(pool, id, fx.sentinel, "synthetic", "entrypoint_cli").await?;
+    genuine_turn_row(pool, id, fx.sentinel).await?;
     assert_eq!(fx.handle.fill_pending_kinds().await?, (0, 1));
     assert_eq!(
         kind_of(pool, id).await?,
@@ -39,27 +39,20 @@ async fn kind_sweep_gives_unknown_when_no_evidence() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn kind_sweep_carries_late_pre_a_class_over_none() -> anyhow::Result<()> {
+async fn kind_sweep_none_rule_with_later_turns_is_not_picked_again() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let pool = fx.handle.pool();
     let id = session(pool, fx.sentinel, HOUR).await?;
     fx.handle.fill_pending_kinds().await?;
     assert_eq!(kind_of(pool, id).await?, kind("unknown", "none"));
 
-    class_row(pool, id, fx.sentinel, "synthetic", "probe").await?;
+    genuine_turn_row(pool, id, fx.sentinel).await?;
     assert!(
-        !judge_eligible(pool, id).await?,
-        "while the session waits as unknown/none, the judge reads the pre-A synthetic class"
+        judge_eligible(pool, id).await?,
+        "an unknown kind reads as the operator class"
     );
-    fx.handle.fill_pending_kinds().await?;
-    assert_eq!(kind_of(pool, id).await?, kind("print", "legacy_class"));
-    assert!(!judge_eligible(pool, id).await?);
-    let pending: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM sessions.sessions WHERE id = $1 AND kind IS NULL")
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
-    assert_eq!(pending, 0);
+    assert_eq!(fx.handle.fill_pending_kinds().await?, (0, 1));
+    assert_eq!(kind_of(pool, id).await?, kind("unknown", "none"));
     fx.db.cleanup().await
 }
 
@@ -69,7 +62,7 @@ async fn kind_sweep_ignores_a_written_none_row() -> anyhow::Result<()> {
     let pool = fx.handle.pool();
     let id = session(pool, fx.sentinel, HOUR).await?;
     set_kind(pool, id, "unknown", "none").await?;
-    class_row(pool, id, fx.sentinel, "operator", "none").await?;
+    genuine_turn_row(pool, id, fx.sentinel).await?;
     assert_eq!(fx.handle.fill_pending_kinds().await?, (0, 1));
     assert_eq!(kind_of(pool, id).await?, kind("unknown", "none"));
     fx.db.cleanup().await

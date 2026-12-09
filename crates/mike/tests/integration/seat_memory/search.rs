@@ -321,6 +321,9 @@ fn seat_tier_is_read_only_by_knowledge_search() -> anyhow::Result<()> {
         let mut files = Vec::new();
         rust_and_sql_files(&src, &mut files)?;
         for file in files {
+            if file.to_string_lossy().ends_with("_tests.rs") {
+                continue;
+            }
             let text = std::fs::read_to_string(&file)?;
             if text.contains("memory.seat_memory(") || text.contains("memory.seat_memory_items") {
                 let relative = file

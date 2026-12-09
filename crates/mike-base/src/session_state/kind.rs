@@ -251,7 +251,6 @@ pub struct KindEvidence {
     pub entrypoint: Option<Entrypoint>,
     pub probe: Option<ProbeEvidence>,
     pub lane: Option<SessionKind>,
-    pub legacy_class: Option<String>,
     pub flow: bool,
 }
 
@@ -265,18 +264,6 @@ pub fn is_ask_kit_cwd(cwd: &str) -> bool {
 
 pub fn is_transient_path(cwd: &str) -> bool {
     cwd.starts_with("/tmp/") || cwd.contains("/scratchpad")
-}
-
-pub fn legacy_kind(class: &str) -> Option<SessionKind> {
-    match class {
-        "operator" => Some(SessionKind::Interactive),
-        "synthetic" => Some(SessionKind::Print),
-        "fleet_seat" => Some(SessionKind::FleetSeat),
-        "template" => Some(SessionKind::Template),
-        "workflow" => Some(SessionKind::Workflow),
-        "subagent" => Some(SessionKind::Subagent),
-        _ => None,
-    }
 }
 
 pub fn classify(evidence: &KindEvidence) -> (SessionKind, KindRule) {
@@ -323,9 +310,6 @@ fn above_probe(evidence: &KindEvidence) -> Option<(SessionKind, KindRule)> {
 fn below_probe(evidence: &KindEvidence) -> (SessionKind, KindRule) {
     if let Some(kind) = evidence.lane {
         return (kind, KindRule::Lane);
-    }
-    if let Some(kind) = evidence.legacy_class.as_deref().and_then(legacy_kind) {
-        return (kind, KindRule::LegacyClass);
     }
     if evidence.launch == Some(LaunchSeat::Plain) {
         return (SessionKind::Interactive, KindRule::LaunchPlain);

@@ -7,7 +7,7 @@ WITH dirs AS (
       FROM memory.dossier_entries e
       JOIN sessions.sessions s ON s.id = e.session_id
       JOIN memory.turn_facts tf ON tf.operator_turn_id = e.operator_turn_id
-                               AND coalesce(case when s.kind_rule is distinct from 'none' then sessions.session_class_of(s.kind) end, tf.session_class) = 'operator'
+                               AND sessions.session_class_of(s.kind) = 'operator'
      WHERE e.kind = 'directive'
        AND e.source = 'capture'
        AND e.data ->> 'class' IN ('commit', 'push', 'merge', 'deploy', 'pr', 'proceed', 'ask_first')

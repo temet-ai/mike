@@ -31,4 +31,6 @@ mod reap_db_tests;
 #[cfg(test)]
 mod release_pairs_db_tests;
 #[cfg(test)]
+mod semantic_turn_sources_notice_db_tests;
+#[cfg(test)]
 mod test_rows;

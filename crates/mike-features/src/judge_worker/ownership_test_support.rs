@@ -159,6 +159,13 @@ async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::Result<Vec<i
     let other = uuid::Uuid::new_v4().to_string();
     seed_two_sessions(persist.pool(), &session, &other, project).await?;
     seed_session_turns(persist.pool(), &session, project, count).await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli'
+          WHERE project_id = $1",
+    )
+    .bind(project)
+    .execute(persist.pool())
+    .await?;
     let turns = sqlx::query!(
         "UPDATE memory.operator_turns SET closed_at = now() - interval '1 hour',
              created_at = now() - interval '2 hours', user_prompt = 'Please implement the retry',

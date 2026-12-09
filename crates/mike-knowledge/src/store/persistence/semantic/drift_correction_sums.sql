@@ -6,7 +6,7 @@ WITH items AS (
       JOIN memory.turn_facts pf ON pf.next_genuine_turn_id = i.operator_turn_id
      WHERE i.kind = 'turn_prompt' AND i.embedder_key = $1
        AND i.effective_at >= $2::timestamptz - interval '35 days' AND i.effective_at < $2::timestamptz
-       AND f.prompt_kind = 'genuine' AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'operator'
+       AND f.prompt_kind = 'genuine' AND sessions.session_class_of(ks.kind) = 'operator'
        AND (EXISTS (
                SELECT 1 FROM eval.labels_as_of($2) l
                 WHERE l.subject_kind = 'turn' AND l.subject_id = pf.operator_turn_id

@@ -43,10 +43,10 @@ fn concern(question: Question) -> &'static str {
 }
 
 fn facts_state(facts: Option<&SteeringFacts>) -> Value {
-    let Some(f) = facts else {
+    let Some(known) = facts else {
         return json!({});
     };
-    let o = &f.observation;
+    let o = &known.observation;
     let changed: Vec<Value> = o
         .changed
         .iter()
@@ -64,8 +64,8 @@ fn facts_state(facts: Option<&SteeringFacts>) -> Value {
         "changed_files": changed,
         "observed_after_last_change": o.observed_after_change,
         "last_observation_kind": o.observation_kind,
-        "wait_backing": f.wait_backing.code(),
-        "fleet_seat": f.session_class.as_ref().is_some_and(ClassFact::is_seat),
+        "wait_backing": known.wait_backing.code(),
+        "fleet_seat": known.session_class.as_ref().is_some_and(ClassFact::is_seat),
     })
 }
 

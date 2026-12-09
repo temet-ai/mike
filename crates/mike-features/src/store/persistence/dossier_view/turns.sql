@@ -12,8 +12,8 @@ SELECT t.id AS turn_id, t.start_request_id, t.created_at,
        f.checks_failed AS "checks_failed?", f.ended_on AS "ended_on?",
        f.ended_on_version AS "ended_on_version?", f.builder_version AS "builder_version?",
        f.built_at AS "built_at?", f.max_request_id AS "max_request_id?",
-       coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) AS "session_class?",
-       coalesce(case when ks.kind_rule is distinct from 'none' and ks.kind is not null then ks.kind_rule end, f.session_class_rule) AS "session_class_rule?"
+       sessions.session_class_of(ks.kind) AS "session_class?",
+       ks.kind_rule AS "session_class_rule?"
   FROM memory.operator_turns t
   LEFT JOIN memory.turn_facts f
          ON f.operator_turn_id = t.id

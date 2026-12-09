@@ -4,7 +4,7 @@ pub const ELIGIBLE_BASE: &str = "FROM memory.operator_turns t
    JOIN requests.requests r ON r.id = t.start_request_id
   WHERE t.closed_at IS NOT NULL
     AND f.prompt_kind = 'genuine'
-    AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) <> 'synthetic'
+    AND sessions.session_class_of(ks.kind) <> 'synthetic'
     AND r.claude_code_agent_id IS NULL
     AND f.next_state IN ('resolved', 'none_session_settled')";
 

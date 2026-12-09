@@ -22,20 +22,20 @@ fn is_coordinator(f: &SessionEndFacts) -> bool {
         || f.goal_role.as_deref() == Some("coordinator")
 }
 
-pub fn fleet_seat_v1(f: &SessionEndFacts) -> Option<EndVerdict> {
-    let seat_class = matches!(f.session_class.as_str(), "fleet_seat" | "template");
-    if !seat_class || is_coordinator(f) || !f.all_genuine_are_brief {
+pub fn fleet_seat_v1(end: &SessionEndFacts) -> Option<EndVerdict> {
+    let seat_class = matches!(end.session_class.as_str(), "fleet_seat" | "template");
+    if !seat_class || is_coordinator(end) || !end.all_genuine_are_brief {
         return None;
     }
-    let seat = f.launch_seat.as_deref().unwrap_or("?");
-    let run = f.launch_run_id.as_deref().unwrap_or("?");
+    let seat = end.launch_seat.as_deref().unwrap_or("?");
+    let run = end.launch_run_id.as_deref().unwrap_or("?");
     Some(EndVerdict {
         label: SessionEndLabel::FleetSeat,
         deterministic: Some(EndRule::FleetSeatV1),
         confidence: "high",
         evidence: format!(
             "session_class {} (rule {}), seat {seat} of run {run}; the only genuine prompt is the launch brief",
-            f.session_class, f.session_class_rule
+            end.session_class, end.session_class_rule
         ),
         failure: String::new(),
         failure_tags: Vec::new(),

@@ -12,7 +12,7 @@ WITH cleared AS (
         text_chars, text_cut_at, last_text_origin, text_spans,
         stop_request_id, stop_reason, aborted, interrupted, close_cause,
         checks_run, checks_count, checks_failed,
-        ended_on, ended_on_version, session_class, session_class_rule)
+        ended_on, ended_on_version)
  SELECT x.operator_turn_id, x.session_id, x.builder_version, x.built_at, x.max_request_id,
         x.prompt_kind, x.prompt_rule, x.prompt_kind_at_close, x.prompt_rule_at_close,
         x.next_state, x.next_genuine_request_id, x.next_genuine_turn_id, x.next_genuine_at,
@@ -21,9 +21,7 @@ WITH cleared AS (
         x.text_chars, x.text_cut_at, x.last_text_origin, x.text_spans,
         x.stop_request_id, x.stop_reason, x.aborted, x.interrupted, x.close_cause,
         x.checks_run, x.checks_count, x.checks_failed,
-        x.ended_on, x.ended_on_version,
-        coalesce(sessions.session_class_of(ks.kind), x.session_class),
-        CASE WHEN ks.kind IS NOT NULL THEN ks.kind_rule ELSE x.session_class_rule END
+        x.ended_on, x.ended_on_version
    FROM jsonb_to_recordset($1::jsonb) AS x(
         operator_turn_id bigint, session_id bigint, builder_version text,
         built_at timestamptz, max_request_id bigint,
@@ -38,8 +36,7 @@ WITH cleared AS (
         stop_request_id bigint, stop_reason text, aborted boolean, interrupted boolean,
         close_cause text,
         checks_run jsonb, checks_count integer, checks_failed integer,
-        ended_on text, ended_on_version text, session_class text, session_class_rule text)
-   LEFT JOIN sessions.sessions ks ON ks.id = x.session_id
+        ended_on text, ended_on_version text)
  ON CONFLICT (operator_turn_id) DO UPDATE SET
         builder_version = EXCLUDED.builder_version,
         built_at = EXCLUDED.built_at,
@@ -74,9 +71,7 @@ WITH cleared AS (
         checks_count = EXCLUDED.checks_count,
         checks_failed = EXCLUDED.checks_failed,
         ended_on = EXCLUDED.ended_on,
-        ended_on_version = EXCLUDED.ended_on_version,
-        session_class = EXCLUDED.session_class,
-        session_class_rule = EXCLUDED.session_class_rule
+        ended_on_version = EXCLUDED.ended_on_version
   WHERE memory.turn_facts.built_at <= EXCLUDED.built_at
     AND (memory.turn_facts.builder_version, memory.turn_facts.max_request_id,
          memory.turn_facts.prompt_kind, memory.turn_facts.prompt_rule,
@@ -89,8 +84,7 @@ WITH cleared AS (
          memory.turn_facts.aborted, memory.turn_facts.interrupted,
          memory.turn_facts.close_cause, memory.turn_facts.checks_run,
          memory.turn_facts.checks_count, memory.turn_facts.checks_failed,
-         memory.turn_facts.ended_on, memory.turn_facts.ended_on_version,
-         memory.turn_facts.session_class, memory.turn_facts.session_class_rule)
+         memory.turn_facts.ended_on, memory.turn_facts.ended_on_version)
         IS DISTINCT FROM
         (EXCLUDED.builder_version, EXCLUDED.max_request_id,
          EXCLUDED.prompt_kind, EXCLUDED.prompt_rule,
@@ -103,8 +97,7 @@ WITH cleared AS (
          EXCLUDED.aborted, EXCLUDED.interrupted,
          EXCLUDED.close_cause, EXCLUDED.checks_run,
          EXCLUDED.checks_count, EXCLUDED.checks_failed,
-         EXCLUDED.ended_on, EXCLUDED.ended_on_version,
-         EXCLUDED.session_class, EXCLUDED.session_class_rule)
+         EXCLUDED.ended_on, EXCLUDED.ended_on_version)
  RETURNING memory.turn_facts.operator_turn_id AS operator_turn_id,
            (old.operator_turn_id IS NULL) AS inserted,
            (memory.turn_facts.reclassified_at IS NOT DISTINCT FROM now()) AS reclassified
@@ -114,7 +107,7 @@ WITH cleared AS (
    FROM (SELECT w.operator_turn_id,
                 (ot.closed_at IS NOT NULL
                  AND x.prompt_kind = 'genuine'
-                 AND coalesce(sessions.session_class_of(ks.kind), x.session_class) <> 'synthetic'
+                 AND sessions.session_class_of(ks.kind) IS DISTINCT FROM 'synthetic'
                  AND r.claude_code_agent_id IS NULL
                  AND x.next_state IN ('resolved', 'none_session_settled')
                  AND ot.judge_failure_reason IS DISTINCT FROM 'permanent'
@@ -127,7 +120,7 @@ WITH cleared AS (
                 ) AS eligible
            FROM written w
            JOIN jsonb_to_recordset($1::jsonb) AS x(
-                operator_turn_id bigint, prompt_kind text, session_class text,
+                operator_turn_id bigint, prompt_kind text,
                 next_state text, next_genuine_request_id bigint)
              ON x.operator_turn_id = w.operator_turn_id
            JOIN memory.operator_turns ot ON ot.id = w.operator_turn_id

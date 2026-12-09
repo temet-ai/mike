@@ -137,15 +137,6 @@ fn kind_lane_and_fallbacks_rank_in_order() {
     let flow = KindEvidence { flow: true, ..ev() };
     assert_eq!(classify(&flow), (SessionKind::Interactive, KindRule::Flow));
     assert_eq!(classify(&ev()), (SessionKind::Unknown, KindRule::None));
-    let legacy = KindEvidence {
-        legacy_class: Some("synthetic".into()),
-        flow: true,
-        ..ev()
-    };
-    assert_eq!(
-        classify(&legacy),
-        (SessionKind::Print, KindRule::LegacyClass)
-    );
 }
 
 #[test]
