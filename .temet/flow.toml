@@ -1,8 +1,6 @@
-# How temet-ai/mike's issues are planned. Every filed issue but Wright's gets a plan and a plan
-# review by itself (Dawid, 5 Dec 2026): two reviewers at once, the architect for fit and the
-# specialist for the checks and the area. Implementation stays with sessions and Wright, so
-# there is no implement, review or merge stage. Both stages run in this checkout
-# (checkout = "folder"): their agents live in the private .claude folder, not on main.
+# How temet-ai/mike's issues are planned, built and reviewed. Every filed issue but Wright's gets
+# a plan and a plan review by itself (Dawid, 5 Dec 2026). The plan that passes plan review is
+# what implement builds and what the code review judges the pull request against.
 worktrees = 1
 
 [warm]
@@ -30,20 +28,51 @@ issue leaves a choice open, take the one you would defend and say why in the pla
 plan with the issue's Out of scope, so whoever implements it and its reviewers leave those \
 items alone."""
 
-# Two reviewers at once: the architect for fit, the specialist for the checks and the area.
+# Two reviewers at once on Codex, a light check that the plan is good enough to build from:
+# the architect for the issue's format, contradictions, collisions and crate boundaries, the
+# specialist for each done-when's step and check. One round, then the arbiter.
 [[stage]]
 name = "plan-review"
+program = "codex"
 reviewers = ["plan-architect", "plan-specialist"]
-rounds = 2
-model = "opus"
+rounds = 1
+model = "gpt-6.2-astra"
 effort = "high"
 on_revise = "plan"
 checkout = "folder"
 brief = """
-Judge the plan against the issue, for your part as your role file sets it: the architect the \
-issue's format, collisions with other open issues and live sessions, fit with the crates and \
-docs and the risks; the specialist each done-when's step and check, the whole goal in scope \
-and the risks of the area the plan touches."""
+Judge the plan against the issue, for your part as your role file sets it. Send it back only \
+for a reason your role file lists; everything else is advice."""
+
+[[stage]]
+name = "implement"
+checkout = "worktree"
+model = "opus"
+effort = "high"
+brief = """
+Build what the approved plan says, step by step: the review judges the pull request against \
+that plan and the issue's done-when. Do only what the plan asks; where a step cannot be done \
+as written, do the nearest thing and say why in your result. Test and lint only the crates you \
+change (`scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`). Open the pull \
+request with `Closes #N` in its description. The review stage reviews it in a session of its \
+own: do not run a reviewer agent yourself. On a later round, fix only what the review points \
+name, answer each by its number, and run the tests of the crates you touched before you push."""
+
+[[stage]]
+name = "review"
+program = "claude"
+reviewers = ["code-reviewer"]
+rounds = 1
+model = "opus"
+effort = "high"
+on_revise = "implement"
+brief = """
+Judge the pull request against the approved plan and the issue's done-when, as your role file \
+says. Send it back only for a reason your role file lists; everything else is advice."""
+
+[[stage]]
+name = "merge"
+merge = "squash"
 
 # Every issue filed is planned and plan-reviewed by itself, except Wright's: its follow-ups come
 # from the engineer's finding and go straight to its fixer. A session: a command's environment
