@@ -32,7 +32,7 @@ pub(crate) fn remote_control_link_row(counts: ChannelLinkCounts) -> CapabilityRo
             format!(
                 "{detail}. Push-wake and the launcher's channel check cannot reach an unlinked session; a Claude Code update may have changed the Remote Control protocol."
             ),
-            "Run `make rc-protocol-check` to see which part of the protocol moved, and compare the client_version of recent channels with older ones.".to_owned(),
+            "Run `make rc-protocol-check` to see which part of the protocol moved, and compare the client_version of the sessions behind recent channels with older ones.".to_owned(),
         );
     }
     row(CapabilityState::Active, detail, String::new())

@@ -11,7 +11,7 @@ WITH window_rows AS (
 ),
 classed AS (
     SELECT w.outcome_label, w.label_source, w.verdict_json, w.label_evidence,
-           COALESCE(coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, tf.session_class), 'unknown') AS session_class,
+           COALESCE(sessions.session_class_of(ks.kind), 'unknown') AS session_class,
            (r.claude_code_agent_id IS NOT NULL OR r.agent_instance_id IS NOT NULL) AS non_actor,
            (w.label_evidence ->> 'next_genuine_after_secs')::bigint AS next_after
       FROM window_rows w

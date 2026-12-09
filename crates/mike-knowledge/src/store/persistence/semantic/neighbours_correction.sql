@@ -33,7 +33,7 @@ pool AS (
        AND i.effective_at < $4
        AND ($5 OR i.recorded_at <= $4)
        AND (CASE WHEN $5 THEN f.prompt_kind_at_close ELSE f.prompt_kind END) = 'genuine'
-       AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'operator'
+       AND sessions.session_class_of(ks.kind) = 'operator'
        AND i.operator_turn_id IS DISTINCT FROM $6
        AND ($7 = 'operator' OR ($7 = 'project' AND i.project_id IS NOT DISTINCT FROM $8)
             OR ($7 = 'session' AND i.session_id = $9))

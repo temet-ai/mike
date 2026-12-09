@@ -141,7 +141,7 @@ impl PersistHandle {
                           r.released_at      AS "released_at?",
                           c.id               AS "channel_id?",
                           c.cse_id           AS "cse_id?",
-                          coalesce(s.client_version, c.client_version) AS "client_version?"
+                          s.client_version AS "client_version?"
                      FROM workspace.session_registrations r
                      JOIN sessions.sessions s ON s.id = r.session_id
                      LEFT JOIN remote_control.channels c ON c.local_session_uuid = s.session_uuid

@@ -5,7 +5,7 @@ use mike::store::persistence::remote_control::{
     PATH_HEARTBEAT, RemoteControlCall, RemoteControlSignals,
 };
 
-use crate::store::remote_control::support::{call_at, shared_handle, unique};
+use crate::store::remote_control::support::{call_at, seed_session, shared_handle, unique};
 
 #[tokio::test]
 async fn the_first_attachment_payload_wins_the_session_link() -> anyhow::Result<()> {
@@ -13,8 +13,10 @@ async fn the_first_attachment_payload_wins_the_session_link() -> anyhow::Result<
         return Ok(());
     };
     let cse_id = unique("cse_link");
-    let first_uuid = uuid::Uuid::new_v4().to_string();
-    let second_uuid = uuid::Uuid::new_v4().to_string();
+    let first = seed_session(&handle, &unique("/tmp/rc-first")).await?;
+    let second = seed_session(&handle, &unique("/tmp/rc-second")).await?;
+    let first_uuid = first.to_string();
+    let second_uuid = second.to_string();
 
     handle
         .proxy()
@@ -41,19 +43,25 @@ async fn the_first_attachment_payload_wins_the_session_link() -> anyhow::Result<
         })
         .await?;
 
-    let row = sqlx::query!(
-        r#"SELECT local_session_uuid, local_cwd, client_version
-             FROM remote_control.channels WHERE cse_id = $1"#,
-        cse_id
+    let (local_session_uuid, local_cwd): (Option<uuid::Uuid>, Option<String>) = sqlx::query_as(
+        "SELECT local_session_uuid, local_cwd FROM remote_control.channels WHERE cse_id = $1",
     )
+    .bind(&cse_id)
     .fetch_one(handle.pool())
     .await?;
+    assert_eq!(local_session_uuid, Some(first));
+    assert_eq!(local_cwd.as_deref(), Some("/repo/first"));
+    let versions: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT client_version FROM sessions.sessions
+          WHERE session_uuid = ANY($1) ORDER BY client_version",
+    )
+    .bind(vec![first, second])
+    .fetch_all(handle.pool())
+    .await?;
     assert_eq!(
-        row.local_session_uuid.map(|u| u.to_string()),
-        Some(first_uuid)
+        versions,
+        vec![Some("2.1.263".to_owned()), Some("2.1.264".to_owned())]
     );
-    assert_eq!(row.local_cwd.as_deref(), Some("/repo/first"));
-    assert_eq!(row.client_version.as_deref(), Some("2.1.263"));
 
     handle.pool().close().await;
     Ok(())

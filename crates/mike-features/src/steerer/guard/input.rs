@@ -35,10 +35,10 @@ fn push_section(out: &mut String, title: &str, body: &str) {
 }
 
 fn facts_block(facts: Option<&SteeringFacts>) -> String {
-    let Some(f) = facts else {
+    let Some(known) = facts else {
         return "no steering facts could be read".to_owned();
     };
-    let refs: Vec<String> = f
+    let refs: Vec<String> = known
         .wait_backing_refs
         .iter()
         .map(|r| {
@@ -56,13 +56,13 @@ fn facts_block(facts: Option<&SteeringFacts>) -> String {
         .collect();
     format!(
         "wait backing: {} [{}]\nsession class: {}\n",
-        f.wait_backing.code(),
+        known.wait_backing.code(),
         if refs.is_empty() {
             "nothing running, awaited or scheduled".to_owned()
         } else {
             refs.join("; ")
         },
-        f.session_class.as_ref().map_or("unknown", |c| c.class),
+        known.session_class.as_ref().map_or("unknown", |c| c.class),
     )
 }
 

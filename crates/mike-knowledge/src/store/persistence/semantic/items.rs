@@ -14,7 +14,7 @@ const TURN_SOURCE_SELECT: &str =
    JOIN sessions.sessions ks ON ks.id = f.session_id
   WHERE t.closed_at IS NOT NULL
     AND f.prompt_kind = 'genuine'
-    AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'operator'";
+    AND sessions.session_class_of(ks.kind) = 'operator'";
 
 #[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
 pub struct TurnSource {
@@ -445,7 +445,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
                      JOIN memory.turn_facts f ON f.operator_turn_id = t.id
                      JOIN sessions.sessions ks ON ks.id = f.session_id
                     WHERE t.closed_at IS NOT NULL AND f.prompt_kind = 'genuine'
-                      AND coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'operator'
+                      AND sessions.session_class_of(ks.kind) = 'operator'
                       AND NOT EXISTS (
                           SELECT 1 FROM memory.semantic_items i
                            WHERE i.operator_turn_id = t.id

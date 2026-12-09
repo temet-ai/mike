@@ -153,7 +153,6 @@ impl<'a> ChannelTouch<'a> {
                 self.stream_opened_at,
                 self.local_session_uuid,
                 self.local_cwd,
-                self.client_version,
                 self.post_turn_summary,
                 self.post_turn_summary_at,
                 LAST_SEEN_DEBOUNCE_SECS,

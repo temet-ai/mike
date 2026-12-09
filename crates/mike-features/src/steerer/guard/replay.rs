@@ -83,7 +83,7 @@ fn exempt_input<'a>(ctx: &'a TurnContext, turn: &'a GuardReplayTurn) -> ExemptIn
         session_class: ctx
             .facts
             .as_ref()
-            .and_then(|f| f.session_class.as_ref())
+            .and_then(|facts| facts.session_class.as_ref())
             .map(|c| c.class),
         opened_by: turn.opened_by.as_deref(),
         open_prompt: turn.user_prompt.as_deref(),

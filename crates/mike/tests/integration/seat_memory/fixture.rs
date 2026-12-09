@@ -219,14 +219,25 @@ async fn facts(
             (operator_turn_id, session_id, builder_version, built_at, max_request_id,
              prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
              text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
-             ended_on_version, session_class, session_class_rule)
+             ended_on_version)
          VALUES ($1, $2, 'test', now(), $3, 'genuine', 'genuine', 'none_session_settled',
                  'none_session_settled', 0, 0, false, false, 'next_prompt', 'none',
-                 'test', $4, 'test')",
+                 'test')",
     )
     .bind(turn_id)
     .bind(seat.session_id)
     .bind(request_id)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE sessions.sessions
+            SET kind = CASE $2 WHEN 'synthetic' THEN 'print'
+                               WHEN 'operator' THEN 'interactive'
+                               ELSE $2 END,
+                kind_rule = 'launch_seat'
+          WHERE id = $1",
+    )
+    .bind(seat.session_id)
     .bind(session_class)
     .execute(pool)
     .await?;

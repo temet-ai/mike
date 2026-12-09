@@ -12,10 +12,10 @@ SELECT t.id AS "id!"
    AND (t.outcome_source IS NULL OR t.outcome_source IN ('judge', 'frustration_close'))
    AND (
        (t.outcome_source IS NULL AND
-           (f.prompt_kind <> 'genuine' OR coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'synthetic'
+           (f.prompt_kind <> 'genuine' OR sessions.session_class_of(ks.kind) = 'synthetic'
             OR r.claude_code_agent_id IS NOT NULL OR t.judge_failure_reason = 'permanent'))
        OR (t.outcome_source IN ('judge', 'frustration_close') AND
-           (f.prompt_kind <> 'genuine' OR coalesce(case when ks.kind_rule is distinct from 'none' then sessions.session_class_of(ks.kind) end, f.session_class) = 'synthetic'
+           (f.prompt_kind <> 'genuine' OR sessions.session_class_of(ks.kind) = 'synthetic'
             OR r.claude_code_agent_id IS NOT NULL
             OR f.next_state NOT IN ('resolved', 'none_session_settled')
             OR (t.outcome_source = 'frustration_close' AND f.next_state <> 'none_session_settled')

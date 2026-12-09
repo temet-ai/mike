@@ -15,8 +15,10 @@ async fn kind_of(f: &Fixture) -> anyhow::Result<(Option<String>, Option<String>)
 
 async fn classes(f: &Fixture) -> anyhow::Result<Vec<(String, String)>> {
     Ok(sqlx::query_as(
-        "SELECT DISTINCT session_class, session_class_rule FROM memory.turn_facts
-          WHERE session_id = $1",
+        "SELECT DISTINCT sessions.session_class_of(s.kind), s.kind_rule
+           FROM memory.turn_facts tf
+           JOIN sessions.sessions s ON s.id = tf.session_id
+          WHERE tf.session_id = $1",
     )
     .bind(f.session_id)
     .fetch_all(f.handle.pool())
@@ -105,18 +107,7 @@ async fn turn_facts_write_for_null_kind_session_classifies_first() -> anyhow::Re
     let (Some(kind), Some(rule)) = kind_of(&f).await? else {
         anyhow::bail!("the dossier wrote turn facts without first writing the session's kind");
     };
-    let mismatched: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM memory.turn_facts tf
-           JOIN sessions.sessions s ON s.id = tf.session_id
-          WHERE tf.session_id = $1
-            AND (tf.session_class IS DISTINCT FROM sessions.session_class_of(s.kind)
-                 OR tf.session_class_rule IS DISTINCT FROM s.kind_rule)",
-    )
-    .bind(f.session_id)
-    .fetch_one(f.handle.pool())
-    .await?;
-    assert_eq!(mismatched, 0, "kind {kind}, rule {rule}");
-    assert_eq!(classes(&f).await?.len(), 1);
+    assert_eq!(classes(&f).await?.len(), 1, "kind {kind}, rule {rule}");
     f.db.cleanup().await?;
     Ok(())
 }

@@ -1,26 +1,21 @@
 use sqlx::PgPool;
-use sqlx::postgres::PgDatabaseError;
 use uuid::Uuid;
 
-use super::kind_rows::{class_row, kind, kind_of};
+use super::kind_rows::{genuine_turn_row, kind, kind_of};
 use super::test_rows::{HOUR, register, session};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
+use crate::workspace::RosterScope;
 
-const LAST_CHANGE_A_VERSION: i64 = 20_261_213_100_011;
-const B_MIGRATION_G: &str = include_str!("release_pairs/b_migration_g.sql");
+const LAST_CHANGE_B_VERSION: i64 = 20_261_214_162_606;
 const C_DROPS: &str = include_str!("release_pairs/c_drops.sql");
 const TURN_FACTS_UPSERT: &str =
     include_str!("../../../../../mike-features/src/store/persistence/turn_facts/upsert.sql");
 const RESOLVE_RECIPIENTS: &str =
     include_str!("../../../../../mike-launch/src/store/persistence/mailbox/resolve_recipients.sql");
-const C_DEPENDENTS: &[&str] = &[
-    "turn_population_v",
-    "trg_turn_facts_semantic_turn_sources_inserted",
-    "trg_turn_facts_semantic_turn_sources_reclassified",
-    "trg_rc_channels_row_changed_update",
-    "seat_memory",
-];
+const TOUCH_CHANNEL: &str = include_str!(
+    "../../../../../mike-features/src/store/persistence/remote_control/touch_channel.sql"
+);
 
 struct Seeded {
     old: i64,
@@ -33,9 +28,13 @@ async fn seed(handle: &PersistHandle) -> anyhow::Result<Seeded> {
     let pool = handle.pool();
     let sentinel = handle.sentinel_project_id().await?;
     let old = session(pool, sentinel, 60 * 24 * HOUR).await?;
-    class_row(pool, old, sentinel, "synthetic", "probe").await?;
+    genuine_turn_row(pool, old, sentinel).await?;
     let recipient = Uuid::new_v4();
     let recipient_id = register(handle, recipient).await?;
+    sqlx::query("UPDATE sessions.sessions SET client_version = '2.1.300' WHERE id = $1")
+        .bind(recipient_id)
+        .execute(pool)
+        .await?;
     let name = format!("pair-{}", recipient.simple());
     let project: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.session_goals (session_id, goal, display_name)
@@ -54,48 +53,36 @@ async fn seed(handle: &PersistHandle) -> anyhow::Result<Seeded> {
     })
 }
 
-async fn null_kind_count(pool: &PgPool, session_id: i64) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT count(*) FROM sessions.sessions s
-          WHERE s.id = $1
-            AND (s.kind IS NULL OR s.kind_rule = 'none')
-            AND EXISTS (SELECT 1 FROM memory.turn_facts tf
-                         WHERE tf.session_id = s.id
-                           AND (s.kind IS NULL OR tf.session_class_rule <> 'none'))",
-    )
-    .bind(session_id)
-    .fetch_one(pool)
-    .await?)
+async fn apply_fixture(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(sql).execute(&mut *tx).await?;
+    tx.commit().await
 }
 
-async fn upsert_turn_facts(pool: &PgPool, session_id: i64, builder: &str) -> anyhow::Result<()> {
+async fn upsert_turn_facts(pool: &PgPool, session_id: i64) -> anyhow::Result<()> {
     let payload: serde_json::Value = sqlx::query_scalar(
         "SELECT jsonb_agg(to_jsonb(tf) || jsonb_build_object(
                     'built_at', tf.built_at + interval '1 minute',
-                    'builder_version', $2::text,
-                    'session_class', 'operator',
-                    'session_class_rule', 'none'))
+                    'builder_version', 'pair-b'))
            FROM memory.turn_facts tf
           WHERE tf.session_id = $1",
     )
     .bind(session_id)
-    .bind(builder)
     .fetch_one(pool)
     .await?;
     let written = sqlx::query(sqlx::AssertSqlSafe(TURN_FACTS_UPSERT))
         .bind(payload)
         .fetch_all(pool)
         .await?;
-    assert_eq!(written.len(), 1, "{builder}: the upsert rewrites the turn");
-    let class: (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT session_class, session_class_rule FROM memory.turn_facts
-          WHERE session_id = $1 AND builder_version = $2",
+    assert_eq!(written.len(), 1, "the upsert rewrites the turn");
+    let queued: bool = sqlx::query_scalar(
+        "SELECT t.judge_queued_at IS NOT NULL FROM memory.operator_turns t
+          WHERE t.session_id = $1",
     )
     .bind(session_id)
-    .bind(builder)
     .fetch_one(pool)
     .await?;
-    assert_eq!(class, kind("synthetic", "legacy_class"), "{builder}");
+    assert!(queued, "an unknown kind is queued for the judge");
     Ok(())
 }
 
@@ -121,72 +108,98 @@ async fn read_lifecycle_and_mail(pool: &PgPool, seeded: &Seeded) -> anyhow::Resu
     Ok(())
 }
 
-async fn apply_fixture(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::raw_sql(sql).execute(&mut *tx).await?;
-    tx.commit().await
-}
-
-fn names_a_dependent(error: &sqlx::Error) -> bool {
-    let Some(db) = error.as_database_error() else {
-        return false;
-    };
-    let detail = db
-        .try_downcast_ref::<PgDatabaseError>()
-        .and_then(PgDatabaseError::detail)
-        .unwrap_or_default();
-    let text = format!("{} {detail}", db.message());
-    C_DEPENDENTS.iter().any(|name| text.contains(name))
-}
-
-async fn change_a(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<()> {
-    let pool = handle.pool();
-    assert_eq!(null_kind_count(pool, seeded.old).await?, 1);
-    handle.sweep_session_state().await?;
-    assert_eq!(
-        kind_of(pool, seeded.old).await?,
-        kind("print", "legacy_class")
-    );
-    assert_eq!(null_kind_count(pool, seeded.old).await?, 0);
-    upsert_turn_facts(pool, seeded.old, "pair-a").await?;
-    read_lifecycle_and_mail(pool, seeded).await
-}
-
-async fn change_b(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<()> {
-    let pool = handle.pool();
-    apply_fixture(pool, B_MIGRATION_G).await?;
-    upsert_turn_facts(pool, seeded.old, "pair-b").await?;
-    read_lifecycle_and_mail(pool, seeded).await
-}
-
-async fn change_c_is_blocked(handle: &PersistHandle) -> anyhow::Result<()> {
-    let Err(error) = apply_fixture(handle.pool(), C_DROPS).await else {
-        anyhow::bail!("change C's drops applied while change A's dependents still name them");
-    };
-    assert!(names_a_dependent(&error), "{error:?}");
+async fn touch_channel(pool: &PgPool, session: Uuid) -> anyhow::Result<()> {
+    let now = chrono::Utc::now();
+    let id: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(TOUCH_CHANNEL))
+        .bind(format!("cse_pair_{}", session.simple()))
+        .bind(None::<String>)
+        .bind(None::<i64>)
+        .bind(now)
+        .bind(Some(now))
+        .bind(Some(0_i32))
+        .bind(Some(20_i32))
+        .bind(Some("idle"))
+        .bind(Some(now))
+        .bind(None::<chrono::DateTime<chrono::Utc>>)
+        .bind(None::<chrono::DateTime<chrono::Utc>>)
+        .bind(Some(session))
+        .bind(Some("/srv/session-state-register"))
+        .bind(None::<serde_json::Value>)
+        .bind(None::<chrono::DateTime<chrono::Utc>>)
+        .bind(10_i32)
+        .bind(now)
+        .fetch_one(pool)
+        .await?;
+    assert!(id.is_some(), "the touch creates the channel");
     Ok(())
 }
 
-async fn migrated_to_change_a() -> anyhow::Result<Option<TestDbHandle>> {
+async fn read_roster(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<()> {
+    touch_channel(handle.pool(), seeded.recipient).await?;
+    let roster = handle
+        .fetch_workspace_roster(seeded.project, RosterScope::Live)
+        .await?;
+    assert!(
+        roster
+            .iter()
+            .any(|entry| entry.session_uuid == seeded.recipient)
+    );
+    let channels = handle.fetch_channel_snapshots(&[seeded.recipient]).await?;
+    assert_eq!(channels.len(), 1);
+    assert_eq!(channels[0].client_version.as_deref(), Some("2.1.300"));
+    Ok(())
+}
+
+async fn change_b_on_change_c(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<()> {
+    let pool = handle.pool();
+    apply_fixture(pool, C_DROPS).await?;
+    handle.sweep_session_state().await?;
+    assert_eq!(kind_of(pool, seeded.old).await?, kind("unknown", "none"));
+    upsert_turn_facts(pool, seeded.old).await?;
+    read_lifecycle_and_mail(pool, seeded).await?;
+    read_roster(handle, seeded).await?;
+    read_redefined_objects(pool, seeded).await
+}
+
+async fn read_redefined_objects(pool: &PgPool, seeded: &Seeded) -> anyhow::Result<()> {
+    let real: Option<bool> = sqlx::query_scalar(
+        "SELECT bool_or(is_real) FROM eval.turn_population_v WHERE session_id = $1",
+    )
+    .bind(seeded.old)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(
+        real,
+        Some(true),
+        "a genuine turn of an unknown kind is real"
+    );
+    let seat_items: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM memory.seat_memory(ARRAY[$1]::uuid[])")
+            .bind(seeded.recipient)
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(seat_items, 0);
+    Ok(())
+}
+
+async fn migrated_to_change_b() -> anyhow::Result<Option<TestDbHandle>> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
     test_db
-        .acquire_at_version(LAST_CHANGE_A_VERSION)
+        .acquire_at_version(LAST_CHANGE_B_VERSION)
         .await
         .map(Some)
 }
 
 #[tokio::test]
 async fn release_schema_pairs() -> anyhow::Result<()> {
-    let Some(db) = migrated_to_change_a().await? else {
+    let Some(db) = migrated_to_change_b().await? else {
         return Ok(());
     };
     let handle = db.persist().await?;
     let seeded = seed(&handle).await?;
-    change_a(&handle, &seeded).await?;
-    change_b(&handle, &seeded).await?;
-    change_c_is_blocked(&handle).await?;
+    change_b_on_change_c(&handle, &seeded).await?;
     handle.pool().close().await;
     db.cleanup().await
 }

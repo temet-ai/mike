@@ -1,4 +1,4 @@
-use super::kind_rows::{class_row, judge_eligible, kind, kind_of, set_kind};
+use super::kind_rows::{genuine_turn_row, judge_eligible, kind, kind_of, set_kind};
 use super::test_rows::{HOUR, session};
 use crate::session_state::kind::{KindRule, SessionKind};
 use crate::store::persistence::PersistHandle;
@@ -68,20 +68,19 @@ async fn record_kinds_lower_rule_never_overwrites_higher() -> anyhow::Result<()>
 }
 
 #[tokio::test]
-async fn turn_judge_eligibility_reads_kind_with_legacy_fallback() -> anyhow::Result<()> {
+async fn turn_judge_eligibility_reads_kind_only() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let pool = fx.handle.pool();
     let print = session(pool, fx.sentinel, HOUR).await?;
     let interactive = session(pool, fx.sentinel, HOUR).await?;
-    let legacy = session(pool, fx.sentinel, HOUR).await?;
-    let waiting = session(pool, fx.sentinel, HOUR).await?;
+    let pending = session(pool, fx.sentinel, HOUR).await?;
+    let unknown = session(pool, fx.sentinel, HOUR).await?;
     set_kind(pool, print, "print", "entrypoint_sdk").await?;
     set_kind(pool, interactive, "interactive", "entrypoint_cli").await?;
-    set_kind(pool, waiting, "unknown", "none").await?;
-    class_row(pool, print, fx.sentinel, "operator", "default").await?;
-    class_row(pool, interactive, fx.sentinel, "synthetic", "probe").await?;
-    class_row(pool, legacy, fx.sentinel, "synthetic", "probe").await?;
-    class_row(pool, waiting, fx.sentinel, "synthetic", "path").await?;
+    set_kind(pool, unknown, "unknown", "none").await?;
+    for id in [print, interactive, pending, unknown] {
+        genuine_turn_row(pool, id, fx.sentinel).await?;
+    }
 
     assert!(
         !judge_eligible(pool, print).await?,
@@ -92,12 +91,12 @@ async fn turn_judge_eligibility_reads_kind_with_legacy_fallback() -> anyhow::Res
         "an interactive kind is judged"
     );
     assert!(
-        !judge_eligible(pool, legacy).await?,
-        "a NULL kind reads the old class"
+        !judge_eligible(pool, pending).await?,
+        "a session with no kind yet waits for the sweep"
     );
     assert!(
-        !judge_eligible(pool, waiting).await?,
-        "a none rule reads the old class"
+        judge_eligible(pool, unknown).await?,
+        "an unknown kind reads as the operator class"
     );
     fx.db.cleanup().await
 }

@@ -148,7 +148,7 @@ pub async fn plan_live_fires(
     let class = ctx
         .facts
         .as_ref()
-        .and_then(|f| f.session_class.as_ref())
+        .and_then(|facts| facts.session_class.as_ref())
         .map_or("unknown", |c| c.class);
     let higher = highest_live(&firing_live);
     let notes = session_notes(turn).await;

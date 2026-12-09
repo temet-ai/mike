@@ -199,10 +199,12 @@ async fn genuine_reply_closes_turn_and_facts_row_appears_within_flush_interval()
     let count = stack.wait_for_facts(1, Duration::from_secs(20)).await?;
     assert_eq!(count, 1, "the closed turn must gain a facts row");
     let probe: FactsProbe = sqlx::query_as(
-        "SELECT f.prompt_kind, f.next_state, f.next_genuine_request_id, f.session_class,
+        "SELECT f.prompt_kind, f.next_state, f.next_genuine_request_id,
+                sessions.session_class_of(s.kind) AS session_class,
                 (EXTRACT(EPOCH FROM (f.built_at - t.closed_at)) * 1000)::bigint AS lag_ms
            FROM memory.turn_facts f
-           JOIN memory.operator_turns t ON t.id = f.operator_turn_id",
+           JOIN memory.operator_turns t ON t.id = f.operator_turn_id
+           JOIN sessions.sessions s ON s.id = f.session_id",
     )
     .fetch_one(&stack.pool)
     .await?;

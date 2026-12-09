@@ -24,7 +24,6 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use crate::session_state::kind::{KindRule, legacy_kind};
 use crate::store::persistence::session_state::StoredKind;
 use crate::store::persistence::steering_facts::session_kind::SessionKindRow;
 use crate::store::persistence::steering_facts::{
@@ -51,14 +50,8 @@ pub struct ClassFact {
 
 impl ClassFact {
     fn class_and_rule(row: &SessionKindRow) -> Option<(&'static str, &'static str)> {
-        let stored = StoredKind::of(row.kind.as_deref(), row.kind_rule.as_deref());
-        if let Some(stored) = stored.filter(|s| s.rule != KindRule::None) {
-            return Some((stored.kind.class_code(), stored.rule.as_str()));
-        }
-        if let Some(kind) = row.legacy_class.as_deref().and_then(legacy_kind) {
-            return Some((kind.class_code(), KindRule::LegacyClass.as_str()));
-        }
-        stored.map(|s| (s.kind.class_code(), s.rule.as_str()))
+        StoredKind::of(row.kind.as_deref(), row.kind_rule.as_deref())
+            .map(|s| (s.kind.class_code(), s.rule.as_str()))
     }
 
     pub fn of(row: SessionKindRow) -> Option<Self> {

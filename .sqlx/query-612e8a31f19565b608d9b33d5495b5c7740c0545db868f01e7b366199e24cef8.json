@@ -1,0 +1,414 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.operator_turn_id, f.session_id, f.builder_version, f.built_at, f.max_request_id,\n       f.prompt_kind, f.prompt_rule, f.prompt_kind_at_close, f.prompt_rule_at_close,\n       f.next_state, f.next_genuine_request_id, f.next_genuine_turn_id, f.next_genuine_at,\n       f.next_state_at_close, f.next_genuine_request_id_at_close,\n       f.skipped_before_next, f.reply_window_segment_ids, f.reclassified_at,\n       f.text_chars, f.text_cut_at, f.last_text_origin, f.text_spans,\n       f.stop_request_id, f.stop_reason, f.aborted, f.interrupted, f.close_cause,\n       f.checks_run, f.checks_count, f.checks_failed,\n       f.ended_on, f.ended_on_version,\n       sessions.session_class_of(coalesce(ks.kind, 'unknown')) AS \"session_class!\",\n       coalesce(ks.kind_rule, 'none') AS \"session_class_rule!\"\n  FROM memory.turn_facts f\n  JOIN sessions.sessions ks ON ks.id = f.session_id\n WHERE f.operator_turn_id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "operator_turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "operator_turn_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "builder_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "builder_version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "built_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "built_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "max_request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "max_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "prompt_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "prompt_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "prompt_rule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "prompt_rule"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "prompt_kind_at_close",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "prompt_kind_at_close"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "prompt_rule_at_close",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "prompt_rule_at_close"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "next_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "next_genuine_request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_genuine_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "next_genuine_turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_genuine_turn_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "next_genuine_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_genuine_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "next_state_at_close",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_state_at_close"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "next_genuine_request_id_at_close",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "next_genuine_request_id_at_close"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "skipped_before_next",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "skipped_before_next"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "reply_window_segment_ids",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "reply_window_segment_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "reclassified_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "reclassified_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "text_chars",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "text_chars"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "text_cut_at",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "text_cut_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "last_text_origin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "last_text_origin"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "text_spans",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "text_spans"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "stop_request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "stop_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "stop_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "stop_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "aborted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "aborted"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "interrupted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "interrupted"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "close_cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "close_cause"
+          }
+        }
+      },
+      {
+        "ordinal": 27,
+        "name": "checks_run",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "checks_run"
+          }
+        }
+      },
+      {
+        "ordinal": 28,
+        "name": "checks_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "checks_count"
+          }
+        }
+      },
+      {
+        "ordinal": 29,
+        "name": "checks_failed",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "checks_failed"
+          }
+        }
+      },
+      {
+        "ordinal": 30,
+        "name": "ended_on",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "ended_on"
+          }
+        }
+      },
+      {
+        "ordinal": 31,
+        "name": "ended_on_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "ended_on_version"
+          }
+        }
+      },
+      {
+        "ordinal": 32,
+        "name": "session_class!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 33,
+        "name": "session_class_rule!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "612e8a31f19565b608d9b33d5495b5c7740c0545db868f01e7b366199e24cef8"
+}

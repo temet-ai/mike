@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.kind, s.kind_rule,\n                          la.id AS \"launch_id?\", la.run_id AS \"run_id?\", la.seat AS \"seat?\",\n                          la.template_id AS \"template_id?\",\n                          COALESCE(la.claude_args @> '[\"--fork-session\"]'::jsonb, false)\n                              AS \"fork!\",\n                          g.role AS \"role?\"\n                     FROM sessions.sessions s\n                     LEFT JOIN sessions.session_goals g ON g.session_id = s.id\n                     LEFT JOIN LATERAL (\n                          SELECT l.id, l.run_id, l.seat, l.template_id, l.claude_args\n                            FROM launch.launches l\n                           WHERE l.session_uuid = s.session_uuid\n                           ORDER BY l.created_at DESC, l.id DESC\n                           LIMIT 1\n                     ) la ON TRUE\n                    WHERE s.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind_rule",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "kind_rule"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "launch_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "run_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "seat?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "seat"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "template_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.launches",
+            "name": "template_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "fork!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "role?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_goals",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "4985a2c6654030b31bd90ca236ef441486ff12dee5d09344508c0a2e03ede137"
+}

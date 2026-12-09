@@ -1,6 +1,6 @@
 -- The channel roll-up half of recording a batch of Remote Control calls on one
 -- channel. The caller merges the batch's signals first (newest of each dated
--- signal, earliest created_at as $18, latest as $4), so a burst of calls costs
+-- signal, earliest created_at as $17, latest as $4), so a burst of calls costs
 -- one roll-up statement, and record_calls.sql then inserts the calls.
 --
 -- The channel row is written only when the call changes something a reader
@@ -12,7 +12,7 @@
 -- least 20 s an interval) and last_seen_at two intervals (steering reach), so
 -- a heartbeat lands once half the roster's window has passed or when the
 -- interval itself changes, and last_seen_at once half an interval (at least
--- $17 seconds) has passed. Status and stream changes land at once. A call that changes
+-- $16 seconds) has passed. Status and stream changes land at once. A call that changes
 -- nothing (most /worker/events and /worker batches) takes no row lock at all,
 -- because the UPDATE finds no row to write and the plain SELECT below does
 -- not lock.
@@ -21,10 +21,10 @@
 --   $1-$11   cse_id, client_session_id, worker_epoch, created_at,
 --            heartbeat_at, idle_seconds, current_interval_seconds,
 --            worker_status, worker_status_at, delivery_at, stream_opened_at
---   $12-$16  local_session_uuid, local_cwd, client_version,
+--   $12-$15  local_session_uuid, local_cwd,
 --            post_turn_summary, post_turn_summary_at
---   $17      last_seen_at debounce, in seconds
---   $18      first_seen_at for a channel this statement creates
+--   $16      last_seen_at debounce, in seconds
+--   $17      first_seen_at for a channel this statement creates
 --
 -- Always returns exactly one row. `id` is NULL only when a concurrent call
 -- created the channel between this statement's snapshot and its insert; the
@@ -57,21 +57,20 @@ upd AS (
         stream_opened_at  = GREATEST(c.stream_opened_at, $11::timestamptz),
         local_session_uuid = COALESCE(c.local_session_uuid, $12::uuid),
         local_cwd = CASE WHEN c.local_session_uuid IS NULL THEN $13::text ELSE c.local_cwd END,
-        client_version = CASE WHEN c.local_session_uuid IS NULL THEN $14::text ELSE c.client_version END,
         session_id = COALESCE(c.session_id,
             (SELECT s.id FROM sessions.sessions s
               WHERE s.session_uuid = COALESCE(c.local_session_uuid, $12::uuid))),
         post_turn_summary = CASE
-            WHEN $16::timestamptz IS NOT NULL
-             AND (c.post_turn_summary_at IS NULL OR $16::timestamptz >= c.post_turn_summary_at)
-            THEN $15::jsonb ELSE c.post_turn_summary END,
-        post_turn_summary_at = GREATEST(c.post_turn_summary_at, $16::timestamptz)
+            WHEN $15::timestamptz IS NOT NULL
+             AND (c.post_turn_summary_at IS NULL OR $15::timestamptz >= c.post_turn_summary_at)
+            THEN $14::jsonb ELSE c.post_turn_summary END,
+        post_turn_summary_at = GREATEST(c.post_turn_summary_at, $15::timestamptz)
      WHERE c.cse_id = $1::text
        AND (
             ($2::text IS NOT NULL AND $2::text IS DISTINCT FROM c.client_session_id)
          OR ($3::bigint IS NOT NULL AND $3::bigint IS DISTINCT FROM c.worker_epoch)
          OR $4::timestamptz > c.last_seen_at + make_interval(secs => GREATEST(
-                $17::integer, COALESCE(c.last_heartbeat_interval_seconds, 60) / 2))
+                $16::integer, COALESCE(c.last_heartbeat_interval_seconds, 60) / 2))
          OR ($5::timestamptz IS NOT NULL
              AND (c.last_heartbeat_at IS NULL
                   OR $5::timestamptz > c.last_heartbeat_at + make_interval(secs =>
@@ -90,9 +89,9 @@ upd AS (
          OR (c.session_id IS NULL
              AND EXISTS (SELECT 1 FROM sessions.sessions s
                           WHERE s.session_uuid = COALESCE(c.local_session_uuid, $12::uuid)))
-         OR ($16::timestamptz IS NOT NULL
-             AND (c.post_turn_summary_at IS NULL OR $16::timestamptz >= c.post_turn_summary_at)
-             AND $15::jsonb IS DISTINCT FROM c.post_turn_summary)
+         OR ($15::timestamptz IS NOT NULL
+             AND (c.post_turn_summary_at IS NULL OR $15::timestamptz >= c.post_turn_summary_at)
+             AND $14::jsonb IS DISTINCT FROM c.post_turn_summary)
        )
     RETURNING c.id, c.worker_status, c.worker_status_at
 ),
@@ -101,12 +100,12 @@ ins AS (
         (cse_id, client_session_id, worker_epoch, first_seen_at, last_seen_at,
          last_heartbeat_at, last_idle_seconds, last_heartbeat_interval_seconds,
          worker_status, worker_status_at, last_delivery_at, stream_opened_at,
-         local_session_uuid, local_cwd, client_version,
+         local_session_uuid, local_cwd,
          post_turn_summary, post_turn_summary_at, session_id)
-    SELECT $1::text, $2::text, $3::bigint, $18::timestamptz, $4::timestamptz,
+    SELECT $1::text, $2::text, $3::bigint, $17::timestamptz, $4::timestamptz,
            $5::timestamptz, $6::integer, $7::integer,
            $8::text, $9::timestamptz, $10::timestamptz, $11::timestamptz,
-           $12::uuid, $13::text, $14::text, $15::jsonb, $16::timestamptz,
+           $12::uuid, $13::text, $14::jsonb, $15::timestamptz,
            (SELECT s.id FROM sessions.sessions s WHERE s.session_uuid = $12::uuid)
      WHERE NOT EXISTS (SELECT 1 FROM cur)
     ON CONFLICT (cse_id) DO NOTHING

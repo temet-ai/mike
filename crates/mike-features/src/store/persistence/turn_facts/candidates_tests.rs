@@ -158,11 +158,11 @@ async fn seed_facts(
              operator_turn_id, session_id, builder_version, built_at, max_request_id,
              prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
              text_chars, text_cut_at, aborted, interrupted, close_cause,
-             ended_on, ended_on_version, session_class, session_class_rule)
+             ended_on, ended_on_version)
          SELECT $1, $2, 'v', now() - interval '1 hour', 1,
                 'genuine', 'genuine', $3, $3,
                 0, 0, false, false, 'next_prompt',
-                'none', 'v', 'operator', 'default'",
+                'none', 'v'",
     )
     .bind(turn)
     .bind(session)

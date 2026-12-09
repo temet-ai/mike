@@ -390,7 +390,7 @@ fn exempt_split(
         session_class: ctx
             .facts
             .as_ref()
-            .and_then(|f| f.session_class.as_ref())
+            .and_then(|facts| facts.session_class.as_ref())
             .map(|c| c.class),
         opened_by: ctx.opened_by.as_deref(),
         open_prompt: ctx.open_prompt.as_deref(),

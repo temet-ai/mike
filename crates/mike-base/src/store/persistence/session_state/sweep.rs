@@ -31,7 +31,6 @@ struct KindCandidate {
     seat: Option<String>,
     template_id: Option<i64>,
     wright: bool,
-    legacy_class: Option<String>,
 }
 
 #[derive(Default)]
@@ -52,7 +51,6 @@ impl KindWrites {
                 }),
                 wright: candidate.wright,
                 cwd: candidate.cwd.clone(),
-                legacy_class: candidate.legacy_class.clone(),
                 ..KindEvidence::default()
             };
             let (kind, rule) = classify(&evidence);

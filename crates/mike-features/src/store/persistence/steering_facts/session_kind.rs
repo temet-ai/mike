@@ -4,7 +4,6 @@ use super::super::PersistError;
 pub struct SessionKindRow {
     pub kind: Option<String>,
     pub kind_rule: Option<String>,
-    pub legacy_class: Option<String>,
     pub launch_id: Option<i64>,
     pub run_id: Option<String>,
     pub seat: Option<String>,
@@ -22,7 +21,6 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
             Ok(sqlx::query_as!(
                 SessionKindRow,
                 r#"SELECT s.kind, s.kind_rule,
-                          lc.session_class AS "legacy_class?",
                           la.id AS "launch_id?", la.run_id AS "run_id?", la.seat AS "seat?",
                           la.template_id AS "template_id?",
                           COALESCE(la.claude_args @> '["--fork-session"]'::jsonb, false)
@@ -37,13 +35,6 @@ impl crate::store::persistence::dossier_repo::DossierDb<'_> {
                            ORDER BY l.created_at DESC, l.id DESC
                            LIMIT 1
                      ) la ON TRUE
-                     LEFT JOIN LATERAL (
-                          SELECT tf.session_class
-                            FROM memory.turn_facts tf
-                           WHERE tf.session_id = s.id
-                           ORDER BY tf.operator_turn_id DESC
-                           LIMIT 1
-                     ) lc ON TRUE
                     WHERE s.id = $1"#,
                 session_id,
             )

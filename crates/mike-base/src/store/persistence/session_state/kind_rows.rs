@@ -4,12 +4,10 @@ use super::test_rows::uuid_of;
 use crate::store::persistence::operator_turns::eligibility::eligible_without_verdict;
 use crate::store::persistence::test_support::seed_session_turns;
 
-pub(super) async fn class_row(
+pub(super) async fn genuine_turn_row(
     pool: &PgPool,
     session_id: i64,
     project: i64,
-    class: &str,
-    rule: &str,
 ) -> anyhow::Result<()> {
     let uuid = uuid_of(pool, session_id).await?;
     seed_session_turns(pool, &uuid.to_string(), project, 1).await?;
@@ -18,18 +16,16 @@ pub(super) async fn class_row(
             (operator_turn_id, session_id, builder_version, built_at, max_request_id,
              prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
              text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
-             ended_on_version, session_class, session_class_rule)
+             ended_on_version)
          SELECT t.id, t.session_id, 'test', now(), t.start_request_id, 'genuine', 'genuine',
                 'none_session_settled', 'none_session_settled', 0, 0, false, false,
-                'next_prompt', 'none', 'test', $2, $3
+                'next_prompt', 'none', 'test'
            FROM memory.operator_turns t
           WHERE t.session_id = $1
           ORDER BY t.id DESC
           LIMIT 1",
     )
     .bind(session_id)
-    .bind(class)
-    .bind(rule)
     .execute(pool)
     .await?;
     Ok(())

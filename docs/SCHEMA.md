@@ -446,23 +446,27 @@ the view by `20261213100010`).
 ### Later schema changes from #626
 
 #626 is released in three changes, so that a binary from before it can keep running beside the new one
-while each machine is upgraded. The first change, on this branch, adds every object above and keeps
-writing `memory.turn_facts.session_class` and `session_class_rule` from the kind; its readers fall back
-to the stored class while a session's kind is NULL or its rule is `none`. The second and third changes
-wait until every machine runs the change before them and the count of sessions with no kind but an
-old class row reads 0. Their SQL is kept as test fixtures in
-`crates/mike-base/src/store/persistence/session_state/release_pairs/`:
+while each machine is upgraded. Each change merges when its checks pass and is deployed to every
+machine at once; none waits for machines to run the one before it.
 
-- The second change stops naming `memory.turn_facts.session_class`, `session_class_rule`,
-  `runtime.session_activity()` and `remote_control.channels.client_version`, drops the `legacy_class`
-  rule from the sweep, and runs migration g (`b_migration_g.sql`), which drops NOT NULL from the two
-  class columns.
-- The third change drops those two columns, `runtime.session_activity(bigint)` and
-  `remote_control.channels.client_version` (`c_drops.sql`). The drops fail today, because these objects
-  still name the columns: the view `eval.turn_population_v`, the triggers
-  `trg_turn_facts_semantic_turn_sources_inserted` and `trg_turn_facts_semantic_turn_sources_reclassified`
-  on `memory.turn_facts`, the trigger `trg_rc_channels_row_changed_update` on `remote_control.channels`,
-  and the function `memory.seat_memory(uuid[])`. The second change must redefine each of them first.
+- The first change adds every object above and writes `memory.turn_facts.session_class` and
+  `session_class_rule` from the kind; its readers fell back to the stored class while a session's kind
+  was NULL or its rule `none`.
+- The second change (`20261214162601` to `20261214162606`) stops naming
+  `memory.turn_facts.session_class`, `session_class_rule`, `runtime.session_activity()` and
+  `remote_control.channels.client_version`. It drops NOT NULL from the two class columns; redefines
+  `eval.turn_population_v`, `memory.seat_memory(uuid[])`, the semantic wake triggers on
+  `memory.turn_facts` and `trg_rc_channels_row_changed_update` so none names them; and adds
+  `trg_sessions_semantic_turn_sources_kind`, which wakes the semantic worker when a session with genuine
+  turn facts gets an operator kind. The turn-facts upsert no longer writes the class, so new rows hold
+  NULL and rows written earlier keep their value until the drop. The sweep reads no `legacy_class`
+  evidence; `legacy_class` stays an allowed `kind_rule` because stored rows hold it. Every reader reads
+  `sessions.session_class_of(kind)` only.
+- The third change (#721) drops the two columns, `runtime.session_activity(bigint)` and
+  `remote_control.channels.client_version`. Its SQL is the test fixture
+  `crates/mike-base/src/store/persistence/session_state/release_pairs/c_drops.sql`, and
+  `release_schema_pairs` runs the second change's sweep, upsert, mail, roster and channel queries
+  against the schema it leaves.
 
 ### `sessions.session_goals`
 
@@ -4056,8 +4060,8 @@ on insert.
 | `checks_failed` | `INTEGER NOT NULL` | elements with a positive exit code |
 | `ended_on` | `TEXT NOT NULL` | how the non-sidecar text ends: `report`, `question`, `handback`, `promise_or_wait`, `other` or `none`; an input for judges and steerers, never a trigger |
 | `ended_on_version` | `TEXT NOT NULL` | `ended-on-v1` |
-| `session_class` | `TEXT NOT NULL` | `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`. Since #626 written from the session's kind (`sessions.session_class_of(kind)`), falling back to the class a binary from before #626 wrote; readers do the same. Dropped by #626's third change |
-| `session_class_rule` | `TEXT NOT NULL` | Since #626 the session's `kind_rule`; rows written by binaries from before #626 hold the name of the old classifier's rule that fired. Dropped by #626's third change |
+| `session_class` | `TEXT NULL` | No longer read or written (#626's second change); the session's kind decides the class through `sessions.session_class_of(kind)`. Rows written before it hold `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`. Dropped by #626's third change (#721) |
+| `session_class_rule` | `TEXT NULL` | No longer read or written (#626's second change); older rows hold the kind rule or the old classifier's rule. Dropped by #626's third change (#721) |
 
 **Indexes:** the primary key; `idx_turn_facts_session` on `(session_id, operator_turn_id)`;
 `idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`; `idx_turn_facts_built_at` on
@@ -4081,7 +4085,7 @@ and inserts its `config.feature_toggles` row with `operator_set = false`.
 | `steering_facts_version` | `SMALLINT NOT NULL DEFAULT 0` | 0 until computed; `mike dossier-backfill --stage steering-facts` recomputes rows below the current version |
 
 Every source is bounded by the as-of moment, and none reads a verdict or a label, so a replay at T sees only what existed at T.
-The session class stays in `session_class` / `session_class_rule` until #626's third change; the session's kind on `sessions.sessions` decides it. The class and its rule are returned by the REST view
+The session class is `sessions.session_class_of(kind)` of the session's kind on `sessions.sessions`, and its rule is the kind's `kind_rule`. The class and its rule are returned by the REST view
 `GET /api/sessions/{id}/turns/{turn_id}/steering-facts?as_of=`, which shows the computed facts next to the persisted row.
 
 ---
@@ -7889,7 +7893,8 @@ the `(no project)` sentinel.
 | `trg_wright_check_runs_row_changed` | `wright.check_runs` | AFTER INSERT; `20261120167900` | `proxy.row_changed`, table `wright_check_runs` |
 | `trg_wright_problems_row_changed`, `trg_wright_problems_row_changed_update` | `wright.problems` | AFTER INSERT; AFTER UPDATE OF `state`, `healthy_at` when either changed; `20261120167900` | `proxy.row_changed`, table `wright_problems` |
 | `trg_operator_turns_judge_queue_row_changed` | `memory.operator_turns` | AFTER UPDATE OF `judge_queued_at`, `judge_failure_reason`, `judge_next_attempt_at` when a turn is newly queued, or a queued turn's failure or backoff is cleared; one notice per transaction (constant payload); `20261120170500` | `proxy.row_changed`, table `judge_queue` |
-| `trg_turn_facts_semantic_turn_sources_inserted`, `trg_turn_facts_semantic_turn_sources_reclassified` | `memory.turn_facts` | AFTER INSERT when `prompt_kind = 'genuine'` and `session_class = 'operator'`; AFTER UPDATE OF `prompt_kind`, `session_class` when a row becomes one; one notice per transaction (constant payload); `20261120170510` | `proxy.row_changed`, table `semantic_turn_sources` |
+| `trg_turn_facts_semantic_turn_sources_inserted`, `trg_turn_facts_semantic_turn_sources_reclassified` | `memory.turn_facts` | AFTER INSERT when `prompt_kind = 'genuine'`; AFTER UPDATE OF `prompt_kind` when a row becomes genuine; the function notifies only when the session's kind maps to `operator`; one notice per transaction (constant payload); `20261120170510`, `20261214162603` | `proxy.row_changed`, table `semantic_turn_sources` |
+| `trg_sessions_semantic_turn_sources_kind` | `sessions.sessions` | AFTER UPDATE OF `kind` when the kind becomes one that maps to `operator`; the function notifies only when the session has a genuine `memory.turn_facts` row; `20261214162604` | `proxy.row_changed`, table `semantic_turn_sources` |
 | `trg_dossier_entries_thread_card_busy_inserted`, `trg_dossier_entries_thread_card_busy_updated`, `trg_turn_verdicts_thread_card_busy_inserted`, `trg_session_notes_thread_card_busy_written` | `memory.dossier_entries`, `memory.turn_verdicts`, `workspace.session_notes` | a promise inserted, or its `recorded_at` / `close_recorded_at` moved, or a live verdict inserted, for a session linked to a work thread; a decision or finding with a `thread:` tag written; one notice per transaction per table; `20261120170520`, `20261120170521`, `20261120170522` | `proxy.row_changed`, table `thread_card_busy_sources` |
 | `trg_session_goals_row_changed`, `trg_session_goals_row_changed_upd` | `sessions.session_goals` | AFTER INSERT OR DELETE; AFTER UPDATE OF `goal`, `next_steps`, `role`, `display_name`, `instructions` when one of them changed (a write that moves only `updated_at`, `set_by` or `goal_source` is silent); skipped when the session row is gone; `20261123110000` | `proxy.row_changed`, table `session_goals`, `session_id` the session's uuid |
 | `trg_sessions_session_goals_row_changed_delete` | `sessions.sessions` | AFTER DELETE (the goal row goes by cascade after the session row, so its own trigger cannot resolve the uuid); `20261123110000` | `proxy.row_changed`, table `session_goals`, `session_id` the deleted session's uuid |
