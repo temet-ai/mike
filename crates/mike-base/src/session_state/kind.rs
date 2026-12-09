@@ -63,10 +63,6 @@ impl SessionKind {
             SessionKind::Subagent => "subagent",
         }
     }
-
-    pub fn someone_types_into(self) -> bool {
-        matches!(self, SessionKind::Interactive | SessionKind::Unknown)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

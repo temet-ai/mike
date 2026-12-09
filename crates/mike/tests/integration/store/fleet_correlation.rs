@@ -43,6 +43,15 @@ async fn seed_registration(
     )
     .execute(pool)
     .await?;
+    sqlx::query(
+        "UPDATE workspace.session_registrations
+            SET registered_at = LEAST(lease_expires_at, COALESCE(released_at, lease_expires_at))
+                                - interval '15 minutes'
+          WHERE session_id = $1",
+    )
+    .bind(session_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -117,7 +126,7 @@ async fn fetch_fleet_nodes_window_excludes_ended_and_expired_registrations() -> 
         ended_id,
         project_id,
         Utc::now() + Duration::minutes(10),
-        Some(Utc::now() - Duration::hours(1)),
+        Some(Utc::now() - Duration::minutes(1)),
     )
     .await?;
 

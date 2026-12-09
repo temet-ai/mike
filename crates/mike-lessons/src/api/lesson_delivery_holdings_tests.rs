@@ -212,7 +212,14 @@ async fn for_prompt_reads_holdings_after_fresh_handle() -> anyhow::Result<()> {
     .bind(f.session)
     .execute(f.handle.pool())
     .await?;
-    let after = offered(&state, request(f.session, &[], false)).await?;
+    let mut after = offered(&state, request(f.session, &[], false)).await?;
+    for _ in 0..40 {
+        if ids(&after) == [first, second] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        after = offered(&state, request(f.session, &[], false)).await?;
+    }
     assert_eq!(
         ids(&after),
         [first, second],

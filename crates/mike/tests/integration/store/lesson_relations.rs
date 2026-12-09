@@ -404,7 +404,7 @@ async fn adjudicated_contradiction_supersedes_only_the_older_lesson() -> anyhow:
         eprintln!("MIKE_TEST_ADMIN_URL unset; skipping");
         return Ok(());
     };
-    let handle_db = factory.acquire_shared().await?;
+    let handle_db = factory.acquire_isolated().await?;
     let handle = handle_db.persist().await?;
     let lessons_db = handle.lessons();
     let pool = PgPoolOptions::new()

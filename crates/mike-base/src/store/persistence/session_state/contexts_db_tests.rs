@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, SubsecRound, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ struct Row {
 }
 
 fn base() -> DateTime<Utc> {
-    Utc::now() - Duration::hours(2)
+    (Utc::now() - Duration::hours(2)).trunc_subsecs(6)
 }
 
 fn at(base: DateTime<Utc>, minutes: i64, millis: i64) -> DateTime<Utc> {

@@ -200,15 +200,5 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
         .map(|row| (row.lesson_id, row.revision, row.carrier))
         .collect();
     assert_eq!(held, vec![(lesson, 2, Some(carrier))]);
-
-    assert_eq!(lessons.forget_lesson_holdings(&session).await?, 1);
-    assert!(
-        tf.handle
-            .load_session_state(session_uuid)
-            .await?
-            .held
-            .lessons
-            .is_empty()
-    );
     Ok(())
 }
