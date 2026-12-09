@@ -11,6 +11,7 @@ pub enum LlmCallOutcome {
     RefusedRate,
     RefusedSpend,
     SchemaError,
+    RefusedSessionCap,
 }
 
 impl LlmCallOutcome {
@@ -25,6 +26,7 @@ impl LlmCallOutcome {
             Self::RefusedCeiling => "refused_ceiling",
             Self::RefusedRate => "refused_rate",
             Self::RefusedSpend => "refused_spend",
+            Self::RefusedSessionCap => "refused_session_cap",
         }
     }
 }
@@ -173,6 +175,7 @@ pub struct LlmCallRecord {
     pub session_id: Option<i64>,
     pub steerer_id: Option<i64>,
     pub operator_turn_id: Option<i64>,
+    pub actor: Option<&'static str>,
     pub request_body: Option<serde_json::Value>,
     pub response_body: Option<serde_json::Value>,
 }
@@ -182,6 +185,27 @@ pub struct LlmCallContext {
     pub session_id: Option<i64>,
     pub steerer_id: Option<i64>,
     pub operator_turn_id: Option<i64>,
+    pub actor: Option<&'static str>,
+}
+
+impl LlmCallContext {
+    pub fn for_session(session_id: Option<i64>, actor: &'static str) -> Self {
+        Self {
+            session_id,
+            actor: Some(actor),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_turn(mut self, operator_turn_id: Option<i64>) -> Self {
+        self.operator_turn_id = operator_turn_id;
+        self
+    }
+
+    pub fn with_steerer(mut self, steerer_id: Option<i64>) -> Self {
+        self.steerer_id = steerer_id;
+        self
+    }
 }
 
 pub trait LlmUsageSink: Send + Sync {

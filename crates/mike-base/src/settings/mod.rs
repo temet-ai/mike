@@ -185,6 +185,8 @@ pub struct SettingsOverlay {
 
     pub llm_budget_side_call_share_pct: i64,
 
+    pub session_actors_daily_call_cap: i64,
+
     pub decisions_model: String,
     pub decisions_timeout_ms: i64,
     pub decisions_turn_guard_mode: String,
@@ -279,6 +281,7 @@ impl Default for SettingsOverlay {
             llm_budget_other_share_pct: 5,
             llm_budget_decision_share_pct: 5,
             llm_budget_side_call_share_pct: 5,
+            session_actors_daily_call_cap: crate::session_state::actors::DEFAULT_DAILY_CALL_CAP,
             decisions_model: meta_decisions::DEFAULT_MODEL.to_owned(),
             decisions_timeout_ms: meta_decisions::DEFAULT_TIMEOUT_MS,
             decisions_turn_guard_mode: "on".to_owned(),

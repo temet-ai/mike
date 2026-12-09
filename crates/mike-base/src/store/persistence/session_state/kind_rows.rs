@@ -16,10 +16,10 @@ pub(super) async fn genuine_turn_row(
             (operator_turn_id, session_id, builder_version, built_at, max_request_id,
              prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
              text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
-             ended_on_version)
+             ended_on_version, next_genuine_request_id)
          SELECT t.id, t.session_id, 'test', now(), t.start_request_id, 'genuine', 'genuine',
-                'none_session_settled', 'none_session_settled', 0, 0, false, false,
-                'next_prompt', 'none', 'test'
+                'resolved', 'resolved', 0, 0, false, false,
+                'next_prompt', 'none', 'test', t.start_request_id
            FROM memory.operator_turns t
           WHERE t.session_id = $1
           ORDER BY t.id DESC

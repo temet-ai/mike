@@ -56,7 +56,29 @@ pub fn entries() -> Vec<SettingMeta> {
             5,
             "Guaranteed share of the rate, call and daily spend ceilings for side calls: the roster bookkeeping and plain-words conditions that fall back from the local model to OpenRouter or Claude. At 0, when the other shares add up to 100 or more, every fallback is refused and side calls run on the local model alone. The spend ceiling counts only OpenRouter dollars; Claude and Codex calls use the call limits alone.",
         ),
+        daily_call_cap_entry(),
     ]
+}
+
+fn daily_call_cap_entry() -> SettingMeta {
+    SettingMeta {
+        key: "session_actors.daily_call_cap",
+        group: "LLM budget",
+        kind: SettingKind::Int,
+        scope: SettingScope::Global,
+        applies: SettingApplies::NextCycle,
+        default: serde_json::Value::Number(serde_json::Number::from(
+            crate::session_state::actors::DEFAULT_DAILY_CALL_CAP,
+        )),
+        label: "Model calls per session per day",
+        description: "The most model calls mike makes for one session in 24 hours, counted over every part that acts on a session: the judges, lesson supply, the who-wrote-this check, the steerers and turn guard, the roster side call and the other decision points. A session at the limit gets no new call from any of them until its count falls; lessons and blocks it already holds stay as they are. Rejudge and evaluation runs judge history on purpose and are not limited by it.",
+        min_i64: Some(1),
+        max_i64: Some(100_000),
+        min_f64: None,
+        max_f64: None,
+        max_len: None,
+        enum_variants: None,
+    }
 }
 
 fn share_entry(
