@@ -465,8 +465,14 @@ table capture writes continuously sets its own short `lock_timeout` (`SET LOCAL 
 | `mailbox_redelivery_backoff_cap_secs` | `MIKE_MAILBOX_REDELIVERY_BACKOFF_CAP_SECS` | `900` |
 | `mailbox_delivery_ttl_minutes` | `MIKE_MAILBOX_DELIVERY_TTL_MINUTES` | `60` |
 | `mailbox_max_deliveries_per_turn` | `MIKE_MAILBOX_MAX_DELIVERIES_PER_TURN` | `5` |
+| `mailbox_send_answer_ms` | `MIKE_MAILBOX_SEND_ANSWER_MS` | `100` |
 | `mailbox_reject_send_to_ended_session` | `MIKE_MAILBOX_REJECT_SEND_TO_ENDED_SESSION` | `true` |
 | `workspace_reap_interval_secs` | `MIKE_WORKSPACE_REAP_INTERVAL_SECS` | `120` |
+
+`mailbox_send_answer_ms` is how long `POST /api/sessions/{id}/message` waits for the mail writer
+before it answers `201` with a predicted `delivery_state`. The writer still finishes the send; a
+refusal it reaches after that answer (an unknown recipient or thread) is logged and recorded in
+`mailbox.failed_sends`, not returned.
 
 ### Launch
 

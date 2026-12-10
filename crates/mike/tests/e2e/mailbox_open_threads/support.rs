@@ -20,7 +20,10 @@ pub(super) async fn boot_proxy(
     let toml_path = tmp.path().join("config.toml");
     std::fs::write(
         &toml_path,
-        format!("persist_enabled = true\ndatabase_url = \"{database_url}\"\n"),
+        format!(
+            "persist_enabled = true\ndatabase_url = \"{database_url}\"\nmailbox_send_answer_ms = {}\n",
+            crate::db_helpers::MAIL_WRITER_ANSWER_MS
+        ),
     )?;
 
     let base = figment::Figment::from(figment::providers::Serialized::defaults(

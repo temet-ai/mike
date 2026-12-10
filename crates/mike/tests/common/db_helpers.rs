@@ -7,6 +7,9 @@ use tokio_util::sync::CancellationToken;
 pub(crate) use crate::test_db::{TestDb, TestDbHandle};
 
 #[allow(dead_code)]
+pub const MAIL_WRITER_ANSWER_MS: u64 = 60_000;
+
+#[allow(dead_code)]
 pub struct ProxyWithDb {
     pub proxy_url: String,
     pub inspect_url: String,
@@ -166,7 +169,10 @@ pub async fn start_proxy_with_db_at_composed(
     serve_config(config).await
 }
 
-async fn serve_config(config: ProxyConfig) -> anyhow::Result<(String, String, CancellationToken)> {
+async fn serve_config(
+    mut config: ProxyConfig,
+) -> anyhow::Result<(String, String, CancellationToken)> {
+    config.mailbox_send_answer_ms = MAIL_WRITER_ANSWER_MS;
     let state = AppState::new(config).await?;
     let shutdown = state.shutdown();
 

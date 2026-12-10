@@ -22,6 +22,7 @@ use crate::store::persistence::launch::{LaunchSurfaceRefs, NewLaunch, NewRun};
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
 
 const CHECKOUT: &str = "/tmp/mail-fleet";
+const PATIENT_MS: u64 = 60_000;
 
 mod closed_delivery;
 mod wake_hold;
@@ -58,6 +59,7 @@ impl Env {
             "--database-url",
             &db.database_url,
         ])?;
+        patient(&mut config);
         if let Some(url) = jev_base_url {
             config.set_openrouter_base_url(url.to_owned());
             config.set_openrouter_api_key("sk-test".to_owned());
@@ -174,6 +176,17 @@ impl Env {
         toggles.change_record_tail = on;
         self.state.feature_toggle_overlay.store(Arc::new(toggles));
     }
+}
+
+fn patient(config: &mut ProxyConfig) {
+    config.mailbox_send_answer_ms = PATIENT_MS;
+    let pools = &mut config.db_pool;
+    pools.capture_acquire_timeout_ms = PATIENT_MS;
+    pools.capture_statement_timeout_ms = PATIENT_MS;
+    pools.interactive_acquire_timeout_ms = PATIENT_MS;
+    pools.interactive_statement_timeout_ms = PATIENT_MS;
+    pools.background_acquire_timeout_ms = PATIENT_MS;
+    pools.background_statement_timeout_ms = PATIENT_MS;
 }
 
 async fn read(result: Result<Response, Response>) -> (StatusCode, Value) {
