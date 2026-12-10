@@ -1,22 +1,22 @@
 # mike user guide
 
-mike sits between Claude Code and Anthropic. It captures traffic routed through it for inspection in your browser. Optional features can change what is sent: lessons from earlier sessions, a nudge when a session drifts, a rewrite of the system prompt. You use it to see exactly what Claude Code did, to find a past turn again, and to stop correcting the same mistake twice.
+mike captures model traffic routed through it so you can inspect sessions and find earlier work. It supports Claude Code and, on newer builds from `main`, [OpenAI Codex](codex.md). The clients share the Sessions view but use different launch and capture paths. Features such as Claude Code mods and system-prompt filter rules are client-specific.
 
 This guide is for someone who has just installed mike. It follows one fictional example throughout. You are rewriting the install page of a small website in `~/projects/site`, in a Claude Code session named `docs` with the goal "Rewrite the install page". Halfway through you tell Claude: "Put Homebrew first on the install page." The pages show where that one correction appears: in the session's timeline, in a search, as a lesson, in a later session, and under a steerer or a filter rule.
 
 ## Why use mike
 
-- **Read what Claude Code actually sent.** Open a session and step through it turn by turn: the system prompt, your messages, tool results and the streamed answer.
-- **Find an earlier turn.** Search retained session history for the text in a request or an answer, in the browser or from inside Claude Code.
+- **Read what a captured session sent.** Open a session and step through it turn by turn: the system prompt, your messages, tool results and the streamed answer.
+- **Find an earlier turn.** Search retained session history for the text in a request or an answer, in the browser or from a session connected to `mike-mcp`.
 - **Keep a correction.** mike can turn "Put Homebrew first on the install page" into a lesson and offer it to the next session that needs it.
 - **Catch drift and weak answers.** Responses that claim something they did not check, shift blame or skip the work are flagged. Optional steerers watch a session and send a correction when it wanders from its goal.
 - **Run several sessions towards one goal.** Start Claude Code sessions from mike, see the messages between them, and follow a fleet in one place.
 
 ## Before you start
 
-**A fresh configuration forwards to Anthropic without optional rewrites or background model calls.** Durable captures go to the configured PostgreSQL server, which can be on another machine. Trial session history stays in memory and is lost when mike stops; limits can evict it sooner. Optional features can send additional context to configured services. The **Watch only** preset restores feature-toggle defaults and disables session-lessons delivery, not every existing setting or filter rule. Review [preset scope](setup.md#choose-features) before applying it to an existing installation. [Settings](settings.md) lists the switches. [Privacy](privacy.md) says what each one sends and where.
+**Routed session traffic goes to the client’s provider: Anthropic or OpenAI.** Durable captures go to the configured PostgreSQL server, which can be on another machine. Trial session history stays in memory and is lost when mike stops; limits can evict it sooner. Optional features can send additional context to configured services. The **Watch only** preset restores feature-toggle defaults and disables session-lessons delivery, not every existing setting or filter rule. Review [preset scope](setup.md#choose-features) before applying it to an existing installation. [Settings](settings.md) lists the switches. [Privacy](privacy.md) says what each one sends and where.
 
-**mike has no general login or multi-user isolation.** Local programs can read captures, change ordinary settings and start Claude Code sessions. Specific token-protected operations do not isolate one user from another. Install mike only on a computer that nobody else uses, and keep it on the local address it starts with. [Privacy](privacy.md) explains what that means in practice.
+**mike has no general login or multi-user isolation.** Local programs can read captures, change ordinary settings and start sessions. Specific token-protected operations do not isolate one user from another. Install mike only on a computer that nobody else uses, and keep it on the local address it starts with. [Privacy](privacy.md) explains what that means in practice.
 
 Captures can hold your code, tool output, prompts and secrets. Treat the database and its
 backups like the project folders themselves. Capture is not guaranteed complete: routing,
@@ -40,7 +40,7 @@ As checked on 19 November 2026, the newest published release is
 
 Check `mike --version` and `mike-mcp --version` before following a feature-specific path.
 The installation examples select alpha.5. The basic setup and MCP commands also exist in
-that tag, but reranking and the `unrecorded_captures` health ledger were added afterwards;
+that tag, but the Codex capture and launcher path, reranking, and the `unrecorded_captures` health ledger were added afterwards;
 the relevant pages mark those differences. Do not expect those controls in alpha.5 or
 add newer configuration keys to it. For the original release documentation, use the
 [guide at the alpha.5 tag](https://github.com/temet-ai/mike/tree/v0.1.0-alpha.5/docs/user-guide).
@@ -49,8 +49,8 @@ This is a source comparison, not a claim that every journey has been exercised o
 ## Where to start
 
 1. [Install mike](install.md) with Homebrew, mise or an archive.
-2. [Set mike up](setup.md): choose where history is kept, register Claude Code and pick the features you want.
-3. [Capture your first session](quickstart.md) and open it in the browser.
+2. [Set mike up](setup.md): choose where history is kept and which features you want.
+3. Pick your client: [Claude Code quickstart](quickstart.md) or [Codex setup and first capture](codex.md#connect-codex). Codex requires a newer build than alpha.5.
 4. [Find a page](pages.md) when you want the guide for a screen or a command.
 
 ## Choose your next path
@@ -96,7 +96,7 @@ from beginning to end.
 **Work with sessions**
 
 - [MCP](mcp.md): let Claude Code query what mike has captured.
-- [Start and manage sessions](sessions.md): open Claude Code sessions from mike.
+- [Start and manage sessions](sessions.md): choose a terminal backend and open a Claude Code or Codex session.
 - [Work threads](threads.md): keep work going across sessions.
 - [Mods](mods.md): the panes and buttons mike adds inside Claude Code.
 - [Codex sessions](codex.md): what mike sees of OpenAI Codex, and how to connect it.
