@@ -90,7 +90,7 @@
 						<div class="mt-dim">{m.host_name}</div>
 					{/if}
 				</DataTable.DataTableCell>
-				<DataTable.DataTableCell>
+				<DataTable.DataTableCell class="mt-nowrap">
 					{#if m.up}
 						<StatusMark tone="success" icon={CircleCheck} label="up" />
 					{:else}
@@ -123,7 +123,7 @@
 					{/if}
 					{#if m.behind}
 						<span
-							class="mt-dim mt-warn"
+							class="mt-dim mt-warn mt-under"
 							title="A newer build is running; this machine holds no worker role until it runs that build"
 						>
 							behind
@@ -265,6 +265,10 @@
 	}
 	.mt-nowrap {
 		white-space: nowrap;
+	}
+	.mt-under {
+		display: block;
+		margin-left: 0;
 	}
 	.mt-none {
 		color: var(--text-3);
