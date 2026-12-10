@@ -201,6 +201,9 @@ async fn lesson_supply_calls_jev_held_when_the_decider_holds_every_lesson() -> a
         Some(server.uri()),
         None,
     )?);
+    state
+        .steerer_openrouter_key
+        .store(Arc::new(Some(secrecy::SecretString::new("sk-test".into()))));
     let mut toggles = (*state.in_force.toggles()).clone();
     toggles.decisions = true;
     state.in_force.set_toggles(toggles);
