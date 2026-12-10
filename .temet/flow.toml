@@ -81,9 +81,13 @@ brief = """
 Judge the pull request against the approved plan and the issue's done-when, as your role file \
 says. Send it back only for a reason your role file lists; everything else is advice."""
 
+# A pull request merges only once it compiles on top of main as it is now, offline against the
+# committed sqlx cache: two pull requests that each passed CI alone can break main together
+# (#563 and #465 edited one query on 10 Dec 2026 and left it with no cache entry).
 [[stage]]
 name = "merge"
 merge = "squash"
+check = "SQLX_OFFLINE=true nice -n 19 scripts/cx check --workspace --all-targets"
 
 # After the merge, deploy the merged commit to omit, the Mac, deus, infra and ha and wait until
 # each one's /api/health reports it (#745). temet-work runs a `run` stage once
