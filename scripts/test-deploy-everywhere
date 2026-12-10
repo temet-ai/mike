@@ -23,7 +23,8 @@ for tool in git jq; do
     fi
 done
 
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/deploy-everywhere-test.XXXXXX")"
+tmp="${TMPDIR:-/tmp}"
+scratch="$(mktemp -d "${tmp%/}/deploy-everywhere-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$scratch/gitconfig" HOME="$scratch/home"
@@ -111,10 +112,10 @@ line() { printf '%s\n' "$2" | grep -E "^$1 "; }
 setup dry
 out="$(run --dry-run "$B")"
 eq "dry run: exits 0" 0 "$?"
-has "dry run: omit pulls the checkout and runs start-proxy.sh" \
-    "omit:  git -C $co pull -q --ff-only origin main && $co/scripts/start-proxy.sh" "$out"
+has "dry run: omit fast-forwards the checkout and runs start-proxy.sh" \
+    "omit:  git -C $co fetch -q origin main && git -C $co merge -q --ff-only origin/main && $co/scripts/start-proxy.sh" "$out"
 has "dry run: the Mac runs deploy-proxy.sh --release over ssh" \
-    "mac:   ssh mac 'cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release'" "$out"
+    "mac:   ssh mac 'cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release'" "$out"
 has "dry run: deus, infra and ha get deploy-infra with the sha" "deus, infra, ha:  (cd $co && scripts/deploy-infra --sha $B)" "$out"
 has "dry run: the wait names the short sha" "report ${B:0:9} or a later commit" "$out"
 eq "dry run: no stub and no fake step was called" "" "$(calls)"
@@ -131,7 +132,7 @@ done
 has "all on: the last line names all five" "omit, mac, deus, infra and ha run ${B:0:9} or a later commit" "$(printf '%s\n' "$out" | tail -n 1)"
 eq "all on: start-proxy.sh ran once" 1 "$(count start-proxy)"
 eq "all on: deploy-infra was asked for B" "deploy-infra --sha $B" "$(grep '^deploy-infra' "$STUB/calls")"
-has "all on: the Mac deploy ran over ssh" "ssh mac cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release" "$(calls)"
+has "all on: the Mac deploy ran over ssh" "ssh mac cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release" "$(calls)"
 eq "all on: omit's checkout was pulled to origin/main" "$C" "$(git -C "$co" rev-parse HEAD)"
 eq "all on: omit's start-proxy.sh ran before the Mac and deploy-infra" "start-proxy" "$(head -n 1 "$STUB/calls")"
 

@@ -61,8 +61,10 @@ fi
 names=(omit mac deus infra ha)
 health_url="http://127.0.0.1:9989/api/health"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
-omit_cmd="git -C $checkout pull -q --ff-only origin main && $checkout/scripts/start-proxy.sh"
-mac_cmd="cd ~/projects/temet/mike && git pull -q --ff-only origin main && ./scripts/deploy-proxy.sh --release"
+# Fetch, then fast-forward: unlike `git pull` (which rebases here), a merge leaves a local
+# edit to a file the commits do not touch in place.
+omit_cmd="git -C $checkout fetch -q origin main && git -C $checkout merge -q --ff-only origin/main && $checkout/scripts/start-proxy.sh"
+mac_cmd="cd ~/projects/temet/mike && git fetch -q origin main && git merge -q --ff-only origin/main && ./scripts/deploy-proxy.sh --release"
 infra_cmd="(cd $checkout && scripts/deploy-infra --sha $sha)"
 lock_pattern='lock timeout|55P03'
 
@@ -127,8 +129,8 @@ lock_timed_out() {
   [ -f "$smoke" ] && [ "$smoke" -nt "$logs/omit.mark" ] && grep -Eq "$lock_pattern" "$smoke"
 }
 echo "==> omit: pulling $checkout and running scripts/start-proxy.sh"
-if ! git -C "$checkout" pull -q --ff-only origin main >"$logs/omit.log" 2>&1; then
-  state[0]=failed why[0]="git pull in $checkout failed: $(tail -n 1 "$logs/omit.log")"
+if ! { git -C "$checkout" fetch -q origin main && git -C "$checkout" merge -q --ff-only origin/main; } >"$logs/omit.log" 2>&1; then
+  state[0]=failed why[0]="fast-forward of $checkout to origin/main failed: $(tail -n 1 "$logs/omit.log")"
 else
   if omit_once; then
     state[0]=deployed
