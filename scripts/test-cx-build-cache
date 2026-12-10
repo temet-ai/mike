@@ -202,6 +202,33 @@ rc=$?
   && chk pass "an unknown MIKE_BUILD_CACHE is an error" \
   || chk fail "an unknown MIKE_BUILD_CACHE is an error (rc $rc)"
 
+# The store sits on the checkout's filesystem, so mbx links instead of copying.
+store="$(HOME="$T/home" bash -c "source '$script_dir/lib/preflight-toolchain.sh'; cx_mbx_store_dir '$root'" 2>&1)"
+[[ "$store" == "$T/home/.cache/mike-mbx" || "$(stat -c %d "$T" 2>/dev/null || stat -f %d "$T")" != "$(stat -c %d "$root" 2>/dev/null || stat -f %d "$root")" ]] \
+  && chk pass "the store is ~/.cache/mike-mbx when that is on the checkout's filesystem" \
+  || chk fail "the store is ~/.cache/mike-mbx when that is on the checkout's filesystem ($store)"
+main="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")"
+store="$(HOME="$T/home" bash -c "source '$script_dir/lib/preflight-toolchain.sh'
+  cx_device() { [[ \"\$1\" == '$T/home'* ]] && echo 1 || echo 2; }
+  cx_mbx_store_dir '$root'" 2>&1)"
+[[ "$store" == "$main/.mbx-store" ]] \
+  && chk pass "the store is .mbx-store in the main checkout when ~/.cache is on another filesystem" \
+  || chk fail "the store is .mbx-store in the main checkout when ~/.cache is on another filesystem ($store)"
+out="$(plain MBX_BIN="$fake" MBX_CACHE_DIR="$T/store" bash -c "source '$script_dir/lib/preflight-toolchain.sh'
+  prepare_mbx_build_cache '$root' target/mbx-a && echo \"\$MBX_CACHE_DIR\"" 2>&1 | tail -1)"
+[[ "$out" == "$T/store" ]] \
+  && chk pass "a set MBX_CACHE_DIR is kept" \
+  || chk fail "a set MBX_CACHE_DIR is kept ($out)"
+
+# Build directories of ended sessions are removed; the current one and deploy ones stay.
+tgt="$T/prune/target"
+for s in mbx-old mbx-deploy mbx-recent mbx-mine; do mkdir -p "$tgt/$s/debug/build/x"; touch "$tgt/$s/debug/build/x/f"; done
+find "$tgt/mbx-old" "$tgt/mbx-deploy" -exec touch -t 202001010000 {} +
+bash -c "source '$script_dir/lib/preflight-toolchain.sh'; cx_prune_stale_mbx_slots '$tgt/mbx-mine'" 2>/dev/null
+[[ ! -e "$tgt/mbx-old" && -d "$tgt/mbx-deploy" && -d "$tgt/mbx-recent" && -f "$tgt/mbx-mine/.cx-used" ]] \
+  && chk pass "a session directory unused for six hours is removed; recent, deploy and the current one stay" \
+  || chk fail "a session directory unused for six hours is removed; recent, deploy and the current one stay ($(ls -a "$tgt" | tr '\n' ' '))"
+
 if [[ $fail -eq 0 ]]; then echo "CX-BUILD-CACHE: PASS"; exit 0; fi
 echo "CX-BUILD-CACHE: FAIL"
 exit 1

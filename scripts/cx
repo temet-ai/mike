@@ -152,6 +152,11 @@ cx_sweep() {
 
 # A clean checkout has no target folder yet, and the free-space read needs one.
 mkdir -p "$CARGO_TARGET_DIR"
+# Each session builds in its own target/mbx-<session>; the ones beside it that no build
+# has touched for six hours belong to sessions that have ended, and are removed.
+if [[ "$CX_CACHE_MODE" == mbx && -n "${CX_MBX_AUTO_SLOT:-}" ]]; then
+  cx_prune_stale_mbx_slots "$CARGO_TARGET_DIR"
+fi
 free_gb="$(guard_free_gb)"
 if [[ -n "$free_gb" ]] && (( free_gb < DISK_FLOOR_GB )); then
   cx_sweep "${free_gb}G free, floor ${DISK_FLOOR_GB}G"

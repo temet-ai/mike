@@ -229,6 +229,56 @@ cx_mbx_slot() {
   printf 'mbx-%s\n' "${id:-default}"
 }
 
+# cx_prune_stale_mbx_slots <build_dir>: stamps <build_dir> as used now, then removes
+# the other mbx-* build directories beside it in which nothing has changed for
+# CX_MBX_SLOT_MAX_AGE_MIN minutes (default 360). A session builds only in its own
+# directory, so a worktree that many sessions have worked in otherwise keeps one full
+# build per session. mbx-deploy* directories stay. Each stale directory is renamed
+# first, so no build can start in it, and deleted in the background.
+cx_prune_stale_mbx_slots() {
+  local dir="$1" parent age="${CX_MBX_SLOT_MAX_AGE_MIN:-360}" slot name gone
+  parent="$(dirname "$dir")"
+  mkdir -p "$dir" && touch "$dir/.cx-used"
+  for slot in "$parent"/mbx-* "$parent"/.mbx-stale-*; do
+    [[ -d "$slot" && "$slot" != "$dir" ]] || continue
+    name="$(basename "$slot")"
+    [[ "$name" == mbx-deploy* ]] && continue
+    if [[ "$name" == mbx-* ]]; then
+      [[ -n "$(find "$slot" -maxdepth 4 -mmin "-$age" -print 2>/dev/null | head -1)" ]] && continue
+      gone="$parent/.mbx-stale-$name-$$"
+      mv "$slot" "$gone" 2>/dev/null || continue
+    else
+      gone="$slot"
+    fi
+    echo "cx: removing $name, a build directory unused for ${age} minutes" >&2
+    nohup rm -rf "$gone" >/dev/null 2>&1 &
+  done
+  return 0
+}
+
+# cx_device <path>: the device number of the filesystem that holds <path>.
+cx_device() {
+  stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null
+}
+
+# cx_mbx_store_dir <repo_root>: where mbx keeps its store for this checkout. mbx restores
+# by hard link or clone only within one filesystem and copies every byte across two, so
+# the store is ~/.cache/mike-mbx when that is on the checkout's filesystem, else
+# .mbx-store in the main checkout when that is, else ~/.cache/mike-mbx.
+cx_mbx_store_dir() {
+  local root="$1" home_cache="$HOME/.cache" main root_dev
+  mkdir -p "$home_cache"
+  root_dev="$(cx_device "$root")"
+  if [[ -n "$root_dev" && "$root_dev" != "$(cx_device "$home_cache")" ]]; then
+    main="$(dirname "$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")"
+    if [[ "$main" != . && "$(cx_device "$main")" == "$root_dev" ]]; then
+      printf '%s\n' "$main/.mbx-store"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$home_cache/mike-mbx"
+}
+
 # select_build_cache <repo_root> <named_target_dir> <subcommand>
 # Decides whether scripts/cx runs cargo or mbx. Sets CX_CACHE_MODE to mbx or
 # cargo and, for mbx, CX_MBX_TARGET to the build directory. Returns non-zero
@@ -243,6 +293,7 @@ select_build_cache() {
   local root="$1" named="$2" sub="$3" dir="" in_mbx=0
   CX_CACHE_MODE=cargo
   CX_MBX_TARGET=""
+  CX_MBX_AUTO_SLOT=""
   if [[ -n "$named" ]]; then
     dir="$named"
     [[ "$dir" == /* ]] || dir="$root/$dir"
@@ -264,7 +315,12 @@ select_build_cache() {
         ! [[ "$sub" == build && "${MIKE_BUILD_IDENTITY:-}" == git ]] &&
         { [[ -z "$named" || "$dir" == "$root/target" ]] || (( in_mbx )); }; then
         CX_CACHE_MODE=mbx
-        if (( in_mbx )); then CX_MBX_TARGET="$dir"; else CX_MBX_TARGET="$root/target/$(cx_mbx_slot)"; fi
+        if (( in_mbx )); then
+          CX_MBX_TARGET="$dir"
+        else
+          CX_MBX_TARGET="$root/target/$(cx_mbx_slot)"
+          CX_MBX_AUTO_SLOT=1
+        fi
         return 0
       fi
       ;;
@@ -308,7 +364,7 @@ prepare_mbx_build_cache() {
   fi
 
   export MBX_BIN="$bin"
-  export MBX_CACHE_DIR="${MBX_CACHE_DIR:-$HOME/.cache/mike-mbx}"
+  export MBX_CACHE_DIR="${MBX_CACHE_DIR:-$(cx_mbx_store_dir "$root")}"
   export MBX_TARGET_VIEWS=0 MBX_TARGET_SEED=0
   # mbx's own collection stays on (gc.auto, hourly, inside a build): it keeps the store to
   # gc.max_size and frees more when the disk drops below gc.min_free_size. With it off the
