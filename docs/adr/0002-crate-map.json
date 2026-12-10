@@ -774,6 +774,7 @@
    "memory.search_grades": "knowledge",
    "memory.search_tuning_passes": "knowledge",
    "memory.search_tuning_runs": "knowledge",
+   "memory.seat_memory_dirty": "launch",
    "memory.seat_memory_items": "launch",
    "memory.semantic_embedders": "knowledge",
    "memory.semantic_floors": "knowledge",

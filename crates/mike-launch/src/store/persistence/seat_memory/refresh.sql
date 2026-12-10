@@ -1,8 +1,13 @@
-WITH seat_projects AS (
-    SELECT DISTINCT s.project_id
+WITH claimed AS (
+    DELETE FROM memory.seat_memory_dirty RETURNING project_id
+), seats AS MATERIALIZED (
+    SELECT DISTINCT l.session_uuid, s.project_id
       FROM launch.launches l
       JOIN sessions.sessions s ON s.session_uuid = l.session_uuid
-     WHERE s.project_id IS NOT NULL
+      LEFT JOIN claimed c ON c.project_id = s.project_id
+     WHERE $1::boolean OR c.project_id IS NOT NULL
+), seat_projects AS (
+    SELECT DISTINCT project_id FROM seats
 ), fresh AS MATERIALIZED (
     SELECT DISTINCT ON (sm.project_id, sm.item_kind, sm.source_ref, sm.session_uuid) sm.*
       FROM seat_projects p
@@ -36,11 +41,19 @@ WITH seat_projects AS (
            repeat_count = EXCLUDED.repeat_count, report_filed = EXCLUDED.report_filed,
            verdict_accepted = EXCLUDED.verdict_accepted, refreshed_at = now()
     RETURNING 1
+), stale AS (
+    SELECT i.project_id, i.item_kind, i.source_ref, i.session_uuid
+      FROM memory.seat_memory_items i
+      LEFT JOIN seats s ON s.session_uuid = i.session_uuid
+      LEFT JOIN fresh f
+        ON f.project_id = i.project_id AND f.item_kind = i.item_kind
+       AND f.source_ref = i.source_ref AND f.session_uuid = i.session_uuid
+     WHERE ($1::boolean OR s.session_uuid IS NOT NULL) AND f.project_id IS NULL
 ), removed AS (
     DELETE FROM memory.seat_memory_items i
-     WHERE NOT EXISTS (SELECT 1 FROM fresh f
-                        WHERE f.project_id = i.project_id AND f.item_kind = i.item_kind
-                          AND f.source_ref = i.source_ref AND f.session_uuid = i.session_uuid)
+     USING stale x
+     WHERE i.project_id = x.project_id AND i.item_kind = x.item_kind
+       AND i.source_ref = x.source_ref AND i.session_uuid = x.session_uuid
     RETURNING 1
 )
 SELECT (SELECT count(*) FROM fresh) AS "items!",

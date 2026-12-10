@@ -2,6 +2,7 @@ use mike::store::persistence::PersistHandle;
 use mike::store::persistence::knowledge_repo::KnowledgePersist as _;
 use mike::store::persistence::launch_repo::LaunchPersist as _;
 use mike::store::persistence::project_knowledge::KnowledgeQuery;
+use mike::store::persistence::seat_memory::SeatMemoryScope;
 use mike::store::test_support::{TestDb, TestDbHandle};
 use serde_json::Value;
 
@@ -22,7 +23,10 @@ async fn indexed() -> anyhow::Result<Option<Indexed>> {
     let db = factory.acquire_isolated().await?;
     let handle = PersistHandle::connect(&db.database_url).await?;
     let scenario = build(handle.pool()).await?;
-    handle.launch().refresh_seat_memory_items().await?;
+    handle
+        .launch()
+        .refresh_seat_memory_items(SeatMemoryScope::AllProjects)
+        .await?;
     let project: String =
         sqlx::query_scalar("SELECT project_uuid::text FROM projects.projects WHERE id = $1")
             .bind(scenario.project_id)
@@ -157,7 +161,11 @@ async fn seat_memory_refresh_with_nothing_changed_writes_nothing() -> anyhow::Re
     let Some(fx) = indexed().await? else {
         return Ok(());
     };
-    let again = fx.handle.launch().refresh_seat_memory_items().await?;
+    let again = fx
+        .handle
+        .launch()
+        .refresh_seat_memory_items(SeatMemoryScope::AllProjects)
+        .await?;
     assert!(again.items > 0);
     assert_eq!((again.written, again.removed), (0, 0));
     finish(fx).await

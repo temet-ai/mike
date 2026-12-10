@@ -3075,9 +3075,30 @@ Columns: the function's output (`item_kind`, `source_ref`, `session_uuid`, `sess
 **Primary key:** `(project_id, item_kind, source_ref, session_uuid)`. **Indexes:**
 `idx_seat_memory_items_search_tsv` (GIN on `search_tsv`).
 
-The same migration adds the `seat_memory_sources` row of `memory.change_generations`, bumped once
-per statement by `AFTER INSERT … FOR EACH STATEMENT` triggers on `launch.launches`,
-`launch.fleet_events` and `mailbox.messages`, and the `seat_memory_index` toggle key.
+The same migration adds the `seat_memory_sources` row of `memory.change_generations` and the
+`seat_memory_index` toggle key. Since `20261118050000_seat_memory_dirty_projects.sql` the
+generation moves only when a source insert marks a project in `memory.seat_memory_dirty` (below).
+
+---
+
+### `memory.seat_memory_dirty`
+
+Added in `20261118050000_seat_memory_dirty_projects.sql`. The projects whose seat sources changed
+since the `seat_memory_index` worker last rebuilt them. `project_id` (PK, FK →
+`projects.projects`, cascade), `marked_at`. Statement-level `AFTER INSERT` triggers with transition
+tables mark it through `memory.mark_seat_memory_dirty(bigint[])`, which bumps
+`seat_memory_sources` only when it marked a project not already marked:
+
+| Source | Projects marked |
+|---|---|
+| `launch.launches` | the launched session's project |
+| `launch.fleet_events` (`report_filed`, `verdict_recorded`, or carrying a `task`) | every session launched in the event's run, and the event's session |
+| `mailbox.messages` | the recipient's and the sender's project, each only when that session has a launch with a `run_id`; mail between sessions never launched into a run marks nothing |
+
+`seat_memory/refresh.sql` claims the set with `DELETE … RETURNING` in the statement that rebuilds
+it: with `$1 = false` it rebuilds only the claimed projects and removes only items of their seat
+sessions; with `$1 = true` (the worker's first pass after taking the lease, then every 30 minutes)
+it rebuilds every project with a launch, as before.
 
 ---
 

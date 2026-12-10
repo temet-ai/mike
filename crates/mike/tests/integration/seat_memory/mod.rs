@@ -1,3 +1,4 @@
+mod dirty;
 mod fixture;
 mod scenario;
 mod search;

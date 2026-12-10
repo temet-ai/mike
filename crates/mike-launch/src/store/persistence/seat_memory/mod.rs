@@ -7,6 +7,12 @@ pub struct SeatMemoryRefresh {
     pub removed: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatMemoryScope {
+    DirtyProjects,
+    AllProjects,
+}
+
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn seat_memory_generation(self) -> Result<i64, PersistError> {
         crate::metrics::time_db("seat_memory_generation", async move {
@@ -22,11 +28,18 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
-    pub async fn refresh_seat_memory_items(self) -> Result<SeatMemoryRefresh, PersistError> {
+    pub async fn refresh_seat_memory_items(
+        self,
+        scope: SeatMemoryScope,
+    ) -> Result<SeatMemoryRefresh, PersistError> {
+        let all_projects = scope == SeatMemoryScope::AllProjects;
         crate::metrics::time_db("refresh_seat_memory_items", async move {
-            let row = sqlx::query_file!("src/store/persistence/seat_memory/refresh.sql")
-                .fetch_one(self.pool())
-                .await?;
+            let row = sqlx::query_file!(
+                "src/store/persistence/seat_memory/refresh.sql",
+                all_projects
+            )
+            .fetch_one(self.pool())
+            .await?;
             Ok(SeatMemoryRefresh {
                 items: row.items,
                 written: row.written,

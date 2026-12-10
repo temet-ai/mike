@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::base_state::BaseState;
 use crate::feature_toggles::FeatureToggles;
 use crate::feature_toggles::live_gate::wait_until_on;
-use crate::store::persistence::seat_memory::SeatMemoryRefresh;
+use crate::store::persistence::seat_memory::{SeatMemoryRefresh, SeatMemoryScope};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 #[cfg(test)]
@@ -32,20 +32,28 @@ pub fn spawn_seat_memory_worker(state: &BaseState) {
 #[derive(Debug, Default)]
 pub struct RefreshMark {
     generation: Option<i64>,
-    refreshed_at: Option<Instant>,
+    swept_at: Option<Instant>,
 }
 
 impl RefreshMark {
-    pub fn due(&self, generation: i64, now: Instant) -> bool {
-        self.generation != Some(generation)
-            || self
-                .refreshed_at
-                .is_none_or(|at| now.duration_since(at) >= BACKSTOP)
+    pub fn due(&self, generation: i64, now: Instant) -> Option<SeatMemoryScope> {
+        if self
+            .swept_at
+            .is_none_or(|at| now.duration_since(at) >= BACKSTOP)
+        {
+            Some(SeatMemoryScope::AllProjects)
+        } else if self.generation != Some(generation) {
+            Some(SeatMemoryScope::DirtyProjects)
+        } else {
+            None
+        }
     }
 
-    pub fn record(&mut self, generation: i64, now: Instant) {
+    pub fn record(&mut self, generation: i64, scope: SeatMemoryScope, now: Instant) {
         self.generation = Some(generation);
-        self.refreshed_at = Some(now);
+        if scope == SeatMemoryScope::AllProjects {
+            self.swept_at = Some(now);
+        }
     }
 }
 
@@ -91,16 +99,22 @@ async fn step(persist: &PersistHandle, mark: &mut RefreshMark) {
         Err(e) => return log_failed("generation read", &e),
     };
     let now = Instant::now();
-    if mark.due(generation, now) {
-        refresh(persist, mark, generation, now).await;
+    if let Some(scope) = mark.due(generation, now) {
+        refresh(persist, mark, generation, scope, now).await;
     }
 }
 
-async fn refresh(persist: &PersistHandle, mark: &mut RefreshMark, generation: i64, now: Instant) {
-    match persist.launch().refresh_seat_memory_items().await {
+async fn refresh(
+    persist: &PersistHandle,
+    mark: &mut RefreshMark,
+    generation: i64,
+    scope: SeatMemoryScope,
+    now: Instant,
+) {
+    match persist.launch().refresh_seat_memory_items(scope).await {
         Ok(outcome) => {
-            mark.record(generation, now);
-            log_refreshed(outcome);
+            mark.record(generation, scope, now);
+            log_refreshed(scope, outcome);
         }
         Err(e) => log_failed("refresh", &e),
     }
@@ -125,8 +139,9 @@ fn log_failed(what: &str, e: &PersistError) {
     tracing::warn!(error = %e, what, "seat_memory_index: step failed");
 }
 
-fn log_refreshed(outcome: SeatMemoryRefresh) {
+fn log_refreshed(scope: SeatMemoryScope, outcome: SeatMemoryRefresh) {
     tracing::info!(
+        scope = ?scope,
         items = outcome.items,
         written = outcome.written,
         removed = outcome.removed,
