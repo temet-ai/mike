@@ -15,7 +15,7 @@ The panel reads the state mike keeps for the session, the same state the proxy, 
 
 Every machine that runs mike writes a heartbeat each minute, and the page lists them with their state. The table repaints every 30 seconds; a machine that appears later is listed when you press **Reload**.
 
-- **Up** comes from the heartbeat. A machine on an older build has none, so it shows _by lease_ or _by recent calls_ instead.
+- **Up** comes from the heartbeat: a machine is up while its last heartbeat is under three minutes old.
 - **Build** shows the version and the commit. The version is highlighted when the build differs from the one most machines run.
 - **Capabilities** counts the providers, command-line tools, keys, endpoints and settings the machine checked. Click a machine to see each one, failed first, with the reason and when it began.
 - **Sidecar** is the process that carries sessions to mike on that machine.

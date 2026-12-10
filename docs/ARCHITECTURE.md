@@ -827,10 +827,10 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   `scripts/lib/machine-wait.sh`, which skips the wait with a notice when the binary has no `machine`
   subcommand or no sha is known.
 
-Builds older than #628 write no heartbeat and no capabilities. `state.machine_now` counts such a
-machine up from a recent lease renewal or LLM call, every capability verdict for it is `Unknown`,
-and it is never in the down list. Those fallbacks go in a follow-up issue once every machine runs
-#628.
+A machine is up only on its heartbeat (#671 removed the lease and recent-call fallbacks kept for
+builds older than #628). A machine that has not yet written its capability rows knows no provider:
+every capability verdict for it is `Unknown`, and the settings write check does not refuse a value
+because of it; it shows as "has not reported what it can run".
 
 ### Decision: Mike State Records What Each Running Mike Has Loaded, Runs and Depends On
 

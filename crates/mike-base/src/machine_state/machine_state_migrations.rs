@@ -184,44 +184,6 @@ async fn machine_beat_reads_newest_boot() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn backfill_matches_name_or_host_name() -> anyhow::Result<()> {
-    let Some((db, persist)) = isolated().await? else {
-        return Ok(());
-    };
-    let machine = seed(&persist, "fixer-host").await?;
-    persist.rename_machine(machine, "Fixer").await?;
-    let fixer: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO wright.followups (kind, title, body, fixer_machine)
-         VALUES ('code_defect', 'migration test followup', 'body', 'fixer-host')
-         RETURNING fixer_machine_uuid",
-    )
-    .fetch_one(persist.pool())
-    .await?;
-    assert_eq!(fixer, Some(machine));
-
-    let project: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, 'machine-state-migrations', now(), now()) RETURNING id",
-    )
-    .bind(format!("/tmp/machine-state-migrations-{machine}"))
-    .fetch_one(persist.pool())
-    .await?;
-    let filled: Option<String> = sqlx::query_scalar(
-        "INSERT INTO memory.skill_installs
-                (machine_uuid, project_id, folder, machine_name, skill_path,
-                 lesson_watermark, first_written)
-         VALUES ($1, $2, 'skill-folder', NULL, '/tmp/skill/SKILL.md', 0, current_date)
-         RETURNING machine_name",
-    )
-    .bind(machine)
-    .bind(project)
-    .fetch_one(persist.pool())
-    .await?;
-    assert_eq!(filled.as_deref(), Some("Fixer"));
-    db.cleanup().await
-}
-
-#[tokio::test]
 async fn dead_lease_rows_deleted() -> anyhow::Result<()> {
     let Some((db, persist)) = isolated().await? else {
         return Ok(());

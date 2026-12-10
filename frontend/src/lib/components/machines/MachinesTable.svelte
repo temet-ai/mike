@@ -112,13 +112,6 @@
 					{:else}
 						<StatusMark tone="danger" icon={CircleX} label="down" />
 					{/if}
-					{#if m.up_basis === 'lease' || m.up_basis === 'calls'}
-						<Tooltip
-							text="This machine runs a build from before heartbeats; up is judged from its worker lease or its model calls in the last 15 minutes"
-						>
-							<span class="mt-dim">{m.up_basis === 'lease' ? 'by lease' : 'by recent calls'}</span>
-						</Tooltip>
-					{/if}
 				</DataTable.DataTableCell>
 				<DataTable.DataTableCell align="end" mono>
 					{#if age === null}

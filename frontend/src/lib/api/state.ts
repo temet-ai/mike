@@ -125,7 +125,7 @@ export interface MachineCapability {
 	since: string;
 }
 
-export type UpBasis = 'heartbeat' | 'lease' | 'calls' | string;
+export type UpBasis = 'heartbeat' | 'down' | string;
 
 export interface MachineNow {
 	machine_uuid: string;

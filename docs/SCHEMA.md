@@ -244,8 +244,9 @@ machine and capability, written by that machine only. `machine_state::join` writ
 `provider:<name>` row with `ok = true` for every provider the build knows and deletes the
 `provider:` rows of providers it does not; the probe pass (`crates/mike-features/src/machine_probe/`,
 [`ARCHITECTURE.md`](ARCHITECTURE.md#decision-machine-state-decides-where-work-runs)) writes the
-others through `PersistHandle::record_capabilities`. A machine with no `provider:` row runs a build
-older than #628, and every reader treats its capabilities as unknown. No row ever holds a key.
+others through `PersistHandle::record_capabilities`. A machine with no `provider:` row has not yet
+reported what it can run: it knows no provider, its verdicts are `Unknown`, and the settings check
+does not refuse a value because of it. No row ever holds a key.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -721,7 +722,8 @@ Wright's live-run reconcile (`wright/sql/engineer/live_runs.sql`).
 
 ### `state.machine_now` (view)
 
-Added by `20261209100007_state_machine_now.sql` (#628). Every machine as it is now. Read through
+Added by `20261209100007_state_machine_now.sql` (#628), redefined heartbeat-only by
+`20261222100002_state_machine_now_heartbeat_only.sql` (#671). Every machine as it is now. Read through
 `PersistHandle::machines_now`, `machine_now` and `machine_by_name_or_uuid`
 (`machine_state/machines_now.sql`, ordered by `lower(name)`) by `mike machine list|show|wait`, the
 lease gate's side-call chain rule and the settings write check.
@@ -738,16 +740,11 @@ lease gate's side-call chain rule and the settings write check.
 | `sidecar_version`, `sidecar_seen_at` | From `projects.machines` |
 | `sidecar_up` | `sidecar_seen_at` is under 120 s old |
 
-**The up rule.** A machine whose newest boot has a heartbeat is up while that heartbeat is under
-180 s old (`up_basis` `heartbeat`), and down otherwise. A machine whose newest boot has no heartbeat
-runs a build older than #628; it counts as up while it renewed an `llm.worker_leases` row in the
-last 180 s (`lease`) or wrote an `llm.calls` row in the last 15 minutes (`calls`), and is `down`
-otherwise. The `llm.calls` read is reached only for such a machine.
-
-**Kept for older builds until every machine runs #628.** The `lease` and `calls` bases above, the
-text column `memory.skill_installs.machine_name` and its fill trigger, and the text column
-`wright.followups.fixer_machine` and its sync trigger stay only so builds older than #628 keep
-working. A follow-up issue removes them once every machine runs this change.
+**The up rule.** A machine is up only on its heartbeat: while the newest boot's heartbeat is under
+180 s old (`up_basis` `heartbeat`), and `down` otherwise, a boot with no heartbeat included. The
+view reads `projects.machines`, `projects.machine_capabilities`, `state.machine_beat` and
+`llm.worker_leases` (for `roles`) and nothing else
+(`20261222100002_state_machine_now_heartbeat_only.sql`, #671).
 
 ### `state.llm_links`
 
@@ -4544,10 +4541,9 @@ which `skill`-placed lessons a shipped skill already covers (lessons at or below
 
 | Column | Type | Purpose |
 |---|---|---|
-| `machine_uuid` | `UUID NOT NULL` | No FK to `projects.machines` |
+| `machine_uuid` | `UUID NOT NULL` | No FK to `projects.machines`. The machine's name is read from `projects.machines` by this uuid; the text copy `machine_name` and its fill trigger were dropped by `20261222100000_skill_installs_drop_machine_name.sql` (#671) |
 | `project_id` | `BIGINT NOT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
 | `folder` | `TEXT NOT NULL` | The skill folder name |
-| `machine_name` | `TEXT NULL` | Kept for builds older than #628. A #628 build writes none and reads the name from `projects.machines` by `machine_uuid`; the trigger `skill_installs_fill_machine_name` (BEFORE INSERT OR UPDATE, `20261209100004_skill_installs_machine_name_filled.sql`) fills a NULL or blank value from the machine's row, or the uuid as text when there is none. NOT NULL dropped by that migration |
 | `skill_path` | `TEXT NOT NULL` | The `SKILL.md` path on that machine |
 | `draft_id` | `BIGINT NULL` | FK → `memory.skill_drafts(id)` ON DELETE SET NULL; NULL for the generated skill |
 | `lesson_watermark` | `BIGINT NOT NULL` | The highest lesson id the shipped skill was built from |
@@ -6319,7 +6315,7 @@ merge adds these fields to every roster row, all `None`/`false` when `channel_pr
 | `registered_via` | `TEXT NOT NULL DEFAULT 'hook'` | CHECK `IN ('hook', 'mcp', 'rest', 'passive', 'operator')`. `passive` is already a first-class value for Phase 2's back-fill (scope-rebalance R5/Q5), not a later ALTER |
 | `registered_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `lease_expires_at` | `TIMESTAMPTZ NOT NULL` | Liveness lease; read-computed (`now() < lease_expires_at`), no Phase 1 expiry worker |
-| `released_at` | `TIMESTAMPTZ NULL` | Explicit deregistration (register/end route). NULL is the common case — most registrations end by lease expiry, not an explicit call |
+| `released_at` | `TIMESTAMPTZ NULL` | Explicit deregistration (register/end route). NULL is the common case — most registrations end when their lease expires, not by an explicit call |
 | `pid` | `INTEGER NULL` | OS process id of the registering session, when supplied. NULL rows are never reapable — pids recycle, so no pid means no liveness check |
 | `boot_id` | `TEXT NULL` | Server-derived boot identifier (`kern.boottime` / `/proc/stat btime`) captured at register time, never client-supplied. A row whose `boot_id` predates the sweeper's current boot is never reapable, since its pid may have been recycled since |
 | `reaped_at` | `TIMESTAMPTZ NULL` | Set alongside `released_at` only when the staleness sweeper closed this row because its process was gone. NULL for a clean explicit end — the distinguishing signal between reaped and ended |
@@ -7687,15 +7683,10 @@ through `PersistHandle::web().wright_followups_for_problem`.
 | `state` | `TEXT NOT NULL DEFAULT 'open'` | `open` (not filed), `filed` (issue exists), `handed_off` (a fixer works it), `fixed`, `dropped`, `stuck` (fixers ended `max_attempts` times without finishing) (CHECK) |
 | `issue_number` / `issue_url` | `INTEGER NULL` / `TEXT NULL` | Required once the state is `filed`, `handed_off` or `fixed` (CHECK) |
 | `attempts` | `INTEGER NOT NULL DEFAULT 0` | Fixer sessions that ended without finishing |
-| `fixer_session` / `fixer_machine` | `UUID NULL` / `TEXT NULL` | Required while `handed_off` (CHECK) |
-| `fixer_machine_uuid` | `UUID NULL` | FK → `projects.machines(machine_uuid)`. The fixer's machine; the follow-up SQL reads its name from `projects.machines` by this uuid (`sql/followups/to_file.sql`, `tracked.sql`, `next_handoff.sql`). Added and backfilled from `fixer_machine` (matched against the machine's name or hostname, case ignored) by `20261209100005_followups_fixer_machine_uuid.sql` (#628) |
+| `fixer_session` | `UUID NULL` | Required while `handed_off` (CHECK `followups_handed_off_has_fixer`) |
+| `fixer_machine_uuid` | `UUID NULL` | FK → `projects.machines(machine_uuid)`. The fixer's machine, required while `handed_off` (CHECK `followups_handed_off_has_fixer`, moved here by `20261222100001_followups_drop_fixer_machine.sql`, #671); the follow-up SQL and the `wright_followups` check read its name from `projects.machines` by this uuid (`sql/followups/to_file.sql`, `tracked.sql`, `next_handoff.sql`). Added by `20261209100005_followups_fixer_machine_uuid.sql` (#628); the text column `fixer_machine` it replaced is dropped |
 | `filed_at` / `handed_off_at` / `closed_at` / `closed_reason` | `TIMESTAMPTZ NULL` / `TEXT NULL` | `closed_at` is set exactly when the state is `fixed` or `dropped` (CHECK) |
 | `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
-
-**Trigger:** `followups_fill_fixer_machine` (BEFORE INSERT OR UPDATE) keeps `fixer_machine` and
-`fixer_machine_uuid` in step while builds older than #628 still write only the text: a name with no
-uuid fills the uuid (an exact name match first, then the hostname), a uuid with no name, or a new
-uuid beside an unchanged name, fills the name, and an update that clears one clears the other.
 
 **Indexes:** `uq_wright_followups_one_live` is unique on `(kind, COALESCE(check_name, ''),
 COALESCE(owning_part, ''))` where the state is `open`, `filed`, `handed_off` or `stuck`: a second

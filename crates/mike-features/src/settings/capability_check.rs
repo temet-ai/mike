@@ -75,7 +75,7 @@ fn shape(key: &str, value: &serde_json::Value, policy: &ProviderPolicy) -> Optio
 fn unknown_to(models: &[ModelRef], up: &[&MachineNow]) -> Option<Refusal> {
     let mut machines = Vec::new();
     let mut providers = Vec::new();
-    for machine in up {
+    for machine in up.iter().filter(|machine| machine.caps_known) {
         for model in models {
             if !machine.capabilities().knows(model.provider) {
                 machines.push(machine.name.clone());
