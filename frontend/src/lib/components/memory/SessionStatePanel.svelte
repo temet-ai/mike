@@ -271,9 +271,9 @@
 								<ol class="ssp-contexts">
 									{#each oldestFirst as c, i (c.id)}
 										<li class:ssp-current={c.id === data.context.id}>
-											{i + 1}
-											{formatClockAbsolute(c.began_at)}
-											{CAUSE_SHORT[c.cause] ?? c.cause}
+											<span>{i + 1}</span>
+											<span>{formatClockAbsolute(c.began_at)}</span>
+											<span>{CAUSE_SHORT[c.cause] ?? c.cause}</span>
 										</li>
 									{/each}
 								</ol>
@@ -481,7 +481,11 @@
 		font-family: var(--font-mono, monospace);
 		font-size: var(--text-sm);
 		color: var(--text-2);
-		white-space: pre-wrap;
+	}
+	.ssp-contexts li {
+		display: grid;
+		grid-template-columns: 2ch max-content max-content;
+		column-gap: var(--space-3);
 	}
 	.ssp-contexts .ssp-current {
 		color: var(--text-strong);
