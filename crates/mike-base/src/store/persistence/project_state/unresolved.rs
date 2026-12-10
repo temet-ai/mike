@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::store::persistence::{PersistError, PersistHandle};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
 pub struct BreakdownRow {
     pub bucket: String,
     pub reason: String,
@@ -50,13 +50,12 @@ impl PersistHandle {
         since: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> Result<Vec<BreakdownRow>, PersistError> {
-        Ok(sqlx::query_file_as!(
-            BreakdownRow,
-            "src/store/persistence/project_state/unresolved_breakdown.sql",
-            machine,
-            since,
-            until,
+        Ok(sqlx::query_as::<_, BreakdownRow>(
+            "SELECT bucket, reason, sessions FROM projects.unresolved_breakdown($1, $2, $3)",
         )
+        .bind(machine)
+        .bind(since)
+        .bind(until)
         .fetch_all(self.pool())
         .await?)
     }

@@ -233,6 +233,10 @@ async fn connect_and_preflight(
 }
 
 #[cfg(test)]
+#[path = "persist_bootstrap_db_tests.rs"]
+mod persist_bootstrap_db_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

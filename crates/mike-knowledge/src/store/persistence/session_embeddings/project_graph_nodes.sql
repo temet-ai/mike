@@ -1,17 +1,18 @@
 WITH node_set AS (
     SELECT se.session_id, se.embedding, se.embedding_model, se.source, s.id AS session_db_id,
-           s.title, s.last_seen,
+           s.title, sl.last_active_at,
            s.last_status AS cached_status
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
+      JOIN sessions.session_lifecycle sl ON sl.session_id = s.id
      WHERE s.project_id = $1
-     ORDER BY s.last_seen DESC
+     ORDER BY sl.last_active_at DESC
      LIMIT $2
 )
 SELECT n.session_id AS "session_id!",
        n.title AS "title?",
        lv.outcome AS "outcome?",
-       n.last_seen AS "last_seen!",
+       n.last_active_at AS "last_active_at!",
        COALESCE(ns.live_status, n.cached_status) AS "last_status?",
        CASE WHEN pe.embedding IS NOT NULL AND pe.embedding_model = n.embedding_model
             THEN (1.0 - (n.embedding <=> pe.embedding))::float8
@@ -45,4 +46,4 @@ SELECT n.session_id AS "session_id!",
        ORDER BY nr.created_at DESC, nr.id DESC
        LIMIT 1
   ) ns ON TRUE
- ORDER BY n.last_seen DESC
+ ORDER BY n.last_active_at DESC

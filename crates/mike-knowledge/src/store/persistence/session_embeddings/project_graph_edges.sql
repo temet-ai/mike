@@ -2,8 +2,9 @@ WITH node_set AS (
     SELECT se.session_id, se.embedding, se.embedding_model
       FROM memory.session_embeddings se
       JOIN sessions.sessions s ON s.session_uuid = se.session_id
+      JOIN sessions.session_lifecycle sl ON sl.session_id = s.id
      WHERE s.project_id = $1
-     ORDER BY s.last_seen DESC
+     ORDER BY sl.last_active_at DESC
      LIMIT $2
 ),
 ranked AS (

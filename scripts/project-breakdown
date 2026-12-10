@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # project-breakdown — where the sessions first seen in a window sit, against where
 # the placement rule puts them: unresolved sessions by reason, and the misplaced count.
-# Runs the same SQL file as `mike project show --unresolved`, through psql as the
-# read-only mike_adhoc role, so it needs neither a mike binary nor its migrations.
+# Calls the SQL function projects.unresolved_breakdown, the one `mike project show --unresolved`
+# reads, through psql as the read-only mike_adhoc role. It needs no mike binary.
 #
 # Usage: scripts/project-breakdown <machine name|machine uuid|all> <since> <until>
 #   scripts/project-breakdown omit '2026-12-06T18:00+02' '2026-12-07T18:00+02'
@@ -15,8 +15,6 @@ if [[ $# -ne 3 ]]; then
 fi
 machine="$1" since="$2" until="$3"
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-sql_file="$script_dir/../crates/mike-base/src/store/persistence/project_state/unresolved_breakdown.sql"
 container="${PROJECT_BREAKDOWN_CONTAINER:-armitage-pg}"
 database="${PROJECT_BREAKDOWN_DB:-claude_proxy}"
 
@@ -40,10 +38,9 @@ else
   machine_arg="$(quote "$uuid")"
 fi
 
-body="$(grep -v '^[[:space:]]*--' "$sql_file")"
 echo "machine=$machine since=$since until=$until"
 psql_adhoc <<SQL
-PREPARE breakdown(uuid, timestamptz, timestamptz) AS
-$body;
-EXECUTE breakdown($machine_arg, $(quote "$since"), $(quote "$until"));
+SELECT bucket, reason, sessions
+  FROM projects.unresolved_breakdown($machine_arg::uuid, $(quote "$since")::timestamptz, $(quote "$until")::timestamptz)
+ ORDER BY bucket, reason;
 SQL

@@ -58,6 +58,8 @@ mod repeated_messages_tests;
 mod schedule_tests;
 #[cfg(test)]
 mod scheduled_job_checks_tests;
+#[cfg(test)]
+mod wright_state_checks_tests;
 
 pub(crate) use catalogue::{WatchContext, run_check};
 

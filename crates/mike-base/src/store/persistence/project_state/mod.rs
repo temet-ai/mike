@@ -97,6 +97,8 @@ where
 #[cfg(test)]
 #[path = "fixture.rs"]
 pub(crate) mod fixture;
+#[cfg(test)]
+mod unresolved_function_db_tests;
 
 #[cfg(test)]
 #[path = "locate_db_tests.rs"]

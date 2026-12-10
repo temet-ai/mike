@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
+pub const MANIFEST_SCHEMA_VERSION: u32 = 2;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -71,6 +71,17 @@ pub struct TransformationManifest {
     pub original_sha256: String,
     pub sent_sha256: String,
     pub stages: Vec<StageEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<StateStamp>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct StateStamp {
+    pub settings_version: Option<i64>,
+    pub boot_generation: Option<i64>,
+    pub session_kind: Option<String>,
+    pub kind_rule: Option<String>,
+    pub context_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -147,6 +158,7 @@ pub struct ManifestBuilder {
     current_sha256: String,
     stages: Vec<StageEntry>,
     next_ordinal: u32,
+    state: Option<StateStamp>,
 }
 
 impl ManifestBuilder {
@@ -156,7 +168,12 @@ impl ManifestBuilder {
             original_sha256,
             stages: Vec::new(),
             next_ordinal: 1,
+            state: None,
         }
+    }
+
+    pub fn with_state(&mut self, state: StateStamp) {
+        self.state = Some(state);
     }
 
     pub fn record_applied(&mut self, applied: AppliedStage<'_>) {
@@ -230,6 +247,7 @@ impl ManifestBuilder {
             original_sha256: self.original_sha256,
             sent_sha256,
             stages: self.stages,
+            state: self.state,
         }
     }
 }

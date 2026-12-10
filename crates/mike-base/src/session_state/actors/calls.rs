@@ -45,6 +45,14 @@ pub fn cached(session_id: i64) -> Option<SessionView> {
     }
 }
 
+pub fn cached_by_uuid(session_uuid: uuid::Uuid) -> Option<SessionView> {
+    let views = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);
+    views
+        .iter()
+        .find(|(_, (view, at))| view.session_uuid == Some(session_uuid) && at.elapsed() < FRESH_FOR)
+        .map(|(_, (view, _))| view.clone())
+}
+
 pub fn remember(views: impl IntoIterator<Item = SessionView>) {
     let now = Instant::now();
     let mut cache = VIEWS.lock().unwrap_or_else(PoisonError::into_inner);

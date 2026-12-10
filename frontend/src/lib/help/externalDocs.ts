@@ -56,6 +56,13 @@ export const EXTERNAL_DOCS: ExternalDoc[] = [
 		internal: true
 	},
 	{
+		label: 'State and machines',
+		href: '/help/docs/state-and-machines',
+		description: 'What a session holds, each machine, project locations',
+		group: 'project',
+		internal: true
+	},
+	{
 		label: 'Anthropic API docs',
 		href: 'https://docs.anthropic.com/',
 		description: 'API reference for the upstream Anthropic service.',

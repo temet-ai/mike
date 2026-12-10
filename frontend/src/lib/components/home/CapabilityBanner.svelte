@@ -2,52 +2,34 @@
 	import { onMount } from 'svelte';
 	import { discloseHeight } from '$lib/components/ui/motion';
 	import { TriangleAlert, X } from '@lucide/svelte';
-	import { getCapabilities } from '$lib/api/capabilities';
-	import type { CapabilityRow } from '$lib/api/capabilities';
+	import { getMikeState, type Fact } from '$lib/api/state';
 	import { capabilityBannerDismissal } from '$lib/stores/capabilityBannerDismissal.svelte';
 	import MarkdownText from '$lib/components/shared/MarkdownText.svelte';
-	import DbCostStatement from '$lib/components/settings/DbCostStatement.svelte';
-	import { fixAction } from '$lib/components/settings/capabilityFix';
-	import { summarizeCapability, openDetail } from '$lib/components/settings/capabilitySummary';
+	import { Button } from '$lib/components/ui/button';
 	import { resolveAppPath } from '$lib/resolveHref';
-	import { shortFix } from './fixLinks';
+	import { alertAction } from './alertActions';
 
-	const ELIGIBLE_IDS = new Set([
-		'steering',
-		'semantic_recall',
-		'llm_credit',
-		'remote_control_link',
-		'llm_role_health',
-		'worker_toggles',
-		'db_cost',
-		'prompt_cache'
-	]);
-
-	let rows = $state<CapabilityRow[]>([]);
+	let alerts = $state<Fact[]>([]);
 	let open = $state<Record<string, boolean>>({});
 
 	onMount(() => {
-		void getCapabilities()
-			.then((all) => {
-				rows = all.filter(
-					(r) => ELIGIBLE_IDS.has(r.id) && (r.state === 'inert' || r.state === 'degraded')
-				);
+		void getMikeState()
+			.then((state) => {
+				alerts = state.alerts;
 			})
 			.catch(() => {
-				rows = [];
+				alerts = [];
 			});
 	});
 
-	const visibleRows = $derived(
-		rows.filter((r) => !capabilityBannerDismissal.isDismissed(r.id, r.state))
+	const visible = $derived(
+		alerts.filter((a) => !capabilityBannerDismissal.isDismissed(a.id, a.state))
 	);
 </script>
 
-{#each visibleRows as row (row.id + ':' + row.state)}
-	{@const summary = summarizeCapability(row.id, row.detail)}
-	{@const action = fixAction(row.id)}
-	{@const howTo = row.fix !== '' && action !== null && action.href === null}
-	{@const expandable = summary !== null || howTo}
+{#each visible as alert (alert.id + ':' + alert.state)}
+	{@const action = alertAction(alert)}
+	{@const howTo = alert.fix.trim() !== '' && alert.fix.trim() !== alert.detail.trim()}
 	<div
 		class="cap-banner"
 		data-augmented-ui="tl-clip br-clip border"
@@ -55,70 +37,45 @@
 		role="status"
 		aria-live="polite"
 		data-slot="capability-banner"
-		data-capability={row.id}
+		data-capability={alert.id}
 	>
 		<div class="cap-banner__icon" aria-hidden="true">
 			<TriangleAlert class="size-4" />
 		</div>
 		<div class="cap-banner__body">
-			{#snippet headline()}
+			<div class="cap-banner__head">
 				<strong class="cap-banner__title" data-slot="capability-banner-title">
-					{row.label} is {row.state}
+					{alert.known ? `${alert.label} is ${alert.state}` : `${alert.label} not checked yet`}
 				</strong>
-				<span class="cap-banner__summary">{summary ?? row.detail}</span>
-			{/snippet}
-			{#if expandable}
-				<button
-					type="button"
-					class="cap-banner__head cap-banner__head--toggle"
-					aria-expanded={open[row.id] === true}
-					onclick={() => (open[row.id] = !open[row.id])}
-				>
-					{@render headline()}
-				</button>
-			{:else}
-				<div class="cap-banner__head">{@render headline()}</div>
-			{/if}
-			{#if row.fix}
-				<p class="cap-banner__fix">
-					<span class="cap-banner__fix-lead">Fix:</span>
-					{#if action === null}
-						<MarkdownText text={shortFix(row.fix)} />
-					{:else if action.href !== null}
-						<a class="cap-banner__link" href={resolveAppPath(action.href)}>{action.label}</a>
-					{:else}
-						<button
-							type="button"
-							class="cap-banner__link cap-banner__link--button"
-							aria-expanded={open[row.id] === true}
-							onclick={() => (open[row.id] = !open[row.id])}
-						>
-							{action.label}
-						</button>
-					{/if}
-				</p>
-			{/if}
-			{#if expandable && open[row.id]}
-				{#if summary !== null && row.id !== 'db_cost'}<p class="cap-banner__detail">
-						{openDetail(row.id, row.detail)}
-					</p>{/if}
+				<span class="cap-banner__summary">{alert.detail}</span>
+			</div>
+			<div class="cap-banner__actions">
+				<Button variant="outline" size="sm" href={resolveAppPath(action.href)}>
+					{action.label}
+				</Button>
 				{#if howTo}
-					{#if row.id === 'db_cost'}
-						<DbCostStatement detail={row.detail} />
-					{:else}
-						<div class="cap-banner__detail cap-banner__howto">
-							<MarkdownText text={action?.howToText ?? row.fix} />
-						</div>
-					{/if}
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-expanded={open[alert.id] === true}
+						onclick={() => (open[alert.id] = !open[alert.id])}
+					>
+						How to fix
+					</Button>
 				{/if}
+			</div>
+			{#if howTo && open[alert.id]}
+				<div class="cap-banner__detail cap-banner__howto">
+					<MarkdownText text={alert.fix} />
+				</div>
 			{/if}
 		</div>
 		<button
 			type="button"
 			class="cap-banner__dismiss"
 			data-motion="hover press"
-			aria-label="Dismiss {row.label} notice"
-			onclick={() => capabilityBannerDismissal.dismiss(row.id, row.state)}
+			aria-label="Dismiss {alert.label} notice"
+			onclick={() => capabilityBannerDismissal.dismiss(alert.id, alert.state)}
 			data-slot="capability-banner-dismiss"
 		>
 			<X class="size-4" aria-hidden="true" />
@@ -169,13 +126,6 @@
 		font: inherit;
 		text-align: left;
 	}
-	.cap-banner__head--toggle {
-		cursor: pointer;
-	}
-	.cap-banner__head--toggle:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
-	}
 	.cap-banner__title {
 		font-weight: 600;
 		color: var(--status-warning-fg);
@@ -187,6 +137,12 @@
 		color: var(--text-2);
 		line-height: 1.5;
 		overflow-wrap: anywhere;
+	}
+	.cap-banner__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		margin-top: var(--space-1);
 	}
 	.cap-banner__detail {
 		margin: 0;
@@ -201,42 +157,6 @@
 	}
 	.cap-banner__howto :global(.md-p) {
 		white-space: normal;
-	}
-	.cap-banner__fix {
-		margin: 0;
-		font-size: 0.75rem;
-		color: var(--status-warning-fg);
-		line-height: 1.5;
-		overflow-wrap: anywhere;
-	}
-	.cap-banner__fix-lead {
-		font-weight: 600;
-	}
-	.cap-banner__fix :global(.md-root),
-	.cap-banner__fix :global(.md-p) {
-		display: inline;
-		font-family: inherit;
-		color: inherit;
-		white-space: normal;
-	}
-	.cap-banner__link {
-		color: inherit;
-		text-decoration: underline;
-		text-underline-offset: 3px;
-	}
-	.cap-banner__link--button {
-		padding: 0;
-		border: 0;
-		background: transparent;
-		font: inherit;
-		cursor: pointer;
-	}
-	.cap-banner__link:hover {
-		color: var(--interactive-active-fg);
-	}
-	.cap-banner__link:focus-visible {
-		outline: 2px solid var(--interactive-focus-ring);
-		outline-offset: 2px;
 	}
 	.cap-banner__dismiss {
 		display: flex;

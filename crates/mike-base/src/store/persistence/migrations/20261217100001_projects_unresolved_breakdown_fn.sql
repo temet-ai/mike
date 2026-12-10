@@ -1,8 +1,7 @@
--- Where the sessions first seen in [$2, $3) sit, against where the placement rule
--- would put them. $1 is a machine uuid, or NULL for every machine.
--- Read by project_state::unresolved::breakdown and by scripts/project-breakdown.
--- It names only objects that exist before the project state (sessions.sessions,
--- projects.locations, projects.projects), so it also runs on the old schema.
+-- #633: the unresolved breakdown as one function. Where the sessions first seen in
+-- [p_since, p_until) sit, against where the placement rule would put them. p_machine is a
+-- machine uuid, or NULL for every machine. Read by project_state::unresolved::breakdown
+-- (mike project show --unresolved), scripts/project-breakdown and state.milestone_measures.
 --
 -- The expected location follows place_session's order:
 --   parent: a scratchpad session whose parent session has a live location;
@@ -13,18 +12,24 @@
 --   none.
 -- Rows: (bucket, reason, sessions).
 --   unresolved: automatic sessions with no location, by reason
---               (no_machine, no_cwd, placed_by_parent_or_home,
---                under_known_location, transient_folder, other);
+--               (no_machine, no_cwd, placed_by_parent_or_home, under_known_location,
+--                transient_folder, other);
 --   located:    automatic sessions with a location
 --               (placed, placed_by_parent_or_home, misplaced, no_machine, no_cwd,
 --                gone_location: the checkout was deleted, the session keeps it);
 --   operator:   sessions an operator assigned, with no location.
+SET LOCAL lock_timeout = '2s';
+
+CREATE OR REPLACE FUNCTION projects.unresolved_breakdown(
+    p_machine uuid, p_since timestamptz, p_until timestamptz)
+RETURNS TABLE (bucket text, reason text, sessions bigint)
+LANGUAGE sql STABLE AS $$
 WITH s AS (
   SELECT s.session_uuid, s.machine_uuid, s.location_uuid, s.project_resolution,
          NULLIF(rtrim(s.cwd, '/'), '') AS cwd
     FROM sessions.sessions s
-   WHERE s.first_seen >= $2 AND s.first_seen < $3
-     AND ($1::uuid IS NULL OR s.machine_uuid = $1::uuid)
+   WHERE s.first_seen >= p_since AND s.first_seen < p_until
+     AND (p_machine IS NULL OR s.machine_uuid = p_machine)
 ), shaped AS (
   SELECT s.*,
          (s.project_resolution <> 'operator' OR s.location_uuid IS NOT NULL) AS automatic,
@@ -91,7 +96,7 @@ WITH s AS (
     FROM expected e
     LEFT JOIN projects.locations stored ON stored.location_uuid = e.location_uuid
 )
-SELECT bucket AS "bucket!", reason AS "reason!", count(*) AS "sessions!"
+SELECT bucket AS bucket, reason AS reason, count(*) AS sessions
   FROM (
     SELECT CASE WHEN NOT j.automatic THEN 'operator'
                 WHEN j.location_uuid IS NULL THEN 'unresolved'
@@ -113,3 +118,7 @@ SELECT bucket AS "bucket!", reason AS "reason!", count(*) AS "sessions!"
   ) r
  GROUP BY bucket, reason
  ORDER BY bucket, reason
+$$;
+
+COMMENT ON FUNCTION projects.unresolved_breakdown(uuid, timestamptz, timestamptz) IS
+    'mike#633: where the sessions first seen in a period sit against where the placement rule puts them, by bucket and reason.';

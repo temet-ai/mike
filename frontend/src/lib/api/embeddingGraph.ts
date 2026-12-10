@@ -31,7 +31,7 @@ export interface SessionGraphNode {
 	project_id: number;
 	project_path: string;
 	outcome: string | null;
-	last_seen: string;
+	last_active_at: string;
 	last_status?: string;
 	similarity: number;
 	source: EmbeddingSource;
@@ -56,7 +56,7 @@ export interface ProjectGraphNode {
 	session_id: string;
 	title: string;
 	outcome: string | null;
-	last_seen: string;
+	last_active_at: string;
 	last_status?: string;
 	similarity_to_centroid: number;
 	source: EmbeddingSource;
