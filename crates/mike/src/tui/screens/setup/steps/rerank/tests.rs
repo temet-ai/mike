@@ -191,6 +191,7 @@ fn the_units_name_the_installed_server_model_and_forwarder() {
     ));
     assert!(units[1].1.contains("Requires=mike-stack-rerank.service"));
     assert!(units[2].1.contains("StopWhenUnneeded=yes"));
+    assert!(units[2].1.contains("--sleep-idle-seconds 600\n"));
     assert!(units[2].1.contains(&format!(
         "ExecStart=/home/u/.local/share/mike/llama.cpp/{LLAMA_VERSION}/llama-server --reranking --pooling rank -m /home/u/.local/share/mike/models/{MODEL_FILE}"
     )));
