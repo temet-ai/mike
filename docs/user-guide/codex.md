@@ -18,7 +18,7 @@ Capture has no new automatic expiry or storage quota. Repeated content is refere
 
 ## Connect Codex
 
-Before you start, install and sign in to the Codex CLI. Start mike with a reachable PostgreSQL database; the managed launcher needs a durable launch record and will refuse memory-only trial storage. Choose a [terminal backend](sessions.md#choose-a-terminal-first). You do not need to register Claude Code, enable its sidecar, or turn on a Codex capture switch.
+Before you start, [verify that your mike build supports Codex](install.md#choose-your-client-first). Do not follow the alpha.5 package instructions. Install and sign in to the Codex CLI. Start mike with a reachable PostgreSQL database; the managed launcher needs a durable launch record and will refuse memory-only trial storage. Choose a [terminal backend](sessions.md#choose-a-terminal-first). You do not need to register Claude Code, enable its sidecar, or turn on a Codex capture switch.
 
 Open a fresh Codex terminal through mike:
 
