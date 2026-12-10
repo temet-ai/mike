@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions s\n            SET machine_uuid = l.machine_uuid\n           FROM projects.locations l\n          WHERE s.id = $1 AND l.location_uuid = $2\n            AND s.machine_uuid IS DISTINCT FROM l.machine_uuid",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f4a99fdb22b12537a6af2a3574ca9e5d62c034070722fe2df9dfa529e06e396"
+}

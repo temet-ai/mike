@@ -142,7 +142,13 @@ async fn context_container_folder_body_uses_the_session_root() -> anyhow::Result
     let placed = placed_session(persist.pool(), machine).await?;
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     state.persist = Some(persist.clone());
-    let root = crate::api::session_context::session_root(&state, placed.session, CONTAINER).await;
+    let root = crate::api::session_context::session_root_within(
+        &state,
+        placed.session,
+        CONTAINER,
+        std::time::Duration::from_secs(30),
+    )
+    .await;
     assert_eq!(root, placed.root);
     let unplaced =
         crate::api::session_context::session_root(&state, Uuid::new_v4(), CONTAINER).await;

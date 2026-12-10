@@ -236,14 +236,14 @@ async fn pre_630_merge_order_commits() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn pre_630_location_write_without_machine_gets_location_machine() -> anyhow::Result<()> {
+async fn located_session_without_machine_is_refused() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let project = fx.project("fill").await?;
     let location = fx
         .location_on(fx.other_machine, project, &fx.root("fill"))
         .await?;
     let session = fx.session_on(None, Some(&fx.root("fill")), None).await?;
-    sqlx::query(
+    let written = sqlx::query(
         "UPDATE sessions.sessions SET location_uuid = $2, project_id = $3, project_resolution = 'location'
           WHERE session_uuid = $1",
     )
@@ -251,11 +251,32 @@ async fn pre_630_location_write_without_machine_gets_location_machine() -> anyho
     .bind(location)
     .bind(project)
     .execute(fx.handle.pool())
-    .await?;
+    .await;
+    let Err(sqlx::Error::Database(error)) = written else {
+        anyhow::bail!("a located session with no machine was written: {written:?}");
+    };
+    assert_eq!(error.code().as_deref(), Some("23514"));
+    assert_eq!(error.constraint(), Some("sessions_located_has_machine"));
+    assert_eq!(row(&fx, session).await?.and_then(|r| r.location_uuid), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn moving_a_session_without_machine_takes_its_location_machine() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let project = fx.project("take").await?;
+    let location = fx
+        .location_on(fx.other_machine, project, &fx.root("take"))
+        .await?;
+    let session = fx.session_on(None, Some(&fx.root("take")), None).await?;
+    let placed = fx.handle.place_session_at(session, location).await?;
+    assert_eq!(placed.and_then(|p| p.location_uuid), Some(location));
+    let found = row(&fx, session).await?;
     assert_eq!(
-        row(&fx, session).await?.and_then(|r| r.machine_uuid),
+        found.as_ref().and_then(|r| r.machine_uuid),
         Some(fx.other_machine)
     );
+    assert_eq!(found.and_then(|r| r.location_uuid), Some(location));
     Ok(())
 }
 

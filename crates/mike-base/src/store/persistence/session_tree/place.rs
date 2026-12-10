@@ -81,17 +81,19 @@ impl PersistHandle {
     }
 }
 
-pub async fn follow_location_machine(
+pub async fn take_location_machine(
     tx: &mut sqlx::PgConnection,
     session_id: i64,
+    location: Uuid,
 ) -> Result<(), PersistError> {
     sqlx::query!(
         "UPDATE sessions.sessions s
             SET machine_uuid = l.machine_uuid
            FROM projects.locations l
-          WHERE s.id = $1 AND l.location_uuid = s.location_uuid
+          WHERE s.id = $1 AND l.location_uuid = $2
             AND s.machine_uuid IS DISTINCT FROM l.machine_uuid",
         session_id,
+        location,
     )
     .execute(tx)
     .await?;

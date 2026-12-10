@@ -49,8 +49,11 @@ impl Fixture {
 
     pub(crate) async fn session(&self, location: Uuid) -> anyhow::Result<Uuid> {
         Ok(sqlx::query_scalar(
-            "INSERT INTO sessions.sessions(session_uuid, project_id, location_uuid, first_seen, last_seen)
-             VALUES (gen_random_uuid(), $1, $2, now(), now()) RETURNING session_uuid",
+            "INSERT INTO sessions.sessions
+                 (session_uuid, project_id, machine_uuid, location_uuid, first_seen, last_seen)
+             SELECT gen_random_uuid(), $1, l.machine_uuid, l.location_uuid, now(), now()
+               FROM projects.locations l WHERE l.location_uuid = $2
+             RETURNING session_uuid",
         )
         .bind(self.project)
         .bind(location)

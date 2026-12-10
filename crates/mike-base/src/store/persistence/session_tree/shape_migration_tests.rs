@@ -2,7 +2,7 @@ use uuid::Uuid;
 
 use super::tree_fixture::{Fixture, row};
 
-const KEY_MIGRATIONS: [&str; 11] = [
+const KEY_MIGRATIONS: [&str; 12] = [
     include_str!("../migrations/20261212100000_locations_place_keys.sql"),
     include_str!("../migrations/20261212100001_sessions_fill_machine_trigger.sql"),
     include_str!("../migrations/20261212100002_sessions_machine_backfill.sql"),
@@ -14,6 +14,7 @@ const KEY_MIGRATIONS: [&str; 11] = [
     include_str!("../migrations/20261212100008_validate_sessions_location_machine_fkey.sql"),
     include_str!("../migrations/20261212100009_validate_sessions_location_project_fkey.sql"),
     include_str!("../migrations/20261212100010_validate_sessions_located_has_machine.sql"),
+    include_str!("../migrations/20261220100000_drop_sessions_fill_machine_trigger.sql"),
 ];
 
 const VALIDATE_PROJECT_KEY: &str =
@@ -47,8 +48,7 @@ pub(super) async fn drop_keys(fx: &Fixture) -> anyhow::Result<()> {
         "ALTER TABLE sessions.sessions DROP CONSTRAINT IF EXISTS sessions_machine_fkey;
          ALTER TABLE sessions.sessions DROP CONSTRAINT IF EXISTS sessions_location_project_fkey;
          ALTER TABLE sessions.sessions DROP CONSTRAINT IF EXISTS sessions_location_machine_fkey;
-         ALTER TABLE sessions.sessions DROP CONSTRAINT IF EXISTS sessions_located_has_machine;
-         DROP TRIGGER IF EXISTS sessions_fill_machine_from_location ON sessions.sessions;",
+         ALTER TABLE sessions.sessions DROP CONSTRAINT IF EXISTS sessions_located_has_machine;",
     )
     .await
 }

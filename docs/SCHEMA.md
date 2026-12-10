@@ -443,10 +443,11 @@ raises an exception naming the first ten ids when a located session's project di
 because only `move_session` can move its copies; `…10` gives located rows without a machine their
 location's.
 
-**Trigger:** `sessions_fill_machine_from_location` — BEFORE INSERT OR UPDATE OF `location_uuid`,
-`machine_uuid`; `sessions.fill_machine_from_location()` gives a located row written with no machine its
-location's machine, so an older binary's location write stays valid under the keys. #665 removes it once
-all five machines run #630.
+A located session's machine is written by its writer: `move_session` gives the session its new
+location's machine (`session_tree::place::take_location_machine`) before it writes the location. The
+fill trigger `sessions_fill_machine_from_location` that `…01` added for binaries older than #630 was
+dropped with its function by `20261220100000_drop_sessions_fill_machine_trigger.sql` (#665); a located
+row written with no machine now fails `sessions_located_has_machine`.
 
 **Rows are created in one place.** `session_tree::admit::admit` (`store/persistence/session_tree/admit.rs`)
 is the only `INSERT INTO sessions.sessions` (`crates/mike/tests/tree_guard.rs` holds this).
