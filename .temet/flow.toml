@@ -84,22 +84,3 @@ says. Send it back only for a reason your role file lists; everything else is ad
 [[stage]]
 name = "merge"
 merge = "squash"
-
-# Every issue filed is planned and plan-reviewed by itself, except Wright's: its follow-ups come
-# from the engineer's finding and go straight to its fixer. A session: a command's environment
-# carries no issue number (temet-herdr#225), and events that come together fold into one run, so
-# it reads every issue opened since the last run and skips pull requests and issues already on Auto.
-[[schedule]]
-name = "plan-new-issues"
-on = "opened"
-labels = "!wright"
-brief = """
-Make each issue opened since the last run run its workflow by itself, with its stop at plan-review. The `opened #N` \
-lines in what changed since the last run list them; this run was started by #{event.number}. \
-For each N: skip it when `gh pr view N -R {repo}` finds a pull request, when it carries the \
-label wright, when `gh issue view N -R {repo} --json createdAt` shows it opened more than a day \
-before this run, or when `temet plan {repo} N .` prints "auto": true; otherwise run \
-`temet plan workflow {repo} N run --until plan-review`. Record the numbers whose workflow you set running and the \
-ones you skipped, with why, as your result, and end."""
-model = "haiku"
-effort = "low"
