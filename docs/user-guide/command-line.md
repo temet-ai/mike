@@ -1,6 +1,6 @@
 # Run mike from the command line
 
-Everything you can do in mike's web UI starts from a command: `mike` itself, and `mike-mcp`, the companion Claude Code uses to search what mike captured. This page lists the commands you will use to install, start, check and connect mike, grouped by what you are trying to do. It leaves the analysis and repair tools to a short list at the end, and the settings they read to [Settings](settings.md).
+Use `mike` to set up capture and start sessions. `mike-mcp` is the companion that connected sessions use to search captured history. This page lists the commands you will use to install, start, check and connect mike, grouped by what you are trying to do. It leaves the analysis and repair tools to a short list at the end, and the settings they read to [Settings](settings.md).
 
 Run `mike --help` for the commands in your build, and `mike <command> --help` for one command's flags. The examples here continue the guide's fictional `~/projects/site` folder, where a session called `docs` is rewriting the install page.
 
@@ -20,7 +20,7 @@ Every `mike` command accepts `--config <FILE>`, which selects the configuration 
 | `mike --version`, `-V` | Prints the version and build. Needs no configuration and no database. |
 | `mike --build-info` | Prints the build identity as JSON. Use it alone. |
 
-Closing a browser tab does not stop mike. Let running Claude Code sessions finish before you stop it, because stopping can cut an answer short.
+For Codex, use [the Codex launch path](codex.md#connect-codex), not `mike claude`. Closing a browser tab does not stop mike. Let routed sessions finish before you stop it, because stopping can cut an answer short.
 
 ### Keep mike running in the background
 
@@ -97,6 +97,7 @@ Setup runs these for you.
 | Command | What it does |
 |---|---|
 | `mike spawn open <folder> [flags] [claude arguments]` | Starts a Claude Code session in a folder, through mike. Flags include `--tab`, `--split <l\|r\|u\|d>`, `--panel`, `--goal <text>`, `--role <role>`, `--instructions <text>`, `--session-name <name>`, `--prompt-file <path>`, `--trust` or `--no-trust`, `--no-proxy-env`, `--no-remote-control` and `--json`. Exits 69 when no terminal backend is chosen. |
+| `mike spawn open <folder> --runtime codex` | Starts a fresh Codex terminal through mike, preserving approval and sandbox settings. Requires a newer build than alpha.5, a reachable PostgreSQL database and a terminal backend. See [Codex sessions](codex.md). |
 | `mike spawn list [--run <ID>] [--json]` | Lists the sessions mike started. |
 | `mike spawn kill --session <UUID> [--json]` | Stops one of them. |
 | `mike spawn doctor [--json]` | Opens and closes a scratch workspace to check that the terminal you chose works. |
