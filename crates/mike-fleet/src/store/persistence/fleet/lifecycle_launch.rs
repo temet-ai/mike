@@ -5,7 +5,6 @@ use super::lifecycle_rows::FleetRunAdmission;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch::{LaunchSurfaceRefs, NewRun};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
-use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub struct FleetLaunchAdmission {
@@ -85,7 +84,6 @@ impl FleetLaunchAdmission {
             )));
         }
         let scope = self.scope(run.project_path.as_deref()).await?;
-        mark_scope_writer(&mut self.transaction).await?;
         let recorded = sqlx::query_file_scalar!(
             "src/store/persistence/fleet/lifecycle_sql/update_open_run.sql",
             run.run_id,

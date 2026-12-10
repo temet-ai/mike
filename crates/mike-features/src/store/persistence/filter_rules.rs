@@ -133,7 +133,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     pub async fn insert_filter_rule(self, rule: &FilterRule) -> Result<(i64, i32), PersistError> {
         crate::metrics::time_db("insert_filter_rule", async move {
             let mut tx = self.pool.begin().await?;
-            crate::store::persistence::project_state::mark_scope_writer(&mut tx).await?;
             let row = sqlx::query!(
                 r#"INSERT INTO rules.rules
                     (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, sort_order, style_override, title, project_id)
@@ -168,7 +167,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
     pub async fn update_filter_rule(self, rule: &FilterRule) -> Result<bool, PersistError> {
         crate::metrics::time_db("update_filter_rule", async move {
             let mut tx = self.pool.begin().await?;
-            crate::store::persistence::project_state::mark_scope_writer(&mut tx).await?;
             let result = sqlx::query!(
                 "UPDATE rules.rules r
                  SET kind_id       = rk.id,

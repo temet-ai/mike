@@ -4,7 +4,6 @@ use uuid::Uuid;
 
 use super::{Fixture, fixture, new_fleet};
 use crate::store::persistence::fleet::FleetRow;
-use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::test_support::seed_project;
 
 struct Host {
@@ -63,44 +62,7 @@ impl Host {
 }
 
 #[tokio::test]
-async fn legacy_fleet_insert_after_backfill_gets_project_id() -> anyhow::Result<()> {
-    let Some(h) = host().await? else {
-        return Ok(());
-    };
-    let (project, location) = h.located_project("app").await?;
-    let (project_id, location_uuid): (Option<i64>, Option<Uuid>) = sqlx::query_as(
-        "INSERT INTO launch.fleets (slug, project_path, definition, missing)
-         VALUES ('legacy', $1, '{}', '[]') RETURNING project_id, location_uuid",
-    )
-    .bind(h.root("app"))
-    .fetch_one(h.pool())
-    .await?;
-    assert_eq!(project_id, Some(project));
-    assert_eq!(location_uuid, Some(location));
-    h.f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn legacy_run_insert_after_backfill_gets_project_id() -> anyhow::Result<()> {
-    let Some(h) = host().await? else {
-        return Ok(());
-    };
-    let (project, location) = h.located_project("app").await?;
-    let (project_id, location_uuid): (Option<i64>, Option<Uuid>) = sqlx::query_as(
-        "INSERT INTO launch.runs (run_id, project_path, backend)
-         VALUES ($1, $2, 'herdr') RETURNING project_id, location_uuid",
-    )
-    .bind(format!("legacy-run-{}", Uuid::new_v4()))
-    .bind(h.root("app"))
-    .fetch_one(h.pool())
-    .await?;
-    assert_eq!(project_id, Some(project));
-    assert_eq!(location_uuid, Some(location));
-    h.f.db.cleanup().await
-}
-
-#[tokio::test]
-async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
+async fn fleet_with_no_project_id_is_not_any_project() -> anyhow::Result<()> {
     let Some(h) = host().await? else {
         return Ok(());
     };
@@ -115,24 +77,21 @@ async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
         anyhow::bail!("a fleet at {stray} was defined, though it is no location and no checkout");
     };
     assert!(refusal.to_string().contains(&stray), "{refusal}");
-    let (legacy,): (Option<i64>,) = sqlx::query_as(
-        "INSERT INTO launch.fleets (slug, project_path) VALUES ('stray-legacy', $1)
-         RETURNING project_id",
+    let unplaced: Uuid = sqlx::query_scalar(
+        "INSERT INTO launch.fleets (slug) VALUES ('stray-unplaced') RETURNING fleet_uuid",
     )
-    .bind(&stray)
     .fetch_one(h.pool())
     .await?;
-    assert_eq!(legacy, None);
     let listed =
         h.f.handle
             .fleet()
             .list_fleet_headers(Some(project), 50)
             .await?;
-    assert!(listed.iter().all(|fleet| fleet.display_path != stray));
+    assert!(listed.iter().all(|fleet| fleet.fleet_uuid != unplaced));
     let in_any: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM launch.fleets WHERE project_path = $1 AND project_id IS NOT NULL",
+        "SELECT count(*) FROM launch.fleets WHERE fleet_uuid = $1 AND project_id IS NOT NULL",
     )
-    .bind(&stray)
+    .bind(unplaced)
     .fetch_one(h.pool())
     .await?;
     assert_eq!(in_any, 0);
@@ -176,19 +135,13 @@ async fn fleet_thread_project_comes_from_fleet_project_id() -> anyhow::Result<()
         return Ok(());
     };
     let (own, _) = h.located_project("own").await?;
-    let other_path = h.root("other");
-    seed_project(h.pool(), &other_path).await?;
-    let mut tx = h.pool().begin().await?;
-    mark_scope_writer(&mut tx).await?;
+    seed_project(h.pool(), &h.root("other")).await?;
     let fleet: Uuid = sqlx::query_scalar(
-        "INSERT INTO launch.fleets (slug, project_path, project_id) VALUES ('thread', $1, $2)
-         RETURNING fleet_uuid",
+        "INSERT INTO launch.fleets (slug, project_id) VALUES ('thread', $1) RETURNING fleet_uuid",
     )
-    .bind(&other_path)
     .bind(own)
-    .fetch_one(&mut *tx)
+    .fetch_one(h.pool())
     .await?;
-    tx.commit().await?;
     let project: Option<i64> = sqlx::query_scalar("SELECT mailbox.fleet_project_id($1)")
         .bind(fleet)
         .fetch_one(h.pool())

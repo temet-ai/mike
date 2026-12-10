@@ -165,13 +165,11 @@ async fn run_with_fleet(env: &Env, run: &str, state: &str) -> anyhow::Result<()>
         .bind(run)
         .execute(env.handle.pool())
         .await?;
-    sqlx::query(
-        "INSERT INTO launch.fleets (slug, project_path, state, run_id) VALUES ($1, '/tmp/outcomes-later', $2, $1)",
-    )
-    .bind(run)
-    .bind(state)
-    .execute(env.handle.pool())
-    .await?;
+    sqlx::query("INSERT INTO launch.fleets (slug, state, run_id) VALUES ($1, $2, $1)")
+        .bind(run)
+        .bind(state)
+        .execute(env.handle.pool())
+        .await?;
     Ok(())
 }
 

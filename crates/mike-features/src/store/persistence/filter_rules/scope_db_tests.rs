@@ -74,103 +74,11 @@ async fn filter_rule_scope_matches_same_project_on_other_machine() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn filter_rule_with_path_only_is_not_global() -> anyhow::Result<()> {
-    let fx = ScopeFixture::new().await?;
-    let rule = fx.legacy_rule(Some(&fx.root("nowhere"))).await?;
-    assert_eq!(fx.rule_project(rule).await?, None);
-
-    assert!(
-        fx.loaded(rule).await.is_err(),
-        "a path-only rule is retired on insert, never loaded as global"
-    );
-    let (_service, config) = fx.service().await?;
-    assert!(matches!(
-        apply_request_filter(BODY, &config.load_full(), None),
-        FilterOutcome::Unchanged
-    ));
-    drop(fx.db);
-    Ok(())
-}
-
-#[tokio::test]
-async fn legacy_rule_insert_after_backfill_gets_project_id() -> anyhow::Result<()> {
-    let fx = ScopeFixture::new().await?;
-    let project = fx.project("mike").await?;
-    fx.location(fx.omit, project, &fx.root("mike")).await?;
-
-    let rule = fx.legacy_rule(Some(&fx.root("mike"))).await?;
-
-    assert_eq!(fx.rule_project(rule).await?, Some(project));
-    assert!(fires(&fx.loaded(rule).await?, Some(project)));
-    drop(fx.db);
-    Ok(())
-}
-
-#[tokio::test]
-async fn legacy_rule_path_change_reresolves_backfilled_id() -> anyhow::Result<()> {
-    let fx = ScopeFixture::new().await?;
-    let first = fx.project("mike").await?;
-    let second = fx.project("gg").await?;
-    fx.location(fx.omit, first, &fx.root("mike")).await?;
-    fx.location(fx.omit, second, &fx.root("gg")).await?;
-    let rule = fx.legacy_rule(Some(&fx.root("mike"))).await?;
-    assert_eq!(fx.rule_project(rule).await?, Some(first));
-
-    sqlx::query("UPDATE rules.rules SET project_path = $2 WHERE id = $1")
-        .bind(rule)
-        .bind(fx.root("gg"))
-        .execute(fx.handle.pool())
-        .await?;
-
-    assert_eq!(fx.rule_project(rule).await?, Some(second));
-    drop(fx.db);
-    Ok(())
-}
-
-#[tokio::test]
-async fn legacy_rule_ambiguous_path_is_retired_not_global() -> anyhow::Result<()> {
-    let fx = ScopeFixture::new().await?;
-    let first = fx.project("mike").await?;
-    let second = fx.project("gg").await?;
-    let shared = fx.root("shared");
-    fx.location(fx.omit, first, &shared).await?;
-    fx.location(fx.mac, second, &shared).await?;
-
-    let rule = fx.legacy_rule(Some(&shared)).await?;
-
-    assert_eq!(fx.rule_project(rule).await?, None);
-    let (deleted, enabled): (bool, bool) =
-        sqlx::query_as("SELECT deleted_at IS NOT NULL, enabled FROM rules.rules WHERE id = $1")
-            .bind(rule)
-            .fetch_one(fx.handle.pool())
-            .await?;
-    assert!(
-        deleted && !enabled,
-        "a rule naming no single project is retired"
-    );
-    let reason: Option<String> = sqlx::query_scalar(
-        "SELECT x.reason FROM projects.retired_scoped_rows x
-           JOIN rules.rules r ON x.table_name = 'rules.rules' AND x.row_key = r.uuid::text
-          WHERE r.id = $1",
-    )
-    .bind(rule)
-    .fetch_optional(fx.handle.pool())
-    .await?;
-    assert_eq!(reason.as_deref(), Some("ambiguous"));
-    assert!(
-        fx.loaded(rule).await.is_err(),
-        "a retired rule is never loaded as global"
-    );
-    drop(fx.db);
-    Ok(())
-}
-
-#[tokio::test]
 async fn pathless_insert_keeps_writer_project_id() -> anyhow::Result<()> {
     let fx = ScopeFixture::new().await?;
     let project = fx.project("mike").await?;
 
-    let rule = fx.plain_insert(None, Some(project)).await?;
+    let rule = fx.plain_insert(Some(project)).await?;
 
     assert_eq!(fx.rule_project(rule).await?, Some(project));
     let loaded = fx.loaded(rule).await?;

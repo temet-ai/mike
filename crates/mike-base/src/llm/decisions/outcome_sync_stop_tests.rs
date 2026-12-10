@@ -15,8 +15,8 @@ async fn fleet(env: &Env, state: &str) -> anyhow::Result<Fleet> {
         .execute(env.handle.pool())
         .await?;
     let id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO launch.fleets (slug, project_path, state, run_id)
-         VALUES ($1, '/tmp/outcomes', $2, $1) RETURNING id",
+        "INSERT INTO launch.fleets (slug, state, run_id)
+         VALUES ($1, $2, $1) RETURNING id",
     )
     .bind(&run)
     .bind(state)

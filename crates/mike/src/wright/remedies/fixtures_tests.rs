@@ -191,8 +191,8 @@ impl Env {
         .execute(self.pool())
         .await?;
         sqlx::query(
-            "INSERT INTO launch.fleets (slug, project_path, state, definition, run_id, started_at)
-             VALUES ('wright-remedies', '/wright/remedies', 'running', $1, $2, now())",
+            "INSERT INTO launch.fleets (slug, state, definition, run_id, started_at)
+             VALUES ('wright-remedies', 'running', $1, $2, now())",
         )
         .bind(definition)
         .bind(run_id)
