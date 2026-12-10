@@ -1,4 +1,6 @@
-# Capture your first session
+# Capture your first Claude Code session
+
+Using OpenAI Codex? Follow [Codex setup and first capture](codex.md#connect-codex) on a newer build from `main`. The memory-only option and Claude Code launch command in this walkthrough are not the Codex launch path.
 
 By the end of this walkthrough, you will have sent two prompts through mike and found both in the browser. You will also check whether mike changed a request before forwarding it. The sample is a small fictional website; use it before trying a project with private code.
 
