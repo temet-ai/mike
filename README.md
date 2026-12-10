@@ -33,8 +33,6 @@ mike forwards session traffic to the client’s upstream service: Anthropic for 
 
 ## Try it
 
-Homebrew works on macOS and on Linux, where mike needs glibc 2.35 or newer. [Install mike](docs/user-guide/install.md) also covers mise and archives.
-
 Before running setup, review [the local access boundary](#before-you-run-it) and
 [Privacy](docs/user-guide/privacy.md): captures can contain code, prompts, tool output and
 secrets, and are not a guaranteed complete traffic archive. Capture depends on routing,
@@ -44,6 +42,8 @@ forwards that traffic without capturing it. An empty Sessions page does not prov
 nothing was stored. See [sessionless capture limits](docs/user-guide/privacy.md#traffic-without-a-session-id).
 
 ### Claude Code
+
+Homebrew works on macOS and Linux. On Linux, mike needs glibc 2.35 or newer. [Other alpha.5 installation methods](docs/user-guide/install.md#choose-one-installation-method) cover mise and archives.
 
 ```bash
 brew install temet-ai/mike/mike temet-ai/mike/mike-mcp
@@ -58,7 +58,7 @@ Then open <http://localhost:9990>. Find your session under **Sessions** and veri
 
 ### OpenAI Codex
 
-Use a newer build from `main`, a signed-in Codex CLI, a running mike with PostgreSQL configured, and a [terminal backend](docs/user-guide/sessions.md#choose-a-terminal-first). Then launch a fresh session:
+Skip the alpha.5 package commands above. [Check your build](docs/user-guide/install.md#choose-your-client-first) first. Once you have a compatible build from `main`, sign in to the Codex CLI, run mike with PostgreSQL configured, and choose a [terminal backend](docs/user-guide/sessions.md#choose-a-terminal-first). Then launch a fresh session:
 
 ```sh
 mike spawn open /path/to/project --runtime codex
