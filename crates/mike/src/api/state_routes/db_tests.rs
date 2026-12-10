@@ -96,8 +96,8 @@ async fn session_state_route_matches_session_view() -> anyhow::Result<()> {
     let view = views
         .first()
         .ok_or_else(|| anyhow::anyhow!("no SessionView"))?;
-    assert_eq!(by_uuid_status, StatusCode::OK, "{by_uuid}");
-    assert_eq!(by_id_status, StatusCode::OK, "{by_id}");
+    assert_eq!(by_uuid_status, StatusCode::OK);
+    assert_eq!(by_id_status, StatusCode::OK);
     assert_eq!(by_uuid["session"]["id"], id);
     assert_eq!(by_uuid["session"]["kind"], "interactive");
     assert_eq!(by_uuid["lifecycle"]["lifecycle"], view.lifecycle.as_str());
@@ -145,7 +145,7 @@ async fn machines_route_matches_machines_now() -> anyhow::Result<()> {
     served.server.abort();
     served.db.cleanup().await?;
 
-    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(status, StatusCode::OK);
     let identity = |rows: &Value| -> Vec<(Value, Value, Value)> {
         rows.as_array()
             .map(|rows| {
@@ -183,7 +183,7 @@ async fn mike_state_status_matches_health() -> anyhow::Result<()> {
     served.db.cleanup().await?;
 
     assert_eq!(health_status, StatusCode::OK);
-    assert_eq!(mike_status, StatusCode::OK, "{mike}");
+    assert_eq!(mike_status, StatusCode::OK);
     assert_eq!(mike["status"], health["status"]);
     assert!(mike["alerts"].is_array());
     assert_eq!(mike["state"]["settings"], health["state"]["settings"]);

@@ -53,7 +53,7 @@ async fn project_state_route_lists_location_facts() -> anyhow::Result<()> {
     served.server.abort();
     served.db.cleanup().await?;
 
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::OK);
     let located = &body["project"]["locations"][0];
     assert_eq!(located["location_uuid"], location.to_string());
     assert_eq!(located["machine_name"], "facthost");
