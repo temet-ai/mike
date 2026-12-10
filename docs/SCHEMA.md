@@ -511,31 +511,6 @@ gone-launch closure, the end writers' guard (`end_guarded`, `reap_end.sql`, `rec
 `record_fleet_launch_closure.sql`), the lapse sweep and the Wright `stale_launches` check (rewritten onto
 the view by `20261213100010`).
 
-### Later schema changes from #626
-
-#626 is released in three changes, so that a binary from before it can keep running beside the new one
-while each machine is upgraded. Each change merges when its checks pass and is deployed to every
-machine at once; none waits for machines to run the one before it.
-
-- The first change adds every object above and writes `memory.turn_facts.session_class` and
-  `session_class_rule` from the kind; its readers fell back to the stored class while a session's kind
-  was NULL or its rule `none`.
-- The second change (`20261214162601` to `20261214162606`) stops naming
-  `memory.turn_facts.session_class`, `session_class_rule`, `runtime.session_activity()` and
-  `remote_control.channels.client_version`. It drops NOT NULL from the two class columns; redefines
-  `eval.turn_population_v`, `memory.seat_memory(uuid[])`, the semantic wake triggers on
-  `memory.turn_facts` and `trg_rc_channels_row_changed_update` so none names them; and adds
-  `trg_sessions_semantic_turn_sources_kind`, which wakes the semantic worker when a session with genuine
-  turn facts gets an operator kind. The turn-facts upsert no longer writes the class, so new rows hold
-  NULL and rows written earlier keep their value until the drop. The sweep reads no `legacy_class`
-  evidence; `legacy_class` stays an allowed `kind_rule` because stored rows hold it. Every reader reads
-  `sessions.session_class_of(kind)` only.
-- The third change (#721) drops the two columns, `runtime.session_activity(bigint)` and
-  `remote_control.channels.client_version`. Its SQL is the test fixture
-  `crates/mike-base/src/store/persistence/session_state/release_pairs/c_drops.sql`, and
-  `release_schema_pairs` runs the second change's sweep, upsert, mail, roster and channel queries
-  against the schema it leaves.
-
 ### `sessions.session_goals`
 
 Added in migration `20260629000003_session_goals.sql` (`next_steps` column added in
@@ -1018,8 +993,7 @@ It stays the runtime's record of what it observed, written by `observation_write
 `upsert_session.sql`. The facts every client has (client, version, model, context window, a terminal
 lifecycle) also live on `sessions.sessions`: migration `20261213100011` copied the existing rows there,
 and `apply` copies them in the observation's own transaction (`copy_runtime_session_facts`,
-`follow_runtime_lifecycle`), never clearing a value the session row holds. `runtime.session_activity()` has no reader since #626 and is dropped by its
-third change.
+`follow_runtime_lifecycle`), never clearing a value the session row holds.
 
 ### `runtime.observation_receipts`
 
@@ -4127,8 +4101,8 @@ on insert.
 | `checks_failed` | `INTEGER NOT NULL` | elements with a positive exit code |
 | `ended_on` | `TEXT NOT NULL` | how the non-sidecar text ends: `report`, `question`, `handback`, `promise_or_wait`, `other` or `none`; an input for judges and steerers, never a trigger |
 | `ended_on_version` | `TEXT NOT NULL` | `ended-on-v1` |
-| `session_class` | `TEXT NULL` | No longer read or written (#626's second change); the session's kind decides the class through `sessions.session_class_of(kind)`. Rows written before it hold `operator`, `fleet_seat`, `template`, `subagent`, `workflow` or `synthetic`. Dropped by #626's third change (#721) |
-| `session_class_rule` | `TEXT NULL` | No longer read or written (#626's second change); older rows hold the kind rule or the old classifier's rule. Dropped by #626's third change (#721) |
+
+The table holds no session class: the session's kind decides it through `sessions.session_class_of(kind)`.
 
 **Indexes:** the primary key; `idx_turn_facts_session` on `(session_id, operator_turn_id)`;
 `idx_turn_facts_pending` on `(session_id)` WHERE `next_state = 'pending'`; `idx_turn_facts_built_at` on
@@ -5989,8 +5963,9 @@ are keyed on the `cse_` id parsed from the URL path instead. Each table has its 
 end of this domain; the prose here covers what `20260908000003_remote_control_session_link.sql`
 ([issues temet-ai/mike-private#231/#232](https://github.com/temet-ai/mike-private/issues/231)) added on top of it.
 
-**`remote_control.channels`** gained five columns and a channel-to-session link. `local_session_uuid`,
-`local_cwd` and `client_version` are read from the first kept `attachment` or `system` payload item
+**`remote_control.channels`** gained five columns and a channel-to-session link (migration
+`20261224100002` later dropped its `client_version`; the session row's `client_version` holds the
+version). `local_session_uuid`, `local_cwd` and the client version were read from the first kept `attachment` or `system` payload item
 that carries `payload.sessionId` (every sampled `attachment` payload did) — see
 `proxy::remote_control::route::payload::payload_session_link`. They are first-write-wins as a set: a
 session does not change its own identity, working directory or client version mid-run, so once
@@ -6084,7 +6059,6 @@ promotion reach query, `renew_lease_on_heartbeat.sql` and the session-flow curso
 | `stream_closed_at` | `TIMESTAMPTZ NULL` | That stream closed |
 | `local_session_uuid` | `UUID NULL` | The local session, from the first kept `attachment`/`system` payload carrying `payload.sessionId`; first-write-wins |
 | `local_cwd` | `TEXT NULL` | `payload.cwd` from the same payload; first-write-wins |
-| `client_version` | `TEXT NULL` | `payload.version` (the Claude Code version) from the same payload; first-write-wins. #626's second change stops writing it (the session row's `client_version` holds the version) and its third change drops it |
 | `post_turn_summary` | `JSONB NULL` | `external_metadata.post_turn_summary` from the latest `PUT /worker` that carried one; latest-wins |
 | `post_turn_summary_at` | `TIMESTAMPTZ NULL` | |
 
@@ -7967,7 +7941,7 @@ the `(no project)` sentinel.
 | `trg_sessions_session_goals_row_changed_delete` | `sessions.sessions` | AFTER DELETE (the goal row goes by cascade after the session row, so its own trigger cannot resolve the uuid); `20261123110000` | `proxy.row_changed`, table `session_goals`, `session_id` the deleted session's uuid |
 | `trg_locations_row_changed`, `trg_locations_row_changed_update`, `trg_projects_locations_row_changed` | `projects.locations`, `projects.projects` | a location inserted or deleted, or a column the checkout readers use changed (`present_at` only when it turns NULL or non-NULL); a project's `merged_into_id` or `project_uuid` changed; one notice per transaction per machine; `20261123120000` | `proxy.row_changed`, table `locations`, `id` the machine uuid (or `projects.projects`) |
 | `trg_tool_uses_checkout_edits` | `tools.uses` | AFTER INSERT of an `Edit`, `Write`, `MultiEdit` or `NotebookEdit` call on an absolute `file_path`; one notice per transaction (constant payload); `20261123120000` | `proxy.row_changed`, table `checkout_edits` |
-| `trg_session_registrations_row_changed`, `trg_session_registrations_row_changed_update`, `trg_rc_channels_row_changed`, `trg_rc_channels_row_changed_update`, `trg_session_facts_row_changed`, `trg_session_facts_row_changed_update` | `workspace.session_registrations`, `remote_control.channels`, `runtime.session_facts` | a registration inserted or deleted, its session, project, `cwd`, `worktree`, `registered_via`, `registered_at` or `released_at` changed, its lease shortened or renewed after it had lapsed (a renewal of a live lease sends nothing); a channel inserted or deleted, its `cse_id`, `local_session_uuid`, `session_id` or `client_version` changed, or a linked channel's heartbeat written after three heartbeat intervals (at least 20 s each) of silence; a facts row inserted or deleted, its `lifecycle` moving into or out of `ended`/`failed`, or its `observed_at` moving after 14 minutes of silence or moving back; `20261123140000` | `proxy.row_changed`, tables `workspace_session_registrations`, `remote_control_channels`, `runtime_session_facts`, `session_id` the session's uuid |
+| `trg_session_registrations_row_changed`, `trg_session_registrations_row_changed_update`, `trg_rc_channels_row_changed`, `trg_rc_channels_row_changed_update`, `trg_session_facts_row_changed`, `trg_session_facts_row_changed_update` | `workspace.session_registrations`, `remote_control.channels`, `runtime.session_facts` | a registration inserted or deleted, its session, project, `cwd`, `worktree`, `registered_via`, `registered_at` or `released_at` changed, its lease shortened or renewed after it had lapsed (a renewal of a live lease sends nothing); a channel inserted or deleted, its `cse_id`, `local_session_uuid` or `session_id` changed, or a linked channel's heartbeat written after three heartbeat intervals (at least 20 s each) of silence; a facts row inserted or deleted, its `lifecycle` moving into or out of `ended`/`failed`, or its `observed_at` moving after 14 minutes of silence or moving back; `20261123140000`, `20261214162605` | `proxy.row_changed`, tables `workspace_session_registrations`, `remote_control_channels`, `runtime_session_facts`, `session_id` the session's uuid |
 
 This table lists the triggers added or widened to wake workers, plus the first four; every table that reaches the WS feed also has a variant in `RowChangedTable` (`store/models/proxy_event.rs`). The tables whose triggers are only for workers (`lessons`, `rejudge_runs`, `guard_thresholds`, `wright_reply_jobs`, `runtime_threads`, `steerers`, `dossier_directives`, `semantic_anchors`, `correction_qualifications`, `session_embedding_sources`, `workspace_questions`, `wright_repairs`, `wright_followups`, `steering_enrolments`, `change_generations`, `wright_check_runs`, `wright_problems`, `judge_queue`, `semantic_turn_sources`, `thread_card_busy_sources`, `session_goals`, `locations`, `checkout_edits`, `workspace_session_registrations`, `remote_control_channels`, `runtime_session_facts`) publish `session_id` NULL, except `runtime_threads`, `dossier_directives`, `session_embedding_sources`, `steering_enrolments`, `session_goals` and the last three, which publish the owning session's uuid, and `workspace_questions`, which publishes the recipient's; the SPA does not read them. Their readers wait on the change feed instead of polling ([`ARCHITECTURE.md`](ARCHITECTURE.md), "Workers Wait on the Change Feed"). Each is written a few hundred times a day at most, so the commit-time NOTIFY lock is negligible.
 

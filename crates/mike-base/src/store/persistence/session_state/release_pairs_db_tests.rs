@@ -7,8 +7,6 @@ use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{TestDb, TestDbHandle};
 use crate::workspace::RosterScope;
 
-const LAST_CHANGE_B_VERSION: i64 = 20_261_214_162_606;
-const C_DROPS: &str = include_str!("release_pairs/c_drops.sql");
 const TURN_FACTS_UPSERT: &str =
     include_str!("../../../../../mike-features/src/store/persistence/turn_facts/upsert.sql");
 const RESOLVE_RECIPIENTS: &str =
@@ -53,10 +51,27 @@ async fn seed(handle: &PersistHandle) -> anyhow::Result<Seeded> {
     })
 }
 
-async fn apply_fixture(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::raw_sql(sql).execute(&mut *tx).await?;
-    tx.commit().await
+async fn assert_old_objects_gone(pool: &PgPool) -> anyhow::Result<()> {
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT table_schema || '.' || table_name || '.' || column_name
+           FROM information_schema.columns
+          WHERE (table_schema, table_name, column_name) IN (
+                ('memory', 'turn_facts', 'session_class'),
+                ('memory', 'turn_facts', 'session_class_rule'),
+                ('remote_control', 'channels', 'client_version'))",
+    )
+    .fetch_all(pool)
+    .await?;
+    assert!(columns.is_empty(), "old columns still present: {columns:?}");
+    let function: Option<String> =
+        sqlx::query_scalar("SELECT to_regprocedure('runtime.session_activity(bigint)')::text")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(
+        function, None,
+        "runtime.session_activity(bigint) is dropped"
+    );
+    Ok(())
 }
 
 async fn upsert_turn_facts(pool: &PgPool, session_id: i64) -> anyhow::Result<()> {
@@ -150,9 +165,12 @@ async fn read_roster(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<
     Ok(())
 }
 
-async fn change_b_on_change_c(handle: &PersistHandle, seeded: &Seeded) -> anyhow::Result<()> {
+async fn session_state_without_old_objects(
+    handle: &PersistHandle,
+    seeded: &Seeded,
+) -> anyhow::Result<()> {
     let pool = handle.pool();
-    apply_fixture(pool, C_DROPS).await?;
+    assert_old_objects_gone(pool).await?;
     handle.sweep_session_state().await?;
     assert_eq!(kind_of(pool, seeded.old).await?, kind("unknown", "none"));
     upsert_turn_facts(pool, seeded.old).await?;
@@ -182,24 +200,21 @@ async fn read_redefined_objects(pool: &PgPool, seeded: &Seeded) -> anyhow::Resul
     Ok(())
 }
 
-async fn migrated_to_change_b() -> anyhow::Result<Option<TestDbHandle>> {
+async fn migrated_to_head() -> anyhow::Result<Option<TestDbHandle>> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
-    test_db
-        .acquire_at_version(LAST_CHANGE_B_VERSION)
-        .await
-        .map(Some)
+    test_db.acquire_isolated().await.map(Some)
 }
 
 #[tokio::test]
 async fn release_schema_pairs() -> anyhow::Result<()> {
-    let Some(db) = migrated_to_change_b().await? else {
+    let Some(db) = migrated_to_head().await? else {
         return Ok(());
     };
     let handle = db.persist().await?;
     let seeded = seed(&handle).await?;
-    change_b_on_change_c(&handle, &seeded).await?;
+    session_state_without_old_objects(&handle, &seeded).await?;
     handle.pool().close().await;
     db.cleanup().await
 }
