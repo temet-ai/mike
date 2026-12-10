@@ -7,6 +7,9 @@ pub mod jev;
 pub mod prompt;
 #[cfg(test)]
 mod prompt_settings_tests;
+pub mod span_text;
+#[cfg(test)]
+mod span_text_tests;
 #[cfg(test)]
 #[path = "state_memos_tests.rs"]
 mod state_memos;

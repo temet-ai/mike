@@ -31,6 +31,8 @@ fn item(item_id: i64, session_uuid: Uuid) -> PendingVerdict {
         files_touched: Vec::new(),
         reaction: None,
         next_message: None,
+        supplied_tool_calls: Vec::new(),
+        span: Vec::new(),
     }
 }
 
