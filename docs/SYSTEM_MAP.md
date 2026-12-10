@@ -96,7 +96,7 @@ freezes the value at its first request; "global" means it applies live.
 
 | Capability | Code | Surfaces | Doc |
 |---|---|---|---|
-| Capture every request and streamed response, two-phase (stub row on accept, full snapshot on completion) | `proxy/engine/`, `sse/tee.rs`, `store/persistence/` | UI `/sessions/<id>`, `/sessions/<id>/requests/<id>`; REST `/api/requests/*`; MCP `list_requests`, `get_request`, `get_request_body`, `get_response_body`, `get_accumulated_text` | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) |
+| Capture every request and streamed response, one write per request (id reserved on accept, the full row INSERTed once on completion or abort) | `proxy/engine/`, `sse/tee.rs`, `store/persistence/` | UI `/sessions/<id>`, `/sessions/<id>/requests/<id>`; REST `/api/requests/*`; MCP `list_requests`, `get_request`, `get_request_body`, `get_response_body`, `get_accumulated_text` | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) |
 | Record what changed before forwarding (transformation manifest, sent body) | `pipeline/`, `store/persistence/` | REST `/api/requests/{id}/manifest`, `/body/request_sent`; MCP `get_request_sent_body`, `get_request_transformation_manifest` | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) |
 | Group requests into sessions, projects, operator turns and agent dispatches | `store/`, `agents/`, `capture/` | UI `/`, `/projects`, `/sessions`, `/agents`, `/diagnostics/agent-dispatches`; MCP `list_sessions`, `get_session`, `get_session_overview`, `list_operator_turns`, `list_agent_dispatches` | [`OPERATOR_TURN_ATTRIBUTION.md`](OPERATOR_TURN_ATTRIBUTION.md) |
 | Live updates over WebSocket (text deltas, tool use, row changes, steering fired) | `api/ws.rs`, `store/models/proxy_event.rs`, `change_feed/`, `db_listener/` | `GET /api/ws` | [`ARCHITECTURE.md` §13](ARCHITECTURE.md#13-web-ui-architecture) |
@@ -426,7 +426,7 @@ command and settings pages are tested against the binary.
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Rationale, decisions, module map, the operator-turn lifecycle |
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) (root) | Developer quick start: conventions, test tiers, how to add code |
 | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) · [`STARTUP_FLOW.md`](STARTUP_FLOW.md) | One request through both binds; `mike serve` from boot to shutdown |
-| [`animations/README.md`](animations/README.md) | Animated diagrams of a turn, the pipeline, the two-phase write and boot |
+| [`animations/README.md`](animations/README.md) | Animated diagrams of a turn, the pipeline, the earlier two-phase write (not redrawn since mike#752) and boot |
 | [`SCHEMA.md`](SCHEMA.md) · [`RUNTIME_CONTRACT.md`](RUNTIME_CONTRACT.md) | Tables; the runtime identity and event contract |
 | [`CAPTURE_OUTAGES.md`](CAPTURE_OUTAGES.md) · [`CAPTURE_RETAINED_BYTES.md`](CAPTURE_RETAINED_BYTES.md) | What happens when capture stalls; the byte budget of a live stream |
 | [`FORWARD_PROXY_WEBSOCKET_UPGRADE.md`](FORWARD_PROXY_WEBSOCKET_UPGRADE.md) | The sidecar's MITM, upgrade and failover |
