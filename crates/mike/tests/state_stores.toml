@@ -146,6 +146,13 @@ reason = "client stages each session declared (lessons and mail included); evict
 owner = "#631"
 
 [[store]]
+file = "crates/mike-base/src/held_blocks/mod.rs"
+name = "CONTEXT_RESET"
+kind = "local"
+reason = "sessions whose client reported a compaction or clear since their last forwarded request; client-state answers their held blocks as unknown until that request"
+owner = "#631"
+
+[[store]]
 file = "crates/mike-base/src/client_stages.rs"
 name = "UNKNOWN_LOGGED"
 kind = "local"

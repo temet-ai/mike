@@ -136,8 +136,10 @@ static EPOCHS: LazyLock<DashMap<String, Epoch>> = LazyLock::new(DashMap::new);
 static CONTEXT_RESET: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
 
 pub fn note_context_reset(session: &str) {
-    if CONTEXT_RESET.len() >= MAX_SESSIONS {
-        CONTEXT_RESET.clear();
+    if CONTEXT_RESET.len() >= MAX_SESSIONS
+        && let Some(oldest) = CONTEXT_RESET.iter().next().map(|entry| entry.key().clone())
+    {
+        CONTEXT_RESET.remove(&oldest);
     }
     CONTEXT_RESET.insert(session.to_owned());
 }
