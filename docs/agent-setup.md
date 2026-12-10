@@ -1,14 +1,10 @@
 # Setting up mike (for the agent reading this)
 
-The person you work for pasted a line like "Read this file, then set up mike for me". This file is
-everything you need to install mike and set it up so it captures their Claude Code sessions, on Linux
-or macOS. Work through it in order, tell the person briefly what you are doing, and ask them only the
-questions marked **Ask** below.
+The steps below install and connect **Claude Code** on Linux or macOS. First ask which client the person wants to connect. If they want **OpenAI Codex**, follow the [Codex guide](user-guide/codex.md#connect-codex) instead: it needs a newer build than alpha.5, a running mike backed by PostgreSQL, and a terminal backend. Do not install Claude Code hooks or change Claude Code routing for a Codex-only setup. If they use both, configure each client separately and check capture in both.
 
-mike is a local proxy. It sits between Claude Code and Anthropic, keeps a full copy of every request
-and answer in a PostgreSQL database on this machine, and shows them in a web page and to Claude Code
-through an MCP server (`mike-mcp`). Installing mike puts two programs on the machine. Nothing is
-captured until setup is done and Claude Code is started through mike.
+For Claude Code, work through these steps in order. Tell the person briefly what you are doing and ask the questions marked **Ask** below.
+
+mike is a local proxy. For Claude Code it forwards traffic to Anthropic and makes eligible captures available in the browser and through `mike-mcp`. History can stay in memory for a trial or go to a configured PostgreSQL database. Installing the binaries does not start capturing traffic from an existing terminal.
 
 One thing you cannot do from here: `mike setup` on its own is a full-screen terminal program, and you
 cannot drive it. This file uses the commands that do the same work without it. The result is the same
@@ -20,11 +16,7 @@ meaning, reranker and terminal backend stay at their defaults; the person can op
 
 **Say this to the person before you install anything, in your own words:**
 
-> mike stores every prompt you send to Claude Code and every answer, in full, in a database on this
-> machine. That includes any file, command output or secret Claude Code read in a session. Credentials
-> in headers are not stored, but nothing in the message bodies is filtered. mike has no login: anything
-> on this machine, or any other user of it, can read the captures. A fresh install sends nothing to
-> anyone except the request Claude Code was already sending to Anthropic. Do you want to go ahead?
+> mike can store prompts, replies, and tool output carried in routed traffic, including sensitive file contents or secrets. Captures are not a complete archive or a secret scrubber. Trial history stays in memory; durable history goes to the PostgreSQL server you choose. Claude Code requests still go to Anthropic. mike has no general login or user isolation, so keep it on this machine’s local address and don’t install it on a shared computer. Do you want to go ahead?
 
 Go on only if they say yes. The full list of what is stored and what leaves the machine is in
 [docs/user-guide/privacy.md](user-guide/privacy.md).
@@ -84,12 +76,7 @@ If a command is not found, the install folder is not on `PATH` (for an archive i
    manages the container, and it is reachable only from this machine. The first run downloads and
    builds a database image; tell the person it is working while that runs.
 2. **A PostgreSQL the person already runs.** It must be PostgreSQL 19 with the `vector` extension.
-   Ask for the connection URL, write it to a file only they can read, and never put the URL or its
-   password on a command line:
-
-   ```sh
-   umask 077 && printf '%s\n' '<url the person gave you>' > ~/.config/mike-database-url
-   ```
+   Ask the person to save the connection URL in a file readable only by their account, using an editor. Ask for the absolute path only. Do not ask them to paste the URL into chat, or read, print or place it on a command line. Wait for the file before continuing with this option.
 
 3. **In memory only.** Nothing is kept when mike stops. Good for a first look, not for history. Offer
    it when there is no Docker and no PostgreSQL, and say what is lost.
@@ -99,7 +86,7 @@ storage can restart mike and lose anything captured only in memory; tell the per
 
 ```sh
 mike setup --mode docker --accept-trial-loss
-mike setup --mode existing --database-url-file ~/.config/mike-database-url --accept-trial-loss
+mike setup --mode existing --database-url-file '/absolute/path/to/private-url-file' --accept-trial-loss
 mike setup --mode trial --accept-trial-loss
 ```
 
@@ -132,9 +119,7 @@ what it says. On Linux, user services stop when the person logs out unless they 
 
 mike captures a session only when Claude Code is started through it. It does this by starting Claude
 Code with `ANTHROPIC_BASE_URL` pointing at mike's proxy (`http://127.0.0.1:9988`), or, with the sidecar
-route, through the forwarding sidecar on `127.0.0.1:9987`. It does not edit Claude Code's own
-settings to do this. A Claude Code session started any other way, including the one you are running
-in, is not captured.
+route, through the forwarding sidecar on `127.0.0.1:9987`. It does not edit Claude Code's own settings to set this route. A session sending its traffic directly to Anthropic is not captured through the proxy.
 
 Do these three, in this order:
 
@@ -201,7 +186,7 @@ Say, in a few lines, what you did and what is left to them:
 - Which version of mike is installed and how (Homebrew, mise or archive).
 - Where history is kept (Docker, their own PostgreSQL, or memory only, which is lost when mike stops).
 - Whether mike runs in the background, and the route chosen.
-- That only sessions started with `mike claude` (or `cc`) are captured; plain `claude` is not.
+- How to route a new Claude Code session with `mike claude` or `cc`; a plain session that goes straight to Anthropic is not captured through mike.
 - That the web page is <http://localhost:9990>, and that it has no login, so mike belongs on a computer
   only they use.
 - Any `warn` or `FAIL` line `mike doctor` still shows, and the `fix:` command it names.
