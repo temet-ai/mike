@@ -18,7 +18,7 @@ pub use origin::label_mod_lessons;
 pub use select::catalog_for_prompt;
 pub use select::{
     DeliveredLesson, PromptLessons, PromptSelection, already_present_ids, client_held,
-    revisions_of, select_counted, select_for_prompt, tagged_in_body,
+    revisions_of, select_counted, tagged_in_body,
 };
 
 pub const LESSON_TAG_OPEN: &str = "[lesson:";

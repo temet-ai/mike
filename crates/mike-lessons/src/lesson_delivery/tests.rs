@@ -2,6 +2,10 @@ use super::select::PromptLessons;
 use super::*;
 use crate::lesson_worker::{LessonRoute, LessonSnapshot};
 
+fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
+    select_counted(request).lessons
+}
+
 #[test]
 fn held_ids_are_read_from_tagged_text_in_a_json_body() {
     let body = br#"{"messages":[{"role":"user","content":[{"type":"text","text":"<system-reminder>\n[lesson:12] [correction] a\n[lesson:7] [convention] b\n[lesson:12] again\n</system-reminder>"}]}]}"#;

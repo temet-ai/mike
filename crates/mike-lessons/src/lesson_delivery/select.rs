@@ -107,10 +107,6 @@ pub struct PromptSelection {
     pub tally: SupplyTally,
 }
 
-pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
-    select_counted(request).lessons
-}
-
 pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
     let ask = CandidateAsk {
         snapshot: request.snapshot,
