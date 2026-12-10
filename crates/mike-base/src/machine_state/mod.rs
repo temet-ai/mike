@@ -18,6 +18,8 @@ pub use join::join;
 pub use nudge::{Nudges, nudge, nudge_after_failure};
 
 #[cfg(test)]
+mod machine_state_heartbeat_only;
+#[cfg(test)]
 mod machine_state_join;
 #[cfg(test)]
 mod machine_state_migrations;
@@ -29,13 +31,6 @@ pub const UP_LIMIT_SECS: u64 = 180;
 pub const FENCE_AFTER_SECS: u64 = 120;
 pub const PROBE_PERIOD_SECS: u64 = 600;
 pub const NUDGE_FLOOR_SECS: u64 = 120;
-
-pub const BASELINE_PROVIDERS: [Provider; 4] = [
-    Provider::OpenRouter,
-    Provider::Claude,
-    Provider::Codex,
-    Provider::Local,
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Capability {
@@ -207,9 +202,6 @@ impl Capabilities {
     }
 
     pub fn knows(&self, provider: Provider) -> bool {
-        if !self.known() {
-            return BASELINE_PROVIDERS.contains(&provider);
-        }
         self.get(Capability::Provider(provider))
             .is_some_and(|state| state.ok)
     }

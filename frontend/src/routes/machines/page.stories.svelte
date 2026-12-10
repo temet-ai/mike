@@ -32,7 +32,6 @@
 		const mac = await canvas.findByRole('button', { name: /^mac$/ });
 		await userEvent.click(mac);
 		await waitFor(() => expect(canvas.getByText('agy CLI')).toBeInTheDocument());
-		await expect(canvas.getByText('by lease')).toBeInTheDocument();
 		await expect(canvas.getByText('not checked yet')).toBeInTheDocument();
 	}}
 >

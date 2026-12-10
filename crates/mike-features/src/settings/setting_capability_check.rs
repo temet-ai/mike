@@ -136,7 +136,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
         &ProviderPolicy::default(),
         &machines,
     ) else {
-        anyhow::bail!("an unknown build is not refused for a baseline provider");
+        anyhow::bail!("a machine that has not reported what it can run is not refused");
     };
     let ha = not_run_on.iter().find(|row| row.name == "ha");
     assert!(
@@ -147,7 +147,7 @@ fn partially_runnable_value_is_stored_with_not_run_on() -> anyhow::Result<()> {
 }
 
 #[test]
-fn unknown_build_refuses_only_providers_newer_than_baseline() -> anyhow::Result<()> {
+fn check_with_unprobed_up_machine_not_refused() -> anyhow::Result<()> {
     let machines = [
         machine(
             "omit",
@@ -157,36 +157,38 @@ fn unknown_build_refuses_only_providers_newer_than_baseline() -> anyhow::Result<
                 (Capability::OpenRouterKey, true),
                 (Capability::LocalLlmEndpoint, true),
                 (Capability::LocalLlmKey, true),
+                (Capability::ClaudeCli, true),
+                (Capability::CodexCli, true),
             ]),
         ),
         machine("infra", true, Capabilities::default()),
     ];
-    for baseline in [
+    for value in [
         "deepseek/deepseek-v4",
         "local/gemma-4-12b",
         "claude/haiku",
         "codex/gpt-6-luna",
+        "agy/gemini-low",
     ] {
-        assert!(
-            check(
-                "judge_worker.model",
-                &model(baseline),
-                &ProviderPolicy::default(),
-                &machines
-            )
-            .is_ok(),
-            "{baseline} is refused"
+        let not_run_on = match check(
+            "judge_worker.model",
+            &model(value),
+            &ProviderPolicy::default(),
+            &machines,
+        ) {
+            Ok(not_run_on) => not_run_on,
+            Err(refusal) => anyhow::bail!("{value} is refused: {refusal:?}"),
+        };
+        let names: Vec<(&str, &str)> = not_run_on
+            .iter()
+            .map(|row| (row.name.as_str(), row.reason.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [("infra", "has not reported what it can run")],
+            "{value}"
         );
     }
-    assert!(
-        check(
-            "judge_worker.model",
-            &model("agy/gemini-low"),
-            &ProviderPolicy::default(),
-            &machines
-        )
-        .is_err()
-    );
     Ok(())
 }
 

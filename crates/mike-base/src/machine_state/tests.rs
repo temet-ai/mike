@@ -72,10 +72,11 @@ fn can_run_openrouter_with_key_is_yes() {
 }
 
 #[test]
-fn knows_unknown_build_uses_baseline() {
+fn knows_without_capability_rows_is_false() {
     let none = Capabilities::default();
-    assert!(none.knows(Provider::Local));
-    assert!(!none.knows(Provider::Agy));
+    for provider in Provider::ALL {
+        assert!(!none.knows(provider), "{provider:?}");
+    }
 }
 
 #[test]
