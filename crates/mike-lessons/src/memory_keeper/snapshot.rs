@@ -1,1 +1,3 @@
-pub use crate::lesson_cache::keeper::{KeeperCache, KeeperSnapshot, ProjectThreads, ThreadEntry};
+pub use crate::lesson_cache::keeper::{
+    KeeperCache, KeeperSeen, KeeperSnapshot, ProjectThreads, SeenOrds, ThreadEntry, ThreadLog,
+};

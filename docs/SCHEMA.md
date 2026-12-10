@@ -3295,7 +3295,7 @@ of the shared settings tables. A running mike records the generation it has load
 - `session_projects`: `trg_sessions_project_change_generation`/`_del`/`_upd` on `sessions.sessions` (rows with a `location_uuid` or `project_resolution = 'operator'`; updates of `project_id`, `location_uuid`, `project_resolution`)
 - `skill_installs`: `trg_skill_installs_change_generation`/`_upd` on `memory.skill_installs` (insert, delete, a change of `project_id`, `folder`, `lesson_watermark` or `retired_at`)
 - `agents`: `trg_agents_change_generation`/`_upd` on `agents.agents` (insert, delete, a change of `name`, `persona_aliases` or `name_variants`)
-- `thread_cards`: `trg_thread_cards_change_generation`/`_upd` on `work.thread_cards` (insert, delete, and an update that changes `card`, `text`, `content_hash` or `refs`; advancing `source_max_at` or `built_at` alone does not bump it)
+- `thread_cards`: `trg_thread_cards_change_generation`/`_upd` on `work.thread_cards` (insert, delete, and an update that changes `card`, `text`, `content_hash`, `refs` or `stale_text`; advancing `source_max_at` or `built_at` alone does not bump it)
 - `project_locations`: `trg_locations_generation_ins`/`_del`/`_upd` on `projects.locations` (insert, delete, a change of `root_path`, `project_id` or `machine_uuid`, or `gone_at` turning NULL or non-NULL) and `trg_projects_locations_generation_upd` on `projects.projects` (a change of `merged_into_id`)
 - `recall_topics`: `trg_recall_topics_generation_ins`/`_upd`/`_del` on `memory.recall_topics` (once per statement that changed rows)
 - `filter_rules`: `trg_rules_generation_ins`/`_del` (once per statement that changed rows) and `trg_rules_generation_upd` (per row that changed) on `rules.rules`
@@ -3347,7 +3347,7 @@ route, score and chance `memory.supplied_items` copies for a card.
 | `content_hash` | `TEXT NULL` | `work.thread_cards.content_hash` of the card supplied; not indexed |
 | `carrier` | `TEXT NOT NULL` | CHECK `tether`, `mod`, `proxy` |
 | `arm` | `TEXT NOT NULL` | CHECK `keeper`, `control`; `control` rows are from the holdout that ended on 2026-12-04, and every new row is `keeper` |
-| `resolution` | `TEXT NOT NULL` | CHECK `one`, `several`, `none` |
+| `resolution` | `TEXT NOT NULL` | CHECK `one`, `several`, `none`, `earlier`, `session_current` (`20261227100000`: the picked threads had no entry by another session newer than what the session last received or wrote, so nothing was supplied) |
 | `signals` | `JSONB NOT NULL DEFAULT '{}'` | The resolver signals behind the resolution |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
@@ -3373,7 +3373,8 @@ session, route and item in each context (`state.current_context`): a row is skip
 the current context began, except on a request that starts a context or continues a thread, which
 records every client item it carries. A proxy-added item is recorded on each request, and no write adds a
 second row for its own request. Read by `GET /api/supplied-items` (MCP `list_supplied_items`) and
-`/figures`, by the overnight verdict pass, which skips topic rows (`pending_verdicts.sql`), and at boot to
+`/figures`, by the overnight verdict pass, which skips topic rows and judges a card once per (operator turn, session,
+`card_hash`), skipping the other copies of a pair that already has a verdict (`pending_verdicts.sql`), and at boot to
 restore the topics each session holds in its current context.
 
 | Column | Type | Purpose |
@@ -7174,7 +7175,8 @@ rebuilds it.
 |---|---|---|
 | `thread_id` | `BIGINT PRIMARY KEY` | FK → `work.threads(id)` ON DELETE CASCADE |
 | `card` | `JSONB NOT NULL` | The card as structured sections, in text order |
-| `text` | `TEXT NOT NULL` | The rendered card; CHECK `octet_length(text) <= 1500` |
+| `text` | `TEXT NOT NULL` | The rendered card; CHECK `octet_length(text) <= 1500`. Its header names the checkpoint date |
+| `stale_text` | `TEXT NULL` | `20261227100001`: the card supplied once its checkpoint is more than a day old: no Where we are or Next up, and a line `State is from <date>: read work_thread_get <slug> and checkpoint before acting on it`; CHECK `octet_length(stale_text) <= 1500`; NULL until the card is rebuilt |
 | `content_hash` | `TEXT NOT NULL` | sha256 of `text`, hex; not indexed |
 | `refs` | `JSONB NOT NULL` | Array of the reference tokens the text carries |
 | `source_max_at` | `TIMESTAMPTZ NOT NULL` | Newest source change the card was built against; advanced on every rebuild |
@@ -7182,9 +7184,10 @@ rebuilds it.
 
 **Constraints:**
 - `thread_cards_text_bounded`: `octet_length(text) <= 1500`
+- `thread_cards_stale_text_bounded`: `octet_length(stale_text) <= 1500`
 
 **Triggers:** `trg_thread_cards_change_generation`/`_upd` bump the `thread_cards` row of
-`memory.change_generations` when the content changes.
+`memory.change_generations` when the content (`stale_text` included) changes.
 
 ### `work.thread_card_candidates`
 

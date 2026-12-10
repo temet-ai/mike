@@ -61,6 +61,7 @@ pub struct AppState {
     pub lesson_cache: crate::lesson_cache::LessonCache,
     pub lesson_hooks: lesson_hooks::LessonHookCell,
     pub keeper_snapshot: crate::lesson_cache::KeeperCache,
+    pub keeper_seen: crate::lesson_cache::KeeperSeen,
     pub poll_answers: crate::api::poll_answers::PollAnswers,
 
     pub steerer_registry: Arc<ArcSwap<SteererRegistry>>,

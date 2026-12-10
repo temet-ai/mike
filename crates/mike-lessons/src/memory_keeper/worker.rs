@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::rebuild::{PassReport, merge, rebuild};
 use super::refresh::refresh;
-use super::snapshot::KeeperCache;
+use super::snapshot::{KeeperCache, KeeperSeen};
 use crate::circuit_breaker::CircuitBreaker;
 use crate::feature_toggles::live_gate::wait_until_on_recorded;
 use crate::mike_state::InForce;
@@ -173,9 +173,10 @@ pub fn spawn_memory_keeper(state: &AppState) {
     };
     let toggles = state.in_force.clone();
     let cache = state.keeper_snapshot.clone();
+    let seen = state.keeper_seen.clone();
     state
         .tracker
-        .spawn(run(persist, toggles, cache, state.shutdown()));
+        .spawn(run(persist, toggles, cache, seen, state.shutdown()));
     log_spawned();
 }
 
@@ -183,13 +184,14 @@ async fn run(
     persist: PersistHandle,
     toggles: InForce,
     cache: KeeperCache,
+    seen: KeeperSeen,
     shutdown: CancellationToken,
 ) {
     let record = crate::worker_state::record(Some(&persist), WORKER).await;
     let mut keeper = Keeper::new(Instant::now()).with_record(record.clone());
     while wait_until_on_recorded(&toggles, |t| t.memory_keeper, &shutdown, &record).await {
         log_toggled_on();
-        let alive = work_while_on(&persist, &toggles, &cache, &shutdown, &mut keeper).await;
+        let alive = work_while_on(&persist, &toggles, &cache, &seen, &shutdown, &mut keeper).await;
         if !alive {
             return;
         }
@@ -201,12 +203,13 @@ async fn work_while_on(
     persist: &PersistHandle,
     toggles: &InForce,
     cache: &KeeperCache,
+    seen: &KeeperSeen,
     shutdown: &CancellationToken,
     keeper: &mut Keeper,
 ) -> bool {
     while toggles.toggles().memory_keeper {
         keeper.tick(persist, Instant::now()).await;
-        refresh_snapshot(persist, cache).await;
+        refresh_snapshot(persist, cache, seen).await;
         tokio::select! {
             biased;
             () = shutdown.cancelled() => return false,
@@ -216,9 +219,13 @@ async fn work_while_on(
     true
 }
 
-async fn refresh_snapshot(persist: &PersistHandle, cache: &KeeperCache) {
-    if let Err(error) = refresh(persist, cache).await {
-        tracing::warn!(error = %error, "memory_keeper: card snapshot not refreshed; the previous one stays");
+async fn refresh_snapshot(persist: &PersistHandle, cache: &KeeperCache, seen: &KeeperSeen) {
+    match refresh(persist, cache).await {
+        Ok(true) => seen.keep_threads(&cache.load().thread_ids()),
+        Ok(false) => {}
+        Err(error) => {
+            tracing::warn!(error = %error, "memory_keeper: card snapshot not refreshed; the previous one stays");
+        }
     }
 }
 

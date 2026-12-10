@@ -121,6 +121,7 @@ impl AppState {
             keeper_snapshot: Arc::new(ArcSwap::from_pointee(
                 crate::lesson_cache::KeeperSnapshot::default(),
             )),
+            keeper_seen: Arc::default(),
             steerer_registry,
             steerer_service,
             feature_toggle_service,

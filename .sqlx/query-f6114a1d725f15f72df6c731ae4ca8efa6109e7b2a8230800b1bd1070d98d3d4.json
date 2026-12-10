@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO work.thread_cards\n                   (thread_id, card, text, content_hash, refs, source_max_at, stale_text)\n               SELECT u.thread_id, u.card, u.text, u.content_hash, u.refs, u.source_max_at,\n                      u.stale_text\n                 FROM UNNEST($1::bigint[], $2::jsonb[], $3::text[], $4::text[], $5::jsonb[],\n                             $6::timestamptz[], $7::text[])\n                      AS u(thread_id, card, text, content_hash, refs, source_max_at, stale_text)\n               ON CONFLICT (thread_id) DO UPDATE\n                  SET card = EXCLUDED.card,\n                      text = EXCLUDED.text,\n                      content_hash = EXCLUDED.content_hash,\n                      refs = EXCLUDED.refs,\n                      stale_text = EXCLUDED.stale_text,\n                      built_at = now()\n                WHERE (work.thread_cards.content_hash, work.thread_cards.stale_text)\n                      IS DISTINCT FROM (EXCLUDED.content_hash, EXCLUDED.stale_text)\n               RETURNING thread_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "thread_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "work.thread_cards",
+            "name": "thread_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "JsonbArray",
+        "TextArray",
+        "TextArray",
+        "JsonbArray",
+        "TimestamptzArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f6114a1d725f15f72df6c731ae4ca8efa6109e7b2a8230800b1bd1070d98d3d4"
+}

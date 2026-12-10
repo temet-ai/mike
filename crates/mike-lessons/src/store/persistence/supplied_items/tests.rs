@@ -333,3 +333,69 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
     assert_eq!(checked.hand_checked_by.as_deref(), Some("dawid"));
     Ok(())
 }
+
+async fn proxy_card_twice_in_one_turn(f: &Fixture) -> anyhow::Result<()> {
+    f.keeper_supply("bbbbbbbbbbbb", "proxy").await?;
+    for request in &f.requests[..2] {
+        f.handle
+            .lessons()
+            .record_supplied_cards(*request, f.session, &[card("bbbbbbbbbbbb", true)])
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE requests.requests SET operator_turn_id =
+                (SELECT operator_turn_id FROM requests.requests WHERE id = $1)
+          WHERE id = $2",
+    )
+    .bind(f.requests[0])
+    .bind(f.requests[1])
+    .execute(f.handle.pool())
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_verdicts_proxy_card_repeated_in_turn_picks_one_row() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    proxy_card_twice_in_one_turn(&f).await?;
+    let now = Utc::now() + Duration::hours(1);
+    let pending = f
+        .handle
+        .lessons()
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .await?;
+    let cards: Vec<_> = pending.iter().filter(|p| p.item_kind == "card").collect();
+    assert_eq!(cards.len(), 1, "{pending:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    proxy_card_twice_in_one_turn(&f).await?;
+    let first: i64 = sqlx::query_scalar(
+        "SELECT id FROM memory.supplied_items WHERE request_id = $1 AND item_kind = 'card'",
+    )
+    .bind(f.requests[0])
+    .fetch_one(f.handle.pool())
+    .await?;
+    f.handle
+        .lessons()
+        .insert_supply_verdict(&NewVerdict {
+            item_id: first,
+            verdict: "used",
+            rationale: "test",
+            evidence: "",
+            model: "fake",
+            input_text: "input",
+        })
+        .await?;
+    let now = Utc::now() + Duration::hours(1);
+    let pending = f
+        .handle
+        .lessons()
+        .supplied_items_pending_verdict(10, now - Duration::days(14), now, &any_session(now))
+        .await?;
+    assert!(pending.iter().all(|p| p.item_kind != "card"), "{pending:?}");
+    Ok(())
+}

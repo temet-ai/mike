@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use super::super::resolve::{Pick, ThreadFacts};
-use super::super::snapshot::{ProjectThreads, ThreadEntry};
+use super::super::snapshot::{ProjectThreads, ThreadEntry, ThreadLog};
 use super::*;
 
 fn entry(slug: &str, goal: &str) -> ThreadEntry {
@@ -24,7 +24,16 @@ fn entry(slug: &str, goal: &str) -> ThreadEntry {
         },
         text: Arc::from(format!("Work thread `{slug}`\nNext up: x [thread:{slug}]").as_str()),
         content_hash: "h".to_owned(),
+        stale_text: Some(Arc::from(
+            format!("Work thread `{slug}`\nState is from 1970-01-01 [thread:{slug}]").as_str(),
+        )),
+        state_at: Some(DateTime::<Utc>::UNIX_EPOCH),
+        log: ThreadLog::default(),
     }
+}
+
+fn fresh() -> DateTime<Utc> {
+    DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(2)
 }
 
 fn pick(slug: &str) -> Pick {
@@ -40,7 +49,7 @@ fn render_one_wraps_the_card_unchanged_after_the_marker() {
     let threads = ProjectThreads {
         threads: vec![entry("alpha", "g")],
     };
-    let Some(block) = render(&threads, &Resolution::One(pick("alpha"))) else {
+    let Some(block) = render(&threads, &Resolution::One(pick("alpha")), fresh()) else {
         panic!("expected a block");
     };
     let expected_body = "Work thread `alpha`\nNext up: x [thread:alpha]";
@@ -63,6 +72,7 @@ fn render_several_falls_back_to_title_and_clips_long_goals() {
     let Some(block) = render(
         &threads,
         &Resolution::Several(vec![pick("alpha"), pick("beta")]),
+        fresh(),
     ) else {
         panic!("expected a block");
     };
@@ -85,6 +95,24 @@ fn render_none_and_unknown_slug_give_no_block() {
     let threads = ProjectThreads {
         threads: vec![entry("alpha", "g")],
     };
-    assert!(render(&threads, &Resolution::None).is_none());
-    assert!(render(&threads, &Resolution::One(pick("ghost"))).is_none());
+    assert!(render(&threads, &Resolution::None, fresh()).is_none());
+    assert!(render(&threads, &Resolution::One(pick("ghost")), fresh()).is_none());
+}
+
+#[test]
+fn render_checkpoint_older_than_a_day_uses_stale_text() {
+    let threads = ProjectThreads {
+        threads: vec![entry("alpha", "g")],
+    };
+    let later = DateTime::<Utc>::UNIX_EPOCH + chrono::Duration::hours(25);
+    let Some(stale) = render(&threads, &Resolution::One(pick("alpha")), later) else {
+        panic!("expected a block");
+    };
+    assert!(stale.text.contains("State is from 1970-01-01"));
+    assert!(!stale.text.contains("Next up:"));
+    let Some(current) = render(&threads, &Resolution::One(pick("alpha")), fresh()) else {
+        panic!("expected a block");
+    };
+    assert!(current.text.contains("Next up:"));
+    assert_ne!(stale.hash, current.hash);
 }

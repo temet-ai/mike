@@ -91,6 +91,8 @@ const MACHINE_LEADS: &[&str] = &[
     "[mike work registry]",
     "The main thread has been idle since ",
     "The user stepped away and is coming back. Recap in under 40 words",
+    "The tether plugin sent a message:",
+    "Another Claude session sent a message:",
 ];
 
 pub fn typed_words(text: &str) -> String {

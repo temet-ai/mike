@@ -5,7 +5,7 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::super::resolve::ThreadFacts;
-use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
+use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use super::super::supply::Carrier;
 use super::{CardAsk, card_for};
 use crate::config::ProxyConfig;
@@ -18,6 +18,10 @@ use crate::store::persistence::test_support::acquire_ephemeral_db;
 const PROJECT: i64 = 3;
 
 fn snapshot_linking(sessions: &[Uuid]) -> KeeperSnapshot {
+    snapshot_linking_with(sessions, ThreadLog::default())
+}
+
+fn snapshot_linking_with(sessions: &[Uuid], log: ThreadLog) -> KeeperSnapshot {
     let entry = ThreadEntry {
         thread_id: 9,
         facts: ThreadFacts {
@@ -34,6 +38,9 @@ fn snapshot_linking(sessions: &[Uuid]) -> KeeperSnapshot {
         },
         text: Arc::from("Work thread `alpha` (implementing) [thread:alpha]"),
         content_hash: "h".to_owned(),
+        stale_text: None,
+        state_at: None,
+        log,
     };
     KeeperSnapshot {
         generation: 1,
@@ -89,4 +96,23 @@ async fn memory_keeper_card_skips_print_session() -> anyhow::Result<()> {
     assert!(card_for(&state, &ask(person)).await.is_some());
     persist.pool().close().await;
     db.cleanup().await
+}
+
+#[tokio::test]
+async fn card_for_delivered_card_advances_seen_ord() -> anyhow::Result<()> {
+    let me = Uuid::new_v4();
+    let log = ThreadLog {
+        latest_ord: Some(4),
+        writer_ords: [(Uuid::new_v4(), 4)].into_iter().collect(),
+        unattributed_ord: None,
+    };
+    let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    state
+        .keeper_snapshot
+        .store(Arc::new(snapshot_linking_with(&[me], log)));
+
+    assert!(card_for(&state, &ask(me)).await.is_some());
+    assert_eq!(state.keeper_seen.of(me).get(&9), Some(&4));
+    assert!(card_for(&state, &ask(me)).await.is_none());
+    Ok(())
 }

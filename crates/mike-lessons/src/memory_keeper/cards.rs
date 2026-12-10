@@ -6,7 +6,7 @@ use crate::wire::manifest::sha256_hex;
 pub mod build;
 pub mod fit;
 
-use build::{Section, sections};
+use build::{Section, sections, stale_sections};
 
 #[cfg(test)]
 #[path = "cards_tests.rs"]
@@ -18,6 +18,7 @@ pub const MAX_CARD_BYTES: usize = 1500;
 pub struct RenderedCard {
     pub card: Value,
     pub text: String,
+    pub stale_text: String,
     pub content_hash: String,
     pub refs: Value,
 }
@@ -28,6 +29,7 @@ impl RenderedCard {
             thread_id: dirty.thread_id,
             card: self.card,
             text: self.text,
+            stale_text: self.stale_text,
             content_hash: self.content_hash,
             refs: self.refs,
             source_max_at: dirty.observed_at,
@@ -105,6 +107,7 @@ pub fn render(inputs: &CardInputs) -> RenderedCard {
         card: card_json(inputs, &sections),
         content_hash: sha256_hex(text.as_bytes()),
         refs: json!(collect_refs(&sections)),
+        stale_text: render_text(&fitted(stale_sections(inputs))),
         text,
     }
 }

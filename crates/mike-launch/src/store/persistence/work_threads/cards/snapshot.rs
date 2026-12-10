@@ -17,8 +17,14 @@ pub struct OpenCardRow {
     pub last_checkpoint_at: DateTime<Utc>,
     pub text: String,
     pub content_hash: String,
+    pub stale_text: Option<String>,
+    pub state_at: Option<DateTime<Utc>>,
     pub linked_sessions: Vec<Uuid>,
     pub checkout_dirs: Vec<String>,
+    pub latest_ord: Option<i64>,
+    pub writer_sessions: Vec<Uuid>,
+    pub writer_ords: Vec<i64>,
+    pub unattributed_ord: Option<i64>,
 }
 
 struct ThreadCards;
@@ -51,7 +57,8 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                        SELECT t.id, t.project_id, t.slug, COALESCE(t.title, t.slug) AS title,
                               COALESCE(t.goal, '') AS goal, t.status, t.branch, t.worktree,
                               t.last_session_uuid,
-                              GREATEST(t.updated_at, s.updated_at) AS checkpoint_at
+                              GREATEST(t.updated_at, s.updated_at) AS checkpoint_at,
+                              s.updated_at AS state_at
                          FROM work.threads t
                          LEFT JOIN work.thread_state s ON s.thread_id = t.id
                         WHERE t.status IN ('active', 'implementing', 'review', 'in-progress')
@@ -63,6 +70,21 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                          JOIN open_threads o ON o.id = x.thread_id
                          LEFT JOIN sessions.sessions ss ON ss.session_uuid = x.session_uuid
                         GROUP BY x.thread_id
+                   ), writers AS (
+                       SELECT l.thread_id, l.session_uuid, max(l.ord)::bigint AS ord
+                         FROM work.thread_log l
+                         JOIN open_threads o ON o.id = l.thread_id
+                        GROUP BY l.thread_id, l.session_uuid
+                   ), log AS (
+                       SELECT w.thread_id,
+                              max(w.ord) AS latest_ord,
+                              array_agg(w.session_uuid ORDER BY w.session_uuid)
+                                  FILTER (WHERE w.session_uuid IS NOT NULL) AS sessions,
+                              array_agg(w.ord ORDER BY w.session_uuid)
+                                  FILTER (WHERE w.session_uuid IS NOT NULL) AS ords,
+                              max(w.ord) FILTER (WHERE w.session_uuid IS NULL) AS unattributed_ord
+                         FROM writers w
+                        GROUP BY w.thread_id
                    )
                    SELECT o.id AS "thread_id!",
                           o.project_id AS "project_id!",
@@ -76,11 +98,18 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
                           o.checkpoint_at AS "last_checkpoint_at!",
                           c.text AS "text!",
                           c.content_hash AS "content_hash!",
+                          c.stale_text AS "stale_text?",
+                          o.state_at AS "state_at?",
                           COALESCE(l.sessions, '{}') AS "linked_sessions!",
-                          COALESCE(l.dirs, '{}') AS "checkout_dirs!"
+                          COALESCE(l.dirs, '{}') AS "checkout_dirs!",
+                          g.latest_ord AS "latest_ord?",
+                          COALESCE(g.sessions, '{}') AS "writer_sessions!",
+                          COALESCE(g.ords, '{}') AS "writer_ords!",
+                          g.unattributed_ord AS "unattributed_ord?"
                      FROM open_threads o
                      JOIN work.thread_cards c ON c.thread_id = o.id
                      LEFT JOIN linked l ON l.thread_id = o.id
+                     LEFT JOIN log g ON g.thread_id = o.id
                     ORDER BY o.project_id, o.slug"#
             )
             .fetch_all(self.pool())

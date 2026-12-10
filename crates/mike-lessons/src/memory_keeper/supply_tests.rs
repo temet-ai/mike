@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
@@ -6,7 +6,7 @@ use chrono::Duration;
 
 use super::super::block::{KEEPER_MARKER_OPEN, KEEPER_SOURCE};
 use super::super::resolve::ThreadFacts;
-use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
+use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use super::*;
 
 fn now() -> DateTime<Utc> {
@@ -30,7 +30,24 @@ fn entry(slug: &str, linked: Option<Uuid>, status: &str) -> ThreadEntry {
         },
         text: Arc::from(format!("Work thread `{slug}` card text").as_str()),
         content_hash: format!("hash-{slug}"),
+        stale_text: None,
+        state_at: None,
+        log: ThreadLog::default(),
     }
+}
+
+fn written(slug: &str, me: Uuid, writers: &[(Uuid, i64)]) -> ThreadEntry {
+    let mut thread = entry(slug, Some(me), "implementing");
+    thread.log = ThreadLog {
+        latest_ord: writers.iter().map(|(_, ord)| *ord).max(),
+        writer_ords: writers.iter().copied().collect(),
+        unattributed_ord: None,
+    };
+    thread
+}
+
+fn another_session() -> Uuid {
+    Uuid::from_u128(2)
 }
 
 fn snapshot(threads: Vec<ThreadEntry>) -> KeeperSnapshot {
@@ -57,6 +74,7 @@ fn request(session: Uuid, prompt: Option<&str>) -> SupplyRequest<'_> {
         recent: Vec::new(),
         carrier: Carrier::Tether,
         now: now(),
+        seen: BTreeMap::new(),
     }
 }
 
@@ -169,5 +187,87 @@ fn supply_same_snapshot_and_prompt_give_byte_identical_blocks() -> Result<()> {
     let first = supply(&snap, &request(me, Some("where are we")));
     let second = supply(&snap, &request(me, Some("where are we")));
     assert_eq!(first.block, second.block);
+    Ok(())
+}
+
+#[test]
+fn supply_to_writer_of_newest_entry_declines_session_current() -> Result<()> {
+    let me = a_session();
+    let snap = snapshot(vec![written(
+        "alpha",
+        me,
+        &[(me, 5), (another_session(), 3)],
+    )]);
+    let out = supply(&snap, &request(me, Some("continue")));
+    assert!(out.block.is_none());
+    assert!(out.delivered.is_none());
+    let Some(record) = out.record else {
+        bail!("expected a record")
+    };
+    assert_eq!(record.resolution, SESSION_CURRENT);
+    assert_eq!(record.thread_slug.as_deref(), Some("alpha"));
+    assert!(record.card_text.is_none());
+    Ok(())
+}
+
+#[test]
+fn supply_after_other_session_entry_sends_card() -> Result<()> {
+    let me = a_session();
+    let snap = snapshot(vec![written(
+        "alpha",
+        me,
+        &[(me, 5), (another_session(), 6)],
+    )]);
+    let out = supply(&snap, &request(me, Some("continue")));
+    assert!(out.block.is_some());
+    assert_eq!(out.delivered, Some((1, 6)));
+    assert_eq!(out.record.map(|r| r.resolution), Some("one"));
+    Ok(())
+}
+
+#[test]
+fn supply_already_received_ord_declines_session_current() -> Result<()> {
+    let me = a_session();
+    let snap = snapshot(vec![written("alpha", me, &[(another_session(), 6)])]);
+    let mut req = request(me, Some("continue"));
+    req.seen = BTreeMap::from([(1, 6)]);
+    let out = supply(&snap, &req);
+    assert!(out.block.is_none());
+    assert_eq!(out.record.map(|r| r.resolution), Some(SESSION_CURRENT));
+    Ok(())
+}
+
+#[test]
+fn supply_promise_only_change_declines_session_current() -> Result<()> {
+    let me = a_session();
+    let before = snapshot(vec![written("alpha", me, &[(another_session(), 6)])]);
+    let first = supply(&before, &request(me, Some("continue")));
+    let Some((thread_id, ord)) = first.delivered else {
+        bail!("expected the first card to be delivered")
+    };
+    let mut changed = written("alpha", me, &[(another_session(), 6)]);
+    changed.text = Arc::from("Work thread `alpha` card text\nOpen promises: a new one");
+    changed.content_hash = "hash-alpha-promise".to_owned();
+    let after = snapshot(vec![changed]);
+    let mut req = request(me, Some("continue"));
+    req.seen = BTreeMap::from([(thread_id, ord)]);
+    let second = supply(&after, &req);
+    assert!(second.block.is_none());
+    assert_eq!(second.record.map(|r| r.resolution), Some(SESSION_CURRENT));
+    Ok(())
+}
+
+#[test]
+fn supply_several_keeps_only_threads_with_news() -> Result<()> {
+    let me = a_session();
+    let mut beta = written("beta", me, &[(another_session(), 2)]);
+    beta.thread_id = 2;
+    let snap = snapshot(vec![written("alpha", me, &[(me, 5)]), beta]);
+    let out = supply(&snap, &request(me, Some("where are we")));
+    let Some(block) = out.block else {
+        bail!("expected a block")
+    };
+    assert!(block.text.contains("[thread:beta]"));
+    assert!(!block.text.contains("[thread:alpha]"));
     Ok(())
 }
