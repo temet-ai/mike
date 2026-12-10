@@ -131,25 +131,22 @@
 					{/if}
 				</DataTable.DataTableCell>
 				<DataTable.DataTableCell class="mt-nowrap">
-					{#if m.build_version}
-						{#if m.build_sha && majoritySha && m.build_sha !== majoritySha}
-							<Tooltip text="Differs from the build most machines run">
-								<span class="mt-mono mt-warn">{m.build_version}</span>
-							</Tooltip>
-						{:else}
-							<span class="mt-mono">{m.build_version}</span>
-						{/if}
+					{@const differs = !!(m.build_sha && majoritySha && m.build_sha !== majoritySha)}
+					{#if m.build_version && m.build_sha}
+						<a
+							class="mt-link mt-mono"
+							class:mt-warn={differs}
+							href={`https://github.com/temet-ai/mike/commit/${m.build_sha}`}
+							title={differs
+								? `commit ${m.build_sha}, not the build most machines run`
+								: `commit ${m.build_sha}`}
+							target="_blank"
+							rel="noopener noreferrer">{m.build_version}</a
+						>
+					{:else if m.build_version}
+						<span class="mt-mono">{m.build_version}</span>
 					{:else}
 						<span class="mt-none">—</span>
-					{/if}
-					{#if m.build_sha}
-						<a
-							class="mt-link mt-mono mt-dim"
-							href={`https://github.com/temet-ai/mike/commit/${m.build_sha}`}
-							title={`commit ${m.build_sha}`}
-							target="_blank"
-							rel="noopener noreferrer">commit</a
-						>
 					{/if}
 				</DataTable.DataTableCell>
 				<DataTable.DataTableCell mono>
