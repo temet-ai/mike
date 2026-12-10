@@ -68,6 +68,7 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         stage_body(state, body_bytes),
         crate::state_store::prime_session(session_id, crate::state_store::REQUEST_PRIME_BUDGET),
     );
+    body.stamp_state(super::state_stamp::current(state, session_id));
     crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
     let stage_ctx = pipeline::StageContext {

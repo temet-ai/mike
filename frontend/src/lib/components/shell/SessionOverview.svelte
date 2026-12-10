@@ -30,6 +30,7 @@
 	import SessionLessonsPanel from '$lib/components/memory/SessionLessonsPanel.svelte';
 	import SessionCacheBreaksPanel from '$lib/components/cache-breaks/SessionCacheBreaksPanel.svelte';
 	import SessionDeliveryPanel from '$lib/components/memory/SessionDeliveryPanel.svelte';
+	import SessionStatePanel from '$lib/components/memory/SessionStatePanel.svelte';
 	import SessionReconcilePanel from '$lib/components/shell/SessionReconcilePanel.svelte';
 	import TimeSpentPanel from '$lib/components/sessions/TimeSpentPanel.svelte';
 	import SessionEmbeddingPanel from '$lib/components/graph/SessionEmbeddingPanel.svelte';
@@ -478,6 +479,8 @@
 		<SessionLessonsPanel grouped {sessionId} />
 
 		<SessionCacheBreaksPanel grouped {sessionId} {now} />
+
+		<SessionStatePanel grouped {sessionId} />
 
 		<SessionDeliveryPanel grouped {sessionId} />
 

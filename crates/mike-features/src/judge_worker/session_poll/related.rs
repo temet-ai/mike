@@ -36,7 +36,7 @@ pub async fn fetch_related_contexts(
         let overview = fetch_neighbour_overview(persist, n.session_id, session_id).await;
         related_contexts.push(RelatedSessionContext {
             title: n.title.clone(),
-            last_seen: n.last_seen,
+            last_seen: n.last_active_at,
             outcome: n.outcome.clone(),
             similarity: n.similarity,
             overview,

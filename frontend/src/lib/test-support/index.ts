@@ -4,3 +4,4 @@ export * from './storyFetchStubs';
 export * from './storyBodyCache';
 
 export { ApiError } from './apiError';
+export * from './stateFixtures';

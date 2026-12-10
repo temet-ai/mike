@@ -2308,6 +2308,37 @@ Recall topics are held the same way. `SessionHoldings::holds_topic` is true when
 
 What a request carried is recorded in `memory.supplied_items` by `lesson_delivery/supplied.rs`. Topics are rows with `item_kind = 'topic'`: proxy topics from the stage's injected list (route `proxy`), and client topics read from the body by `recall_injector::client_topics::topics_of`, which takes a plural "Project memory topics relevant here:" line inside a `proxy-memory-note` block as the mod's (route `mod`), a singular or plural line outside such a block as tether's (route `tether`), ignores a singular line inside the block (the proxy's own form), and matches names only against the project's known topics. Client rows are now once per context instead of once per session: a row is skipped only when the same session, route and item already has one since the current context began, and a request that starts a context or continues a thread (`BindOutcome`) records every client item it carries. Every write skips a row its own request already wrote. Proxy rows stay one per request. The supply-verdict queue (`pending_verdicts.sql`) and its coverage check (`wiring_checks.rs`, `supply_verdict_coverage`) skip topic rows, and `OUTCOME_COUNTS` still counts one per session and lesson.
 
+### Reading the states (#633)
+
+Dawid, a session or Wright asking what mike knows about a session, project or machine now gets the answer the parts act on, from one route per state. Each route reads the loader its state's parts read, so it cannot disagree with them. All are `GET`, `Exempt` from the MCP bridge (`crates/mike/src/api/manifest/state.rs`, handlers in `crates/mike/src/api/state_routes/`); the ask-kit mike kit's `state.mjs`, `measures.mjs` and `session-actors.mjs` read them.
+
+| Route | Answers | Read from |
+|---|---|---|
+| `/api/sessions/{id}/state` (a number or a session uuid; 404 when unknown) | facts, place, lifecycle, the current context and all contexts, what the context holds (blocks of the latest root, held lessons, lessons decided in the context, client stages, memo kinds), calls in 24 h by actor beside `daily_call_cap`, steers, last judged turn per judge | lifecycle and 24 h calls from the `SessionView` loader (`PersistHandle::actor_views`, #634); the context from `state.current_context`; the rest from `session_rows.rs` |
+| `/api/projects/{selector}/state` | the project through `select_project`, each location with machine, default branch, instruction files and check commands (#645), sessions per location over the last `SESSION_WINDOW_DAYS` days, and the placement breakdown per machine | `select_project`, `projects.unresolved_breakdown` |
+| `/api/machines`, `/api/machines/{name}` (name or uuid) | every machine's `state.machine_now` row: build, heartbeat, up basis, roles, capabilities, sidecar | `machines_now()` and `machine_by_name_or_uuid`, the read behind `mike machine list` and the role gate |
+| `/api/mike/state` | `status`, `alerts`, `notices`, each machine's `state.mike_now` row, the worker roles and the `state` section of `/api/health` | the same `gather` as `/api/health` (`mike_state::alerts::evaluate`), so its status equals `/api/health`'s |
+| `/api/state/measures?from=&to=` or `?deploy=` | the milestone's measures for a period, or for the 7 days before and the 7 days after a deploy time | `state.milestone_measures(from, to)` |
+
+**The state each decision read.** Before the stages run, `mutation_stages.rs` stamps the request's transformation manifest (`schema_version` 2) through `state_stamp::current` (`crates/mike-features/src/proxy/engine/state_stamp.rs`). The `state` object holds `settings_version`, `boot_generation` (the `state.boots` id), `session_kind` and `kind_rule` (from the actor `SessionView` cache) and `context_id`; each is null when unknown. A request that skips mutation (an exempt one) carries no `state`, and a version 1 manifest reads without it. Every `llm.calls` row carries `boot_id` and `settings_version`, which `PersistHandle::insert_llm_call` takes from the current boot and the in-force settings attached to the handle, so a call and a request trace back to the settings and process that made them.
+
+**Measures.** `state.milestone_measures(p_from, p_to)` returns one row per measure (`measure`, `value`, `detail`) and has no stored baseline: the weeks before and after a deploy are two calls of one function. The measures are `repeated_blocks` and `repeated_block_sessions` (`requests.injected_blocks` rows with `repeat_of_request_id`), `calls_on_unattended_kinds`, `calls_after_quiet_day`, `turns_judged_twice`, `lesson_questions_repeated_in_context`, `session_calls_without_session` and `max_calls_one_session_24h` (passed through from `state.session_actor_figures`), `unresolved_sessions` (detail: reason to sessions) and `misplaced_sessions` (both from `projects.unresolved_breakdown`), and the repeats in the 30 minutes after a `state.boots` start against other times: `steerer_repeats_after_restart`, `steerer_repeats_other_times`, `turn_judge_repeats_per_hour_after_restart`, `turn_judge_repeats_per_hour_other_times` (detail per machine). `projects.unresolved_breakdown(machine, since, until)` replaced `project_state/unresolved_breakdown.sql`; `mike project show --unresolved`, `scripts/project-breakdown`, the project state route and the measures all call it.
+
+**Wright checks over the states** (migration `20261217100003_wright_state_checks.sql`, each a bounded `sql` read through `bounded::findings`):
+
+| Check | Reports |
+|---|---|
+| `lease_without_live_holder` | a worker role whose `state.worker_roles` status is `holder_down`, `stopped` or `held_by_nobody` |
+| `setting_machine_cannot_run` | a setting in force that an up machine holding a role that needs it cannot run, or that no up machine can run, from the `setting:<key>` rows of `state.machine_now.capabilities` |
+| `judged_after_end` | judge calls (`session_judge`, `turn_judge`, `session_end_judge`, `supply_verdict`) made more than an hour after the session's `ended_at`; param `window_hours` (24) |
+| `calls_without_session` | `llm.calls` rows with no session whose actor is in `params.actors` (the `SESSION_ACTORS` list; a test keeps the two equal); param `window_hours` (24) |
+
+A block sent twice stays with `injection_repeats` (§4.9). The machine probe (`crates/mike-features/src/machine_probe/`) writes a `setting:<key>` capability row for each checked model setting in force (`setting_rows`, run by `record_settings` in `refresh.rs`): `ok` says whether this machine can run what the setting names, and `detail` ends with ` | roles: <roles that need it>`.
+
+**Liveness readers.** The session-embedding graph and nearest-session reads (`crates/mike-knowledge/src/store/persistence/session_embeddings/`: `project_graph_nodes.sql`, `project_graph_edges.sql`, `nearest_sessions.sql`, `nearest_sessions_same_project.sql`) show and order by `sessions.session_lifecycle.last_active_at`, not `last_seen`.
+
+**SPA.** The session page has a state panel before the delivery panel, the nav has a `/machines` page, the home `CapabilityBanner` reads the alerts of `/api/mike/state`, and the project page has a locations panel.
+
 ## 19. Judgement-Driven Improvement
 
 Full reference: [`IMPROVEMENT_LOOP.md`](IMPROVEMENT_LOOP.md). This section is the domain-layout summary; that doc is the plain-words explanation for a future session or the operator.

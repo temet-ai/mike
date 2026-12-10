@@ -10,7 +10,7 @@ pub struct SessionNeighbour {
     pub project_id: i64,
     pub project_path: String,
     pub outcome: Option<String>,
-    pub last_seen: DateTime<Utc>,
+    pub last_active_at: DateTime<Utc>,
     pub last_status: Option<String>,
     pub similarity: f64,
     pub source: String,
@@ -36,7 +36,7 @@ pub struct ProjectGraphNode {
     pub session_id: Uuid,
     pub title: Option<String>,
     pub outcome: Option<String>,
-    pub last_seen: DateTime<Utc>,
+    pub last_active_at: DateTime<Utc>,
     pub last_status: Option<String>,
     pub similarity_to_centroid: Option<f64>,
     pub source: String,
@@ -209,3 +209,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "similarity_tests.rs"]
+mod similarity_tests;

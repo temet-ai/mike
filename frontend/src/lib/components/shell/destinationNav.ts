@@ -27,7 +27,8 @@ import {
 	Sparkles,
 	BellRing,
 	Hammer,
-	DatabaseZap
+	DatabaseZap,
+	Server
 } from '@lucide/svelte';
 import { BookOpen, FilePen, ListTodo } from '@lucide/svelte';
 import type { Component } from 'svelte';
@@ -64,6 +65,7 @@ export type NavHref =
 	| '/proposals'
 	| '/diagnostics/memory'
 	| '/wright'
+	| '/machines'
 	| '/settings'
 	| '/settings/steering'
 	| '/settings/workers'
@@ -261,6 +263,12 @@ export const NAV: NavGroup[] = [
 				href: '/diagnostics/memory',
 				icon: Activity,
 				hint: 'RSS, store byte budget, eviction pressure'
+			},
+			{
+				label: 'Machines',
+				href: '/machines',
+				icon: Server,
+				hint: 'Each machine running mike, its build and what it can run'
 			},
 			{
 				label: 'Settings',

@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::llm::model_ref::{ModelRef, Provider};
 use crate::llm::provider::{LlmProvider, MODEL_SETTING_KEYS, PROVIDER_KEY, ProviderPolicy, SLOTS};
-use crate::machine_state::{MachineNow, Verdict};
+use crate::machine_state::{Capabilities, MachineNow, Verdict};
 use mike_base::settings::local_llm::SIDE_CALL_MODELS_KEY;
 use mike_base::settings::meta_decisions::MODEL_KEY as DECISIONS_MODEL_KEY;
 
@@ -98,9 +98,11 @@ fn unknown_to(models: &[ModelRef], up: &[&MachineNow]) -> Option<Refusal> {
 }
 
 fn verdict_for(machine: &MachineNow, models: &[ModelRef], chain: bool) -> Verdict {
-    let verdicts = models
-        .iter()
-        .map(|model| machine.capabilities().can_run(model));
+    verdict_in(machine.capabilities(), models, chain)
+}
+
+fn verdict_in(capabilities: &Capabilities, models: &[ModelRef], chain: bool) -> Verdict {
+    let verdicts = models.iter().map(|model| capabilities.can_run(model));
     if chain {
         let mut reasons = Vec::new();
         let mut unknown = false;
@@ -134,6 +136,22 @@ fn unknown_reason(machine: &MachineNow, models: &[ModelRef]) -> String {
         .collect();
     nouns.dedup();
     format!("has not checked {} yet", nouns.join(" or "))
+}
+
+pub fn machine_verdict(
+    key: &str,
+    value: &serde_json::Value,
+    policy: &ProviderPolicy,
+    capabilities: &Capabilities,
+) -> Option<Verdict> {
+    if !is_checked_key(key) {
+        return None;
+    }
+    let shape = shape(key, value, policy)?;
+    Some(match &shape {
+        Shape::One(models) => verdict_in(capabilities, models, false),
+        Shape::Chain(models) => verdict_in(capabilities, models, true),
+    })
 }
 
 pub fn check(

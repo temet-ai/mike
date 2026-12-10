@@ -54,6 +54,7 @@ The menu on the left groups the pages as Overview, Levers, Insight and System. P
 | Skills | `/skills`, and a skill at `/skills/<skill>` | [Memory](memory.md) |
 | Proposals | `/proposals` | [Memory](memory.md) |
 | Memory diagnostics | `/diagnostics/memory` | [Troubleshooting](troubleshooting.md) |
+| Machines | `/machines`, one machine at `/machines#<name>` | [Troubleshooting](troubleshooting.md) (each machine's build, heartbeat, roles and what it can run) |
 | Settings | `/settings` | [Settings](settings.md) |
 | Setup | `/settings/setup` | [Set mike up](setup.md) |
 | Steering settings | `/settings/steering` | [Steering](steering.md) |

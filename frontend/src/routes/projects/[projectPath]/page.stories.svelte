@@ -8,6 +8,8 @@
 	import type { TagsResponse, ThreadsListResponse } from '$lib/comms/types';
 	import type { TimeSpentDto } from '$lib/types';
 	import { timeSpentFromUrl } from '$lib/components/__fixtures__/timeSpent';
+	import { PROJECT_STATE } from '$lib/test-support/stateFixtures';
+	import type { ProjectState } from '$lib/api/state';
 	import 'augmented-ui/augmented-ui.min.css';
 
 	const STORY_PROJECT_PATH = '/Users/dev/temet-proxy';
@@ -63,6 +65,7 @@
 					timeSpentUrls.push(url);
 					return typed<TimeSpentDto>(timeSpentFromUrl(url));
 				}
+				if (url.includes('/state')) return typed<ProjectState>(PROJECT_STATE);
 				if (url.includes('/api/sessions')) return typed<SessionSummary[]>([]);
 				if (url.includes('/api/tags')) return typed<TagsResponse>({ tags: [] });
 				if (url.includes('/api/threads')) {
@@ -194,7 +197,14 @@
 		await expect(topRow.contains(sessionsPanel)).toBe(false);
 		await expect(topRow.contains(memoryPanel)).toBe(false);
 		await expect(flush.contains(knowledgePanel)).toBe(true);
-		await expect(flush.firstElementChild).toBe(knowledgePanel);
+		const locationsPanel = canvasElement.querySelector(
+			'[data-slot="project-locations-panel"]'
+		) as HTMLElement;
+		await waitFor(() =>
+			expect(within(locationsPanel).getByText('Check commands')).toBeInTheDocument()
+		);
+		await expect(flush.contains(locationsPanel)).toBe(true);
+		await expect(flush.firstElementChild?.contains(locationsPanel)).toBe(true);
 		await expect(flush.contains(sessionsPanel)).toBe(true);
 		await expect(flush.contains(memoryPanel)).toBe(true);
 
@@ -216,7 +226,10 @@
 		await expect(dc(vitals, '--edge-br')).not.toBe('0px');
 		await expect(dc(embeddingCard, '--edge-tl')).not.toBe('0px');
 		await expect(dc(embeddingCard, '--edge-br')).not.toBe('0px');
-		await expect(dc(knowledgeCard, '--edge-tl')).not.toBe('0px');
+		const locationsCard = locationsPanel.closest('.dsc-card') as HTMLElement;
+		await expect(dc(locationsCard, '--edge-tl')).not.toBe('0px');
+		await expect(dc(locationsCard, '--edge-br')).toBe('0px');
+		await expect(dc(knowledgeCard, '--edge-tl')).toBe('0px');
 		await expect(dc(knowledgeCard, '--edge-br')).toBe('0px');
 		await expect(dc(sessionsCard, '--edge-tl')).toBe('0px');
 		await expect(dc(sessionsCard, '--edge-br')).toBe('0px');

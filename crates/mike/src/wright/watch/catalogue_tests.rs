@@ -1,5 +1,6 @@
 use crate::store::persistence::web_repo::WebPersist as _;
 use chrono::{Duration, Utc};
+use serde_json::json;
 
 use super::daily_pass_due;
 use super::fixtures_tests::Db;
@@ -35,6 +36,8 @@ async fn every_source_has_at_least_one_seeded_check() -> anyhow::Result<()> {
     db.cleanup().await
 }
 
+const READS_THE_STATE_NOW: [&str; 2] = ["lease_without_live_holder", "setting_machine_cannot_run"];
+
 #[tokio::test]
 async fn every_seeded_query_is_a_bounded_read_with_its_window_in_params() -> anyhow::Result<()> {
     let db = Db::boot().await?;
@@ -51,6 +54,9 @@ async fn every_seeded_query_is_a_bounded_read_with_its_window_in_params() -> any
             check.name
         );
         assert!(sql.contains("LIMIT 200"), "{} must be bounded", check.name);
+        if READS_THE_STATE_NOW.contains(&check.name.as_str()) {
+            continue;
+        }
         assert!(
             sql.contains("make_interval") && sql.contains("$1"),
             "{} must read its window from params",
@@ -105,4 +111,53 @@ fn daily_pass_due_once_per_utc_day() {
     assert!(daily_pass_due(None, now));
     assert!(!daily_pass_due(Some(now), now));
     assert!(daily_pass_due(Some(now - Duration::days(1)), now));
+}
+
+#[tokio::test]
+async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    let checks = db.handle.web().list_wright_checks().await?;
+    let names: Vec<&str> = checks.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "calls_without_session",
+            "cold_forks",
+            "corrections_without_result",
+            "decisions_health",
+            "hook_errors",
+            "idle_polls",
+            "injection_repeats",
+            "judged_after_end",
+            "lease_without_live_holder",
+            "llm_role_errors",
+            "log_errors",
+            "log_warnings",
+            "mcp_tool_errors",
+            "page_client_errors",
+            "prompt_cache_breaks",
+            "reads_outpace_writes",
+            "repeated_messages",
+            "request_failures",
+            "scheduled_job_failures",
+            "session_tool_errors",
+            "setting_machine_cannot_run",
+            "slow_queries",
+            "stale_launches",
+            "steerers_evaluating",
+            "steering_work_without_reader",
+            "tool_contract_errors",
+            "undelivered_mail",
+            "wright_engineer_runs",
+            "wright_followups",
+            "wright_repairs",
+        ]
+    );
+    assert!(checks.iter().all(|c| c.enabled));
+    let warnings = checks.iter().find(|c| c.name == "log_warnings");
+    assert_eq!(
+        warnings.map(|c| c.params.clone()),
+        Some(json!({"level": "WARN", "min_minutes": 5, "repeats": 30, "window_minutes": 60}))
+    );
+    db.cleanup().await
 }

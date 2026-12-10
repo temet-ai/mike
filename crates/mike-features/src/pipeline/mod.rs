@@ -53,6 +53,10 @@ impl StageBody {
         self
     }
 
+    pub fn stamp_state(&mut self, state: crate::wire::manifest::StateStamp) {
+        self.manifest.with_state(state);
+    }
+
     pub fn continued_reply(&self) -> &ContinuedReply {
         &self.reply
     }

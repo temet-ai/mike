@@ -132,6 +132,30 @@ pub static KNOWN_ROLES: [&RoleSpec; 25] = [
     &SESSION_LIFECYCLE,
 ];
 
+impl RoleSpec {
+    pub fn needs_setting(&self, key: &str) -> bool {
+        let slot_tier = crate::llm::provider::slot_for_key(key).map(|slot| slot.tier);
+        match self.needs {
+            Need::Models(models) => models.iter().any(|need| {
+                need.key == key
+                    || (need.tier.is_some()
+                        && (key == crate::llm::provider::PROVIDER_KEY
+                            || slot_tier.is_some_and(|tier| need.tier == Some(tier))))
+            }),
+            Need::Chain { key: own } => own == key,
+            _ => false,
+        }
+    }
+}
+
+pub fn roles_needing(key: &str, held: &[String]) -> Vec<&'static str> {
+    KNOWN_ROLES
+        .iter()
+        .filter(|spec| held.iter().any(|role| role == spec.name) && spec.needs_setting(key))
+        .map(|spec| spec.name)
+        .collect()
+}
+
 pub fn names() -> Vec<&'static str> {
     KNOWN_ROLES.iter().map(|spec| spec.name).collect()
 }

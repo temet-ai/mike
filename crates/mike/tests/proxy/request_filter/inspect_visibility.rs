@@ -248,7 +248,11 @@ async fn sent_body_is_byte_identical_to_upstream_and_manifest_records_filter_sta
     let manifest_payload: Value = manifest_resp.json().await?;
     assert_eq!(manifest_payload["has_manifest"], true);
     let manifest = &manifest_payload["manifest"];
-    assert_eq!(manifest["schema_version"], 1);
+    assert_eq!(manifest["schema_version"], 2);
+    assert!(
+        manifest["state"].is_object(),
+        "a request that ran stages carries the state stamp: {manifest}"
+    );
     let stages = manifest["stages"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("stages must be an array"))?;

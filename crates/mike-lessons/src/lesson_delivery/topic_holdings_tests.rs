@@ -251,8 +251,8 @@ async fn whole_resend_of_note_adds_no_topic_row() -> anyhow::Result<()> {
             continues: bound.continues,
         };
         supply(&state, &f, (*request, &body), placement);
+        settled(&state).await;
     }
-    settled(&state).await;
     assert_eq!(
         topic_rows(&f).await?.len(),
         2,

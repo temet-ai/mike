@@ -113,7 +113,7 @@ fn credit_fact(state: &MikeState, now: DateTime<Utc>) -> Fact {
                 "OpenRouter answered 402 (out of credit) for key scope {scope} in the last 15 minutes; \
                  paid OpenRouter calls on that key are held and side calls hand off to the next link"
             ),
-            fix: "Top up OpenRouter credit or switch the key at /settings/llm".to_owned(),
+            fix: "Top up OpenRouter credit or switch the key at /settings/integrations".to_owned(),
             ..base
         },
         None => Fact {

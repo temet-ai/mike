@@ -10,6 +10,7 @@ pub mod heartbeat;
 pub mod join;
 pub mod named;
 pub mod nudge;
+mod setting_name;
 mod store;
 
 pub use heartbeat::{first_beat, spawn_heartbeat};
@@ -47,6 +48,7 @@ pub enum Capability {
     LocalLlmEndpoint,
     EmbedderEndpoint,
     RerankerEndpoint,
+    Setting(&'static str),
 }
 
 impl Capability {
@@ -61,8 +63,20 @@ impl Capability {
         Self::RerankerEndpoint,
     ];
 
+    pub fn setting(key: &str) -> Self {
+        Self::Setting(setting_name::stored_name(key))
+    }
+
+    pub fn setting_key(self) -> Option<&'static str> {
+        match self {
+            Self::Setting(name) => name.strip_prefix(setting_name::PREFIX),
+            _ => None,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Setting(name) => name,
             Self::Provider(Provider::OpenRouter) => "provider:openrouter",
             Self::Provider(Provider::Claude) => "provider:claude",
             Self::Provider(Provider::Codex) => "provider:codex",
@@ -80,6 +94,9 @@ impl Capability {
     }
 
     pub fn parse(text: &str) -> Option<Self> {
+        if let Some(key) = text.strip_prefix(setting_name::PREFIX) {
+            return Some(Self::setting(key));
+        }
         Provider::ALL
             .into_iter()
             .map(Self::Provider)
@@ -89,6 +106,10 @@ impl Capability {
 
     pub fn noun(self) -> String {
         match self {
+            Self::Setting(name) => format!(
+                "the {} setting",
+                name.strip_prefix(setting_name::PREFIX).unwrap_or(name)
+            ),
             Self::Provider(provider) => format!("the {} provider", provider.as_str()),
             Self::ClaudeCli => "the claude CLI".to_owned(),
             Self::CodexCli => "the codex CLI".to_owned(),

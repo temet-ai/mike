@@ -16,6 +16,7 @@
 	import ProjectEmbeddingPanel from '$lib/components/graph/ProjectEmbeddingPanel.svelte';
 	import ProjectComms from '$lib/comms/ProjectComms.svelte';
 	import ProjectMemoryPanel from '$lib/components/projects/ProjectMemoryPanel.svelte';
+	import ProjectLocationsPanel from '$lib/components/projects/ProjectLocationsPanel.svelte';
 	import ProjectKnowledgePanel from '$lib/components/projects/ProjectKnowledgePanel.svelte';
 	import ProjectLaunchesPanel from '$lib/components/projects/ProjectLaunchesPanel.svelte';
 
@@ -124,6 +125,7 @@
 					<ProjectEmbeddingPanel {project} />
 				</div>
 				<div class="pdp-flush" data-slot="project-detail-flush">
+					<ProjectLocationsPanel selector={projectSelector} />
 					<ProjectKnowledgePanel {projectPath} />
 					{#key projectPath}
 						<ProjectComms {projectPath} />

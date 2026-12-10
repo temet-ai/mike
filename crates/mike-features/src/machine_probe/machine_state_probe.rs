@@ -167,3 +167,70 @@ async fn sidecar_user_agent_recorded_without_await() {
     assert!(!again);
     assert_eq!(tracker.len(), 1);
 }
+
+fn capabilities_with(rows: &[(Capability, bool)]) -> crate::machine_state::Capabilities {
+    let now = chrono::Utc::now();
+    crate::machine_state::Capabilities::from_rows(rows.iter().map(|(capability, ok)| {
+        (
+            capability.as_str().to_owned(),
+            crate::machine_state::CapabilityState {
+                ok: *ok,
+                detail: None,
+                checked_at: now,
+                since: now,
+            },
+        )
+    }))
+}
+
+#[test]
+fn probe_records_setting_capability() -> anyhow::Result<()> {
+    use crate::llm::model_ref::Provider;
+    let settings = vec![
+        (
+            "judge_worker.model".to_owned(),
+            serde_json::json!("agy/gemini-low"),
+        ),
+        (
+            "steerer.model".to_owned(),
+            serde_json::json!("claude/haiku"),
+        ),
+        ("unrelated.key".to_owned(), serde_json::json!("agy/x")),
+    ];
+    let capabilities = capabilities_with(&[
+        (Capability::Provider(Provider::Agy), true),
+        (Capability::Provider(Provider::Claude), true),
+        (Capability::AgyCli, false),
+        (Capability::ClaudeCli, true),
+    ]);
+    let held = vec!["judge_worker".to_owned(), "steerer".to_owned()];
+    let rows = setting_rows(
+        &settings,
+        &crate::llm::provider::ProviderPolicy::default(),
+        &capabilities,
+        &held,
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let Some(judge) = rows
+        .iter()
+        .find(|row| row.capability == Capability::setting("judge_worker.model"))
+    else {
+        anyhow::bail!("no setting row for judge_worker.model: {rows:?}");
+    };
+    assert_eq!(judge.capability.as_str(), "setting:judge_worker.model");
+    assert!(!judge.ok);
+    let detail = judge.detail.clone().unwrap_or_default();
+    assert!(detail.ends_with(" | roles: judge_worker"), "{detail}");
+    let Some(steerer) = rows
+        .iter()
+        .find(|row| row.capability == Capability::setting("steerer.model"))
+    else {
+        anyhow::bail!("no setting row for steerer.model: {rows:?}");
+    };
+    assert!(steerer.ok);
+    assert_eq!(
+        Capability::parse("setting:steerer.model"),
+        Some(Capability::setting("steerer.model"))
+    );
+    Ok(())
+}

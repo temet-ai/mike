@@ -165,6 +165,29 @@ async fn record(
     }
 }
 
+async fn record_settings(persist: &PersistHandle) {
+    let Some(machine) = persist.host_machine() else {
+        return;
+    };
+    let (settings, held, capabilities) = tokio::join!(
+        persist.fetch_settings(),
+        persist.machine_now(machine),
+        persist.capabilities()
+    );
+    let (Ok(settings), Ok(held)) = (settings, held) else {
+        return;
+    };
+    let held = held.map(|machine| machine.roles).unwrap_or_default();
+    let policy = crate::llm::provider::current();
+    let rows = super::setting_rows(&settings, &policy, &capabilities, &held);
+    if rows.is_empty() {
+        return;
+    }
+    if let Err(error) = persist.record_capabilities(&rows).await {
+        tracing::warn!(%error, "machine probe: setting capabilities could not be recorded");
+    }
+}
+
 async fn run(
     state: &AppState,
     persist: &PersistHandle,
@@ -188,5 +211,6 @@ async fn run(
         };
         nudger.observe(&rows);
         record(persist, &rows, &worker).await;
+        record_settings(persist).await;
     }
 }

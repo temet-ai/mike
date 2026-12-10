@@ -21,13 +21,14 @@ SELECT r.session_id AS "session_id!",
        s.project_id AS "project_id!",
        p.project_path AS "project_path!",
        lv.outcome AS "outcome?",
-       s.last_seen AS "last_seen!",
+       sl.last_active_at AS "last_active_at!",
        COALESCE(ns.live_status, s.last_status) AS "last_status?",
        r.similarity AS "similarity!",
        r.source AS "source!",
        COALESCE(sk.topics, '{}') AS "topics!"
   FROM ranked r
   JOIN sessions.sessions s ON s.session_uuid = r.session_id
+  JOIN sessions.session_lifecycle sl ON sl.session_id = s.id
   JOIN projects.projects p ON p.id = s.project_id
   LEFT JOIN LATERAL (
       SELECT o.code AS outcome

@@ -362,6 +362,12 @@ kind = "local"
 reason = "capability rechecks asked for by failures, drained by the machine probe"
 
 [[store]]
+file = "crates/mike-base/src/machine_state/setting_name.rs"
+name = "NAMES"
+kind = "local"
+reason = "interned 'setting:<key>' capability names, derived from the key alone; holds no state fact"
+
+[[store]]
 file = "crates/mike-base/src/machine_state/store.rs"
 name = "CapabilitiesMemo"
 kind = "cache_of"

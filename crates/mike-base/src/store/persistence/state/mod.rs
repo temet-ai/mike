@@ -4,6 +4,7 @@ pub mod expected;
 pub mod freezes;
 pub mod llm_links;
 pub mod mike_now;
+pub mod milestone_measures;
 pub mod session_memos;
 pub mod settings_in_force;
 pub mod worker_memos;
@@ -15,6 +16,8 @@ mod db_test_support;
 mod freezes_db_tests;
 #[cfg(test)]
 mod mike_now_db_tests;
+#[cfg(test)]
+mod milestone_measures_db_tests;
 #[cfg(test)]
 mod settings_generation_db_tests;
 #[cfg(test)]

@@ -46,6 +46,7 @@ mod sessions;
 mod setup;
 mod skill_outcomes;
 mod skills;
+mod state;
 mod steer_questions;
 mod steering;
 mod supplied_items;
@@ -106,6 +107,7 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
         wright::ROUTES,
         session_recall::ROUTES,
         session_agent_context::ROUTES,
+        state::ROUTES,
     ]
     .into_iter()
     .flatten()
@@ -157,6 +159,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = skill_outcomes::register(router);
     let router = codex_observe::register(router);
     let router = proposals::register(router);
+    let router = state::register(router);
     let router = setup::register(router);
     let router = work_threads::register(router);
     let router = wright::register(router);

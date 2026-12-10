@@ -53,7 +53,17 @@ pub async fn health_route(
     health(State(state)).await
 }
 
-pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+pub struct Gathered {
+    pub embedding: EmbeddingHealth,
+    pub persistence: PersistenceHealth,
+    pub llm: SteeringHealth,
+    pub judge: JudgeHealth,
+    pub capture_gap: gap::CaptureGapHealth,
+    pub db_cost_report: Option<std::sync::Arc<crate::db_cost::report::DbCostReport>>,
+    pub alerts: crate::mike_state::Alerts,
+}
+
+pub async fn gather(state: &AppState) -> Gathered {
     let stored = stored::current();
     let now = chrono::Utc::now();
     let service = state.embedding_service();
@@ -62,14 +72,35 @@ pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
         probe::probe_persistence(state.persist(), probe::LIVE_PROBE_DEADLINE),
         probe::probe_latest_capture(state.persist(), probe::LIVE_PROBE_DEADLINE),
     );
-    let embedding = embedding_health(&state, &stored, embedding_state, now);
-    let persistence = persistence_health(&state, persistence_state, capture);
-    let llm = steering_health(&state);
-    let judge = judge::judge_health(&state);
+    let embedding = embedding_health(state, &stored, embedding_state, now);
+    let persistence = persistence_health(state, persistence_state, capture);
+    let llm = steering_health(state);
+    let judge = judge::judge_health(state);
     let capture_gap = gap::current(&stored, now);
     let db_cost_report = crate::db_cost::current();
-    let probes = probes_of(&state, &embedding, &persistence, &llm, &judge, &capture_gap);
+    let probes = probes_of(state, &embedding, &persistence, &llm, &judge, &capture_gap);
     let alerts = alerts_now(&probes, db_cost_report.as_deref(), now);
+    Gathered {
+        embedding,
+        persistence,
+        llm,
+        judge,
+        capture_gap,
+        db_cost_report,
+        alerts,
+    }
+}
+
+pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    let Gathered {
+        embedding,
+        persistence,
+        llm,
+        judge,
+        capture_gap,
+        db_cost_report,
+        alerts,
+    } = gather(&state).await;
     let db_cost = crate::db_cost::health::health_section(db_cost_report.as_deref());
     let state_health = crate::state_store::health::health();
     let section = state_section::build(

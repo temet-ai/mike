@@ -45,6 +45,7 @@ fn verify_chain_empty_stages_ok_when_bodies_match() {
         original_sha256: sha256_hex(b"same"),
         sent_sha256: sha256_hex(b"same"),
         stages: Vec::new(),
+        state: None,
     };
     assert_eq!(m.verify_chain(), Ok(()));
 }
@@ -56,6 +57,7 @@ fn verify_chain_empty_stages_errs_when_bodies_differ() {
         original_sha256: sha256_hex(b"a"),
         sent_sha256: sha256_hex(b"b"),
         stages: Vec::new(),
+        state: None,
     };
     assert_eq!(m.verify_chain(), Err(ChainError::EmptyStagesBodyChanged));
 }
@@ -69,6 +71,7 @@ fn verify_chain_single_stage_closes() {
         original_sha256: orig.clone(),
         sent_sha256: sent.clone(),
         stages: vec![stage_stub(1, &orig, &sent, StageOutcome::Applied)],
+        state: None,
     };
     assert_eq!(m.verify_chain(), Ok(()));
 }
@@ -87,6 +90,7 @@ fn verify_chain_rejects_first_stage_input_mismatch() {
             &sent,
             StageOutcome::Applied,
         )],
+        state: None,
     };
     assert_eq!(
         m.verify_chain(),
@@ -107,6 +111,7 @@ fn verify_chain_rejects_broken_stage_link() {
             stage_stub(1, &orig, &mid, StageOutcome::Applied),
             stage_stub(2, "not-mid-sha", &sent, StageOutcome::Applied),
         ],
+        state: None,
     };
     assert_eq!(
         m.verify_chain(),
@@ -127,6 +132,7 @@ fn verify_chain_rejects_last_stage_output_mismatch() {
             "not-the-sent-sha",
             StageOutcome::Applied,
         )],
+        state: None,
     };
     assert_eq!(
         m.verify_chain(),
@@ -142,6 +148,7 @@ fn verify_chain_ok_on_a_no_op_single_stage() {
         original_sha256: sha.clone(),
         sent_sha256: sha.clone(),
         stages: vec![stage_stub(1, &sha, &sha, StageOutcome::Unchanged)],
+        state: None,
     };
     assert_eq!(m.verify_chain(), Ok(()));
 }
@@ -284,5 +291,41 @@ fn stage_entry_without_duration_reads_from_old_manifests() -> Result<(), serde_j
 
     assert_eq!(entry.duration_us, None);
     assert!(serde_json::to_value(&entry)?.get("duration_us").is_none());
+    Ok(())
+}
+
+#[test]
+fn manifest_state_stamp_round_trips_through_json() -> Result<(), serde_json::Error> {
+    let seed = sha256_hex(b"request");
+    let mut builder = ManifestBuilder::new(seed.clone());
+    builder.with_state(StateStamp {
+        settings_version: Some(42),
+        boot_generation: Some(7),
+        session_kind: Some("interactive".to_owned()),
+        kind_rule: Some("operator_typed".to_owned()),
+        context_id: Some(1234),
+    });
+    builder.record_unchanged("lessons", "lessons", "nothing");
+    let manifest = builder.finish(seed);
+
+    let value = serde_json::to_value(&manifest)?;
+    assert_eq!(value["schema_version"], MANIFEST_SCHEMA_VERSION);
+    assert_eq!(value["state"]["settings_version"], 42);
+    assert_eq!(value["state"]["boot_generation"], 7);
+    assert_eq!(value["state"]["session_kind"], "interactive");
+    assert_eq!(value["state"]["context_id"], 1234);
+    let back: TransformationManifest = serde_json::from_value(value)?;
+    assert_eq!(back, manifest);
+    Ok(())
+}
+
+#[test]
+fn manifest_state_stamp_absent_in_old_manifests_reads_as_none() -> Result<(), serde_json::Error> {
+    let json = serde_json::json!({
+        "schema_version": 1, "original_sha256": "a", "sent_sha256": "a", "stages": []
+    });
+    let manifest: TransformationManifest = serde_json::from_value(json)?;
+
+    assert_eq!(manifest.state, None);
     Ok(())
 }
