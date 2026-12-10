@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{PoisonError, RwLock};
 
 use chrono::{DateTime, Utc};
@@ -14,13 +14,8 @@ mod holdings_tests;
 #[path = "holdings_context_tests.rs"]
 mod holdings_context_tests;
 
-const SESSION_CAPACITY: usize = 16_384;
-
 #[derive(Debug, Default)]
 pub struct SessionHoldings {
-    clients: RwLock<HashSet<String>>,
-    declared: RwLock<HashSet<String>>,
-    unreachable: RwLock<HashSet<String>>,
     held: RwLock<HashMap<String, HashMap<i64, Held>>>,
     topics: RwLock<HashMap<String, HashMap<String, DateTime<Utc>>>>,
 }
@@ -65,33 +60,6 @@ pub fn in_current_context(session: &str, held_at: DateTime<Utc>) -> bool {
 }
 
 impl SessionHoldings {
-    pub fn note_client(&self, session: &str) {
-        insert_bounded(&self.clients, session);
-    }
-
-    pub fn is_client(&self, session: &str) -> bool {
-        contains(&self.clients, session)
-    }
-
-    pub fn note_declared(&self, session: &str) -> bool {
-        insert_bounded(&self.declared, session)
-    }
-
-    pub fn is_declared(&self, session: &str) -> bool {
-        contains(&self.declared, session)
-    }
-
-    pub fn note_unreachable(&self, session: &str) -> bool {
-        insert_bounded(&self.unreachable, session)
-    }
-
-    pub fn restore_declared(&self, sessions: Vec<String>) {
-        self.declared
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(sessions);
-    }
-
     pub fn holds(&self, session: &str, lesson_id: i64, revision: i32) -> bool {
         self.holds_known(session, lesson_id, revision)
             .unwrap_or(true)
@@ -200,13 +168,6 @@ impl SessionHoldings {
             .remove(session);
     }
 
-    pub fn restore_clients(&self, clients: Vec<String>) {
-        self.clients
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(clients);
-    }
-
     pub fn apply_restored(&self, restored: RestoredHoldings) {
         self.apply_held_rows(restored.lessons);
         self.apply_topic_rows(restored.topics);
@@ -237,23 +198,4 @@ impl SessionHoldings {
             *at = (*at).max(row.held_at);
         }
     }
-}
-
-fn insert_bounded(set: &RwLock<HashSet<String>>, session: &str) -> bool {
-    if contains(set, session) {
-        return false;
-    }
-    let mut sessions = set.write().unwrap_or_else(PoisonError::into_inner);
-    if sessions.len() >= SESSION_CAPACITY
-        && let Some(evicted) = sessions.iter().next().cloned()
-    {
-        sessions.remove(&evicted);
-    }
-    sessions.insert(session.to_owned())
-}
-
-fn contains(set: &RwLock<HashSet<String>>, session: &str) -> bool {
-    set.read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .contains(session)
 }

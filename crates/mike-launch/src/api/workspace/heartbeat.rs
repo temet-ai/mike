@@ -28,17 +28,20 @@ pub struct InboxCountsDto {
 pub struct HeartbeatResponseDto {
     pub lease_expires_at: String,
     pub inbox: InboxCountsDto,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_stages: Vec<String>,
 }
 
 pub async fn heartbeat(
     State(state): State<BaseState>,
     Json(body): Json<HeartbeatRequestBody>,
 ) -> Result<Json<HeartbeatResponseDto>, Response> {
-    crate::client_stages::declare_from_client(
+    let unknown_stages = crate::client_stages::declare_from_client(
         &state,
         &body.session_id.to_string(),
         body.serves.iter().map(String::as_str),
-    );
+    )
+    .unknown;
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
@@ -71,6 +74,7 @@ pub async fn heartbeat(
             unclaimed: counts.unclaimed,
             dead_lettered_outbox: counts.dead_lettered_outbox,
         },
+        unknown_stages,
     }))
 }
 

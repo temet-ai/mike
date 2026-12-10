@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use dashmap::DashMap;
+use dashmap::{DashMap, DashSet};
 use uuid::Uuid;
 
 use crate::base_state::BaseState;
@@ -17,8 +17,10 @@ pub const GIT_READ_HINT: &str = "git_read_hint";
 pub const MEMORY_KEEPER: &str = "memory_keeper";
 pub const RECALL: &str = "recall";
 pub const WEASEL_GUARD: &str = "weasel_guard";
+pub const LESSONS: &str = "lessons";
+pub const MAIL: &str = "mail";
 
-pub const STAGES: [&str; 8] = [
+pub const STAGES: [&str; 10] = [
     SELF_IDENTITY,
     WORKSPACE_BRIEFING,
     CHANGE_RECORD_TAIL,
@@ -27,6 +29,8 @@ pub const STAGES: [&str; 8] = [
     MEMORY_KEEPER,
     RECALL,
     WEASEL_GUARD,
+    LESSONS,
+    MAIL,
 ];
 
 const MAX_SESSIONS: usize = 16_384;
@@ -38,6 +42,14 @@ struct Declared {
 }
 
 static DECLARED: LazyLock<DashMap<String, Declared>> = LazyLock::new(DashMap::new);
+static UNKNOWN_LOGGED: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
+const MAX_UNKNOWN_LOGGED: usize = 1_024;
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub added: Vec<&'static str>,
+    pub unknown: Vec<String>,
+}
 
 pub fn stage(name: &str) -> Option<&'static str> {
     STAGES.iter().copied().find(|known| *known == name)
@@ -53,6 +65,8 @@ pub fn toggle_key(stage: &str) -> Option<&'static str> {
         MEMORY_KEEPER => "client_serves_memory_keeper",
         RECALL => "client_serves_recall",
         WEASEL_GUARD => "client_serves_weasel_guard",
+        LESSONS => "mod_lesson_delivery",
+        MAIL => "client_serves_mail",
         _ => return None,
     })
 }
@@ -96,15 +110,39 @@ pub fn declare_from_client<'a>(
     state: &BaseState,
     session: &str,
     names: impl IntoIterator<Item = &'a str>,
-) -> Vec<&'static str> {
-    let stages: Vec<&'static str> = names
+) -> Declaration {
+    let (known, unknown) = sort_names(session, names);
+    let stages: Vec<&'static str> = known
         .into_iter()
-        .filter_map(stage)
         .filter(|stage| toggle_on(state, stage))
         .collect();
     let added = declare(session, &stages);
     keep(state.persist(), session, &added);
-    added
+    Declaration { added, unknown }
+}
+
+fn sort_names<'a>(
+    session: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> (Vec<&'static str>, Vec<String>) {
+    let mut known = Vec::new();
+    let mut unknown = Vec::new();
+    for name in names {
+        match stage(name) {
+            Some(stage) => known.push(stage),
+            None => unknown.push(name.to_owned()),
+        }
+    }
+    log_unknown(session, &unknown);
+    (known, unknown)
+}
+
+fn log_unknown(session: &str, unknown: &[String]) {
+    for name in unknown {
+        if UNKNOWN_LOGGED.len() < MAX_UNKNOWN_LOGGED && UNKNOWN_LOGGED.insert(name.clone()) {
+            tracing::warn!(session_id = %session, stage = %name, "client stage unknown");
+        }
+    }
 }
 
 fn toggle_on(state: &BaseState, stage: &str) -> bool {

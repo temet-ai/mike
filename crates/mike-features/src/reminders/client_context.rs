@@ -25,6 +25,27 @@ pub struct ContextBlock {
     pub text: String,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct KeyedBlock {
+    pub stage: &'static str,
+    pub text: String,
+    pub keys: Vec<crate::client_takes::TakeKey>,
+}
+
+impl ContextBlock {
+    pub fn keyed(self) -> KeyedBlock {
+        let keys = crate::held_blocks::scan::blocks_in(&self.text)
+            .iter()
+            .map(crate::client_takes::TakeKey::from)
+            .collect();
+        KeyedBlock {
+            stage: self.stage,
+            text: self.text,
+            keys,
+        }
+    }
+}
+
 const CONTEXT_BUDGET: Duration = Duration::from_millis(200);
 const FINDINGS_READY_BUDGET: Duration = Duration::from_millis(50);
 
@@ -39,12 +60,13 @@ pub fn declare_context_client<'a>(
     state: &AppState,
     session_id: &str,
     serves: impl IntoIterator<Item = &'a str>,
-) {
+) -> Vec<String> {
     crate::client_stages::declare_from_client(
         state,
         session_id,
         IMPLIED_STAGES.into_iter().chain(serves),
-    );
+    )
+    .unknown
 }
 
 pub fn client_text_reached(body: &[u8], text: &str) -> bool {

@@ -115,7 +115,6 @@ async fn run(
 
     refresh::refresh_lesson_cache_inner(&persist, &cache).await;
     let mut loop_state = LoopState {
-        holdings_restored: restore_holdings(&persist, &cache, false).await,
         startup_pending: true,
         last_gc: Instant::now()
             .checked_sub(gc_interval_of(&live_worker_config(&live_config)))
@@ -156,7 +155,6 @@ async fn next_wake(shutdown: &CancellationToken, interval: &mut tokio::time::Int
 }
 
 struct LoopState {
-    holdings_restored: bool,
     startup_pending: bool,
     last_gc: Instant,
     embed_breaker: vector_repair::EmbeddingWork,
@@ -168,8 +166,6 @@ async fn session_tick(
     state: &mut LoopState,
     record: &WorkerRecord,
 ) {
-    state.holdings_restored =
-        restore_holdings(ctx.persist, ctx.cache, state.holdings_restored).await;
     run_startup_catchup_once(ctx.persist, ctx.config, toggles, &mut state.startup_pending).await;
     run_enabled_tick(
         ctx,
@@ -180,14 +176,6 @@ async fn session_tick(
         record,
     )
     .await;
-}
-
-async fn restore_holdings(persist: &PersistHandle, cache: &LessonCache, done: bool) -> bool {
-    if done {
-        return true;
-    }
-    let snapshot = cache.load_full();
-    crate::lesson_delivery::holdings::restore(persist, &snapshot.relevance).await
 }
 
 async fn run_startup_catchup_once(

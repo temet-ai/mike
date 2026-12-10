@@ -1,5 +1,3 @@
-use chrono::{DateTime, Utc};
-
 use super::super::PersistError;
 use crate::held_blocks::BlockKey;
 
@@ -50,24 +48,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             .execute(&self.pool)
             .await?;
             Ok(result.rows_affected())
-        })
-        .await
-    }
-
-    pub async fn recent_client_sessions(
-        self,
-        since: DateTime<Utc>,
-    ) -> Result<Vec<String>, PersistError> {
-        crate::metrics::time_db("recent_client_sessions", async move {
-            Ok(sqlx::query_scalar!(
-                r#"SELECT session_uuid::text AS "session!"
-                     FROM memory.lesson_delivery_arms
-                    WHERE COALESCE(last_call_at, last_delivery_at,
-                                   CASE WHEN declared_at IS NULL THEN decided_at END) >= $1"#,
-                since,
-            )
-            .fetch_all(&self.pool)
-            .await?)
         })
         .await
     }

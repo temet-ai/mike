@@ -142,7 +142,14 @@ file = "crates/mike-base/src/client_stages.rs"
 name = "DECLARED"
 kind = "cache_of"
 table = "sessions.client_stages"
-reason = "client stages each session declared; evicts entries older than the 7-day reload window"
+reason = "client stages each session declared (lessons and mail included); evicts entries older than the 7-day reload window"
+owner = "#631"
+
+[[store]]
+file = "crates/mike-base/src/client_stages.rs"
+name = "UNKNOWN_LOGGED"
+kind = "local"
+reason = "stage names a client declared that mike does not know, each logged once per process"
 owner = "#631"
 
 [[store]]
@@ -187,7 +194,7 @@ file = "crates/mike-base/src/lesson_cache/holdings.rs"
 name = "SessionHoldings"
 kind = "cache_of"
 table = "memory.lesson_holdings"
-reason = "held lessons per session, and the recall topics placed in the session's current context (topic rows of memory.supplied_items), loaded at boot and by the session prime; the declared and client sets are #631's"
+reason = "held lessons per session, and the recall topics placed in the session's current context (topic rows of memory.supplied_items), loaded at boot and by the session prime; whether a client serves lessons is client_stages' LESSONS stage"
 owner = "#631"
 
 [[store]]
@@ -391,13 +398,6 @@ file = "crates/mike-base/src/machine_state/store.rs"
 name = "LastBeat"
 kind = "local"
 reason = "time of this process's last written heartbeat"
-
-[[store]]
-file = "crates/mike-base/src/mailbox_served.rs"
-name = "MAILBOX_SERVED"
-kind = "local"
-reason = "sessions whose mailbox the client served"
-owner = "#631"
 
 [[store]]
 file = "crates/mike-base/src/mcp_channel.rs"

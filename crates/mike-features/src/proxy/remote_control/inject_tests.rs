@@ -289,7 +289,7 @@ async fn mailbox_push_is_skipped_when_the_client_claims_the_mailbox() -> anyhow:
     let streams = ReplyStreams::default();
     let _registration = register_autoack_stream(&streams);
     let deps = deps(handle.clone(), streams, Arc::new(InjectionGate));
-    crate::mailbox_served::mark_mailbox_served(&session.to_string());
+    crate::client_stages::declare(&session.to_string(), &[crate::client_stages::MAIL]);
 
     let message_uuid = Uuid::new_v4();
     handle

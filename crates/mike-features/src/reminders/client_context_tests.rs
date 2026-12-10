@@ -48,7 +48,7 @@ pub(super) async fn serve_context(state: &AppState, session: Uuid, id: &str) -> 
     prompt_context(state, session, id, "/tmp/proj").await
 }
 
-async fn state_with_identity_toggle(on: bool) -> anyhow::Result<AppState> {
+pub(super) async fn state_with_identity_toggle(on: bool) -> anyhow::Result<AppState> {
     let state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     crate::state::serve_every_stage_for_tests(&state);
     let mut toggles = (*state.in_force.toggles()).clone();
@@ -57,7 +57,7 @@ async fn state_with_identity_toggle(on: bool) -> anyhow::Result<AppState> {
     Ok(state)
 }
 
-async fn apply_with_body(
+pub(super) async fn apply_with_body(
     state: &AppState,
     session_id: &str,
     stage: &dyn RequestStage,
@@ -84,7 +84,7 @@ async fn apply_with_body(
     Ok(body)
 }
 
-async fn apply_with(
+pub(super) async fn apply_with(
     state: &AppState,
     session_id: &str,
     stage: &dyn RequestStage,
@@ -92,7 +92,7 @@ async fn apply_with(
     apply_with_body(state, session_id, stage, user_turn_body()?).await
 }
 
-fn body_carrying(text: &str) -> anyhow::Result<Vec<u8>> {
+pub(super) fn body_carrying(text: &str) -> anyhow::Result<Vec<u8>> {
     Ok(serde_json::to_vec(&serde_json::json!({
         "model": "claude-sonnet-4",
         "messages": [

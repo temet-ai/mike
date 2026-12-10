@@ -45,13 +45,24 @@ fn malformed_revisions_are_ignored() {
     );
 }
 
-#[test]
-fn client_holds_lessons_only_for_a_session_its_client_asked_for() {
-    let snapshot = LessonSnapshot::default();
-    assert!(!client_holds_lessons(true, &snapshot, "s1"));
-    snapshot.relevance.holdings().note_client("s2");
-    assert!(client_holds_lessons(true, &snapshot, "s2"));
-    assert!(!client_holds_lessons(false, &snapshot, "s2"));
+#[tokio::test]
+async fn client_holds_lessons_only_for_a_session_that_declared_lessons() -> anyhow::Result<()> {
+    let state =
+        crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let (asked, other) = (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+    );
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.mod_lesson_delivery = true;
+    state.in_force.set_toggles(toggles.clone());
+    crate::client_stages::declare_from_client(&state, &asked, [crate::client_stages::LESSONS]);
+    assert!(client_holds_lessons(&state, &asked));
+    assert!(!client_holds_lessons(&state, &other));
+    toggles.mod_lesson_delivery = false;
+    state.in_force.set_toggles(toggles);
+    assert!(!client_holds_lessons(&state, &asked));
+    Ok(())
 }
 
 fn routed(route: LessonRoute) -> LessonSnapshot {

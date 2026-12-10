@@ -16,6 +16,7 @@ use crate::web_base::host_guard;
 mod anthropic;
 mod cache_breaks;
 mod changes;
+mod client_state;
 mod codex_observe;
 mod config_history;
 mod cross_session;
@@ -108,6 +109,7 @@ pub fn inspect_route_manifest() -> Vec<RouteEntry> {
         session_recall::ROUTES,
         session_agent_context::ROUTES,
         state::ROUTES,
+        client_state::ROUTES,
     ]
     .into_iter()
     .flatten()
@@ -160,6 +162,7 @@ pub(crate) fn local_router(state: AppState, policy: host_guard::LocalAccessPolic
     let router = codex_observe::register(router);
     let router = proposals::register(router);
     let router = state::register(router);
+    let router = client_state::register(router);
     let router = setup::register(router);
     let router = work_threads::register(router);
     let router = wright::register(router);

@@ -12,12 +12,13 @@ use crate::launch::seat_fact::{SeatRole, seat_role};
 use crate::memory_keeper::deliver::{CardAsk, card_for, serves_cards};
 use crate::memory_keeper::supply::Carrier;
 use crate::reminders::client_context::{
-    ContextBlock, declare_context_client, findings_ready_within_budget, prompt_context,
+    ContextBlock, KeyedBlock, declare_context_client, findings_ready_within_budget, prompt_context,
 };
 use crate::reminders::git_read_hint;
 use crate::state::AppState;
 
 const CARD_BUDGET: Duration = Duration::from_millis(200);
+const PLACE_BUDGET: Duration = Duration::from_millis(50);
 pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -35,8 +36,10 @@ pub(crate) struct ContextRequest {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ContextResponse {
-    blocks: Vec<ContextBlock>,
+    blocks: Vec<KeyedBlock>,
     findings_ready: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unknown_stages: Vec<String>,
 }
 
 pub(crate) async fn post_session_context(
@@ -48,17 +51,16 @@ pub(crate) async fn post_session_context(
         return Err(StatusCode::BAD_REQUEST);
     };
     crate::state_store::prime_session(&id, crate::state_store::REQUEST_PRIME_BUDGET).await;
-    declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
+    let unknown_stages =
+        declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
     for text in &request.earlier {
         crate::held_blocks::note_sent(&id, text);
     }
+    let project = session_root(&state, session, &request.project).await;
     let (mut blocks, findings_ready) = tokio::join!(
-        prompt_context(&state, session, &id, &request.project),
+        prompt_context(&state, session, &id, &project),
         findings_ready_within_budget(&state, &id),
     );
-    if request.serves.iter().any(|s| s == "lessons") {
-        crate::lesson_delivery::holdings::declare_client(&state, &id);
-    }
     if request.serves.iter().any(|s| s == "git_read_hint") {
         blocks.extend(git_read_hint::hand_over(&state, &id).await);
     }
@@ -66,9 +68,32 @@ pub(crate) async fn post_session_context(
         blocks.extend(memory_keeper_block(&state, session, &id, &request).await);
     }
     Ok(Json(ContextResponse {
-        blocks,
+        blocks: blocks.into_iter().map(ContextBlock::keyed).collect(),
         findings_ready,
+        unknown_stages,
     }))
+}
+
+pub(crate) async fn session_root(state: &AppState, session: Uuid, body_project: &str) -> String {
+    let Some(persist) = state.persist().cloned() else {
+        return body_project.to_owned();
+    };
+    let place = by_deadline(Instant::now() + PLACE_BUDGET, async move {
+        persist
+            .session_place(crate::store::persistence::session_tree::SessionRef::Uuid(
+                session,
+            ))
+            .await
+    })
+    .await;
+    match place {
+        Some(Ok(Some(place))) => place.root_path.unwrap_or_else(|| body_project.to_owned()),
+        Some(Ok(None)) | None => body_project.to_owned(),
+        Some(Err(error)) => {
+            tracing::warn!(session_id = %session, %error, "/context: reading the session's place failed");
+            body_project.to_owned()
+        }
+    }
 }
 
 async fn request_project_id(state: &AppState, session: &str, project: &str) -> Option<i64> {

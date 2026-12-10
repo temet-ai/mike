@@ -106,31 +106,11 @@ impl RequestStage for SessionLessonsStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
-        if crate::lesson_delivery::client_holds_lessons(
-            ctx.state.in_force.toggles().mod_lesson_delivery,
-            ctx.lesson_snapshot,
-            ctx.session_id,
-        ) {
+        if crate::lesson_delivery::client_holds_lessons(ctx.state, ctx.session_id) {
             body.record_unchanged(
                 "session_lessons",
                 "session_lessons",
                 "session_lessons_held_by_client",
-            );
-            return;
-        }
-        let holdings = ctx.lesson_snapshot.relevance.holdings();
-        if ctx.state.in_force.toggles().mod_lesson_delivery && holdings.is_declared(ctx.session_id)
-        {
-            if holdings.note_unreachable(ctx.session_id) {
-                tracing::warn!(
-                    session_id = %ctx.session_id,
-                    "lessons: the session's client declared lessons but never reached /api/lessons/for-prompt"
-                );
-            }
-            body.record_unchanged(
-                "session_lessons",
-                "session_lessons",
-                "session_lessons_client_unreachable",
             );
             return;
         }

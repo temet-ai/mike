@@ -120,3 +120,46 @@ async fn recall_while_the_pool_is_stalled_answers_in_budget_and_leaves_recall_to
     state.shutdown().cancel();
     db.cleanup().await
 }
+
+#[tokio::test]
+async fn recall_container_folder_body_uses_the_session_project() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
+    crate::state::serve_every_stage_for_tests(&state);
+    let mut toggles = (*state.in_force.toggles()).clone();
+    toggles.recall_injector = true;
+    state.in_force.set_toggles(toggles);
+    state.persist = Some(handle.clone());
+    let project = test_support::seed_project(
+        handle.pool(),
+        &format!("/mnt/data/projects/recall-{}", Uuid::new_v4()),
+    )
+    .await?;
+    let lesson: i64 = sqlx::query_scalar(
+        "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, source_id, topic)
+         SELECT $1, lk.id, 'deploy from the main checkout', ls.id, src.id, 'deploy'
+           FROM memory.lesson_kinds lk, memory.lesson_stages ls, memory.lesson_sources src
+          WHERE lk.code = 'correction' AND ls.code = 'daily' AND src.code = 'operator'
+         RETURNING id",
+    )
+    .bind(project)
+    .fetch_one(handle.pool())
+    .await?;
+    let id = Uuid::new_v4().to_string();
+    state.session_places.set(id.clone(), project);
+    let Ok(Json(answer)) = post_session_recall(
+        State(state.clone()),
+        Path(id),
+        request("/mnt/data/projects"),
+    )
+    .await
+    else {
+        anyhow::bail!("the recall route must answer");
+    };
+    assert_eq!(answer.lesson_ids, vec![lesson]);
+    state.shutdown().cancel();
+    db.cleanup().await
+}

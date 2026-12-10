@@ -19,6 +19,8 @@ pub mod client_context_findings_tests;
 #[cfg(test)]
 pub mod client_context_tests;
 #[cfg(test)]
+mod client_take_tests;
+#[cfg(test)]
 pub mod fork_prefix_tests;
 #[cfg(test)]
 pub mod git_read_hint_tests;

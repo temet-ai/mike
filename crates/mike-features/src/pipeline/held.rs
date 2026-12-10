@@ -104,6 +104,7 @@ pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> 
         return None;
     }
     let in_flight = ctx.request_id.as_u64();
+    settle_takes(ctx.session_id, body.original());
     let step = match held_blocks::observe(ctx.session_id, in_flight, body.original(), body.body()) {
         Observed::Recorded(observation) => {
             record_repeats(body, &observation);
@@ -123,6 +124,16 @@ pub fn observe(ctx: &StageContext<'_>, body: &mut StageBody) -> Option<Pending> 
         bound: false,
         started_at,
     })
+}
+
+fn settle_takes(session: &str, original: &[u8]) {
+    if !mike_base::client_takes::has_pending(session) {
+        return;
+    }
+    let Some((_, scanned)) = held_blocks::scan::scan(original) else {
+        return;
+    };
+    mike_base::client_takes::settle(session, &scanned.tail, &scanned.history, Utc::now());
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

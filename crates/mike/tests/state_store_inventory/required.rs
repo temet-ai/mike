@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 48] = [
+const REQUIRED: [(&str, &str); 47] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -36,7 +36,6 @@ const REQUIRED: [(&str, &str); 48] = [
         "store/persistence/change_record/identity.rs Identities",
     ),
     (BASE, "llm/decisions/proposal_queue.rs GUESSES"),
-    (BASE, "mailbox_served.rs MAILBOX_SERVED"),
     (FEATURES, "steerer/fleet/context.rs DebounceLedger"),
     (FEATURES, "repeated_notices/memory.rs SEEN_BY_SESSION"),
     (FEATURES, "injection/mod.rs InjectionGate"),

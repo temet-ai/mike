@@ -202,7 +202,7 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     }
     let snapshot = state.lesson_cache.load();
     let session = request.session.as_str();
-    snapshot.relevance.holdings().note_client(session);
+    crate::client_stages::declare_from_client(state, session, [crate::client_stages::LESSONS]);
     track_client_holdings(state, &snapshot, request);
     let memory_topics = toggles.recall_injector.then(|| {
         lesson_delivery::catalog_for_prompt(&snapshot, session, request.project_id, &request.prompt)

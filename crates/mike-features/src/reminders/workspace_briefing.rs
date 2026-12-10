@@ -226,6 +226,17 @@ impl RequestStage for WorkspaceBriefingStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
+        if crate::client_takes::pending_any_source(
+            ctx.session_id,
+            &[BRIEFING_SOURCE, IDENTITY_SOURCE],
+        ) {
+            body.record_unchanged(
+                "workspace_briefing",
+                "workspace_briefing",
+                "workspace_briefing_client_take_pending",
+            );
+            return;
+        }
         if crate::client_stages::left_to_client(
             ctx.state,
             ctx.session_id,
