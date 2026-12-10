@@ -96,7 +96,7 @@ pub fn make_correction_intercepted_request(
         message_fields: None,
         tool_results: vec![],
         tool_results_in_body: vec![],
-        failed_stream_blocks: vec![],
+        stream_blocks: vec![],
         expected_stream_block_count: 0,
         created_at,
         completed_at: None,
@@ -111,7 +111,7 @@ pub fn make_correction_intercepted_request(
         agent_instance_id: lane.agent_instance_id,
         claude_code_agent_id: lane.claude_code_agent_id,
         thread: None,
-        capture_writes: Default::default(),
+        request_number: None,
     }
 }
 

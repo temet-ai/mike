@@ -30,6 +30,7 @@ pub struct SessionMeta {
     pub ttl_override: Option<String>,
     pub title: Option<String>,
     pub session_id: Option<i64>,
+    pub next_request_number: Option<i64>,
 }
 
 impl SessionMeta {
@@ -39,6 +40,7 @@ impl SessionMeta {
             ttl_override: None,
             title: None,
             session_id: None,
+            next_request_number: None,
         }
     }
 

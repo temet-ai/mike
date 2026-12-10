@@ -80,7 +80,7 @@ pub async fn materialize_turn_aggregates(
     Ok(())
 }
 
-async fn close_predecessor_turn_and_materialize(
+pub(crate) async fn close_predecessor_turn_and_materialize(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     prev_id: i64,
     request_db_id: i64,
@@ -133,7 +133,7 @@ async fn open_new_turn(
     Ok(new_turn_id)
 }
 
-async fn extend_open_turn(
+pub(crate) async fn extend_open_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     prev_id: i64,
     request_db_id: i64,
@@ -186,7 +186,7 @@ async fn write_nonstreaming_text_block(
     Ok(())
 }
 
-async fn write_nonstreaming_response(
+pub(crate) async fn write_nonstreaming_response(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ctx: &TurnLifecycleCtx,
     response_body: Option<&[u8]>,

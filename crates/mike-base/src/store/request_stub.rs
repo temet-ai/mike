@@ -3,14 +3,9 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::RequestStore;
-use super::models::{InterceptedRequest, RequestId};
-use super::persistence::{self, IdMode, PersistHandle, capture_retry};
-
-struct StubOutcome {
-    id: RequestId,
-    agent_instance_id: Option<i64>,
-    written: bool,
-}
+use super::models::{InterceptedRequest, RequestId, RequestStatus};
+use super::persistence::request_lifecycle_close::AbortCause;
+use super::persistence::{self, HeldPolicy, PersistHandle, RowState, capture_retry};
 
 impl RequestStore {
     pub async fn capture_request_stub(
@@ -26,11 +21,7 @@ impl RequestStore {
                 None => return req.id,
             }
         };
-        let outcome = Self::insert_stub_with_retry(store, &persist, req, is_new_session).await;
-        req.id = outcome.id;
-        req.capture_writes.stub_row = outcome.written;
-        req.agent_instance_id = req.agent_instance_id.or(outcome.agent_instance_id);
-        outcome.id
+        Self::open_request(store, &persist, req, is_new_session).await
     }
 
     pub async fn insert_request_stub_to_db(
@@ -45,165 +36,105 @@ impl RequestStore {
                 None => return req.id,
             }
         };
-        let outcome = Self::insert_stub_with_retry(store, &persist, req, is_new_session).await;
-        req.id = outcome.id;
-        req.capture_writes.stub_row = outcome.written;
-        outcome.id
+        Self::open_request(store, &persist, req, is_new_session).await
     }
 
-    async fn insert_stub_with_retry(
+    async fn open_request(
         store: &Arc<RwLock<RequestStore>>,
         persist: &PersistHandle,
-        req: &InterceptedRequest,
+        req: &mut InterceptedRequest,
         is_new_session: bool,
-    ) -> StubOutcome {
-        const MAX_ATTEMPTS: u8 = 3;
-        let mut attempt = 0u8;
-        loop {
-            match persist
-                .insert_request_initial(req, is_new_session, IdMode::Mint)
-                .await
-            {
-                Ok(outcome) => {
-                    Self::stamp_session_db_id(store, &req.session_id, outcome.session_id).await;
-                    return StubOutcome {
-                        id: RequestId::from_raw(outcome.id as u64),
-                        agent_instance_id: outcome.agent_instance_id,
-                        written: true,
-                    };
-                }
-                Err(persistence::PersistError::Database(sqlx::Error::RowNotFound))
-                    if attempt + 1 < MAX_ATTEMPTS =>
-                {
-                    attempt += 1;
-                    tracing::debug!(
-                        session_id = %req.session_id,
-                        attempt,
-                        "insert_request_stub_to_db: session/project bootstrap race, retrying"
-                    );
-                }
-                Err(e) => {
-                    return StubOutcome {
-                        id: Self::stub_insert_failed(req, &e),
-                        agent_instance_id: None,
-                        written: false,
-                    };
-                }
+    ) -> RequestId {
+        req.id = match persist.reserve_request_id().await {
+            Ok(id) => RequestId::from_raw(id as u64),
+            Err(error) => Self::id_reservation_failed(req, &error),
+        };
+        persist.hold_request_row(req.id);
+        match persist.admit_capture_session(req, is_new_session).await {
+            Ok(session_db_id) => {
+                req.request_number =
+                    Self::give_request_number(store, persist, &req.session_id, session_db_id).await;
             }
+            Err(error) => tracing::warn!(
+                request_id = %req.id,
+                session_id = %req.session_id,
+                error = %error,
+                "the session of an arriving request could not be admitted; \
+                 its write at completion admits it"
+            ),
         }
+        req.id
     }
 
-    fn stub_insert_failed(
+    fn id_reservation_failed(
         req: &InterceptedRequest,
         error: &persistence::PersistError,
     ) -> RequestId {
         let fallback = RequestId::fallback();
-        match capture_retry::classify(error) {
-            capture_retry::WriteFailure::Temporary(reason) => {
-                capture_retry::defer(fallback, req, &reason);
-                Self::warn_deferred(fallback, req, &reason);
-            }
-            other => {
-                Self::warn_refused(fallback, req, error);
-                capture_retry::note_unrecorded(&req.session_id, req.created_at, other.reason());
-            }
-        }
-        fallback
-    }
-
-    fn warn_deferred(fallback: RequestId, req: &InterceptedRequest, reason: &str) {
+        let reason = capture_retry::classify(error).reason().to_string();
+        capture_retry::defer(fallback, req, &reason);
         tracing::warn!(
             request_id = %fallback,
             session_id = %req.session_id,
             reason,
-            "first write of the request failed on a temporary database error; \
-             it is kept and written when its answer completes"
+            "no request id could be reserved; the request is kept and written when it completes"
         );
+        fallback
     }
 
-    fn warn_refused(
-        fallback: RequestId,
-        req: &InterceptedRequest,
-        error: &persistence::PersistError,
-    ) {
-        tracing::warn!(
-            request_id = %fallback,
-            session_id = %req.session_id,
-            error = %error,
-            "first write of the request was refused by the database; it is not recorded"
-        );
-    }
-
-    pub async fn hand_off_deferred(
+    async fn give_request_number(
         store: &Arc<RwLock<RequestStore>>,
-        request_id: RequestId,
-    ) -> bool {
-        if !super::models::is_fallback(request_id.as_u64())
-            || !capture_retry::is_deferred(request_id)
-        {
-            return false;
-        }
-        let taken = {
-            let mut s = store.write().await;
-            let persist = s.persist().cloned();
-            let req = s
-                .get(&request_id)
-                .filter(|r| r.status.is_terminal())
-                .cloned();
-            if req.is_some() {
-                s.remove_entry(&request_id);
-            }
-            persist.zip(req)
-        };
-        if let Some((persist, req)) = taken {
-            capture_retry::record_late(persist, req).await;
-        }
-        true
-    }
-
-    async fn stamp_session_db_id(
-        store: &Arc<RwLock<RequestStore>>,
+        persist: &PersistHandle,
         session_id: &str,
-        session_db_id: Option<i64>,
-    ) {
-        let Some(db_id) = session_db_id else {
-            return;
+        session_db_id: i64,
+    ) -> Option<i64> {
+        let seeded = {
+            let s = store.read().await;
+            s.session_meta
+                .get(session_id)
+                .and_then(|meta| meta.next_request_number)
+        };
+        let seed = match seeded {
+            Some(next) => next,
+            None => match persist.next_request_number(session_db_id).await {
+                Ok(next) => next,
+                Err(error) => {
+                    tracing::warn!(
+                        session_id,
+                        error = %error,
+                        "the session's next request number could not be read; \
+                         the request is numbered when it is written"
+                    );
+                    return None;
+                }
+            },
         };
         let mut s = store.write().await;
-        s.session_meta
-            .entry(session_id.to_string())
-            .or_default()
-            .session_id = Some(db_id);
+        let meta = s.session_meta.entry(session_id.to_string()).or_default();
+        meta.session_id = Some(session_db_id);
+        let number = meta.next_request_number.unwrap_or(seed);
+        meta.next_request_number = Some(number + 1);
+        Some(number)
     }
 
     pub async fn close_aborted_request_in_db(
         store: &Arc<RwLock<RequestStore>>,
         request_id: RequestId,
-        cause: persistence::request_lifecycle_close::AbortCause,
+        cause: AbortCause,
     ) {
-        if Self::hand_off_deferred(store, request_id).await {
+        let taken = {
+            let s = store.read().await;
+            s.persist().cloned().zip(s.get(&request_id).cloned())
+        };
+        let Some((persist, mut req)) = taken else {
+            return;
+        };
+        if !matches!(persist.request_row_state(request_id), RowState::Pending) {
             return;
         }
-        let persist = {
-            let s = store.read().await;
-            let Some(handle) = s.persist().cloned() else {
-                return;
-            };
-            if s.get(&request_id).is_none() {
-                return;
-            };
-            handle
-        };
-
-        if let Err(e) = persist
-            .close_aborted_request(request_id.as_u64(), cause)
-            .await
-        {
-            tracing::warn!(
-                request_id = %request_id,
-                error = %e,
-                "close_aborted_request_in_db failed — Pending row may linger until crash-recovery sweep"
-            );
-        }
+        persist.note_turn_embed_owed();
+        req.status = RequestStatus::Error(cause.error_message().to_string());
+        req.completed_at = req.completed_at.or_else(|| Some(chrono::Utc::now()));
+        capture_retry::record(persist, req, HeldPolicy::WriteNow).await;
     }
 }

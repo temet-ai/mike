@@ -13,7 +13,7 @@ pub mod thread_link;
 pub mod tool_result;
 
 pub use diagnostics::{Diagnostic, DiagnosticCategory};
-pub use intercepted_request::{CaptureWrites, InterceptedRequest};
+pub use intercepted_request::InterceptedRequest;
 pub use proxy_event::MemoryTickPayload;
 pub use proxy_event::{ProxyEvent, ResyncReason, RowChangedOp, RowChangedTable};
 pub use reminder::{ReminderSource, SELF_IDENTITY_ID_LINE, SELF_IDENTITY_MARKER, SystemReminder};
@@ -26,7 +26,7 @@ pub use session::SessionViewDetail;
 pub use session::{SessionMeta, SessionView};
 pub use session_id::is_well_formed_session_id;
 pub use stream_block::{
-    FailedStreamBlock, PersistedStreamBlockRow, RequestStreamBlocksPayload, StreamBlockDto,
+    HeldStreamBlock, PersistedStreamBlockRow, RequestStreamBlocksPayload, StreamBlockDto,
 };
 pub use system_prompt_observation::SystemPromptObservation;
 pub use system_prompt_source::SystemPromptSource;

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The turn a subagent request inherits, from the request's facts before its row exists (#752).\n-- It follows attribute.sql: the request's parents are found through the same branches as\n-- memory.request_dispatch_parents that stay inside its own session, then up the ancestry of\n-- rows already written. $1 session, $2 agent instance, $3 Claude Code agent id, $4 Claude Code\n-- prompt id, $5 whether the origin is a subagent one, $6 created_at, $7 the request's id.\nWITH RECURSIVE own_parents AS MATERIALIZED (\n    SELECT u.request_id AS parent_request_id\n    FROM agents.instances i\n    JOIN agents.dispatches d ON d.id = i.dispatch_id\n    JOIN tools.uses u ON u.id = d.tool_use_id\n    JOIN requests.requests parent ON parent.id = u.request_id\n    WHERE i.id = $2::bigint AND parent.session_id = $1::bigint\n    UNION ALL\n    SELECT u.request_id\n    FROM agents.dispatches d\n    JOIN tools.uses u ON u.id = d.tool_use_id\n    JOIN requests.requests parent ON parent.id = u.request_id\n    WHERE $3::text IS NOT NULL\n      AND d.worker_producer_id = $3::text\n      AND parent.session_id = $1::bigint\n    UNION ALL\n    SELECT launch.request_id\n    FROM (\n        SELECT u.request_id\n        FROM tools.uses u\n        JOIN requests.requests caller ON caller.id = u.request_id\n        WHERE $5::bool\n          AND $3::text IS NOT NULL\n          AND u.tool_name = 'Workflow'\n          AND u.session_id = $1::bigint\n          AND caller.claude_code_prompt_id = $4::text\n        ORDER BY u.id\n        LIMIT 1\n    ) launch\n    WHERE NOT EXISTS (\n        SELECT 1 FROM agents.dispatches d\n        JOIN tools.uses du ON du.id = d.tool_use_id\n        WHERE du.session_id = $1::bigint AND d.worker_producer_id = $3::text\n    )\n), parents AS NOT MATERIALIZED (\n    SELECT p.request_id, p.parent_request_id\n    FROM memory.request_dispatch_parents p\n    JOIN requests.requests child ON child.id = p.request_id\n    JOIN requests.requests parent ON parent.id = p.parent_request_id\n    WHERE parent.session_id = child.session_id\n), ancestry AS (\n    SELECT own.parent_request_id AS ancestor_id\n    FROM (\n        SELECT min(parent_request_id) AS parent_request_id FROM own_parents\n        HAVING count(DISTINCT parent_request_id) = 1\n    ) own\n    UNION\n    SELECT p.parent_request_id\n    FROM ancestry a\n    JOIN LATERAL (\n        SELECT min(parent_request_id) AS parent_request_id\n        FROM parents WHERE request_id = a.ancestor_id\n        HAVING count(DISTINCT parent_request_id) = 1\n    ) p ON true\n), temporal AS (\n    SELECT DISTINCT ON (r.id) r.id, t.id AS turn_id\n    FROM requests.requests r\n    JOIN (SELECT DISTINCT ancestor_id FROM ancestry) a ON a.ancestor_id = r.id\n    JOIN memory.operator_turns t ON t.session_id = r.session_id\n    JOIN requests.requests start ON start.id = t.start_request_id\n    CROSS JOIN LATERAL (\n        SELECT count(*) AS count FROM parents WHERE request_id = r.id\n    ) links\n    WHERE r.operator_turn_id IS NULL\n      AND r.claude_code_agent_id IS NULL\n      AND r.session_id = $1::bigint\n      AND (start.created_at, start.id) <= (r.created_at, r.id)\n      AND links.count = 0\n    ORDER BY r.id, start.created_at DESC, start.id DESC\n), own_temporal AS (\n    SELECT t.id AS turn_id\n    FROM memory.operator_turns t\n    JOIN requests.requests start ON start.id = t.start_request_id\n    WHERE t.session_id = $1::bigint\n      AND $3::text IS NULL\n      AND NOT EXISTS (SELECT 1 FROM own_parents)\n      AND (start.created_at, start.id) <= ($6::timestamptz, $7::bigint)\n    ORDER BY start.created_at DESC, start.id DESC\n    LIMIT 1\n), choices AS (\n    SELECT r.operator_turn_id AS turn_id\n    FROM ancestry a\n    JOIN requests.requests r ON r.id = a.ancestor_id\n    WHERE r.operator_turn_id IS NOT NULL\n      AND r.session_id = $1::bigint\n    UNION ALL\n    SELECT turn_id FROM temporal\n    UNION ALL\n    SELECT turn_id FROM own_temporal\n)\nSELECT min(turn_id) AS turn_id FROM choices\nHAVING count(DISTINCT turn_id) = 1;\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a62ff759fc2f92f0aa7f6306f982c1f38f9a28ab860910b033a9340ce2667c38"
+}

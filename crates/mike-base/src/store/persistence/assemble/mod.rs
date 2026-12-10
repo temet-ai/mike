@@ -35,7 +35,10 @@ pub struct MessageEnvelope {
     pub message_extras: Option<Value>,
 }
 
-async fn build_content_blocks(pool: &PgPool, request_id: i64) -> Result<Vec<Value>, PersistError> {
+async fn build_content_blocks(
+    conn: &mut sqlx::PgConnection,
+    request_id: i64,
+) -> Result<Vec<Value>, PersistError> {
     let blocks = sqlx::query_as!(
         BlockRow,
         r#"SELECT b.content,
@@ -48,7 +51,7 @@ async fn build_content_blocks(pool: &PgPool, request_id: i64) -> Result<Vec<Valu
          ORDER BY b.seq_ord ASC"#,
         request_id,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let tool_uses = sqlx::query_as!(
@@ -61,7 +64,7 @@ async fn build_content_blocks(pool: &PgPool, request_id: i64) -> Result<Vec<Valu
          ORDER BY u.ord ASC"#,
         request_id,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let tool_by_wire: std::collections::HashMap<&str, &ToolUseRow> = tool_uses
@@ -113,11 +116,11 @@ async fn build_content_blocks(pool: &PgPool, request_id: i64) -> Result<Vec<Valu
 }
 
 pub async fn assemble_message_with_envelope(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     request_id: i64,
     envelope: MessageEnvelope,
 ) -> Result<Option<Value>, PersistError> {
-    let content = build_content_blocks(pool, request_id).await?;
+    let content = build_content_blocks(conn, request_id).await?;
     if content.is_empty() {
         return Ok(None);
     }
@@ -189,5 +192,6 @@ pub async fn assemble_message_json(
         message_extras: meta.message_extras,
     };
 
-    assemble_message_with_envelope(pool, request_id, envelope).await
+    let mut conn = pool.acquire().await?;
+    assemble_message_with_envelope(&mut conn, request_id, envelope).await
 }

@@ -20,14 +20,20 @@ pub struct OriginalMessages<'a> {
     pub predecessor_request_id: Option<i64>,
 }
 
-pub async fn write_captured_sent_messages(
-    conn: &mut PgConnection,
+#[derive(Debug, Default)]
+pub struct SentPlan {
+    pub envelope: Option<Vec<u8>>,
+    pub count: Option<i32>,
+    rows: Vec<CanonicalMessage>,
+}
+
+pub fn plan_captured_sent(
     request_id: i64,
     bodies: CapturedBodies<'_>,
-    original: OriginalMessages<'_>,
-) -> Result<(), PersistError> {
+    canonical: &[CanonicalMessage],
+) -> SentPlan {
     if bodies.original == bodies.sent || !sent_messages_split(bodies.sent) {
-        return Ok(());
+        return SentPlan::default();
     }
     let sent = match canonical_clean_messages(bodies.sent) {
         Ok(sent) => sent,
@@ -37,15 +43,27 @@ pub async fn write_captured_sent_messages(
                 error = %error,
                 "sent messages could not be canonicalised; storing the whole sent body as its envelope"
             );
-            let envelope = whole_sent_envelope(bodies.original, bodies.sent);
-            return set_sent_envelopes(conn, &[request_id], &[envelope]).await;
+            return SentPlan {
+                envelope: Some(whole_sent_envelope(bodies.original, bodies.sent)),
+                ..SentPlan::default()
+            };
         }
     };
-    let keys: Vec<MessageKey<'_>> = original.canonical.iter().map(MessageKey::from).collect();
+    let keys: Vec<MessageKey<'_>> = canonical.iter().map(MessageKey::from).collect();
     let plan = plan_sent_messages(&keys, sent);
-    if let Some(count) = plan.count {
-        set_sent_message_counts(conn, &[request_id], &[count]).await?;
+    SentPlan {
+        envelope: None,
+        count: plan.count,
+        rows: plan.rows,
     }
+}
+
+pub async fn write_planned_sent_messages(
+    conn: &mut PgConnection,
+    request_id: i64,
+    plan: &SentPlan,
+    original: OriginalMessages<'_>,
+) -> Result<(), PersistError> {
     if plan.rows.is_empty() {
         return Ok(());
     }
@@ -63,4 +81,34 @@ pub async fn write_captured_sent_messages(
         })
         .collect();
     insert_sent_messages(conn, &rows, &known).await
+}
+
+pub async fn stamp_sent_plan_columns(
+    conn: &mut PgConnection,
+    request_id: i64,
+    plan: &SentPlan,
+) -> Result<(), PersistError> {
+    if let Some(envelope) = &plan.envelope {
+        return set_sent_envelopes(conn, &[request_id], std::slice::from_ref(envelope)).await;
+    }
+    if let Some(count) = plan.count {
+        set_sent_message_counts(conn, &[request_id], &[count]).await?;
+    }
+    Ok(())
+}
+
+pub async fn write_captured_sent_messages(
+    conn: &mut PgConnection,
+    request_id: i64,
+    bodies: CapturedBodies<'_>,
+    original: OriginalMessages<'_>,
+) -> Result<(), PersistError> {
+    let plan = plan_captured_sent(request_id, bodies, original.canonical);
+    if let Some(envelope) = &plan.envelope {
+        return set_sent_envelopes(conn, &[request_id], std::slice::from_ref(envelope)).await;
+    }
+    if let Some(count) = plan.count {
+        set_sent_message_counts(conn, &[request_id], &[count]).await?;
+    }
+    write_planned_sent_messages(conn, request_id, &plan, original).await
 }

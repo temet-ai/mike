@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE requests.requests\n             SET intercepted                    = TRUE,\n                 correction_request_id          = COALESCE($2, correction_request_id)\n             WHERE id = $1\n               AND (NOT intercepted\n                    OR ($2::bigint IS NOT NULL AND correction_request_id IS DISTINCT FROM $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2dfdb6d0f7977fde71b1131f58c29a3e22c6a781d2f0f494584fa65216d410bb"
+}

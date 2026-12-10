@@ -105,6 +105,27 @@ async fn insert_row(
 ) -> Result<u64, String> {
     let raw_id = evidence.request_id.as_u64();
     let request_id = (!is_fallback(raw_id)).then_some(raw_id as i64);
+    let (outcome, subject) = (evidence.outcome.code(), evidence.subject.clone());
+    if let Some(pending) = request_id
+        && persist.defer_until_request_row(
+            pending,
+            "response intercept",
+            move |handle, row_id| async move {
+                handle
+                    .proxy()
+                    .insert_response_intercept(
+                        session_uuid,
+                        Some(row_id),
+                        outcome,
+                        subject.as_deref(),
+                    )
+                    .await
+                    .map(|_| ())
+            },
+        )
+    {
+        return Ok(1);
+    }
     let insert = persist.proxy().insert_response_intercept(
         session_uuid,
         request_id,

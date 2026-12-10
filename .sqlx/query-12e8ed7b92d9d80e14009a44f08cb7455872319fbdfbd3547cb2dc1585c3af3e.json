@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.operator_turns (\n            id, session_id, project_id,\n            start_request_id, end_request_id,\n            user_prompt, opened_by,\n            subject_command, subject_agent\n         )\n         OVERRIDING SYSTEM VALUE\n         VALUES ($1, $2, $3, $4, $4, $5::text, $6,\n                 NULLIF(substring($5::text FROM '^\\s*(/[A-Za-z0-9][A-Za-z0-9_:-]*)'), ''),\n                 COALESCE($7, 'main'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12e8ed7b92d9d80e14009a44f08cb7455872319fbdfbd3547cb2dc1585c3af3e"
+}

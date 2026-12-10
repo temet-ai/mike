@@ -16,17 +16,56 @@ pub async fn attribute_inline_agent_instance(
     session_db_id: i64,
     request_db_id: i64,
 ) -> Result<Option<i64>, PersistError> {
-    if !is_subagent_origin(&req.turn_origin) || req.agent_instance_id.is_some() {
-        return Ok(req.agent_instance_id);
+    let plan = plan_inline_agent_instance(tx, req, session_db_id).await?;
+    write_inline_agent_instance(tx, plan.as_ref(), session_db_id, request_db_id).await?;
+    Ok(plan.map_or(req.agent_instance_id, |p| Some(p.id())))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstancePlan {
+    Known(i64),
+    Claim(i64),
+    Create { id: i64, persona: Option<String> },
+}
+
+impl InstancePlan {
+    pub fn id(&self) -> i64 {
+        match self {
+            Self::Known(id) | Self::Claim(id) | Self::Create { id, .. } => *id,
+        }
     }
-    let instance = match linked_instance(req) {
-        Some(instance_id) => Some(Instance::claimed(instance_id)),
-        None => find_or_create_instance(tx, req, session_db_id, request_db_id).await?,
-    };
-    if let Some(instance) = instance {
-        claim_instance_first_request(tx, request_db_id, instance).await?;
+}
+
+pub async fn plan_inline_agent_instance(
+    tx: &mut sqlx::PgConnection,
+    req: &InterceptedRequest,
+    session_db_id: i64,
+) -> Result<Option<InstancePlan>, PersistError> {
+    if !is_subagent_origin(&req.turn_origin) {
+        return Ok(None);
     }
-    Ok(instance.map(|i| i.id))
+    if let Some(id) = req.agent_instance_id {
+        return Ok(Some(InstancePlan::Known(id)));
+    }
+    if let Some(instance_id) = linked_instance(tx, req).await? {
+        return Ok(Some(InstancePlan::Known(instance_id)));
+    }
+    find_or_plan_instance(tx, req, session_db_id).await
+}
+
+pub async fn write_inline_agent_instance(
+    tx: &mut sqlx::PgConnection,
+    plan: Option<&InstancePlan>,
+    session_db_id: i64,
+    request_db_id: i64,
+) -> Result<(), PersistError> {
+    match plan {
+        Some(InstancePlan::Claim(id)) => claim_instance_first_request(tx, request_db_id, *id).await,
+        Some(InstancePlan::Create { id, persona }) => {
+            create_instance(tx, *id, session_db_id, persona.as_deref(), request_db_id).await
+        }
+        Some(InstancePlan::Known(_)) | None => Ok(()),
+    }
 }
 
 pub async fn bind_unstamped_request_to_instance(
@@ -50,45 +89,37 @@ pub async fn bind_unstamped_request_to_instance(
     Ok(())
 }
 
-/// An agent instance a subagent request belongs to. `maybe_unclaimed` is set only
-/// when the instance may still lack its first request, so the claim UPDATE runs
-/// only then: an instance found through its first request, created with one, or
-/// continued from a predecessor request already has it.
-#[derive(Debug, Clone, Copy)]
-struct Instance {
-    id: i64,
-    maybe_unclaimed: bool,
-}
-
-impl Instance {
-    fn claimed(id: i64) -> Self {
-        Self {
-            id,
-            maybe_unclaimed: false,
-        }
+async fn linked_instance(
+    tx: &mut sqlx::PgConnection,
+    req: &InterceptedRequest,
+) -> Result<Option<i64>, PersistError> {
+    let Some(link) = req.thread.as_ref().filter(|link| link.continues()) else {
+        return Ok(None);
+    };
+    if link.predecessor_instance.is_some() {
+        return Ok(link.predecessor_instance);
     }
-
-    fn maybe_unclaimed(id: i64) -> Self {
-        Self {
-            id,
-            maybe_unclaimed: true,
-        }
-    }
+    let Some(predecessor) = link
+        .predecessor
+        .filter(|id| !crate::store::models::is_fallback(id.as_u64()))
+        .and_then(|id| i64::try_from(id.as_u64()).ok())
+    else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_scalar!(
+        "SELECT agent_instance_id FROM requests.requests WHERE id = $1",
+        predecessor,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten())
 }
 
-fn linked_instance(req: &InterceptedRequest) -> Option<i64> {
-    req.thread
-        .as_ref()
-        .filter(|link| link.continues())
-        .and_then(|link| link.predecessor_instance)
-}
-
-async fn find_or_create_instance(
+async fn find_or_plan_instance(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
     session_db_id: i64,
-    request_db_id: i64,
-) -> Result<Option<Instance>, PersistError> {
+) -> Result<Option<InstancePlan>, PersistError> {
     let persona = req
         .subagent_persona
         .as_deref()
@@ -102,7 +133,7 @@ async fn find_or_create_instance(
             (Some(persona), "subagent") => {
                 Ok(latest_instance_for_persona(tx, session_db_id, persona)
                     .await?
-                    .map(Instance::maybe_unclaimed))
+                    .map(InstancePlan::Claim))
             }
             _ => Ok(None),
         };
@@ -111,17 +142,18 @@ async fn find_or_create_instance(
     if let Some(instance_id) =
         instance_for_agent_run(tx, session_db_id, agent_id, &req.turn_origin).await?
     {
-        return Ok(Some(Instance::claimed(instance_id)));
+        return Ok(Some(InstancePlan::Known(instance_id)));
     }
     if let Some(persona) = persona
         && let Some(instance_id) =
             unclaimed_instance_for_persona(tx, session_db_id, persona).await?
     {
-        return Ok(Some(Instance::maybe_unclaimed(instance_id)));
+        return Ok(Some(InstancePlan::Claim(instance_id)));
     }
-    create_instance(tx, session_db_id, persona, request_db_id)
-        .await
-        .map(|id| Some(Instance::claimed(id)))
+    Ok(Some(InstancePlan::Create {
+        id: super::request_ids::reserve_instance_id(tx).await?,
+        persona: persona.map(str::to_string),
+    }))
 }
 
 async fn instance_for_agent_run(
@@ -150,14 +182,16 @@ async fn instance_for_agent_run(
 
 async fn create_instance(
     tx: &mut sqlx::PgConnection,
+    instance_id: i64,
     session_db_id: i64,
     persona: Option<&str>,
     request_db_id: i64,
-) -> Result<i64, PersistError> {
-    Ok(sqlx::query_scalar!(
+) -> Result<(), PersistError> {
+    sqlx::query!(
         "INSERT INTO agents.instances
-             (session_id, subagent_persona, first_request_id, started_at, dispatch_id, agent_id)
-         SELECT $1, $2, r.id, r.created_at, own.id, own.agent_id
+             (id, session_id, subagent_persona, first_request_id, started_at, dispatch_id, agent_id)
+         OVERRIDING SYSTEM VALUE
+         SELECT $4, $1, $2, r.id, r.created_at, own.id, own.agent_id
            FROM requests.requests r
            JOIN requests.turn_origins o ON o.id = r.turn_origin_id
            LEFT JOIN LATERAL (
@@ -173,14 +207,15 @@ async fn create_instance(
                 ORDER BY d.id
                 LIMIT 1
            ) own ON true
-          WHERE r.id = $3
-         RETURNING id",
+          WHERE r.id = $3",
         session_db_id,
         persona,
         request_db_id,
+        instance_id,
     )
-    .fetch_one(&mut *tx)
-    .await?)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 async fn unclaimed_instance_for_persona(
@@ -227,11 +262,8 @@ async fn latest_instance_for_persona(
 async fn claim_instance_first_request(
     tx: &mut sqlx::PgConnection,
     request_db_id: i64,
-    instance: Instance,
+    instance_id: i64,
 ) -> Result<(), PersistError> {
-    if !instance.maybe_unclaimed {
-        return Ok(());
-    }
     sqlx::query!(
         "UPDATE agents.instances
             SET first_request_id = $2,
@@ -241,7 +273,7 @@ async fn claim_instance_first_request(
                 )
           WHERE id = $1
             AND first_request_id IS NULL",
-        instance.id,
+        instance_id,
         request_db_id,
     )
     .execute(&mut *tx)

@@ -16,6 +16,38 @@ pub async fn attribute_inherited_requests(
     Ok(())
 }
 
+pub struct InheritanceFacts<'a> {
+    pub session_db_id: i64,
+    pub request_db_id: i64,
+    pub agent_instance_id: Option<i64>,
+    pub claude_code_agent_id: Option<&'a str>,
+    pub claude_code_prompt_id: Option<&'a str>,
+    pub subagent_origin: bool,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn inherited_turn_for(
+    tx: &mut sqlx::PgConnection,
+    facts: &InheritanceFacts<'_>,
+) -> Result<Option<i64>, PersistError> {
+    sqlx::query!("SET LOCAL jit = off")
+        .execute(&mut *tx)
+        .await?;
+    Ok(sqlx::query_file_scalar!(
+        "src/store/persistence/turn_lifecycle/inheritance/inherited_turn_for.sql",
+        facts.session_db_id,
+        facts.agent_instance_id,
+        facts.claude_code_agent_id,
+        facts.claude_code_prompt_id,
+        facts.subagent_origin,
+        facts.created_at,
+        facts.request_db_id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten())
+}
+
 pub async fn inherited_request_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request_id: i64,

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT nextval('requests.requests_id_seq') AS \"id!\"\n                 FROM generate_series(1, $1::bigint)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ba27b5ee0aef97c025da0c9f0d03a93a900fe1e20077ce25f26f56b896bc6a6e"
+}

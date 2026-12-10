@@ -79,13 +79,14 @@ async fn child_session_never_takes_the_parent_sessions_turn_and_abort_preserves_
     dispatch(&handle, 910001, 910003).await?;
     complete(&handle, &mut child).await?;
     assert_eq!(turn(&handle, 910003).await?, None);
-    let _aborted = request(&handle, &child_session, 910004, "subagent").await?;
-    assert_eq!(turn(&handle, 910004).await?, None);
+    let mut aborted =
+        crate::store::tests::make_test_request(Some(RequestId::from_raw(910004)), &child_session);
+    aborted.turn_origin = "subagent".into();
+    aborted.turn_type = "user_prompt".into();
+    aborted.status = RequestStatus::Error("stream aborted".into());
+    aborted.completed_at = Some(chrono::Utc::now());
     handle
-        .close_aborted_request(
-            910004,
-            crate::store::persistence::request_lifecycle_close::AbortCause::StreamCutShort,
-        )
+        .record_request(&aborted, crate::store::persistence::HeldPolicy::WriteNow)
         .await?;
     assert_eq!(turn(&handle, 910004).await?, None);
     assert!(turn(&handle, 910001).await?.is_some());

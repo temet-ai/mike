@@ -208,7 +208,7 @@ mod tests {
             message_fields: None,
             tool_results: Vec::new(),
             tool_results_in_body: Vec::new(),
-            failed_stream_blocks: Vec::new(),
+            stream_blocks: Vec::new(),
             expected_stream_block_count: 0,
             created_at: chrono::Utc::now() - chrono::Duration::hours(2),
             completed_at: None,
@@ -223,7 +223,7 @@ mod tests {
             agent_instance_id: None,
             claude_code_agent_id: None,
             thread: None,
-            capture_writes: Default::default(),
+            request_number: None,
         }
     }
 

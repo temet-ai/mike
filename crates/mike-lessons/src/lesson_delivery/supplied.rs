@@ -156,11 +156,18 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         continues: capture.continues,
     };
     let persist = persist.clone();
-    let request_id = capture.request_id.as_u64() as i64;
+    let key = capture.request_id;
     let session_id = capture.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         let evidence = scored_after_prime(&session_id, evidence).await;
-        record_evidence(&persist, (request_id, session), &evidence, placement).await;
+        persist.after_request_row(
+            key,
+            Box::new(move |persist, request_id| {
+                Box::pin(async move {
+                    record_evidence(&persist, (request_id, session), &evidence, placement).await;
+                })
+            }),
+        );
     });
 }
 

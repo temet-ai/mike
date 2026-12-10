@@ -2,17 +2,6 @@ use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::mailbox::ReloadedMailboxRow;
 use crate::store::persistence::{PersistError, PersistHandle};
 
-pub async fn run_crash_recovery(state: &crate::state::AppState) {
-    if state.config().smoke_run {
-        tracing::info!("smoke-run: skipping crash-recovery sweep");
-        return;
-    }
-    let Some(persist) = state.persist() else {
-        return;
-    };
-    log_crash_recovery_result(persist.recover_stale_pending_rows().await);
-}
-
 fn should_record_build(config: &crate::config::ProxyConfig) -> bool {
     !config.smoke_run
 }
@@ -52,25 +41,6 @@ pub fn spawn_bundle_retry(state: &crate::state::AppState) {
     {
         publisher.spawn_retry(&state.tracker, state.shutdown());
     }
-}
-
-fn log_crash_recovery_result(result: Result<u64, PersistError>) {
-    match result {
-        Ok(n) if n > 0 => log_crash_recovery_recovered(n),
-        Ok(_) => {}
-        Err(e) => log_crash_recovery_failed(&e),
-    }
-}
-
-fn log_crash_recovery_recovered(recovered: u64) {
-    tracing::info!(recovered, "closed stale in-flight rows from prior crash");
-}
-
-fn log_crash_recovery_failed(e: &PersistError) {
-    tracing::warn!(
-        error = %e,
-        "crash-recovery sweep failed — stale Pending rows may remain"
-    );
 }
 
 pub async fn run_startup_session_sweep(state: &crate::state::AppState) {

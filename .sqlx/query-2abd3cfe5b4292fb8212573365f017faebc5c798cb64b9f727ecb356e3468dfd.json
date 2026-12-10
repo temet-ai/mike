@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agents.instances\n             (id, session_id, subagent_persona, first_request_id, started_at, dispatch_id, agent_id)\n         OVERRIDING SYSTEM VALUE\n         SELECT $4, $1, $2, r.id, r.created_at, own.id, own.agent_id\n           FROM requests.requests r\n           JOIN requests.turn_origins o ON o.id = r.turn_origin_id\n           LEFT JOIN LATERAL (\n               SELECT d.id, d.agent_id\n                 FROM agents.dispatches d\n                 JOIN tools.uses u ON u.id = d.tool_use_id\n                WHERE o.code = 'subagent'\n                  AND d.worker_producer_id = r.claude_code_agent_id\n                  AND u.session_id = $1\n                  AND NOT EXISTS (\n                      SELECT 1 FROM agents.instances held WHERE held.dispatch_id = d.id\n                  )\n                ORDER BY d.id\n                LIMIT 1\n           ) own ON true\n          WHERE r.id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2abd3cfe5b4292fb8212573365f017faebc5c798cb64b9f727ecb356e3468dfd"
+}

@@ -111,6 +111,19 @@ fn spawn_push_carrier_stamp(
     let started_at = chrono::Utc::now()
         - chrono::Duration::from_std(handler_start.elapsed()).unwrap_or_default();
     let db_request_id = request_id.as_u64() as i64;
+    if persist.defer_until_request_row(
+        db_request_id,
+        "push carrier stamp",
+        move |handle, row_id| async move {
+            handle
+                .proxy()
+                .stamp_push_carriers(session_uuid, row_id, started_at)
+                .await
+                .map(|_| ())
+        },
+    ) {
+        return;
+    }
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         if let Err(error) = persist
             .proxy()
@@ -168,6 +181,20 @@ async fn confirm_delivered_reminder(
     let Some(persist) = &state.persist else {
         return;
     };
+    let uuid = intervention_uuid.to_string();
+    if persist.defer_until_request_row(
+        db_request_id,
+        "steerer delivery stamp",
+        |handle, row_id| async move {
+            handle
+                .steerer()
+                .steering_backfill_delivered_request_id(&uuid, row_id)
+                .await
+                .map(|_| ())
+        },
+    ) {
+        return;
+    }
     let result = persist
         .steerer()
         .steering_backfill_delivered_request_id(intervention_uuid, db_request_id)

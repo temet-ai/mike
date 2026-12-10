@@ -77,7 +77,7 @@ pub fn build_intercepted_request(inputs: InterceptedRequestInputs) -> Intercepte
         message_fields: None,
         tool_results: Vec::new(),
         tool_results_in_body: inputs.tool_results_in_body,
-        failed_stream_blocks: Vec::new(),
+        stream_blocks: Vec::new(),
         expected_stream_block_count: 0,
         created_at: chrono::Utc::now(),
         completed_at: None,
@@ -92,7 +92,7 @@ pub fn build_intercepted_request(inputs: InterceptedRequestInputs) -> Intercepte
         agent_instance_id: None,
         claude_code_agent_id: inputs.claude_code_agent_id,
         thread: None,
-        capture_writes: Default::default(),
+        request_number: None,
     }
 }
 

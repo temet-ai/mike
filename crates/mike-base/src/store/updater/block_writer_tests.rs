@@ -15,7 +15,7 @@ fn store_with(id: RequestId) -> Arc<RwLock<RequestStore>> {
 }
 
 #[tokio::test]
-async fn stream_blocks_on_fallback_id_buffered_for_terminal_retry() -> anyhow::Result<()> {
+async fn stream_blocks_on_fallback_id_held_until_the_request_is_written() -> anyhow::Result<()> {
     let id = RequestId::fallback();
     let store = store_with(id);
     let target = BlockWriteTarget {
@@ -34,7 +34,7 @@ async fn stream_blocks_on_fallback_id_buffered_for_terminal_retry() -> anyhow::R
         anyhow::bail!("request {id} missing from store");
     };
     let buffered: Vec<(i32, &str, &str, Option<&str>)> = req
-        .failed_stream_blocks
+        .stream_blocks
         .iter()
         .map(|b| {
             (
@@ -58,7 +58,7 @@ async fn stream_blocks_on_fallback_id_buffered_for_terminal_retry() -> anyhow::R
 }
 
 #[tokio::test]
-async fn stream_blocks_on_real_id_without_persist_not_buffered() -> anyhow::Result<()> {
+async fn stream_blocks_on_reserved_id_held_until_the_request_is_written() -> anyhow::Result<()> {
     let id = RequestId::next();
     let store = store_with(id);
     let target = BlockWriteTarget {
@@ -75,6 +75,6 @@ async fn stream_blocks_on_real_id_without_persist_not_buffered() -> anyhow::Resu
     let Some(req) = s.get(&id) else {
         anyhow::bail!("request {id} missing from store");
     };
-    anyhow::ensure!(req.failed_stream_blocks.is_empty());
+    anyhow::ensure!(req.stream_blocks.len() == 1);
     Ok(())
 }

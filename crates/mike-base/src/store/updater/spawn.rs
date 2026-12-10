@@ -4,14 +4,11 @@ use tokio::sync::{RwLock, mpsc};
 use tokio_util::task::TaskTracker;
 
 use super::apply;
-use super::block_writer::{
-    BlockAccumulator, BlockKind, BlockWriteTarget, DEFAULT_SUBAGENT_TYPE, extract_subagent_type,
-    write_agent_dispatch_row, write_tool_use_row,
-};
+use super::block_writer::{BlockAccumulator, BlockKind, BlockWriteTarget};
 use super::response_hook::{CompletedResponse, ResponseHook};
 use crate::in_flight::InFlightRegistry;
 use crate::store::RequestStore;
-use crate::store::models::{ProxyEvent, RequestId, is_fallback};
+use crate::store::models::{ProxyEvent, RequestId};
 use crate::store::persistence::PersistHandle;
 
 pub struct StoreUpdaterSpawnArgs {
@@ -26,8 +23,7 @@ pub struct StoreUpdaterSpawnArgs {
 pub struct UpdaterLoopCtx<'a> {
     pub block_target: BlockWriteTarget<'a>,
     pub request_id_i64: i64,
-    request_created_at: chrono::DateTime<chrono::Utc>,
-    pub response_hook: Option<&'a dyn ResponseHook>,
+    pub response_hook: Option<Arc<dyn ResponseHook>>,
 }
 
 pub fn spawn_store_updater(args: StoreUpdaterSpawnArgs, tracker: &TaskTracker) {
@@ -43,12 +39,6 @@ pub fn spawn_store_updater(args: StoreUpdaterSpawnArgs, tracker: &TaskTracker) {
 
         let mut saw_terminal = false;
         let request_id_i64 = i64::try_from(request_id.as_u64()).unwrap_or(i64::MAX);
-        let request_created_at = {
-            let s = store.read().await;
-            s.get(&request_id)
-                .map(|r| r.created_at)
-                .unwrap_or_else(chrono::Utc::now)
-        };
         let ctx = UpdaterLoopCtx {
             block_target: BlockWriteTarget {
                 persist: &persist,
@@ -56,8 +46,7 @@ pub fn spawn_store_updater(args: StoreUpdaterSpawnArgs, tracker: &TaskTracker) {
                 request_id,
             },
             request_id_i64,
-            request_created_at,
-            response_hook: response_hook.as_deref(),
+            response_hook,
         };
         let mut blocks = BlockAccumulator::default();
         let mut text_for_analysis = String::new();
@@ -114,8 +103,10 @@ async fn process_one_event(
 
     let is_terminal = apply::apply_event(ctx.block_target.store, &event).await;
 
-    if let Some((tc, ord)) = tool_end {
-        write_completed_tool_call(ctx, blocks, &tc, ord).await;
+    if let Some(tool_id) = tool_end {
+        blocks
+            .write_tool_use_block(&ctx.block_target, &tool_id)
+            .await;
     }
 
     is_terminal
@@ -124,52 +115,17 @@ async fn process_one_event(
 async fn capture_completing_tool_call(
     store: &Arc<RwLock<RequestStore>>,
     event: &ProxyEvent,
-) -> Option<(crate::types::ToolCall, i32)> {
+) -> Option<String> {
     let ProxyEvent::ToolUseEnd { id } = event else {
         return None;
     };
     let s = store.read().await;
     s.get(id).and_then(|r| {
-        let ord = r.tool_calls.len() as i32 - 1;
         r.tool_calls
             .last()
             .filter(|tc| !tc.complete)
-            .map(|tc| (tc.clone(), ord))
+            .map(|tc| tc.tool_id.clone())
     })
-}
-
-async fn write_completed_tool_call(
-    ctx: &UpdaterLoopCtx<'_>,
-    blocks: &mut BlockAccumulator,
-    tc: &crate::types::ToolCall,
-    ord: i32,
-) {
-    blocks
-        .write_tool_use_block(&ctx.block_target, &tc.tool_id)
-        .await;
-    if is_fallback(ctx.block_target.request_id.as_u64()) {
-        return;
-    }
-    let mut written = write_tool_use_row(
-        ctx.block_target.persist,
-        ctx.request_id_i64,
-        ctx.request_created_at,
-        ord,
-        tc,
-    )
-    .await;
-    if tc.name == "Agent" {
-        let subagent_name = extract_subagent_type(&tc.input_json)
-            .unwrap_or_else(|| DEFAULT_SUBAGENT_TYPE.to_string());
-        written &=
-            write_agent_dispatch_row(ctx.block_target.persist, &tc.tool_id, &subagent_name).await;
-    }
-    if !written {
-        let mut s = ctx.block_target.store.write().await;
-        s.update(&ctx.block_target.request_id, |req| {
-            req.capture_writes.tool_use_failed = true;
-        });
-    }
 }
 
 async fn handle_terminal(
@@ -193,16 +149,27 @@ async fn handle_terminal(
     let scope = super::response_scope::read_response_scope(ctx).await;
     RequestStore::snapshot_terminal(ctx.block_target.store, ctx.block_target.request_id).await;
 
-    if let (Some(hook), Some(persist)) = (ctx.response_hook, ctx.block_target.persist.as_ref()) {
-        hook.on_response(CompletedResponse {
-            persist,
-            request_id: ctx.block_target.request_id,
-            request_id_i64: ctx.request_id_i64,
-            project_path: &scope.project_path,
-            session_uuid: &scope.session_uuid,
-            text: text_for_analysis,
-        })
-        .await;
+    if let (Some(hook), Some(persist)) =
+        (ctx.response_hook.clone(), ctx.block_target.persist.as_ref())
+    {
+        let request_id = ctx.block_target.request_id;
+        let text = text_for_analysis.to_owned();
+        persist.after_request_row(
+            request_id,
+            Box::new(move |persist, request_id_i64| {
+                Box::pin(async move {
+                    hook.on_response(CompletedResponse {
+                        persist: &persist,
+                        request_id,
+                        request_id_i64,
+                        project_path: &scope.project_path,
+                        session_uuid: &scope.session_uuid,
+                        text: &text,
+                    })
+                    .await;
+                })
+            }),
+        );
     }
 
     evict_to_byte_budget_and_log(ctx.block_target.store, ctx.block_target.request_id).await;

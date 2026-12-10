@@ -1,13 +1,14 @@
 use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone)]
-pub struct FailedStreamBlock {
+pub struct HeldStreamBlock {
     pub seq_ord: i32,
     pub block_type: String,
     pub content: String,
     pub signature: Option<String>,
     pub wire_tool_use_id: Option<String>,
     pub content_sha256: String,
+    pub arrived_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

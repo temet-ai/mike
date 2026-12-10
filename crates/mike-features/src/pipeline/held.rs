@@ -218,15 +218,25 @@ fn started_sighting(
 
 fn spawn_compaction(persist: PersistHandle, session: Uuid, sighting: ProxySighting) {
     let key = session.to_string();
-    tokio::spawn(async move {
-        match persist.record_proxy_compaction_of(session, sighting).await {
-            Ok(Some(row)) => current::remember(&key, row),
-            Ok(None) => {}
-            Err(error) => {
-                tracing::warn!(session_id = %session, %error, "session context: compaction write failed");
-            }
-        }
-    });
+    let root = crate::store::models::RequestId::from_raw(sighting.root_request_id as u64);
+    persist.after_request_row(
+        root,
+        Box::new(move |persist, root_request_id| {
+            Box::pin(async move {
+                let sighting = ProxySighting {
+                    root_request_id,
+                    ..sighting
+                };
+                match persist.record_proxy_compaction_of(session, sighting).await {
+                    Ok(Some(row)) => current::remember(&key, row),
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(session_id = %session, %error, "session context: compaction write failed");
+                    }
+                }
+            })
+        }),
+    );
 }
 
 impl Drop for Pending {

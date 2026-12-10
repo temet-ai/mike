@@ -1,8 +1,51 @@
 use super::{InterventionStaleness, NewIntervention};
 use crate::store::persistence::PersistError;
+use crate::store::persistence::steerer_repo::SteererPersist as _;
 
 impl crate::store::persistence::steerer_repo::SteererDb<'_> {
     pub async fn insert_intervention(self, new: NewIntervention<'_>) -> Result<i64, PersistError> {
+        let pending_trigger = new.trigger_request_id.filter(|id| {
+            self.request_row_pending(crate::store::models::RequestId::from_raw(*id as u64))
+        });
+        let new = NewIntervention {
+            trigger_request_id: new.trigger_request_id.filter(|_| pending_trigger.is_none()),
+            ..new
+        };
+        let id = self.insert_intervention_row(new).await?;
+        if let Some(trigger) = pending_trigger {
+            self.defer_until_request_row(
+                trigger,
+                "intervention trigger",
+                move |handle, row_id| async move {
+                    handle.steerer().set_intervention_trigger(id, row_id).await
+                },
+            );
+        }
+        Ok(id)
+    }
+
+    async fn set_intervention_trigger(
+        self,
+        intervention_id: i64,
+        request_id: i64,
+    ) -> Result<(), PersistError> {
+        sqlx::query!(
+            "UPDATE steering.interventions s
+                SET trigger_request_id = $2,
+                    fired_response_id = COALESCE(
+                        s.fired_response_id,
+                        (SELECT r.id FROM responses.responses r WHERE r.request_id = $2))
+              WHERE s.id = $1
+                AND s.trigger_request_id IS NULL",
+            intervention_id,
+            request_id,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn insert_intervention_row(self, new: NewIntervention<'_>) -> Result<i64, PersistError> {
         crate::metrics::time_db("insert_intervention", async move {
             let mut tx = self.pool.begin().await?;
             let id: i64 = sqlx::query_scalar(

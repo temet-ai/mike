@@ -109,42 +109,21 @@ async fn a_sequential_session_is_set_up_once() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn the_terminal_write_leaves_live_written_tool_uses_alone() -> anyhow::Result<()> {
+async fn the_request_write_records_every_tool_use_once() -> anyhow::Result<()> {
     let Some(fx) = fixture().await? else {
         return Ok(());
     };
     let session = Uuid::new_v4().to_string();
 
-    let id = captured(&fx, &session, vec![call("toolu_live", true)]).await;
+    let id = captured(
+        &fx,
+        &session,
+        vec![call("toolu_done", true), call("toolu_cut", false)],
+    )
+    .await;
     RequestStore::snapshot_terminal(&fx.store, id).await;
 
-    assert_eq!(
-        tool_use_count(&fx.pool, id).await?,
-        0,
-        "a completed call was written live, so the terminal write does not insert it again"
-    );
-    fx.pool.close().await;
-    fx.db.cleanup().await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn the_terminal_write_keeps_tool_uses_the_stream_did_not_write() -> anyhow::Result<()> {
-    let Some(fx) = fixture().await? else {
-        return Ok(());
-    };
-    let session = Uuid::new_v4().to_string();
-
-    let cut = captured(&fx, &session, vec![call("toolu_cut", false)]).await;
-    RequestStore::snapshot_terminal(&fx.store, cut).await;
-    let failed = captured(&fx, &session, vec![call("toolu_failed", true)]).await;
-    fx.store.write().await.update(&failed, |req| {
-        req.capture_writes.tool_use_failed = true;
-    });
-    RequestStore::snapshot_terminal(&fx.store, failed).await;
-
-    assert_eq!(tool_use_count(&fx.pool, cut).await?, 1);
-    assert_eq!(tool_use_count(&fx.pool, failed).await?, 1);
+    assert_eq!(tool_use_count(&fx.pool, id).await?, 2);
     fx.pool.close().await;
     fx.db.cleanup().await?;
     Ok(())

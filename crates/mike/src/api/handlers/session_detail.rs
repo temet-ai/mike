@@ -129,19 +129,25 @@ pub(crate) async fn get_session_requests(
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
+    let order = params.order.unwrap_or_default();
     let (requests, total_requests) = handle
-        .fetch_session_request_summaries_paginated(
-            session_db_id,
-            offset,
-            limit,
-            params.order.unwrap_or_default(),
-        )
+        .fetch_session_request_summaries_paginated(session_db_id, offset, limit, order)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, session_id = %id, "get_session_requests: DB fetch failed");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    let requests = requests.into_iter().map(RequestSummary::from).collect();
+    let requests: Vec<RequestSummary> = requests.into_iter().map(RequestSummary::from).collect();
+    let in_flight = in_flight_summaries(
+        &state,
+        &InFlightFilter {
+            session: Some(&id),
+            prompt_sha256: None,
+        },
+    )
+    .await;
+    let total_requests = total_requests + in_flight.len();
+    let requests = merge_in_flight(requests, in_flight, order, (offset == 0, limit));
 
     Ok(Json(SessionRequestsPage {
         session_id: id,

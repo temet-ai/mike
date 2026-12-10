@@ -101,13 +101,24 @@ async fn seed_session(handle: &PersistHandle, session_id: &str) -> anyhow::Resul
 }
 
 #[tokio::test]
-async fn first_write_timing_out_on_a_session_lock_is_recorded_after_the_answer()
+async fn completion_write_timing_out_on_a_session_lock_is_recorded_once_the_lock_goes()
 -> anyhow::Result<()> {
     let Some((handle, url)) = shared_handle().await? else {
         return Ok(());
     };
     let session_id = uuid::Uuid::new_v4().to_string();
     let session_db_id = seed_session(&handle, &session_id).await?;
+
+    let mut store = RequestStore::new(crate::store::tests::small_policy(10));
+    store.set_persist(handle.clone());
+    let store = Arc::new(RwLock::new(store));
+    let mut req = crate::store::tests::make_test_request(None, &session_id);
+    req.request_body = Some(bytes::Bytes::from_static(
+        br#"{"messages":[{"role":"user","content":"late"}]}"#,
+    ));
+    req.status = RequestStatus::Pending;
+    let id = RequestStore::insert_request_stub_to_db(&store, &mut req, false).await;
+    assert!(!crate::store::models::is_fallback(id.as_u64()));
 
     let holder = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -119,29 +130,25 @@ async fn first_write_timing_out_on_a_session_lock_is_recorded_after_the_answer()
         .execute(&mut *lock_tx)
         .await?;
 
-    let mut store = RequestStore::new(crate::store::tests::small_policy(10));
-    store.set_persist(handle.clone());
-    let store = Arc::new(RwLock::new(store));
-    let mut req = crate::store::tests::make_test_request(None, &session_id);
-    req.request_body = Some(bytes::Bytes::from_static(
-        br#"{"messages":[{"role":"user","content":"late"}]}"#,
-    ));
-    req.status = RequestStatus::Pending;
-    let id = RequestStore::insert_request_stub_to_db(&store, &mut req, false).await;
-    assert!(
-        crate::store::models::is_fallback(id.as_u64()),
-        "the first write must fail on the held lock"
-    );
-    assert!(super::is_deferred(id), "a timed-out first write is kept");
-    lock_tx.rollback().await?;
-
-    req.id = id;
     req.status = RequestStatus::Complete;
     req.response_body = Some(bytes::Bytes::from_static(b"{\"content\":[]}"));
     req.completed_at = Some(chrono::Utc::now());
     store.write().await.insert(req);
     RequestStore::snapshot_terminal(&store, id).await;
+    assert!(
+        super::is_deferred(id),
+        "a timed-out write is kept and retried"
+    );
+    assert!(handle.request_row_pending(id));
+    lock_tx.rollback().await?;
 
+    let written = handle
+        .wait_for_request_row(id, std::time::Duration::from_secs(60))
+        .await;
+    assert_eq!(
+        written,
+        crate::store::persistence::RowState::Written(id.as_u64() as i64)
+    );
     let rows: Vec<(String, Option<i64>)> = sqlx::query_as(
         "SELECT rs.code, r.request_number
            FROM requests.requests r

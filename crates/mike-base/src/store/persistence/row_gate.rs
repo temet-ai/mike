@@ -1,0 +1,187 @@
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use tokio::sync::watch;
+
+use super::{PersistError, PersistHandle};
+use crate::store::models::RequestId;
+
+pub type RowWriteFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+pub type RowWrite = Box<dyn FnOnce(PersistHandle, i64) -> RowWriteFuture + Send + 'static>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    Written(i64),
+    NotHeld,
+    Pending,
+    HeldForDispatch,
+}
+
+struct Held {
+    queued: Vec<RowWrite>,
+    written: watch::Sender<Option<i64>>,
+    held_for_dispatch: bool,
+}
+
+impl Held {
+    fn new() -> Self {
+        Self {
+            queued: Vec::new(),
+            written: watch::Sender::new(None),
+            held_for_dispatch: false,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct RowGate {
+    held: Mutex<HashMap<u64, Held>>,
+}
+
+impl RowGate {
+    fn with<T>(&self, f: impl FnOnce(&mut HashMap<u64, Held>) -> T) -> T {
+        let mut guard = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut guard)
+    }
+}
+
+impl PersistHandle {
+    fn row_gate(&self) -> std::sync::Arc<RowGate> {
+        self.memo::<RowGate>()
+    }
+
+    pub fn hold_request_row(&self, key: RequestId) {
+        self.row_gate().with(|held| {
+            held.entry(key.as_u64()).or_insert_with(Held::new);
+        });
+    }
+
+    pub fn request_row_pending(&self, key: RequestId) -> bool {
+        self.row_gate()
+            .with(|held| held.contains_key(&key.as_u64()))
+    }
+
+    pub fn request_row_state(&self, key: RequestId) -> RowState {
+        self.row_gate().with(|held| match held.get(&key.as_u64()) {
+            Some(entry) if entry.held_for_dispatch => RowState::HeldForDispatch,
+            Some(_) => RowState::Pending,
+            None => RowState::NotHeld,
+        })
+    }
+
+    pub fn mark_held_for_dispatch(&self, key: RequestId, held_for_dispatch: bool) {
+        self.row_gate().with(|held| {
+            if let Some(entry) = held.get_mut(&key.as_u64()) {
+                entry.held_for_dispatch = held_for_dispatch;
+            }
+        });
+    }
+
+    pub fn after_request_row(&self, key: RequestId, write: RowWrite) {
+        let write = self
+            .row_gate()
+            .with(|held| match held.get_mut(&key.as_u64()) {
+                Some(entry) => {
+                    entry.queued.push(write);
+                    None
+                }
+                None => Some(write),
+            });
+        if let Some(write) = write {
+            let Ok(row_id) = i64::try_from(key.as_u64()) else {
+                tracing::warn!(
+                    request_id = %key,
+                    "a write waiting on a request row that was never recorded is dropped"
+                );
+                return;
+            };
+            crate::observability::spans::spawn_detached(write(self.clone(), row_id));
+        }
+    }
+
+    pub fn defer_until_request_row<F, Fut>(
+        &self,
+        request_id: i64,
+        what: &'static str,
+        write: F,
+    ) -> bool
+    where
+        F: FnOnce(PersistHandle, i64) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), PersistError>> + Send + 'static,
+    {
+        let key = RequestId::from_raw(request_id as u64);
+        if !self.request_row_pending(key) {
+            return false;
+        }
+        self.after_request_row(
+            key,
+            Box::new(move |handle, row_id| {
+                Box::pin(async move {
+                    if let Err(error) = write(handle, row_id).await {
+                        tracing::warn!(
+                            request_id = row_id,
+                            what,
+                            error = %error,
+                            "a write that waited on its request row failed"
+                        );
+                    }
+                })
+            }),
+        );
+        true
+    }
+
+    pub fn request_row_written(&self, key: RequestId, row_id: i64) {
+        let Some(entry) = self.row_gate().with(|held| held.remove(&key.as_u64())) else {
+            return;
+        };
+        entry.written.send_replace(Some(row_id));
+        if entry.queued.is_empty() {
+            return;
+        }
+        let handle = self.clone();
+        crate::observability::spans::spawn_detached(async move {
+            for write in entry.queued {
+                write(handle.clone(), row_id).await;
+            }
+        });
+    }
+
+    pub fn request_row_abandoned(&self, key: RequestId) {
+        let Some(entry) = self.row_gate().with(|held| held.remove(&key.as_u64())) else {
+            return;
+        };
+        if !entry.queued.is_empty() {
+            tracing::warn!(
+                request_id = %key,
+                dropped = entry.queued.len(),
+                "writes that waited on a request row that will not be recorded are dropped"
+            );
+        }
+    }
+
+    pub async fn wait_for_request_row(&self, key: RequestId, within: Duration) -> RowState {
+        let watched = self.row_gate().with(|held| {
+            held.get(&key.as_u64())
+                .map(|entry| (entry.written.subscribe(), entry.held_for_dispatch))
+        });
+        let Some((mut written, held_for_dispatch)) = watched else {
+            return RowState::NotHeld;
+        };
+        if held_for_dispatch {
+            return RowState::HeldForDispatch;
+        }
+        match tokio::time::timeout(within, written.wait_for(Option::is_some)).await {
+            Ok(Ok(row)) => row.map_or(RowState::Pending, RowState::Written),
+            Ok(Err(_)) => RowState::NotHeld,
+            Err(_) => RowState::Pending,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "row_gate_tests.rs"]
+mod tests;

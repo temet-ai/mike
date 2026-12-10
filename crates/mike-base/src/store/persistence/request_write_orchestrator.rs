@@ -142,58 +142,7 @@ impl PersistHandle {
         .await
     }
 
-    /// The terminal write for a request whose stub row committed: repeats only
-    /// the live writes that did not land (tool uses, stream blocks) and the
-    /// subagent turn attribution, instead of the whole initial insert.
-    pub async fn write_terminal_backstop(
-        &self,
-        req: &InterceptedRequest,
-    ) -> Result<(), PersistError> {
-        let tool_uses =
-            req.capture_writes.tool_use_failed || req.tool_calls.iter().any(|call| !call.complete);
-        let subagent = super::agent_instance_capture::is_subagent_origin(&req.turn_origin);
-        if !tool_uses && !subagent && req.failed_stream_blocks.is_empty() {
-            return Ok(());
-        }
-        crate::metrics::time_db("write_terminal_backstop", async move {
-            let request_db_id = req.id.as_u64() as i64;
-            if tool_uses || !req.failed_stream_blocks.is_empty() {
-                let Ok(session_uuid) = req.session_id.parse::<uuid::Uuid>() else {
-                    return Ok(());
-                };
-                let Some(session_db_id) = self.session_row_id(session_uuid).await? else {
-                    return Ok(());
-                };
-                let req = super::text_sanitize::request_with_clean_text(req);
-                let req = req.as_ref();
-                let mut tx = self.pool.begin().await?;
-                if tool_uses {
-                    super::request_write_tool_io::write_tool_uses_and_dispatches(
-                        &mut tx,
-                        req,
-                        request_db_id,
-                        session_db_id,
-                    )
-                    .await?;
-                }
-                super::request_write_tool_io::retry_failed_stream_blocks(
-                    &mut tx,
-                    req,
-                    request_db_id,
-                    session_db_id,
-                )
-                .await?;
-                tx.commit().await?;
-            }
-            if subagent {
-                self.reconcile_after_commit(request_db_id, &[], true).await;
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    async fn set_up_new_session(&self, session_id: &str) {
+    pub(crate) async fn set_up_new_session(&self, session_id: &str) {
         self.note_session_arrived();
         let hooked = match (session_id.parse::<uuid::Uuid>(), self.new_session_hook()) {
             (Ok(session_uuid), Some(hook)) => hook.on_new_session(self, session_uuid).await,
@@ -300,7 +249,7 @@ impl PersistHandle {
             session_db_id,
         )
         .await?;
-        super::request_write_tool_io::retry_failed_stream_blocks(
+        super::request_write_tool_io::write_held_stream_blocks(
             &mut *tx,
             req,
             request_db_id,
@@ -325,7 +274,7 @@ impl PersistHandle {
         })
     }
 
-    async fn reconcile_after_commit(
+    pub(crate) async fn reconcile_after_commit(
         &self,
         request_db_id: i64,
         wire_ids: &[String],

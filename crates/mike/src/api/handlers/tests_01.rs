@@ -115,7 +115,7 @@ pub(crate) fn sample_request() -> InterceptedRequest {
         message_fields: None,
         tool_results: Vec::new(),
         tool_results_in_body: Vec::new(),
-        failed_stream_blocks: Vec::new(),
+        stream_blocks: Vec::new(),
         expected_stream_block_count: 0,
         created_at: fixed_time(2026, 4, 11, 12, 0),
         completed_at: None,
@@ -130,7 +130,7 @@ pub(crate) fn sample_request() -> InterceptedRequest {
         agent_instance_id: None,
         claude_code_agent_id: None,
         thread: None,
-        capture_writes: Default::default(),
+        request_number: None,
     }
 }
 

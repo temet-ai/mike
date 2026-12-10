@@ -62,6 +62,7 @@ async fn serve_joined(
     workers::spawn_background_workers_unless_smoke_run(&background);
     let observability = observability_tasks::spawn_observability_tasks(&background);
     let task_tracker = state.tracker();
+    let request_store = state.store.clone();
 
     let service_token = state.service_token().clone();
     let persist = state.persist().cloned();
@@ -77,6 +78,7 @@ async fn serve_joined(
 
     observability_tasks::wait_for_observability_tasks(observability).await;
 
+    crate::store::RequestStore::write_open_requests_at_shutdown(&request_store).await;
     let drained = drain_tracker(task_tracker, TRACKER_DRAIN_TIMEOUT).await;
 
     tracing_init::flush_otel(tracing_guards.otel_provider);
