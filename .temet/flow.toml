@@ -90,10 +90,10 @@ merge = "squash"
 check = "SQLX_OFFLINE=true nice -n 19 scripts/cx check --workspace --all-targets"
 
 # After the merge, deploy the merged commit to omit, the Mac, deus, infra and ha and wait until
-# each one's /api/health reports it (#745). temet-work runs a `run` stage once
-# temet-ai/temet-work#542 is live; until then it reads this stage and skips it, and the script
-# is run by hand on omit.
+# each one's /api/health reports it (#745). The temet-work daemon runs it on its own machine
+# (omit), passing the merge commit as $1.
 [[stage]]
 name = "deploy"
-run = "scripts/deploy-everywhere"
-machine = "omit"
+run = 'scripts/deploy-everywhere "$1"'
+on = "local"
+timeout_minutes = 90
