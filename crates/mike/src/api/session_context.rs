@@ -75,10 +75,19 @@ pub(crate) async fn post_session_context(
 }
 
 pub(crate) async fn session_root(state: &AppState, session: Uuid, body_project: &str) -> String {
+    session_root_within(state, session, body_project, PLACE_BUDGET).await
+}
+
+pub(crate) async fn session_root_within(
+    state: &AppState,
+    session: Uuid,
+    body_project: &str,
+    budget: Duration,
+) -> String {
     let Some(persist) = state.persist().cloned() else {
         return body_project.to_owned();
     };
-    let place = by_deadline(Instant::now() + PLACE_BUDGET, async move {
+    let place = by_deadline(Instant::now() + budget, async move {
         persist
             .session_place(crate::store::persistence::session_tree::SessionRef::Uuid(
                 session,
