@@ -1,11 +1,19 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::store::persistence::supplied_items::PendingVerdict;
+use super::span_text::{
+    MAX_MACHINE_TURNS, Shown, TURN_TOOL_BYTES, machine_turn_name, next_message_name, shown_turns,
+    tool_lines,
+};
+use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 
 const PROMPT_CHARS: usize = 4000;
 const REPLY_CHARS: usize = 6000;
 const NEXT_CHARS: usize = 2000;
+const OPENING_CHARS: usize = 300;
+const SPAN_REPLY_CHARS: usize = 1500;
+const LAST_SPAN_REPLY_CHARS: usize = 3000;
+const MAX_FILES: usize = 30;
 
 pub const VERDICTS: [&str; 5] = [
     "used",
@@ -49,16 +57,26 @@ pub fn user_message(item: &PendingVerdict) -> String {
         "operator prompt",
         &head(item.user_prompt.as_deref().unwrap_or(""), PROMPT_CHARS),
     );
-    block(&mut out, "tools used", &item.tools_used.join(", "));
-    block(&mut out, "files touched", &item.files_touched.join("\n"));
+    let calls = if item.supplied_tool_calls.is_empty() {
+        item.tools_used.join(", ")
+    } else {
+        tool_lines(&item.supplied_tool_calls, TURN_TOOL_BYTES).join("\n")
+    };
+    block(&mut out, "supplied turn: tool calls", &calls);
     block(
         &mut out,
-        "final reply",
+        "supplied turn: files touched",
+        &item.files_touched.join("\n"),
+    );
+    block(
+        &mut out,
+        "supplied turn: final reply",
         &tail(
             item.final_assistant_text.as_deref().unwrap_or(""),
             REPLY_CHARS,
         ),
     );
+    machine_turns(&mut out, &item.span);
     block(
         &mut out,
         "turn reaction recorded by the turn judge",
@@ -66,10 +84,57 @@ pub fn user_message(item: &PendingVerdict) -> String {
     );
     block(
         &mut out,
-        "operator's next message",
+        &next_message_name(&item.span),
         &head(item.next_message.as_deref().unwrap_or("(none)"), NEXT_CHARS),
     );
     out
+}
+
+fn machine_turns(out: &mut String, span: &[SpanTurn]) {
+    let total = span.len();
+    let (shown, left_out) = shown_turns(span, MAX_MACHINE_TURNS);
+    for Shown { number, turn } in shown {
+        if left_out > 0 && number == total {
+            out.push_str(&format!(
+                "[machine turns {} to {} of {total} are left out]\n\n",
+                MAX_MACHINE_TURNS,
+                total - 1
+            ));
+        }
+        let name = machine_turn_name(number, total);
+        let opened_by = turn.opened_by.as_deref().unwrap_or("operator");
+        block(
+            out,
+            &format!("{name}: opening (opened by {opened_by})"),
+            &head(&turn.opening, OPENING_CHARS),
+        );
+        if !turn.tool_calls.is_empty() {
+            block(
+                out,
+                &format!("{name}: tool calls"),
+                &tool_lines(&turn.tool_calls, TURN_TOOL_BYTES).join("\n"),
+            );
+        }
+        if !turn.files.is_empty() {
+            let files: Vec<&str> = turn
+                .files
+                .iter()
+                .take(MAX_FILES)
+                .map(String::as_str)
+                .collect();
+            block(out, &format!("{name}: files touched"), &files.join("\n"));
+        }
+        let reply_chars = if number == total {
+            LAST_SPAN_REPLY_CHARS
+        } else {
+            SPAN_REPLY_CHARS
+        };
+        block(
+            out,
+            &format!("{name}: final reply"),
+            &tail(&turn.final_reply, reply_chars),
+        );
+    }
 }
 
 fn block(out: &mut String, name: &str, text: &str) {

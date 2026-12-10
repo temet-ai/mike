@@ -16,6 +16,8 @@ fn item() -> PendingVerdict {
         files_touched: vec!["scripts/start-proxy.sh".to_owned()],
         reaction: None,
         next_message: Some("thanks".to_owned()),
+        supplied_tool_calls: Vec::new(),
+        span: Vec::new(),
     }
 }
 
@@ -168,4 +170,79 @@ fn state_sends_the_operator_fields_as_typed_and_the_memory_without_machine_tags(
     assert_eq!(value["memory"]["text"], "card");
     assert_eq!(value["operator_prompt"], "deploy it");
     assert_eq!(value["operator_next_message"], "thanks");
+}
+
+fn machine_turn(id: i64, reply: &str, calls: &[&str]) -> SpanTurn {
+    SpanTurn {
+        turn_id: id,
+        opened_by: Some("machine".to_owned()),
+        opening: format!("mail {id}"),
+        final_reply: reply.to_owned(),
+        files: Vec::new(),
+        tool_calls: calls.iter().map(|c| (*c).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn state_carries_the_machine_turns_after_the_supplied_turn_in_order() {
+    let mut pending = item();
+    pending.supplied_tool_calls = vec!["Bash scripts/start-proxy.sh".to_owned()];
+    pending.span = vec![
+        machine_turn(10, "merged PR #273", &["Bash gh pr merge 273 --squash"]),
+        machine_turn(11, "worktree removed", &["Bash git worktree remove ui"]),
+    ];
+    let value = state(&pending);
+    assert_eq!(QUESTION_SET, "supply_verdict_v4");
+    assert_eq!(
+        value["supplied_turn_tool_calls"][0],
+        "Bash scripts/start-proxy.sh"
+    );
+    let after = &value["machine_turns_after"];
+    assert_eq!(after["turns"][0]["turn"], "1 of 2");
+    assert_eq!(after["turns"][0]["final_reply"], "merged PR #273");
+    assert_eq!(
+        after["turns"][0]["tool_calls"][0],
+        "Bash gh pr merge 273 --squash"
+    );
+    assert_eq!(after["turns"][1]["turn"], "2 of 2");
+    assert_eq!(after["next_message_follows"], "machine turn 2 of 2");
+    assert_eq!(after["left_out"], 0);
+    assert!(format!("{:?}", questions()[ACTED]).contains("machine_turns_after"));
+}
+
+#[test]
+fn state_keeps_the_first_nine_and_the_last_machine_turn_and_1kb_of_calls() {
+    let mut pending = item();
+    let calls: Vec<String> = (0..40)
+        .map(|i| format!("Bash {}", "x".repeat(60 + i)))
+        .collect();
+    pending.span = (0..14)
+        .map(|i| SpanTurn {
+            tool_calls: calls.clone(),
+            ..machine_turn(i, &format!("reply {i}"), &[])
+        })
+        .collect();
+    let value = state(&pending);
+    let turns = value["machine_turns_after"]["turns"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(turns.len(), 10);
+    assert_eq!(turns[8]["turn"], "9 of 14");
+    assert_eq!(turns[9]["turn"], "14 of 14");
+    assert_eq!(value["machine_turns_after"]["left_out"], 4);
+    let lines: Vec<String> = turns[0]["tool_calls"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| l.as_str().map(str::to_owned))
+        .collect();
+    let bytes: usize = lines.iter().map(|l| l.len() + 1).sum();
+    assert!(bytes <= 1024 + 40, "{bytes}");
+    assert!(
+        lines
+            .last()
+            .is_some_and(|l| l.ends_with("more calls left out]"))
+    );
 }

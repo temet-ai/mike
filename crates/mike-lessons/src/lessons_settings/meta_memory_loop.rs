@@ -145,8 +145,12 @@ fn worker_prompt_entries() -> Vec<SettingMeta> {
 pub const SUPPLY_VERDICT_PROMPT: &str = "You judge whether one piece of memory that mike supplied to a \
 Claude Code session helped. The memory is a lesson (a rule recorded from earlier sessions) or a \
 work-thread card (the state of a piece of ongoing work). You are shown the memory, the operator \
-prompt of the turn it was supplied with, the tools and files that turn used, the assistant's \
-final reply, and the operator's next message when there is one. Answer with one verdict. \
+prompt of the turn it was supplied with, that turn's tool calls, files and final reply, then each \
+machine turn that followed it before the operator wrote again (opened by mail, an agent, a hook \
+or a background job), in order, with its tool calls, files and final reply, and the operator's \
+next message when there is one. The turn you judge is the supplied turn together with those \
+machine turns: judge `used` and `ignored` on everything they did, and read the operator's next \
+message as a reaction to the last reply shown. Answer with one verdict. \
 `used`: the turn's actions or reply followed or relied on what the memory says, and the \
 operator did not correct the turn on that point. `came_back`: the turn followed the memory and \
 the operator still corrected the turn on what it covers. `corrected_anyway`: the memory covered \

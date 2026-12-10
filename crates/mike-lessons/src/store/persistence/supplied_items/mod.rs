@@ -4,8 +4,13 @@ use uuid::Uuid;
 
 use crate::store::persistence::PersistError;
 
+mod span;
+pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
+
 #[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod span_tests;
 #[cfg(test)]
 pub mod tests;
 
@@ -78,6 +83,8 @@ pub struct PendingVerdict {
     pub files_touched: Vec<String>,
     pub reaction: Option<String>,
     pub next_message: Option<String>,
+    pub supplied_tool_calls: Vec<String>,
+    pub span: Vec<SpanTurn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,9 +304,19 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         )
         .fetch_all(self.pool())
         .await?;
+        let supplied_turns: Vec<i64> = rows.iter().map(|r| r.turn_id).collect();
+        let mut span_turns: Vec<i64> = rows
+            .iter()
+            .flat_map(|r| r.span_turn_ids.iter().copied())
+            .collect();
+        span_turns.sort_unstable();
+        span_turns.dedup();
+        let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
         Ok(rows
             .into_iter()
             .map(|r| PendingVerdict {
+                supplied_tool_calls: spans.calls_of(r.turn_id),
+                span: spans.span(&r.span_turn_ids),
                 item_id: r.id,
                 item_kind: r.item_kind,
                 route: r.route,

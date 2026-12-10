@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ot.id, ot.opened_by, left(ot.user_prompt, 300) AS opening,\n       ot.final_assistant_text, ot.files_touched\n  FROM memory.operator_turns ot\n WHERE ot.id = ANY($1::bigint[])\n ORDER BY ot.created_at, ot.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "opened_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "opened_by"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "opening",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "final_assistant_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "final_assistant_text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "files_touched",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "files_touched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "9edc3ce89f15f24fc6edace9c23443980aa620d0e89aa90d5b3d859e33fd509e"
+}

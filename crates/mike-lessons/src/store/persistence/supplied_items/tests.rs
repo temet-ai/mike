@@ -46,6 +46,21 @@ impl Fixture {
         )
         .execute(handle.pool())
         .await?;
+        sqlx::query(
+            "INSERT INTO memory.turn_facts
+                (operator_turn_id, session_id, builder_version, built_at, max_request_id,
+                 prompt_kind, prompt_kind_at_close, next_state, next_state_at_close,
+                 text_chars, text_cut_at, aborted, interrupted, close_cause, ended_on,
+                 ended_on_version)
+             SELECT ot.id, ot.session_id, 'test', now(), ot.start_request_id, 'genuine', 'genuine',
+                    'none_session_settled', 'none_session_settled',
+                    0, 0, false, false, 'next_prompt', 'none', 'test'
+               FROM memory.operator_turns ot JOIN sessions.sessions s ON s.id = ot.session_id
+              WHERE s.session_uuid = $1",
+        )
+        .bind(session)
+        .execute(handle.pool())
+        .await?;
         let requests: Vec<i64> = sqlx::query_scalar(
             "SELECT r.id FROM requests.requests r JOIN sessions.sessions s ON s.id = r.session_id
               WHERE s.session_uuid = $1 ORDER BY r.id",

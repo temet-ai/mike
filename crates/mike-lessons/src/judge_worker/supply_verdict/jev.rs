@@ -4,16 +4,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::{Value, json};
 
 use super::prompt::Answer;
+use super::span_text::{Shown, shown_turns, tool_lines};
 use super::{JudgeError, SupplyJudge};
 use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
 use crate::llm::decisions::{Question, record::DecisionSubject};
-use crate::store::persistence::supplied_items::PendingVerdict;
+use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 use crate::wire::mail_text::MAIL_LEAD;
 
 pub const POINT: &str = "supply_verdict";
-pub const QUESTION_SET: &str = "supply_verdict_v3";
+pub const QUESTION_SET: &str = "supply_verdict_v4";
+const TOOL_BYTES: usize = 1024;
+const MAX_SPAN_TURNS: usize = 10;
+const OPENING_CHARS: usize = 300;
+const SPAN_REPLY_CHARS: usize = 800;
 const SUBJECT: &str = "subject_matches";
 const ACTED: &str = "acted_on_memory";
 const PROMPT_CHARS: usize = 1500;
@@ -44,9 +49,9 @@ pub fn questions() -> BTreeMap<String, Question> {
         (
             ACTED.to_owned(),
             noul(
-                "Did the turn act on the memory: do `tools_used`, `files_touched` or `final_reply` follow or rely on what `memory.text` says?",
-                "The turn's actions or reply followed or relied on what the memory says.",
-                "Nothing the turn did or said follows or relies on the memory.",
+                "Did the turn or the machine turns after it act on the memory: do `supplied_turn_tool_calls`, `files_touched`, `final_reply` or the tool calls and replies in `machine_turns_after` follow or rely on what `memory.text` says?",
+                "The turn or the machine turns after it followed or relied on what the memory says.",
+                "Nothing the turn or the machine turns after it did or said follows or relies on the memory.",
             ),
         ),
     ])
@@ -105,14 +110,41 @@ pub fn state(item: &PendingVerdict) -> Value {
         },
         "operator_prompt": head_chars(prompt.as_deref().unwrap_or(""), PROMPT_CHARS),
         "tools_used": item.tools_used,
+        "supplied_turn_tool_calls": tool_lines(&item.supplied_tool_calls, TOOL_BYTES),
         "files_touched": files,
         "final_reply": tail_chars(item.final_assistant_text.as_deref().unwrap_or(""), REPLY_CHARS),
+        "machine_turns_after": machine_turns_after(&item.span),
         "turn_reaction_recorded_by_the_turn_judge": item.reaction.as_deref().unwrap_or("none"),
         "operator_next_message": item
             .next_message
             .as_deref()
             .and_then(typed_by_operator)
             .map(|m| head_chars(&m, NEXT_CHARS)),
+    })
+}
+
+fn machine_turns_after(span: &[SpanTurn]) -> Value {
+    let total = span.len();
+    let (shown, left_out) = shown_turns(span, MAX_SPAN_TURNS);
+    let turns: Vec<Value> = shown
+        .into_iter()
+        .map(|Shown { number, turn }| {
+            json!({
+                "turn": format!("{number} of {total}"),
+                "opening": head_chars(&turn.opening, OPENING_CHARS),
+                "tool_calls": tool_lines(&turn.tool_calls, TOOL_BYTES),
+                "final_reply": tail_chars(&turn.final_reply, SPAN_REPLY_CHARS),
+            })
+        })
+        .collect();
+    json!({
+        "turns": turns,
+        "left_out": left_out,
+        "next_message_follows": if total == 0 {
+            "the supplied turn".to_owned()
+        } else {
+            format!("machine turn {total} of {total}")
+        },
     })
 }
 
