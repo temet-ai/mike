@@ -146,8 +146,9 @@
 						<a
 							class="mt-link mt-mono mt-dim"
 							href={`https://github.com/temet-ai/mike/commit/${m.build_sha}`}
+							title={`commit ${m.build_sha}`}
 							target="_blank"
-							rel="noopener noreferrer">{m.build_sha.slice(0, 7)}</a
+							rel="noopener noreferrer">commit</a
 						>
 					{/if}
 				</DataTable.DataTableCell>

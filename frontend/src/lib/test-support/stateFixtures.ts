@@ -333,7 +333,7 @@ export const PROJECT_STATE: ProjectState = {
 				gone_at: null,
 				holds_projects: true,
 				default_branch: 'main',
-				instruction_files: OMIT_FILES.slice(0, 2)
+				instruction_files: OMIT_FILES.filter((f) => f.kind === 'claude_md' || f.kind === 'agents_md')
 			},
 			{
 				location_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a13',

@@ -265,7 +265,7 @@
 											{#each filesByKind(l).filter((g) => g.kind === 'claude_md' || g.kind === 'agents_md') as group (group.kind)}
 												{#each group.files as f (f.rel_path)}
 													<div class="pl-file-group pl-single">
-														<Tooltip text={`sha256 ${f.sha256.slice(0, 12)}`}>
+														<Tooltip text={`sha256 ${f.sha256}`}>
 															<span class="pl-mono">{f.rel_path}</span>
 														</Tooltip>
 														<span class="pl-dim">{formatBytes(f.bytes)}</span>
@@ -278,7 +278,7 @@
 													<ul>
 														{#each group.files as f (f.rel_path)}
 															<li>
-																<Tooltip text={`sha256 ${f.sha256.slice(0, 12)}`}>
+																<Tooltip text={`sha256 ${f.sha256}`}>
 																	<span class="pl-mono">{f.rel_path}</span>
 																</Tooltip>
 																<span class="pl-dim">{formatBytes(f.bytes)}</span>
