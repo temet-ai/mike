@@ -107,6 +107,8 @@ impl Harness {
                 tab_ref: None,
             })
             .await?;
+        crate::store::persistence::test_support::seed_fleet_folder(&persist, SENTINEL_PROJECT_PATH)
+            .await?;
         let fleet = persist
             .fleet()
             .insert_fleet(&NewFleet {

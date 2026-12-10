@@ -1,6 +1,6 @@
 use mike::store::persistence::PersistHandle;
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 async fn insert_request(
     handle: &PersistHandle,
@@ -87,14 +87,7 @@ async fn insert_response(
 }
 
 async fn seed_model_usage_fixture(handle: &PersistHandle) -> anyhow::Result<()> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-        "/tmp/model-usage-test",
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), "/tmp/model-usage-test").await?;
 
     let session_id: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

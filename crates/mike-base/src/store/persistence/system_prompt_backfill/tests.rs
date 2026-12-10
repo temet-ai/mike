@@ -15,16 +15,7 @@ async fn seed_unresolved_request(pool: &sqlx::PgPool, body: &JsonValue) -> anyho
     let project_path = format!("/tmp/sysprompt-backfill-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = test_support::seed_project_seen(pool, &project_path, now, now).await?;
 
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions

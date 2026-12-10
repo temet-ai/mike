@@ -10,7 +10,9 @@ use crate::api::session_mail::{MailClaimResponse, post_mail_claim, post_mail_cla
 use crate::config::ProxyConfig;
 use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, starve_pool};
+use crate::store::persistence::test_support::{
+    TestDbHandle, acquire_ephemeral_db, seed_project, starve_pool,
+};
 
 struct Env {
     db: TestDbHandle,
@@ -24,12 +26,10 @@ impl Env {
             return Ok(None);
         };
         let handle = db.persist().await?;
-        let project_id: i64 = sqlx::query_scalar(
-            "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
+        let project_id = seed_project(
+            handle.pool(),
+            &format!("proj-session-mail-{}", Uuid::new_v4()),
         )
-        .bind(format!("proj-session-mail-{}", Uuid::new_v4()))
-        .fetch_one(handle.pool())
         .await?;
         let session = Uuid::new_v4();
         sqlx::query(

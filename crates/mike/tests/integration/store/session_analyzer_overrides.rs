@@ -1,5 +1,5 @@
 use mike::store::persistence::{PersistError, PersistHandle};
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project};
 
 async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
     let Some(test_db) = TestDb::bootstrap().await? else {
@@ -12,13 +12,7 @@ async fn shared_handle() -> anyhow::Result<Option<PersistHandle>> {
 
 async fn seed_session(pool: &sqlx::PgPool, label: &str) -> anyhow::Result<uuid::Uuid> {
     let unique_label = format!("{label}-{}", uuid::Uuid::new_v4().simple());
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        unique_label,
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, &unique_label).await?;
 
     let session_uuid = uuid::Uuid::new_v4();
     sqlx::query!(

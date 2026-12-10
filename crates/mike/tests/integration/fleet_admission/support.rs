@@ -65,17 +65,13 @@ impl Harness {
                 tab_ref: None,
             })
             .await?;
-        let fleet = persist
-            .fleet()
-            .insert_fleet(&NewFleet {
-                slug: run.clone(),
-                project_path: repo.path().display().to_string(),
-                definition: definition.clone(),
-                missing: json!([]),
-                created_by: None,
-            })
-            .await?
-            .fleet_uuid;
+        let fleet = insert_fleet(
+            &persist,
+            &repo.path().display().to_string(),
+            &run,
+            &definition,
+        )
+        .await?;
         seed_fleet_starting(&persist, fleet, Some(&run)).await?;
         let mut launch = NewLaunch::new("none", repo.path().display().to_string());
         launch.run_id = Some(run.clone());
@@ -314,4 +310,24 @@ fn definition(repo: &Path, [worker, other, acceptance]: [Uuid; 3]) -> Value {
         "check": {"command": "printf check > admission-spawned", "paths": ["src/"]},
         "gate": {"command": "printf gate > admission-spawned"}
     })
+}
+
+async fn insert_fleet(
+    persist: &PersistHandle,
+    folder: &str,
+    run: &str,
+    definition: &serde_json::Value,
+) -> anyhow::Result<Uuid> {
+    mike::store::persistence::test_support::seed_fleet_folder(persist, folder).await?;
+    Ok(persist
+        .fleet()
+        .insert_fleet(&NewFleet {
+            slug: run.to_owned(),
+            project_path: folder.to_owned(),
+            definition: definition.clone(),
+            missing: json!([]),
+            created_by: None,
+        })
+        .await?
+        .fleet_uuid)
 }

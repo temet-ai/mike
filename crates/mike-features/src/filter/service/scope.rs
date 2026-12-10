@@ -1,5 +1,4 @@
-use std::collections::HashSet;
-use std::sync::Mutex;
+use uuid::Uuid;
 
 use super::{FilterServiceError, OptionalField};
 use crate::filter::FilterRule;
@@ -44,43 +43,34 @@ pub(super) async fn resolve_change(
     }
 }
 
-pub(super) fn apply_change(rule: &mut FilterRule, change: ScopeChange) {
+pub(super) fn apply_change(rule: &mut FilterRule, change: ScopeChange, machine: Option<Uuid>) {
     match change {
         ScopeChange::Keep => {}
-        ScopeChange::Global => set_scope(rule, None),
-        ScopeChange::Project(project) => set_scope(rule, Some(project.as_ref())),
+        ScopeChange::Global => set_scope(rule, None, machine),
+        ScopeChange::Project(project) => set_scope(rule, Some(project.as_ref()), machine),
     }
 }
 
-pub(super) fn set_scope(rule: &mut FilterRule, project: Option<&ProjectState>) {
+pub(super) fn set_scope(
+    rule: &mut FilterRule,
+    project: Option<&ProjectState>,
+    machine: Option<Uuid>,
+) {
     rule.project_id = project.map(|p| p.id);
     rule.project_uuid = project.map(|p| p.project_uuid);
-    rule.project_path = project.map(|p| p.project_path.clone());
+    rule.project_path = project.map(|p| display_path(p, machine));
 }
 
-pub(super) fn is_unresolved_scope(rule: &FilterRule) -> bool {
-    rule.project_id.is_none() && rule.project_path.is_some()
-}
-
-#[derive(Default)]
-pub(super) struct UnresolvedScopeLog {
-    logged: Mutex<HashSet<i64>>,
-}
-
-impl UnresolvedScopeLog {
-    pub(super) fn note(&self, rules: &[FilterRule]) {
-        let mut logged = match self.logged.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        for rule in rules.iter().filter(|r| is_unresolved_scope(r)) {
-            if logged.insert(rule.id) {
-                tracing::warn!(
-                    rule_id = rule.id,
-                    scope_path = rule.project_path.as_deref().unwrap_or_default(),
-                    "filter rule names a project path that matches no single project; it applies to no request until its project is set"
-                );
-            }
-        }
-    }
+fn display_path(project: &ProjectState, machine: Option<Uuid>) -> String {
+    project
+        .locations
+        .iter()
+        .filter(|l| l.gone_at.is_none() && Some(l.machine_uuid) == machine)
+        .min_by(|a, b| {
+            a.root_path
+                .len()
+                .cmp(&b.root_path.len())
+                .then(a.location_uuid.cmp(&b.location_uuid))
+        })
+        .map_or_else(|| project.project_path.clone(), |l| l.root_path.clone())
 }

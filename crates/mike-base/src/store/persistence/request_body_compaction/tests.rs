@@ -15,16 +15,8 @@ async fn seed_session(
     let last_seen = now - Duration::days(idle_days);
     let project_path = format!("/tmp/compaction-{}", uuid::Uuid::new_v4());
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .bind(last_seen)
-    .fetch_one(pool)
-    .await?;
+    let project_id =
+        test_support::seed_project_seen(pool, &project_path, last_seen, last_seen).await?;
 
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions

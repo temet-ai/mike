@@ -5,7 +5,7 @@ use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::RequestStore;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use crate::store::retention::RetentionPolicy;
 
 use super::{RecallInjectionRequest, RecallInjectorConfig, RecallOutcome, apply_recall_injection};
@@ -14,13 +14,7 @@ const CSE: &str = "cse_recall_push_test";
 const PROJECT_PATH: &str = "/tmp/recall-push-test-project";
 
 async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, i64)> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen) \
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(PROJECT_PATH)
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), PROJECT_PATH).await?;
     sqlx::query(
         "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, source_id, topic)
          SELECT $1, lk.id, $2, ls.id, lsrc.id, $3

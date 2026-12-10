@@ -238,6 +238,7 @@ async fn closing_queues_one_durable_job_and_only_done_fleets_dispatch() -> anyho
             tab_ref: None,
         })
         .await?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/tmp/retro").await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

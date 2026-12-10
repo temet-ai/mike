@@ -1,0 +1,119 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.run_id AS \"run_id!\", r.project_id, r.location_uuid,\n       COALESCE(l.root_path, p.project_path) AS display_path,\n       r.backend AS \"backend!\", r.workspace_ref, r.tab_ref, r.created_at AS \"created_at!\",\n       r.closed_at\n  FROM launch.runs r\n  LEFT JOIN projects.locations l ON l.location_uuid = r.location_uuid\n  LEFT JOIN projects.projects p ON p.id = r.project_id\n WHERE r.run_id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "run_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "run_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "location_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "location_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "display_path",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "backend!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "backend"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "workspace_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "workspace_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tab_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "tab_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "launch.runs",
+            "name": "closed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f74aff7aa8ab32356bc6edc5a460968061c1d29ca8c9266d4282f94bd76d8751"
+}

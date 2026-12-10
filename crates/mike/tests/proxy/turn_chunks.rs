@@ -1,5 +1,6 @@
 use crate::db_helpers;
 
+use crate::test_db::seed_project_seen;
 use sqlx::PgPool;
 
 async fn bootstrap_project_session(
@@ -8,15 +9,7 @@ async fn bootstrap_project_session(
     session_id: &str,
 ) -> anyhow::Result<(i64, i64)> {
     let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_seen(pool, project_path, now, now).await?;
     let session_pk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1::text::uuid, $2, $3, $3)

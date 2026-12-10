@@ -4,6 +4,7 @@ use anyhow::Context as _;
 use figment::providers::Format as _;
 use mike::config::ProxyConfig;
 use mike::state::AppState;
+use mike::store::test_support::seed_project;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use wiremock::matchers::{method, path};
@@ -15,13 +16,7 @@ use super::support::{insert_lesson, ok_response};
 
 async fn run_gc_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()> {
     let project_path = "gc-proj";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, project_path).await?;
 
     let expired_id: uuid::Uuid = sqlx::query_scalar(
         "INSERT INTO memory.lessons (project_id, kind_id, text, stage_id, source_id, expires_at)
@@ -85,13 +80,7 @@ async fn active_lessons(pool: &PgPool, project_id: i64) -> anyhow::Result<i64> {
 
 async fn run_trim_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()> {
     let project_path = "trim-proj";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, project_path).await?;
 
     for i in 0..4 {
         insert_lesson(

@@ -4,7 +4,9 @@ use uuid::Uuid;
 
 use super::seed::seed_run;
 use super::{fixture, new_fleet};
-use crate::store::persistence::test_support::{seed_fleet_running, seed_project};
+use crate::store::persistence::test_support::{
+    seed_fleet_folder, seed_fleet_running, seed_project,
+};
 
 #[tokio::test]
 async fn insert_returns_the_draft_row_with_defaults() -> anyhow::Result<()> {
@@ -17,7 +19,7 @@ async fn insert_returns_the_draft_row_with_defaults() -> anyhow::Result<()> {
     let row = f.handle.fleet().insert_fleet(&new).await?;
 
     assert_eq!(row.slug, "night-build");
-    assert_eq!(row.project_path, "/tmp/fleet-a");
+    assert_eq!(row.display_path, "/tmp/fleet-a");
     assert_eq!(row.state, "draft");
     assert_eq!(row.definition, new.definition);
     assert_eq!(row.missing, new.missing);
@@ -76,8 +78,7 @@ async fn list_filters_by_project_and_returns_newest_first_within_the_limit() -> 
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project_a = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
-    seed_project(f.handle.pool(), "/tmp/fleet-b").await?;
+    let (project_a, _) = seed_fleet_folder(&f.handle, "/tmp/fleet-a").await?;
     let nowhere = seed_project(f.handle.pool(), "/tmp/nowhere").await?;
     let first = f
         .handle

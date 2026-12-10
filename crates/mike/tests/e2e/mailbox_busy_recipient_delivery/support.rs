@@ -6,6 +6,7 @@ use figment::providers::Format as _;
 use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
+use mike::store::test_support::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
@@ -226,12 +227,10 @@ pub(super) async fn seed_silent_session(
     pool: &PgPool,
     session_uuid: uuid::Uuid,
 ) -> anyhow::Result<()> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        format!("/proj/mailbox-busy-recipient-silent-{session_uuid}"),
+    let project_id = seed_project(
+        pool,
+        &format!("/proj/mailbox-busy-recipient-silent-{session_uuid}"),
     )
-    .fetch_one(pool)
     .await?;
     sqlx::query!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

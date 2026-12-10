@@ -35,13 +35,6 @@ fn scope_ignores_the_display_path() {
 }
 
 #[test]
-fn rule_with_path_and_no_id_never_matches() {
-    let rule = scoped(None, Some("/srv/omit/mike"));
-    assert!(!project_scope_matches(&rule, None));
-    assert!(!project_scope_matches(&rule, Some(7)));
-}
-
-#[test]
 fn disabled_rule_does_not_apply() {
     let mut rule = scoped(None, None);
     rule.enabled = false;
@@ -73,12 +66,16 @@ fn scoped_rule_for_other_project_does_not_fire() {
 }
 
 #[test]
-fn unresolved_scope_rule_does_not_fire_without_a_project() {
+fn rule_with_no_project_id_is_global_whatever_its_display_path() {
     let cfg = FilterConfig {
         rules: vec![scoped(None, Some("/srv/omit/mike"))],
     };
-    assert!(matches!(
+    assert!(!matches!(
         apply_request_filter(BODY, &cfg, None),
+        FilterOutcome::Unchanged
+    ));
+    assert!(!matches!(
+        apply_request_filter(BODY, &cfg, Some(7)),
         FilterOutcome::Unchanged
     ));
 }

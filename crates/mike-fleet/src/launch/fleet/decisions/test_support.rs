@@ -82,6 +82,8 @@ impl DecisionsFixture {
         .bind(vec![coordinator, worker, peer])
         .execute(handle.pool())
         .await?;
+        crate::store::persistence::test_support::seed_fleet_folder(&handle, "/tmp/decisions-test")
+            .await?;
         let fleet = handle
             .fleet()
             .insert_fleet(&NewFleet {

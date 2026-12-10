@@ -2,7 +2,7 @@ use crate::test_db;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_once};
 
 async fn insert_request(
     pool: &PgPool,
@@ -10,25 +10,8 @@ async fn insert_request(
     status: &str,
     turn_type: &str,
     turn_origin: &str,
-) -> sqlx::Result<()> {
-    let project_id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects
-                 (project_path, display_name, first_seen, last_seen)
-             SELECT $1, $1, NOW(), NOW()
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM projects.projects WHERE project_path = $1
-             )
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind("h2-test-project")
-    .fetch_one(pool)
-    .await?;
+) -> anyhow::Result<()> {
+    let project_id = seed_project_once(pool, "h2-test-project").await?;
 
     let session_uuid = uuid::Uuid::new_v4();
     sqlx::query(

@@ -7,9 +7,9 @@ use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
-type Kind = (Option<String>, Option<String>, Option<String>);
+pub(super) type Kind = (Option<String>, Option<String>, Option<String>);
 
-async fn location(
+pub(super) async fn location(
     handle: &PersistHandle,
     project: i64,
     machine: Uuid,
@@ -26,7 +26,7 @@ async fn location(
     .await?)
 }
 
-async fn registered(
+pub(super) async fn registered(
     handle: &PersistHandle,
     location: Uuid,
     name: &str,
@@ -64,7 +64,10 @@ async fn inserted(
     .await?)
 }
 
-async fn effective_root(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Option<String>> {
+pub(super) async fn effective_root(
+    handle: &PersistHandle,
+    source: Uuid,
+) -> anyhow::Result<Option<String>> {
     Ok(sqlx::query_scalar(
         "SELECT effective_root FROM memory.knowledge_source_roots WHERE source_uuid = $1",
     )
@@ -73,7 +76,7 @@ async fn effective_root(handle: &PersistHandle, source: Uuid) -> anyhow::Result<
     .await?)
 }
 
-async fn kind_of(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Kind> {
+pub(super) async fn kind_of(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Kind> {
     Ok(sqlx::query_as(
         "SELECT root_kind, rel_root, memory_base FROM memory.knowledge_sources
           WHERE source_uuid = $1",
@@ -83,7 +86,7 @@ async fn kind_of(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Kind> {
     .await?)
 }
 
-fn kind(root_kind: &str, rel_root: Option<&str>, memory_base: Option<&str>) -> Kind {
+pub(super) fn kind(root_kind: &str, rel_root: Option<&str>, memory_base: Option<&str>) -> Kind {
     (
         Some(root_kind.to_owned()),
         rel_root.map(str::to_owned),
@@ -144,7 +147,7 @@ async fn knowledge_roots_follow_move_for_checkout_memory_worktree_and_outside() 
     )
     .await?;
 
-    let mut moves = vec![handle.move_location(main, "/work/new").await?];
+    handle.move_location(main, "/work/new").await?;
     let moved = [
         (skills, "/work/new/.claude/skills"),
         (memory, "/home/u/.claude/projects/-work-new/memory"),
@@ -154,8 +157,6 @@ async fn knowledge_roots_follow_move_for_checkout_memory_worktree_and_outside() 
         ),
         (outside, "/elsewhere/notes"),
     ];
-    assert_roots(&handle, &moved).await?;
-    handle.knowledge().finish_location_moves(&mut moves).await?;
     assert_roots(&handle, &moved).await?;
     db.cleanup().await
 }

@@ -1,6 +1,7 @@
 use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
+use mike::store::test_support::seed_project_once;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -121,22 +122,7 @@ pub(super) async fn seed_unjudged_turns(
 ) -> anyhow::Result<i64> {
     let now = chrono::Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             SELECT $1, $1, $2, $2
-             WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, project_path).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

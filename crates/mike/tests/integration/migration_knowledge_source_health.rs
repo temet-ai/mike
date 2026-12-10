@@ -3,7 +3,7 @@ use crate::test_db;
 use anyhow::Context;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_named};
 use uuid::Uuid;
 
 const MIGRATION_SQL: &str = include_str!(
@@ -34,12 +34,7 @@ async fn health_column_count(pool: &PgPool) -> anyhow::Result<i64> {
 }
 
 async fn seed_source(pool: &PgPool) -> anyhow::Result<(i64, Uuid, Uuid)> {
-    let project: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/test/health-migration', 'health-migration', now(), now()) RETURNING id",
-    )
-    .fetch_one(pool)
-    .await?;
+    let project = seed_project_named(pool, "/test/health-migration", "health-migration").await?;
     let machine = Uuid::new_v4();
     sqlx::query("INSERT INTO projects.machines (machine_uuid, name) VALUES ($1, 'desk')")
         .bind(machine)

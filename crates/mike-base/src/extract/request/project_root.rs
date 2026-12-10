@@ -4,7 +4,7 @@ use super::project_scan::{
 };
 
 pub fn extract_project(sig: ProjectSignals<'_>) -> Option<String> {
-    if let Some(name) = extract_from_working_directory_marker(&sig) {
+    if let Some(name) = extract_working_directory(&sig) {
         return Some(name);
     }
 
@@ -21,7 +21,7 @@ pub fn extract_project(sig: ProjectSignals<'_>) -> Option<String> {
     extract_shortest_from_contents_of(&all_sources, false)
 }
 
-fn extract_from_working_directory_marker(sig: &ProjectSignals<'_>) -> Option<String> {
+pub fn extract_working_directory(sig: &ProjectSignals<'_>) -> Option<String> {
     let trusted = trusted_working_directory_sources(
         sig.system_prompt,
         &sig.system_messages,

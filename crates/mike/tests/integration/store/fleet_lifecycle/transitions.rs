@@ -322,6 +322,7 @@ async fn draft_ready_draft_aba_does_not_accept_original_revision() -> anyhow::Re
     let Some(f) = fixture().await? else {
         return Ok(());
     };
+    mike::store::persistence::test_support::seed_fleet_folder(&f.handle, "/tmp/aba").await?;
     let row = f
         .handle
         .fleet()

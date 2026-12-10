@@ -14,7 +14,7 @@ use crate::llm::OpenRouterClient;
 use crate::steerer::registry::SteererRegistry;
 use crate::store::RequestStore;
 use crate::store::models::RequestId;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project_named};
 use crate::store::retention::RetentionPolicy;
 
 const LOOP_WAKEUP_PROMPT: &str = "check your mailbox and continue";
@@ -36,12 +36,7 @@ async fn run_user_prompt_trigger(prompt: &str) -> anyhow::Result<Option<i64>> {
         return Ok(None);
     };
     let handle = db.persist().await?;
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/tmp/user-prompt-guard', 'g', NOW(), NOW()) RETURNING id",
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project_named(handle.pool(), "/tmp/user-prompt-guard", "g").await?;
     let session_uuid = uuid::Uuid::new_v4();
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

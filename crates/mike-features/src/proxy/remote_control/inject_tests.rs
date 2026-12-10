@@ -10,7 +10,7 @@ use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::steering::NewIntervention;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use crate::store::retention::RetentionPolicy;
 
 use super::inject::{PushDeps, deliver_or_enqueue};
@@ -20,12 +20,12 @@ pub const CSE: &str = "cse_inject_test";
 
 pub async fn seed(handle: &PersistHandle) -> anyhow::Result<(Uuid, Uuid)> {
     let session = Uuid::new_v4();
+    let project_id = seed_project(handle.pool(), &format!("/tmp/rc-inject-test-{session}")).await?;
     let session_id: i64 = sqlx::query_scalar(
-        "WITH p AS (INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id) \
-         INSERT INTO sessions.sessions(session_uuid, project_id) SELECT $2, id FROM p RETURNING id",
+        "INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2) RETURNING id",
     )
-    .bind(format!("/tmp/rc-inject-test-{session}"))
     .bind(session)
+    .bind(project_id)
     .fetch_one(handle.pool())
     .await?;
     sqlx::query("INSERT INTO remote_control.channels(cse_id, local_session_uuid) VALUES ($1,$2)")

@@ -102,7 +102,7 @@ fn record(row: &FleetRow, def: &FleetDefinition, job: &Job) -> String {
     format!(
         "Record where the next author sees it. Your findings go on the work thread `{thread}` of the project `{project}` (pass that path as `project` to every work_thread tool), which mike reads when the next define_fleet is built. If work_thread_list does not show `{thread}`, create it with work_thread_checkpoint (slug `{thread}`, a title, a one-line tldr). Then add one work_thread_add_entry: kind `finding`, a one-line `summary` that starts with `{slug}:` and says the most important finding, and a `body` holding per seat the effort split, the instructions found noisy or contradictory, what was missing and the system prompt it asked for, then what the next definition should change. Put `{{\"fleet\": \"{slug}\", \"run\": \"{run}\"}}` in `data`. {issues} A session that runs no turns, or writes no `finding` entry, is recorded as failed, not finished.",
         thread = retro.thread,
-        project = row.project_path,
+        project = row.display_path,
         slug = row.slug,
         run = job.source_run,
     )
@@ -143,7 +143,7 @@ pub(super) async fn ensure_thread(
     let project_id = row.project_id.ok_or_else(|| {
         failed(format!(
             "fleet {} belongs to no project ({} matches no project location), so the `{}` work thread cannot be created",
-            row.slug, row.project_path, def.retrospective.thread
+            row.slug, row.display_path, def.retrospective.thread
         ))
     })?;
     persist
@@ -182,7 +182,11 @@ pub async fn launch(
         )));
     }
     ensure_thread(persist, row, &def).await?;
-    let folder = persist.fleet().repo_folder(row, &def.repo).await;
+    let folder = persist
+        .fleet()
+        .repo_folder(row, &def.repo)
+        .await
+        .map_err(|err| LaunchError::Failed(err.to_string()))?;
     persist
         .launch()
         .upsert_run(&NewRun {

@@ -7,7 +7,8 @@ pub struct FleetRow {
     pub id: i64,
     pub fleet_uuid: Uuid,
     pub slug: String,
-    pub project_path: String,
+    #[serde(rename = "project_path")]
+    pub display_path: String,
     pub project_id: Option<i64>,
     pub location_uuid: Option<Uuid>,
     pub state: String,
@@ -43,7 +44,8 @@ impl FleetRow {
 pub struct FleetHeaderRow {
     pub fleet_uuid: Uuid,
     pub slug: String,
-    pub project_path: String,
+    #[serde(rename = "project_path")]
+    pub display_path: String,
     pub state: String,
     pub run_id: Option<String>,
     pub missing: serde_json::Value,
@@ -59,7 +61,7 @@ impl From<&FleetRow> for FleetHeaderRow {
         Self {
             fleet_uuid: row.fleet_uuid,
             slug: row.slug.clone(),
-            project_path: row.project_path.clone(),
+            display_path: row.display_path.clone(),
             state: row.state.clone(),
             run_id: row.run_id.clone(),
             missing: row.missing.clone(),

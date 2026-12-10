@@ -5,6 +5,7 @@ use figment::providers::Format as _;
 use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
+use mike::store::test_support::seed_project_once;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::net::TcpListener;
@@ -170,13 +171,5 @@ pub(super) async fn project_id_of_location(
 }
 
 pub(super) async fn create_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1)
-         ON CONFLICT (project_path) DO UPDATE SET display_name = EXCLUDED.display_name
-         RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
+    seed_project_once(pool, project_path).await
 }

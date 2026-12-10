@@ -135,7 +135,26 @@ impl Env {
         Ok(())
     }
 
+    async fn own_checkout(&self) -> anyhow::Result<()> {
+        let machine = self
+            .persist
+            .host_machine()
+            .ok_or_else(|| anyhow::anyhow!("the test state has no host machine"))?;
+        sqlx::query(
+            "INSERT INTO projects.locations (project_id, machine_uuid, root_path, replacement_done_at)
+             VALUES ($1, $2, $3, now())
+             ON CONFLICT (machine_uuid, root_path) DO NOTHING",
+        )
+        .bind(self.project)
+        .bind(machine)
+        .bind(CHECKOUT)
+        .execute(self.persist.pool())
+        .await?;
+        Ok(())
+    }
+
     async fn define(&self, definition: Value) -> anyhow::Result<()> {
+        self.own_checkout().await?;
         let fleet = self
             .persist
             .fleet()

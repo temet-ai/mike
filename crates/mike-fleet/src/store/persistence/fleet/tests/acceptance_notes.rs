@@ -9,7 +9,7 @@ use super::{Fixture, fixture, new_fleet};
 use crate::store::persistence::launch::{LaunchSurfaceRefs, NewLaunch};
 use crate::store::persistence::session_goals::SetSessionIdentity;
 use crate::store::persistence::session_notes::SessionNoteRow;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 async fn acceptance_launch(f: &Fixture, run: &str, session: Uuid) -> anyhow::Result<i64> {
     let mut launch = NewLaunch::new("herdr", "/tmp/fleet-a");
@@ -49,7 +49,7 @@ async fn ended_acceptance_notes_retain_launch_authority_and_updated_order() -> a
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let project = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
     let run = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run).await?;
     let first = Uuid::new_v4();
@@ -103,8 +103,8 @@ async fn tagged_notes_are_project_scoped_and_do_not_inherit_unrelated_authority(
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
-    let other_project = seed_project(f.handle.pool(), "/tmp/fleet-b").await?;
+    let project = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
+    let other_project = seed_project_once(f.handle.pool(), "/tmp/fleet-b").await?;
     let run = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run).await?;
     let fleet = f

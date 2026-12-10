@@ -47,7 +47,7 @@ struct SessionRow {
 
 impl SessionRow {
     fn automatic(&self) -> bool {
-        self.project_resolution != "operator" || self.location_uuid.is_some()
+        self.project_resolution != "operator"
     }
 }
 
@@ -76,7 +76,21 @@ impl PersistHandle {
         if let Some(expected) = self.expected_location(session, machine, cwd).await? {
             return self.settle(&row, expected).await;
         }
+        let row = self.leave_location(row).await?;
         self.adopt_parent_project(&row, session, cwd).await
+    }
+
+    async fn leave_location(&self, row: SessionRow) -> Result<SessionRow, PersistError> {
+        if row.location_uuid.is_none() {
+            return Ok(row);
+        }
+        let mut tx = self.pool().begin().await?;
+        let moved = move_session(&mut tx, row.id, row.location_uuid, None).await?;
+        tx.commit().await?;
+        if !moved {
+            return Ok(row);
+        }
+        Ok(self.session_row_by_id(row.id).await?.unwrap_or(row))
     }
 
     pub async fn place_session_at(
@@ -135,6 +149,17 @@ impl PersistHandle {
             location_uuid: Some(expected.location),
             source: expected.source,
         }))
+    }
+
+    async fn session_row_by_id(&self, id: i64) -> Result<Option<SessionRow>, PersistError> {
+        Ok(sqlx::query_as!(
+            SessionRow,
+            "SELECT id, project_id, location_uuid, project_resolution, machine_uuid
+               FROM sessions.sessions WHERE id = $1",
+            id,
+        )
+        .fetch_optional(self.pool())
+        .await?)
     }
 
     async fn session_row(&self, session: Uuid) -> Result<Option<SessionRow>, PersistError> {
@@ -310,7 +335,7 @@ pub async fn move_session(
     let Some(locked) = lock_session(tx, session_id).await? else {
         return Ok(false);
     };
-    let automatic = locked.project_resolution != "operator" || locked.location_uuid.is_some();
+    let automatic = locked.project_resolution != "operator";
     if !automatic || locked.location_uuid != expected {
         return Ok(false);
     }

@@ -9,6 +9,8 @@ pub mod crud;
 #[cfg(test)]
 pub mod events;
 #[cfg(test)]
+pub mod folder;
+#[cfg(test)]
 pub mod for_session;
 #[cfg(test)]
 pub mod in_states_memo;
@@ -36,6 +38,8 @@ use super::NewFleet;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{self, TestDbHandle};
 
+pub const FLEET_FOLDERS: [&str; 3] = ["/tmp/fleet-a", "/tmp/fleet-b", "/tmp/fleet-memo"];
+
 pub struct Fixture {
     pub db: TestDbHandle,
     pub handle: PersistHandle,
@@ -47,6 +51,9 @@ pub async fn fixture() -> anyhow::Result<Option<Fixture>> {
         return Ok(None);
     };
     let handle = db.persist().await?;
+    for folder in FLEET_FOLDERS {
+        test_support::seed_fleet_folder(&handle, folder).await?;
+    }
     Ok(Some(Fixture { db, handle }))
 }
 

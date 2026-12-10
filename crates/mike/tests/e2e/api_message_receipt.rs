@@ -1,26 +1,14 @@
 use crate::db_helpers;
 
 use mike::store::persistence::messages::{canonicalise_body_messages, write_request_messages};
+use mike::store::test_support::seed_project_once;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::collections::HashMap;
 
 async fn make_session(pool: &PgPool, session_uuid: &str) -> anyhow::Result<i64> {
     let project = "receipt-fixture-project";
-    sqlx::query(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         SELECT $1, $1, now(), now()
-          WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)",
-    )
-    .bind(project)
-    .execute(pool)
-    .await?;
-    let project_id: i64 = sqlx::query_scalar(
-        "SELECT id FROM projects.projects WHERE project_path = $1 ORDER BY id LIMIT 1",
-    )
-    .bind(project)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, project).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1::text::uuid, $2, now(), now())

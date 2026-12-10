@@ -1,4 +1,4 @@
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 use mike::config::ProxyConfig;
 use mike::retention_worker::run_retention_sweep_once;
@@ -50,13 +50,7 @@ async fn sweep_tick_removes_expired_unpinned_keeps_pinned_and_unexpired() -> any
     let state = AppState::new(config).await?;
     let pool = sqlx::PgPool::connect(&db.database_url).await?;
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/tmp/retention-worker-test', '/tmp/retention-worker-test', NOW(), NOW())
-         RETURNING id"
-    )
-    .fetch_one(&pool)
-    .await?;
+    let project_id = seed_project(&pool, "/tmp/retention-worker-test").await?;
 
     let now = chrono::Utc::now();
     let expired_unpinned =

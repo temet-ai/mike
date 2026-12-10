@@ -8,21 +8,17 @@ use crate::config::ProxyConfig;
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 async fn seed_session(handle: &PersistHandle, session: Uuid) -> anyhow::Result<()> {
     let project = format!("/tmp/poll-answers-{session}");
+    let project_id = seed_project(handle.pool(), &project).await?;
     sqlx::query(
-        "WITH p AS (
-             INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, now(), now())
-             RETURNING id
-         )
-         INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
-         SELECT $2, p.id, now(), now() FROM p",
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+         VALUES ($1, $2, now(), now())",
     )
-    .bind(&project)
     .bind(session)
+    .bind(project_id)
     .execute(handle.pool())
     .await?;
     Ok(())

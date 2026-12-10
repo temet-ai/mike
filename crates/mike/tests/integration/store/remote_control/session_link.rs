@@ -1,5 +1,6 @@
 use chrono::Utc;
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
+use mike::store::test_support::seed_project;
 
 use mike::store::persistence::remote_control::{
     PATH_HEARTBEAT, RemoteControlCall, RemoteControlSignals,
@@ -75,13 +76,7 @@ async fn a_matching_session_row_resolves_session_id() -> anyhow::Result<()> {
     let cse_id = unique("cse_resolves");
     let project_path = unique("/tmp/rc-link");
 
-    let project_id = sqlx::query_scalar!(
-        r#"INSERT INTO projects.projects (project_path, display_name)
-           VALUES ($1, $1) RETURNING id AS "id!""#,
-        project_path
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), &project_path).await?;
     let session_uuid = uuid::Uuid::new_v4();
     let session_id = sqlx::query_scalar!(
         r#"INSERT INTO sessions.sessions (session_uuid, project_id)

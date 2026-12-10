@@ -1,3 +1,4 @@
+use mike::store::test_support::seed_project_once;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -9,23 +10,7 @@ pub(super) async fn insert_request_with_tool_calls(
 ) -> anyhow::Result<i64> {
     let project_path = format!("test-project-{session_id}");
     let now = chrono::Utc::now() + chrono::Duration::milliseconds(created_at_offset_ms);
-    sqlx::query(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         SELECT $1, $1, $2, $2
-         WHERE NOT EXISTS (
-             SELECT 1 FROM projects.projects WHERE project_path = $1
-         )",
-    )
-    .bind(&project_path)
-    .bind(now)
-    .execute(pool)
-    .await?;
-    let project_id: i64 = sqlx::query_scalar(
-        "SELECT id FROM projects.projects WHERE project_path = $1 ORDER BY id LIMIT 1",
-    )
-    .bind(&project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, &project_path).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

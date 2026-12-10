@@ -5,9 +5,10 @@ use uuid::Uuid;
 
 use crate::config::ProxyConfig;
 use crate::state::AppState;
+use crate::store::persistence::PersistHandle;
 use crate::store::persistence::listings::ProjectDetailRow;
 use crate::store::persistence::rehydrate::{ProjectDetailHead, ProjectListRow, ProjectLocationRow};
-use crate::store::persistence::{PersistHandle, test_support::acquire_ephemeral_db};
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 
 use crate::api::handlers::ProjectDto;
 
@@ -266,12 +267,7 @@ async fn assert_legacy_path_and_misses(
     handle: &PersistHandle,
 ) -> anyhow::Result<()> {
     let legacy = "/Users/legacy/repo";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(legacy)
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), legacy).await?;
     sqlx::query("INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2)")
         .bind(Uuid::new_v4())
         .bind(project_id)

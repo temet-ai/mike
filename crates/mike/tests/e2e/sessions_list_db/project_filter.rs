@@ -1,5 +1,6 @@
 use crate::db_helpers;
 use db_helpers::start_proxy_with_db;
+use mike::store::test_support::seed_project_named;
 use serde_json::Value;
 
 use super::support::{mount_upstream, send_request};
@@ -20,18 +21,15 @@ async fn list_sessions_project_filter_returns_full_row_shape() -> anyhow::Result
     send_request(&client, &proxy_url, &in_beta, "beta session").await?;
     send_request(&client, &proxy_url, &in_sentinel, "sentinel session").await?;
 
+    let beta_project_id = seed_project_named(&pool, "proj-beta/filter-shape", "proj-beta").await?;
     sqlx::query(
-        "WITH proj AS (
-             INSERT INTO projects.projects (project_path, display_name)
-             VALUES ('proj-beta/filter-shape', 'proj-beta')
-             RETURNING id
-         )
-         UPDATE sessions.sessions s
-            SET project_id = (SELECT id FROM proj),
+        "UPDATE sessions.sessions
+            SET project_id = $2,
                 overview = 'beta overview text'
-          WHERE s.session_uuid = $1::text::uuid",
+          WHERE session_uuid = $1::text::uuid",
     )
     .bind(&in_beta)
+    .bind(beta_project_id)
     .execute(&pool)
     .await?;
 

@@ -1,5 +1,6 @@
 use crate::test_db;
 
+use mike::store::test_support::seed_project;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -18,13 +19,7 @@ async fn lesson_dedup() -> anyhow::Result<()> {
         .await?;
 
     let project_path = "dedup-proj";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(&pool)
-    .await?;
+    let project_id = seed_project(&pool, project_path).await?;
 
     let mut e0 = vec![0.0_f32; 768];
     e0[0] = 1.0;

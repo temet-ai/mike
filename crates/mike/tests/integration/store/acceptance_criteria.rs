@@ -6,16 +6,11 @@ use mike::store::persistence::memory_ask_ledger::NewAskLedgerEntry;
 use mike::store::persistence::steerer_repo::SteererPersist as _;
 use sqlx::PgPool;
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 async fn seed_session(pool: &PgPool) -> anyhow::Result<i64> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(format!("issue152-criteria-{}", uuid::Uuid::new_v4()))
-    .fetch_one(pool)
-    .await?;
+    let project_id =
+        seed_project(pool, &format!("issue152-criteria-{}", uuid::Uuid::new_v4())).await?;
     let session_fk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1::text::uuid, $2, NOW(), NOW()) RETURNING id",

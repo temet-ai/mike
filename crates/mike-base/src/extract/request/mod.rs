@@ -14,7 +14,9 @@ pub use fields::{
 };
 pub use human_prompt::extract_human_prompt;
 pub use message_shape::{detect_tool_loop, messages_ignoring_trailing_system};
-pub use project_root::{extract_project, instruction_folder, project_display_name};
+pub use project_root::{
+    extract_project, extract_working_directory, instruction_folder, project_display_name,
+};
 pub use project_scan::{ProjectSignals, collect_project_scan_sources};
 pub use turn_origin::TurnOrigin;
 pub use turn_origin_classify::{extract_subagent_persona, extract_turn_origin, is_workflow_agent};

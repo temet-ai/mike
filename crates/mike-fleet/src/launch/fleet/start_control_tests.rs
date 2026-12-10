@@ -105,6 +105,7 @@ async fn a_failed_start_mails_the_session_that_created_the_fleet() -> anyhow::Re
     let persist = db.persist().await?;
     let author = session(&persist).await?;
     let slug = format!("start-fail-{}", Uuid::new_v4());
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/tmp/start-fail").await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

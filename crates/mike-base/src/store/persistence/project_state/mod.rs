@@ -127,3 +127,7 @@ mod stub_db_tests;
 #[cfg(test)]
 #[path = "checks_db_tests.rs"]
 mod checks_db_tests;
+
+#[cfg(test)]
+#[path = "stage_b_db_tests.rs"]
+mod stage_b_db_tests;

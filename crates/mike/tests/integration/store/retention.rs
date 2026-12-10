@@ -1,14 +1,8 @@
 use mike::store::persistence::PersistHandle;
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project};
 
 async fn seed_request(pool: &sqlx::PgPool) -> anyhow::Result<(i64, i64)> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/tmp/orphan-test', '/tmp/orphan-test', NOW(), NOW())
-         RETURNING id"
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, "/tmp/orphan-test").await?;
 
     let session_db_id: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

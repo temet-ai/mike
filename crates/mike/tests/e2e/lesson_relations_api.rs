@@ -1,23 +1,10 @@
 use crate::db_helpers;
 
 use anyhow::Context as _;
+use mike::store::test_support::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
-
-async fn bootstrap_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
-    Ok(project_id)
-}
 
 async fn insert_lesson(pool: &PgPool, project_id: i64, text: &str) -> anyhow::Result<i64> {
     let (id, _uuid): (i64, Uuid) = sqlx::query_as(
@@ -65,7 +52,7 @@ async fn create_lesson_with_supersedes_lands_a_confirmed_declared_relation() -> 
     let (_proxy_url, inspect_url, _shutdown, pool, _test_db) = proxy.into_parts();
 
     let project_path = "test-lesson-relations-declared";
-    let project_id = bootstrap_project(&pool, project_path).await?;
+    let project_id = seed_project(&pool, project_path).await?;
     let older_id = insert_lesson(&pool, project_id, "the older lesson").await?;
 
     let client = reqwest::Client::new();
@@ -117,7 +104,7 @@ async fn create_lesson_with_unknown_supersedes_id_is_rejected() -> anyhow::Resul
     let (_proxy_url, inspect_url, _shutdown, pool, _test_db) = proxy.into_parts();
 
     let project_path = "test-lesson-relations-bad-supersedes";
-    bootstrap_project(&pool, project_path).await?;
+    seed_project(&pool, project_path).await?;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -153,7 +140,7 @@ async fn list_relations_and_confirm_reject_flow() -> anyhow::Result<()> {
     let (_proxy_url, inspect_url, _shutdown, pool, _test_db) = proxy.into_parts();
 
     let project_path = "test-lesson-relations-list-decide";
-    let project_id = bootstrap_project(&pool, project_path).await?;
+    let project_id = seed_project(&pool, project_path).await?;
     let older_id = insert_lesson(&pool, project_id, "older lesson for confirm").await?;
     let newer_id = insert_lesson(&pool, project_id, "newer lesson for confirm").await?;
     let relation_id = insert_proposed_relation(&pool, newer_id, older_id).await?;

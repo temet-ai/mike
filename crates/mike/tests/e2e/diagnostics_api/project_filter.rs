@@ -2,6 +2,7 @@ use crate::db_helpers;
 use crate::upstream;
 
 use db_helpers::start_proxy_with_db;
+use mike::store::test_support::seed_project_named;
 use serde_json::Value;
 
 use super::support::{insert_diagnostic, send_request};
@@ -33,19 +34,13 @@ async fn seed_two_project_sessions(
     .fetch_one(pool)
     .await?;
 
-    sqlx::query(
-        "WITH proj AS (
-             INSERT INTO projects.projects (project_path, display_name)
-             VALUES ('proj-beta/diagnostics-filter', 'proj-beta')
-             RETURNING id
-         )
-         UPDATE sessions.sessions s
-            SET project_id = (SELECT id FROM proj)
-          WHERE s.session_uuid = $1::text::uuid",
-    )
-    .bind(&session_beta)
-    .execute(pool)
-    .await?;
+    let beta_project_id =
+        seed_project_named(pool, "proj-beta/diagnostics-filter", "proj-beta").await?;
+    sqlx::query("UPDATE sessions.sessions SET project_id = $1 WHERE session_uuid = $2::text::uuid")
+        .bind(beta_project_id)
+        .bind(&session_beta)
+        .execute(pool)
+        .await?;
 
     let now = chrono::Utc::now();
     insert_diagnostic(pool, req_id_beta.0, "overselling", "beta_analyzer", now).await?;

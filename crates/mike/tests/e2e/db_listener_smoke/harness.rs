@@ -7,6 +7,7 @@ use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::db_listener;
 use mike::state::AppState;
+use mike::store::test_support::seed_project_seen;
 use serde_json::Value;
 use sqlx::Row;
 use sqlx::postgres::PgPoolOptions;
@@ -150,16 +151,7 @@ pub(super) async fn seed_project_and_session(pool: &sqlx::PgPool) -> anyhow::Res
     let project_path = format!("/tmp/dl-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_seen(pool, &project_path, now, now).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions

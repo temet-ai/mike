@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH live AS (\n                 SELECT COALESCE(p.merged_into_id, p.id) AS id\n                   FROM projects.projects p WHERE p.id = $1\n               ), roots AS (\n                 SELECT array_agg(l.root_path ORDER BY l.root_path) AS roots\n                   FROM live\n                   JOIN projects.projects lp ON COALESCE(lp.merged_into_id, lp.id) = live.id\n                   JOIN projects.locations l ON l.project_id = lp.id\n                  WHERE l.machine_uuid = $2 AND l.gone_at IS NULL\n               )\n               SELECT format('%s (project %s)',\n                             COALESCE(NULLIF(btrim(t.custom_name), ''), t.display_name, t.project_path),\n                             t.id) AS \"name!\",\n                      COALESCE(roots.roots, '{}') AS \"roots!\"\n                 FROM live\n                 JOIN projects.projects t ON t.id = live.id\n                CROSS JOIN roots",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "roots!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f8bbd160508472434505bd6ac3e1aefb354806080323cad49c41c3ed086a035c"
+}

@@ -1,6 +1,7 @@
 use crate::db_helpers;
 
 use chrono::{DateTime, Duration, Utc};
+use mike::store::test_support::seed_project;
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -27,17 +28,7 @@ async fn bootstrap_session_at(
 }
 
 async fn bootstrap_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let now = Utc::now();
-    sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await
-    .map_err(anyhow::Error::from)
+    seed_project(pool, project_path).await
 }
 
 async fn insert_mailbox_message(

@@ -1,5 +1,6 @@
 use crate::store::remote_control::support::{call_at, shared_handle, unique};
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
+use mike::store::test_support::seed_project;
 
 #[tokio::test]
 async fn links_an_unlinked_channel_to_the_session_uuid() -> anyhow::Result<()> {
@@ -104,13 +105,7 @@ async fn resolves_session_id_when_the_session_already_exists() -> anyhow::Result
     let cse_id = unique("cse_resolves_from_body");
     let project_path = unique("/tmp/rc-link-from-body");
 
-    let project_id = sqlx::query_scalar!(
-        r#"INSERT INTO projects.projects (project_path, display_name)
-           VALUES ($1, $1) RETURNING id AS "id!""#,
-        project_path
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), &project_path).await?;
     let session_uuid = uuid::Uuid::new_v4();
     let session_id = sqlx::query_scalar!(
         r#"INSERT INTO sessions.sessions (session_uuid, project_id)

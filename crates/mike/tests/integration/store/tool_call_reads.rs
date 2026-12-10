@@ -1,5 +1,5 @@
 use mike::store::persistence::steerer_repo::SteererPersist as _;
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project_once};
 
 #[tokio::test]
 async fn request_exists_true_for_seeded_false_for_missing() -> anyhow::Result<()> {
@@ -14,14 +14,7 @@ async fn request_exists_true_for_seeded_false_for_missing() -> anyhow::Result<()
         "unknown request id must report not-exists"
     );
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/tmp/tool-call-reads', '/tmp/tool-call-reads', NOW(), NOW())
-         ON CONFLICT (project_path) DO UPDATE SET last_seen = NOW()
-         RETURNING id"
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project_once(handle.pool(), "/tmp/tool-call-reads").await?;
     let session_id: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES (gen_random_uuid(), $1, NOW(), NOW())

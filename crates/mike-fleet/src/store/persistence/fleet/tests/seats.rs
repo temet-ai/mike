@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::fixture;
 use super::seed::{micros_now, seed_coordinator_traffic, seed_launch, seed_run, seed_session};
 use crate::store::persistence::session_goals::SetSessionIdentity;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 #[tokio::test]
 async fn seat_rows_list_opened_launches_oldest_first_with_role_and_context() -> anyhow::Result<()> {
@@ -13,7 +13,7 @@ async fn seat_rows_list_opened_launches_oldest_first_with_role_and_context() -> 
         return Ok(());
     };
     let pool = f.handle.pool();
-    let project_id = seed_project(pool, "/tmp/fleet-a").await?;
+    let project_id = seed_project_once(pool, "/tmp/fleet-a").await?;
     let base = micros_now()?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;

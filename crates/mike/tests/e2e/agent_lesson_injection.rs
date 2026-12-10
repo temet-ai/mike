@@ -8,6 +8,7 @@ use figment::providers::Format as _;
 use mike::app::{inspect_router_on, proxy_router};
 use mike::config::ProxyConfig;
 use mike::state::AppState;
+use mike::store::test_support::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -170,17 +171,6 @@ async fn insert_agent_lesson(
     Ok(())
 }
 
-async fn insert_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
-}
-
 fn last_appended_block_text(body: &Value) -> Option<&str> {
     body["messages"]
         .as_array()
@@ -332,7 +322,7 @@ async fn agent_lesson_injected_into_subagent_request() -> anyhow::Result<()> {
     let persona = "Code Reviewer";
     let lesson_text = "ALWAYS run `make test`, never raw `cargo nextest` in this repo";
 
-    let project_id = insert_project(&pool, "agent-lesson-proj").await?;
+    let project_id = seed_project(&pool, "agent-lesson-proj").await?;
     let agent_id = insert_agent(&pool, "code-reviewer-agent").await?;
     insert_alias(&pool, agent_id, persona).await?;
     insert_agent_lesson(&pool, project_id, agent_id, "correction", lesson_text).await?;

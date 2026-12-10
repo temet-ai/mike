@@ -31,19 +31,7 @@ pub(super) fn planar_unit(angle_deg: f32) -> Vec<f32> {
     v
 }
 
-pub(super) async fn seed_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let now = Utc::now().trunc_subsecs(6);
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
-}
+pub(super) use crate::test_db::seed_project;
 
 pub(super) async fn seed_session(
     pool: &PgPool,

@@ -3,7 +3,7 @@ use mike::store::persistence::lessons_repo::LessonsPersist as _;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project};
 
 use mike::memory_harvester::{
     HarvestContext, HarvesterConfig, harvest_from_response, scan_update_tags,
@@ -66,16 +66,7 @@ async fn make_pool_and_persist(database_url: &str) -> anyhow::Result<(PgPool, Pe
 
 async fn ensure_project(pool: &PgPool) -> anyhow::Result<i64> {
     let project_path = format!("/test/memory-harvester-{}", uuid::Uuid::new_v4());
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-             (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
+    seed_project(pool, &project_path).await
 }
 
 async fn seed_request(pool: &PgPool, project_id: i64) -> anyhow::Result<i64> {

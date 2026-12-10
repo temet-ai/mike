@@ -4,6 +4,7 @@ use super::FleetScope;
 use super::lifecycle_rows::FleetRunAdmission;
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 use crate::store::persistence::launch::{LaunchSurfaceRefs, NewRun};
+use crate::store::persistence::launch_repo::LaunchPersist as _;
 use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -72,7 +73,7 @@ impl FleetLaunchAdmission {
         let fleets = self.persist.fleet();
         match fleets.find_fleet_by_run(&self.run_id).await? {
             Some(fleet) => fleets.run_scope(&fleet, path).await,
-            None => fleets.scope_of_path(path).await,
+            None => Ok(self.persist.launch().run_scope_at(Some(path)).await?.into()),
         }
     }
 
@@ -88,12 +89,12 @@ impl FleetLaunchAdmission {
         let recorded = sqlx::query_file_scalar!(
             "src/store/persistence/fleet/lifecycle_sql/update_open_run.sql",
             run.run_id,
-            run.project_path,
+            run.project_path.is_some(),
+            scope.project_id,
+            scope.location_uuid,
             run.backend,
             run.workspace_ref,
             run.tab_ref,
-            scope.project_id,
-            scope.location_uuid,
         )
         .fetch_optional(&mut *self.transaction)
         .await?;

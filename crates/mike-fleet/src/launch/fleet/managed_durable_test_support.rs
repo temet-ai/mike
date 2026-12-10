@@ -27,6 +27,7 @@ pub async fn running_fleet(
             tab_ref: None,
         })
         .await?;
+    crate::store::persistence::test_support::seed_fleet_folder(persist, &def.repo).await?;
     let fleet = persist
         .fleet()
         .insert_fleet(&NewFleet {

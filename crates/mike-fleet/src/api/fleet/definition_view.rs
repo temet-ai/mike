@@ -14,7 +14,7 @@ use crate::launch::fleet::status::FleetStatus;
 use crate::launch::fleet::tell_digest::{SlotQueue, rows as digest_rows};
 use crate::launch::fleet::{FleetDefinition, definition::TaskDefinition};
 use crate::store::persistence::PersistError;
-use crate::store::persistence::fleet::{FleetHeaderRow, FleetRow};
+use crate::store::persistence::fleet::{FleetFolderError, FleetHeaderRow, FleetRow};
 
 #[derive(Debug, Serialize)]
 pub struct FleetView {
@@ -60,7 +60,7 @@ impl FleetView {
         Self {
             fleet: row.fleet_uuid,
             slug: row.slug.clone(),
-            project_path: row.project_path.clone(),
+            project_path: row.display_path.clone(),
             state: row.state.clone(),
             run_id: row.run_id.clone(),
             definition,
@@ -198,6 +198,17 @@ pub enum DefinitionError {
     Persistence(#[from] PersistError),
     #[error("the status of the fleet could not be assembled: {0}")]
     Status(String),
+    #[error("{0}")]
+    NotHere(String),
+}
+
+impl From<FleetFolderError> for DefinitionError {
+    fn from(error: FleetFolderError) -> Self {
+        match error {
+            FleetFolderError::Database { source, .. } => Self::Persistence(source),
+            other => Self::NotHere(other.to_string()),
+        }
+    }
 }
 
 impl DefinitionError {
@@ -214,6 +225,7 @@ impl DefinitionError {
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "persistence_unavailable"),
             Self::Persistence(_) => (StatusCode::INTERNAL_SERVER_ERROR, "persistence_failed"),
             Self::Status(_) => (StatusCode::INTERNAL_SERVER_ERROR, "status_failed"),
+            Self::NotHere(_) => (StatusCode::CONFLICT, "fleet_not_on_this_machine"),
         }
     }
 

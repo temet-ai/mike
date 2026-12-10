@@ -6,6 +6,7 @@ use crate::anthropic_fixtures;
 
 use anthropic_fixtures::{RequestBody, assistant_message, tool_use_block, user_message};
 use db_helpers::TestDb;
+use mike::store::test_support::{seed_project_once, seed_project_seen};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -18,14 +19,7 @@ struct SeededRequestContext {
 
 async fn seed_request_context(pool: &PgPool) -> anyhow::Result<SeededRequestContext> {
     let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('c7-fk-test', 'c7-fk-test', $1, $1)
-         RETURNING id",
-    )
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_seen(pool, "c7-fk-test", now, now).await?;
     let session_pk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions
             (session_uuid, project_id, first_seen, last_seen)
@@ -164,25 +158,7 @@ async fn seed_emitting_request_only_in_db(
     tool_name: &str,
 ) -> anyhow::Result<i64> {
     let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         SELECT $1, $1, $2, $2
-         WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_optional(pool)
-    .await?
-    .unwrap_or(0i64);
-    let project_id: i64 = if project_id == 0 {
-        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
-            .bind(project_path)
-            .fetch_one(pool)
-            .await?
-    } else {
-        project_id
-    };
+    let project_id = seed_project_once(pool, project_path).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

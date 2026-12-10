@@ -287,12 +287,8 @@ async fn repo_location_on_machine_finds_own_root_another_machines_path_and_no_lo
     let pool = svc.persist.pool();
     let linux_root = format!("/mnt/data/projects/repo-{}", uuid::Uuid::new_v4());
     let mac_root = format!("/Users/dawid/projects/repo-{}", uuid::Uuid::new_v4());
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&linux_root)
-    .fetch_one(pool)
-    .await?;
+    let project_id =
+        crate::store::persistence::test_support::seed_project(pool, &linux_root).await?;
     let (linux, mac, bare) = (
         uuid::Uuid::new_v4(),
         uuid::Uuid::new_v4(),

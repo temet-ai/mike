@@ -1,3 +1,4 @@
+use crate::test_db::seed_project_once;
 use mike::config::ProxyConfig;
 use mike::state::AppState;
 
@@ -38,24 +39,7 @@ pub(super) async fn insert_pending_request_aged(
     let session_id = session_id_for_request(request_id);
     let created_at = chrono::Utc::now() - age;
 
-    let project_id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects
-                 (project_path, display_name, first_seen, last_seen)
-             SELECT $1, $1, NOW(), NOW()
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM projects.projects WHERE project_path = $1
-             )
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind("/test/crash-recovery")
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, "/test/crash-recovery").await?;
 
     let session_pk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions

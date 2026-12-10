@@ -3,7 +3,7 @@ use chrono::Utc;
 use mike::store::persistence::reconstruct::{backfill_envelope_batch, strip_bulk_arrays};
 use mike::store::persistence::rehydrate::fetch_request_body_by_id;
 use mike::store::persistence::{messages, tools};
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project};
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 
@@ -21,12 +21,10 @@ async fn shared_pool() -> anyhow::Result<Option<PgPool>> {
 }
 
 async fn seed_request_row(pool: &PgPool) -> anyhow::Result<i64> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
+    let project_id = seed_project(
+        pool,
+        &format!("issue68-reconstruct-{}", uuid::Uuid::new_v4()),
     )
-    .bind(format!("issue68-reconstruct-{}", uuid::Uuid::new_v4()))
-    .fetch_one(pool)
     .await?;
     let session_fk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

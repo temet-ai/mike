@@ -366,6 +366,7 @@ async fn a_brief_note_is_an_event_in_the_change_record_only_while_the_toggle_is_
     registered_seats(&persist, &[coordinator(), seat]).await?;
     seed_project(persist.pool(), "/srv/project").await?;
     seed_run(&persist, &facts.run_id).await?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/srv/project").await?;
     let fleet = persist
         .fleet()
         .insert_fleet(&new_fleet("notes-events", "/srv/project"))

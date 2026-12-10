@@ -6,14 +6,14 @@ use uuid::Uuid;
 use super::seed::{seed_launch, seed_run, seed_session};
 use super::{fixture, new_fleet};
 use crate::store::persistence::mailbox::ThreadSummaryFilter;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 #[tokio::test]
 async fn fleet_comms_thread_collects_seat_mail_and_names_project_and_fleet() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project_id = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let project_id = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;
     let fleet = f

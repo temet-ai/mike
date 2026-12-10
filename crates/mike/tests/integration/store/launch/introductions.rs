@@ -292,6 +292,7 @@ async fn a_closed_first_seats_captured_result_is_readable_without_contacting_it(
 async fn results_endpoint(
     handle: &PersistHandle,
 ) -> anyhow::Result<(String, Uuid, tokio::task::JoinHandle<std::io::Result<()>>)> {
+    mike::store::persistence::test_support::seed_fleet_folder(handle, "/tmp/introductions").await?;
     let fleet = handle
         .fleet()
         .insert_fleet(&mike::store::persistence::fleet::NewFleet {

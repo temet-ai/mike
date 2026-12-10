@@ -27,8 +27,6 @@ pub struct FilterService {
     write_lock: Arc<Mutex<FilterWriteGuard>>,
 
     persist: PersistHandle,
-
-    unresolved: scope::UnresolvedScopeLog,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -59,7 +57,6 @@ impl FilterService {
             filter_config,
             write_lock,
             persist,
-            unresolved: scope::UnresolvedScopeLog::default(),
         });
 
         {
@@ -98,7 +95,7 @@ impl FilterService {
             style_override: body.style_override,
             title: normalize_title(body.title),
         };
-        scope::set_scope(&mut rule, project.as_ref());
+        scope::set_scope(&mut rule, project.as_ref(), self.persist.host_machine());
         rule.validate().map_err(FilterServiceError::Validation)?;
 
         {
@@ -146,7 +143,7 @@ impl FilterService {
             };
             let mut updated = existing.clone();
             apply_patch_fields(&mut updated, patch)?;
-            scope::apply_change(&mut updated, scope_change);
+            scope::apply_change(&mut updated, scope_change, self.persist.host_machine());
             updated.updated_at = Utc::now();
             updated.validate().map_err(FilterServiceError::Validation)?;
 
@@ -208,7 +205,6 @@ impl FilterService {
     }
 
     fn rebuild_arcswap(&self, mut new_rules: Vec<FilterRule>) {
-        self.unresolved.note(&new_rules);
         new_rules.sort_by(|a, b| {
             a.sort_order
                 .cmp(&b.sort_order)
@@ -219,9 +215,6 @@ impl FilterService {
     }
 
     async fn anchor_unreachable_warning(&self, rule: &FilterRule) -> Option<String> {
-        if scope::is_unresolved_scope(rule) {
-            return None;
-        }
         let request_id = self.latest_anchor_probe_request_id(rule).await?;
         let body = self.anchor_probe_body(rule, request_id).await?;
 

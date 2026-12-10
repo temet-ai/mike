@@ -27,18 +27,7 @@ pub fn unique(label: &str) -> String {
     format!("{label}-{}", Uuid::new_v4().simple())
 }
 
-pub async fn seed_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
-}
+pub use mike::store::test_support::seed_project;
 
 pub async fn seed_session(
     pool: &PgPool,

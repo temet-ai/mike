@@ -84,12 +84,12 @@ pub async fn seed_steerer_intervention(
     handle: &PersistHandle,
 ) -> anyhow::Result<(Uuid, i64, Uuid, String)> {
     let session = Uuid::new_v4();
+    let project_id = seed_project(handle.pool(), &format!("/tmp/rc-steerer-{session}")).await?;
     let session_id: i64 = sqlx::query_scalar(
-        "WITH p AS (INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id) \
-         INSERT INTO sessions.sessions(session_uuid, project_id) SELECT $2, id FROM p RETURNING id",
+        "INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2) RETURNING id",
     )
-    .bind(format!("/tmp/rc-steerer-{session}"))
     .bind(session)
+    .bind(project_id)
     .fetch_one(handle.pool())
     .await?;
     let cse_id = unique("cse_injection");

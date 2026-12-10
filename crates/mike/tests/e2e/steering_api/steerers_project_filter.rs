@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use mike::store::test_support::seed_project;
 use serde_json::Value;
 
 #[tokio::test]
@@ -15,18 +16,8 @@ async fn list_steerers_project_filter_includes_a_steerer_named_by_a_merged_proje
     let canonical_path = format!("/Users/rekey-test/projects/legacy-alias-{run_marker}/repo");
     let legacy_path = format!("projects/legacy-alias-{run_marker}/repo");
 
-    let legacy_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&legacy_path)
-    .fetch_one(&pool)
-    .await?;
-    let canonical_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&canonical_path)
-    .fetch_one(&pool)
-    .await?;
+    let legacy_id = seed_project(&pool, &legacy_path).await?;
+    let canonical_id = seed_project(&pool, &canonical_path).await?;
     sqlx::query("UPDATE projects.projects SET merged_into_id = $2 WHERE id = $1")
         .bind(legacy_id)
         .bind(canonical_id)

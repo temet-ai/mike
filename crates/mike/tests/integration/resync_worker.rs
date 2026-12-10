@@ -8,7 +8,7 @@ use mike::resync::worker::run_once;
 use mike::resync::{ResyncStatus, ResyncStatusHandle};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_named};
 
 async fn connect(url: &str) -> anyhow::Result<PgPool> {
     Ok(PgPoolOptions::new().max_connections(4).connect(url).await?)
@@ -32,12 +32,7 @@ async fn count(pool: &PgPool, table: &str) -> anyhow::Result<i64> {
 async fn seed_minimal_session(pool: &PgPool) -> anyhow::Result<String> {
     let session_uuid = "5e550000-0000-4000-8000-0000000000aa".to_string();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name)
-         VALUES ('/home/user/worker-demo', 'worker-demo') RETURNING id",
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_named(pool, "/home/user/worker-demo", "worker-demo").await?;
 
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, title, last_status)

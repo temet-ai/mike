@@ -76,14 +76,21 @@ impl PersistHandle {
     pub async fn unresolved_scope_rows(&self) -> Result<Vec<UnresolvedScopeRow>, PersistError> {
         Ok(sqlx::query_as!(
             UnresolvedScopeRow,
-            r#"SELECT 'rules.rules' AS "table_name!", id::text AS "row_key!", project_path AS "project_path!"
-                 FROM rules.rules WHERE project_id IS NULL AND project_path IS NOT NULL AND deleted_at IS NULL
-               UNION ALL
-               SELECT 'launch.fleets', fleet_uuid::text, project_path
-                 FROM launch.fleets WHERE project_id IS NULL
-               UNION ALL
-               SELECT 'launch.runs', run_id, project_path
-                 FROM launch.runs WHERE project_id IS NULL AND project_path IS NOT NULL
+            r#"SELECT x.table_name AS "table_name!", x.row_key AS "row_key!",
+                      COALESCE(x.row->>'project_path', '') AS "project_path!"
+                 FROM projects.retired_scoped_rows x
+               UNION
+               SELECT 'launch.fleets', f.fleet_uuid::text, ''
+                 FROM launch.fleets f
+                WHERE f.project_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM projects.retired_scoped_rows x
+                                   WHERE x.table_name = 'launch.fleets' AND x.row_key = f.fleet_uuid::text)
+               UNION
+               SELECT 'launch.runs', r.run_id, ''
+                 FROM launch.runs r
+                WHERE r.project_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM projects.retired_scoped_rows x
+                                   WHERE x.table_name = 'launch.runs' AND x.row_key = r.run_id)
                ORDER BY 1, 2"#,
         )
         .fetch_all(self.pool())

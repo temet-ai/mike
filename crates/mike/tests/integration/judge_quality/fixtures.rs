@@ -1,3 +1,4 @@
+use crate::test_db::seed_project_once;
 use chrono::DateTime;
 use chrono::Utc;
 use sqlx::PgPool;
@@ -10,16 +11,7 @@ pub(super) async fn bootstrap_project_session(
     let session_uuid = Uuid::new_v4().to_string();
     let now = Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         ON CONFLICT (project_path) DO UPDATE SET last_seen = EXCLUDED.last_seen
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, project_path).await?;
 
     let session_pk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

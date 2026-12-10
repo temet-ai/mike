@@ -170,12 +170,23 @@ impl Default for LaunchListFilter {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunRow {
     pub run_id: String,
-    pub project_path: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<i64>,
+    #[serde(default)]
+    pub location_uuid: Option<Uuid>,
+    #[serde(default, alias = "project_path")]
+    pub display_path: Option<String>,
     pub backend: String,
     pub workspace_ref: Option<String>,
     pub tab_ref: Option<String>,
     pub created_at: DateTime<Utc>,
     pub closed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunScope {
+    pub project_id: Option<i64>,
+    pub location_uuid: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

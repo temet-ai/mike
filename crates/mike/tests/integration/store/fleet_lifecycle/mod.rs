@@ -46,6 +46,7 @@ async fn starting(handle: &PersistHandle, run: Option<&str>) -> anyhow::Result<F
             })
             .await?;
     }
+    mike::store::persistence::test_support::seed_fleet_folder(handle, &path).await?;
     let row = handle
         .fleet()
         .insert_fleet(&NewFleet {

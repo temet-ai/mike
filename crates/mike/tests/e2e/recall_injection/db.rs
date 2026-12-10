@@ -1,4 +1,5 @@
 use mike::state::AppState;
+use mike::store::test_support::seed_project;
 use sqlx::PgPool;
 
 pub(super) async fn insert_lesson_with_topic(
@@ -28,14 +29,7 @@ pub(super) async fn insert_lesson_with_topic(
 }
 
 pub(super) async fn insert_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
+    seed_project(pool, project_path).await
 }
 
 pub(super) async fn locate_project_at(

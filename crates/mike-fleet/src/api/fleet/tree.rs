@@ -259,7 +259,7 @@ pub async fn commit_fleet(
     Json(request): Json<CommitRequest>,
 ) -> Result<Json<WithTail<CommitReport>>, DefinitionError> {
     let (row, def, run) = running(&state, &key).await?;
-    let def = on_its_checkout(state.persist(), &row, def).await;
+    let def = on_its_checkout(state.persist(), &row, def).await?;
     let verifier = Verifier {
         persist: state.persist(),
         run: &run,
@@ -295,7 +295,7 @@ pub async fn integrate_fleet(
     Path(key): Path<String>,
 ) -> Result<Json<IntegrateReport>, DefinitionError> {
     let (row, def, _) = running(&state, &key).await?;
-    let def = on_its_checkout(state.persist(), &row, def).await;
+    let def = on_its_checkout(state.persist(), &row, def).await?;
     Ok(Json(integrate(&def).await))
 }
 
@@ -303,11 +303,11 @@ pub async fn on_its_checkout(
     persist: Option<&PersistHandle>,
     row: &FleetRow,
     mut def: FleetDefinition,
-) -> FleetDefinition {
+) -> Result<FleetDefinition, DefinitionError> {
     if let Some(persist) = persist {
-        def.repo = persist.fleet().repo_folder(row, &def.repo).await;
+        def.repo = persist.fleet().repo_folder(row, &def.repo).await?;
     }
-    def
+    Ok(def)
 }
 
 #[cfg(test)]

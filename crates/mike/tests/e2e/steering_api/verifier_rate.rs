@@ -1,5 +1,6 @@
 use crate::db_helpers;
 use crate::db_helpers::ProxyWithDb;
+use mike::store::test_support::seed_project;
 use serde_json::Value;
 
 use super::support::{fire_request_and_get_id, mount_minimal_upstream, seed_intervention};
@@ -15,20 +16,12 @@ async fn seed_project_scoped_intervention(
     let trigger_request_id =
         fire_request_and_get_id(client, &env.proxy_url, &env.pool, session_uuid, prompt).await?;
 
-    sqlx::query(
-        "WITH proj AS (
-             INSERT INTO projects.projects (project_path, display_name)
-             VALUES ($2, $2)
-             RETURNING id
-         )
-         UPDATE sessions.sessions s
-            SET project_id = (SELECT id FROM proj)
-          WHERE s.session_uuid = $1::uuid",
-    )
-    .bind(session_uuid)
-    .bind(project_path)
-    .execute(&env.pool)
-    .await?;
+    let project_id = seed_project(&env.pool, project_path).await?;
+    sqlx::query("UPDATE sessions.sessions SET project_id = $2 WHERE session_uuid = $1::uuid")
+        .bind(session_uuid)
+        .bind(project_id)
+        .execute(&env.pool)
+        .await?;
 
     seed_intervention(&env.pool, session_uuid, trigger_request_id, anchor_text).await?;
     Ok(trigger_request_id)

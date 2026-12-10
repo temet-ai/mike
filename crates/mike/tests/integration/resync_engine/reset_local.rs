@@ -1,7 +1,7 @@
 use crate::test_db;
 
 use super::support::{connect, count};
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_named};
 
 #[tokio::test]
 async fn reset_local_seeded_synced_data_drops_rows_and_remigrates_to_same_version()
@@ -30,12 +30,7 @@ async fn reset_local_seeded_synced_data_drops_rows_and_remigrates_to_same_versio
 
 async fn seed_synced_rows(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     let pool = pool.clone();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name)
-         VALUES ('/home/user/reset-demo', 'reset-demo') RETURNING id",
-    )
-    .fetch_one(&pool)
-    .await?;
+    let project_id = seed_project_named(&pool, "/home/user/reset-demo", "reset-demo").await?;
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, title, last_status)
          VALUES (gen_random_uuid(), $1, 'reset session', 'complete') RETURNING id",

@@ -110,6 +110,7 @@ impl Fixture {
                 "B": {"seat": "worker-B", "session": producer.to_string(), "files": ["src/protocol.rs"]}
             }
         })).map_err(anyhow::Error::msg)?;
+        mike::store::persistence::test_support::seed_fleet_folder(&persist, &def.repo).await?;
         let row = persist
             .fleet()
             .insert_fleet(&NewFleet {

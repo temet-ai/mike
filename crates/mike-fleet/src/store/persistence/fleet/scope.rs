@@ -1,8 +1,16 @@
+use std::path::Path;
+
 use uuid::Uuid;
 
 use super::FleetRow;
 use crate::store::persistence::PersistError;
-use crate::store::persistence::project_state::Selection;
+use crate::store::persistence::launch::RunScope;
+use crate::store::persistence::launch_repo::LaunchPersist as _;
+use crate::store::persistence::project_state::write::AddedLocation;
+use crate::workspace::checkouts::project_or_new;
+use crate::workspace::git_repo::{RepoIdentity, repo_identity_bounded};
+
+pub use crate::store::persistence::launch::run_scope::same_root;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FleetScope {
@@ -17,97 +25,112 @@ impl FleetScope {
             location_uuid: row.location_uuid,
         }
     }
+
+    fn located(project_id: i64, location_uuid: Uuid) -> Self {
+        Self {
+            project_id: Some(project_id),
+            location_uuid: Some(location_uuid),
+        }
+    }
 }
 
-pub fn same_root(root: &str, path: &str) -> bool {
-    root.trim_end_matches('/') == path.trim_end_matches('/')
+impl From<RunScope> for FleetScope {
+    fn from(scope: RunScope) -> Self {
+        Self {
+            project_id: scope.project_id,
+            location_uuid: scope.location_uuid,
+        }
+    }
+}
+
+impl From<FleetScope> for RunScope {
+    fn from(scope: FleetScope) -> Self {
+        Self {
+            project_id: scope.project_id,
+            location_uuid: scope.location_uuid,
+        }
+    }
+}
+
+fn refused(folder: &str, why: &str) -> PersistError {
+    PersistError::UnknownProject(format!(
+        "mike will not define a fleet at {folder}: {why}. Define it at the root of a project's \
+         location on this machine (list_project_locations names them) or at the root of a git \
+         checkout."
+    ))
 }
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
-    pub async fn scope_of_path(self, path: &str) -> Result<FleetScope, PersistError> {
-        let host = self.host_machine();
-        if let Some(machine) = host
-            && let Some(located) = self.locate_path(machine, path).await?
-        {
-            return Ok(FleetScope {
-                project_id: Some(located.project_id),
-                location_uuid: same_root(&located.root_path, path).then_some(located.location_uuid),
-            });
-        }
-        match self.select_project_id(path, host).await {
-            Ok(id) => Ok(FleetScope {
-                project_id: Some(id),
-                location_uuid: None,
-            }),
-            Err(Selection::Db(error)) => Err(error),
-            Err(_) => Ok(FleetScope::default()),
-        }
-    }
-
-    pub async fn location_root_on(
-        self,
-        location: Option<Uuid>,
-        machine: Uuid,
-    ) -> Result<Option<String>, PersistError> {
-        let Some(location) = location else {
-            return Ok(None);
+    pub async fn scope_of_path(self, folder: &str) -> Result<FleetScope, PersistError> {
+        let Some(machine) = self.host_machine() else {
+            return Err(refused(folder, "this mike has not joined its machine"));
         };
-        Ok(sqlx::query_scalar!(
-            "SELECT root_path FROM projects.locations
-              WHERE location_uuid = $1 AND machine_uuid = $2 AND gone_at IS NULL",
-            location,
-            machine,
-        )
-        .fetch_optional(&self.pool)
-        .await?)
-    }
-
-    async fn resolve_checkout(
-        self,
-        location: Option<Uuid>,
-        stored: &str,
-    ) -> Result<Option<String>, PersistError> {
-        let Some(host) = self.host_machine() else {
-            return Ok(None);
-        };
-        if let Some(root) = self.location_root_on(location, host).await? {
-            return Ok(Some(root));
-        }
-        Ok(self
-            .locate_path(host, stored)
+        if let Some(located) = self
+            .locate_path(machine, folder)
             .await?
-            .filter(|located| same_root(&located.root_path, stored))
-            .map(|located| located.root_path))
-    }
-
-    pub async fn checkout_folder(self, location: Option<Uuid>, stored: &str) -> String {
-        match self.resolve_checkout(location, stored).await {
-            Ok(Some(folder)) => folder,
-            Ok(None) => stored.to_string(),
-            Err(error) => {
-                tracing::warn!(path = %stored, error = %error, "mike could not read the fleet's checkout location; using its stored path");
-                stored.to_string()
-            }
+            .filter(|located| same_root(&located.root_path, folder))
+        {
+            return Ok(FleetScope::located(
+                located.project_id,
+                located.location_uuid,
+            ));
         }
-    }
-
-    pub async fn fleet_folder(self, row: &FleetRow) -> String {
-        self.checkout_folder(row.location_uuid, &row.project_path)
+        let identity = repo_identity_bounded(Path::new(folder))
             .await
+            .filter(|identity| same_root(&identity.checkout_root.to_string_lossy(), folder));
+        let Some(identity) = identity else {
+            return Err(refused(
+                folder,
+                "it is no project's location on this machine and not the root of a git checkout",
+            ));
+        };
+        self.add_checkout_location(machine, folder, &identity).await
     }
 
-    pub async fn repo_folder(self, row: &FleetRow, repo: &str) -> String {
-        let location = row
-            .location_uuid
-            .filter(|_| same_root(repo, &row.project_path));
-        self.checkout_folder(location, repo).await
+    async fn add_checkout_location(
+        self,
+        machine: Uuid,
+        folder: &str,
+        identity: &RepoIdentity,
+    ) -> Result<FleetScope, PersistError> {
+        let Some(project) = project_or_new(&self, machine, identity).await? else {
+            return Err(refused(
+                folder,
+                "it is a git checkout, but no project holds its main checkout or its origin, and \
+                 it has no origin to make a project from",
+            ));
+        };
+        let root = identity.checkout_root.to_string_lossy();
+        let location = match self.add_location(project, machine, &root).await? {
+            AddedLocation::Added(location) | AddedLocation::Existing(location) => location,
+            AddedLocation::TransientRefused => {
+                return Err(refused(
+                    folder,
+                    "it is a temporary folder, never a location",
+                ));
+            }
+            AddedLocation::HeldByOtherProject => {
+                return Err(refused(
+                    folder,
+                    "another project holds a location at this folder",
+                ));
+            }
+        };
+        if let Some(origin) = identity.origin_url.as_deref() {
+            self.set_location_origin(location, origin).await?;
+        }
+        let project = self
+            .locate_path(machine, &root)
+            .await?
+            .map_or(project, |located| located.project_id);
+        Ok(FleetScope::located(project, location))
     }
 
     pub async fn run_scope(self, fleet: &FleetRow, path: &str) -> Result<FleetScope, PersistError> {
-        if same_root(&fleet.project_path, path) {
+        if fleet.location_uuid.is_some() && same_root(&fleet.display_path, path) {
             return Ok(FleetScope::of(fleet));
         }
-        let scope = self.scope_of_path(path).await?;
+        let scope = self.launch().run_scope_at(Some(path)).await?;
         Ok(FleetScope {
             project_id: scope.project_id.or(fleet.project_id),
             location_uuid: scope.location_uuid,

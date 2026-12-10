@@ -134,6 +134,7 @@ async fn fixture(replace: bool) -> anyhow::Result<Option<Fixture>> {
     if replace {
         current.tasks.entry("A".into()).or_default().session = Some(successor.to_string());
     }
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, &repo).await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {
