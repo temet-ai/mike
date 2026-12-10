@@ -33,7 +33,9 @@
 	]}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => expect(canvas.getByText('/mnt/data/projects/temet/temet-proxy')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(canvas.getByText('/mnt/data/projects/temet/temet-proxy')).toBeInTheDocument()
+		);
 		await expect(canvas.getAllByText('main').length).toBeGreaterThan(0);
 	}}
 >

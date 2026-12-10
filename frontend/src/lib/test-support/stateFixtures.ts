@@ -73,7 +73,13 @@ export const SESSION_STATE: SessionState = {
 				route: 'recall',
 				held_at: '2026-12-10T08:40:00Z'
 			},
-			{ lesson_id: 3863, topic: null, revision: 1, route: 'session_start', held_at: '2026-12-10T08:15:30Z' }
+			{
+				lesson_id: 3863,
+				topic: null,
+				revision: 1,
+				route: 'session_start',
+				held_at: '2026-12-10T08:15:30Z'
+			}
 		],
 		lessons_decided_in_context: 5,
 		client_stages: ['memory', 'skills'],
@@ -268,7 +274,8 @@ export const MIKE_STATE_DEGRADED: MikeState = {
 			state: 'degraded',
 			affects_sessions: true,
 			known: true,
-			detail: 'The embedding endpoint at 192.168.1.20:11434 did not answer; recall falls back to keywords.',
+			detail:
+				'The embedding endpoint at 192.168.1.20:11434 did not answer; recall falls back to keywords.',
 			fix: 'Start Ollama on the embedding host, or choose another endpoint on the embedding settings page.',
 			observed_at: T
 		}
@@ -297,8 +304,18 @@ function files(kind: InstructionKind, prefix: string, n: number): InstructionFil
 }
 
 const OMIT_FILES: InstructionFile[] = [
-	{ rel_path: 'CLAUDE.md', kind: 'claude_md', sha256: 'c1a2b3c4d5e6f708192a3b4c5d6e7f80', bytes: 5120 },
-	{ rel_path: 'AGENTS.md', kind: 'agents_md', sha256: 'a9b8c7d6e5f40312213a4b5c6d7e8f91', bytes: 14800 },
+	{
+		rel_path: 'CLAUDE.md',
+		kind: 'claude_md',
+		sha256: 'c1a2b3c4d5e6f708192a3b4c5d6e7f80',
+		bytes: 5120
+	},
+	{
+		rel_path: 'AGENTS.md',
+		kind: 'agents_md',
+		sha256: 'a9b8c7d6e5f40312213a4b5c6d7e8f91',
+		bytes: 14800
+	},
 	...files('rule', '.claude/rules/rule-', 12),
 	...files('agent', '.claude/agents/agent-', 14),
 	...files('skill', '.claude/skills/skill-', 9)
@@ -333,7 +350,9 @@ export const PROJECT_STATE: ProjectState = {
 				gone_at: null,
 				holds_projects: true,
 				default_branch: 'main',
-				instruction_files: OMIT_FILES.filter((f) => f.kind === 'claude_md' || f.kind === 'agents_md')
+				instruction_files: OMIT_FILES.filter(
+					(f) => f.kind === 'claude_md' || f.kind === 'agents_md'
+				)
 			},
 			{
 				location_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a13',

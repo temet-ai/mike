@@ -60,10 +60,7 @@
 	function entries(m: MachineNow) {
 		return Object.entries(m.capabilities)
 			.map(([key, state]) => ({ key, name: capabilityName(key), state }))
-			.sort(
-				(a, b) =>
-					Number(a.state.ok) - Number(b.state.ok) || a.name.localeCompare(b.name)
-			);
+			.sort((a, b) => Number(a.state.ok) - Number(b.state.ok) || a.name.localeCompare(b.name));
 	}
 
 	function failed(m: MachineNow) {
@@ -141,8 +138,10 @@
 								? `commit ${m.build_sha}, not the build most machines run`
 								: `commit ${m.build_sha}`}
 							target="_blank"
-							rel="noopener noreferrer">{m.build_version}</a
+							rel="noopener noreferrer"
 						>
+							{m.build_version}
+						</a>
 					{:else if m.build_version}
 						<span class="mt-mono">{m.build_version}</span>
 					{:else}
@@ -191,7 +190,9 @@
 												<li>
 													<StatusMark tone="danger" icon={CircleX} label="failed" />
 													<span class="mt-mono">{c.name}</span>
-													{#if c.state.detail}<span class="mt-detail-text">— {c.state.detail}</span>{/if}
+													{#if c.state.detail}<span class="mt-detail-text">
+															— {c.state.detail}
+														</span>{/if}
 													<span class="mt-dim">since {formatClockAbsolute(c.state.since)}</span>
 												</li>
 											{/each}
@@ -202,9 +203,9 @@
 											<span class="mt-dim mt-ok-label">OK</span>
 											<span class="mt-mono mt-ok-names">
 												{#each okList as c, i (c.key)}
-													<span title={`since ${formatClockAbsolute(c.state.since)}`}
-														>{c.name}{i < okList.length - 1 ? ',' : ''}</span
-													>{' '}
+													<span title={`since ${formatClockAbsolute(c.state.since)}`}>
+														{c.name}{i < okList.length - 1 ? ',' : ''}
+													</span>{' '}
 												{/each}
 											</span>
 										</div>

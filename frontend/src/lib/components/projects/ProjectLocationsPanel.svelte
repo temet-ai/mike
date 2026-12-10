@@ -206,7 +206,6 @@
 				onRetry={() => void load(selector)}
 			/>
 		{:else if data}
-
 			{#if locations.length === 0}
 				<FilteredEmptyState
 					icon={FolderTree}
@@ -241,12 +240,16 @@
 									{#if parent}<div class="pl-dim pl-parent">inside {parent}</div>{/if}
 								</DataTable.DataTableCell>
 								<DataTable.DataTableCell mono tone={gone ? 'quiet' : undefined}>
-									{#if gone}gone {formatClockAbsolute(l.gone_at)}{:else if l.default_branch}{l.default_branch}{:else}<span
-											class="pl-none">—</span
-										>{/if}
+									{#if gone}gone {formatClockAbsolute(
+											l.gone_at
+										)}{:else if l.default_branch}{l.default_branch}{:else}<span class="pl-none">
+											—
+										</span>{/if}
 								</DataTable.DataTableCell>
 								<DataTable.DataTableCell align="end" mono tone={gone ? 'quiet' : undefined}>
-									{counts.sessions}{#if counts.live > 0}<span class="pl-dim pl-live">({counts.live} live)</span>{/if}
+									{counts.sessions}{#if counts.live > 0}<span class="pl-dim pl-live">
+											({counts.live} live)
+										</span>{/if}
 								</DataTable.DataTableCell>
 								<DataTable.DataTableCell tone={gone ? 'quiet' : undefined}>
 									{#if fileSummary(l)}{fileSummary(l)}{:else}<span class="pl-none">—</span>{/if}
@@ -274,7 +277,9 @@
 											{/each}
 											{#each filesByKind(l).filter((g) => g.kind !== 'claude_md' && g.kind !== 'agents_md') as group (group.kind)}
 												<div class="pl-file-group">
-													<div class="panel-subhd">{KIND_LABEL[group.kind]} ({group.files.length})</div>
+													<div class="panel-subhd">
+														{KIND_LABEL[group.kind]} ({group.files.length})
+													</div>
 													<ul>
 														{#each group.files as f (f.rel_path)}
 															<li>
@@ -306,7 +311,9 @@
 							<dd>
 								{#if check}
 									<code class="pl-code">{check.command}</code>
-									<span class="pl-dim">{check.set_by === 'operator' ? 'set by you' : 'set by a fleet'}</span>
+									<span class="pl-dim">
+										{check.set_by === 'operator' ? 'set by you' : 'set by a fleet'}
+									</span>
 								{:else}
 									<span class="pl-none">Not set</span>
 								{/if}

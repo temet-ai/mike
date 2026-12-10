@@ -110,7 +110,9 @@
 	];
 
 	const oldestFirst = $derived(
-		data ? [...data.contexts].sort((a, b) => a.began_at.localeCompare(b.began_at) || a.id - b.id) : []
+		data
+			? [...data.contexts].sort((a, b) => a.began_at.localeCompare(b.began_at) || a.id - b.id)
+			: []
 	);
 	const contextNumber = $derived(
 		data?.context ? oldestFirst.findIndex((c) => c.id === data!.context!.id) + 1 : 0
@@ -207,17 +209,23 @@
 							</dd>
 							<dt>Model</dt>
 							<dd>
-								{#if s.model}<span class="ssp-mono">{s.model}</span>{:else}<span class="ssp-none"
-										>—</span
-									>{/if}
+								{#if s.model}<span class="ssp-mono">{s.model}</span>{:else}<span class="ssp-none">
+										—
+									</span>{/if}
 							</dd>
 							<dt>Permission mode</dt>
-							<dd>{#if s.permission_mode}{s.permission_mode}{:else}<span class="ssp-none">—</span>{/if}</dd>
+							<dd>
+								{#if s.permission_mode}{s.permission_mode}{:else}<span class="ssp-none">
+										—
+									</span>{/if}
+							</dd>
 							<dt>Context window</dt>
 							<dd>
 								{#if s.context_window !== null}{formatCount(s.context_window)} tokens{:else}<span
-										class="ssp-none">—</span
-									>{/if}
+										class="ssp-none"
+									>
+										—
+									</span>{/if}
 							</dd>
 							{#if s.parent_session_uuid}
 								<dt>Parent</dt>
@@ -263,8 +271,9 @@
 								<ol class="ssp-contexts">
 									{#each oldestFirst as c, i (c.id)}
 										<li class:ssp-current={c.id === data.context.id}>
-											{i + 1}  {formatClockAbsolute(c.began_at)}  {CAUSE_SHORT[c.cause] ??
-												c.cause}
+											{i + 1}
+											{formatClockAbsolute(c.began_at)}
+											{CAUSE_SHORT[c.cause] ?? c.cause}
 										</li>
 									{/each}
 								</ol>
@@ -285,11 +294,13 @@
 						<dl class="ssp-facts">
 							<dt>Model calls</dt>
 							<dd>
-								<span class="ssp-mono" class:ssp-warn={overCap}
-									>{data.actors.calls_24h} of {data.actors.daily_call_cap}</span
-								>
+								<span class="ssp-mono" class:ssp-warn={overCap}>
+									{data.actors.calls_24h} of {data.actors.daily_call_cap}
+								</span>
 								{#if actors.length}
-									<span class="ssp-dim">{actors.map((a) => `${a.name} ${a.count}`).join(' · ')}</span>
+									<span class="ssp-dim">
+										{actors.map((a) => `${a.name} ${a.count}`).join(' · ')}
+									</span>
 								{/if}
 							</dd>
 							<dt>Steers</dt>
@@ -326,7 +337,9 @@
 													{CARRIED[b.carrier] ?? b.carrier}
 												{/if}
 											</DataTable.DataTableCell>
-											<DataTable.DataTableCell align="end" mono>{formatCount(b.blocks)}</DataTable.DataTableCell>
+											<DataTable.DataTableCell align="end" mono>
+												{formatCount(b.blocks)}
+											</DataTable.DataTableCell>
 											<DataTable.DataTableCell align="end" mono>
 												<span class={b.repeats > 0 ? 'ssp-warn' : 'ssp-none'}>{b.repeats}</span>
 											</DataTable.DataTableCell>
@@ -346,12 +359,13 @@
 										<a
 											class="ssp-link ssp-mono"
 											href={resolveAppPath(`/sessions/improvement/lessons/${l.lesson_id}`)}
-											>#{l.lesson_id}</a
 										>
+											#{l.lesson_id}
+										</a>
 										<span class="ssp-mono">{l.topic ?? '—'}</span>
-										<span class="ssp-dim"
-											>rev {l.revision ?? '—'} · {l.route} · {formatClockAbsolute(l.held_at)}</span
-										>
+										<span class="ssp-dim">
+											rev {l.revision ?? '—'} · {l.route} · {formatClockAbsolute(l.held_at)}
+										</span>
 									</li>
 								{/each}
 							</ul>
@@ -363,9 +377,9 @@
 						<dl class="ssp-facts">
 							<dt>Client stages</dt>
 							<dd class="ssp-mono">
-								{#if data.holds.client_stages.length}{data.holds.client_stages.join(', ')}{:else}<span
-										class="ssp-none">None</span
-									>{/if}
+								{#if data.holds.client_stages.length}{data.holds.client_stages.join(
+										', '
+									)}{:else}<span class="ssp-none">None</span>{/if}
 							</dd>
 							<dt>Memos</dt>
 							<dd class="ssp-memos">

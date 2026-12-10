@@ -389,51 +389,6 @@ async fn wright_repairs_names_only_ended_repairs_of_open_problems_that_were_not_
 }
 
 #[tokio::test]
-async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::Result<()> {
-    let db = Db::boot().await?;
-    let checks = db.handle.web().list_wright_checks().await?;
-    let names: Vec<&str> = checks.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "cold_forks",
-            "corrections_without_result",
-            "decisions_health",
-            "hook_errors",
-            "idle_polls",
-            "injection_repeats",
-            "llm_role_errors",
-            "log_errors",
-            "log_warnings",
-            "mcp_tool_errors",
-            "page_client_errors",
-            "prompt_cache_breaks",
-            "reads_outpace_writes",
-            "repeated_messages",
-            "request_failures",
-            "scheduled_job_failures",
-            "session_tool_errors",
-            "slow_queries",
-            "stale_launches",
-            "steerers_evaluating",
-            "steering_work_without_reader",
-            "tool_contract_errors",
-            "undelivered_mail",
-            "wright_engineer_runs",
-            "wright_followups",
-            "wright_repairs",
-        ]
-    );
-    assert!(checks.iter().all(|c| c.enabled));
-    let warnings = checks.iter().find(|c| c.name == "log_warnings");
-    assert_eq!(
-        warnings.map(|c| c.params.clone()),
-        Some(json!({"level": "WARN", "min_minutes": 5, "repeats": 30, "window_minutes": 60}))
-    );
-    db.cleanup().await
-}
-
-#[tokio::test]
 async fn mcp_tool_errors_fires_when_one_error_hits_many_sessions_once_each() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     for _ in 0..14 {

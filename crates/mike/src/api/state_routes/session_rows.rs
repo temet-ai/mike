@@ -212,7 +212,7 @@ pub(crate) async fn last_judged(pool: &PgPool, session_id: i64) -> sqlx::Result<
            ORDER BY as_of DESC LIMIT 1)
          UNION ALL
          (SELECT 'session_judge', judged_at, NULL::bigint
-            FROM session_judges.verdicts WHERE session_id = $1
+            FROM session_judges.verdicts WHERE session_id = $1 AND mode = 'live'
            ORDER BY judged_at DESC LIMIT 1)",
     )
     .bind(session_id)

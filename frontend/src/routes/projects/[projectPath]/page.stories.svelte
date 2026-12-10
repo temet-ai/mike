@@ -200,7 +200,9 @@
 		const locationsPanel = canvasElement.querySelector(
 			'[data-slot="project-locations-panel"]'
 		) as HTMLElement;
-		await waitFor(() => expect(within(locationsPanel).getByText('Check commands')).toBeInTheDocument());
+		await waitFor(() =>
+			expect(within(locationsPanel).getByText('Check commands')).toBeInTheDocument()
+		);
 		await expect(flush.contains(locationsPanel)).toBe(true);
 		await expect(flush.firstElementChild?.contains(locationsPanel)).toBe(true);
 		await expect(flush.contains(sessionsPanel)).toBe(true);
