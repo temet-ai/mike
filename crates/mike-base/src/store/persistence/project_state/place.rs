@@ -352,6 +352,12 @@ pub async fn move_session(
     {
         return Ok(false);
     }
+    if let Some(location) = winner {
+        crate::store::persistence::session_tree::place::take_location_machine(
+            tx, session_id, location,
+        )
+        .await?;
+    }
     sqlx::query!(
         "UPDATE sessions.sessions SET location_uuid = $2, project_id = $3, project_resolution = $4
           WHERE id = $1",
@@ -362,7 +368,6 @@ pub async fn move_session(
     )
     .execute(&mut **tx)
     .await?;
-    crate::store::persistence::session_tree::place::follow_location_machine(tx, session_id).await?;
     if locked.project_id != project_id {
         repoint_requests(tx, session_id, project_id).await?;
         repoint_project_copies(tx, session_id, project_id).await?;
