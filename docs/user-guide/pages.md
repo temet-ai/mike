@@ -2,7 +2,7 @@
 
 Use this directory to find the guide for the screen or command in front of you. The web UI lives at <http://localhost:9990>; each row gives the menu entry, the route to type after that address and the guide page that explains it.
 
-New to mike? Start with [Capture your first session](quickstart.md), then [get around the web UI](web-ui.md).
+New to mike? [Choose your client and check the build](install.md#choose-your-client-first). Then follow the [Claude Code quickstart](quickstart.md) or [Codex setup and first capture](codex.md#connect-codex), and [get around the web UI](web-ui.md).
 
 ## The web UI
 
