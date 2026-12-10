@@ -82,6 +82,7 @@ run_script_tests() {
     phase "Deploy and heavy build decisions" "$SCRIPT_DIR/test-deploy-build" &&    phase "Deploy migration guard" "$SCRIPT_DIR/test-migration-guard" &&
     phase "ha deploy and swap" "$SCRIPT_DIR/test-ha-deploy" &&
     phase "Deploy machine-state wait" "$SCRIPT_DIR/test-deploy-machine-wait" &&
+    phase "Deploy to every machine" "$SCRIPT_DIR/test-deploy-everywhere" &&
     phase "Build sweep" "$SCRIPT_DIR/test-cargo-target-sweep" &&
     phase "Leftover sweep" "$SCRIPT_DIR/test-leftover-sweep" &&
     phase "User guide checker" "$SCRIPT_DIR/test-check-user-guide" &&
