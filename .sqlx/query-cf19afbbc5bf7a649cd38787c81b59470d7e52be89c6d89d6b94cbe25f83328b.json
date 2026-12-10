@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE requests.requests r\n         SET status_id        = st.id,\n             completed_at     = $3,\n             operator_turn_id = COALESCE($4, r.operator_turn_id)\n        FROM requests.statuses st\n       WHERE st.code = $2\n         AND r.id    = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf19afbbc5bf7a649cd38787c81b59470d7e52be89c6d89d6b94cbe25f83328b"
+}

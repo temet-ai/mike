@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.operator_turns (\n            session_id, project_id,\n            start_request_id,\n            end_request_id,\n            user_prompt,\n            opened_by,\n            subject_command,\n            subject_agent\n         )\n         SELECT $1, $2, $3, $3, $4::text, $5,\n                NULLIF(substring($4::text FROM '^\\s*(/[A-Za-z0-9][A-Za-z0-9_:-]*)'), ''),\n                COALESCE((SELECT r.subagent_persona FROM requests.requests r WHERE r.id = $3), 'main')\n         WHERE NOT EXISTS (\n             SELECT 1 FROM memory.operator_turns\n             WHERE session_id = $1 AND closed_at IS NULL\n         )\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f664a421d83ffc28aadac88db090c22d8be528aad8a0028b97c7988ca8e9a398"
+}

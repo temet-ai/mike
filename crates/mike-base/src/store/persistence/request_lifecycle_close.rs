@@ -155,9 +155,12 @@ async fn open_replacement_turn(
         "INSERT INTO memory.operator_turns (
             session_id, project_id,
             start_request_id, end_request_id,
-            user_prompt, opened_by
+            user_prompt, opened_by,
+            subject_command, subject_agent
          )
-         SELECT r.session_id, r.project_id, r.id, r.id, r.human_prompt, $2
+         SELECT r.session_id, r.project_id, r.id, r.id, r.human_prompt, $2,
+                NULLIF(substring(r.human_prompt FROM '^\\s*(/[A-Za-z0-9][A-Za-z0-9_:-]*)'), ''),
+                COALESCE(r.subagent_persona, 'main')
            FROM requests.requests r
           WHERE r.id = $1
             AND NOT EXISTS (
@@ -187,7 +190,6 @@ async fn stamp_turn_membership_on_abort(
         )
         .execute(&mut **tx)
         .await?;
-        turn_lifecycle::attribute_turn_subject(tx, turn_id).await?;
     } else if let Some(turn_id) = aborted_turn_id {
         sqlx::query!(
             "UPDATE requests.requests SET operator_turn_id = $1 WHERE id = $2",

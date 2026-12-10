@@ -11,17 +11,20 @@ async fn update_request_status_and_error(
     tx: &mut sqlx::PgConnection,
     prep: &SnapshotPrep,
     completed_at: Option<chrono::DateTime<chrono::Utc>>,
+    joined_turn_id: Option<i64>,
 ) -> Result<(), PersistError> {
     sqlx::query!(
         "UPDATE requests.requests r
-         SET status_id    = st.id,
-             completed_at = $3
+         SET status_id        = st.id,
+             completed_at     = $3,
+             operator_turn_id = COALESCE($4, r.operator_turn_id)
         FROM requests.statuses st
        WHERE st.code = $2
          AND r.id    = $1",
         prep.request_id,
         prep.status_code,
         completed_at,
+        joined_turn_id,
     )
     .execute(&mut *tx)
     .await?;
@@ -160,6 +163,34 @@ async fn insert_request_diagnostics(
     Ok(())
 }
 
+async fn complete_request_in_turn(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    req: &InterceptedRequest,
+    prep: &SnapshotPrep,
+    (session_db_id, project_id): (i64, i64),
+    request_db_id: Option<i64>,
+) -> Result<Option<i64>, PersistError> {
+    let lifecycle = match request_db_id {
+        Some(request_db_id) => {
+            let ctx = TurnLifecycleCtx {
+                session_db_id,
+                project_id,
+                request_db_id,
+                disposition: turn_lifecycle::disposition_for_request(req),
+                human_prompt: req.human_prompt.clone(),
+                is_streaming: req.is_streaming,
+                inherits_turn: super::agent_instance_capture::inherits_dispatch_turn(req),
+                has_agent_id: req.claude_code_agent_id.is_some(),
+            };
+            turn_lifecycle::apply_operator_turn_lifecycle(tx, &ctx, req.response_body.as_deref())
+                .await?
+        }
+        None => turn_lifecycle::TurnLifecycleOutcome::default(),
+    };
+    update_request_status_and_error(tx, prep, req.completed_at, lifecycle.joined_turn_id).await?;
+    Ok(lifecycle.closed_turn_id)
+}
+
 impl PersistHandle {
     pub async fn resolve_title_for_snapshot(
         &self,
@@ -282,7 +313,6 @@ impl PersistHandle {
 
             let (session_db_id, project_id) = admit(&mut tx, &sighting).await?.ids();
 
-            update_request_status_and_error(&mut tx, &prep, req.completed_at).await?;
             let stream_blocks_gapped = check_stream_blocks_gapped(
                 &mut tx,
                 prep.request_id,
@@ -319,28 +349,14 @@ impl PersistHandle {
                 insert_request_diagnostics(&mut tx, request_db_id, &prep.diagnostics).await?;
             }
 
-            let disposition = turn_lifecycle::disposition_for_request(req);
-            let closed_turn_id = match request_db_id {
-                Some(request_db_id) => {
-                    let ctx = TurnLifecycleCtx {
-                        session_db_id,
-                        project_id,
-                        request_db_id,
-                        disposition,
-                        human_prompt: req.human_prompt.clone(),
-                        is_streaming: req.is_streaming,
-                        inherits_turn: super::agent_instance_capture::inherits_dispatch_turn(req),
-                        has_agent_id: req.claude_code_agent_id.is_some(),
-                    };
-                    turn_lifecycle::apply_operator_turn_lifecycle(
-                        &mut tx,
-                        &ctx,
-                        req.response_body.as_deref(),
-                    )
-                    .await?
-                }
-                None => None,
-            };
+            let closed_turn_id = complete_request_in_turn(
+                &mut tx,
+                req,
+                &prep,
+                (session_db_id, project_id),
+                request_db_id,
+            )
+            .await?;
 
             tx.commit().await?;
             self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
