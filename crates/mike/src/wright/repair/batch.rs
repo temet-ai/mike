@@ -69,14 +69,16 @@ where
         return Ok(None);
     }
     let branch = batch_branch(today);
-    let path = ctx.repo.batch_dir(today);
+    let shared = ctx.repo.batch_dir();
     let row = web
-        .ensure_wright_fix_batch(today, &branch, &path.display().to_string(), ctx.machine)
+        .ensure_wright_fix_batch(today, &branch, &shared.display().to_string(), ctx.machine)
         .await?;
     if row.state != batch_states::OPEN {
         return Ok(None);
     }
-    match worktree::open_batch(&ctx.runner, &ctx.repo, &path, &branch, &row.branch).await {
+    // A batch opened before the batches shared one worktree keeps its own folder.
+    let path = Path::new(&row.worktree);
+    match worktree::open_batch(&ctx.runner, &ctx.repo, path, &branch, &row.branch).await {
         Ok(_) => Ok(Some(row)),
         Err(reason) => {
             tracing::warn!(batch = row.id, %reason, "wright repair: today's batch worktree could not be opened");
