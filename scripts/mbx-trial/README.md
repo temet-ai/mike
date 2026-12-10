@@ -38,7 +38,14 @@ With `MIKE_BUILD_CACHE=mbx`:
   `/mnt/data/mbx-trial/bin/mbx`; a clear error when none exists);
 - `CARGO_TARGET_DIR` must name the build directory. `target` and
   `target/fleet-check` are refused, because plain cargo builds there;
-- mbx's store is `MBX_CACHE_DIR`, default `~/.cache/mike-mbx`;
+- mbx's store is `MBX_CACHE_DIR`, default `~/.cache/mike-mbx` when that is on the
+  checkout's filesystem, else `.mbx-store` in the main checkout (`cx_mbx_store_dir`).
+  mbx restores by hard link or clone only within one filesystem; across two it copies
+  every byte, so each build directory became a full copy of its build;
+- a session builds in `target/mbx-<session>`, and each build removes the `mbx-*`
+  directories beside its own in which nothing changed for six hours
+  (`CX_MBX_SLOT_MAX_AGE_MIN`, default 360; `mbx-deploy*` stay), so a worktree that
+  many sessions worked in keeps one build per live session;
 - sccache and `RUSTC_WRAPPER` are off, and the lld `--config` arguments cx adds
   for plain cargo are not passed;
 - `MBX_TARGET_VIEWS=0` and `MBX_TARGET_SEED=0` are set, so mbx never moves,

@@ -4,6 +4,8 @@
 # Rust build artifacts
 /target/
 /.target-private/
+# mbx's store when ~/.cache is on another filesystem (cx_mbx_store_dir)
+/.mbx-store/
 **/*.rs.bk
 
 # scripts/release.sh output — packaged tarballs + checksums, regenerated per release.
