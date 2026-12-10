@@ -98,7 +98,10 @@ impl Fixture {
 
     async fn source_of(&self, source: Uuid) -> anyhow::Result<Option<(Uuid, String)>> {
         Ok(sqlx::query_as(
-            "SELECT location_uuid, root_path FROM memory.knowledge_sources WHERE source_uuid = $1",
+            "SELECT s.location_uuid, r.effective_root
+               FROM memory.knowledge_sources s
+               JOIN memory.knowledge_source_roots r USING (source_uuid)
+              WHERE s.source_uuid = $1",
         )
         .bind(source)
         .fetch_optional(self.handle.pool())
@@ -167,7 +170,7 @@ async fn move_location_onto_existing_row_merges_it_into_the_moving_location() ->
     assert_eq!(f.session_location(moved_session).await?, Some(old));
     assert_eq!(
         f.source_of(old_skills).await?,
-        Some((old, "/work/old/.claude/skills".to_owned()))
+        Some((old, "/work/new/.claude/skills".to_owned()))
     );
     assert_eq!(f.source_of(new_skills).await?, None);
     assert_eq!(

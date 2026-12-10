@@ -68,7 +68,7 @@ async fn seed_scoped_rows(handle: &PersistHandle, project: i64) -> anyhow::Resul
          ), run AS (
            INSERT INTO launch.runs (run_id, backend, project_id) VALUES ('merge-run', 'test', $1)
          )
-         INSERT INTO launch.fleets (slug, project_path, project_id) VALUES ('merge-fleet', '/src/wt', $1)",
+         INSERT INTO launch.fleets (slug, project_id) VALUES ('merge-fleet', $1)",
     )
     .bind(project)
     .execute(handle.pool())

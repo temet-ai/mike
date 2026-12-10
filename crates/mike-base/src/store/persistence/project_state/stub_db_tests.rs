@@ -111,7 +111,7 @@ const REFERENCES: [(&str, &str); 7] = [
     ),
     (
         "launch.fleets",
-        "INSERT INTO launch.fleets (slug, project_path, project_id) VALUES ('ps-ref', '/nowhere', $1)",
+        "INSERT INTO launch.fleets (slug, project_id) VALUES ('ps-ref', $1)",
     ),
     (
         "launch.runs",

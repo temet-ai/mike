@@ -179,10 +179,7 @@ async fn register_with_null_root_keeps_uuid_for_existing_and_new_source() -> any
         effective_root(&fx.handle, again[1]).await?.as_deref(),
         Some(fx.memory(&new).as_str())
     );
-    assert_eq!(
-        fx.stored_root(again[0]).await?,
-        effective_root(&fx.handle, again[0]).await?
-    );
+    assert_eq!(fx.stored_root(again[0]).await?, None);
     Ok(())
 }
 
@@ -247,53 +244,5 @@ async fn moving_checkout_with_nested_location_keeps_both_uuids_and_old_roots_res
 
     assert_eq!(fx.former_root_sources(&outer_old).await?, outer_sources);
     assert_eq!(fx.former_root_sources(&nested_old).await?, nested_sources);
-    Ok(())
-}
-
-#[tokio::test]
-async fn knowledge_root_fill_trigger_fills_null_root_for_stage_a_readers() -> anyhow::Result<()> {
-    let Some(fx) = fixture().await? else {
-        return Ok(());
-    };
-    let root = fx.root("app");
-    let at = fx.place("fill", &root).await?;
-    let checkout = fx
-        .insert_null_root(at, "skills", "checkout", Some(".claude/skills"), None)
-        .await?;
-    let whole = fx
-        .insert_null_root(at, "instructions", "checkout", Some(""), None)
-        .await?;
-    let memory = fx
-        .insert_null_root(
-            at,
-            "claude-memory",
-            "claude_memory",
-            None,
-            Some(CLAUDE_PROJECTS),
-        )
-        .await?;
-    let outside: Uuid = sqlx::query_scalar(
-        "INSERT INTO memory.knowledge_sources(location_uuid, name, root_path)
-         VALUES ($1, 'notes', $2) RETURNING source_uuid",
-    )
-    .bind(at)
-    .bind("/elsewhere/notes")
-    .fetch_one(fx.handle.pool())
-    .await?;
-
-    assert_eq!(
-        fx.stored_root(checkout).await?,
-        Some(format!("{root}/.claude/skills"))
-    );
-    assert_eq!(fx.stored_root(whole).await?, Some(root.clone()));
-    assert_eq!(fx.stored_root(memory).await?, Some(fx.memory(&root)));
-    assert_eq!(
-        fx.stored_root(outside).await?.as_deref(),
-        Some("/elsewhere/notes")
-    );
-    assert_eq!(
-        kind_of(&fx.handle, outside).await?,
-        kind("absolute", None, None)
-    );
     Ok(())
 }

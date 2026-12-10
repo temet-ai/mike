@@ -56,8 +56,8 @@ async fn fleet_at_work(db: &Db) -> anyhow::Result<()> {
         .execute(db.handle.pool())
         .await?;
     sqlx::query(
-        "INSERT INTO launch.fleets (slug, project_path, state, run_id, started_at)
-         VALUES ('decisions-health', '/wright/project', 'running', $1, now() - interval '3 hours')",
+        "INSERT INTO launch.fleets (slug, state, run_id, started_at)
+         VALUES ('decisions-health', 'running', $1, now() - interval '3 hours')",
     )
     .bind(&run_id)
     .execute(db.handle.pool())

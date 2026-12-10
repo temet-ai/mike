@@ -76,6 +76,15 @@ pub(super) async fn effective_root(
     .await?)
 }
 
+async fn stored_root(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT root_path FROM memory.knowledge_sources WHERE source_uuid = $1")
+            .bind(source)
+            .fetch_one(handle.pool())
+            .await?,
+    )
+}
+
 pub(super) async fn kind_of(handle: &PersistHandle, source: Uuid) -> anyhow::Result<Kind> {
     Ok(sqlx::query_as(
         "SELECT root_kind, rel_root, memory_base FROM memory.knowledge_sources
@@ -232,6 +241,7 @@ async fn old_scanner_reroot_of_classified_source_is_reclassified() -> anyhow::Re
         kind_of(&handle, source).await?,
         kind("checkout", Some(".claude/skills"), None)
     );
+    assert_eq!(stored_root(&handle, source).await?, None);
 
     sqlx::query("UPDATE memory.knowledge_sources SET root_path = $2 WHERE source_uuid = $1")
         .bind(source)
@@ -258,6 +268,46 @@ async fn old_scanner_reroot_of_classified_source_is_reclassified() -> anyhow::Re
     assert_eq!(
         kind_of(&handle, source).await?,
         kind("absolute", None, None)
+    );
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn null_knowledge_roots_check_refuses_absolute_without_path_and_checkout_with_path()
+-> anyhow::Result<()> {
+    let db = acquire_ephemeral_db()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("MIKE_TEST_ADMIN_URL required"))?;
+    let handle = db.persist().await?;
+    let project = seed_project(handle.pool(), "/test/null-roots").await?;
+    let machine = Uuid::new_v4();
+    crate::store::persistence::test_support::seed_machine(handle.pool(), machine).await?;
+    let at = location(&handle, project, machine, "/work/app").await?;
+
+    let refused = sqlx::query(
+        "INSERT INTO memory.knowledge_sources(location_uuid, name, root_path, root_kind)
+         VALUES ($1, 'notes', NULL, 'absolute')",
+    )
+    .bind(at)
+    .execute(handle.pool())
+    .await;
+    let Err(sqlx::Error::Database(refusal)) = refused else {
+        anyhow::bail!("an absolute source without a path was stored: {refused:?}");
+    };
+    assert_eq!(
+        refusal.constraint(),
+        Some("knowledge_sources_root_path_absolute_only")
+    );
+
+    let source = inserted(&handle, Some(at), "skills", "/work/app/.claude/skills").await?;
+    assert_eq!(
+        kind_of(&handle, source).await?,
+        kind("checkout", Some(".claude/skills"), None)
+    );
+    assert_eq!(stored_root(&handle, source).await?, None);
+    assert_eq!(
+        effective_root(&handle, source).await?.as_deref(),
+        Some("/work/app/.claude/skills")
     );
     db.cleanup().await
 }

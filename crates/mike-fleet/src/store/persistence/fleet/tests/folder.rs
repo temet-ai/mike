@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use super::{Fixture, fixture, new_fleet};
 use crate::store::persistence::fleet::FleetRow;
-use crate::store::persistence::project_state::mark_scope_writer;
 use crate::store::persistence::test_support::{seed_machine, seed_project};
 
 async fn location(f: &Fixture, project: i64, machine: Uuid, root: &str) -> anyhow::Result<Uuid> {
@@ -27,8 +26,6 @@ async fn fleet_at(
     project: i64,
     location: Uuid,
 ) -> anyhow::Result<FleetRow> {
-    let mut tx = f.handle.pool().begin().await?;
-    mark_scope_writer(&mut tx).await?;
     sqlx::query(
         "INSERT INTO launch.fleets (slug, project_id, location_uuid, definition, missing)
          VALUES ($1, $2, $3, '{}', '[]')",
@@ -36,9 +33,8 @@ async fn fleet_at(
     .bind(slug)
     .bind(project)
     .bind(location)
-    .execute(&mut *tx)
+    .execute(f.handle.pool())
     .await?;
-    tx.commit().await?;
     f.handle
         .fleet()
         .find_fleet(slug)

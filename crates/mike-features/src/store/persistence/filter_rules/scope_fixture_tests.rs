@@ -71,24 +71,15 @@ impl ScopeFixture {
         .await?)
     }
 
-    pub(super) async fn legacy_rule(&self, path: Option<&str>) -> anyhow::Result<i64> {
-        self.plain_insert(path, None).await
-    }
-
-    pub(super) async fn plain_insert(
-        &self,
-        path: Option<&str>,
-        project_id: Option<i64>,
-    ) -> anyhow::Result<i64> {
+    pub(super) async fn plain_insert(&self, project_id: Option<i64>) -> anyhow::Result<i64> {
         Ok(sqlx::query_scalar(
             "INSERT INTO rules.rules
-                 (uuid, kind_id, value, action_id, source_id, project_path, project_id)
-             SELECT gen_random_uuid(), k.id, 'scope-probe', a.id, s.id, $1, $2
+                 (uuid, kind_id, value, action_id, source_id, project_id)
+             SELECT gen_random_uuid(), k.id, 'scope-probe', a.id, s.id, $1
                FROM rules.kinds k, rules.actions a, rules.sources s
               WHERE k.code = 'xml_tag' AND a.code = 'drop' AND s.code = 'ui'
              RETURNING id",
         )
-        .bind(path)
         .bind(project_id)
         .fetch_one(self.handle.pool())
         .await?)
