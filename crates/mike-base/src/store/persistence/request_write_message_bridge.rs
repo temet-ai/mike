@@ -8,7 +8,7 @@ use crate::store::models::InterceptedRequest;
 
 async fn stamp_predecessor_and_request_number(
     tx: &mut sqlx::PgConnection,
-    request_db_id: i64,
+    (request_db_id, agent_instance_id): (i64, Option<i64>),
     predecessor: &messages::PredecessorDelta,
     session_db_id: i64,
 ) -> Result<(), PersistError> {
@@ -19,6 +19,7 @@ async fn stamp_predecessor_and_request_number(
         .bind(predecessor.predecessor_request_id)
         .bind(session_db_id)
         .bind(predecessor.rule.code())
+        .bind(agent_instance_id)
         .execute(&mut *tx)
         .await?;
     Ok(())
@@ -42,7 +43,8 @@ const STAMP_IN_SEND_ORDER: &str = "WITH mine AS (
          UPDATE requests.requests r
             SET predecessor_request_id = $2,
                 predecessor_rule_id = (SELECT pr.id FROM requests.predecessor_rules pr WHERE pr.code = $4),
-                request_number = COALESCE(r.request_number, n.next_number)
+                request_number = COALESCE(r.request_number, n.next_number),
+                agent_instance_id = COALESCE(r.agent_instance_id, $5::bigint)
            FROM (
                 SELECT COALESCE((
                     SELECT earlier.request_number
@@ -104,7 +106,13 @@ pub async fn write_message_dedup_bridge(
     )
     .await?;
 
-    stamp_predecessor_and_request_number(tx, request_db_id, &predecessor, session_db_id).await?;
+    stamp_predecessor_and_request_number(
+        tx,
+        (request_db_id, agent_instance_id),
+        &predecessor,
+        session_db_id,
+    )
+    .await?;
     let predecessor_request_id = predecessor.predecessor_request_id;
     write_sent_messages(
         tx,

@@ -92,6 +92,8 @@ pub mod request_write_tests_system_prompt_id;
 pub mod request_write_tool_io;
 pub mod request_write_worker_producer;
 pub mod retention;
+#[cfg(test)]
+mod row_rewrite_tests;
 pub mod runtime;
 pub mod sent_content;
 pub mod session_analyzer_overrides;

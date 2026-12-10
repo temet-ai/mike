@@ -24,9 +24,30 @@ pub async fn attribute_inline_agent_instance(
         None => find_or_create_instance(tx, req, session_db_id, request_db_id).await?,
     };
     if let Some(instance) = instance {
-        bind_request_to_instance(tx, request_db_id, instance).await?;
+        claim_instance_first_request(tx, request_db_id, instance).await?;
     }
     Ok(instance.map(|i| i.id))
+}
+
+pub async fn bind_unstamped_request_to_instance(
+    tx: &mut sqlx::PgConnection,
+    request_db_id: i64,
+    agent_instance_id: Option<i64>,
+) -> Result<(), PersistError> {
+    let Some(agent_instance_id) = agent_instance_id else {
+        return Ok(());
+    };
+    sqlx::query!(
+        "UPDATE requests.requests
+            SET agent_instance_id = $2
+          WHERE id = $1
+            AND agent_instance_id IS NULL",
+        request_db_id,
+        agent_instance_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
 }
 
 /// An agent instance a subagent request belongs to. `maybe_unclaimed` is set only
@@ -203,21 +224,11 @@ async fn latest_instance_for_persona(
     .await?)
 }
 
-async fn bind_request_to_instance(
+async fn claim_instance_first_request(
     tx: &mut sqlx::PgConnection,
     request_db_id: i64,
     instance: Instance,
 ) -> Result<(), PersistError> {
-    sqlx::query!(
-        "UPDATE requests.requests
-            SET agent_instance_id = $2
-          WHERE id = $1
-            AND agent_instance_id IS NULL",
-        request_db_id,
-        instance.id,
-    )
-    .execute(&mut *tx)
-    .await?;
     if !instance.maybe_unclaimed {
         return Ok(());
     }

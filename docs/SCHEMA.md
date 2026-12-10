@@ -2600,7 +2600,7 @@ recomputes live only for the one open turn.
 | `user_prompt` | `TEXT NULL` | User prompt that opened this turn; written at turn-open |
 | `judge_model` | `TEXT NULL` | OpenRouter model id that produced the judge verdict; NULL until the judge worker processes this turn |
 | `judge_rubric_version` | `TEXT NULL` | Rubric version string used by the judge worker; NULL until judged. Used to re-queue turns when the rubric changes |
-| `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation |
+| `subject_command` | `TEXT NULL` | Slash-command/skill that opened the turn, parsed from the opening `user_prompt`; NULL when the opening prompt is not a command invocation. Set with `subject_agent` in the INSERT that opens the turn (`open_new_turn`, `open_replacement_turn`) |
 | `subject_agent` | `TEXT NULL` | Agent persona active for the turn — the opening request's `subagent_persona`, defaulting to `main` |
 | `skills_used` | `TEXT[] NULL` | Distinct skill names invoked mid-turn via the `Skill` tool; materialized at close, mirrors `agents_dispatched` |
 | `opened_by` | `TEXT NULL` | CHECK `operator`, `machine`, `agent`. `operator`: a genuine operator prompt opened the row. `machine`: an in-lane machine event (hook feedback, teammate message, system notification, loop wakeup) opened it. `agent`: a historical row opened by a request that carried an agent id, written only by `mike origin-backfill`. NULL on rows created before migration `20260924100000`; readers treat NULL as operator |

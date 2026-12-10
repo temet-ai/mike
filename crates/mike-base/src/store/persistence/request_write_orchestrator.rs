@@ -287,6 +287,12 @@ impl PersistHandle {
             fresh_row,
         )
         .await?;
+        super::agent_instance_capture::bind_unstamped_request_to_instance(
+            &mut *tx,
+            request_db_id,
+            agent_instance_id,
+        )
+        .await?;
         super::request_write_tool_io::write_tool_uses_and_dispatches(
             &mut *tx,
             req,

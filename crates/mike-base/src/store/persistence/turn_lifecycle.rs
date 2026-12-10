@@ -14,19 +14,6 @@ use crate::store::models::InterceptedRequest;
 use crate::wire::genuine::disposition::{LaneFacts, TurnDisposition, turn_disposition};
 use crate::wire::genuine::{PromptInput, classify_prompt};
 
-pub async fn attribute_turn_subject(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    turn_id: i64,
-) -> Result<(), PersistError> {
-    sqlx::query_file!(
-        "src/store/persistence/turn_lifecycle/subject_attribution.sql",
-        turn_id
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 pub struct TurnLifecycleCtx {
     pub session_db_id: i64,
     pub project_id: i64,
@@ -120,9 +107,13 @@ async fn open_new_turn(
             start_request_id,
             end_request_id,
             user_prompt,
-            opened_by
+            opened_by,
+            subject_command,
+            subject_agent
          )
-         SELECT $1, $2, $3, $3, $4, $5
+         SELECT $1, $2, $3, $3, $4::text, $5,
+                NULLIF(substring($4::text FROM '^\\s*(/[A-Za-z0-9][A-Za-z0-9_:-]*)'), ''),
+                COALESCE((SELECT r.subagent_persona FROM requests.requests r WHERE r.id = $3), 'main')
          WHERE NOT EXISTS (
              SELECT 1 FROM memory.operator_turns
              WHERE session_id = $1 AND closed_at IS NULL
@@ -139,22 +130,6 @@ async fn open_new_turn(
     Ok(new_turn_id)
 }
 
-async fn stamp_turn_membership(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    turn_id: i64,
-    request_db_id: i64,
-) -> Result<(), PersistError> {
-    sqlx::query!(
-        "UPDATE requests.requests SET operator_turn_id = $1 WHERE id = $2",
-        turn_id,
-        request_db_id,
-    )
-    .execute(&mut **tx)
-    .await?;
-    attribute_turn_subject(tx, turn_id).await?;
-    Ok(())
-}
-
 async fn extend_open_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     prev_id: i64,
@@ -164,13 +139,6 @@ async fn extend_open_turn(
         "UPDATE memory.operator_turns
             SET end_request_id         = $2
           WHERE id = $1",
-        prev_id,
-        request_db_id,
-    )
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query!(
-        "UPDATE requests.requests SET operator_turn_id = $1 WHERE id = $2",
         prev_id,
         request_db_id,
     )
@@ -239,20 +207,26 @@ async fn materialize_inherited_turn(
     Ok(true)
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TurnLifecycleOutcome {
+    pub closed_turn_id: Option<i64>,
+    pub joined_turn_id: Option<i64>,
+}
+
 pub async fn apply_operator_turn_lifecycle(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ctx: &TurnLifecycleCtx,
     response_body: Option<&[u8]>,
-) -> Result<Option<i64>, PersistError> {
+) -> Result<TurnLifecycleOutcome, PersistError> {
     if ctx.inherits_turn {
         attribute_inherited_requests(tx, ctx.request_db_id).await?;
     }
     write_nonstreaming_response(tx, ctx, response_body).await?;
     if ctx.inherits_turn && materialize_inherited_turn(tx, ctx.request_db_id).await? {
-        return Ok(None);
+        return Ok(TurnLifecycleOutcome::default());
     }
     if ctx.waits_for_dispatch() {
-        return Ok(None);
+        return Ok(TurnLifecycleOutcome::default());
     }
     let open_turn_id = sqlx::query_scalar!(
         "SELECT id FROM memory.operator_turns
@@ -263,26 +237,25 @@ pub async fn apply_operator_turn_lifecycle(
     .fetch_optional(&mut **tx)
     .await?;
 
-    let mut closed_turn_id = None;
+    let mut outcome = TurnLifecycleOutcome::default();
     match ctx.disposition {
         TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
             if let Some(prev_id) = open_turn_id {
                 close_predecessor_turn_and_materialize(tx, prev_id, ctx.request_db_id).await?;
-                closed_turn_id = Some(prev_id);
+                outcome.closed_turn_id = Some(prev_id);
             }
-            if let Some(opened_by) = opened_by_code(ctx.disposition)
-                && let Some(turn_id) = open_new_turn(tx, ctx, opened_by).await?
-            {
-                stamp_turn_membership(tx, turn_id, ctx.request_db_id).await?;
+            if let Some(opened_by) = opened_by_code(ctx.disposition) {
+                outcome.joined_turn_id = open_new_turn(tx, ctx, opened_by).await?;
             }
         }
         TurnDisposition::Attach => {
             if let Some(prev_id) = open_turn_id {
                 extend_open_turn(tx, prev_id, ctx.request_db_id).await?;
+                outcome.joined_turn_id = Some(prev_id);
             }
         }
         TurnDisposition::Ignore => {}
     }
 
-    Ok(closed_turn_id)
+    Ok(outcome)
 }
