@@ -1,4 +1,6 @@
 use crate::extract::request::TurnOrigin;
+use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, candidates};
+use crate::lesson_delivery::supply_tally::{Outcome, SupplyTally};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::models::{ReminderSource, RequestId};
@@ -18,6 +20,20 @@ pub struct SessionLessonsRequest<'a> {
     pub push_deps: &'a PushDeps,
 }
 
+pub struct CountedLessons {
+    pub outcome: RemindersOutcome,
+    pub supply: Option<Outcome>,
+}
+
+impl CountedLessons {
+    fn skipped() -> Self {
+        Self {
+            outcome: RemindersOutcome::Unchanged,
+            supply: None,
+        }
+    }
+}
+
 pub async fn apply_session_lessons(req: SessionLessonsRequest<'_>) -> RemindersOutcome {
     apply_session_lessons_with_floor(req, &[], None).await
 }
@@ -27,6 +43,32 @@ pub async fn apply_session_lessons_with_floor(
     captured_prompts: &[String],
     floor: Option<&crate::llm::decisions::point::Decider>,
 ) -> RemindersOutcome {
+    apply_session_lessons_counted(req, captured_prompts, floor)
+        .await
+        .outcome
+}
+
+fn proxy_candidates<'a>(
+    snapshot: &'a LessonSnapshot,
+    session_id: &'a str,
+    project_id: Option<i64>,
+    jev_earlier: bool,
+) -> (Vec<&'a InjectableLesson>, SupplyTally) {
+    candidates(&CandidateAsk {
+        snapshot,
+        session_id,
+        project_id,
+        client: ClientHeld::default(),
+        content_only: false,
+        jev_earlier,
+    })
+}
+
+pub async fn apply_session_lessons_counted(
+    req: SessionLessonsRequest<'_>,
+    captured_prompts: &[String],
+    floor: Option<&crate::llm::decisions::point::Decider>,
+) -> CountedLessons {
     let SessionLessonsRequest {
         body_bytes,
         session_id,
@@ -40,36 +82,28 @@ pub async fn apply_session_lessons_with_floor(
         push_deps,
     } = req;
 
-    if !cfg.inject_lessons {
-        return RemindersOutcome::Unchanged;
-    }
-
-    if project_id.is_none() {
-        return RemindersOutcome::Unchanged;
+    if !cfg.inject_lessons || project_id.is_none() {
+        return CountedLessons::skipped();
     }
 
     let (query, _) = super::session_lessons_query::conversation_query(body_bytes, captured_prompts);
     if !matches!(turn_origin, TurnOrigin::Primary | TurnOrigin::PrimaryFirst) {
-        return RemindersOutcome::Unchanged;
+        return CountedLessons::skipped();
     }
     if is_tool_loop && !snapshot.relevance.query_ready(session_id, &query) {
-        return RemindersOutcome::Unchanged;
+        return CountedLessons::skipped();
     }
-    let holdings = snapshot.relevance.holdings();
-    let mut seen = std::collections::HashSet::new();
-    let candidates: Vec<_> = snapshot
-        .shared
-        .iter()
-        .chain(snapshot.for_project(project_id).iter())
-        .filter(|lesson| lesson.route.is_injection())
-        .filter(|lesson| !holdings.holds(session_id, lesson.id, lesson.revision))
-        .filter(|lesson| seen.insert(lesson.id))
-        .filter(|lesson| floor.is_none() || !super::supply_floor::is_held(session_id, lesson.id))
-        .collect();
-    let selected =
-        snapshot
-            .relevance
-            .select(&candidates, session_id, &query, cfg.max_lessons_to_inject);
+    let (candidates, mut tally) =
+        proxy_candidates(snapshot, session_id, project_id, floor.is_some());
+    let selection = snapshot.relevance.select_counted(
+        &candidates,
+        session_id,
+        &query,
+        cfg.max_lessons_to_inject,
+    );
+    tally.ranked(&selection);
+    let selected = selection.chosen;
+    let asked = selected.len();
     let all_lessons = match floor {
         Some(decider) => {
             let context = super::supply_floor::Context {
@@ -82,24 +116,23 @@ pub async fn apply_session_lessons_with_floor(
         }
         None => selected,
     };
-
-    if all_lessons.is_empty() {
-        return RemindersOutcome::Unchanged;
-    }
-
-    let injected_lesson_ids =
-        content_injected_lesson_ids(&all_lessons, snapshot, recall_injector_enabled);
-
-    let Some(reminder_text) = build_session_lesson_reminder_text(
+    tally.jev_kept(asked, all_lessons.len());
+    let reminder_text = build_session_lesson_reminder_text(
         session_id,
         &all_lessons,
         snapshot,
         recall_injector_enabled,
-    ) else {
-        return RemindersOutcome::Unchanged;
+    );
+    let Some(reminder_text) = reminder_text.filter(|_| !all_lessons.is_empty()) else {
+        tally.supplied = 0;
+        return CountedLessons {
+            outcome: RemindersOutcome::Unchanged,
+            supply: Some(Outcome { tally, early: None }),
+        };
     };
-
-    push_or_append_reminder(super::PushOrAppendRequest {
+    let injected_lesson_ids =
+        content_injected_lesson_ids(&all_lessons, snapshot, recall_injector_enabled);
+    let outcome = push_or_append_reminder(super::PushOrAppendRequest {
         push_deps,
         session_id,
         body_bytes,
@@ -109,7 +142,11 @@ pub async fn apply_session_lessons_with_floor(
         source_request_id: 0,
         request_id,
     })
-    .await
+    .await;
+    CountedLessons {
+        outcome,
+        supply: Some(Outcome { tally, early: None }),
+    }
 }
 
 fn catalog_topics(

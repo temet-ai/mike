@@ -28,6 +28,7 @@ fn snapshot(ids: [i64; 2]) -> LessonSnapshot {
         agent_id: None,
         revision: 1,
         route: LessonRoute::Injection,
+        source_session: None,
     };
     LessonSnapshot {
         by_project: HashMap::from([(

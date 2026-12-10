@@ -50,6 +50,7 @@ fn group_injectable(
             agent_id: row.agent_id,
             revision: row.revision,
             route: LessonRoute::from_code(row.route.as_deref()),
+            source_session: row.source_session,
         };
         if let Some(agent_id) = lesson.agent_id {
             by_agent.entry(agent_id).or_default().push(lesson.clone());

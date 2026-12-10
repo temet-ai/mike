@@ -57,6 +57,7 @@ mod tests {
             agent_id: None,
             revision: 1,
             route: LessonRoute::Injection,
+            source_session: None,
         }
     }
 

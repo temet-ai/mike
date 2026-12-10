@@ -14,6 +14,7 @@ pub struct InjectableLessonRow {
     pub agent_id: Option<i64>,
     pub revision: i32,
     pub route: Option<String>,
+    pub source_session: Option<String>,
 }
 
 const FINGERPRINT: &str = "SELECT g.generation,
@@ -64,10 +65,11 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         crate::metrics::time_db("list_project_injectable_lessons", async move {
             let rows = sqlx::query_as::<_, InjectableLessonRow>( // grader-allow: reads memory.lessons.revision and memory.lesson_routes, added in 20261115140100, before their .sqlx entries are prepared
                 r#"SELECT l.id, COALESCE(p.merged_into_id, p.id) AS project_id, lk.code AS kind, l.text, l.topic, l.agent_id,
-                          l.revision, lr.route
+                          l.revision, lr.route, src_session.session_uuid::text AS source_session
                      FROM memory.lessons l
                      JOIN projects.projects p ON p.id = l.project_id
                      LEFT JOIN memory.lesson_routes lr ON lr.lesson_id = l.id
+                     LEFT JOIN sessions.sessions src_session ON src_session.id = l.session_id
                      JOIN memory.lesson_kinds lk ON lk.id = l.kind_id
                      JOIN memory.lesson_stages ls ON ls.id = l.stage_id
                      JOIN memory.lesson_sources src ON src.id = l.source_id

@@ -4,8 +4,9 @@ use crate::extract::request::TurnOrigin;
 use crate::features_settings::RemindersOverlay;
 use crate::held_blocks::BlockKey;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
+use crate::lesson_delivery::supply_tally::spawn_record_supply;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
-use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_with_floor};
+use crate::reminders::session_lessons::{SessionLessonsRequest, apply_session_lessons_counted};
 use crate::reminders::session_lessons_query::captured_prompts;
 use crate::reminders::stage::{StageManifestCodes, record_outcome_without_body_change};
 use crate::reminders::{RemindersConfig, RemindersOutcome};
@@ -127,7 +128,7 @@ impl RequestStage for SessionLessonsStage {
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
         let captured = captured_prompts(ctx, QUERY_PROMPTS).await;
-        let outcome = apply_session_lessons_with_floor(
+        let counted = apply_session_lessons_counted(
             SessionLessonsRequest {
                 body_bytes: body.body(),
                 session_id: ctx.session_id,
@@ -144,6 +145,10 @@ impl RequestStage for SessionLessonsStage {
             floor.as_ref(),
         )
         .await;
+        if let Some(supply) = counted.supply {
+            spawn_record_supply(ctx.state, ctx.session_id, "proxy", supply);
+        }
+        let outcome = counted.outcome;
         record_injected(ctx, &outcome);
         let RemindersOutcome::Appended {
             body: new_body,

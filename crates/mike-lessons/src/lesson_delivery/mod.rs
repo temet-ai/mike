@@ -1,4 +1,5 @@
 pub mod attribution;
+pub mod candidates;
 #[cfg(test)]
 mod earlier_tests;
 pub mod held;
@@ -8,6 +9,7 @@ pub mod origin;
 pub mod prompt_context;
 pub mod select;
 pub mod supplied;
+pub mod supply_tally;
 
 pub use supplied::remember_scores;
 
@@ -15,8 +17,8 @@ pub use held::{HeldTag, REVISION_MARK, held_lesson_ids, held_lesson_tags, is_hel
 pub use origin::label_mod_lessons;
 pub use select::catalog_for_prompt;
 pub use select::{
-    DeliveredLesson, PromptLessons, already_present_ids, client_held, revisions_of,
-    select_for_prompt, tagged_in_body,
+    DeliveredLesson, PromptLessons, PromptSelection, already_present_ids, client_held,
+    revisions_of, select_counted, tagged_in_body,
 };
 
 pub const LESSON_TAG_OPEN: &str = "[lesson:";

@@ -2741,7 +2741,7 @@ Operator/agent-authored memory entries scoped to a project. Pulled by `recall_pr
 | `uuid` | `UUID NOT NULL DEFAULT gen_random_uuid()` | Stable surrogate |
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` ON DELETE CASCADE |
 | `source_turn_id` | `BIGINT NULL` | FK → `memory.operator_turns(id)` ON DELETE SET NULL |
-| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE SET NULL |
+| `session_id` | `BIGINT NULL` | FK → `sessions.sessions(id)` ON DELETE SET NULL. The session that recorded the lesson; the injectable-lesson loader (`lessons/injectable.rs`) reads its `session_uuid` as `source_session`, and lesson supply never selects a lesson for the session that recorded it (#342) |
 | `agent_id` | `BIGINT NULL` | FK → `agents.agents(id)` ON DELETE SET NULL |
 | `agent_instance_id` | `BIGINT NULL` | FK → `agents.instances(id)` ON DELETE SET NULL |
 | `duplicate_of_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE SET NULL (self-referential) |
@@ -3182,6 +3182,45 @@ the set of client sessions. New rows are always `mod`; `control` rows are from t
 
 **Indexes:**
 - `idx_lesson_delivery_arms_decided_at`: `decided_at DESC` (BTree)
+
+---
+
+### `memory.lesson_supply_calls`
+
+Added in `20261226100000_lesson_supply_calls.sql` (#342). One row per lesson selection: route `mod` for
+every answer of `POST /api/lessons/for-prompt`, route `proxy` for each run of the `session_lessons` stage that
+ranked lessons (not when it stood aside for a client, or for a subagent, tool-loop or project-less request).
+Written in the background after the answer by `record_lesson_supply_call`
+(`store/persistence/lesson_injections/supply_calls.rs`); the session is resolved from its uuid in the insert,
+so a call for a session with no `sessions.sessions` row is not recorded. Each count is the number of
+candidates one filter dropped, applied in the column order below by the shared candidate filter
+(`lesson_delivery/candidates.rs`), the relevance ranking and the Jev `lesson_supply` gate.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `session_id` | `BIGINT NOT NULL` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `route` | `TEXT NOT NULL` | CHECK `IN ('mod', 'proxy')` |
+| `called_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| `pool` | `INTEGER NOT NULL DEFAULT 0` | Distinct lessons of the session's project and the shared set |
+| `not_injection` | `INTEGER NOT NULL DEFAULT 0` | Routed `standing` or `covered` |
+| `agent` | `INTEGER NOT NULL DEFAULT 0` | A subagent persona's lessons |
+| `own` | `INTEGER NOT NULL DEFAULT 0` | Recorded by this session (`memory.lessons.session_id`) |
+| `held` | `INTEGER NOT NULL DEFAULT 0` | Held by the client (`held`, `held_versions`), tagged in the body, or in the session's holdings |
+| `topic_withheld` | `INTEGER NOT NULL DEFAULT 0` | Withheld because an installed skill covers its topic (mod route with the recall injector on) |
+| `jev_held_earlier` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev gate earlier in this context |
+| `below_floor` | `INTEGER NOT NULL DEFAULT 0` | Ranked under the relevance floor |
+| `over_budget` | `INTEGER NOT NULL DEFAULT 0` | Above the floor but past the 6,000-byte budget or the lesson limit |
+| `jev_held` | `INTEGER NOT NULL DEFAULT 0` | Held by the Jev `lesson_supply` gate on this call |
+| `best_score` | `REAL NULL` | The best relevance score; NULL when nothing was ranked |
+| `floor` | `REAL NULL` | The relevance floor, `max(0.05, 0.5 × best)`; NULL for an empty query |
+| `semantic_ready` | `BOOLEAN NULL` | Whether the query had a vector; NULL when ranking did not run |
+| `supplied` | `INTEGER NOT NULL` | Lessons supplied |
+| `reason` | `TEXT NOT NULL` | `supplied`, or the first filter that left no candidates: `no_candidates` (empty pool, or only non-injection and agent lessons), `own`, `held`, `topic_withheld`, `jev_held_earlier`, `below_floor`, `over_budget`, `jev_held`; `off` and `state_unknown` for the mod route's early exits (toggle off; session state did not load in time). CHECKed |
+
+**Indexes:**
+- `idx_lesson_supply_calls_called_at`: `called_at` (BTree)
+- `idx_lesson_supply_calls_session`: `(session_id, called_at)` (BTree)
 
 ---
 
