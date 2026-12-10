@@ -202,3 +202,26 @@ fn extract_human_prompt_plain_operator_message_extracts_in_full() {
     let prompt = extract_human_prompt(&body);
     assert_eq!(prompt, "please fix the failing test in ci");
 }
+
+#[test]
+fn human_prompt_plain_string_interrupt_keeps_its_text() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "[Request interrupted by user] merge them"}
+        ]
+    });
+    assert_eq!(
+        extract_human_prompt(&body),
+        "[Request interrupted by user] merge them"
+    );
+}
+
+#[test]
+fn human_prompt_raw_json_array_string_is_empty() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "[{\"id\":1}]"}
+        ]
+    });
+    assert_eq!(extract_human_prompt(&body), "");
+}

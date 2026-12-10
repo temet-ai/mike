@@ -21,11 +21,11 @@ pub fn extract_human_prompt(body: &Value) -> String {
         return String::new();
     };
 
-    if let Some(s) = content.as_str() {
-        let t = s.trim_start();
-        if t.starts_with('{') || t.starts_with('[') {
-            return String::new();
-        }
+    if content
+        .as_str()
+        .is_some_and(super::message_shape::is_raw_json_text)
+    {
+        return String::new();
     }
 
     if let Some(arr) = content.as_array() {

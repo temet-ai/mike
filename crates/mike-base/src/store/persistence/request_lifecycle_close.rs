@@ -233,7 +233,16 @@ async fn apply_abort_disposition(
     facts: &AbortedRequestFacts,
 ) -> Result<(), PersistError> {
     let session_db_id = facts.session_id;
-    let disposition = facts.disposition();
+    let disposition = turn_lifecycle::prompt_in_loop::resolve_disposition(
+        tx,
+        facts.disposition(),
+        &turn_lifecycle::prompt_in_loop::PromptInLoopFacts {
+            session_db_id,
+            request_db_id: id,
+            human_prompt: &facts.human_prompt,
+        },
+    )
+    .await?;
     match disposition {
         TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
             let aborted_turn_id = close_open_turn_for_session(tx, session_db_id).await?;
@@ -246,14 +255,16 @@ async fn apply_abort_disposition(
                 turn_lifecycle::materialize_turn_aggregates(tx, turn_id).await?;
             }
         }
-        TurnDisposition::Attach if facts.is_main_lane_without_agent() => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach
+            if facts.is_main_lane_without_agent() =>
+        {
             let aborted_turn_id = close_open_turn_for_session(tx, session_db_id).await?;
             stamp_turn_membership_on_abort(tx, id, None, aborted_turn_id).await?;
             if let Some(turn_id) = aborted_turn_id {
                 turn_lifecycle::materialize_turn_aggregates(tx, turn_id).await?;
             }
         }
-        TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
             let open_turn_id = find_open_turn_for_session(tx, session_db_id).await?;
             stamp_turn_membership_on_abort(tx, id, None, open_turn_id).await?;
         }

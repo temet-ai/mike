@@ -1944,12 +1944,12 @@ At most one turn per session is OPEN at a time, but **nothing in the database en
 
 A lifecycle write (close-then-open) is triggered only when:
 
-- `turn_origin ∈ {primary, primary_first}` (not a sidecar title request, not a tool loop)
-- `turn_type = user_prompt`
+- `turn_origin ∈ {primary, primary_first}` (not a sidecar title request)
 - the request carries no `x-claude-code-agent-id` (an agent id decides the lane before the text is read, so such a request is stored `subagent` or `workflow_subagent`)
-- `dossier::genuine::classify_prompt` calls the prompt a genuine operator prompt (opens a row with `opened_by = 'operator'`) or an in-lane machine event (opens a row with `opened_by = 'machine'`); a probe (activity label, analysis probe, session recap) touches no turn
+- either `turn_type = user_prompt` and `dossier::genuine::classify_prompt` calls the prompt a genuine operator prompt (opens a row with `opened_by = 'operator'`) or an in-lane machine event (opens a row with `opened_by = 'machine'`); a probe (activity label, analysis probe, session recap) touches no turn
+- or `turn_type = tool_loop`, the text typed after the tool results is a genuine operator prompt (`TurnDisposition::PromptInLoop`), and the operator typed a new prompt into the loop: the text starts with `[Request interrupted by user` or `The user sent a new message while you were working:`, or the request's `x-claude-code-prompt-id` (`requests.claude_code_prompt_id`) is set and differs from the prompt id on the start request of the session's newest turn. This opens a row with `opened_by = 'operator'` (`turn_lifecycle/prompt_in_loop.rs`, temet-ai/mike#574). A tool loop under the same prompt id with other text, such as a skill's `Base directory for this skill:`, does not.
 
-Non-matching requests (tool loops, sidecar requests, agent lineage) only extend the trailing edge of the current open turn. `docs/OPERATOR_TURN_ATTRIBUTION.md` has the full disposition table.
+Non-matching requests (other tool loops, sidecar requests, agent lineage) only extend the trailing edge of the current open turn. A plain-string user message is a raw tool-result payload only when it parses as a JSON object or array, so a plain-string `[Request interrupted by user] …` is typed `user_prompt`. `docs/OPERATOR_TURN_ATTRIBUTION.md` has the full disposition table.
 
 ### Write path in `snapshot_request`
 
@@ -1983,7 +1983,7 @@ On each settled request the write path does the following, all within a single t
 
 4. **If no open turn exists yet** (pre-prompt sidecar requests): no-op — the first user-prompt creates the initial open turn.
 
-`close_aborted_request()` (`store/persistence/request_lifecycle_close.rs`) is called for requests that settle with an error; it closes the open turn (`closed_at = NOW()`) and stamps no outcome, so a timed-out or cancelled turn keeps the default `unknown` outcome until the turn judge grades it.
+`close_aborted_request()` (`store/persistence/request_lifecycle_close.rs`) is called for requests that settle with an error; it closes the open turn (`closed_at = NOW()`) and stamps no outcome, so a timed-out or cancelled turn keeps the default `unknown` outcome until the turn judge grades it. It resolves a tool loop the same way, so an aborted request carrying a new operator prompt gets a turn of its own. Migrations `20261228100000`–`20261228100002` gave the turnless tool-loop prompts of the 14 days before #574 closed turns.
 
 ### Read-side views
 

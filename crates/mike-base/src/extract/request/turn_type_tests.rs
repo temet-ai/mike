@@ -81,3 +81,27 @@ fn turn_type_user_prompt_for_single_user_msg_with_whitespace_and_no_json() {
     });
     assert_eq!(extract_turn_type(&body), TurnType::UserPrompt);
 }
+
+#[test]
+fn turn_type_plain_string_interrupt_after_tool_use_is_user_prompt() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "Do something"},
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "bash", "input": {"command": "ls"}}
+            ]},
+            {"role": "user", "content": "[Request interrupted by user] merge them"}
+        ]
+    });
+    assert_eq!(extract_turn_type(&body), TurnType::UserPrompt);
+}
+
+#[test]
+fn turn_type_single_plain_string_interrupt_is_user_prompt() {
+    let body = json!({
+        "messages": [
+            {"role": "user", "content": "[Request interrupted by user for tool use] stop that"}
+        ]
+    });
+    assert_eq!(extract_turn_type(&body), TurnType::UserPrompt);
+}

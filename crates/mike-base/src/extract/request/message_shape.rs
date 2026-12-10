@@ -45,11 +45,13 @@ pub fn detect_tool_loop(body: &Value) -> bool {
 pub fn is_raw_json_string_content(msg: &Value) -> bool {
     msg.get("content")
         .and_then(|c| c.as_str())
-        .map(|s| {
-            let t = s.trim_start();
-            t.starts_with('{') || t.starts_with('[')
-        })
-        .unwrap_or(false)
+        .is_some_and(is_raw_json_text)
+}
+
+pub fn is_raw_json_text(s: &str) -> bool {
+    let t = s.trim();
+    (t.starts_with('{') || t.starts_with('['))
+        && serde_json::from_str::<Value>(t).is_ok_and(|v| v.is_object() || v.is_array())
 }
 
 #[cfg(test)]
