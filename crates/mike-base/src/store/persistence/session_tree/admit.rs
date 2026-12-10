@@ -17,6 +17,7 @@ pub enum SightedVia {
     Runtime,
     Notebook,
     Dispatch,
+    ClientReport,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

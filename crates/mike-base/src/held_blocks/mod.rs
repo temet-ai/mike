@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dashmap::DashMap;
+use dashmap::{DashMap, DashSet};
 
 pub use in_context::{InContext, in_context};
 pub use request_ref::RequestRef;
@@ -133,6 +133,26 @@ impl Epoch {
 }
 
 static EPOCHS: LazyLock<DashMap<String, Epoch>> = LazyLock::new(DashMap::new);
+static CONTEXT_RESET: LazyLock<DashSet<String>> = LazyLock::new(DashSet::new);
+
+pub fn note_context_reset(session: &str) {
+    if CONTEXT_RESET.len() >= MAX_SESSIONS
+        && let Some(oldest) = CONTEXT_RESET.iter().next().map(|entry| entry.key().clone())
+    {
+        CONTEXT_RESET.remove(&oldest);
+    }
+    CONTEXT_RESET.insert(session.to_owned());
+}
+
+pub fn client_holds(session: &str) -> Option<Vec<BlockKey>> {
+    if CONTEXT_RESET.contains(session) {
+        return None;
+    }
+    let epoch = EPOCHS.get(session)?;
+    let mut keys: Vec<BlockKey> = epoch.held.keys().cloned().collect();
+    keys.sort();
+    Some(keys)
+}
 
 pub fn observe(session: &str, in_flight: u64, original: &[u8], sent: &[u8]) -> Observed {
     observe_with(
@@ -187,6 +207,7 @@ fn observe_with(
     };
     if !adopt {
         sent::clear(session);
+        CONTEXT_RESET.remove(session);
     }
     let mut client = client_counts(original);
     if thread != Thread::Continue {

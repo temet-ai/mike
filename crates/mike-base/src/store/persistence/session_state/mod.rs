@@ -1,5 +1,6 @@
 pub mod actor_views;
 pub mod client_facts;
+pub mod client_report;
 pub mod contexts;
 pub mod first_sight;
 pub mod kind_write;

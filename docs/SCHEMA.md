@@ -443,6 +443,7 @@ facts, all nullable with no default. Who writes each and how readers use them:
 | `context_window` | `INTEGER NULL` | Reported by a client (Codex); NULL for Claude Code sessions |
 | `request_facts_at` | `TIMESTAMPTZ NULL` | Capture time of the main-lane request that last wrote `client`, `client_version` and `model`; an older request writes none of them |
 | `parent_session_id` | `BIGINT NULL` | FK `sessions_parent_session_id_fkey` → `sessions.sessions(id)` ON DELETE SET NULL |
+| `parent_via` | `TEXT NULL` | How the session continues its parent, as its client reported at start: `resume`, `fork` or `clear` (`sessions_parent_via_check`). Added by `20261218100000_sessions_parent_via.sql` (#631), check validated in `20261218100001` |
 | `last_heartbeat_at` | `TIMESTAMPTZ NULL` | Set by registration, `renew_workspace_lease` and Remote Control's `renew_lease_on_heartbeat.sql` |
 | `ended_at` | `TIMESTAMPTZ NULL` | When the session ended, at or after its last activity; read through `sessions.session_lifecycle`, which also counts later activity |
 | `ended_reason` | `TEXT NULL` | CHECK `sessions_ended_reason_check`: `released`, `reaped_dead_pid`, `lease_lapsed`, `lapsed`, `killed`, `launch_closed`, `budget_released`, `runtime_ended` ([`LAUNCH_DOMAIN.md`](LAUNCH_DOMAIN.md#how-a-session-ends) lists the writer of each) |
@@ -3166,7 +3167,7 @@ the set of client sessions. New rows are always `mod`; `control` rows are from t
 | `arm` | `TEXT NOT NULL` | CHECK `IN ('mod', 'control')` |
 | `decided_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 | `last_call_at` | `TIMESTAMPTZ NULL` | The client's last call; added in `20261117160000_lesson_holdings.sql` |
-| `declared_at` | `TIMESTAMPTZ NULL` | When tether declared it serves the session's lessons (`serves` holds `lessons` on `POST /api/sessions/{id}/context`); a declared session that never called is `session_lessons_client_unreachable`. Added in `20261117170000_lesson_client_declared.sql` |
+| `declared_at` | `TIMESTAMPTZ NULL` | No longer written since #631: tether's `lessons` declaration is the `lessons` stage in `sessions.client_stages`. Added in `20261117170000_lesson_client_declared.sql` |
 | `last_delivery_at` | `TIMESTAMPTZ NULL` | Set only by a delivery that carried at least one lesson |
 | `deliveries` | `INTEGER NOT NULL DEFAULT 0` | Count of deliveries that carried at least one lesson |
 | `lessons_delivered` | `INTEGER NOT NULL DEFAULT 0` | Running total of lessons delivered |

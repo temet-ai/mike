@@ -1,4 +1,6 @@
-pub use crate::mailbox_served::{mailbox_served, mark_mailbox_served};
+pub fn mailbox_served(session_id: &str) -> bool {
+    crate::client_stages::serves(session_id, crate::client_stages::MAIL)
+}
 
 use crate::store::models::{ReminderSource, SystemReminder};
 

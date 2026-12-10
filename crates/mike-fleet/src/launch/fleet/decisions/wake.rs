@@ -181,7 +181,7 @@ pub async fn hold_candidate_with(
     mail: &Mail<'_>,
 ) -> Option<HoldCandidate> {
     let from = mail.from?;
-    if crate::mailbox_served::mailbox_served(&mail.to.to_string()) {
+    if crate::client_stages::serves(&mail.to.to_string(), crate::client_stages::MAIL) {
         return None;
     }
     let seat = seat_context(persist, mail.to).await?;

@@ -28,6 +28,13 @@ impl RequestStage for MemoryKeeperStage {
     }
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
+        if crate::client_takes::pending_source(
+            ctx.session_id,
+            crate::wire::system_reminder::Producer::MemoryKeeper.source(),
+        ) {
+            body.record_unchanged(STAGE, STAGE, "memory_keeper_client_take_pending");
+            return;
+        }
         let served = crate::client_stages::left_to_client(
             ctx.state,
             ctx.session_id,

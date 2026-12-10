@@ -227,3 +227,18 @@ async fn for_prompt_reads_holdings_after_fresh_handle() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn for_prompt_container_folder_body_uses_the_session_project() -> anyhow::Result<()> {
+    let state = lessons_on(snapshot([1, 2])).await?;
+    let session = session_in_project(&state).await;
+    let Json(mut container) = request(session, &[], false);
+    container.project = "/mnt/data/projects".to_owned();
+    let offered_ids = ids(&offered(&state, Json(container)).await?);
+    assert_eq!(offered_ids, [1, 2]);
+    assert!(crate::client_stages::serves(
+        &session.to_string(),
+        crate::client_stages::LESSONS
+    ));
+    Ok(())
+}

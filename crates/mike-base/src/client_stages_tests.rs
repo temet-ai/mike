@@ -31,8 +31,26 @@ fn declare_twice_returns_only_the_newly_added_stages() {
 
 #[test]
 fn stage_unknown_names_map_to_nothing() {
-    assert_eq!(stage("lessons"), None);
     assert_eq!(stage("nonsense"), None);
+    assert_eq!(stage(""), None);
+}
+
+#[test]
+fn stages_list_lessons_and_mail_known() {
+    assert_eq!(stage("lessons"), Some(LESSONS));
+    assert_eq!(stage("mail"), Some(MAIL));
+    assert_eq!(toggle_key(LESSONS), Some("mod_lesson_delivery"));
+    assert_eq!(toggle_key(MAIL), Some("client_serves_mail"));
+}
+
+#[test]
+fn declare_from_client_unknown_name_returned_and_logged() {
+    let id = session();
+    let name = format!("stage-{}", Uuid::new_v4());
+    let (known, unknown) = sort_names(&id, ["lessons", name.as_str(), "mail"]);
+    assert_eq!(known, vec![LESSONS, MAIL]);
+    assert_eq!(unknown, vec![name.clone()]);
+    assert!(UNKNOWN_LOGGED.contains(&name));
 }
 
 #[test]
@@ -56,7 +74,7 @@ fn restore_rows_make_their_stages_served() {
 
 #[test]
 fn toggle_key_every_stage_has_a_client_serves_toggle() {
-    for stage in STAGES {
+    for stage in STAGES.into_iter().filter(|stage| *stage != LESSONS) {
         let key = toggle_key(stage);
         assert!(
             key.is_some_and(|k| k.starts_with("client_serves_")),
@@ -70,7 +88,6 @@ fn stage_known_name_maps_to_its_constant() {
     for known in STAGES {
         assert_eq!(stage(known), Some(known));
     }
-    assert_eq!(stage("mail"), None);
 }
 
 #[test]

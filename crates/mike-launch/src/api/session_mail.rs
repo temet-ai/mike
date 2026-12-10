@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use crate::base_state::BaseState;
 use crate::launch::brief_delivery::brief_reminder;
-use crate::mailbox_served::mark_mailbox_served;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::workspace::QueuedLaunchBrief;
@@ -60,7 +59,7 @@ pub async fn post_mail_claim_within(
     let Some(persist) = state.persist().cloned() else {
         return Ok(Json(MailClaimResponse { blocks: Vec::new() }));
     };
-    mark_mailbox_served(&id);
+    crate::client_stages::declare_from_client(&state, &id, [crate::client_stages::MAIL]);
     let deadline = Instant::now() + budget;
     let briefs = by_deadline(deadline, pending_briefs(persist.clone(), session))
         .await

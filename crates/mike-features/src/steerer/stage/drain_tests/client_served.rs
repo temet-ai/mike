@@ -1,6 +1,5 @@
 use crate::extract::request::TurnOrigin;
 use crate::reminders::inject::InjectBookkeeping;
-use crate::steerer::stage::client_served::mark_mailbox_served;
 use crate::steerer::stage::drain;
 use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 use crate::store::persistence::launch_repo::LaunchPersist as _;
@@ -59,7 +58,7 @@ async fn drain_skips_mailbox_for_a_session_that_claimed_and_keeps_it_queued() ->
         return Ok(());
     };
     queue_mail(&handle, &state, &session_uuid).await?;
-    mark_mailbox_served(&session_uuid);
+    crate::client_stages::declare(&session_uuid, &[crate::client_stages::MAIL]);
     assert!(run_drain(&state, &session_uuid).await.is_empty());
     assert_eq!(
         state

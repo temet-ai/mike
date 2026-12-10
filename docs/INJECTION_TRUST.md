@@ -295,20 +295,17 @@ lesson is put in once and the prompt cache holds.
 Every session whose client asks the route is served by the client; there is no control
 arm. When the toggle is on and the session's client has asked the route, the lessons stage
 leaves the request unchanged (`session_lessons_held_by_client` in the transformation
-manifest). The set of client sessions is marked before the route does anything that can
-wait, kept under its own lock, and rebuilt at startup from `memory.lesson_delivery_arms`
-(sessions whose client called in the last seven days), so a deploy does not send them back
-to proxy injection. tether waits 600 ms for the route, which asks Jev the `lesson_supply`
+manifest). The route declares the `lessons` client stage (`client_stages::LESSONS`) before it does
+anything that can wait; the stage list is written to `sessions.client_stages` and reloaded at
+startup for the last seven days, so a deploy does not send them back to proxy injection. tether waits 600 ms for the route, which asks Jev the `lesson_supply`
 question about the lessons it picked (about 500 ms) and writes that decision's row after it
 has answered (`llm/decisions/deferred.rs`: retried, and logged as an error when it cannot be
 written). An answer after the wait reaches the running turn through tether's push stream
 rather than the next prompt. The client sends `"card": false` (tether shows no memory-keeper
 card, and choosing one is a model call). tether also declares, with `"lessons"` in the `serves` of
-`POST /api/sessions/{id}/context`, that it delivers the session's lessons
-(`memory.lesson_delivery_arms.declared_at`, rebuilt at startup). A declared session whose
-client never reached the lesson route is a client failure, not a proxy fallback: the stage
-records `session_lessons_client_unreachable`, logs a warning, and injects nothing. tether
-keeps a late lesson answer and delivers it with the next prompt.
+`POST /api/sessions/{id}/context`, that it delivers the session's lessons: the same `lessons`
+stage, declared in one place (temet-ai/mike#631). tether keeps a late lesson answer and delivers
+it with the next prompt.
 
 What each session holds is a stored record, `memory.lesson_holdings` (lesson id and
 revision): what the route gave the client, the mod's `held_versions` that still match the

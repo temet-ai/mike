@@ -23,12 +23,8 @@ pub const LESSON_TAG_OPEN: &str = "[lesson:";
 pub const LESSONS_HEADING: &str = "Lessons recorded from earlier sessions in this project:";
 pub const CLIENT_ROUTE: &str = "mod";
 
-pub fn client_holds_lessons(
-    toggle_on: bool,
-    snapshot: &crate::lesson_worker::LessonSnapshot,
-    session_id: &str,
-) -> bool {
-    toggle_on && snapshot.relevance.holdings().is_client(session_id)
+pub fn client_holds_lessons(state: &crate::base_state::BaseState, session_id: &str) -> bool {
+    crate::client_stages::left_to_client(state, session_id, crate::client_stages::LESSONS)
 }
 
 #[cfg(test)]

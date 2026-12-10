@@ -62,21 +62,24 @@ pub struct RegisterResponseDto {
     pub briefing: String,
     pub roster: Vec<RosterEntryDto>,
     flow_admission: FlowAdmissionDto,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_stages: Vec<String>,
 }
 
-fn declare_client_stages(state: &LaunchState, body: &RegisterRequestBody) {
+fn declare_client_stages(state: &LaunchState, body: &RegisterRequestBody) -> Vec<String> {
     crate::client_stages::declare_from_client(
         state,
         &body.session_id.to_string(),
         body.serves.iter().map(String::as_str),
-    );
+    )
+    .unknown
 }
 
 pub async fn register_session(
     State(state): State<LaunchState>,
     Json(body): Json<RegisterRequestBody>,
 ) -> Result<Json<RegisterResponseDto>, Response> {
-    declare_client_stages(&state, &body);
+    let unknown_stages = declare_client_stages(&state, &body);
     let Some(handle) = state.persist() else {
         return Err(persist_unavailable_response());
     };
@@ -174,6 +177,7 @@ pub async fn register_session(
         briefing,
         roster,
         flow_admission: registered.flow_admission.into(),
+        unknown_stages,
     }))
 }
 

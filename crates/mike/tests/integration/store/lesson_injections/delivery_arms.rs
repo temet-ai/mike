@@ -1,4 +1,3 @@
-use chrono::{Duration, Utc};
 use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use sqlx::PgPool;
 
@@ -150,16 +149,6 @@ async fn holdings_survive_a_restart_and_a_refresh_releases_them() -> anyhow::Res
     let session = uuid::Uuid::new_v4().to_string();
     let lesson = seed_lesson(pool, tf.project_id, "hold this lesson").await?;
     let lessons = tf.handle.lessons();
-    let since = Utc::now() - Duration::minutes(5);
-
-    lessons.record_lesson_delivery(&session, 0, 0).await?;
-    assert!(
-        lessons
-            .recent_client_sessions(since)
-            .await?
-            .contains(&session),
-        "a client call marks the session even when it is given nothing"
-    );
 
     let written = lessons
         .record_lesson_holdings(&session, "mod", &[(lesson, 1), (9_999_999, 1)], None)

@@ -133,6 +133,12 @@ impl RequestStage for SelfIdentityStage {
 }
 
 fn self_identity_stands_aside(ctx: &StageContext<'_>, body: &StageBody) -> Option<&'static str> {
+    if crate::client_takes::pending_source(
+        ctx.session_id,
+        crate::wire::system_reminder::Producer::SelfIdentity.source(),
+    ) {
+        return Some("self_identity_client_take_pending");
+    }
     if crate::client_stages::left_to_client(
         ctx.state,
         ctx.session_id,
