@@ -492,10 +492,16 @@ reason = "this process's machine uuid, set once when serve joins"
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
-name = "DownList"
+name = "YieldingList"
 kind = "cache_of"
-table = "state.machine_beat"
-reason = "machines whose heartbeat is stale, short-lived"
+table = "state.machine_build"
+reason = "machines whose heartbeat is stale or whose build is behind, short-lived"
+
+[[store]]
+file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"
+name = "BehindLog"
+kind = "local"
+reason = "whether the behind warning was already logged"
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/worker_leases/gate.rs"

@@ -8,7 +8,7 @@ pub async fn reset_local(pool: &PgPool) -> Result<(), ResyncError> {
     sqlx::query(
         "DROP SCHEMA IF EXISTS agents, claude_proxy, config, decisions, eval, jobs, launch, llm, mailbox, \
          memory, messages, mike, overrides, projects, prompt_kinds, remote_control, requests, \
-         responses, rules, runtime, session_judges, sessions, steering, sync, system_prompts, \
+         responses, rules, runtime, session_judges, sessions, state, steering, sync, system_prompts, \
          tools, work, workspace, wright CASCADE",
     )
     .execute(pool)

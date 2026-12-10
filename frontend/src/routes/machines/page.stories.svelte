@@ -33,7 +33,10 @@
 		await userEvent.click(mac);
 		await waitFor(() => expect(canvas.getByText('agy CLI')).toBeInTheDocument());
 		await expect(canvas.getByText('not checked yet')).toBeInTheDocument();
-		await expect(canvas.getByRole('link', { name: '51479fa5a' })).toBeInTheDocument();
+		await expect(canvas.getByRole('link', { name: 'newer build' })).toHaveAttribute(
+			'href',
+			'https://github.com/temet-ai/mike/commit/51479fa5a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5'
+		);
 	}}
 >
 	{#snippet template()}

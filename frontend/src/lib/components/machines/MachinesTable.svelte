@@ -126,17 +126,19 @@
 							class="mt-dim mt-warn mt-under"
 							title="A newer build is running; this machine holds no worker role until it runs that build"
 						>
-							behind
 							{#if m.newest_build_sha}
+								behind the
 								<a
-									class="mt-link mt-mono"
+									class="mt-link"
 									href={`https://github.com/temet-ai/mike/commit/${m.newest_build_sha}`}
 									title={`newer build: commit ${m.newest_build_sha}`}
 									target="_blank"
 									rel="noopener noreferrer"
 								>
-									{m.newest_build_sha.slice(0, 9)}
+									newer build
 								</a>
+							{:else}
+								behind a newer build
 							{/if}
 						</span>
 					{/if}
