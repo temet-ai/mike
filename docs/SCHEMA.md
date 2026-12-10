@@ -4499,6 +4499,8 @@ One row per `decisions_loop` run. The loop reads the newest `finished_at` to kno
 
 `wright.checks`: the migration seeds `decisions_health` (source `capture_db`, daily, params `max_failure_share` 0.2 and `window_hours` 24).
 
+Migration `20261129110000_wright_decisions_health_fleet_silence.sql` makes `decisions_health` report a `fleet_*` point as silent only while a fleet is `starting`, `running` or `stopping`, or one started or finished within `window_hours` (`launch.fleets`).
+
 The fleet layer's migration `20261114190000_fleet_decisions.sql` adds `mailbox.messages.held_until_turn`, `launch.tree_checks.triage` and `launch.request_efforts`, documented under their own tables.
 
 ---
@@ -6901,7 +6903,7 @@ follow-up and issue, whether a remedy answers the check, and `priority = problem
 observations) + days open + impact + ln(1 + amount)` (migration `20261125200000_wright_own_path.sql`:
 `impact` is `wright.checks.impact`, 0 to 100, 8 for checks of undone or lost work and 4 for
 `log_errors`; `amount` sums the `left_undone`, `lessons` and `failed` counts in the open episodes'
-evidence). A finding whose repair ended `ineffective` no longer answers its cause. Migration `20261124140000_wright_cause_operator.sql` adds the
+evidence). A finding whose repair ended `ineffective` no longer answers its cause. A pass that reports a finding whose evidence carries the same `last_request_id` as the open episode's no longer adds to `wright.episodes.observations`, so a check that re-reports one failure for its quiet window counts it once (`open_findings.sql`). Migration `20261124140000_wright_cause_operator.sql` adds the
 operator's controls to `wright.causes`: `pinned_at` (`TIMESTAMPTZ NULL`; a pinned cause comes before
 every unpinned one), `operator_priority` (`DOUBLE PRECISION NULL`, between -1e12 and 1e12; when set
 it replaces `priority` for that cause) and `group_id` (`BIGINT NULL REFERENCES

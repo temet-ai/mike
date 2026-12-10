@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use chrono::{Duration, Utc};
 
 use super::prompt::Answer;
-use super::{JudgeError, SupplyJudge, judge_batch};
+use super::{JudgeError, SupplyJudge, claims_role, gate, judge_batch};
 use crate::llm::LlmError;
 use crate::store::persistence::supplied_items::tests::Fixture;
 use crate::store::persistence::supplied_items::{PendingVerdict, SuppliedLesson};
@@ -334,6 +334,49 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
     assert_eq!(
         stored, 2,
         "the refused item and the one after it stay pending"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn machine_whose_key_is_refused_gives_the_role_to_another_machine() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let lessons = [SuppliedLesson {
+        lesson_id: f.lessons[0],
+        route: "proxy",
+        score: None,
+    }];
+    f.handle
+        .lessons()
+        .record_supplied_lessons(f.requests[0], f.session, &lessons)
+        .await?;
+    let machine_a = f.handle.clone().with_llm_machine(uuid::Uuid::new_v4());
+    let machine_b = f.handle.clone().with_llm_machine(uuid::Uuid::new_v4());
+    let now = Utc::now() + Duration::hours(1);
+
+    assert!(claims_role(&machine_a, now).await, "A takes the role");
+    assert!(!claims_role(&machine_b, now).await, "B waits while A holds");
+
+    let judge = FakeJudge::new(vec![Err(JudgeError::from(LlmError::Http {
+        status: 403,
+    }))]);
+    let pass = judge_batch(&machine_a, &judge, now).await;
+    assert!(pass.credential_failed);
+    assert_eq!(pass.judged, 0);
+    gate::GATE.after_pass(&pass, now);
+
+    assert!(
+        !claims_role(&machine_a, now).await,
+        "A skips the claim while its gate holds"
+    );
+    sqlx::query(
+        "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = 'supply_verdict'",
+    )
+    .execute(f.handle.pool())
+    .await?;
+    assert!(
+        claims_role(&machine_b, now).await,
+        "B holds the role on its next tick"
     );
     Ok(())
 }

@@ -160,7 +160,10 @@ async fn establish_listener(
 }
 
 async fn connect_and_listen(database_url: &str) -> Result<PgListener, sqlx::Error> {
-    let mut listener = PgListener::connect(database_url).await?;
+    let pool = crate::store::persistence::pool::build_listener_pool(database_url)
+        .map_err(|e| sqlx::Error::Configuration(e.to_string().into()))?;
+    let mut listener = PgListener::connect_with(&pool).await?;
+    listener.ignore_pool_close_event(true);
     listener
         .listen_all(["proxy.row_changed", CONFIG_CHANNEL])
         .await?;

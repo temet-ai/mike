@@ -188,3 +188,34 @@ async fn problems_page_through_every_row_with_a_stable_order() -> anyhow::Result
     assert_eq!(db.handle.web().list_wright_problems(&open).await?.total, 0);
     db.cleanup().await
 }
+
+fn with_request(resource: &str, last_request_id: i64) -> Finding {
+    Finding {
+        scope: "capture".to_owned(),
+        resource: resource.to_owned(),
+        evidence: json!({"failures": 1, "last_request_id": last_request_id}),
+    }
+}
+
+async fn observations(db: &Db) -> anyhow::Result<i32> {
+    Ok(
+        sqlx::query_scalar("SELECT observations FROM wright.episodes WHERE closed_at IS NULL")
+            .fetch_one(db.handle.pool())
+            .await?,
+    )
+}
+
+#[tokio::test]
+async fn a_failure_seen_again_with_the_same_last_request_is_not_a_new_observation()
+-> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    for request in [10, 10, 10, 11, 11] {
+        record(
+            &db.handle,
+            &CheckOutcome::Complete(vec![with_request("tool: bad field", request)]),
+        )
+        .await?;
+    }
+    assert_eq!(observations(&db).await?, 1);
+    db.cleanup().await
+}

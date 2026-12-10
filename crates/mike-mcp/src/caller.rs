@@ -12,8 +12,10 @@ pub(crate) enum CallerSession<'a> {
     Process(&'a str),
 }
 
-const SESSION_TAGGED_TOOLS: [&str; 6] = [
+const SESSION_TAGGED_TOOLS: [&str; 8] = [
     "what_changed",
+    "wait_for",
+    "get_fleet",
     "work_thread_checkpoint",
     "work_thread_add_entry",
     "search_project_knowledge",
@@ -81,12 +83,7 @@ fn supply_author(name: &str, arguments: &mut Map<String, Value>, session: Option
     }
 }
 
-async fn supply_required(
-    client: &InspectClient,
-    name: &str,
-    arguments: Option<Map<String, Value>>,
-    session: Option<&str>,
-) -> Result<Option<Map<String, Value>>, ErrorData> {
+fn required_field(name: &str) -> Option<&'static str> {
     let field = match name {
         "ask" | "answer" | "decline" => "from",
         "write_session_note"
@@ -102,7 +99,34 @@ async fn supply_required(
         | "work_thread_add_entry"
         | "get_fleet_graph" => "project",
         "get_workspace_roster" => "project_path",
-        _ => return Ok(arguments),
+        _ => return None,
+    };
+    Some(field)
+}
+
+pub fn caller_filled_fields(name: &str) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if SESSION_TAGGED_TOOLS.contains(&name) {
+        fields.push("session_id");
+    }
+    if CALLER_IDENTIFIED_TOOLS.contains(&name) {
+        fields.push("caller_session_id");
+    }
+    if name == "define_fleet" {
+        fields.push("created_by");
+    }
+    fields.extend(required_field(name));
+    fields
+}
+
+async fn supply_required(
+    client: &InspectClient,
+    name: &str,
+    arguments: Option<Map<String, Value>>,
+    session: Option<&str>,
+) -> Result<Option<Map<String, Value>>, ErrorData> {
+    let Some(field) = required_field(name) else {
+        return Ok(arguments);
     };
     let mut arguments = arguments.unwrap_or_default();
     if arguments.contains_key(field) {

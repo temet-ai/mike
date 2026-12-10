@@ -6,6 +6,7 @@ pub mod capture_classification;
 pub mod capture_retry;
 pub mod capture_support;
 mod capture_write_memo;
+pub mod capture_write_tally;
 pub mod change_log;
 pub mod change_record;
 pub mod composition_usage;

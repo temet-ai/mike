@@ -19,10 +19,12 @@ use crate::eval::bundles::BundleCause;
 use crate::feature_toggles::FeatureToggles;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::steerer_repo::SteererPersist as _;
 
 pub use snapshot::CrossSessionSnapshot;
 
 pub const TICK: Duration = Duration::from_secs(60);
+pub const PASSED_ELSEWHERE: &str = "passed_elsewhere";
 
 static SNAPSHOT: LazyLock<ArcSwap<CrossSessionSnapshot>> =
     LazyLock::new(|| ArcSwap::from_pointee(CrossSessionSnapshot::default()));
@@ -65,15 +67,8 @@ impl CrossSessionWorker {
             ..TickReport::default()
         };
         let snapshot = if report.new_generation {
-            let pass =
-                threshold_pass::run_threshold_pass(&self.persist, &fresh, Utc::now()).await?;
-            report.threshold_changes = pass.changes;
-            report.pass_outcome = Some(pass.outcome.to_owned());
-            if self.toggles.load().directive_proposer
-                && let Some(id) = rollup
-            {
-                report.proposer =
-                    Some(proposer::run_proposer_pass(&self.persist, &fresh.settings, id).await?);
+            if let Some(id) = rollup {
+                self.run_generation_passes(&fresh, id, &mut report).await?;
             }
             *last_rollup = rollup;
             CrossSessionSnapshot::load_now(&self.persist).await?
@@ -93,6 +88,26 @@ impl CrossSessionWorker {
             report.republished = true;
         }
         Ok(report)
+    }
+
+    async fn run_generation_passes(
+        &self,
+        fresh: &CrossSessionSnapshot,
+        rollup: i64,
+        report: &mut TickReport,
+    ) -> Result<(), crate::store::persistence::PersistError> {
+        let Some(claim) = self.persist.steerer().claim_generation_passes(rollup).await? else {
+            report.pass_outcome = Some(PASSED_ELSEWHERE.to_owned());
+            return Ok(());
+        };
+        let pass = threshold_pass::run_threshold_pass(&self.persist, fresh, Utc::now()).await?;
+        report.threshold_changes = pass.changes;
+        report.pass_outcome = Some(pass.outcome.to_owned());
+        if self.toggles.load().directive_proposer {
+            report.proposer =
+                Some(proposer::run_proposer_pass(&self.persist, &fresh.settings, rollup).await?);
+        }
+        claim.release().await
     }
 
     pub async fn run(self, shutdown: CancellationToken) {
@@ -133,3 +148,6 @@ pub fn spawn_cross_session_worker(state: &AppState) {
     let shutdown = state.shutdown();
     state.tracker.spawn(worker.run(shutdown));
 }
+
+#[cfg(test)]
+mod worker_tests;

@@ -456,3 +456,89 @@ async fn a_merged_machines_source_is_adopted_by_the_machine_that_scans_its_root(
     assert_eq!(owner, Some(current));
     Ok(())
 }
+
+#[tokio::test]
+async fn tmp_home_skills_duplicate_migration() -> anyhow::Result<()> {
+    let Some(fx) = fixture().await? else {
+        return Ok(());
+    };
+    let project = fx.project().await?;
+    let mut sources = Vec::new();
+    for same_root in [true, false] {
+        let machine = Uuid::new_v4();
+        let home = format!("/home/tmp-{machine}");
+        let row = fx
+            .handle
+            .knowledge()
+            .register_project_location(&LocationInput {
+                project: project.path.clone(),
+                machine_uuid: machine,
+                machine_name: format!("host-{machine}"),
+                root_path: home.clone(),
+            })
+            .await?;
+        let location: Uuid = serde_json::from_value(row["location_uuid"].clone())?;
+        let registered = fx
+            .handle
+            .knowledge()
+            .register_knowledge_source(&SourceInput {
+                location_uuid: location,
+                name: "skills".into(),
+                root_path: format!("{home}/.claude/skills"),
+            })
+            .await?;
+        let dup: Uuid = serde_json::from_value(registered["source_uuid"].clone())?;
+        let machine_root = if same_root {
+            format!("{home}/.claude/skills")
+        } else {
+            format!("/elsewhere/{machine}/skills")
+        };
+        let mine = fx
+            .handle
+            .knowledge()
+            .register_machine_knowledge_sources(&[MachineSourceInput {
+                machine_uuid: machine,
+                name: "skills".into(),
+                root_path: machine_root,
+            }])
+            .await?
+            .into_iter()
+            .next()
+            .flatten()
+            .ok_or_else(|| anyhow::anyhow!("no machine source"))?;
+        fx.scan(dup, vec![fx.doc("a/SKILL.md", "x")]).await?;
+        fx.scan(mine.source_uuid, vec![fx.doc("a/SKILL.md", "x")]).await?;
+        let revision = fx.revision(dup, "a/SKILL.md").await?;
+        fx.embed(revision, 2).await?;
+        sources.push((dup, mine.source_uuid, revision));
+    }
+    let sql = include_str!(
+        "../../../../../mike-base/src/store/persistence/migrations/20261129130000_knowledge_home_location_skills_duplicates.sql"
+    );
+    sqlx::raw_sql(&format!("BEGIN;\n{sql}\nCOMMIT;"))
+        .execute(fx.handle.pool())
+        .await?;
+    let count = |sql: &'static str, id: Uuid| {
+        let pool = fx.handle.pool().clone();
+        async move { sqlx::query_scalar::<_, i64>(sql).bind(id).fetch_one(&pool).await }
+    };
+    let sources_q = "SELECT count(*) FROM memory.knowledge_sources WHERE source_uuid = $1";
+    let docs_q = "SELECT count(*) FROM memory.knowledge_documents WHERE source_uuid = $1";
+    let (dup, mine, revision) = sources[0];
+    assert_eq!(count(sources_q, dup).await?, 0);
+    assert_eq!(count(docs_q, dup).await?, 0);
+    assert_eq!(count(sources_q, mine).await?, 1);
+    assert_eq!(count(docs_q, mine).await?, 1);
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM memory.knowledge_items WHERE kind='artifact' AND source_id=$1) + (SELECT count(*) FROM memory.knowledge_embedding_state WHERE source_kind='artifact' AND source_id=$1) + (SELECT count(*) FROM memory.knowledge_revisions WHERE id=$1)")
+        .bind(revision).fetch_one(fx.handle.pool()).await?;
+    assert_eq!(left, 0);
+    let (kept, _, kept_revision) = sources[1];
+    assert_eq!(count(sources_q, kept).await?, 1);
+    assert_eq!(count(docs_q, kept).await?, 1);
+    assert_eq!(fx.chunk_count(kept_revision).await?, 2);
+    sqlx::raw_sql(&format!("BEGIN;\n{sql}\nCOMMIT;"))
+        .execute(fx.handle.pool())
+        .await?;
+    assert_eq!(count(sources_q, kept).await?, 1);
+    Ok(())
+}

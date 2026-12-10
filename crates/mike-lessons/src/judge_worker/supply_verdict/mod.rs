@@ -1,4 +1,5 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+pub mod gate;
 pub mod jev;
 pub mod prompt;
 #[cfg(test)]
@@ -49,6 +50,7 @@ pub struct Pass {
     pub failed: usize,
     pub database_failed: bool,
     pub rate_limited: bool,
+    pub credential_failed: bool,
 }
 
 impl Pass {
@@ -58,6 +60,7 @@ impl Pass {
             "failed": self.failed,
             "database_failed": self.database_failed,
             "rate_limited": self.rate_limited,
+            "credential_failed": self.credential_failed,
         })
     }
 }
@@ -66,6 +69,8 @@ impl Pass {
 pub enum JudgeError {
     #[error("{0}")]
     RateLimited(String),
+    #[error("{0}")]
+    Credential(String),
     #[error("{0}")]
     Failed(String),
 }
@@ -80,6 +85,8 @@ impl From<LlmError> for JudgeError {
     fn from(error: LlmError) -> Self {
         if error.is_refusal() {
             Self::RateLimited(error.to_string())
+        } else if error.is_credential_failure() {
+            Self::Credential(error.to_string())
         } else {
             Self::Failed(error.to_string())
         }
@@ -170,10 +177,14 @@ async fn gated_tick(state: &AppState, persist: &PersistHandle, now: DateTime<Utc
         Some(_) => return Tick::Busy,
         None => {}
     }
-    if !persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await {
+    if !claims_role(persist, now).await {
         return Tick::NotLeader;
     }
     judge_with_model(state, persist, settings, now).await
+}
+
+async fn claims_role(persist: &PersistHandle, now: DateTime<Utc>) -> bool {
+    !gate::GATE.holding(now) && persist.holds_worker_role(LEASE_ROLE, TICK_INTERVAL).await
 }
 
 pub async fn run_now(state: &AppState, persist: &PersistHandle, now: DateTime<Utc>) -> Tick {
@@ -221,10 +232,12 @@ async fn judge_with_model(
     };
     memory_workers::mark_running(SUPPLY_VERDICT, Utc::now());
     let env = state.decision_env();
-    match jev::JevJudge::new(&judge, env.as_ref()) {
-        Some(decided) => Tick::Ran(judge_batch(persist, &decided, now).await),
-        None => Tick::Ran(judge_batch(persist, &judge, now).await),
-    }
+    let pass = match jev::JevJudge::new(&judge, env.as_ref()) {
+        Some(decided) => judge_batch(persist, &decided, now).await,
+        None => judge_batch(persist, &judge, now).await,
+    };
+    gate::GATE.after_pass(&pass, now);
+    Tick::Ran(pass)
 }
 
 async fn system_prompt(persist: &PersistHandle) -> String {
@@ -253,6 +266,7 @@ enum Judged {
     Stored,
     Failed,
     RateLimited,
+    Credential,
 }
 
 static DEFERRED: LazyLock<Mutex<HashMap<i64, DateTime<Utc>>>> =
@@ -324,6 +338,10 @@ pub async fn judge_batch(
                 }
                 defer(item.item_id, now);
             }
+            Ok(Judged::Credential) => {
+                pass.credential_failed = true;
+                break;
+            }
             Err(()) => {
                 pass.database_failed = true;
                 break;
@@ -341,6 +359,10 @@ async fn judge_one(
     let user = user_message(item);
     let answer = match judge.judge(item, &user).await {
         Err(JudgeError::RateLimited(error)) => return Ok(rate_limited(item.item_id, &error)),
+        Err(JudgeError::Credential(error)) => {
+            tracing::warn!(item = item.item_id, %error, "supply_verdict: the model key was refused; this machine stops judging for a while");
+            return Ok(Judged::Credential);
+        }
         outcome => checked(item.item_id, outcome),
     };
     let Some(answer) = answer else {

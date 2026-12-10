@@ -184,3 +184,7 @@ async fn load_rollup(
     }
     Ok((rollup, rows))
 }
+
+#[cfg(test)]
+#[path = "snapshot_tests.rs"]
+mod snapshot_tests;

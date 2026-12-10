@@ -16,7 +16,10 @@ p AS (
 ),
 seen AS (
     UPDATE wright.episodes e
-       SET last_seen_at = now(), last_seen_run = $6, observations = e.observations + 1,
+       SET last_seen_at = now(), last_seen_run = $6, observations = e.observations + CASE
+               WHEN f.evidence ? 'last_request_id'
+                AND e.evidence -> 'last_request_id' IS NOT DISTINCT FROM f.evidence -> 'last_request_id'
+               THEN 0 ELSE 1 END,
            evidence = f.evidence
       FROM p JOIN f USING (scope, resource)
      WHERE e.problem_id = p.id AND e.closed_at IS NULL

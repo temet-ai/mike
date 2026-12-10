@@ -188,36 +188,35 @@ pub async fn read_all(state: &AppState) -> Readings {
 }
 
 pub async fn note_capture_outage(state: &AppState) {
-    let capture_pool = state.persist().map(|p| p.capture());
-    let (reachable, capture) = tokio::join!(
-        probe::probe_persistence(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
-        probe::probe_latest_capture(capture_pool.as_ref(), probe::CAPABILITY_PROBE_DEADLINE),
-    );
-    if reachable == probe::ProbeState::NotConfigured {
+    let Some(persist) = state.persist() else {
         return;
-    }
-    let persistence = persistence_health(state, reachable, capture);
-    capture_outage::note_reading(outage_reading(reachable, persistence.capture_stalled));
+    };
+    let capture = persist.capture();
+    let (ping, newest) = tokio::join!(
+        capture_ping::ping(&capture, probe::CAPABILITY_PROBE_DEADLINE),
+        probe::probe_latest_capture(Some(&capture), probe::CAPABILITY_PROBE_DEADLINE),
+    );
+    let persistence = persistence_health(state, ping.probe_state(), newest);
+    capture_outage::note_reading(outage_reading(ping, persistence.capture_stalled));
 }
 
 fn outage_reading(
-    reachable: probe::ProbeState,
+    ping: capture_ping::CapturePing,
     capture_stalled: bool,
 ) -> capture_outage::OutageReading {
     use capture_outage::OutageReading;
-    match reachable {
-        probe::ProbeState::Failed => OutageReading::Failing("the database does not answer"),
-        _ if capture_stalled => OutageReading::Failing("captures are not being written"),
-        probe::ProbeState::TimedOut => {
-            let pressure = mike_base::web_base::db_pressure::describe();
-            tracing::warn!(
-                pool = "capture",
-                pressure,
-                "health: the database is slow to answer"
-            );
-            OutageReading::Slow
+    use capture_ping::CapturePing;
+    match ping {
+        CapturePing::Unreachable(reason) | CapturePing::Rejected(reason) => {
+            OutageReading::Failing(reason)
         }
-        _ => OutageReading::Healthy,
+        _ if capture_stalled => OutageReading::Failing("captures are not being written".to_owned()),
+        CapturePing::Slow(reason) => {
+            let pressure = mike_base::web_base::db_pressure::describe();
+            tracing::warn!(pool = "capture", pressure, "health: {reason}");
+            OutageReading::Slow(reason)
+        }
+        CapturePing::Answered => OutageReading::Healthy,
     }
 }
 

@@ -1,6 +1,7 @@
 use super::*;
 
 pub mod capture_outage;
+pub mod capture_ping;
 pub mod dto;
 pub mod gap;
 pub mod judge;

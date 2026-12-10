@@ -5,11 +5,11 @@ use chrono::{DateTime, Utc};
 pub const DOWN_AFTER_CONSECUTIVE_READINGS: u32 = 2;
 pub const DOWN_AFTER_SLOW_READINGS: u32 = 5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutageReading {
     Healthy,
-    Slow,
-    Failing(&'static str),
+    Slow(String),
+    Failing(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,12 +63,12 @@ impl CaptureOutageTracker {
     ) -> Option<CaptureOutageEvent> {
         match reading {
             OutageReading::Healthy => self.observe(None, now),
-            OutageReading::Slow => self.observe_slow(now),
-            OutageReading::Failing(reason) => self.observe(Some(reason), now),
+            OutageReading::Slow(reason) => self.observe_slow(&reason, now),
+            OutageReading::Failing(reason) => self.observe(Some(&reason), now),
         }
     }
 
-    fn observe_slow(&mut self, now: DateTime<Utc>) -> Option<CaptureOutageEvent> {
+    fn observe_slow(&mut self, reason: &str, now: DateTime<Utc>) -> Option<CaptureOutageEvent> {
         let slow_since = *self.slow_since.get_or_insert(now);
         self.slow_readings = self.slow_readings.saturating_add(1);
         if self.announced || self.slow_readings < DOWN_AFTER_SLOW_READINGS {
@@ -77,7 +77,7 @@ impl CaptureOutageTracker {
         self.announced = true;
         Some(CaptureOutageEvent::Down {
             since: *self.since.get_or_insert(slow_since),
-            reason: "the database keeps timing out".to_owned(),
+            reason: reason.to_owned(),
         })
     }
 

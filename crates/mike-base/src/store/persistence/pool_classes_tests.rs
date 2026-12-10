@@ -36,6 +36,70 @@ async fn statement_timeout(handle: &PersistHandle) -> anyhow::Result<String> {
     Ok(value)
 }
 
+async fn application_name(pool: &sqlx::PgPool) -> anyhow::Result<String> {
+    let (value,): (String,) = sqlx::query_as("SHOW application_name")
+        .fetch_one(pool)
+        .await?;
+    Ok(value)
+}
+
+#[tokio::test]
+async fn each_class_warns_at_half_its_own_acquire_timeout_and_names_itself() -> anyhow::Result<()>
+{
+    let Some(db) = test_util::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let classes = narrow_classes();
+    let handle = PersistHandle::connect_classed(
+        &db.database_url,
+        CONNECT_TIMEOUT,
+        &classes,
+        SchemaPolicy::Migrate,
+    )
+    .await?;
+
+    for (class, limits, expected_name) in [
+        (PoolClass::Capture, classes.capture, "claude-proxy-capture"),
+        (
+            PoolClass::Interactive,
+            classes.interactive,
+            "claude-proxy-interactive",
+        ),
+        (
+            PoolClass::Background,
+            classes.background,
+            "claude-proxy-background",
+        ),
+    ] {
+        let classed = handle.on(class);
+        assert_eq!(
+            classed.pool().options().get_acquire_slow_threshold(),
+            Duration::from_millis(limits.acquire_timeout_ms / 2),
+            "{class:?} acquire_slow_threshold"
+        );
+        assert_eq!(
+            application_name(classed.pool()).await?,
+            expected_name,
+            "{class:?} application_name"
+        );
+    }
+
+    let listener = crate::store::persistence::pool::build_listener_pool(&db.database_url)?;
+    assert_eq!(listener.options().get_max_connections(), 1);
+    assert_eq!(
+        listener.options().get_acquire_slow_threshold(),
+        listener.options().get_acquire_timeout() / 2
+    );
+    assert_eq!(application_name(&listener).await?, "claude-proxy-listener");
+
+    listener.close().await;
+    for (_, pool) in handle.class_pools() {
+        pool.close().await;
+    }
+    db.cleanup().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn connect_classed_three_classes_distinct_pools_with_configured_limits() -> anyhow::Result<()>
 {

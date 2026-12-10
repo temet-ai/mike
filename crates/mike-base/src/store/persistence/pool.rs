@@ -100,6 +100,8 @@ pub struct PoolShape {
 const SINGLE_POOL_MAX_CONNECTIONS: u32 = 8;
 const SINGLE_POOL_STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
+const LISTENER_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
+
 impl PoolShape {
     fn single(acquire_timeout: Duration, read_only: bool) -> Self {
         Self {
@@ -108,6 +110,16 @@ impl PoolShape {
             statement_timeout: SINGLE_POOL_STATEMENT_TIMEOUT,
             read_only,
             application_name: "claude-proxy",
+        }
+    }
+
+    pub fn listener() -> Self {
+        Self {
+            max_connections: 1,
+            acquire_timeout: LISTENER_ACQUIRE_TIMEOUT,
+            statement_timeout: SINGLE_POOL_STATEMENT_TIMEOUT,
+            read_only: false,
+            application_name: "claude-proxy-listener",
         }
     }
 }
@@ -153,6 +165,15 @@ pub fn shaped_pool_options(shape: &PoolShape) -> PgPoolOptions {
         .acquire_timeout(shape.acquire_timeout)
         .acquire_slow_threshold(shape.acquire_timeout / 2)
         .idle_timeout(Some(Duration::from_secs(300)))
+}
+
+pub fn build_listener_pool(database_url: &str) -> Result<PgPool, PersistError> {
+    let shape = PoolShape::listener();
+    let options = shaped_connect_options(database_url, &shape)?;
+    Ok(shaped_pool_options(&shape)
+        .max_lifetime(None)
+        .idle_timeout(None)
+        .connect_lazy_with(options))
 }
 
 async fn build_pool_with_mode(

@@ -123,27 +123,35 @@ async fn a_read_that_finishes_before_its_deadline_keeps_its_value() {
 }
 
 #[test]
-fn outage_reading_timed_out_probe_is_slow() {
+fn outage_reading_slow_ping_is_slow_with_its_wording() {
+    let reason = "the database is slow (acquire timed out after 2 s on the capture pool)";
     assert_eq!(
-        outage_reading(probe::ProbeState::TimedOut, false),
-        capture_outage::OutageReading::Slow
+        outage_reading(capture_ping::CapturePing::Slow(reason.to_owned()), false),
+        capture_outage::OutageReading::Slow(reason.to_owned())
     );
 }
 
 #[test]
-fn outage_reading_refused_probe_is_an_outage() {
+fn outage_reading_unreachable_ping_is_an_outage() {
+    let reason = "the database does not answer (connection refused)";
     assert_eq!(
-        outage_reading(probe::ProbeState::Failed, false),
-        capture_outage::OutageReading::Failing("the database does not answer")
+        outage_reading(
+            capture_ping::CapturePing::Unreachable(reason.to_owned()),
+            false
+        ),
+        capture_outage::OutageReading::Failing(reason.to_owned())
     );
 }
 
 #[test]
-fn outage_reading_stalled_captures_is_an_outage_whatever_the_probe() {
-    for state in [probe::ProbeState::Ok, probe::ProbeState::TimedOut] {
+fn outage_reading_stalled_captures_is_an_outage_whatever_the_ping() {
+    for ping in [
+        capture_ping::CapturePing::Answered,
+        capture_ping::CapturePing::Slow("slow".to_owned()),
+    ] {
         assert_eq!(
-            outage_reading(state, true),
-            capture_outage::OutageReading::Failing("captures are not being written")
+            outage_reading(ping, true),
+            capture_outage::OutageReading::Failing("captures are not being written".to_owned())
         );
     }
 }

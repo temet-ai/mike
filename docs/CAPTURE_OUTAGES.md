@@ -25,9 +25,12 @@ saved again. It is produced by the health refresher
 (`crates/mike-features/src/api/handlers/health/capture_outage.rs`), which reads the same
 reachability and `capture_stalled` signals `/api/health` reports, so the page and the
 notice agree. Reachability is probed on the capture pool, the one capture writes use. A probe
-that refuses counts as an outage reading; a probe that runs past its deadline logs a WARN
-with each pool's size and the routes in flight, and five of them without a healthy reading
-between raise the notice. A slow reading never announces recovery. Delivery is the desktop notification the worker-failure notice uses
+whose connection is refused or lost counts as an outage reading, worded "the database does
+not answer"; a probe the database turns away (a Postgres error) is worded "the database
+rejects the capture pool's connection". A probe that runs past its deadline, or whose pool
+times out, logs a WARN "the database is slow (acquire timed out after 2 s on the capture
+pool)" with each pool's size and the routes in flight, and five of them without a healthy
+reading between raise the notice with that wording. A slow reading never announces recovery. Delivery is the desktop notification the worker-failure notice uses
 (`omarchy-notification-send`, then `notify-send`); with neither installed the error log is
 the notice.
 

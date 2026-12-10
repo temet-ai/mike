@@ -169,6 +169,27 @@ async fn session_tool_errors_ignores_bash_results_that_only_carry_an_exit_code()
     db.cleanup().await
 }
 
+#[tokio::test]
+async fn session_tool_errors_ignores_worktree_isolation_refusals() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    for _ in 0..3 {
+        let session = db.session(Uuid::new_v4(), "1 minute").await?;
+        let request = db.request(session, "10 minutes", "primary").await?;
+        for _ in 0..10 {
+            db.tool_error(
+                request,
+                session,
+                "Bash",
+                "This agent is isolated in the worktree /w/a, but this command uses git in a form \
+                 too complex to verify that it stays inside the worktree. Refusing to run it",
+            )
+            .await?;
+        }
+    }
+    assert_eq!(db.findings("session_tool_errors").await?, Vec::new());
+    db.cleanup().await
+}
+
 async fn llm_calls(db: &Db, role: &str, outcome: &str, n: i64) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO llm.calls (role, model, outcome)

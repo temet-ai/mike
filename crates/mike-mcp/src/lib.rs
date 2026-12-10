@@ -1,4 +1,6 @@
-pub(crate) mod caller;
+mod caller;
+#[doc(hidden)]
+pub use caller::caller_filled_fields;
 pub(crate) mod channel;
 pub mod cli;
 pub(crate) mod client;

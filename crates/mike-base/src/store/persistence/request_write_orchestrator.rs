@@ -18,105 +18,117 @@ impl PersistHandle {
         is_new_session: bool,
         id_mode: IdMode,
     ) -> Result<RequestInsertOutcome, PersistError> {
-        crate::metrics::time_db("insert_request_initial", async move {
-            if let Some(early) = fallback_id_skip_outcome(id_mode, req) {
-                return Ok(early);
-            }
-            let req = super::text_sanitize::request_with_clean_text(req);
-            let req = req.as_ref();
-            let is_new_session = is_new_session && !self.session_set_up(&req.session_id);
-            let prep = RequestEnvelopePrep::compute(req)?;
-            let session_epoch = self.session_epoch();
-            let mut tx = self.pool.begin().await?;
+        if let Some(early) = fallback_id_skip_outcome(id_mode, req) {
+            return Ok(early);
+        }
+        let outcome = crate::metrics::time_db(
+            "insert_request_initial",
+            self.write_request_initial(req, is_new_session, id_mode),
+        )
+        .await;
+        self.note_capture_write_outcome(outcome.is_ok());
+        outcome
+    }
 
-            let (session_db_id, project_id) =
-                resolve_capture_session_and_project(&mut tx, req, is_new_session).await?;
-            if is_new_session && let Some(machine) = self.host_machine() {
-                super::session_machine::stamp_session_machine_by_id(
-                    &mut tx,
-                    session_db_id,
-                    machine,
-                )
+    async fn write_request_initial(
+        &self,
+        req: &InterceptedRequest,
+        is_new_session: bool,
+        id_mode: IdMode,
+    ) -> Result<RequestInsertOutcome, PersistError> {
+        let req = super::text_sanitize::request_with_clean_text(req);
+        let req = req.as_ref();
+        let is_new_session = is_new_session && !self.session_set_up(&req.session_id);
+        let prep = RequestEnvelopePrep::compute(req)?;
+        let session_epoch = self.session_epoch();
+        let mut tx = self.pool.begin().await?;
+
+        let (session_db_id, project_id) =
+            resolve_capture_session_and_project(&mut tx, req, is_new_session).await?;
+        if is_new_session && let Some(machine) = self.host_machine() {
+            super::session_machine::stamp_session_machine_by_id(
+                &mut tx,
+                session_db_id,
+                machine,
+            )
+            .await?;
+        }
+        let returned_id =
+            insert_requests_row(&mut tx, req, id_mode, session_db_id, project_id, &prep)
                 .await?;
-            }
-            let returned_id =
-                insert_requests_row(&mut tx, req, id_mode, session_db_id, project_id, &prep)
-                    .await?;
-            let row_inserted = returned_id.is_some();
-            let request_db_id = returned_id.unwrap_or(prep.request_id);
+        let row_inserted = returned_id.is_some();
+        let request_db_id = returned_id.unwrap_or(prep.request_id);
 
-            let DependentRows {
-                tool_results: inserted_results,
-                agent_instance_id,
-            } = self
-                .write_dependent_rows_or_keep_request(
-                    &mut tx,
-                    req,
-                    (session_db_id, request_db_id),
-                    row_inserted,
-                )
-                .await?;
+        let DependentRows {
+            tool_results: inserted_results,
+            agent_instance_id,
+        } = self
+            .write_dependent_rows_or_keep_request(
+                &mut tx,
+                req,
+                (session_db_id, request_db_id),
+                row_inserted,
+            )
+            .await?;
 
-            if row_inserted {
-                sqlx::query!(
-                    "UPDATE sessions.sessions
+        if row_inserted {
+            sqlx::query!(
+                "UPDATE sessions.sessions
                      SET last_seen   = GREATEST(last_seen, $2),
                          last_status = 'Pending'
                      WHERE id = $1
                        AND (last_status IS DISTINCT FROM 'Pending' OR last_seen < $2)",
-                    session_db_id,
-                    req.created_at,
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-
-            tx.commit().await?;
-            self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
-            if row_inserted {
-                self.note_capture_write(req.created_at);
-            }
-
-            let dispatch_wire_ids = if row_inserted {
-                super::request_write_worker_producer::dispatch_result_wire_ids(
-                    &req.tool_results_in_body,
-                    &inserted_results,
-                )
-            } else {
-                Vec::new()
-            };
-            self.reconcile_after_commit(
-                request_db_id,
-                &dispatch_wire_ids,
-                req.turn_origin == "subagent",
+                session_db_id,
+                req.created_at,
             )
-            .await;
+            .execute(&mut *tx)
+            .await?;
+        }
 
-            if is_new_session {
-                self.set_up_new_session(&req.session_id).await;
-            }
+        tx.commit().await?;
+        self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
+        if row_inserted {
+            self.note_capture_write(req.created_at);
+        }
 
-            if row_inserted {
-                tracing::debug!(
-                    request_id = request_db_id,
-                    session_id = %req.session_id,
-                    project_id,
-                    "persisted initial request stub (status=Pending)"
-                );
-            }
+        let dispatch_wire_ids = if row_inserted {
+            super::request_write_worker_producer::dispatch_result_wire_ids(
+                &req.tool_results_in_body,
+                &inserted_results,
+            )
+        } else {
+            Vec::new()
+        };
+        self.reconcile_after_commit(
+            request_db_id,
+            &dispatch_wire_ids,
+            req.turn_origin == "subagent",
+        )
+        .await;
 
-            Ok(RequestInsertOutcome {
-                id: request_db_id,
-                row: if row_inserted {
-                    RowInsert::Inserted
-                } else {
-                    RowInsert::AlreadyExisted
-                },
-                session_id: Some(session_db_id),
-                agent_instance_id,
-            })
+        if is_new_session {
+            self.set_up_new_session(&req.session_id).await;
+        }
+
+        if row_inserted {
+            tracing::debug!(
+                request_id = request_db_id,
+                session_id = %req.session_id,
+                project_id,
+                "persisted initial request stub (status=Pending)"
+            );
+        }
+
+        Ok(RequestInsertOutcome {
+            id: request_db_id,
+            row: if row_inserted {
+                RowInsert::Inserted
+            } else {
+                RowInsert::AlreadyExisted
+            },
+            session_id: Some(session_db_id),
+            agent_instance_id,
         })
-        .await
     }
 
     /// The terminal write for a request whose stub row committed: repeats only

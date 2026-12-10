@@ -166,3 +166,116 @@ async fn first_write_timing_out_on_a_session_lock_is_recorded_after_the_answer()
     );
     Ok(())
 }
+
+async fn stub_while_session_is_locked(
+    url: &str,
+    session_db_id: i64,
+    store: &Arc<RwLock<RequestStore>>,
+    req: &mut InterceptedRequest,
+) -> anyhow::Result<RequestId> {
+    let holder = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(url)
+        .await?;
+    let mut lock_tx = holder.begin().await?;
+    sqlx::query("SELECT 1 FROM sessions.sessions WHERE id = $1 FOR UPDATE")
+        .bind(session_db_id)
+        .execute(&mut *lock_tx)
+        .await?;
+    let id = RequestStore::insert_request_stub_to_db(store, req, false).await;
+    lock_tx.rollback().await?;
+    anyhow::ensure!(
+        crate::store::models::is_fallback(id.as_u64()),
+        "the first write must fail on the held lock, got {id}"
+    );
+    Ok(id)
+}
+
+#[tokio::test]
+async fn stream_blocks_and_tool_uses_of_a_fallback_request_land_under_its_minted_id()
+-> anyhow::Result<()> {
+    use crate::store::updater::block_writer::{BlockAccumulator, BlockKind, BlockWriteTarget};
+
+    let Some((handle, url)) = shared_handle().await? else {
+        return Ok(());
+    };
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let session_db_id = seed_session(&handle, &session_id).await?;
+    let mut store = RequestStore::new(crate::store::tests::small_policy(10));
+    store.set_persist(handle.clone());
+    let store = Arc::new(RwLock::new(store));
+    let mut req = crate::store::tests::make_test_request(None, &session_id);
+    req.request_body = Some(bytes::Bytes::from_static(
+        br#"{"messages":[{"role":"user","content":"late with blocks"}]}"#,
+    ));
+    req.status = RequestStatus::Pending;
+    let id = stub_while_session_is_locked(&url, session_db_id, &store, &mut req).await?;
+    req.id = id;
+    store.write().await.insert(req);
+
+    let tool_id = format!("toolu_late_{}", session_id.replace('-', ""));
+    let persist = Some(handle.clone());
+    let target = BlockWriteTarget {
+        persist: &persist,
+        store: &store,
+        request_id: id,
+    };
+    let mut blocks = BlockAccumulator::default();
+    blocks.switch_to(BlockKind::Text, &target).await;
+    blocks.push_text("late hello");
+    blocks.switch_to(BlockKind::ToolUse, &target).await;
+    blocks.write_tool_use_block(&target, &tool_id).await;
+    blocks.flush(&target).await;
+    store.write().await.update(&id, |r| {
+        r.status = RequestStatus::Complete;
+        r.response_body = Some(bytes::Bytes::from_static(b"{\"content\":[]}"));
+        r.completed_at = Some(chrono::Utc::now());
+        r.expected_stream_block_count = blocks.next_seq_ord;
+        r.tool_calls = vec![ToolCall {
+            tool_id: tool_id.clone(),
+            name: "Read".to_string(),
+            input_json: r#"{"file_path":"/tmp/late"}"#.to_string(),
+            complete: true,
+        }];
+    });
+    RequestStore::snapshot_terminal(&store, id).await;
+
+    let minted: i64 = sqlx::query_scalar(
+        "SELECT id FROM requests.requests WHERE session_id = $1 AND request_number = 2",
+    )
+    .bind(session_db_id)
+    .fetch_one(handle.pool())
+    .await?;
+    let stored: Vec<(i32, String, String)> = sqlx::query_as(
+        "SELECT b.seq_ord, t.code, b.content
+           FROM responses.stream_blocks b
+           JOIN responses.stream_block_types t ON t.id = b.block_type_id
+          WHERE b.request_id = $1
+          ORDER BY b.seq_ord",
+    )
+    .bind(minted)
+    .fetch_all(handle.pool())
+    .await?;
+    assert_eq!(
+        stored,
+        vec![
+            (0, "text".to_string(), "late hello".to_string()),
+            (1, "tool_use".to_string(), String::new()),
+        ],
+        "the blocks streamed on the fallback id are stored under the minted id"
+    );
+    let (gapped, uses): (bool, i64) = sqlx::query_as(
+        "SELECT (SELECT stream_blocks_gapped FROM responses.responses WHERE request_id = $1),
+                (SELECT count(*) FROM tools.uses WHERE request_id = $1 AND wire_tool_use_id = $2)",
+    )
+    .bind(minted)
+    .bind(&tool_id)
+    .fetch_one(handle.pool())
+    .await?;
+    assert!(
+        !gapped,
+        "a late write with every block stored is not gapped"
+    );
+    assert_eq!(uses, 1, "the tool use is written once, under the minted id");
+    Ok(())
+}

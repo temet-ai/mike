@@ -63,7 +63,7 @@ fn down_message_says_nothing_is_refused_and_names_the_doc() {
 fn slow_readings_below_the_limit_stay_silent() {
     let mut tracker = CaptureOutageTracker::default();
     for _ in 1..DOWN_AFTER_SLOW_READINGS {
-        assert_eq!(tracker.read(OutageReading::Slow, Utc::now()), None);
+        assert_eq!(tracker.read(OutageReading::Slow("slow".to_owned()), Utc::now()), None);
     }
     assert_eq!(tracker.read(OutageReading::Healthy, Utc::now()), None);
 }
@@ -72,7 +72,7 @@ fn slow_readings_below_the_limit_stay_silent() {
 fn slow_readings_that_persist_announce_an_outage_once() {
     let mut tracker = CaptureOutageTracker::default();
     let events = (0..DOWN_AFTER_SLOW_READINGS * 2)
-        .filter_map(|_| tracker.read(OutageReading::Slow, Utc::now()))
+        .filter_map(|_| tracker.read(OutageReading::Slow("slow".to_owned()), Utc::now()))
         .count();
     assert_eq!(events, 1);
 }
@@ -81,9 +81,9 @@ fn slow_readings_that_persist_announce_an_outage_once() {
 fn slow_reading_during_an_outage_does_not_announce_recovery() {
     let mut tracker = CaptureOutageTracker::default();
     let now = Utc::now();
-    tracker.read(OutageReading::Failing("refused"), now);
-    tracker.read(OutageReading::Failing("refused"), now);
-    assert_eq!(tracker.read(OutageReading::Slow, now), None);
+    tracker.read(OutageReading::Failing("refused".to_owned()), now);
+    tracker.read(OutageReading::Failing("refused".to_owned()), now);
+    assert_eq!(tracker.read(OutageReading::Slow("slow".to_owned()), now), None);
     assert_eq!(
         tracker.read(OutageReading::Healthy, now),
         Some(CaptureOutageEvent::Recovered { since: now })
