@@ -36,6 +36,8 @@ mod forks_tests;
 #[cfg(test)]
 mod idle_polls_tests;
 #[cfg(test)]
+mod invalid_indexes_tests;
+#[cfg(test)]
 mod logs_collect_tests;
 #[cfg(test)]
 mod logs_tests;
