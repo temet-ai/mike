@@ -6,7 +6,7 @@ use super::request_lifecycle_close::{close_open_turn_for_session, find_open_turn
 use super::turn_lifecycle::inheritance::{InheritanceFacts, inherited_turn_for};
 use super::turn_lifecycle::{
     self, TurnLifecycleCtx, close_predecessor_turn_and_materialize, extend_open_turn,
-    materialize_turn_aggregates, opened_by_code,
+    materialize_turn_aggregates, opened_by_code, prompt_in_loop,
 };
 use crate::wire::genuine::disposition::TurnDisposition;
 
@@ -72,16 +72,28 @@ pub async fn plan_turn(
             ..TurnPlan::default()
         });
     }
+    let disposition = prompt_in_loop::resolve_disposition_before_row(
+        tx,
+        facts.disposition,
+        &prompt_in_loop::PromptInLoopFacts {
+            session_db_id: facts.session_db_id(),
+            request_db_id: facts.request_db_id(),
+            human_prompt: facts.human_prompt,
+        },
+        facts.inheritance.claude_code_prompt_id,
+    )
+    .await?;
     if facts.aborted {
-        plan_aborted_turn(tx, facts).await
+        plan_aborted_turn(tx, facts, disposition).await
     } else {
-        plan_completed_turn(tx, facts).await
+        plan_completed_turn(tx, facts, disposition).await
     }
 }
 
 async fn plan_completed_turn(
     tx: &mut Transaction<'_, Postgres>,
     facts: &TurnFacts<'_>,
+    disposition: TurnDisposition,
 ) -> Result<TurnPlan, PersistError> {
     let open_turn_id = sqlx::query_scalar!(
         "SELECT id FROM memory.operator_turns
@@ -92,17 +104,17 @@ async fn plan_completed_turn(
     .fetch_optional(&mut **tx)
     .await?;
     let mut plan = TurnPlan::default();
-    match facts.disposition {
+    match disposition {
         TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
             plan.close_with_evidence = open_turn_id;
             plan.closed_turn_id = open_turn_id;
-            if let Some(opened_by) = opened_by_code(facts.disposition) {
+            if let Some(opened_by) = opened_by_code(disposition) {
                 let turn_id = reserve_turn_id(tx).await?;
                 plan.open = Some((turn_id, opened_by));
                 plan.join = Some(turn_id);
             }
         }
-        TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
             plan.extend = open_turn_id;
             plan.join = open_turn_id;
         }
@@ -114,13 +126,14 @@ async fn plan_completed_turn(
 async fn plan_aborted_turn(
     tx: &mut Transaction<'_, Postgres>,
     facts: &TurnFacts<'_>,
+    disposition: TurnDisposition,
 ) -> Result<TurnPlan, PersistError> {
     let mut plan = TurnPlan::default();
-    match facts.disposition {
+    match disposition {
         TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
             let aborted = close_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.materialize = aborted;
-            match opened_by_code(facts.disposition) {
+            match opened_by_code(disposition) {
                 Some(opened_by) => {
                     let turn_id = reserve_turn_id(tx).await?;
                     plan.open = Some((turn_id, opened_by));
@@ -132,13 +145,15 @@ async fn plan_aborted_turn(
                 }
             }
         }
-        TurnDisposition::Attach if facts.main_lane_without_agent => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach
+            if facts.main_lane_without_agent =>
+        {
             let aborted = close_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.join = aborted;
             plan.bump_end = aborted;
             plan.materialize = aborted;
         }
-        TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
             let open = find_open_turn_for_session(tx, facts.session_db_id()).await?;
             plan.join = open;
             plan.bump_end = open;

@@ -1,8 +1,7 @@
 use super::disposition_for_request;
 use crate::store::models::{InterceptedRequest, RequestId, RequestStatus};
 use crate::store::persistence::request_lifecycle_close::AbortCause;
-use crate::store::persistence::request_write::IdMode;
-use crate::store::persistence::{PersistHandle, test_support};
+use crate::store::persistence::{HeldPolicy, PersistHandle, test_support};
 use crate::wire::genuine::disposition::TurnDisposition;
 
 const SKILL_TEXT: &str = "Base directory for this skill: /home/u/.claude/skills/deploy\n\n# Deploy";
@@ -39,23 +38,15 @@ fn request(session: &str, step: &Step<'_>) -> InterceptedRequest {
 
 async fn capture(handle: &PersistHandle, session: &str, step: Step<'_>) -> anyhow::Result<()> {
     let req = request(session, &step);
-    handle
-        .insert_request_initial(&req, true, IdMode::Ensure)
-        .await?;
-    handle.snapshot_request(&req).await?;
+    handle.record_request(&req, HeldPolicy::WriteNow).await?;
     Ok(())
 }
 
 async fn abort(handle: &PersistHandle, session: &str, step: Step<'_>) -> anyhow::Result<()> {
     let mut req = request(session, &step);
-    req.status = RequestStatus::Pending;
-    req.completed_at = None;
-    handle
-        .insert_request_initial(&req, true, IdMode::Ensure)
-        .await?;
-    handle
-        .close_aborted_request(step.id, AbortCause::ClientCancelled)
-        .await?;
+    req.status = RequestStatus::Error(AbortCause::ClientCancelled.error_message().into());
+    req.response_status = None;
+    handle.record_request(&req, HeldPolicy::WriteNow).await?;
     Ok(())
 }
 

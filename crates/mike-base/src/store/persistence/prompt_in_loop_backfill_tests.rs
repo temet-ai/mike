@@ -1,7 +1,7 @@
-use super::PersistHandle;
 use super::request_lifecycle_close::AbortCause;
 use super::request_write::IdMode;
 use super::test_support;
+use super::{HeldPolicy, PersistHandle};
 use crate::store::models::{InterceptedRequest, RequestId, RequestStatus};
 use crate::types::ToolCall;
 
@@ -48,14 +48,11 @@ async fn capture(handle: &PersistHandle, mut req: InterceptedRequest) -> anyhow:
     Ok(())
 }
 
-async fn abort(handle: &PersistHandle, req: InterceptedRequest) -> anyhow::Result<()> {
-    let id = req.id.as_u64();
-    handle
-        .insert_request_initial(&req, true, IdMode::Ensure)
-        .await?;
-    handle
-        .close_aborted_request(id, AbortCause::ClientCancelled)
-        .await?;
+async fn abort(handle: &PersistHandle, mut req: InterceptedRequest) -> anyhow::Result<()> {
+    req.status = RequestStatus::Error(AbortCause::ClientCancelled.error_message().into());
+    req.response_status = None;
+    req.completed_at = Some(chrono::Utc::now());
+    handle.record_request(&req, HeldPolicy::WriteNow).await?;
     Ok(())
 }
 

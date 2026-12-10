@@ -21,6 +21,45 @@ pub async fn resolve_disposition(
     Ok(TurnDisposition::Attach)
 }
 
+pub async fn resolve_disposition_before_row(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    disposition: TurnDisposition,
+    facts: &PromptInLoopFacts<'_>,
+    claude_code_prompt_id: Option<&str>,
+) -> Result<TurnDisposition, PersistError> {
+    if disposition != TurnDisposition::PromptInLoop {
+        return Ok(disposition);
+    }
+    if carries_prompt_marker(facts.human_prompt)
+        || prompt_id_is_new(tx, facts.session_db_id, claude_code_prompt_id).await?
+    {
+        return Ok(TurnDisposition::OperatorTurn);
+    }
+    Ok(TurnDisposition::Attach)
+}
+
+async fn prompt_id_is_new(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session_db_id: i64,
+    claude_code_prompt_id: Option<&str>,
+) -> Result<bool, PersistError> {
+    let Some(prompt_id) = claude_code_prompt_id else {
+        return Ok(false);
+    };
+    let newest: Option<Option<String>> = sqlx::query_scalar!(
+        r#"SELECT s.claude_code_prompt_id
+             FROM memory.operator_turns t
+             JOIN requests.requests s ON s.id = t.start_request_id
+            WHERE t.session_id = $1
+            ORDER BY t.start_request_id DESC
+            LIMIT 1"#,
+        session_db_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(newest.flatten().as_deref() != Some(prompt_id))
+}
+
 async fn starts_new_prompt(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     facts: &PromptInLoopFacts<'_>,

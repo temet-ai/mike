@@ -1483,7 +1483,7 @@ capture path UPDATEs the row afterwards, so the capture path stores only `comple
 `streaming` are no longer written; rows with those statuses are from builds before this change).
 `operator_turn_id` and `agent_instance_id` are `DEFERRABLE INITIALLY DEFERRED` foreign keys
 (`requests_operator_turn_id_fkey`, `requests_agent_instance_id_fkey`, migration
-`20261228100000_requests_turn_and_instance_fk_deferred.sql`), so the request can name a turn or an agent
+`20261229100000_requests_turn_and_instance_fk_deferred.sql`), so the request can name a turn or an agent
 instance that the same transaction inserts after it.
 
 Enum text columns from earlier versions (`method`, `status`, `turn_type`, `turn_origin`) are now FK lookups
@@ -8049,7 +8049,7 @@ Three FKs cannot be declared inline because of schema dependency ordering or a t
    the `requests` block is created before the `memory` block. `operator_turn_id` is the canonical
    turn-membership fact; the capture write decides the turn in the same transaction that INSERTs the request.
 
-All three constraints are fully enforced at runtime. The deferral is a DDL-ordering device only. The exception is the pair `requests_operator_turn_id_fkey` and `requests_agent_instance_id_fkey`: migration `20261228100000_requests_turn_and_instance_fk_deferred.sql` made them `DEFERRABLE INITIALLY DEFERRED`, so `record_request` can INSERT the request before the turn or agent instance it names, in the same transaction; they are checked at commit.
+All three constraints are fully enforced at runtime. The deferral is a DDL-ordering device only. The exception is the pair `requests_operator_turn_id_fkey` and `requests_agent_instance_id_fkey`: migration `20261229100000_requests_turn_and_instance_fk_deferred.sql` made them `DEFERRABLE INITIALLY DEFERRED`, so `record_request` can INSERT the request before the turn or agent instance it names, in the same transaction; they are checked at commit.
 
 ## Semantic context (JC20)
 

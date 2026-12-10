@@ -210,7 +210,7 @@ A captured request is INSERTed into `requests.requests` exactly once, when it co
    - INSERTs the request row;
    - writes the instance, then the dependent rows (system prompt, tools, messages, sent messages, deltas, tool uses and dispatches, the held stream blocks, tool results, work items, worker producer ids, prompt lane), the `responses.responses` row (the SSE body is assembled inside the same transaction), diagnostics, the error row and the turn rows.
 
-   Migration `20261228100000_requests_turn_and_instance_fk_deferred.sql` makes `requests_operator_turn_id_fkey` and `requests_agent_instance_id_fkey` `DEFERRABLE INITIALLY DEFERRED`, so the request can name a turn or instance inserted after it in the same transaction.
+   Migration `20261229100000_requests_turn_and_instance_fk_deferred.sql` makes `requests_operator_turn_id_fkey` and `requests_agent_instance_id_fkey` `DEFERRABLE INITIALLY DEFERRED`, so the request can name a turn or instance inserted after it in the same transaction.
 
 **Retry and loss.** A temporary failure of the write is retried by `capture_retry` (1 s doubling to 60 s, giving up after 30 minutes); `/api/health` counts waiting and unrecorded captures. A refused write is counted as unrecorded.
 

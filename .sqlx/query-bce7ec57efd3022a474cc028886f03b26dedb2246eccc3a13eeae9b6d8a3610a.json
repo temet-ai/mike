@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.claude_code_prompt_id\n             FROM memory.operator_turns t\n             JOIN requests.requests s ON s.id = t.start_request_id\n            WHERE t.session_id = $1\n            ORDER BY t.start_request_id DESC\n            LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "claude_code_prompt_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "claude_code_prompt_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bce7ec57efd3022a474cc028886f03b26dedb2246eccc3a13eeae9b6d8a3610a"
+}
