@@ -48,10 +48,10 @@ This is a source comparison, not a claim that every journey has been exercised o
 
 ## Where to start
 
-1. [Install mike](install.md) with Homebrew, mise or an archive.
-2. [Set mike up](setup.md): choose where history is kept and which features you want.
-3. Pick your client: [Claude Code quickstart](quickstart.md) or [Codex setup and first capture](codex.md#connect-codex). Codex requires a newer build than alpha.5.
-4. [Find a page](pages.md) when you want the guide for a screen or a command.
+- **Claude Code:** [Install the published package](install.md#choose-one-installation-method), then [capture your first session](quickstart.md).
+- **OpenAI Codex:** [Check whether your build supports Codex](install.md#choose-your-client-first) before installing or changing anything. If it does, follow [Codex setup and first capture](codex.md#connect-codex). Alpha.5 does not support this path.
+
+[Find a page](pages.md) when you want the guide for a screen or command.
 
 ## Choose your next path
 
@@ -71,8 +71,8 @@ from beginning to end.
 
 **Start**
 
-- [Capture your first session](quickstart.md): from an installed mike to a sample session you can inspect in your browser.
-- [Install mike](install.md): Homebrew, mise or an archive, and what each gives you.
+- [Install mike](install.md): choose a client, then find the right build.
+- [Capture your first Claude Code session](quickstart.md): verify a sample session in the browser.
 - [Set mike up](setup.md): the first-run steps, the database, the background service and Claude Code.
 - [Find a page](pages.md): every screen and command, with the page that explains it.
 
