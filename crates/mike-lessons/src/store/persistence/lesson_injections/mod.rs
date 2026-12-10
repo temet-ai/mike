@@ -5,6 +5,7 @@ pub mod mod_origin;
 pub mod outcomes;
 pub mod record;
 pub mod session;
+pub mod supply_calls;
 
 pub use backfill::BackfillInsertRow;
 pub use backfill::LessonInjectionBackfillCandidate;

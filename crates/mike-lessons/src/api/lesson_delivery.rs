@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
+use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
 use crate::lesson_delivery::{self, CLIENT_ROUTE, DeliveredLesson, PromptLessons};
 use crate::lesson_worker::LessonSnapshot;
 use crate::lesson_worker::relevance::embed_now;
@@ -55,6 +56,7 @@ struct Lessons {
     arm: &'static str,
     lessons: Vec<DeliveredLesson>,
     memory_topics: Option<Vec<String>>,
+    outcome: Outcome,
 }
 
 pub async fn post_for_prompt(
@@ -76,6 +78,12 @@ pub async fn post_for_prompt(
     } else {
         withheld(&request.session)
     };
+    spawn_record_supply(
+        &state,
+        &request.session,
+        CLIENT_ROUTE,
+        lessons.outcome.clone(),
+    );
     if primed.known() && lessons.arm == CLIENT_ROUTE {
         let snapshot = state.lesson_cache.load();
         let confirms = request.held_versions.is_some();
@@ -108,7 +116,12 @@ pub async fn post_for_prompt(
 async fn chosen(state: &AppState, request: &ForPromptRequest, context: PromptContext) -> Lessons {
     let query = match_text(state, &context, &request.prompt).await;
     let mut lessons = lessons(state, request, &query);
+    if lessons.outcome.early.is_some() {
+        return lessons;
+    }
+    let asked = lessons.lessons.len();
     lessons.lessons = above_floor(state, request, context, lessons.lessons).await;
+    lessons.outcome.tally.jev_kept(asked, lessons.lessons.len());
     lessons
 }
 
@@ -122,6 +135,7 @@ fn withheld(session: &str) -> Lessons {
         arm: CLIENT_ROUTE,
         lessons: Vec::new(),
         memory_topics: None,
+        outcome: Outcome::early(SupplyReason::StateUnknown),
     }
 }
 
@@ -198,6 +212,7 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
             arm: "off",
             lessons: Vec::new(),
             memory_topics: None,
+            outcome: Outcome::early(SupplyReason::Off),
         };
     }
     let snapshot = state.lesson_cache.load();
@@ -207,7 +222,7 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     let memory_topics = toggles.recall_injector.then(|| {
         lesson_delivery::catalog_for_prompt(&snapshot, session, request.project_id, &request.prompt)
     });
-    let lessons = lesson_delivery::select_for_prompt(PromptLessons {
+    let selection = lesson_delivery::select_counted(PromptLessons {
         snapshot: &snapshot,
         session_id: session,
         project_id: request.project_id,
@@ -220,8 +235,12 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     });
     Lessons {
         arm: CLIENT_ROUTE,
-        lessons,
+        lessons: selection.lessons,
         memory_topics,
+        outcome: Outcome {
+            tally: selection.tally,
+            early: None,
+        },
     }
 }
 
@@ -289,3 +308,7 @@ mod for_prompt_unprimed;
 #[cfg(test)]
 #[path = "lesson_delivery_holdings_tests.rs"]
 mod holdings_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_supply_calls_tests.rs"]
+mod supply_calls_tests;

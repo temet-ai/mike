@@ -35,6 +35,16 @@ struct State {
     outcomes: outcome::Outcomes,
 }
 
+#[derive(Debug, Default)]
+pub struct Selection<'a> {
+    pub chosen: Vec<&'a InjectableLesson>,
+    pub below_floor: usize,
+    pub over_budget: usize,
+    pub best_score: Option<f32>,
+    pub floor: Option<f32>,
+    pub semantic_ready: bool,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct VectorsKey {
     pub model_name: String,
@@ -54,11 +64,24 @@ impl LessonRelevance {
         query: &str,
         limit: usize,
     ) -> Vec<&'a InjectableLesson> {
+        self.select_counted(lessons, session, query, limit).chosen
+    }
+
+    pub fn select_counted<'a>(
+        &self,
+        lessons: &[&'a InjectableLesson],
+        session: &str,
+        query: &str,
+        limit: usize,
+    ) -> Selection<'a> {
         let key = fingerprint(query);
         let mut state = self.state.try_lock().ok();
         if let Some(state) = state.as_mut() {
             queue_query(state, session, &key, query);
         }
+        let semantic_ready = state
+            .as_deref()
+            .is_some_and(|state| state.queries.contains_key(&key));
         let terms = terms(query);
         let weights = query_weights(&terms, lessons);
         let mut ranked: Vec<_> = lessons
@@ -75,21 +98,22 @@ impl LessonRelevance {
             .collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         let floor = supply_floor(query, &ranked);
-        let mut remaining = 6000usize;
-        let chosen: Vec<_> = ranked
-            .into_iter()
+        let best_score = ranked.first().map(|(_, relevance)| *relevance);
+        let above: Vec<_> = ranked
+            .iter()
+            .copied()
             .take_while(|(_, relevance)| *relevance >= floor)
-            .filter(|(lesson, _)| {
-                if lesson.text.len() > remaining {
-                    return false;
-                }
-                remaining -= lesson.text.len();
-                true
-            })
-            .take(limit)
             .collect();
+        let chosen = within_budget(above.iter().copied(), limit);
         super::scores::remember_scores(session, &chosen);
-        chosen.into_iter().map(|(lesson, _)| lesson).collect()
+        Selection {
+            below_floor: ranked.len() - above.len(),
+            over_budget: above.len() - chosen.len(),
+            best_score,
+            floor: floor.is_finite().then_some(floor),
+            semantic_ready,
+            chosen: chosen.into_iter().map(|(lesson, _)| lesson).collect(),
+        }
     }
 
     pub fn query_ready(&self, session: &str, query: &str) -> bool {
@@ -196,6 +220,23 @@ fn newest_chunks(query: &str) -> String {
         .collect();
     chunks.reverse();
     chunks.join("\n")
+}
+
+fn within_budget<'a>(
+    above: impl Iterator<Item = (&'a InjectableLesson, f32)>,
+    limit: usize,
+) -> Vec<(&'a InjectableLesson, f32)> {
+    let mut remaining = 6000usize;
+    above
+        .filter(|(lesson, _)| {
+            if lesson.text.len() > remaining {
+                return false;
+            }
+            remaining -= lesson.text.len();
+            true
+        })
+        .take(limit)
+        .collect()
 }
 
 fn supply_floor(query: &str, ranked: &[(&InjectableLesson, f32)]) -> f32 {

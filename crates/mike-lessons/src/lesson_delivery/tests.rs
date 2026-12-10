@@ -84,6 +84,43 @@ fn lessons_routed_standing_or_covered_are_not_selected() {
 }
 
 #[test]
+fn own_lesson_is_not_supplied_to_its_recording_session_and_is_to_another() {
+    let mut snapshot = snapshot();
+    if let Some(lesson) = snapshot
+        .by_project
+        .get_mut(&1)
+        .and_then(|lessons| lessons.first_mut())
+    {
+        lesson.source_session = Some("s1".to_owned());
+    }
+    let own = super::select_counted(request(&snapshot, &[]));
+    assert_eq!(own.lessons.iter().map(|l| l.id).collect::<Vec<_>>(), [2]);
+    assert_eq!(own.tally.own, 1);
+    let other = PromptLessons {
+        session_id: "s2",
+        ..request(&snapshot, &[])
+    };
+    assert_eq!(
+        select_for_prompt(other)
+            .iter()
+            .map(|l| l.id)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+}
+
+#[test]
+fn own_lesson_is_not_supplied_when_it_is_the_only_one_and_the_reason_says_own() {
+    let mut snapshot = snapshot();
+    for lesson in snapshot.by_project.values_mut().flatten() {
+        lesson.source_session = Some("S1".to_owned());
+    }
+    let own = super::select_counted(request(&snapshot, &[]));
+    assert!(own.lessons.is_empty());
+    assert_eq!(own.tally.reason(), super::supply_tally::SupplyReason::Own);
+}
+
+#[test]
 fn lessons_held_at_their_current_revision_are_not_selected() {
     let snapshot = snapshot();
     let current = [HeldTag {

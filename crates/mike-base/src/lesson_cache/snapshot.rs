@@ -63,6 +63,15 @@ pub struct InjectableLesson {
     pub agent_id: Option<i64>,
     pub revision: i32,
     pub route: LessonRoute,
+    pub source_session: Option<String>,
+}
+
+impl InjectableLesson {
+    pub fn recorded_by(&self, session: &str) -> bool {
+        self.source_session
+            .as_deref()
+            .is_some_and(|source| source.eq_ignore_ascii_case(session))
+    }
 }
 
 impl LessonSnapshot {
@@ -152,6 +161,7 @@ impl LessonSnapshot {
                             agent_id: None,
                             revision: 1,
                             route: LessonRoute::Injection,
+                            source_session: None,
                         }
                     })
                     .collect();
@@ -182,6 +192,7 @@ impl LessonSnapshot {
                     agent_id: None,
                     revision: 1,
                     route: LessonRoute::Injection,
+                    source_session: None,
                 }
             })
             .collect();
@@ -217,6 +228,7 @@ impl LessonSnapshot {
                             agent_id: Some(agent_id),
                             revision: 1,
                             route: LessonRoute::Injection,
+                            source_session: None,
                         }
                     })
                     .collect();

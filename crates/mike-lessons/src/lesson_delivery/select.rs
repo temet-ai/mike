@@ -2,7 +2,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap};
 
+use super::candidates::{CandidateAsk, ClientHeld, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
+use super::supply_tally::SupplyTally;
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -26,7 +28,7 @@ pub struct PromptLessons<'a> {
     pub content_only: bool,
 }
 
-fn project_pool(
+pub(super) fn project_pool(
     snapshot: &LessonSnapshot,
     project_id: Option<i64>,
 ) -> impl Iterator<Item = &InjectableLesson> {
@@ -100,35 +102,38 @@ pub fn tagged_in_body(
     held
 }
 
+pub struct PromptSelection {
+    pub lessons: Vec<DeliveredLesson>,
+    pub tally: SupplyTally,
+}
+
 pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
-    let PromptLessons {
-        snapshot,
-        session_id,
-        project_id,
-        prompt,
-        held,
-        held_versions,
-        held_tags,
-        limit,
-        content_only,
-    } = request;
-    let mut seen = std::collections::HashSet::new();
-    let candidates: Vec<_> = project_pool(snapshot, project_id)
-        .filter(|lesson| lesson.route.is_injection() && !is_held(held_tags, lesson))
-        .filter(|lesson| {
-            held_versions.map_or_else(
-                || !held.contains(&lesson.id),
-                |versions| versions.get(&lesson.id) != Some(&revision(lesson)),
-            )
-        })
-        .filter(|lesson| !content_only || !snapshot.withholds_content(lesson))
-        .filter(|lesson| !crate::reminders::supply_floor::is_held(session_id, lesson.id))
-        .filter(|lesson| seen.insert(lesson.id))
-        .collect();
-    let chosen = snapshot
-        .relevance
-        .select(&candidates, session_id, prompt, limit);
-    chosen
+    select_counted(request).lessons
+}
+
+pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
+    let ask = CandidateAsk {
+        snapshot: request.snapshot,
+        session_id: request.session_id,
+        project_id: request.project_id,
+        client: ClientHeld {
+            ids: request.held,
+            versions: request.held_versions,
+            tags: request.held_tags,
+        },
+        content_only: request.content_only,
+        jev_earlier: true,
+    };
+    let (candidates, mut tally) = candidates(&ask);
+    let selection = request.snapshot.relevance.select_counted(
+        &candidates,
+        request.session_id,
+        request.prompt,
+        request.limit,
+    );
+    tally.ranked(&selection);
+    let lessons: Vec<DeliveredLesson> = selection
+        .chosen
         .into_iter()
         .map(|lesson| DeliveredLesson {
             id: lesson.id,
@@ -137,10 +142,12 @@ pub fn select_for_prompt(request: PromptLessons<'_>) -> Vec<DeliveredLesson> {
             revision: revision(lesson),
             rev: lesson.revision,
         })
-        .collect()
+        .collect();
+    tally.supplied = i32::try_from(lessons.len()).unwrap_or(i32::MAX);
+    PromptSelection { lessons, tally }
 }
 
-fn revision(lesson: &InjectableLesson) -> String {
+pub(super) fn revision(lesson: &InjectableLesson) -> String {
     hex::encode(Sha256::digest(
         format!("{}:{}:{:?}", lesson.kind, lesson.text, lesson.topic).as_bytes(),
     ))
@@ -162,6 +169,7 @@ pub fn catalog_for_prompt(
     let holdings = snapshot.relevance.holdings();
     let candidates: Vec<_> = project_pool(snapshot, project_id)
         .filter(|lesson| snapshot.withholds_content(lesson))
+        .filter(|lesson| !lesson.recorded_by(session))
         .filter(|lesson| {
             lesson
                 .topic

@@ -230,6 +230,71 @@ async fn apply_session_lessons_injects_from_snapshot_on_first_request() -> anyho
     }
 }
 
+async fn injected_ids(snap: &LessonSnapshot, session_id: &str) -> anyhow::Result<Vec<i64>> {
+    let cfg = RemindersConfig {
+        inject_lessons: true,
+        max_lessons_to_inject: 10,
+        ..Default::default()
+    };
+    let body = serde_json::to_vec(
+        &serde_json::json!({"messages":[{"role":"user","content":[{"type":"text","text":"make targets sweep_at_startup"}]}]}),
+    )?;
+    let counted = apply_session_lessons_counted(
+        SessionLessonsRequest {
+            body_bytes: &body,
+            session_id,
+            project_id: Some(1),
+            is_tool_loop: false,
+            turn_origin: &TurnOrigin::PrimaryFirst,
+            snapshot: snap,
+            cfg: &cfg,
+            recall_injector_enabled: false,
+            request_id: RequestId::next(),
+            push_deps: &noop_push_deps(),
+        },
+        &[],
+        None,
+    )
+    .await;
+    match counted.outcome {
+        RemindersOutcome::Appended {
+            source_finding_ids, ..
+        } => Ok(source_finding_ids),
+        RemindersOutcome::Unchanged => Ok(Vec::new()),
+        other => Err(anyhow::anyhow!("unexpected outcome {other:?}")),
+    }
+}
+
+#[tokio::test]
+async fn own_lesson_is_not_supplied_by_the_proxy_stage_and_is_to_another_session()
+-> anyhow::Result<()> {
+    let mut snap = LessonSnapshot::from_pairs([(
+        1,
+        vec![
+            (
+                "correction".to_string(),
+                "always use make targets".to_string(),
+            ),
+            (
+                "warning".to_string(),
+                "do not touch sweep_at_startup".to_string(),
+            ),
+        ],
+    )]);
+    let recorder = uuid::Uuid::new_v4().to_string();
+    if let Some(lesson) = snap
+        .by_project
+        .get_mut(&1)
+        .and_then(|lessons| lessons.first_mut())
+    {
+        lesson.source_session = Some(recorder.clone());
+    }
+    assert_eq!(injected_ids(&snap, &recorder).await?, vec![2]);
+    let other = uuid::Uuid::new_v4().to_string();
+    assert_eq!(injected_ids(&snap, &other).await?, vec![1, 2]);
+    Ok(())
+}
+
 #[test]
 fn content_injected_lesson_ids_excludes_withheld_topic_lessons_when_recall_injector_is_on() {
     let snapshot = crate::lesson_worker::LessonSnapshot::from_topic_fixtures(
