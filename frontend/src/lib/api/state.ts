@@ -147,6 +147,9 @@ export interface MachineNow {
 	sidecar_version: string | null;
 	sidecar_seen_at: string | null;
 	sidecar_up: boolean;
+	build_committed_at: string | null;
+	behind: boolean;
+	newest_build_sha: string | null;
 }
 
 export function listMachines(): Promise<MachineNow[]> {

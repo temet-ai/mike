@@ -116,6 +116,7 @@ async fn shutdown_flush_saves_dirty_keys_and_records_unsaved() -> anyhow::Result
             boot_generation: Uuid::new_v4(),
             build_version: "0".to_owned(),
             build_sha: "sha".to_owned(),
+            build_committed_at: None,
             migration_version: None,
             db_tier: "shared",
             open_links: serde_json::json!([]),

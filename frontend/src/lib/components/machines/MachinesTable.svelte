@@ -36,22 +36,6 @@
 		)
 	);
 
-	const majoritySha = $derived.by(() => {
-		const counts = new Map<string, number>();
-		for (const m of machines) {
-			if (m.up && m.build_sha) counts.set(m.build_sha, (counts.get(m.build_sha) ?? 0) + 1);
-		}
-		let best: string | null = null;
-		let bestCount = 0;
-		for (const [sha, n] of counts) {
-			if (n > bestCount) {
-				best = sha;
-				bestCount = n;
-			}
-		}
-		return best;
-	});
-
 	function ageSecs(m: MachineNow): number | null {
 		if (!m.heartbeat_at) return null;
 		return Math.max(0, (now - Date.parse(m.heartbeat_at)) / 1000);
@@ -106,7 +90,7 @@
 						<div class="mt-dim">{m.host_name}</div>
 					{/if}
 				</DataTable.DataTableCell>
-				<DataTable.DataTableCell>
+				<DataTable.DataTableCell class="mt-nowrap">
 					{#if m.up}
 						<StatusMark tone="success" icon={CircleCheck} label="up" />
 					{:else}
@@ -121,15 +105,12 @@
 					{/if}
 				</DataTable.DataTableCell>
 				<DataTable.DataTableCell class="mt-nowrap">
-					{@const differs = !!(m.build_sha && majoritySha && m.build_sha !== majoritySha)}
 					{#if m.build_version && m.build_sha}
 						<a
 							class="mt-link mt-mono"
-							class:mt-warn={differs}
+							class:mt-warn={m.behind}
 							href={`https://github.com/temet-ai/mike/commit/${m.build_sha}`}
-							title={differs
-								? `commit ${m.build_sha}, not the build most machines run`
-								: `commit ${m.build_sha}`}
+							title={`commit ${m.build_sha}`}
 							target="_blank"
 							rel="noopener noreferrer"
 						>
@@ -139,6 +120,27 @@
 						<span class="mt-mono">{m.build_version}</span>
 					{:else}
 						<span class="mt-none">—</span>
+					{/if}
+					{#if m.behind}
+						<span
+							class="mt-dim mt-warn mt-under"
+							title="A newer build is running; this machine holds no worker role until it runs that build"
+						>
+							{#if m.newest_build_sha}
+								behind the
+								<a
+									class="mt-link"
+									href={`https://github.com/temet-ai/mike/commit/${m.newest_build_sha}`}
+									title={`newer build: commit ${m.newest_build_sha}`}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									newer build
+								</a>
+							{:else}
+								behind a newer build
+							{/if}
+						</span>
 					{/if}
 				</DataTable.DataTableCell>
 				<DataTable.DataTableCell mono>
@@ -265,6 +267,10 @@
 	}
 	.mt-nowrap {
 		white-space: nowrap;
+	}
+	.mt-under {
+		display: block;
+		margin-left: 0;
 	}
 	.mt-none {
 		color: var(--text-3);

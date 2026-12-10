@@ -13,6 +13,7 @@ use crate::store::persistence::test_support::{TestDb, TestDbHandle};
 use crate::worker_roles::{self, RoleSpec};
 
 mod beats;
+mod builds;
 
 const TICK: Duration = Duration::from_secs(60);
 

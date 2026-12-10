@@ -153,6 +153,9 @@ async fn reset_local_drops_eval_and_runtime_schemas() -> anyhow::Result<()> {
     sqlx::query("CREATE TABLE runtime.reset_sentinel (id bigint)")
         .execute(&pool)
         .await?;
+    sqlx::query("CREATE TABLE state.reset_sentinel (id bigint)")
+        .execute(&pool)
+        .await?;
 
     mike::resync::reset_local(&pool).await?;
 
@@ -171,6 +174,14 @@ async fn reset_local_drops_eval_and_runtime_schemas() -> anyhow::Result<()> {
     assert_eq!(
         runtime_sentinel, None,
         "reset must drop the runtime schema, not only the app schemas it lists"
+    );
+    let state_sentinel: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('state.reset_sentinel')::text")
+            .fetch_one(&pool)
+            .await?;
+    assert_eq!(
+        state_sentinel, None,
+        "reset must drop the state schema, so its views are built again from the migrations"
     );
 
     pool.close().await;

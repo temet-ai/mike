@@ -1,6 +1,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -77,7 +78,18 @@ fn stamped_build(payload: &[u8]) -> Option<BuildStamp> {
     })
 }
 
+const UNRANKED_SHAS: [&str; 3] = ["dev-build", "mbx-build", "unknown"];
+
 impl BuildStamp {
+    pub fn committed_at(self) -> Option<DateTime<Utc>> {
+        if self.dirty || UNRANKED_SHAS.contains(&self.sha) {
+            return None;
+        }
+        DateTime::parse_from_rfc3339(self.built_at)
+            .ok()
+            .map(|at| at.with_timezone(&Utc))
+    }
+
     pub fn to_value(self, defaults: serde_json::Value) -> serde_json::Value {
         serde_json::json!({
             "sha": self.sha,
@@ -124,6 +136,49 @@ mod stamp_tests {
         ] {
             assert_eq!(stamped_build(payload), None, "{payload:?}");
         }
+    }
+
+    fn stamp(sha: &'static str, dirty: bool, built_at: &'static str) -> BuildStamp {
+        BuildStamp {
+            sha,
+            sha_short: sha,
+            dirty,
+            built_at,
+        }
+    }
+
+    #[test]
+    fn committed_at_clean_build_parses_built_at() {
+        let at = stamp("abc123", false, "2026-12-08T14:00:00Z").committed_at();
+        assert_eq!(
+            at.map(|at| at.to_rfc3339()),
+            Some("2026-12-08T14:00:00+00:00".to_owned())
+        );
+    }
+
+    #[test]
+    fn committed_at_dirty_build_is_none() {
+        assert_eq!(
+            stamp("abc123", true, "2026-12-08T14:00:00Z").committed_at(),
+            None
+        );
+    }
+
+    #[test]
+    fn committed_at_fixed_identities_are_none() {
+        for sha in ["dev-build", "mbx-build", "unknown"] {
+            assert_eq!(stamp(sha, false, sha).committed_at(), None, "{sha}");
+            assert_eq!(
+                stamp(sha, false, "2026-12-08T14:00:00Z").committed_at(),
+                None,
+                "{sha}"
+            );
+        }
+    }
+
+    #[test]
+    fn committed_at_unparsable_time_is_none() {
+        assert_eq!(stamp("abc123", false, "yesterday").committed_at(), None);
     }
 
     #[test]

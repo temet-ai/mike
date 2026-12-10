@@ -793,8 +793,16 @@ whichever build upserted it last, and a deploy could not tell whether the new bu
   `endpoint:local_llm` and `key:local_llm`; a capability with no row is `Unknown`). A model role
   also reads `No` when the role's or the provider's breaker has been failing for 10 minutes or more.
   On `No` the machine hands the role back by deleting its own lease row and does not claim; on `Yes`
-  or `Unknown` it claims as before. The claim also takes a row whose holder is down: the machines
-  `state.machine_beat` marks stale, read at most every 30 s (`DOWN_LIST_FOR`).
+  or `Unknown` it claims as before. The claim also takes a row whose holder is down or behind: the
+  machines `state.machine_beat` marks stale and `state.machine_build` marks behind, read at most
+  every 30 s (`YIELDING_LIST_FOR`).
+- **The build rule** (#687, `state.machine_build`, `gate::behind`). Builds are ranked by their HEAD
+  commit time, recorded per boot as `state.boots.build_committed_at` (NULL for a dirty tree or a
+  `dev-build`/`mbx-build` identity). While a ranked build beats on some machine, a machine whose
+  newest boot is unranked or older is behind: before `may_hold` it hands back the role, claims
+  none, and logs once that a newer build is running. Other machines take its leases like a down
+  machine's, so a build from before #687 loses its roles too. Machine state shows `behind` and
+  `newest_build_sha` (`mike machine`, the Machines page).
 - **The side-call chain role** (`chain_verdict_among`). This machine may hold `side_call_roster`
   only while it can run some link of `side_calls.models` whose breaker has not been failing for 10
   minutes. It reads `No` when another up machine with known capabilities can run an earlier link of

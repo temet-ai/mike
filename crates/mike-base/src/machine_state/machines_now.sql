@@ -16,7 +16,10 @@ SELECT machine_uuid AS "machine_uuid!",
        roles AS "roles!",
        sidecar_version,
        sidecar_seen_at,
-       sidecar_up AS "sidecar_up!"
+       sidecar_up AS "sidecar_up!",
+       build_committed_at,
+       behind AS "behind!",
+       newest_build_sha
   FROM state.machine_now
  WHERE $1::uuid IS NULL OR machine_uuid = $1
  ORDER BY lower(name)

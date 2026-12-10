@@ -285,6 +285,16 @@ pub struct MachineNow {
     pub sidecar_version: Option<String>,
     pub sidecar_seen_at: Option<DateTime<Utc>>,
     pub sidecar_up: bool,
+    pub build_committed_at: Option<DateTime<Utc>>,
+    pub behind: bool,
+    pub newest_build_sha: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YieldingMachine {
+    pub machine_uuid: Uuid,
+    pub behind: bool,
+    pub newest_build_sha: Option<String>,
 }
 
 impl MachineNow {

@@ -280,8 +280,12 @@ impl PersistHandle {
         if gate::fenced(self) {
             return false;
         }
+        if gate::behind(self).await.is_some() {
+            self.hand_back(name, machine, HandBack::NewerBuild).await;
+            return false;
+        }
         if let MachineVerdict::No(_) = gate::may_hold(self, spec).await {
-            self.hand_back(name, machine).await;
+            self.hand_back(name, machine, HandBack::CannotRun).await;
             return false;
         }
         match self.lease_decision(name, machine, loop_interval).await {
@@ -297,13 +301,13 @@ impl PersistHandle {
         }
     }
 
-    async fn hand_back(&self, role: &'static str, machine: Uuid) {
+    async fn hand_back(&self, role: &'static str, machine: Uuid, reason: HandBack) {
         if self.llm_leases.last_held(role) == Some(false) {
             return;
         }
         match self.release_llm_worker_lease(role, machine).await {
             Ok(released) => {
-                log_handed_back(role, released);
+                log_handed_back(role, released, reason);
                 self.llm_leases.remember(
                     role,
                     Verdict::claimed(false, RECHECK_FLOOR),
@@ -351,14 +355,14 @@ impl PersistHandle {
                     );
                 })
                 .ok()?;
-            let down = gate::down_machines(self).await;
-            if let Some(wait) = wait_for_holder(holder.as_ref(), machine, timeout, &down) {
+            let yielding = gate::yielding_machines(self).await;
+            if let Some(wait) = wait_for_holder(holder.as_ref(), machine, timeout, &yielding) {
                 return Some(wait);
             }
         }
-        let down = gate::down_machines(self).await;
+        let yielding = gate::yielding_machines(self).await;
         match self
-            .claim_llm_worker_lease(role, machine, timeout, &down)
+            .claim_llm_worker_lease(role, machine, timeout, &yielding)
             .await
         {
             Ok(held) => Some(Verdict::claimed(held, timeout)),
@@ -374,11 +378,27 @@ impl PersistHandle {
     }
 }
 
-fn log_handed_back(role: &'static str, released: bool) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HandBack {
+    CannotRun,
+    NewerBuild,
+}
+
+impl HandBack {
+    fn because(self) -> &'static str {
+        match self {
+            Self::CannotRun => "this machine cannot run the role",
+            Self::NewerBuild => "a newer build is running on another machine",
+        }
+    }
+}
+
+fn log_handed_back(role: &'static str, released: bool, reason: HandBack) {
     if released {
         tracing::info!(
             role,
-            "llm worker lease: gave the lease back because this machine cannot run the role"
+            "llm worker lease: gave the lease back because {}",
+            reason.because()
         );
     }
 }
