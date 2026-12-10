@@ -7,7 +7,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 pub fn spawn_alter_decision_stamp(
     state: &AppState,
     observed_composition_applied: bool,
-    session_id: &str,
+    (session_id, request_id): (&str, RequestId),
 ) {
     if !observed_composition_applied {
         return;
@@ -15,20 +15,24 @@ pub fn spawn_alter_decision_stamp(
     let Some(persist) = &state.persist else {
         return;
     };
-    let persist_for_alter = persist.clone();
     let session_id_for_alter = session_id.to_string();
-    crate::observability::spans::spawn_detached(async move {
-        if let Err(e) = persist_for_alter
-            .mark_session_prompt_altered(&session_id_for_alter)
-            .await
-        {
-            tracing::warn!(
-                session_id = %session_id_for_alter,
-                error = %e,
-                "ledger main-row altered stamp failed — will retry on the session's next Templated turn"
-            );
-        }
-    });
+    persist.after_request_row(
+        request_id,
+        Box::new(move |persist_for_alter, _| {
+            Box::pin(async move {
+                if let Err(e) = persist_for_alter
+                    .mark_session_prompt_altered(&session_id_for_alter)
+                    .await
+                {
+                    tracing::warn!(
+                        session_id = %session_id_for_alter,
+                        error = %e,
+                        "ledger main-row altered stamp failed — will retry on the session's next Templated turn"
+                    );
+                }
+            })
+        }),
+    );
 }
 
 pub async fn stamp_steerer_sent(

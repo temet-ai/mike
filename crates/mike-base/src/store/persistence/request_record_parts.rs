@@ -13,6 +13,12 @@ pub struct ResponseParts {
     pub title: Option<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct DependentsWritten {
+    pub dispatch_wire_ids: Vec<String>,
+    pub lost_blocks: usize,
+}
+
 pub fn claude_code_prompt_id(req: &InterceptedRequest) -> Option<&str> {
     req.request_headers
         .iter()
@@ -26,13 +32,13 @@ pub async fn write_dependents(
     req: &InterceptedRequest,
     ids: (i64, i64),
     bridge: Option<&BridgePlan>,
-) -> Result<Vec<String>, PersistError> {
+) -> Result<DependentsWritten, PersistError> {
     let mut savepoint = sqlx::Acquire::begin(&mut **tx).await?;
     let written = write_dependent_rows(&mut savepoint, handle, req, ids, bridge).await;
     let error = match written {
-        Ok(wire_ids) => {
+        Ok(written) => {
             savepoint.commit().await?;
-            return Ok(wire_ids);
+            return Ok(written);
         }
         Err(error) => error,
     };
@@ -46,7 +52,10 @@ pub async fn write_dependents(
         reason,
         "rows derived from the request body were refused; the request row and its raw body are kept"
     );
-    Ok(Vec::new())
+    Ok(DependentsWritten {
+        dispatch_wire_ids: Vec::new(),
+        lost_blocks: req.stream_blocks.len(),
+    })
 }
 
 async fn write_dependent_rows(
@@ -55,7 +64,7 @@ async fn write_dependent_rows(
     req: &InterceptedRequest,
     (session_db_id, request_db_id): (i64, i64),
     bridge: Option<&BridgePlan>,
-) -> Result<Vec<String>, PersistError> {
+) -> Result<DependentsWritten, PersistError> {
     request_write_aux::write_system_prompt_and_firing_rules(&mut *tx, req, request_db_id).await?;
     request_write_aux::write_declared_tools_bridge(&mut *tx, req, session_db_id, request_db_id)
         .await?;
@@ -69,8 +78,13 @@ async fn write_dependent_rows(
         session_db_id,
     )
     .await?;
-    request_write_tool_io::write_held_stream_blocks(&mut *tx, req, request_db_id, session_db_id)
-        .await?;
+    let lost_blocks = request_write_tool_io::write_held_stream_blocks(
+        &mut *tx,
+        req,
+        request_db_id,
+        session_db_id,
+    )
+    .await?;
     let inserted_results =
         request_write_tool_io::write_tool_results(&mut *tx, req, request_db_id, session_db_id)
             .await?;
@@ -80,18 +94,20 @@ async fn write_dependent_rows(
     handle
         .capture_session_prompt_lane(&mut *tx, req, request_db_id, session_db_id)
         .await?;
-    Ok(
-        super::request_write_worker_producer::dispatch_result_wire_ids(
+    Ok(DependentsWritten {
+        dispatch_wire_ids: super::request_write_worker_producer::dispatch_result_wire_ids(
             &req.tool_results_in_body,
             &inserted_results,
         ),
-    )
+        lost_blocks,
+    })
 }
 
 pub async fn write_response(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     req: &InterceptedRequest,
     snapshot: &SnapshotPrep,
+    lost_blocks: usize,
 ) -> Result<ResponseParts, PersistError> {
     let assembled = assemble_streaming_body(tx, req, snapshot).await?;
     let response_body: &[u8] = match &assembled {
@@ -113,7 +129,7 @@ pub async fn write_response(
                 stop_details: req.stop_details.as_ref(),
                 message_extras: snapshot.message_extras.as_ref(),
                 completed_at: req.completed_at,
-                stream_blocks_gapped: stream_blocks_gapped(req),
+                stream_blocks_gapped: stream_blocks_gapped(req, lost_blocks),
             },
         )
         .await?;
@@ -135,10 +151,10 @@ pub async fn write_response(
     })
 }
 
-fn stream_blocks_gapped(req: &InterceptedRequest) -> bool {
+fn stream_blocks_gapped(req: &InterceptedRequest, lost_blocks: usize) -> bool {
     let expected = usize::try_from(req.expected_stream_block_count.max(0)).unwrap_or(0);
     let held: BTreeSet<i32> = req.stream_blocks.iter().map(|b| b.seq_ord).collect();
-    let gapped = held.len() < expected;
+    let gapped = lost_blocks > 0 || held.len() < expected;
     if gapped {
         tracing::error!(
             request_id = req.id.as_u64(),

@@ -160,14 +160,17 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
     let session_id = capture.session_id.to_owned();
     crate::observability::spans::spawn_tracked(&state.tracker, async move {
         let evidence = scored_after_prime(&session_id, evidence).await;
-        persist.after_request_row(
-            key,
-            Box::new(move |persist, request_id| {
-                Box::pin(async move {
-                    record_evidence(&persist, (request_id, session), &evidence, placement).await;
-                })
-            }),
-        );
+        persist
+            .when_request_row(
+                key,
+                Box::new(move |persist, request_id| {
+                    Box::pin(async move {
+                        record_evidence(&persist, (request_id, session), &evidence, placement)
+                            .await;
+                    })
+                }),
+            )
+            .await;
     });
 }
 

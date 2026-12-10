@@ -130,7 +130,7 @@ impl PersistHandle {
             prep.request_id,
         )
         .await?;
-        let resolved_dispatch_ids = request_record_parts::write_dependents(
+        let dependents = request_record_parts::write_dependents(
             &mut tx,
             self,
             req,
@@ -138,7 +138,9 @@ impl PersistHandle {
             planned.bridge.as_ref(),
         )
         .await?;
-        let response = request_record_parts::write_response(&mut tx, req, &snapshot).await?;
+        let response =
+            request_record_parts::write_response(&mut tx, req, &snapshot, dependents.lost_blocks)
+                .await?;
         let facts = turn_facts(req, &planned, prep.request_id);
         write_turn_plan(
             &mut tx,
@@ -162,7 +164,7 @@ impl PersistHandle {
             row_id: prep.request_id,
             title: response.title,
             closed_turn_id: planned.turn.closed_turn_id,
-            resolved_dispatch_ids,
+            resolved_dispatch_ids: dependents.dispatch_wire_ids,
         }))
     }
 

@@ -37,30 +37,35 @@ pub fn spawn_lesson_injection_attribution(
         return;
     };
     let session_id_for_lessons = session_id.to_string();
-    persist.after_request_row(
-        request_id,
-        Box::new(move |persist_for_lessons, db_request_id| {
-            Box::pin(async move {
-                if let Err(e) = persist_for_lessons
-                    .lessons()
-                    .record_lesson_injections(
-                        db_request_id,
-                        &session_id_for_lessons,
-                        lesson_injection_lane,
-                        lesson_injection_persona.as_deref(),
-                        &injected_lesson_ids,
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        request_id = db_request_id,
-                        error = %e,
-                        "lesson injection attribution write failed"
-                    );
-                }
-            })
-        }),
-    );
+    let persist = persist.clone();
+    crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        persist
+            .when_request_row(
+                request_id,
+                Box::new(move |persist_for_lessons, db_request_id| {
+                    Box::pin(async move {
+                        if let Err(e) = persist_for_lessons
+                            .lessons()
+                            .record_lesson_injections(
+                                db_request_id,
+                                &session_id_for_lessons,
+                                lesson_injection_lane,
+                                lesson_injection_persona.as_deref(),
+                                &injected_lesson_ids,
+                            )
+                            .await
+                        {
+                            tracing::warn!(
+                                request_id = db_request_id,
+                                error = %e,
+                                "lesson injection attribution write failed"
+                            );
+                        }
+                    })
+                }),
+            )
+            .await;
+    });
 }
 
 pub fn spawn_mod_lesson_attribution(
@@ -77,27 +82,32 @@ pub fn spawn_mod_lesson_attribution(
         return;
     };
     let session_id = session_id.to_string();
-    persist.after_request_row(
-        request_id,
-        Box::new(move |persist, db_request_id| {
-            Box::pin(async move {
-                if let Err(e) = persist
-                    .lessons()
-                    .record_mod_lesson_injections(
-                        db_request_id,
-                        &session_id,
-                        lesson_injection_lane,
-                        &mod_lesson_ids,
-                    )
-                    .await
-                {
-                    tracing::warn!(
-                        request_id = db_request_id,
-                        error = %e,
-                        "mod lesson attribution write failed"
-                    );
-                }
-            })
-        }),
-    );
+    let persist = persist.clone();
+    crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        persist
+            .when_request_row(
+                request_id,
+                Box::new(move |persist, db_request_id| {
+                    Box::pin(async move {
+                        if let Err(e) = persist
+                            .lessons()
+                            .record_mod_lesson_injections(
+                                db_request_id,
+                                &session_id,
+                                lesson_injection_lane,
+                                &mod_lesson_ids,
+                            )
+                            .await
+                        {
+                            tracing::warn!(
+                                request_id = db_request_id,
+                                error = %e,
+                                "mod lesson attribution write failed"
+                            );
+                        }
+                    })
+                }),
+            )
+            .await;
+    });
 }

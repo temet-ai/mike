@@ -134,6 +134,7 @@ impl RequestStore {
         }
         persist.note_turn_embed_owed();
         req.status = RequestStatus::Error(cause.error_message().to_string());
+        req.response_status = None;
         req.completed_at = req.completed_at.or_else(|| Some(chrono::Utc::now()));
         capture_retry::record(persist, req, HeldPolicy::WriteNow).await;
     }

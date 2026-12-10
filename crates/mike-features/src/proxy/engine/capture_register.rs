@@ -291,7 +291,11 @@ async fn run_post_mint_attribution(args: PostMintAttributionArgs<'_>) {
         classification_lane,
     } = args;
 
-    attribution::spawn_alter_decision_stamp(state, observed_composition_applied, session_id);
+    attribution::spawn_alter_decision_stamp(
+        state,
+        observed_composition_applied,
+        (session_id, request_id),
+    );
     state.lesson_hooks().attribute(
         state,
         crate::state::lesson_hooks::LessonAttribution {

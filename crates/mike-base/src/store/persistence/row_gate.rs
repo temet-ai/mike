@@ -102,6 +102,28 @@ impl PersistHandle {
         }
     }
 
+    pub async fn when_request_row(&self, key: RequestId, write: RowWrite) {
+        let write = self
+            .row_gate()
+            .with(|held| match held.get_mut(&key.as_u64()) {
+                Some(entry) => {
+                    entry.queued.push(write);
+                    None
+                }
+                None => Some(write),
+            });
+        let Some(write) = write else {
+            return;
+        };
+        match i64::try_from(key.as_u64()) {
+            Ok(row_id) => write(self.clone(), row_id).await,
+            Err(_) => tracing::warn!(
+                request_id = %key,
+                "a write waiting on a request row that was never recorded is dropped"
+            ),
+        }
+    }
+
     pub fn defer_until_request_row<F, Fut>(
         &self,
         request_id: i64,

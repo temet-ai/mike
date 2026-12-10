@@ -154,22 +154,24 @@ async fn handle_terminal(
     {
         let request_id = ctx.block_target.request_id;
         let text = text_for_analysis.to_owned();
-        persist.after_request_row(
-            request_id,
-            Box::new(move |persist, request_id_i64| {
-                Box::pin(async move {
-                    hook.on_response(CompletedResponse {
-                        persist: &persist,
-                        request_id,
-                        request_id_i64,
-                        project_path: &scope.project_path,
-                        session_uuid: &scope.session_uuid,
-                        text: &text,
+        persist
+            .when_request_row(
+                request_id,
+                Box::new(move |persist, request_id_i64| {
+                    Box::pin(async move {
+                        hook.on_response(CompletedResponse {
+                            persist: &persist,
+                            request_id,
+                            request_id_i64,
+                            project_path: &scope.project_path,
+                            session_uuid: &scope.session_uuid,
+                            text: &text,
+                        })
+                        .await;
                     })
-                    .await;
-                })
-            }),
-        );
+                }),
+            )
+            .await;
     }
 
     evict_to_byte_budget_and_log(ctx.block_target.store, ctx.block_target.request_id).await;
