@@ -84,3 +84,12 @@ says. Send it back only for a reason your role file lists; everything else is ad
 [[stage]]
 name = "merge"
 merge = "squash"
+
+# After the merge, deploy the merged commit to omit, the Mac, deus, infra and ha and wait until
+# each one's /api/health reports it (#745). temet-work runs a `run` stage once
+# temet-ai/temet-work#542 is live; until then it reads this stage and skips it, and the script
+# is run by hand on omit.
+[[stage]]
+name = "deploy"
+run = "scripts/deploy-everywhere"
+machine = "omit"
