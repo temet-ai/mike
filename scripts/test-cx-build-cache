@@ -203,8 +203,10 @@ rc=$?
   || chk fail "an unknown MIKE_BUILD_CACHE is an error (rc $rc)"
 
 # The store sits on the checkout's filesystem, so mbx links instead of copying.
-store="$(HOME="$T/home" bash -c "source '$script_dir/lib/preflight-toolchain.sh'; cx_mbx_store_dir '$root'" 2>&1)"
-[[ "$store" == "$T/home/.cache/mike-mbx" || "$(stat -c %d "$T" 2>/dev/null || stat -f %d "$T")" != "$(stat -c %d "$root" 2>/dev/null || stat -f %d "$root")" ]] \
+store="$(HOME="$T/home" bash -c "source '$script_dir/lib/preflight-toolchain.sh'
+  cx_device() { echo 1; }
+  cx_mbx_store_dir '$root'" 2>&1)"
+[[ "$store" == "$T/home/.cache/mike-mbx" ]] \
   && chk pass "the store is ~/.cache/mike-mbx when that is on the checkout's filesystem" \
   || chk fail "the store is ~/.cache/mike-mbx when that is on the checkout's filesystem ($store)"
 main="$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")"

@@ -256,9 +256,10 @@ cx_prune_stale_mbx_slots() {
   return 0
 }
 
-# cx_device <path>: the device number of the filesystem that holds <path>.
+# cx_device <path>: the device and mount point of the filesystem that holds <path>,
+# from POSIX df, the same on Linux and macOS.
 cx_device() {
-  stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null
+  df -P "$1" 2>/dev/null | awk 'NR == 2 { print $1, $NF }'
 }
 
 # cx_mbx_store_dir <repo_root>: where mbx keeps its store for this checkout. mbx restores
