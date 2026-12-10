@@ -12,11 +12,12 @@ use crate::llm::link_state;
 use crate::llm::model_ref::ModelRef;
 use crate::machine_state::{
     Capabilities, Capability, FENCE_AFTER_SECS, MachineNow, PROBE_PERIOD_SECS, Verdict,
+    YieldingMachine,
 };
 use crate::settings::local_llm::{SIDE_CALL_MODELS_KEY, default_side_call_models};
 use crate::worker_roles::{ModelNeed, Need, RoleSpec};
 
-pub const DOWN_LIST_FOR: Duration = Duration::from_secs(30);
+pub const YIELDING_LIST_FOR: Duration = Duration::from_secs(30);
 const MACHINES_FOR: Duration = Duration::from_secs(60);
 const VERDICT_FOR: Duration = Duration::from_secs(30);
 const STABLE_FOR_PROBES: i32 = 2;
@@ -54,24 +55,24 @@ fn info_unfenced() {
 }
 
 #[derive(Default)]
-struct DownList {
-    cached: Mutex<Option<(Instant, Arc<Vec<Uuid>>)>>,
+struct YieldingList {
+    cached: Mutex<Option<(Instant, Arc<Vec<YieldingMachine>>)>>,
     reads: AtomicU64,
 }
 
-pub(super) async fn down_machines(persist: &PersistHandle) -> Arc<Vec<Uuid>> {
-    let memo = persist.memo::<DownList>();
+async fn yielding_list(persist: &PersistHandle) -> Arc<Vec<YieldingMachine>> {
+    let memo = persist.memo::<YieldingList>();
     let mut cached = memo.cached.lock().await;
     if let Some((at, list)) = cached.as_ref()
-        && at.elapsed() < DOWN_LIST_FOR
+        && at.elapsed() < YIELDING_LIST_FOR
     {
         return list.clone();
     }
     memo.reads.fetch_add(1, Ordering::AcqRel);
-    let list = match persist.machines_down().await {
+    let list = match persist.machines_yielding().await {
         Ok(list) => Arc::new(list),
         Err(error) => {
-            tracing::debug!(%error, "llm worker lease: could not read the machines that are down; keeping the last list");
+            tracing::debug!(%error, "llm worker lease: could not read the machines that are down or behind; keeping the last list");
             cached
                 .as_ref()
                 .map(|(_, list)| list.clone())
@@ -82,17 +83,69 @@ pub(super) async fn down_machines(persist: &PersistHandle) -> Arc<Vec<Uuid>> {
     list
 }
 
+pub(super) async fn yielding_machines(persist: &PersistHandle) -> Vec<Uuid> {
+    yielding_list(persist)
+        .await
+        .iter()
+        .map(|machine| machine.machine_uuid)
+        .collect()
+}
+
+#[derive(Default)]
+struct BehindLog(AtomicBool);
+
+pub(super) async fn behind(persist: &PersistHandle) -> Option<String> {
+    let own = persist.host_machine()?;
+    let newest = yielding_list(persist).await.iter().find_map(|machine| {
+        (machine.machine_uuid == own && machine.behind)
+            .then(|| machine.newest_build_sha.clone().unwrap_or_default())
+    });
+    let was_behind = persist
+        .memo::<BehindLog>()
+        .0
+        .swap(newest.is_some(), Ordering::AcqRel);
+    if newest.is_some() != was_behind {
+        log_behind(newest.as_deref());
+    }
+    newest
+}
+
+fn short_sha(sha: &str) -> &str {
+    sha.get(..9).unwrap_or(sha)
+}
+
+fn log_behind(newest: Option<&str>) {
+    match newest {
+        Some(newest) => warn_behind(newest),
+        None => info_caught_up(),
+    }
+}
+
+fn warn_behind(newest: &str) {
+    let own = short_sha(crate::change_log::current_build().sha);
+    let newest = short_sha(newest);
+    tracing::warn!(
+        own_build = own,
+        newest_build = newest,
+        "this machine runs build {own} but {newest} is newer and running; it holds no worker role until it runs that build"
+    );
+}
+
+fn info_caught_up() {
+    tracing::info!("this machine runs the newest build again; it may hold worker roles");
+}
+
 #[cfg(test)]
-pub(crate) fn expire_down_list(persist: &PersistHandle) {
-    let memo = persist.memo::<DownList>();
+pub(crate) fn expire_yielding_list(persist: &PersistHandle) {
+    let memo = persist.memo::<YieldingList>();
     if let Ok(mut cached) = memo.cached.try_lock() {
         *cached = None;
     }
 }
 
 #[cfg(test)]
-pub(crate) fn down_list_reads(persist: &PersistHandle) -> u64 {
-    persist.memo::<DownList>().reads.load(Ordering::Acquire)
+pub(crate) fn yielding_list_reads(persist: &PersistHandle) -> u64 {
+    persist.memo::<YieldingList>().reads.load(Ordering::Acquire)
 }
 
 #[derive(Default)]

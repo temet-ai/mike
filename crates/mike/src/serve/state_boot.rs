@@ -171,6 +171,7 @@ async fn boot_row(
             .unwrap_or_else(|_| Uuid::new_v4()),
         build_version: env!("CARGO_PKG_VERSION").to_owned(),
         build_sha: build.sha.to_owned(),
+        build_committed_at: build.committed_at(),
         migration_version,
         db_tier: match persist.active_target() {
             ActiveDbTarget::Remote => "shared",

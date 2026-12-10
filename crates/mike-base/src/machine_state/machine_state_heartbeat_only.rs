@@ -192,6 +192,7 @@ async fn machine_now_reads_only_machine_tables() -> anyhow::Result<()> {
             "projects.machine_capabilities".to_owned(),
             "projects.machines".to_owned(),
             "state.machine_beat".to_owned(),
+            "state.machine_build".to_owned(),
         ]
     );
     db.cleanup().await

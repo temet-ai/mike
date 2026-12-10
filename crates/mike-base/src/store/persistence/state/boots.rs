@@ -10,6 +10,7 @@ pub struct BootRow {
     pub boot_generation: Uuid,
     pub build_version: String,
     pub build_sha: String,
+    pub build_committed_at: Option<DateTime<Utc>>,
     pub migration_version: Option<i64>,
     pub db_tier: &'static str,
     pub open_links: serde_json::Value,
@@ -74,8 +75,8 @@ impl PersistHandle {
             Ok(sqlx::query_scalar(
                 r"INSERT INTO state.boots
                       (machine_uuid, instance_id, boot_generation, build_version, build_sha,
-                       migration_version, db_tier, open_links, boot_load_ms)
-                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                       migration_version, db_tier, open_links, boot_load_ms, build_committed_at)
+                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                   RETURNING id",
             )
             .bind(boot.machine_uuid)
@@ -87,6 +88,7 @@ impl PersistHandle {
             .bind(boot.db_tier)
             .bind(&boot.open_links)
             .bind(boot.boot_load_ms)
+            .bind(boot.build_committed_at)
             .fetch_one(&self.pool)
             .await?)
         })

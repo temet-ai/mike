@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::{Capabilities, CapabilityRow, CapabilityState, MachineNow};
+use super::{Capabilities, CapabilityRow, CapabilityState, MachineNow, YieldingMachine};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 fn epoch() -> Instant {
@@ -227,9 +227,15 @@ impl PersistHandle {
             .find(|machine| machine.name.eq_ignore_ascii_case(wanted)))
     }
 
-    pub async fn machines_down(&self) -> Result<Vec<Uuid>, PersistError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT machine_uuid AS "machine_uuid!" FROM state.machine_beat WHERE stale"#
+    pub async fn machines_yielding(&self) -> Result<Vec<YieldingMachine>, PersistError> {
+        Ok(sqlx::query_as!(
+            YieldingMachine,
+            r#"SELECT beat.machine_uuid AS "machine_uuid!",
+                      build.behind AS "behind!",
+                      build.newest_build_sha
+                 FROM state.machine_beat beat
+                 JOIN state.machine_build build USING (machine_uuid)
+                WHERE beat.stale OR build.behind"#
         )
         .fetch_all(&self.pool)
         .await?)

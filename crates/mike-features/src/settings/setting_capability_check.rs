@@ -49,6 +49,9 @@ fn machine(name: &str, up: bool, capabilities: Capabilities) -> MachineNow {
         sidecar_version: None,
         sidecar_seen_at: None,
         sidecar_up: false,
+        build_committed_at: None,
+        behind: false,
+        newest_build_sha: None,
     }
 }
 

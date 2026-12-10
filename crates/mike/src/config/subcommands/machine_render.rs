@@ -53,7 +53,22 @@ fn build_text(machine: &MachineNow) -> String {
         .started_at
         .map(|started| format!(", booted {}", local_time(started)))
         .unwrap_or_default();
-    format!("{}{version}{booted}", short_sha(sha))
+    format!(
+        "{}{version}{booted}{}",
+        short_sha(sha),
+        behind_text(machine)
+    )
+}
+
+fn behind_text(machine: &MachineNow) -> String {
+    if !machine.behind {
+        return String::new();
+    }
+    let newest = machine
+        .newest_build_sha
+        .as_deref()
+        .map_or("unknown", short_sha);
+    format!(", behind {newest}: holds no worker role")
 }
 
 fn sidecar_text(machine: &MachineNow, now: DateTime<Utc>) -> String {
@@ -121,4 +136,51 @@ pub(super) fn render_machines(machines: &[MachineNow], now: DateTime<Utc>) -> St
         .map(|machine| render_machine(machine, now))
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn machine(behind: bool) -> MachineNow {
+        MachineNow {
+            machine_uuid: Uuid::new_v4(),
+            name: "infra".to_owned(),
+            name_source: "host".to_owned(),
+            host_name: Some("infra".to_owned()),
+            version: 1,
+            boot_id: Some(1),
+            build_sha: Some("5476c35e7aaaaaaa".to_owned()),
+            build_version: Some("0.1.0".to_owned()),
+            started_at: None,
+            heartbeat_at: None,
+            heartbeat_age_secs: Some(10.0),
+            up: true,
+            up_basis: "heartbeat".to_owned(),
+            caps_known: false,
+            capabilities: sqlx::types::Json(Default::default()),
+            roles: Vec::new(),
+            sidecar_version: None,
+            sidecar_seen_at: None,
+            sidecar_up: false,
+            build_committed_at: None,
+            behind,
+            newest_build_sha: Some("f65e1127b04e6eca".to_owned()),
+        }
+    }
+
+    #[test]
+    fn build_text_behind_machine_names_newer_build() {
+        assert_eq!(
+            build_text(&machine(true)),
+            "5476c35e7 0.1.0, behind f65e1127b: holds no worker role"
+        );
+    }
+
+    #[test]
+    fn build_text_current_machine_says_nothing_of_newer_build() {
+        assert_eq!(build_text(&machine(false)), "5476c35e7 0.1.0");
+    }
 }

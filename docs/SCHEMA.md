@@ -697,6 +697,7 @@ One row per `mike serve` boot, written by `serve/state_boot.rs::record_boot` bef
 | `last_notice_at` | `TIMESTAMPTZ` | The listener's last notification, written at most once a minute |
 | `feed` | `TEXT` | CHECK in (`alive`, `stopped`): the change-feed pump |
 | `feed_since` | `TIMESTAMPTZ` | When `feed` last changed |
+| `build_committed_at` | `TIMESTAMPTZ` | The build's HEAD commit time (`BuildStamp::committed_at`, `20261223100000_state_boots_build_committed_at.sql`, #687): the rank `state.machine_build` orders builds by. NULL (unranked) for a dirty tree, a `dev-build`, `mbx-build` or `unknown` identity, and a boot of a build older than #687 |
 
 `mike_state::boot_live::run` writes the #629 columns when one of them changes, starting when
 `set_current_boot` names the boot, so facts seen before the row existed are written then.
@@ -714,11 +715,29 @@ only.
 | `machine_uuid`, `boot_id`, `started_at`, `heartbeat_at`, `build_sha`, `build_version` | The newest boot |
 | `beating` | `heartbeat_at` is under 180 s old |
 | `stale` | `heartbeat_at` is set and 180 s old or more: the machine beat and stopped |
+| `build_committed_at` | The newest boot's build commit time (`20261223100001_state_machine_beat_build_committed_at.sql`, #687) |
 
 A boot with no heartbeat (an older build) is neither beating nor stale. Readers:
-`PersistHandle::machines_down` (the `stale` machines, behind the lease gate's down list),
-`latest_boot_id_for`, `state.machine_now`, the conditions list (`conditions/sql/machines.sql`) and
-Wright's live-run reconcile (`wright/sql/engineer/live_runs.sql`).
+`PersistHandle::machines_yielding` (the `stale` machines, in the lease gate's yielding list),
+`state.machine_build`, `latest_boot_id_for`, `state.machine_now`, the conditions list
+(`conditions/sql/machines.sql`) and Wright's live-run reconcile
+(`wright/sql/engineer/live_runs.sql`).
+
+### `state.machine_build` (view)
+
+Added by `20261223100002_state_machine_build.sql` (#687). The build rule, written once: one row per
+`state.machine_beat` row. The newest build is the ranked build (non-NULL `build_committed_at`) with
+the latest commit time among beating machines. Builds are ranked by commit time, not boot time, so a
+restarted or rolled-back old binary does not count as newer.
+
+| Column | Purpose |
+|---|---|
+| `machine_uuid`, `build_sha`, `build_committed_at` | The machine's newest boot |
+| `newest_build_sha` | The newest build's sha; NULL while no ranked build beats |
+| `behind` | A ranked build beats and this machine's build is unranked or has an older commit time |
+
+Readers: `PersistHandle::machines_yielding` (a behind machine holds no worker role, and others take
+its leases) and `state.machine_now`.
 
 ### `state.machine_now` (view)
 
@@ -739,11 +758,13 @@ lease gate's side-call chain rule and the settings write check.
 | `roles` | The `llm.worker_leases` roles it holds, sorted |
 | `sidecar_version`, `sidecar_seen_at` | From `projects.machines` |
 | `sidecar_up` | `sidecar_seen_at` is under 120 s old |
+| `build_committed_at` | The newest boot's build commit time, from `state.machine_beat` |
+| `behind`, `newest_build_sha` | From `state.machine_build` (`20261223100003_state_machine_now_behind.sql`, #687); `behind` is false for a machine with no boot |
 
 **The up rule.** A machine is up only on its heartbeat: while the newest boot's heartbeat is under
 180 s old (`up_basis` `heartbeat`), and `down` otherwise, a boot with no heartbeat included. The
-view reads `projects.machines`, `projects.machine_capabilities`, `state.machine_beat` and
-`llm.worker_leases` (for `roles`) and nothing else
+view reads `projects.machines`, `projects.machine_capabilities`, `state.machine_beat`,
+`state.machine_build` and `llm.worker_leases` (for `roles`) and nothing else
 (`20261222100002_state_machine_now_heartbeat_only.sql`, #671).
 
 ### `state.llm_links`
@@ -5253,11 +5274,13 @@ own or lapsed lease. A refused claim still locks the row and flushes a commit; a
 2026-11-23 every machine claimed every role every 60 seconds, and about three claims in four were
 refusals.
 
-**Down holder taken over (#628):** the claim also takes the row when its holder is in this machine's
-down list: the machines `state.machine_beat` marks `stale` (`PersistHandle::machines_down`), read at
-most once every 30 s (`worker_leases/gate.rs`, `DOWN_LIST_FOR`). A machine that does not hold the
-lease does not wait out a down holder's heartbeat either. A machine whose newest boot has no
-heartbeat is never in the list.
+**Down or behind holder taken over (#628, #687):** the claim also takes the row when its holder is
+in this machine's yielding list: the machines `state.machine_beat` marks `stale` and the machines
+`state.machine_build` marks `behind` (`PersistHandle::machines_yielding`), read at most once every
+30 s (`worker_leases/gate.rs`, `YIELDING_LIST_FOR`). A machine that does not hold the lease does not
+wait out such a holder's heartbeat either. A machine whose newest boot has no heartbeat is never
+stale. A machine that finds itself behind hands back every role it holds and claims none until its
+newest boot runs the newest build, and logs the change once (`gate::behind`).
 
 **The gate (#628):** before it claims, `holds_worker_role` (`store/persistence/worker_leases.rs`)
 asks whether this machine may hold the role at all:

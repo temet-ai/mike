@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT beat.machine_uuid AS \"machine_uuid!\",\n                      build.behind AS \"behind!\",\n                      build.newest_build_sha\n                 FROM state.machine_beat beat\n                 JOIN state.machine_build build USING (machine_uuid)\n                WHERE beat.stale OR build.behind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "machine_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "state.machine_beat",
+            "name": "machine_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "behind!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "state.machine_build",
+            "name": "behind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "newest_build_sha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.machine_build",
+            "name": "newest_build_sha"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d8dab79e32853c615ea489527154275d8973b7e0c8242e374f6ad52d2cda0baf"
+}

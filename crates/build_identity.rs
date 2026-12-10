@@ -59,7 +59,10 @@ fn emit_git_identity(repo_root: &Path) {
         short.as_deref().unwrap_or(UNKNOWN)
     );
     println!("cargo::rustc-env=MIKE_BUILD_DIRTY={dirty}");
-    println!("cargo::rustc-env=MIKE_BUILD_TIME={}", build_timestamp());
+    println!(
+        "cargo::rustc-env=MIKE_BUILD_TIME={}",
+        build_timestamp(repo_root, dirty)
+    );
 
     for path in git_head_watch_paths(repo_root) {
         println!("cargo:rerun-if-changed={}", path.display());
@@ -118,16 +121,29 @@ fn git_head_watch_paths(repo_root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn build_timestamp() -> String {
+fn head_commit_secs(repo_root: &Path, dirty: bool) -> Option<i64> {
+    if dirty {
+        return None;
+    }
+    git_output(repo_root, &["log", "-1", "--format=%ct", "HEAD"])?
+        .parse::<i64>()
+        .ok()
+}
+
+fn wall_clock_secs() -> Option<i64> {
+    let duration = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    i64::try_from(duration.as_secs()).ok()
+}
+
+fn build_timestamp(repo_root: &Path, dirty: bool) -> String {
     let secs = match std::env::var("SOURCE_DATE_EPOCH") {
         Ok(value) => parse_source_date_epoch(&value),
         Err(std::env::VarError::NotPresent) => {
-            match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-                Ok(duration) => match i64::try_from(duration.as_secs()) {
-                    Ok(secs) => secs,
-                    Err(_) => return UNKNOWN.to_string(),
-                },
-                Err(_) => return UNKNOWN.to_string(),
+            match head_commit_secs(repo_root, dirty).or_else(wall_clock_secs) {
+                Some(secs) => secs,
+                None => return UNKNOWN.to_string(),
             }
         }
         Err(_) => panic!("SOURCE_DATE_EPOCH must contain an unsigned decimal UTC epoch"),

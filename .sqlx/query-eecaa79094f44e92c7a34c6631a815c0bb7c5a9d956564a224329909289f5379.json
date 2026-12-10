@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT machine_uuid AS \"machine_uuid!\",\n       name AS \"name!\",\n       name_source AS \"name_source!\",\n       host_name,\n       version AS \"version!\",\n       boot_id,\n       build_sha,\n       build_version,\n       started_at,\n       heartbeat_at,\n       heartbeat_age_secs,\n       up AS \"up!\",\n       up_basis AS \"up_basis!\",\n       caps_known AS \"caps_known!\",\n       capabilities AS \"capabilities!: Json<Capabilities>\",\n       roles AS \"roles!\",\n       sidecar_version,\n       sidecar_seen_at,\n       sidecar_up AS \"sidecar_up!\"\n  FROM state.machine_now\n WHERE $1::uuid IS NULL OR machine_uuid = $1\n ORDER BY lower(name)\n",
+  "query": "SELECT machine_uuid AS \"machine_uuid!\",\n       name AS \"name!\",\n       name_source AS \"name_source!\",\n       host_name,\n       version AS \"version!\",\n       boot_id,\n       build_sha,\n       build_version,\n       started_at,\n       heartbeat_at,\n       heartbeat_age_secs,\n       up AS \"up!\",\n       up_basis AS \"up_basis!\",\n       caps_known AS \"caps_known!\",\n       capabilities AS \"capabilities!: Json<Capabilities>\",\n       roles AS \"roles!\",\n       sidecar_version,\n       sidecar_seen_at,\n       sidecar_up AS \"sidecar_up!\",\n       build_committed_at,\n       behind AS \"behind!\",\n       newest_build_sha\n  FROM state.machine_now\n WHERE $1::uuid IS NULL OR machine_uuid = $1\n ORDER BY lower(name)\n",
   "describe": {
     "columns": [
       {
@@ -211,6 +211,39 @@
             "name": "sidecar_up"
           }
         }
+      },
+      {
+        "ordinal": 19,
+        "name": "build_committed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.machine_now",
+            "name": "build_committed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "behind!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "state.machine_now",
+            "name": "behind"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "newest_build_sha",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.machine_now",
+            "name": "newest_build_sha"
+          }
+        }
       }
     ],
     "parameters": {
@@ -237,8 +270,11 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "84ebeb67825e50087e3730d97270e8b3fe1d0e99d6514cc7bc6dfe86b6a55cde"
+  "hash": "eecaa79094f44e92c7a34c6631a815c0bb7c5a9d956564a224329909289f5379"
 }

@@ -132,6 +132,7 @@ function caps(failed: Record<string, string> = {}): MachineNow['capabilities'] {
 
 const BUILD = '51479fa5a0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5';
 const OLD_BUILD = '8c4fff7ae9b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5';
+const BUILD_COMMITTED_AT = '2026-12-10T04:40:00Z';
 
 export const MACHINES: MachineNow[] = [
 	{
@@ -153,7 +154,10 @@ export const MACHINES: MachineNow[] = [
 		roles: ['proxy', 'judge_worker', 'lesson_worker'],
 		sidecar_version: '0.41.2',
 		sidecar_seen_at: '2026-12-10T09:54:50Z',
-		sidecar_up: true
+		sidecar_up: true,
+		build_committed_at: BUILD_COMMITTED_AT,
+		behind: false,
+		newest_build_sha: BUILD
 	},
 	{
 		machine_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a02',
@@ -177,7 +181,10 @@ export const MACHINES: MachineNow[] = [
 		roles: ['proxy'],
 		sidecar_version: '0.41.2',
 		sidecar_seen_at: '2026-12-10T09:54:40Z',
-		sidecar_up: true
+		sidecar_up: true,
+		build_committed_at: BUILD_COMMITTED_AT,
+		behind: false,
+		newest_build_sha: BUILD
 	},
 	{
 		machine_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a03',
@@ -198,7 +205,10 @@ export const MACHINES: MachineNow[] = [
 		roles: ['arm_builder'],
 		sidecar_version: null,
 		sidecar_seen_at: ago(7260),
-		sidecar_up: false
+		sidecar_up: false,
+		build_committed_at: BUILD_COMMITTED_AT,
+		behind: false,
+		newest_build_sha: BUILD
 	},
 	{
 		machine_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a04',
@@ -219,7 +229,10 @@ export const MACHINES: MachineNow[] = [
 		roles: [],
 		sidecar_version: null,
 		sidecar_seen_at: null,
-		sidecar_up: false
+		sidecar_up: false,
+		build_committed_at: BUILD_COMMITTED_AT,
+		behind: false,
+		newest_build_sha: BUILD
 	},
 	{
 		machine_uuid: '0193a1b2-7c4d-7e5f-8a9b-0c1d2e3f4a05',
@@ -237,10 +250,13 @@ export const MACHINES: MachineNow[] = [
 		up_basis: 'heartbeat',
 		caps_known: true,
 		capabilities: caps(),
-		roles: ['proxy', 'embedder'],
+		roles: [],
 		sidecar_version: '0.41.1',
 		sidecar_seen_at: '2026-12-10T09:54:55Z',
-		sidecar_up: true
+		sidecar_up: true,
+		build_committed_at: '2026-12-08T09:12:00Z',
+		behind: true,
+		newest_build_sha: BUILD
 	}
 ];
 

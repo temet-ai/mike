@@ -33,6 +33,7 @@
 		await userEvent.click(mac);
 		await waitFor(() => expect(canvas.getByText('agy CLI')).toBeInTheDocument());
 		await expect(canvas.getByText('not checked yet')).toBeInTheDocument();
+		await expect(canvas.getByRole('link', { name: '51479fa5a' })).toBeInTheDocument();
 	}}
 >
 	{#snippet template()}

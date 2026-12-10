@@ -29,7 +29,7 @@ async fn holder_on_down_machine_does_not_make_others_wait() -> anyhow::Result<()
     .await?;
     age_lease(&rig, role.name, 200).await?;
     alive.llm_leases.pass_time(super::super::RECHECK_FLOOR);
-    gate::expire_down_list(&alive);
+    gate::expire_yielding_list(&alive);
     assert!(alive.holds_worker_role(role, long).await);
     assert_eq!(rig.holder(role.name).await?, Some(uuid_of(&alive)?));
     rig.cleanup().await
@@ -96,11 +96,13 @@ async fn no_beat_yet_is_not_fenced_and_not_down() -> anyhow::Result<()> {
     .bind(Uuid::new_v4())
     .execute(rig.base.pool())
     .await?;
+    let starting = uuid_of(&starting)?;
     assert!(
         !rig.base
-            .machines_down()
+            .machines_yielding()
             .await?
-            .contains(&uuid_of(&starting)?)
+            .iter()
+            .any(|machine| machine.machine_uuid == starting)
     );
     rig.cleanup().await
 }
@@ -129,7 +131,7 @@ async fn down_list_is_read_at_most_once_per_30s() -> anyhow::Result<()> {
         }
         me.llm_leases.forget_all();
     }
-    assert_eq!(gate::down_list_reads(&me), 1);
+    assert_eq!(gate::yielding_list_reads(&me), 1);
     rig.cleanup().await
 }
 
