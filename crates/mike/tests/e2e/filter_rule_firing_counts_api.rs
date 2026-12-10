@@ -1,6 +1,7 @@
 use crate::db_helpers;
 
 use chrono::{DateTime, Utc};
+use mike::store::test_support::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -33,15 +34,10 @@ async fn insert_request_with_system_prompt_at(
     request_id: i64,
     created_at: DateTime<Utc>,
 ) -> anyhow::Result<i64> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
+    let project_id = seed_project(
+        pool,
+        &format!("filter-rule-firing-counts-test-project-{request_id}"),
     )
-    .bind(format!(
-        "filter-rule-firing-counts-test-project-{request_id}"
-    ))
-    .fetch_one(pool)
     .await?;
 
     sqlx::query(

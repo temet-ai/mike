@@ -4,6 +4,7 @@ use mike::config::ProxyConfig;
 use mike::state::AppState;
 use mike::store::persistence::dossier_repo::DossierPersist as _;
 use mike::store::persistence::turn_facts::TurnFactsRow;
+use mike::store::test_support::seed_project_once;
 use sqlx::PgPool;
 use tokio::net::TcpListener;
 use wiremock::matchers::{method, path};
@@ -55,24 +56,14 @@ async fn seed_turns(
     session_uuid: &str,
     count: i64,
 ) -> anyhow::Result<(i64, Vec<i64>)> {
+    let project_id = seed_project_once(pool, "judge-promotion").await?;
     let session_id: i64 = sqlx::query_scalar(
-        "WITH p AS (
-    SELECT id FROM projects.projects WHERE project_path = 'judge-promotion'
-),
-ins AS (
-    INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-    SELECT 'judge-promotion', 'judge-promotion', now(), now()
-    WHERE NOT EXISTS (SELECT 1 FROM p)
-    RETURNING id
-),
-proj AS (
-    SELECT id FROM p UNION ALL SELECT id FROM ins
-)
-INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen, kind, kind_rule)
-SELECT $1::text::uuid, proj.id, now(), now(), 'interactive', 'entrypoint_cli' FROM proj
-RETURNING id",
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen, kind, kind_rule)
+         VALUES ($1::text::uuid, $2, now(), now(), 'interactive', 'entrypoint_cli')
+         RETURNING id",
     )
     .bind(session_uuid)
+    .bind(project_id)
     .fetch_one(pool)
     .await?;
     let turns: Vec<i64> = sqlx::query_scalar(

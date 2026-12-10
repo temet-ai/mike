@@ -7,7 +7,7 @@ use super::{Fixture, fixture, new_fleet};
 use crate::change_feed::ChangeFeed;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::fleet::{FleetHeaderRow, FleetRow};
-use crate::store::persistence::test_support::{seed_fleet_running, seed_project};
+use crate::store::persistence::test_support::{seed_fleet_running, seed_project_once};
 
 async fn running_fleet(f: &Fixture, slug: &str) -> anyhow::Result<(String, FleetRow)> {
     let run = format!("fleet-run-{}", Uuid::new_v4());
@@ -22,7 +22,7 @@ async fn running_fleet(f: &Fixture, slug: &str) -> anyhow::Result<(String, Fleet
 }
 
 async fn known_session(f: &Fixture) -> anyhow::Result<Uuid> {
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let project = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
     let session = Uuid::new_v4();
     seed_session(f.handle.pool(), project, session).await?;
     f.handle.session_row_id(session).await?;

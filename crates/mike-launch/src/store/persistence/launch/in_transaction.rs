@@ -1,6 +1,6 @@
 use sqlx::PgConnection;
 
-use super::{LaunchSurfaceRefs, NewRun};
+use super::{LaunchSurfaceRefs, NewRun, RunScope};
 
 pub async fn close_run(connection: &mut PgConnection, run_id: &str) -> Result<bool, sqlx::Error> {
     let closed = sqlx::query_file_scalar!("src/store/persistence/launch/close_run.sql", run_id,)
@@ -28,14 +28,20 @@ pub async fn record_launch_opened(
     Ok(recorded.is_some())
 }
 
-pub async fn upsert_run(connection: &mut PgConnection, run: &NewRun) -> Result<(), sqlx::Error> {
+pub async fn upsert_run(
+    connection: &mut PgConnection,
+    run: &NewRun,
+    scope: RunScope,
+) -> Result<(), sqlx::Error> {
     sqlx::query_file!(
         "src/store/persistence/launch/upsert_run.sql",
         run.run_id,
-        run.project_path,
+        scope.project_id,
+        scope.location_uuid,
         run.backend,
         run.workspace_ref,
         run.tab_ref,
+        run.project_path.is_some(),
     )
     .execute(connection)
     .await?;

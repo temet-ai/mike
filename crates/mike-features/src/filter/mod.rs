@@ -55,6 +55,6 @@ pub fn rule_applies(rule: &FilterRule, project_id: Option<i64>) -> bool {
 pub fn project_scope_matches(rule: &FilterRule, project_id: Option<i64>) -> bool {
     match rule.project_id {
         Some(scope) => project_id == Some(scope),
-        None => rule.project_path.is_none(),
+        None => true,
     }
 }

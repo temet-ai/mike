@@ -1,3 +1,4 @@
+use crate::test_db::seed_project_named;
 use sqlx::PgPool;
 
 pub(super) struct Seeded {
@@ -9,12 +10,7 @@ async fn seed_dims_and_bodies(
     pool: &PgPool,
     session_uuid: &str,
 ) -> anyhow::Result<(i64, i64, i64)> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name)
-         VALUES ('/home/user/demo', 'demo') RETURNING id",
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_named(pool, "/home/user/demo", "demo").await?;
 
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, title, last_status)

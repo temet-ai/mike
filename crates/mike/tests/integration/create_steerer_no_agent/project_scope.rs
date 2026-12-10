@@ -1,4 +1,5 @@
 use crate::db_helpers;
+use crate::test_db::seed_project;
 use db_helpers::ProxyWithDb;
 
 use serde_json::Value;
@@ -192,12 +193,7 @@ async fn create_steerer_project_scope_round_trips() -> anyhow::Result<()> {
 
     let run_id = uuid::Uuid::new_v4().simple().to_string();
     let project_path = format!("scope-round-trip-project-{run_id}");
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&project_path)
-    .fetch_one(&env.pool)
-    .await?;
+    let project_id = seed_project(&env.pool, &project_path).await?;
 
     let scoped_id =
         assert_scoped_create_resolves_project(&client, &env, &project_path, project_id, &run_id)

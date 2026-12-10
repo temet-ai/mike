@@ -75,7 +75,7 @@ impl Admission {
     }
 
     pub fn needs_placement(&self) -> bool {
-        self.location_uuid.is_none() && self.resolution != "operator"
+        self.resolution != "operator"
     }
 }
 

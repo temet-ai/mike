@@ -76,13 +76,13 @@ async fn filter_rule_scope_matches_same_project_on_other_machine() -> anyhow::Re
 #[tokio::test]
 async fn filter_rule_with_path_only_is_not_global() -> anyhow::Result<()> {
     let fx = ScopeFixture::new().await?;
-    let project = fx.project("mike").await?;
     let rule = fx.legacy_rule(Some(&fx.root("nowhere"))).await?;
     assert_eq!(fx.rule_project(rule).await?, None);
 
-    let loaded = fx.loaded(rule).await?;
-    assert!(!fires(&loaded, None), "a path-only rule is not global");
-    assert!(!fires(&loaded, Some(project)));
+    assert!(
+        fx.loaded(rule).await.is_err(),
+        "a path-only rule is retired on insert, never loaded as global"
+    );
     let (_service, config) = fx.service().await?;
     assert!(matches!(
         apply_request_filter(BODY, &config.load_full(), None),
@@ -128,7 +128,7 @@ async fn legacy_rule_path_change_reresolves_backfilled_id() -> anyhow::Result<()
 }
 
 #[tokio::test]
-async fn legacy_rule_ambiguous_path_stays_unresolved_and_not_global() -> anyhow::Result<()> {
+async fn legacy_rule_ambiguous_path_is_retired_not_global() -> anyhow::Result<()> {
     let fx = ScopeFixture::new().await?;
     let first = fx.project("mike").await?;
     let second = fx.project("gg").await?;
@@ -139,10 +139,28 @@ async fn legacy_rule_ambiguous_path_stays_unresolved_and_not_global() -> anyhow:
     let rule = fx.legacy_rule(Some(&shared)).await?;
 
     assert_eq!(fx.rule_project(rule).await?, None);
-    let loaded = fx.loaded(rule).await?;
-    assert!(!fires(&loaded, None));
-    assert!(!fires(&loaded, Some(first)));
-    assert!(!fires(&loaded, Some(second)));
+    let (deleted, enabled): (bool, bool) =
+        sqlx::query_as("SELECT deleted_at IS NOT NULL, enabled FROM rules.rules WHERE id = $1")
+            .bind(rule)
+            .fetch_one(fx.handle.pool())
+            .await?;
+    assert!(
+        deleted && !enabled,
+        "a rule naming no single project is retired"
+    );
+    let reason: Option<String> = sqlx::query_scalar(
+        "SELECT x.reason FROM projects.retired_scoped_rows x
+           JOIN rules.rules r ON x.table_name = 'rules.rules' AND x.row_key = r.uuid::text
+          WHERE r.id = $1",
+    )
+    .bind(rule)
+    .fetch_optional(fx.handle.pool())
+    .await?;
+    assert_eq!(reason.as_deref(), Some("ambiguous"));
+    assert!(
+        fx.loaded(rule).await.is_err(),
+        "a retired rule is never loaded as global"
+    );
     drop(fx.db);
     Ok(())
 }

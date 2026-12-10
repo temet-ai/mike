@@ -194,11 +194,21 @@ async fn process_owned(
     if owner.is_some_and(|owner| !owner.is_empty() && owner != host) {
         return;
     }
-    if host.is_empty() && !super::here::checkout_present(&persist.fleet().fleet_folder(row).await) {
+    if host.is_empty() && !checkout_here(persist, row).await {
         return;
     }
     if let Err(err) = process(state, persist, row, breaker).await {
         tracing::warn!(fleet = %row.slug, error = %err, "fleet retrospective remains pending");
+    }
+}
+
+async fn checkout_here(persist: &PersistHandle, row: &FleetRow) -> bool {
+    match persist.fleet().fleet_folder(row).await {
+        Ok(folder) => super::here::checkout_present(&folder),
+        Err(error) => {
+            tracing::debug!(fleet = %row.slug, %error, "fleet retrospective waits for the machine that holds its checkout");
+            false
+        }
     }
 }
 

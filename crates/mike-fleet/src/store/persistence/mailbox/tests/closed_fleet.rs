@@ -44,6 +44,8 @@ async fn closed_fleet_seat_refuses_raw_mail_and_questions_and_routes_task_to_suc
         json!({"coordinator": {"session": sender.to_string()},
         "tasks": {"P1": {"seat": "worker-P1", "session": successor.to_string(), "files": ["src/owned.rs"]}}}),
     )?;
+    crate::store::persistence::test_support::seed_fleet_folder(&handle, "/tmp/closed-mail-test")
+        .await?;
     let fleet = handle
         .fleet()
         .insert_fleet(&NewFleet {
@@ -140,6 +142,8 @@ async fn undelivered_open_seat_notice_names_task_and_first_line_once() -> anyhow
     let def: FleetDefinition = serde_json::from_value(
         json!({"tasks": {"P1": {"seat": "worker-P1", "session": recipient.to_string()}}}),
     )?;
+    crate::store::persistence::test_support::seed_fleet_folder(&handle, "/tmp/closed-mail-test")
+        .await?;
     let fleet = handle
         .fleet()
         .insert_fleet(&NewFleet {
@@ -225,6 +229,8 @@ async fn a_seat_resumed_after_its_launch_closed_is_open_again() -> anyhow::Resul
         "coordinator": {"session": lead.to_string()},
         "tasks": {"P1": {"seat": "worker-P1", "session": worker.to_string(), "files": ["src/a.rs"]}}
     }))?;
+    crate::store::persistence::test_support::seed_fleet_folder(&handle, "/tmp/closed-mail-test")
+        .await?;
     let fleet = handle
         .fleet()
         .insert_fleet(&NewFleet {

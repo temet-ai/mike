@@ -12,6 +12,48 @@ pub async fn seed_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i
     Ok(project_id)
 }
 
+pub async fn seed_project_named(
+    pool: &PgPool,
+    project_path: &str,
+    display_name: &str,
+) -> anyhow::Result<i64> {
+    let project_id = seed_project(pool, project_path).await?;
+    sqlx::query("UPDATE projects.projects SET display_name = $2 WHERE id = $1")
+        .bind(project_id)
+        .bind(display_name)
+        .execute(pool)
+        .await?;
+    Ok(project_id)
+}
+
+pub async fn seed_project_seen(
+    pool: &PgPool,
+    project_path: &str,
+    first_seen: chrono::DateTime<chrono::Utc>,
+    last_seen: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<i64> {
+    let project_id = seed_project(pool, project_path).await?;
+    sqlx::query("UPDATE projects.projects SET first_seen = $2, last_seen = $3 WHERE id = $1")
+        .bind(project_id)
+        .bind(first_seen)
+        .bind(last_seen)
+        .execute(pool)
+        .await?;
+    Ok(project_id)
+}
+
+pub async fn seed_project_once(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
+    let existing: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
+            .bind(project_path)
+            .fetch_optional(pool)
+            .await?;
+    match existing {
+        Some(project_id) => Ok(project_id),
+        None => seed_project(pool, project_path).await,
+    }
+}
+
 pub async fn seed_two_sessions(
     pool: &PgPool,
     session_a: &str,

@@ -265,6 +265,7 @@ async fn booted(
         })
         .await?;
     let definition: Value = serde_json::to_value(definition(as_notes))?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/srv/project").await?;
     let fleet = persist
         .fleet()
         .insert_fleet(&NewFleet {

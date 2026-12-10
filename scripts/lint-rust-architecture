@@ -42,6 +42,7 @@ AXUM_ADAPTER_FILES = frozenset(
         "crates/mike-features/src/extract/signals.rs",  # inbound HTTP request signals
         "crates/mike-features/src/extract/signals_tests.rs",  # inbound HTTP request signals
         "crates/mike-features/src/extract/signals_agent_id_tests.rs",  # inbound HTTP request signals
+        "crates/mike-features/src/extract/signals_registration_tests.rs",  # inbound HTTP request signals
     }
 )
 

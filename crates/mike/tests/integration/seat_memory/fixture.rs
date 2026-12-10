@@ -1,3 +1,4 @@
+use crate::test_db::seed_project_named;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -22,13 +23,12 @@ pub(crate) struct TurnSpec<'a> {
 }
 
 pub(crate) async fn project(pool: &PgPool) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name)
-         VALUES ('/seat-memory/' || gen_random_uuid()::text, 'seat memory test')
-         RETURNING id",
+    seed_project_named(
+        pool,
+        &format!("/seat-memory/{}", uuid::Uuid::new_v4()),
+        "seat memory test",
     )
-    .fetch_one(pool)
-    .await?)
+    .await
 }
 
 pub(crate) async fn run(pool: &PgPool) -> anyhow::Result<String> {

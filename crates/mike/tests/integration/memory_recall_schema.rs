@@ -1,7 +1,7 @@
 use crate::test_db;
 
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project};
 
 #[tokio::test]
 async fn topic_column_exists() -> anyhow::Result<()> {
@@ -130,13 +130,7 @@ async fn lesson_with_harvester_source_and_topic_roundtrips() -> anyhow::Result<(
         .connect(&db.database_url)
         .await?;
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind("recall-integration-test")
-    .fetch_one(&pool)
-    .await?;
+    let project_id = seed_project(&pool, "recall-integration-test").await?;
 
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO memory.lessons

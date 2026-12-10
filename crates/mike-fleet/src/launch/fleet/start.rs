@@ -136,6 +136,11 @@ async fn prepare(
     }
     let mut def = FleetDefinition::from_value(&row.definition)?;
     resolve_repo_on_this_machine(persist, &row, &mut def).await?;
+    let checkout = persist
+        .fleet()
+        .fleet_folder(&row)
+        .await
+        .map_err(|error| error.to_string())?;
     let run_id = run_id_for(&row);
     let fence = super::owned_execution::registry().fence(&run_id).await;
     if fence.is_stopping() {
@@ -149,7 +154,6 @@ async fn prepare(
         .ok_or("fleet startup changed before its run was initialized")?;
     fence.establish_known_empty()?;
     drop(fence);
-    let checkout = persist.fleet().fleet_folder(&row).await;
     super::cleanup::mark_run_clone(&def, std::path::Path::new(&checkout), &row.slug);
     let facts = FleetFacts {
         fleet: fleet.to_string(),
@@ -218,7 +222,7 @@ async fn repo_here(
         .location_root_on(row.location_uuid, machine)
         .await
         .map_err(|error| error.to_string())?;
-    if let Some(root) = own.filter(|_| same_root(&def.repo, &row.project_path)) {
+    if let Some(root) = own.filter(|_| same_root(&def.repo, &row.display_path)) {
         return Ok((root != def.repo).then_some(root));
     }
     let location = persist

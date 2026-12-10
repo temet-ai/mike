@@ -245,7 +245,7 @@ async fn add_location_leaves_operator_sessions() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn add_location_moves_old_binary_operator_rows() -> anyhow::Result<()> {
+async fn add_location_leaves_operator_rows_that_carry_a_location() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
     let host = fx.project("rob-repo").await?;
     let nested = fx.project("rob-sub").await?;
@@ -260,7 +260,15 @@ async fn add_location_moves_old_binary_operator_rows() -> anyhow::Result<()> {
             .await?,
     )?;
 
-    assert_eq!(fx.placed(session).await?, at(nested, sub));
+    assert_ne!(Some(sub), fx.placed(session).await?.location);
+    assert_eq!(
+        fx.placed(session).await?,
+        Placed {
+            project_id: host,
+            location: Some(repo),
+            resolution: "operator".to_string(),
+        }
+    );
     Ok(())
 }
 

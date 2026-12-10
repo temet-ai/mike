@@ -1,20 +1,12 @@
 use mike::store::persistence::{SENTINEL_PROJECT_PATH, id_resolvers};
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project_named};
 
 async fn seed_project_row(
     pool: &sqlx::PgPool,
     project_path: &str,
     display_name: &str,
 ) -> anyhow::Result<i64> {
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $2, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .bind(display_name)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
+    seed_project_named(pool, project_path, display_name).await
 }
 
 async fn fetch_display_name(pool: &sqlx::PgPool, project_id: i64) -> anyhow::Result<String> {

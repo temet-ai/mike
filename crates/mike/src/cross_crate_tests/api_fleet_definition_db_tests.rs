@@ -1,6 +1,6 @@
 use crate::store::persistence::fleet_repo::FleetPersist as _;
 
-use crate::store::persistence::test_support::{seed_fleet_starting, seed_project};
+use crate::store::persistence::test_support::{seed_fleet_folder, seed_fleet_starting};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -27,6 +27,9 @@ impl Harness {
             return Ok(None);
         };
         let handle = db.persist().await?;
+        for folder in ["/repo", "/other"] {
+            seed_fleet_folder(&handle, folder).await?;
+        }
         let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
         state.persist = Some(handle.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -207,7 +210,6 @@ async fn list_omits_definitions_filters_by_project_and_honours_the_limit() -> an
     let Some(h) = Harness::boot().await? else {
         return Ok(());
     };
-    seed_project(h.handle.pool(), "/repo").await?;
     h.create("first").await?;
     h.create("second").await?;
     let (_, other) = h
@@ -449,6 +451,7 @@ async fn new_fleet_imports_project_operations_without_starting_seats() -> anyhow
         return Ok(());
     };
     let project = tempfile::tempdir()?;
+    seed_fleet_folder(&harness.handle, &project.path().to_string_lossy()).await?;
     std::fs::create_dir_all(project.path().join(".claude/fleet"))?;
     std::fs::write(
         project.path().join(".claude/fleet/operations.json"),

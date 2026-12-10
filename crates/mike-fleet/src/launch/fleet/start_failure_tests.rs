@@ -12,7 +12,7 @@ fn row(created_by: Option<Uuid>) -> FleetRow {
         id: 1,
         fleet_uuid: FLEET,
         slug: "open-issues".into(),
-        project_path: "/repo".into(),
+        display_path: "/repo".into(),
         project_id: None,
         location_uuid: None,
         state: "failed".into(),

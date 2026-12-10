@@ -55,6 +55,7 @@ mod project_knowledge_slots;
 mod project_pin_ttl;
 #[path = "reconstruct.rs"]
 mod reconstruct;
+
 #[path = "rehydrate/mod.rs"]
 pub(crate) mod rehydrate;
 #[path = "remote_control/mod.rs"]
@@ -62,6 +63,7 @@ pub(crate) mod remote_control;
 mod remote_control_link_health;
 #[path = "retention.rs"]
 mod retention;
+mod scope_stage_b;
 #[path = "session_action_list.rs"]
 mod session_action_list;
 #[path = "session_analyzer_overrides.rs"]

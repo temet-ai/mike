@@ -1,5 +1,6 @@
 use crate::db_helpers;
 
+use mike::store::test_support::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -31,15 +32,10 @@ async fn create_steerer(
 }
 
 async fn insert_session(pool: &PgPool, session_uuid: &str) -> anyhow::Result<i64> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
+    let project_id = seed_project(
+        pool,
+        &format!("steerer-enrolment-count-test-project-{session_uuid}"),
     )
-    .bind(format!(
-        "steerer-enrolment-count-test-project-{session_uuid}"
-    ))
-    .fetch_one(pool)
     .await?;
 
     let session_id: i64 = sqlx::query_scalar(

@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH input AS (\n               SELECT x.ord, x.location_uuid, x.name,\n                      COALESCE(k.root_kind, 'absolute') AS root_kind, k.rel_root, k.memory_base,\n                      CASE WHEN COALESCE(k.root_kind, 'absolute') = 'absolute'\n                           THEN x.root_path END AS root_path\n                 FROM unnest($1::uuid[], $2::text[], $3::text[])\n                      WITH ORDINALITY AS x(location_uuid, name, root_path, ord)\n                CROSS JOIN LATERAL memory.classify_knowledge_root(x.location_uuid, x.root_path) k\n           ), upserted AS (\n               INSERT INTO memory.knowledge_sources AS s(location_uuid, name, root_path,\n                                                         root_kind, rel_root, memory_base)\n               SELECT location_uuid, name, root_path, root_kind, rel_root, memory_base\n                 FROM input ORDER BY ord\n               ON CONFLICT (location_uuid, name) DO UPDATE\n                  SET root_kind = EXCLUDED.root_kind, rel_root = EXCLUDED.rel_root,\n                      memory_base = EXCLUDED.memory_base, root_path = EXCLUDED.root_path\n                WHERE s.root_kind IS DISTINCT FROM EXCLUDED.root_kind\n                   OR s.rel_root IS DISTINCT FROM EXCLUDED.rel_root\n                   OR s.memory_base IS DISTINCT FROM EXCLUDED.memory_base\n                   OR s.root_path IS DISTINCT FROM EXCLUDED.root_path\n               RETURNING location_uuid, name, source_uuid, generation\n           )\n           SELECT i.ord AS \"ord!\", COALESCE(n.source_uuid, s.source_uuid) AS \"source_uuid!\",\n                  COALESCE(n.generation, s.generation) AS \"generation!\"\n             FROM input i\n             LEFT JOIN upserted n ON n.location_uuid = i.location_uuid AND n.name = i.name\n             LEFT JOIN memory.knowledge_sources s\n                    ON s.location_uuid = i.location_uuid AND s.name = i.name\n            WHERE n.source_uuid IS NOT NULL OR s.source_uuid IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ord!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "source_uuid!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "generation!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "97e6a4d542217163ad4c6922d8e0a07c2f0e9fe5487803d87a1d7a1be6f35103"
+}

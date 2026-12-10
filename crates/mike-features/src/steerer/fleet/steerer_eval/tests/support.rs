@@ -14,13 +14,8 @@ pub async fn seed_project_and_session(
     pool: &sqlx::PgPool,
     project_path: &str,
 ) -> anyhow::Result<(i64, uuid::Uuid, i64)> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        project_path,
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id =
+        crate::store::persistence::test_support::seed_project(pool, project_path).await?;
 
     let session_uuid = uuid::Uuid::new_v4();
     let session_db_id: i64 = sqlx::query_scalar(

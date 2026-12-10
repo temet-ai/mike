@@ -9,7 +9,7 @@ src AS (
            jsonb_agg(jsonb_build_object(
                'source_uuid', s.source_uuid,
                'name', s.name,
-               'root_path', s.root_path,
+               'root_path', sr.effective_root,
                'generation', s.generation,
                'last_scan_at', s.last_scan_at,
                'last_heartbeat_at', s.last_heartbeat_at,
@@ -18,6 +18,7 @@ src AS (
                'last_failure_generation', s.last_failure_generation
            ) ORDER BY s.name, s.source_uuid) AS sources
       FROM memory.knowledge_sources s
+      JOIN memory.knowledge_source_roots sr ON sr.source_uuid = s.source_uuid
       JOIN loc ON loc.location_uuid = s.location_uuid
      GROUP BY s.location_uuid
 ),
@@ -27,7 +28,7 @@ machine_src AS (
                'machine_uuid', s.machine_uuid,
                'machine_name', m.name,
                'name', s.name,
-               'root_path', s.root_path,
+               'root_path', sr.effective_root,
                'generation', s.generation,
                'last_scan_at', s.last_scan_at,
                'last_heartbeat_at', s.last_heartbeat_at,
@@ -36,6 +37,7 @@ machine_src AS (
                'last_failure_generation', s.last_failure_generation
            ) ORDER BY m.name, s.name, s.source_uuid), '[]'::jsonb) AS sources
       FROM memory.knowledge_sources s
+      JOIN memory.knowledge_source_roots sr ON sr.source_uuid = s.source_uuid
       JOIN projects.machines m ON m.machine_uuid = s.machine_uuid
      WHERE s.machine_uuid IN (SELECT loc.machine_uuid FROM loc)
 ),

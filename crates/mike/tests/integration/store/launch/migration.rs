@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 const LAUNCH_DOMAIN_MIGRATION: &str = include_str!(
     "../../../../../mike-base/src/store/persistence/migrations/20260916000001_launch_domain.sql"
@@ -69,15 +69,16 @@ async fn registered_via_accepts_launcher_and_rejects_unknown() -> anyhow::Result
     let handle_db = factory.acquire_shared().await?;
     let handle = handle_db.persist().await?;
     let session = Uuid::new_v4();
-    sqlx::query(
-        "WITH p AS (INSERT INTO projects.projects (project_path, display_name) \
-                    VALUES ($2, $2) RETURNING id) \
-         INSERT INTO sessions.sessions (session_uuid, project_id) SELECT $1, id FROM p",
+    let project_id = seed_project(
+        handle.pool(),
+        &format!("/tmp/launcher-reg-{}", Uuid::new_v4()),
     )
-    .bind(session)
-    .bind(format!("/tmp/launcher-reg-{}", Uuid::new_v4()))
-    .execute(handle.pool())
     .await?;
+    sqlx::query("INSERT INTO sessions.sessions (session_uuid, project_id) VALUES ($1, $2)")
+        .bind(session)
+        .bind(project_id)
+        .execute(handle.pool())
+        .await?;
 
     let insert = "INSERT INTO workspace.session_registrations \
                   (session_id, project_id, cwd, registered_via, lease_expires_at) \

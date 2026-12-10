@@ -6,14 +6,14 @@ use uuid::Uuid;
 
 use super::seed::{seed_launch, seed_run, seed_session};
 use super::{fixture, new_fleet};
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 #[tokio::test]
 async fn session_lookup_finds_an_ended_fleet_outside_the_list_window() -> anyhow::Result<()> {
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let project = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;
     let fleet = f
@@ -61,7 +61,7 @@ async fn configured_acceptance_lookup_is_project_scoped_and_launch_membership_wi
     let Some(f) = fixture().await? else {
         return Ok(());
     };
-    let project = seed_project(f.handle.pool(), "/tmp/fleet-a").await?;
+    let project = seed_project_once(f.handle.pool(), "/tmp/fleet-a").await?;
     let session = Uuid::new_v4();
     let unrelated = Uuid::new_v4();
     seed_session(f.handle.pool(), project, session).await?;

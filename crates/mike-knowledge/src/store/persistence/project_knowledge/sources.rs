@@ -40,14 +40,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         };
         let mut tx = self.pool().begin().await?;
         mark_scope_writer(&mut tx).await?;
-        let mut registered = upsert_location_sources(&mut tx, &all).await?;
-        let moved = unmatched(&registered);
-        if !moved.is_empty() {
-            let retry = all.pick(&moved);
-            reroot_location_sources(&mut tx, &retry).await?;
-            let again = upsert_location_sources(&mut tx, &retry).await?;
-            refill(&mut registered, &moved, again);
-        }
+        let registered = upsert_location_sources(&mut tx, &all).await?;
         tx.commit().await?;
         Ok(registered)
     }
@@ -94,38 +87,10 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         };
         let mut tx = self.pool().begin().await?;
         mark_scope_writer(&mut tx).await?;
-        let mut registered = upsert_machine_sources(&mut tx, &all).await?;
-        let moved = unmatched(&registered);
-        if !moved.is_empty() {
-            let retry = all.pick(&moved);
-            reroot_machine_sources(&mut tx, &retry).await?;
-            let again = upsert_machine_sources(&mut tx, &retry).await?;
-            refill(&mut registered, &moved, again);
-        }
+        let registered = upsert_machine_sources(&mut tx, &all).await?;
         tx.commit().await?;
         Ok(registered)
     }
-}
-
-async fn reroot_location_sources(
-    tx: &mut Tx<'_>,
-    columns: &SourceColumns,
-) -> Result<(), PersistError> {
-    sqlx::query!(
-        "UPDATE memory.knowledge_sources s
-            SET root_path = x.root_path, root_kind = COALESCE(k.root_kind, 'absolute'),
-                rel_root = k.rel_root, memory_base = k.memory_base
-           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS x(location_uuid, name, root_path)
-          CROSS JOIN LATERAL memory.classify_knowledge_root(x.location_uuid, x.root_path) k
-          WHERE s.location_uuid = x.location_uuid AND s.name = x.name
-            AND s.root_path <> x.root_path",
-        &columns.owners,
-        &columns.names,
-        &columns.roots
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 async fn upsert_location_sources(
@@ -134,23 +99,34 @@ async fn upsert_location_sources(
 ) -> Result<Vec<Option<RegisteredSource>>, PersistError> {
     let rows = sqlx::query!(
         r#"WITH input AS (
-               SELECT x.ord, x.location_uuid, x.name, x.root_path,
-                      COALESCE(k.root_kind, 'absolute') AS root_kind, k.rel_root, k.memory_base
+               SELECT x.ord, x.location_uuid, x.name,
+                      COALESCE(k.root_kind, 'absolute') AS root_kind, k.rel_root, k.memory_base,
+                      CASE WHEN COALESCE(k.root_kind, 'absolute') = 'absolute'
+                           THEN x.root_path END AS root_path
                  FROM unnest($1::uuid[], $2::text[], $3::text[])
                       WITH ORDINALITY AS x(location_uuid, name, root_path, ord)
                 CROSS JOIN LATERAL memory.classify_knowledge_root(x.location_uuid, x.root_path) k
-           ), inserted AS (
-               INSERT INTO memory.knowledge_sources(location_uuid, name, root_path,
-                                                    root_kind, rel_root, memory_base)
+           ), upserted AS (
+               INSERT INTO memory.knowledge_sources AS s(location_uuid, name, root_path,
+                                                         root_kind, rel_root, memory_base)
                SELECT location_uuid, name, root_path, root_kind, rel_root, memory_base
                  FROM input ORDER BY ord
-               ON CONFLICT (location_uuid, name) DO SELECT
-               RETURNING location_uuid, name, source_uuid, generation, root_path
+               ON CONFLICT (location_uuid, name) DO UPDATE
+                  SET root_kind = EXCLUDED.root_kind, rel_root = EXCLUDED.rel_root,
+                      memory_base = EXCLUDED.memory_base, root_path = EXCLUDED.root_path
+                WHERE s.root_kind IS DISTINCT FROM EXCLUDED.root_kind
+                   OR s.rel_root IS DISTINCT FROM EXCLUDED.rel_root
+                   OR s.memory_base IS DISTINCT FROM EXCLUDED.memory_base
+                   OR s.root_path IS DISTINCT FROM EXCLUDED.root_path
+               RETURNING location_uuid, name, source_uuid, generation
            )
-           SELECT i.ord AS "ord!", n.source_uuid AS "source_uuid!", n.generation AS "generation!"
+           SELECT i.ord AS "ord!", COALESCE(n.source_uuid, s.source_uuid) AS "source_uuid!",
+                  COALESCE(n.generation, s.generation) AS "generation!"
              FROM input i
-             JOIN inserted n ON n.location_uuid = i.location_uuid AND n.name = i.name
-                            AND n.root_path = i.root_path"#,
+             LEFT JOIN upserted n ON n.location_uuid = i.location_uuid AND n.name = i.name
+             LEFT JOIN memory.knowledge_sources s
+                    ON s.location_uuid = i.location_uuid AND s.name = i.name
+            WHERE n.source_uuid IS NOT NULL OR s.source_uuid IS NOT NULL"#,
         &columns.owners,
         &columns.names,
         &columns.roots
@@ -162,26 +138,6 @@ async fn upsert_location_sources(
         rows.into_iter()
             .map(|row| (row.ord, row.source_uuid, row.generation)),
     )
-}
-
-async fn reroot_machine_sources(
-    tx: &mut Tx<'_>,
-    columns: &SourceColumns,
-) -> Result<(), PersistError> {
-    sqlx::query!(
-        "UPDATE memory.knowledge_sources s
-            SET root_path = x.root_path, root_kind = 'absolute', rel_root = NULL,
-                memory_base = NULL
-           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS x(machine_uuid, name, root_path)
-          WHERE s.machine_uuid = x.machine_uuid AND s.name = x.name
-            AND s.root_path <> x.root_path",
-        &columns.owners,
-        &columns.names,
-        &columns.roots
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
 }
 
 async fn upsert_machine_sources(
@@ -202,22 +158,30 @@ async fn upsert_machine_sources(
                   AND s.name = i.name AND s.root_path = i.root_path
                   AND NOT EXISTS (SELECT 1 FROM memory.knowledge_sources o
                                    WHERE o.machine_uuid = i.machine_uuid AND o.name = i.name)
-               RETURNING s.machine_uuid, s.name, s.source_uuid, s.generation, s.root_path
-           ), inserted AS (
-               INSERT INTO memory.knowledge_sources(machine_uuid, name, root_path, root_kind)
+               RETURNING s.machine_uuid, s.name, s.source_uuid, s.generation
+           ), upserted AS (
+               INSERT INTO memory.knowledge_sources AS s(machine_uuid, name, root_path, root_kind)
                SELECT i.machine_uuid, i.name, i.root_path, 'absolute' FROM input i
                 WHERE NOT EXISTS (SELECT 1 FROM adopted a
                                    WHERE a.machine_uuid = i.machine_uuid AND a.name = i.name)
                 ORDER BY i.ord
-               ON CONFLICT (machine_uuid, name) WHERE machine_uuid IS NOT NULL DO SELECT
-               RETURNING machine_uuid, name, source_uuid, generation, root_path
+               ON CONFLICT (machine_uuid, name) WHERE machine_uuid IS NOT NULL DO UPDATE
+                  SET root_path = EXCLUDED.root_path, root_kind = 'absolute', rel_root = NULL,
+                      memory_base = NULL
+                WHERE s.root_path IS DISTINCT FROM EXCLUDED.root_path
+                   OR s.root_kind IS DISTINCT FROM 'absolute'
+                   OR s.rel_root IS NOT NULL OR s.memory_base IS NOT NULL
+               RETURNING machine_uuid, name, source_uuid, generation
            ), registered AS (
-               SELECT * FROM adopted UNION ALL SELECT * FROM inserted
+               SELECT * FROM adopted UNION ALL SELECT * FROM upserted
            )
-           SELECT i.ord AS "ord!", n.source_uuid AS "source_uuid!", n.generation AS "generation!"
+           SELECT i.ord AS "ord!", COALESCE(n.source_uuid, s.source_uuid) AS "source_uuid!",
+                  COALESCE(n.generation, s.generation) AS "generation!"
              FROM input i
-             JOIN registered n ON n.machine_uuid = i.machine_uuid AND n.name = i.name
-                            AND n.root_path = i.root_path"#,
+             LEFT JOIN registered n ON n.machine_uuid = i.machine_uuid AND n.name = i.name
+             LEFT JOIN memory.knowledge_sources s
+                    ON s.machine_uuid = i.machine_uuid AND s.name = i.name
+            WHERE n.source_uuid IS NOT NULL OR s.source_uuid IS NOT NULL"#,
         &columns.owners,
         &columns.names,
         &columns.roots
@@ -235,35 +199,6 @@ struct SourceColumns {
     owners: Vec<Uuid>,
     names: Vec<String>,
     roots: Vec<String>,
-}
-
-impl SourceColumns {
-    fn pick(&self, indexes: &[usize]) -> SourceColumns {
-        SourceColumns {
-            owners: indexes.iter().map(|&i| self.owners[i]).collect(),
-            names: indexes.iter().map(|&i| self.names[i].clone()).collect(),
-            roots: indexes.iter().map(|&i| self.roots[i].clone()).collect(),
-        }
-    }
-}
-
-fn unmatched(registered: &[Option<RegisteredSource>]) -> Vec<usize> {
-    registered
-        .iter()
-        .enumerate()
-        .filter(|(_, slot)| slot.is_none())
-        .map(|(index, _)| index)
-        .collect()
-}
-
-fn refill(
-    registered: &mut [Option<RegisteredSource>],
-    indexes: &[usize],
-    again: Vec<Option<RegisteredSource>>,
-) {
-    for (&index, slot) in indexes.iter().zip(again) {
-        registered[index] = slot;
-    }
 }
 
 fn slots(

@@ -1,5 +1,6 @@
 use crate::db_helpers;
 use crate::db_helpers::ProxyWithDb;
+use mike::store::test_support::seed_project;
 use serde_json::Value;
 
 use super::support::{
@@ -88,27 +89,14 @@ async fn setup_cross_project_steerer_fixture(
         &format!("cross-project enrol test prompt {run_marker}"),
     )
     .await?;
-    sqlx::query(
-        "WITH proj AS (
-             INSERT INTO projects.projects (project_path, display_name)
-             VALUES ($2, $2)
-             RETURNING id
-         )
-         UPDATE sessions.sessions s
-            SET project_id = (SELECT id FROM proj)
-          WHERE s.session_uuid = $1::uuid",
-    )
-    .bind(session_uuid)
-    .bind(project_a)
-    .execute(&env.pool)
-    .await?;
+    let project_a_id = seed_project(&env.pool, project_a).await?;
+    sqlx::query("UPDATE sessions.sessions SET project_id = $2 WHERE session_uuid = $1::uuid")
+        .bind(session_uuid)
+        .bind(project_a_id)
+        .execute(&env.pool)
+        .await?;
 
-    let project_b_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(project_b)
-    .fetch_one(&env.pool)
-    .await?;
+    let project_b_id = seed_project(&env.pool, project_b).await?;
 
     let create_resp = client
         .post(format!("{}/api/steerers", env.inspect_url))

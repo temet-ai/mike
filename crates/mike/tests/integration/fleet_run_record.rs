@@ -35,6 +35,7 @@ async fn fleet_with_run(handle: &PersistHandle) -> anyhow::Result<(Uuid, String)
         .bind(&run_id)
         .execute(handle.pool())
         .await?;
+    mike::store::persistence::test_support::seed_fleet_folder(handle, "/tmp/fleet-record").await?;
     let fleet = handle
         .fleet()
         .insert_fleet(&NewFleet {

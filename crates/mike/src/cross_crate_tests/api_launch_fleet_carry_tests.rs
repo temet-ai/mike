@@ -9,7 +9,6 @@ use crate::store::persistence::fleet::CarryOutcome;
 use crate::store::persistence::fleet::tests::seed::{seed_launch, seed_run, seed_session};
 use crate::store::persistence::fleet::tests::{Fixture, fixture, new_fleet};
 use crate::store::persistence::session_notes::{NewSessionNote, SessionNoteUpdate};
-use crate::store::persistence::test_support::seed_project;
 
 const TITLE: &str = "Ask the reference seat first";
 const TAG: &str = "carry:ask-the-reference-seat-first";
@@ -26,7 +25,9 @@ async fn world() -> anyhow::Result<Option<World>> {
         return Ok(None);
     };
     let pool = f.handle.pool();
-    let project_id = seed_project(pool, "/tmp/fleet-a").await?;
+    let (project_id, _) =
+        crate::store::persistence::test_support::seed_fleet_folder(&f.handle, "/tmp/fleet-a")
+            .await?;
     let fleet = f
         .handle
         .fleet()

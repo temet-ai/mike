@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rules.rules\n                    (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, sort_order, style_override, title, project_id)\n                 SELECT $1, rk.id, $3, ra.id, $5, $6, $7, $8, rs.id, $10,\n                        (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM rules.rules), $11, $12, $13\n                 FROM rules.kinds rk, rules.actions ra, rules.sources rs\n                 WHERE rk.code = $2 AND ra.code = $4 AND rs.code = $9\n                 RETURNING id, sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rules.rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rules.rules",
+            "name": "sort_order"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Text",
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "eb1d38e39e61030ef91064c51c7196f6bc2373d2b30721faef1bee42e1dbfe42"
+}

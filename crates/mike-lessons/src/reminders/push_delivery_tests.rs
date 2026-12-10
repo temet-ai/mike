@@ -7,7 +7,7 @@ use crate::proxy::remote_control::inject::PushDeps;
 use crate::store::RequestStore;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
 use crate::store::retention::RetentionPolicy;
 
 use super::agent_lessons::AgentLessonsRequest;
@@ -20,14 +20,16 @@ const CSE: &str = "cse_reminders_push_test";
 
 async fn seed_session_with_channel(handle: &PersistHandle) -> anyhow::Result<Uuid> {
     let session = Uuid::new_v4();
-    sqlx::query(
-        "WITH p AS (INSERT INTO projects.projects(project_path, display_name) VALUES ($1, $1) RETURNING id) \
-         INSERT INTO sessions.sessions(session_uuid, project_id) SELECT $2, id FROM p",
+    let project_id = seed_project(
+        handle.pool(),
+        &format!("/tmp/reminders-push-test-{session}"),
     )
-    .bind(format!("/tmp/reminders-push-test-{session}"))
-    .bind(session)
-    .execute(handle.pool())
     .await?;
+    sqlx::query("INSERT INTO sessions.sessions(session_uuid, project_id) VALUES ($1, $2)")
+        .bind(session)
+        .bind(project_id)
+        .execute(handle.pool())
+        .await?;
     sqlx::query("INSERT INTO remote_control.channels(cse_id, local_session_uuid) VALUES ($1,$2)")
         .bind(CSE)
         .bind(session)

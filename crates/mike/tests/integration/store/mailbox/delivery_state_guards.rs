@@ -4,7 +4,7 @@ use mike::store::persistence::launch_repo::LaunchPersist as _;
 use mike::store::persistence::mailbox::AckOutcome;
 
 use super::support::seed_session;
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 #[tokio::test]
 async fn insert_failed_send_resolves_attempted_by_and_allows_null() -> anyhow::Result<()> {
@@ -19,12 +19,10 @@ async fn insert_failed_send_resolves_attempted_by_and_allows_null() -> anyhow::R
         .connect(&handle_db.database_url)
         .await?;
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        format!("proj-failed-send-test-{}", uuid::Uuid::new_v4()),
+    let project_id = seed_project(
+        &pool,
+        &format!("proj-failed-send-test-{}", uuid::Uuid::new_v4()),
     )
-    .fetch_one(&pool)
     .await?;
 
     let caller_uuid = uuid::Uuid::new_v4();
@@ -117,12 +115,10 @@ async fn has_pending_inbound_mail_reflects_claim_state() -> anyhow::Result<()> {
         .connect(&handle_db.database_url)
         .await?;
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        format!("proj-mailbox-pending-gate-{}", uuid::Uuid::new_v4()),
+    let project_id = seed_project(
+        &pool,
+        &format!("proj-mailbox-pending-gate-{}", uuid::Uuid::new_v4()),
     )
-    .fetch_one(&pool)
     .await?;
 
     let to_uuid = uuid::Uuid::new_v4();

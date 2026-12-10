@@ -1,3 +1,4 @@
+use mike::store::test_support::seed_project_once;
 use sqlx::PgPool;
 
 pub(super) struct ToolCallSeed<'a> {
@@ -13,21 +14,7 @@ pub(super) struct ToolCallSeed<'a> {
 pub(super) async fn insert_tool_call(pool: &PgPool, seed: ToolCallSeed<'_>) -> anyhow::Result<()> {
     let now = chrono::Utc::now() + chrono::Duration::milliseconds(seed.offset_ms);
 
-    sqlx::query(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         SELECT $1, $1, $2, $2
-          WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)",
-    )
-    .bind(seed.project_path)
-    .bind(now)
-    .execute(pool)
-    .await?;
-    let project_id: i64 = sqlx::query_scalar(
-        "SELECT id FROM projects.projects WHERE project_path = $1 ORDER BY id LIMIT 1",
-    )
-    .bind(seed.project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, seed.project_path).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

@@ -28,6 +28,7 @@ pub struct RequestSignals {
     pub dropped_header_bytes: usize,
     pub claude_code_agent_id: Option<String>,
     pub cwd: String,
+    pub working_directory: String,
     pub place: Option<RequestPlace>,
     pub mutation_exempt: bool,
 }
@@ -155,6 +156,8 @@ impl RequestSignals {
         let (request_headers, dropped_header_count, dropped_header_bytes) =
             capture_request_headers(parts);
         let cwd = derive_project_signals(json_body.as_ref(), basic.system_prompt.as_deref());
+        let working_directory =
+            derive_working_directory(json_body.as_ref(), basic.system_prompt.as_deref());
         let place = session_place(state, &session_id, &cwd);
         let mutation_exempt = crate::extract::headers::is_mutation_exempt_client(&parts.headers);
 
@@ -176,6 +179,7 @@ impl RequestSignals {
             dropped_header_bytes,
             claude_code_agent_id,
             cwd,
+            working_directory,
             place,
             mutation_exempt,
         })
@@ -359,9 +363,20 @@ fn derive_project_signals(json_body: Option<&Value>, system_prompt: Option<&str>
     .unwrap_or_default()
 }
 
+fn derive_working_directory(json_body: Option<&Value>, system_prompt: Option<&str>) -> String {
+    request::extract_working_directory(&request::ProjectSignals::from_request(
+        system_prompt,
+        json_body,
+    ))
+    .unwrap_or_default()
+}
+
 #[cfg(test)]
 #[path = "signals_agent_id_tests.rs"]
 pub mod agent_id_tests;
+#[cfg(test)]
+#[path = "signals_registration_tests.rs"]
+mod registration_tests;
 #[cfg(test)]
 #[path = "signals_tests.rs"]
 mod tests;

@@ -1,5 +1,6 @@
 use crate::db_helpers;
 use crate::seed::{seed_host_location, seed_host_location_at};
+use crate::test_db::seed_project_once;
 
 use super::support::register;
 use serde_json::{Value, json};
@@ -249,21 +250,7 @@ async fn register_with_absolute_cwd_matches_capture_project_row() -> anyhow::Res
         .as_i64()
         .ok_or_else(|| anyhow::anyhow!("register response missing project_id: {body}"))?;
 
-    let capture_project_id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, now(), now())
-             ON CONFLICT (project_path) DO NOTHING
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind(&canonical_project_path)
-    .fetch_one(&handle.pool)
-    .await?;
+    let capture_project_id = seed_project_once(&handle.pool, &canonical_project_path).await?;
     assert_eq!(
         capture_project_id, registered_project_id,
         "re-resolving the same full path must land on registration's row, not a duplicate"

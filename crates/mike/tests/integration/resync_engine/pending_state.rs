@@ -3,7 +3,7 @@ use crate::test_db;
 use super::seed::seed_source;
 use super::support::{BASELINE_TABLES, baseline_cursors, connect};
 use mike::resync::ResyncEngine;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_named};
 
 #[tokio::test]
 async fn has_pending_true_before_replay_false_after() -> anyhow::Result<()> {
@@ -32,9 +32,7 @@ async fn has_pending_true_before_replay_false_after() -> anyhow::Result<()> {
         "a fully-drained source must report no pending rows"
     );
 
-    sqlx::query("INSERT INTO projects.projects (project_path, display_name) VALUES ('/home/user/late-arrival', 'late')")
-        .execute(&source)
-        .await?;
+    seed_project_named(&source, "/home/user/late-arrival", "late").await?;
     assert!(
         engine.has_pending().await?,
         "a row arriving after the drain must report pending again"

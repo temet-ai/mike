@@ -210,7 +210,7 @@ async fn unresolved_breakdown_counts_each_reason() -> anyhow::Result<()> {
         Some(&format!("{root}/app/x")),
         container,
         Some(outer),
-        "operator",
+        "location",
     )
     .await?;
     sqlx::query(

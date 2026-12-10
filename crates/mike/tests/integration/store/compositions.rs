@@ -1,6 +1,6 @@
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 struct SeededAnomalyFixture {
     request_id: i64,
@@ -24,15 +24,7 @@ async fn seed_structural_mismatch_anomaly_fixture(
 }
 
 async fn seed_anomaly_project_and_session(pool: &sqlx::PgPool) -> anyhow::Result<(i64, i64)> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-        format!("anomaly-proj-{}", uuid::Uuid::new_v4()),
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, &format!("anomaly-proj-{}", uuid::Uuid::new_v4())).await?;
     let session_id = uuid::Uuid::new_v4().to_string();
     let session_fk: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions

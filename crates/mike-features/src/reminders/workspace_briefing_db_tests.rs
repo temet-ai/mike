@@ -13,7 +13,7 @@ use crate::pipeline::{RequestStage, StageBody};
 use crate::proxy::engine::workspace_register::maybe_register_workspace_session;
 use crate::reminders::stage_test_support::{StageCtxFixture, make_ctx};
 use crate::state::AppState;
-use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 use crate::store::persistence::workspace::{RegisterWorkspaceSession, WorkspaceRosterRow};
 use crate::store::persistence::{PersistHandle, SENTINEL_PROJECT_PATH};
 use crate::workspace::RosterScope;
@@ -430,12 +430,7 @@ async fn briefing_path_is_the_reading_machines_own_location_or_says_it_has_none(
         return Ok(());
     };
     let stored = format!("/mnt/data/projects/briefing-path-{}", Uuid::new_v4());
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name) VALUES ($1, $1) RETURNING id",
-    )
-    .bind(&stored)
-    .fetch_one(env.persist.pool())
-    .await?;
+    let project_id = seed_project(env.persist.pool(), &stored).await?;
     let (linux, mac, bare) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let mac_root = format!("/Users/dawid/projects/briefing-path-{}", Uuid::new_v4());
     for (machine, name, root) in [

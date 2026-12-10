@@ -205,3 +205,37 @@ async fn assign_session_project_clears_location_and_unknown_is_refused() -> anyh
     assert_eq!(fx.placed(session).await?.project_id, target);
     Ok(())
 }
+
+#[tokio::test]
+async fn place_session_clears_location_rule_no_longer_gives() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let project = fx.project("leave-repo").await?;
+    let location = fx.location(project, &fx.root("leave/repo")).await?;
+    let first = fx.root("leave/repo/src");
+    let session = fx.unresolved(&first).await?;
+    fx.requests(session, 2).await?;
+    fx.handle.place_session(session, &first).await?;
+    assert_eq!(fx.placed(session).await?.location, Some(location));
+
+    let elsewhere = fx.root("leave/scratch/warm/cwd");
+    fx.handle
+        .register_workspace_session(RegisterWorkspaceSession {
+            registered_via: "hook",
+            project_path: None,
+            ..registration(session, &elsewhere)
+        })
+        .await?;
+
+    let placed = fx.placed(session).await?;
+    assert_eq!(
+        placed.location, None,
+        "the rule gives {elsewhere} no location"
+    );
+    assert_eq!(placed.resolution, "unresolved");
+    assert_ne!(placed.project_id, project);
+    assert!(
+        !fx.request_projects(session).await?.contains(&project),
+        "the session's requests leave the old project with it"
+    );
+    Ok(())
+}

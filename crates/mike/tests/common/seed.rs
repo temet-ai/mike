@@ -10,24 +10,7 @@ pub async fn database_now(pool: &PgPool) -> anyhow::Result<DateTime<Utc>> {
 }
 
 pub async fn seed_project(pool: &PgPool, project_path: &str) -> anyhow::Result<i64> {
-    let now = Utc::now();
-    let id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             SELECT $1, $1, $2, $2
-             WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
+    mike::store::test_support::seed_project_once(pool, project_path).await
 }
 
 pub async fn seed_location(

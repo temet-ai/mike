@@ -10,7 +10,7 @@ use crate::wire::manifest::StageOutcome;
 
 const BODY: &[u8] = br#"{"system":[{"type":"text","text":"hello"}]}"#;
 
-fn drop_rule(id: i64, tag: &str, project_path: Option<&str>) -> FilterRule {
+fn drop_rule(id: i64, tag: &str, project_id: Option<i64>) -> FilterRule {
     FilterRule {
         id,
         uuid: uuid::Uuid::new_v4(),
@@ -24,8 +24,8 @@ fn drop_rule(id: i64, tag: &str, project_path: Option<&str>) -> FilterRule {
         text: None,
         trigger_token: None,
         inject_text: None,
-        project_path: project_path.map(str::to_string),
-        project_id: None,
+        project_path: None,
+        project_id,
         project_uuid: None,
         style_override: false,
         title: None,
@@ -98,7 +98,7 @@ async fn rules_that_match_nothing_record_filter_no_match() -> anyhow::Result<()>
 #[tokio::test]
 async fn rules_scoped_to_another_project_record_no_applicable_rules() -> anyhow::Result<()> {
     let filter_cfg = FilterConfig {
-        rules: vec![drop_rule(12, "hello", Some("/some/other/project"))],
+        rules: vec![drop_rule(12, "hello", Some(i64::MAX))],
     };
     let (reason, outcome, _rule_count) = decline_reason(filter_cfg).await?;
     assert_eq!(reason, "filter_no_applicable_rules");

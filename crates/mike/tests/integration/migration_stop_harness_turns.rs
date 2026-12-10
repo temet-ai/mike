@@ -2,23 +2,14 @@ use crate::test_db;
 
 use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_seen};
 
 async fn seed_turn(pool: &sqlx::PgPool, prompt: &str) -> anyhow::Result<(i64, i64)> {
     let session_uuid = uuid::Uuid::new_v4().to_string();
     let project_path = format!("/tmp/stop-harness-turns-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_seen(pool, &project_path, now, now).await?;
 
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions

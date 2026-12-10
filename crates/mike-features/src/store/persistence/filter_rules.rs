@@ -102,16 +102,25 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 r#"SELECT r.id AS "id!", r.uuid AS "uuid!", k.code AS "kind!", r.value AS "value!",
                           a.code AS "action!", r.text, r.trigger_token, r.inject_text, r.enabled AS "enabled!",
                           s.code AS "source!", r.updated_at AS "updated_at!",
-                          r.project_path, r.project_id, p.project_uuid AS "project_uuid?",
+                          COALESCE(here.root_path, p.project_path) AS "project_path?",
+                          r.project_id, p.project_uuid AS "project_uuid?",
                           r.sort_order AS "sort_order!",
                           r.style_override AS "style_override!", r.title
                    FROM rules.rules r
                    JOIN rules.kinds   k ON k.id = r.kind_id
                    LEFT JOIN projects.projects p ON p.id = r.project_id
+                   LEFT JOIN LATERAL (
+                       SELECT l.root_path
+                         FROM projects.locations l
+                        WHERE l.project_id = p.id AND l.machine_uuid = $1 AND l.gone_at IS NULL
+                        ORDER BY length(l.root_path), l.location_uuid
+                        LIMIT 1
+                   ) here ON true
                    JOIN rules.actions a ON a.id = r.action_id
                    JOIN rules.sources s ON s.id = r.source_id
                   WHERE r.deleted_at IS NULL
                   ORDER BY r.sort_order ASC, r.id ASC"#,
+                self.host_machine(),
             )
             .fetch_all(&self.pool)
             .await?;
@@ -127,9 +136,9 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
             crate::store::persistence::project_state::mark_scope_writer(&mut tx).await?;
             let row = sqlx::query!(
                 r#"INSERT INTO rules.rules
-                    (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, project_path, sort_order, style_override, title, project_id)
-                 SELECT $1, rk.id, $3, ra.id, $5, $6, $7, $8, rs.id, $10, $11,
-                        (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM rules.rules), $12, $13, $14
+                    (uuid, kind_id, value, action_id, text, trigger_token, inject_text, enabled, source_id, updated_at, sort_order, style_override, title, project_id)
+                 SELECT $1, rk.id, $3, ra.id, $5, $6, $7, $8, rs.id, $10,
+                        (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM rules.rules), $11, $12, $13
                  FROM rules.kinds rk, rules.actions ra, rules.sources rs
                  WHERE rk.code = $2 AND ra.code = $4 AND rs.code = $9
                  RETURNING id, sort_order"#,
@@ -143,7 +152,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 rule.enabled,
                 source_to_str(rule.source),
                 rule.updated_at,
-                rule.project_path.as_deref(),
                 rule.style_override,
                 rule.title.as_deref(),
                 rule.project_id,
@@ -172,11 +180,10 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                      enabled       = $8,
                      source_id     = rs.id,
                      updated_at    = $10,
-                     project_path  = $11,
-                     sort_order    = $12,
-                     style_override = $13,
-                     title         = $14,
-                     project_id    = $15
+                     sort_order    = $11,
+                     style_override = $12,
+                     title         = $13,
+                     project_id    = $14
                 FROM rules.kinds   rk,
                      rules.actions ra,
                      rules.sources rs
@@ -194,7 +201,6 @@ impl crate::store::persistence::proxy_repo::ProxyDb<'_> {
                 rule.enabled,
                 source_to_str(rule.source),
                 rule.updated_at,
-                rule.project_path.as_deref(),
                 rule.sort_order,
                 rule.style_override,
                 rule.title.as_deref(),

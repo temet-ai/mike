@@ -33,6 +33,8 @@ async fn definition_patch_stale_running_row_refuses_retry_after_stop_fence() -> 
             tab_ref: None,
         })
         .await?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/test/stale-definition")
+        .await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

@@ -4,16 +4,9 @@ use crate::store::persistence::PersistError;
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
     pub async fn upsert_run(self, run: &NewRun) -> Result<(), PersistError> {
         crate::metrics::time_db("launch_upsert_run", async move {
-            sqlx::query_file!(
-                "src/store/persistence/launch/upsert_run.sql",
-                run.run_id,
-                run.project_path,
-                run.backend,
-                run.workspace_ref,
-                run.tab_ref,
-            )
-            .execute(&self.pool)
-            .await?;
+            let scope = self.run_scope_at(run.project_path.as_deref()).await?;
+            let mut connection = self.pool.acquire().await?;
+            super::in_transaction::upsert_run(&mut connection, run, scope).await?;
             Ok(())
         })
         .await

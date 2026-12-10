@@ -149,7 +149,7 @@ pub async fn accept(state: &AppState, req: Request<Body>) -> Result<AcceptOutcom
     workspace_register::maybe_register_workspace_session(
         state,
         &signals.session_id,
-        &wright_engineer::registration_path(&parts.headers, &signals.cwd),
+        &wright_engineer::registration_path(&parts.headers, &signals.working_directory),
         session_toggles.workspace_capture_registration,
     );
 

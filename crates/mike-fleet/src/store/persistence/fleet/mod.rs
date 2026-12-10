@@ -3,6 +3,7 @@ pub mod check_triage;
 pub mod checks;
 pub mod effort;
 pub mod events;
+pub mod folder;
 pub mod introductions;
 pub mod lifecycle;
 pub mod lifecycle_completion;
@@ -28,6 +29,7 @@ pub mod tests;
 
 pub use carry::{CarryNote, CarryOutcome, NewCarry};
 pub use checks::TreeCheckRow;
+pub use folder::FleetFolderError;
 pub use introductions::SlowCommandRow;
 pub use retrospective::FleetCheckoutUser;
 pub use run_record::{

@@ -1,3 +1,4 @@
+use mike::store::test_support::seed_project_once;
 use sqlx::PgPool;
 
 pub(super) async fn ensure_session(
@@ -6,17 +7,7 @@ pub(super) async fn ensure_session(
     project_path: &str,
 ) -> anyhow::Result<(i64, i64)> {
     let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         ON CONFLICT (project_path)
-         DO UPDATE SET last_seen = GREATEST(projects.projects.last_seen, EXCLUDED.last_seen)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, project_path).await?;
 
     let id: i64 = sqlx::query_scalar(
         "WITH ins AS (

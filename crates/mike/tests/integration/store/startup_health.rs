@@ -1,4 +1,4 @@
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project};
 
 #[tokio::test]
 async fn startup_row_counts_reflects_seeded_rows() -> anyhow::Result<()> {
@@ -17,13 +17,7 @@ async fn startup_row_counts_reflects_seeded_rows() -> anyhow::Result<()> {
     assert_eq!(zero.sessions, 0);
     assert_eq!(zero.tool_uses, 0);
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ('/tmp/startup-health', '/tmp/startup-health', NOW(), NOW())
-         RETURNING id"
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), "/tmp/startup-health").await?;
     let session_id: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES (gen_random_uuid(), $1, NOW(), NOW())

@@ -3,7 +3,7 @@ use mike::store::persistence::id_resolvers::{
     resolve_session_id,
 };
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 #[tokio::test]
 async fn concurrent_session_resolution_returns_the_committed_winner() -> anyhow::Result<()> {
@@ -140,22 +140,8 @@ async fn resolve_session_id_finds_or_creates_and_binds_to_a_real_project() -> an
     let session_id_b = uuid::Uuid::new_v4().to_string();
     let project_path_a = format!("/tmp/resolve-some-a-{}", uuid::Uuid::new_v4());
     let project_path_b = format!("/tmp/resolve-some-b-{}", uuid::Uuid::new_v4());
-    let (pid_a,): (i64,) = sqlx::query_as(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-    )
-    .bind(&project_path_a)
-    .fetch_one(handle.pool())
-    .await?;
-    let (pid_b,): (i64,) = sqlx::query_as(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW())
-         RETURNING id",
-    )
-    .bind(&project_path_b)
-    .fetch_one(handle.pool())
-    .await?;
+    let pid_a = seed_project(handle.pool(), &project_path_a).await?;
+    let pid_b = seed_project(handle.pool(), &project_path_b).await?;
 
     let idb1 = resolve_session_id(
         &mut *handle.pool().acquire().await?,

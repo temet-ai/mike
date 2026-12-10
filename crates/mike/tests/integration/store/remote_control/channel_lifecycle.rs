@@ -1,5 +1,6 @@
 use chrono::{SubsecRound, Utc};
 use mike::store::persistence::proxy_repo::ProxyPersist as _;
+use mike::store::test_support::seed_project;
 
 use mike::store::persistence::remote_control::{
     PATH_HEARTBEAT, RemoteControlCall, RemoteControlSignals,
@@ -198,13 +199,7 @@ async fn a_session_delete_keeps_the_channel_and_clears_the_link() -> anyhow::Res
     let cse_id = unique("cse_linked");
     let project_path = unique("/tmp/rc");
 
-    let project_id = sqlx::query_scalar!(
-        r#"INSERT INTO projects.projects (project_path, display_name)
-           VALUES ($1, $1) RETURNING id AS "id!""#,
-        project_path
-    )
-    .fetch_one(handle.pool())
-    .await?;
+    let project_id = seed_project(handle.pool(), &project_path).await?;
     let session_id = sqlx::query_scalar!(
         r#"INSERT INTO sessions.sessions (session_uuid, project_id)
            VALUES (gen_random_uuid(), $1) RETURNING id AS "id!""#,

@@ -83,12 +83,10 @@ pub async fn drain_fixture() -> anyhow::Result<
         .connect(&db.database_url)
         .await?;
 
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        format!("proj-drain-staleness-{}", uuid::Uuid::new_v4()),
+    let project_id = crate::store::persistence::test_support::seed_project(
+        &pool,
+        &format!("proj-drain-staleness-{}", uuid::Uuid::new_v4()),
     )
-    .fetch_one(&pool)
     .await?;
     let session_uuid = uuid::Uuid::new_v4();
     let session_id: i64 = sqlx::query_scalar!(

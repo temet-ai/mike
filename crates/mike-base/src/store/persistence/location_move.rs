@@ -24,7 +24,6 @@ pub struct LocationMove {
     pub moved: Vec<MovedLocation>,
     pub merged: Vec<Uuid>,
     pub sessions_repointed: u64,
-    pub sources_rewritten: u64,
     pub sources_merged: u64,
     pub documents_merged: u64,
 }
@@ -82,7 +81,6 @@ impl PersistHandle {
             moved,
             merged,
             sessions_repointed: counts.sessions,
-            sources_rewritten: 0,
             sources_merged: counts.sources,
             documents_merged: counts.documents,
         })

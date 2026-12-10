@@ -4,6 +4,7 @@ use crate::db_helpers;
 use anthropic_fixtures::{
     MockResponse, RequestBody, assistant_message, tool_use_block, user_message,
 };
+use mike::store::test_support::seed_project_once;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use wiremock::matchers::{method, path};
@@ -17,25 +18,7 @@ async fn seed_emitting_request_only_in_db(
     tool_name: &str,
 ) -> anyhow::Result<i64> {
     let now = chrono::Utc::now();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         SELECT $1, $1, $2, $2
-         WHERE NOT EXISTS (SELECT 1 FROM projects.projects WHERE project_path = $1)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .bind(now)
-    .fetch_optional(pool)
-    .await?
-    .unwrap_or(0i64);
-    let project_id: i64 = if project_id == 0 {
-        sqlx::query_scalar("SELECT id FROM projects.projects WHERE project_path = $1")
-            .bind(project_path)
-            .fetch_one(pool)
-            .await?
-    } else {
-        project_id
-    };
+    let project_id = seed_project_once(pool, project_path).await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

@@ -18,8 +18,8 @@ use crate::launch::fleet::tell_digest::{SlotQueue, slot_queue};
 use crate::launch::fleet::{
     FleetDefinition, check_definition, definition::task_sessions, start::begin, status::assemble,
 };
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::fleet::{FleetRow, NewFleet};
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub const DEFAULT_LIST_LIMIT: i64 = 50;
 pub const MAX_LIST_LIMIT: i64 = 200;
@@ -126,7 +126,11 @@ pub async fn create_fleet(
             missing: json!(check_definition(&parsed)),
             created_by: body.created_by,
         })
-        .await?;
+        .await
+        .map_err(|error| match error {
+            PersistError::UnknownProject(refusal) => DefinitionError::InvalidRequest(refusal),
+            other => DefinitionError::Persistence(other),
+        })?;
     Ok((
         StatusCode::CREATED,
         Json(at_ready::view(&state, &row).await),

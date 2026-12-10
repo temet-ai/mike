@@ -130,7 +130,7 @@ fn fleet_row(slug: &str, created_by: Option<Uuid>) -> crate::store::persistence:
         id: 1,
         fleet_uuid: Uuid::new_v4(),
         slug: slug.to_string(),
-        project_path: "/repo".to_string(),
+        display_path: "/repo".to_string(),
         project_id: None,
         location_uuid: None,
         state: "done".to_string(),
@@ -176,6 +176,7 @@ async fn a_retrospective_with_no_turns_ends_failed_with_the_reason_and_tells_the
         project,
     )
     .await?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, &repo_path).await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {
@@ -265,7 +266,7 @@ async fn only_finding_entries_by_the_retrospective_session_count() -> anyhow::Re
     .await?;
     let row = fleet_row("findings", None);
     let row = crate::store::persistence::fleet::FleetRow {
-        project_path: path.clone(),
+        display_path: path.clone(),
         project_id: Some(project),
         location_uuid: None,
         ..row
@@ -323,7 +324,7 @@ async fn the_launch_creates_a_missing_thread_and_the_outcome_can_tell_it_was_mis
     let path = format!("/tmp/thread-{}", Uuid::new_v4());
     let project = seed_project(persist.pool(), &path).await?;
     let row = crate::store::persistence::fleet::FleetRow {
-        project_path: path,
+        display_path: path,
         project_id: Some(project),
         location_uuid: None,
         ..fleet_row("thread", None)

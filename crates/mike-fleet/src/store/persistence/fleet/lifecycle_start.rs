@@ -1,27 +1,7 @@
-use sqlx::{Postgres, Transaction};
-
 use super::lifecycle::{lock_fleet, same_lifecycle, write_state};
 use super::{FleetRow, FleetScope};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::launch::NewRun;
-use crate::store::persistence::project_state::mark_scope_writer;
-
-async fn write_run_scope(
-    tx: &mut Transaction<'_, Postgres>,
-    run_id: &str,
-    scope: FleetScope,
-) -> Result<(), PersistError> {
-    mark_scope_writer(tx).await?;
-    sqlx::query!(
-        "UPDATE launch.runs SET project_id = $2, location_uuid = $3 WHERE run_id = $1",
-        run_id,
-        scope.project_id,
-        scope.location_uuid,
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
 
 impl crate::store::persistence::fleet_repo::FleetDb<'_> {
     pub async fn initialize_fleet_run(
@@ -45,11 +25,12 @@ impl crate::store::persistence::fleet_repo::FleetDb<'_> {
                     current.fleet_uuid, current.run_id, run.run_id
                 )));
             }
-            crate::store::persistence::launch::in_transaction::upsert_run(&mut tx, run).await?;
-            if let Some(path) = run.project_path.as_deref() {
-                let scope = self.run_scope(&current, path).await?;
-                write_run_scope(&mut tx, &run.run_id, scope).await?;
-            }
+            let scope = match run.project_path.as_deref() {
+                Some(path) => self.run_scope(&current, path).await?,
+                None => FleetScope::default(),
+            };
+            crate::store::persistence::launch::in_transaction::upsert_run(&mut tx, run, scope.into())
+                .await?;
             let other_owner: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM launch.fleets WHERE run_id = $1 AND fleet_uuid <> $2)",
             )

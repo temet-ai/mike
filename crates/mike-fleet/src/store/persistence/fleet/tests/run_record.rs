@@ -9,7 +9,7 @@ use super::seed::{seed_launch, seed_request, seed_run, seed_session};
 use super::{Fixture, fixture, new_fleet};
 use crate::launch::fleet::run_record::write;
 use crate::store::persistence::fleet::FleetRow;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 struct Run {
     f: Fixture,
@@ -69,7 +69,7 @@ async fn closed_run() -> anyhow::Result<Option<Run>> {
         return Ok(None);
     };
     let pool = f.handle.pool();
-    let project_id = seed_project(pool, "/tmp/fleet-a").await?;
+    let project_id = seed_project_once(pool, "/tmp/fleet-a").await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;
     let fleet = f

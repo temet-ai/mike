@@ -1,5 +1,6 @@
 use crate::db_helpers;
 
+use mike::store::test_support::seed_project_once;
 use serde_json::Value;
 use sqlx::PgPool;
 use wiremock::matchers::{method, path};
@@ -28,23 +29,7 @@ async fn insert_request_with_system_prompt(
     session_uuid: &str,
     request_id: i64,
 ) -> anyhow::Result<i64> {
-    let project_id: i64 = sqlx::query_scalar(
-        "WITH ins AS (
-             INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             SELECT $1, $1, NOW(), NOW()
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM projects.projects WHERE project_path = $1
-             )
-             RETURNING id
-         )
-         SELECT id FROM ins
-         UNION ALL
-         SELECT id FROM projects.projects WHERE project_path = $1
-         LIMIT 1",
-    )
-    .bind("session-filter-rules-test-project")
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_once(pool, "session-filter-rules-test-project").await?;
 
     sqlx::query(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

@@ -43,6 +43,11 @@ impl Harness {
                 tab_ref: None,
             })
             .await?;
+        mike::store::persistence::test_support::seed_fleet_folder(
+            &persist,
+            &repo.path().display().to_string(),
+        )
+        .await?;
         let fleet = persist
             .fleet()
             .insert_fleet(&NewFleet {

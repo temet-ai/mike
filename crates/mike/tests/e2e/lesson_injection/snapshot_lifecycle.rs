@@ -1,6 +1,7 @@
 use crate::test_db;
 
 use mike::state::AppState;
+use mike::store::test_support::seed_project;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use wiremock::matchers::{method, path};
@@ -12,13 +13,7 @@ use super::support::{boot_proxy, insert_lesson, ok_response};
 
 async fn run_snapshot_refresh_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()> {
     let project_path = "snapshot-refresh-proj";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, project_path).await?;
 
     mike::lesson_worker::refresh_lesson_cache(state).await;
     assert!(
@@ -71,13 +66,7 @@ async fn run_snapshot_refresh_scenario(state: &AppState, pool: &PgPool) -> anyho
 
 async fn run_staged_promotion_scenario(state: &AppState, pool: &PgPool) -> anyhow::Result<()> {
     let project_path = "promotion-proj";
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, project_path).await?;
 
     let id = insert_lesson(pool, project_id, "correction", "promote me", "daily").await?;
 

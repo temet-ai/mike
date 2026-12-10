@@ -11,8 +11,12 @@ pub fn checkout_present(project_path: &str) -> bool {
 pub async fn fleets_here(persist: &PersistHandle, fleets: Vec<FleetRow>) -> Vec<FleetRow> {
     let mut placed = Vec::with_capacity(fleets.len());
     for fleet in fleets {
-        let folder = persist.fleet().fleet_folder(&fleet).await;
-        placed.push((fleet, folder));
+        match persist.fleet().fleet_folder(&fleet).await {
+            Ok(folder) => placed.push((fleet, folder)),
+            Err(error) => {
+                tracing::debug!(fleet = %fleet.slug, %error, "fleet is not on this machine")
+            }
+        }
     }
     on_this_machine(placed, checkout_present)
 }
@@ -41,7 +45,7 @@ mod tests {
             id: 1,
             fleet_uuid: Uuid::new_v4(),
             slug: slug.to_string(),
-            project_path: project_path.to_string(),
+            display_path: project_path.to_string(),
             project_id: None,
             location_uuid: None,
             state: "running".to_string(),

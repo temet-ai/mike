@@ -1,13 +1,9 @@
 use chrono::{DateTime, Utc};
 
+use crate::test_db::seed_project;
+
 pub(super) async fn seed_session(pool: &sqlx::PgPool, label: &str) -> anyhow::Result<uuid::Uuid> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        label,
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, label).await?;
     let session_uuid = uuid::Uuid::new_v4();
     sqlx::query!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
@@ -24,13 +20,7 @@ pub(super) async fn seed_session_with_ids(
     pool: &sqlx::PgPool,
     label: &str,
 ) -> anyhow::Result<(uuid::Uuid, i64, i64)> {
-    let project_id: i64 = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        label,
-    )
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, label).await?;
     let session_uuid = uuid::Uuid::new_v4();
     let session_id: i64 = sqlx::query_scalar!(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)

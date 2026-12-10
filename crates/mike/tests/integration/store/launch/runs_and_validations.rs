@@ -3,6 +3,7 @@ use mike::store::persistence::launch_repo::LaunchPersist as _;
 use uuid::Uuid;
 
 use mike::store::persistence::launch::{NewBackendValidation, NewLaunch, NewRun};
+use mike::store::persistence::test_support::seed_fleet_folder;
 
 use crate::test_db::TestDb;
 
@@ -15,12 +16,14 @@ async fn run_upsert_keeps_recorded_tab_and_close_is_idempotent() -> anyhow::Resu
     let handle_db = factory.acquire_shared().await?;
     let handle = handle_db.persist().await?;
     let run_id = format!("run-a-{}", Uuid::new_v4());
+    let folder = format!("/srv/{run_id}");
+    let (project, location) = seed_fleet_folder(&handle, &folder).await?;
 
     handle
         .launch()
         .upsert_run(&NewRun {
             run_id: run_id.clone(),
-            project_path: Some("/tmp/run-a".to_owned()),
+            project_path: Some(folder.clone()),
             backend: "herdr".to_owned(),
             workspace_ref: Some("ws-1".to_owned()),
             tab_ref: Some("tab-1".to_owned()),
@@ -42,7 +45,9 @@ async fn run_upsert_keeps_recorded_tab_and_close_is_idempotent() -> anyhow::Resu
         .await?
         .ok_or_else(|| anyhow::anyhow!("run-a missing"))?;
     assert_eq!(run.tab_ref.as_deref(), Some("tab-1"));
-    assert_eq!(run.project_path.as_deref(), Some("/tmp/run-a"));
+    assert_eq!(run.display_path.as_deref(), Some(folder.as_str()));
+    assert_eq!(run.project_id, Some(project));
+    assert_eq!(run.location_uuid, Some(location));
     assert!(run.closed_at.is_none());
 
     let mut new = NewLaunch::new("herdr", "/tmp/run-a");

@@ -91,13 +91,12 @@ pub fn describe(moved: &Value) -> String {
             .to_owned()
     };
     format!(
-        "location {} moved from {} to {}: {} locations rewritten, {} merged, {} sessions repointed, {} knowledge sources rewritten",
+        "location {} moved from {} to {}: {} locations rewritten, {} merged, {} sessions repointed",
         text("location_uuid"),
         text("from"),
         text("to"),
         count("moved"),
         count("merged"),
         number("sessions_repointed"),
-        number("sources_rewritten"),
     )
 }

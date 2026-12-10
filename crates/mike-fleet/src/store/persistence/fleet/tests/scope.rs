@@ -52,12 +52,13 @@ impl Host {
         Ok((project, location))
     }
 
-    async fn commit_folder(&self, row: &FleetRow) -> String {
-        self.f
+    async fn commit_folder(&self, row: &FleetRow) -> anyhow::Result<String> {
+        Ok(self
+            .f
             .handle
             .fleet()
-            .repo_folder(row, &row.project_path)
-            .await
+            .repo_folder(row, &row.display_path)
+            .await?)
     }
 }
 
@@ -105,13 +106,15 @@ async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
     };
     let (project, _) = h.located_project("app").await?;
     let stray = format!("/srv/no-such-checkout-{}/repo", Uuid::new_v4().simple());
-    let row =
+    let refused =
         h.f.handle
             .fleet()
             .insert_fleet(&new_fleet("stray", &stray))
-            .await?;
-    assert_eq!(row.project_id, None);
-    assert_eq!(row.location_uuid, None);
+            .await;
+    let Err(refusal) = refused else {
+        anyhow::bail!("a fleet at {stray} was defined, though it is no location and no checkout");
+    };
+    assert!(refusal.to_string().contains(&stray), "{refusal}");
     let (legacy,): (Option<i64>,) = sqlx::query_as(
         "INSERT INTO launch.fleets (slug, project_path) VALUES ('stray-legacy', $1)
          RETURNING project_id",
@@ -125,7 +128,7 @@ async fn fleet_with_path_only_is_not_any_project() -> anyhow::Result<()> {
             .fleet()
             .list_fleet_headers(Some(project), 50)
             .await?;
-    assert!(listed.iter().all(|fleet| fleet.project_path != stray));
+    assert!(listed.iter().all(|fleet| fleet.display_path != stray));
     let in_any: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM launch.fleets WHERE project_path = $1 AND project_id IS NOT NULL",
     )
@@ -154,16 +157,16 @@ async fn fleet_commit_runs_in_its_own_worktree_of_two() -> anyhow::Result<()> {
     );
     assert_eq!(fleet_a.location_uuid, Some(location_a));
     assert_eq!(fleet_b.location_uuid, Some(location_b));
-    assert_eq!(h.commit_folder(&fleet_a).await, wt_a);
-    assert_eq!(h.commit_folder(&fleet_b).await, wt_b);
+    assert_eq!(h.commit_folder(&fleet_a).await?, wt_a);
+    assert_eq!(h.commit_folder(&fleet_b).await?, wt_b);
     let moved = h.root("app-wt-a-moved");
     sqlx::query("UPDATE projects.locations SET root_path = $2 WHERE location_uuid = $1")
         .bind(location_a)
         .bind(&moved)
         .execute(h.pool())
         .await?;
-    assert_eq!(h.commit_folder(&fleet_a).await, moved);
-    assert_eq!(h.commit_folder(&fleet_b).await, wt_b);
+    assert_eq!(h.commit_folder(&fleet_a).await?, moved);
+    assert_eq!(h.commit_folder(&fleet_b).await?, wt_b);
     h.f.db.cleanup().await
 }
 

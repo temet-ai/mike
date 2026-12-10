@@ -208,6 +208,8 @@ async fn running_fleet(
     run: &str,
 ) -> anyhow::Result<(FleetRow, FleetDefinition)> {
     let def = definition(repo, "");
+    crate::store::persistence::test_support::seed_fleet_folder(persist, &repo.to_string_lossy())
+        .await?;
     let fleet = persist
         .fleet()
         .insert_fleet(&NewFleet {

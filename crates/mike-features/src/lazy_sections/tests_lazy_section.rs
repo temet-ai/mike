@@ -403,10 +403,12 @@ fn project_scoped_rule_for_this_project_rewrites() -> anyhow::Result<()> {
 }
 
 #[test]
-fn rule_with_path_and_no_project_id_is_not_active() {
+fn rule_scoped_to_a_project_is_active_only_for_that_project() {
     let mut rule = lazy_rule(1);
-    rule.project_path = Some("/work/unresolved".to_string());
+    rule.project_path = Some("/work/mike".to_string());
+    rule.project_id = Some(1);
     let c = cfg(vec![rule]);
     assert!(!crate::lazy_sections::has_active_rules(&c, None));
-    assert!(!crate::lazy_sections::has_active_rules(&c, Some(1)));
+    assert!(!crate::lazy_sections::has_active_rules(&c, Some(2)));
+    assert!(crate::lazy_sections::has_active_rules(&c, Some(1)));
 }

@@ -1,3 +1,4 @@
+use crate::test_db::seed_project;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -10,14 +11,7 @@ pub(super) struct Seeded {
 
 pub(super) async fn seed_session(pool: &PgPool, project_path: &str) -> anyhow::Result<Seeded> {
     let session = Uuid::new_v4();
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name)
-         VALUES ($1, $1)
-         RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project(pool, project_path).await?;
     let session_id: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
          VALUES ($1, $2, now() - interval '2 hours', now() - interval '1 hour')

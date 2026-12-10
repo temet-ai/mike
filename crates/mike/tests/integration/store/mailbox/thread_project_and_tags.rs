@@ -1,16 +1,4 @@
-use crate::test_db::TestDb;
-
-async fn insert_project(pool: &sqlx::PgPool, path: &str) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW())
-         ON CONFLICT (project_path) DO UPDATE SET last_seen = NOW()
-         RETURNING id",
-    )
-    .bind(path)
-    .fetch_one(pool)
-    .await?)
-}
+use crate::test_db::{TestDb, seed_project_once};
 
 async fn insert_session(
     pool: &sqlx::PgPool,
@@ -73,8 +61,8 @@ async fn thread_under_placeholder_project_takes_its_participants_project() -> an
     let db = factory.acquire_shared().await?;
     let pool = sqlx::PgPool::connect(&db.database_url).await?;
 
-    let unknown = insert_project(&pool, "(no project)").await?;
-    let real = insert_project(&pool, &format!("/work/placed-{}", uuid::Uuid::new_v4())).await?;
+    let unknown = seed_project_once(&pool, "(no project)").await?;
+    let real = seed_project_once(&pool, &format!("/work/placed-{}", uuid::Uuid::new_v4())).await?;
     let lost = insert_session(&pool, unknown, None).await?;
     let known = insert_session(&pool, real, None).await?;
 
@@ -93,9 +81,9 @@ async fn thread_whose_sessions_have_no_project_is_placed_by_working_folder() -> 
     let db = factory.acquire_shared().await?;
     let pool = sqlx::PgPool::connect(&db.database_url).await?;
 
-    let unknown = insert_project(&pool, "(no project)").await?;
+    let unknown = seed_project_once(&pool, "(no project)").await?;
     let root = format!("/work/folder-{}", uuid::Uuid::new_v4());
-    let real = insert_project(&pool, &root).await?;
+    let real = seed_project_once(&pool, &root).await?;
     let inside = insert_session(&pool, unknown, Some(&format!("{root}/sub/dir"))).await?;
     let nowhere = insert_session(&pool, unknown, None).await?;
 

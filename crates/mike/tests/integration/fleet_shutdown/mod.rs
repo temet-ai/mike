@@ -32,6 +32,11 @@ impl Fixture {
         let persist = db.persist().await?;
         let fleet_db = persist.fleet();
         let repo = tempfile::tempdir()?;
+        mike::store::persistence::test_support::seed_fleet_folder(
+            &persist,
+            &repo.path().display().to_string(),
+        )
+        .await?;
         let row = fleet_db
             .insert_fleet(&NewFleet {
                 slug: format!("shutdown-{}", Uuid::new_v4()),

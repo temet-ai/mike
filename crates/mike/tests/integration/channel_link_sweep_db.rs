@@ -2,20 +2,9 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use crate::test_db::TestDb;
+use crate::test_db::{TestDb, seed_project};
 
 use mike::channel_link_sweep::sweep::run_sweep_tick;
-
-async fn seed_project(pool: &sqlx::PgPool, path: &str) -> anyhow::Result<i64> {
-    let id = sqlx::query_scalar!(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-        path,
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok(id)
-}
 
 async fn seed_session_with_request(
     pool: &sqlx::PgPool,

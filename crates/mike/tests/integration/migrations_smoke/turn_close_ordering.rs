@@ -2,7 +2,7 @@ use crate::test_db;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use test_db::TestDb;
+use test_db::{TestDb, seed_project_seen};
 
 struct MultiOpenTurnFixture {
     session_pk: i64,
@@ -14,16 +14,7 @@ async fn seed_multi_open_turn_fixture(pool: &PgPool) -> anyhow::Result<MultiOpen
     let project_path = format!("/tmp/ord-{}", uuid::Uuid::new_v4());
     let now = chrono::Utc::now();
 
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-            (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, $2, $2)
-         RETURNING id",
-    )
-    .bind(&project_path)
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
+    let project_id = seed_project_seen(pool, &project_path, now, now).await?;
 
     let session_pk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions

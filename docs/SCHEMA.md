@@ -130,6 +130,26 @@ location's current machine, so a machine merge keeps it resolvable. Read by the 
 
 ---
 
+### `projects.retired_scoped_rows`
+
+Added in `20261219100000_projects_retired_scoped_rows.sql` (#663). The rules, fleets and runs whose `project_path`
+named no live project when stage B stopped reading paths, kept whole so nothing is lost.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key |
+| `table_name` | `TEXT NOT NULL` | CHECK `IN ('rules.rules', 'launch.fleets', 'launch.runs')` |
+| `row_key` | `TEXT NOT NULL` | The row's natural key: `rules.rules.uuid`, `launch.fleets.fleet_uuid`, `launch.runs.run_id`. UNIQUE with `table_name` |
+| `row` | `JSONB NOT NULL` | The whole row as it was (`to_jsonb`) |
+| `reason` | `TEXT NOT NULL` | CHECK `IN ('ambiguous', 'unmatched')`: the machines' locations name more than one project, or none (`projects.scope_path_reason`) |
+| `retired_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+
+Written by the final reconciliation migrations (`20261219100002`–`100004`) and by `projects.reconcile_scope_row`
+for a rule an older binary writes with an unknown path. A rule copied here is soft-deleted (`deleted_at`,
+`enabled = false`); a fleet or run stays in place with `project_id` and `location_uuid` NULL, read as no project,
+because deleting it would cascade to `launch.run_records` and `launch.fleet_events`. Read by
+`project_state::unresolved` (`mike project show --unresolved`), with fleets and runs that have no project.
+
 ### `projects.project_former_names`
 
 Added by `20261209110001_project_state_history.sql`. The names a project had before a rename, so an old
@@ -157,14 +177,17 @@ two together.
 | `projects.deepest_location(machine uuid, path text, floor text DEFAULT NULL)` | `uuid` | The deepest live location on the machine that holds the path, matched on path-component boundaries (`/repo-two` is not under `/repo`). A container location and a `machine:` home match only their exact root. Never shallower than `floor`. Ties: deepest first, then `location_uuid` |
 | `projects.location_holds_projects(location uuid)` | `boolean` | Whether a live location of another project (after merges) sits strictly below this one on the same machine; a container. Derived, never stored |
 | `projects.folder_holds_projects(machine uuid, folder text)` | `boolean` | Whether a live location of a project other than a machine home sits at or below the folder. The machine-home placement refuses such folders |
-| `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator`, or an `operator` row that carries a location (an older binary's automatic bind) |
+| `projects.session_is_automatic(resolution text, location uuid)` | `boolean` | Whether a session may be re-placed: any resolution but `operator` (`20261219100007`; the location argument is unused and goes in #664) |
 | `projects.resolve_scope_path(path text)` | `bigint` | The live project a scoped row's path names. Each machine's deepest location that holds the path votes; one answer wins, disagreement gives NULL. Only when no location holds the path does an exact `project_path` answer |
 | `projects.resolve_scope_location(path text)` | `uuid` | The one live location on any machine whose root equals the path; NULL for none or more than one |
 | `projects.claude_project_dir(root text)` | `text` | Claude Code's folder name for a checkout under `<claude home>/projects`: every character that is not an ASCII letter or digit becomes `-` |
 | `projects.sentinel_id()` | `bigint` | The id of the `(no project)` sentinel, read by path |
 | `projects.delete_path_stub_projects()` | `bigint` | Deletes stub projects (absolute `project_path`, no name, pin, retention or merge, nothing merged into them, and no row in any table with a foreign key to `projects.projects`, read from `pg_constraint` when it runs) and returns the count |
 | `projects.unresolved_breakdown(p_machine uuid, p_since timestamptz, p_until timestamptz)` | `TABLE (bucket text, reason text, sessions bigint)` | Where the sessions first seen in the period sit against where the placement rule would put them (`20261217100001`, #633; it replaced `project_state/unresolved_breakdown.sql`). `p_machine` NULL means every machine. Buckets: `unresolved` (reasons `no_machine`, `no_cwd`, `placed_by_parent_or_home`, `under_known_location`, `transient_folder`, `other`), `located` (`placed`, `placed_by_parent_or_home`, `misplaced`, `no_machine`, `no_cwd`, `gone_location`) and `operator`. Read by `mike project show --unresolved`, `scripts/project-breakdown`, `GET /api/projects/{selector}/state` and `state.milestone_measures` |
-| `projects.reconcile_scope_row()` | trigger | Before an INSERT or a change of `project_path` on `rules.rules`, `launch.fleets` and `launch.runs`: re-resolves `project_id` from the path with `resolve_scope_path` (and, with the argument `located`, `location_uuid` with `resolve_scope_location`). It leaves alone an insert with no path, and any row written in a transaction that ran `SET LOCAL mike.scope_writer = 'project_state'` (`project_state::mark_scope_writer`), whose writer sets the ids itself |
+| `projects.scope_display_path(project bigint, location uuid)` | `text` | The path shown for a scoped row: the location's root, else the (merge-resolved) project's `project_path` (`20261219100000`) |
+| `projects.scope_path_reason(path text)` | `text` | `ambiguous` when the machines' deepest locations holding the path name more than one project, else `unmatched` |
+| `projects.retire_scoped_row(tbl, key, body, path)` | `void` | Copies a row into `projects.retired_scoped_rows` with its reason (upsert on `(table_name, row_key)`) |
+| `projects.reconcile_scope_row()` | trigger | Before an INSERT or a change of `project_path` on `rules.rules`, `launch.fleets` and `launch.runs`: re-resolves `project_id` from the path with `resolve_scope_path` (and, with the argument `located`, `location_uuid` with `resolve_scope_location`). It leaves alone an insert with no path, and any row written in a transaction that ran `SET LOCAL mike.scope_writer = 'project_state'` (`project_state::mark_scope_writer`), whose writer sets the ids itself. Since #663 (`20261219100001`): `SET LOCAL mike.scope_writer = 'migration'` skips it; an INSERT with no path and a `project_id` gets `project_path` filled with `scope_display_path`, and an UPDATE that changes the ids but not the path refreshes it, never changing the ids; a rule set to no project loses its path; and with the argument `rule`, a row whose path names no project is retired (copied to `projects.retired_scoped_rows`, `deleted_at = now()`, `enabled = false`) |
 | `projects.record_former_root()` | trigger | See `trg_locations_former_root` |
 | `projects.record_former_name()` | trigger | See `trg_projects_former_name` |
 | `projects.rearm_location_replacement()` | trigger | See `trg_locations_rearm_replacement` |
@@ -400,7 +423,7 @@ Columns added by the judgement-context migrations (definition as migrated):
 |---|---|
 | `location_uuid` | uuid REFERENCES projects.locations(location_uuid). Since #630 also part of the place keys below: a located session's project and machine are its location's |
 | `cwd` | text. The session's working directory, from its workspace registration |
-| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: assigned by the operator, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. An `operator` row that carries a location was written by an older binary's automatic bind and counts as automatic (`projects.session_is_automatic`). The migration rewrote no row |
+| `project_resolution` | text NOT NULL DEFAULT `'unresolved'` (`20260722000000_project_identity_from_session_cwd.sql`); CHECK `IN ('unresolved', 'git', 'operator', 'location')` since `20261209110004_sessions_location_resolution.sql`. `location`: placed automatically at `location_uuid` (`project_state::place`). `git`: a scratchpad session that took its parent's project with no location. `operator`: only ever an operator's own assignment, `location_uuid` NULL, never re-placed. `unresolved`: the `(no project)` sentinel. `20261219100006` rewrote every `operator` row that carried a location (an older binary's automatic bind) to `location` |
 | `machine_uuid` | uuid. Machine (`projects.machines`) the session was sighted on: written when the row is created (`session_tree::admit`, the host machine of the mike that admits it) and filled on an older row that has none; backfilled from `location_uuid`'s machine by migrations `20261118020000_session_machine.sql` and `20261212100002_sessions_machine_backfill.sql`, retagged by `merge_machine_identity`. FK `sessions_machine_fkey` since #630 (below). Read by `GET /api/sessions` (`machine` field and filter), `GET /api/sessions/{id}`, the workspace roster and `sessions.session_places`. Unindexed: the filter runs over a table of thousands of rows. |
 
 **The session tree (#630, `20261212100000`–`20261212100011`).** A session hangs off a machine, and a
@@ -1411,8 +1434,8 @@ Runtime CRUD, DB-only (authored via the inspect API / MCP `*_filter_rule` tools;
 | `source_id` | `BIGINT NOT NULL` | FK → `rules.sources(id)` |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |
-| `project_path` | `TEXT NULL` | The scoped project's display key, still written for binaries that read it. Scope is decided by `project_id` |
-| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL with `project_path` NULL: global, fires on every request. NULL with a `project_path`: unresolved scope, fires on no request; `mike project show --unresolved` lists these rows |
+| `project_path` | `TEXT NULL` | Read by no code since #663: filled by `projects.reconcile_scope_row` (the location's root, else the project's key) for binaries that still read it; #664 drops it. Scope is decided by `project_id` |
+| `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110007_rules_project_id.sql`). Set: the rule fires only on requests whose `project_id` is this one. NULL: global, fires on every request. A row an older binary writes with a path that names no project is retired on insert (copied to `projects.retired_scoped_rows`, soft-deleted), so no live row is path-only |
 | `sort_order` | `INTEGER NOT NULL DEFAULT nextval('rules.rules_sort_order_seq')` | Operator-controlled application order (ascending). Consumers order by `(sort_order ASC, id ASC)` — duplicates are permitted by design (no UNIQUE, to allow swap/reorder UPDATEs) |
 | `trigger_token` | `TEXT NULL` | `lazy_section`/`inject_reminder` rules only: token (e.g. `!!CHROME!!`) whose appearance in assistant text re-injects the associated content as a `<system-reminder>`. NULL for every other kind |
 | `inject_text` | `TEXT NULL` | For `lazy_section` rules: overrides the re-injected content when `trigger_token` fires, instead of the extracted section text. NULL falls back to extracting the section from the request body |
@@ -1420,7 +1443,7 @@ Runtime CRUD, DB-only (authored via the inspect API / MCP `*_filter_rule` tools;
 
 **Trigger:** `trg_filter_rules_row_changed` — on `rules.rules`; NOTIFY `proxy.row_changed`
 
-**Project state triggers:** `trg_rules_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs
+**Project state triggers:** `trg_rules_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`, `project_id`; argument `rule` since `20261219100001`) runs
 `projects.reconcile_scope_row()`, which sets `project_id` from the path for a writer that knows only the path.
 The migration filled `project_id` the same way for existing rows. `trg_rules_generation_ins` / `_del` (once per
 statement that changed rows) and `trg_rules_generation_upd` (per row that changed) bump the `filter_rules` row
@@ -3857,7 +3880,11 @@ moved checkout needs no rewrite of its sources.
 | `memory_base` | `TEXT NULL` | For `claude_memory`: the machine's `<claude home>/projects`; the root is `memory_base/<projects.claude_project_dir(location root)>/memory` |
 
 An `absolute` source uses `root_path` as stored (a root outside the checkout, or a source with no location).
-`root_path` is still written for binaries that read it. `memory.knowledge_source_roots` (view: `source_uuid`,
+Since #663 (`20261219100008`) `root_path` is nullable: writers store NULL for `checkout` and `claude_memory`
+sources, and the BEFORE trigger `trg_knowledge_sources_fill_root` (`memory.fill_knowledge_source_root()`, through
+`memory.derived_knowledge_root(kind, location, rel_root, memory_base)`) fills a NULL `root_path` of such a row with
+the derived directory for binaries that still read the column; it fires after the classify trigger, which keeps
+the writer's kind when `root_path` is NULL. #664 NULLs the old rows, drops the fill and adds the CHECK. `memory.knowledge_source_roots` (view: `source_uuid`,
 `effective_root`) gives the root each kind resolves to. `memory.classify_knowledge_root(location, root)` works
 out the kind from a row's shape; the trigger `trg_knowledge_sources_classify_root` (BEFORE INSERT OR UPDATE OF
 `root_path`, `location_uuid`) runs it through `memory.classify_knowledge_source_row()` for writers that do not set
@@ -6532,7 +6559,7 @@ later launches under the same id split panes inside it.
 | Column | Type | Purpose |
 |---|---|---|
 | `run_id` | `TEXT PRIMARY KEY` | |
-| `project_path` | `TEXT NULL` | |
+| `project_path` | `TEXT NULL` | Read by no code since #663: filled by `projects.reconcile_scope_row` (the location's root, else the project's key) for binaries that still read it; #664 drops it |
 | `backend` | `TEXT NOT NULL` | |
 | `workspace_ref` | `TEXT NULL` | The backend's opaque handle for the workspace. NULL on a backend without workspace placement |
 | `tab_ref` | `TEXT NULL` | The backend's opaque handle for the tab. NULL when the backend has no tab placement; the run still exists so `list`/`kill --run` can group by it |
@@ -6541,7 +6568,7 @@ later launches under the same id split panes inside it.
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110009_runs_project_id.sql`). The run's project; NULL for a run with only a path that names no single project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The checkout the run works in |
 
-`trg_runs_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
+`trg_runs_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`, `project_id`, `location_uuid` since `20261219100003`/`100004`) runs `projects.reconcile_scope_row('located')`
 for writers that know only the path; the migration filled existing rows the same way. A project merge moves
 `project_id`; a machine merge moves `location_uuid`. **Index:** `runs_project_id` on `project_id` (partial: not null).
 
@@ -6700,7 +6727,7 @@ managed command receipts settle. Read and written through
 | `id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key; never leaves the store layer |
 | `fleet_uuid` | `UUID NOT NULL DEFAULT gen_random_uuid()` | UNIQUE. The external handle every route and command resolves by |
 | `slug` | `TEXT NOT NULL` | A short name the operator types. Not unique: a slug resolves to the newest fleet carrying it |
-| `project_path` | `TEXT NOT NULL` | |
+| `project_path` | `TEXT NOT NULL` | Read by no code since #663: filled by `projects.reconcile_scope_row` (the location's root, else the project's key) for binaries that still read it; #664 drops it; a stage B insert leaves it out and the trigger fills it |
 | `state` | `TEXT NOT NULL DEFAULT 'draft'` | CHECK `IN ('draft', 'ready', 'starting', 'running', 'stopping', 'failed', 'done')` |
 | `definition` | `JSONB NOT NULL DEFAULT '{}'` | The definition document. JSONB because the fleet code validates it whole in Rust and nothing filters or joins on a field inside it |
 | `missing` | `JSONB NOT NULL DEFAULT '[]'` | The last check result, an array of `{item, problem}`; empty means every check passed. Replaced whole on each save |
@@ -6712,7 +6739,7 @@ managed command receipts settle. Read and written through
 | `project_id` | `BIGINT NULL` | FK → `projects.projects(id)` (`20261209110008_fleets_project_id.sql`). The fleet's project; a fleet with only a path that names no single project belongs to no project |
 | `location_uuid` | `UUID NULL` | FK → `projects.locations(location_uuid)` ON DELETE SET NULL. The fleet's checkout |
 
-`trg_fleets_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`) runs `projects.reconcile_scope_row('located')`
+`trg_fleets_reconcile_scope` (BEFORE INSERT OR UPDATE OF `project_path`, `project_id`, `location_uuid` since `20261219100003`/`100004`) runs `projects.reconcile_scope_row('located')`
 for writers that know only the path; the migration filled existing rows the same way. A project merge moves
 `project_id`; a machine merge moves `location_uuid`. `mailbox.fleet_project_id(fleet_uuid)`, which a fleet's comms
 thread uses to find its project, reads `project_id` first, then a project whose `project_path` equals the fleet's,

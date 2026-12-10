@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::fixture;
 use super::seed::{seed_launch, seed_run, seed_session};
 use crate::store::persistence::session_notes::NewSessionNote;
-use crate::store::persistence::test_support::seed_project;
+use crate::store::persistence::test_support::seed_project_once;
 
 #[tokio::test]
 async fn note_rows_are_decisions_tasks_and_what_asks_the_operator_oldest_first_with_the_seat()
@@ -14,7 +14,7 @@ async fn note_rows_are_decisions_tasks_and_what_asks_the_operator_oldest_first_w
         return Ok(());
     };
     let pool = f.handle.pool();
-    let project_id = seed_project(pool, "/tmp/fleet-a").await?;
+    let project_id = seed_project_once(pool, "/tmp/fleet-a").await?;
     let run_id = format!("fleet-run-{}", Uuid::new_v4());
     seed_run(&f.handle, &run_id).await?;
 

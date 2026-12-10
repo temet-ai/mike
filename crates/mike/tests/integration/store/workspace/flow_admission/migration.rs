@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use mike::store::test_support::TestDb;
+use mike::store::test_support::{TestDb, seed_project};
 
 const BASELINE_MIGRATION: &str = include_str!(
     "../../../../../../mike-base/src/store/persistence/migrations/20260910000001_session_flow_capture.sql"
@@ -155,6 +155,7 @@ async fn migration_previous_session_shape_preserves_seed_and_no_enrollment() -> 
     };
     let db = db.acquire_isolated().await?;
     let handle = db.persist().await?;
+    let project_id = seed_project(handle.pool(), "/tmp/pre-flow-admission-project").await?;
     let mut tx = handle.pool().begin().await?;
     sqlx::raw_sql(
         "DROP TRIGGER trg_sessions_row_changed ON sessions.sessions;
@@ -164,13 +165,6 @@ async fn migration_previous_session_shape_preserves_seed_and_no_enrollment() -> 
         DROP COLUMN flow_start_source",
     )
     .execute(&mut *tx)
-    .await?;
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects (project_path, display_name, first_seen, last_seen)
-         VALUES ($1, $1, NOW(), NOW()) RETURNING id",
-    )
-    .bind("/tmp/pre-flow-admission-project")
-    .fetch_one(&mut *tx)
     .await?;
     let session = Uuid::new_v4();
     let id: i64 = sqlx::query_scalar(

@@ -22,6 +22,8 @@ async fn fleet() -> anyhow::Result<Option<(TestDbHandle, PersistHandle, FleetRow
         return Ok(None);
     };
     let persist = db.persist().await?;
+    crate::store::persistence::test_support::seed_fleet_folder(&persist, "/fixture/opening")
+        .await?;
     let row = persist
         .fleet()
         .insert_fleet(&NewFleet {

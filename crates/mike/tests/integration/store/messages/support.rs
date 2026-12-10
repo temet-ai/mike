@@ -34,15 +34,7 @@ pub(super) async fn seed_project_session(
     project_path: &str,
     session_id: &str,
 ) -> anyhow::Result<(i64, i64)> {
-    let project_id: i64 = sqlx::query_scalar(
-        "INSERT INTO projects.projects
-                (project_path, display_name, first_seen, last_seen)
-             VALUES ($1, $1, NOW(), NOW())
-             RETURNING id",
-    )
-    .bind(project_path)
-    .fetch_one(pool)
-    .await?;
+    let project_id = test_support::seed_project(pool, project_path).await?;
     let session_fk: i64 = sqlx::query_scalar(
         "INSERT INTO sessions.sessions
                 (session_uuid, project_id, first_seen, last_seen)
