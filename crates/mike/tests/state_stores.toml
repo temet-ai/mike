@@ -205,6 +205,13 @@ reason = "held lessons per session, and the recall topics placed in the session'
 owner = "#631"
 
 [[store]]
+file = "crates/mike-base/src/lesson_cache/keeper.rs"
+name = "SeenOrds.sessions"
+kind = "local"
+reason = "the thread-log ord of the last card each session received from this process; a restart forgets it, and the next card goes out once (keeping it across restarts is out of scope in #465)"
+owner = "#465"
+
+[[store]]
 file = "crates/mike-base/src/lesson_cache/scores.rs"
 name = "SCORES"
 kind = "handle"
