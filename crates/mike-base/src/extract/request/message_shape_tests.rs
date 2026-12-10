@@ -209,3 +209,24 @@ fn fingerprint_count_drops_multiple_trailing_system_entries() -> anyhow::Result<
     assert_eq!(fingerprint_message_count(&body), 1);
     Ok(())
 }
+
+#[test]
+fn raw_json_string_content_interrupt_text_is_not_json() {
+    let msg = json!({"role": "user", "content": "[Request interrupted by user] merge them"});
+    assert!(!is_raw_json_string_content(&msg));
+    let body = json!({
+        "messages": [
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "bash", "input": {}}
+            ]},
+            msg
+        ]
+    });
+    assert!(!detect_tool_loop(&body));
+}
+
+#[test]
+fn raw_json_string_content_bracketed_prose_is_not_json() {
+    let msg = json!({"role": "user", "content": "{not json} please look"});
+    assert!(!is_raw_json_string_content(&msg));
+}

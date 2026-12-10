@@ -16,6 +16,7 @@ pub const STEERING_NOTE: &str = "Steering note from the operator's proxy:";
 pub const COMPACTION_TEXT_ONLY: &str = "Respond with TEXT ONLY. Do NOT call any tools.";
 pub const COMPACTION_SUMMARY: &str = "detailed summary of the conversation";
 pub const MID_TURN_LEAD_IN: &str = "The user sent a new message while you were working:";
+pub const INTERRUPTED_BY_USER: &str = "[Request interrupted by user";
 pub const MID_TURN_NOTICE: &str =
     "This is how Claude Code surfaces messages the user sends mid-turn";
 pub const MID_TURN_NOTICE_END: &str = "Address the message above as you continue this turn";

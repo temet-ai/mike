@@ -56,6 +56,8 @@ pub mod project_identity;
 pub mod project_placement;
 pub mod project_state;
 pub mod prompt_classification;
+#[cfg(test)]
+mod prompt_in_loop_backfill_tests;
 pub mod reconstruct;
 pub mod rehydrate;
 pub mod request_body_compaction;

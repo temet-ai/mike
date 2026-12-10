@@ -1,6 +1,9 @@
 #[cfg(test)]
 pub mod aggregate_tests;
 pub mod inheritance;
+pub mod prompt_in_loop;
+#[cfg(test)]
+pub mod prompt_in_loop_tests;
 #[cfg(test)]
 pub mod text_tests;
 
@@ -35,7 +38,7 @@ pub fn opened_by_code(disposition: TurnDisposition) -> Option<&'static str> {
     match disposition {
         TurnDisposition::OperatorTurn => Some("operator"),
         TurnDisposition::MachineSegment => Some("machine"),
-        TurnDisposition::Attach | TurnDisposition::Ignore => None,
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach | TurnDisposition::Ignore => None,
     }
 }
 
@@ -237,18 +240,29 @@ pub async fn apply_operator_turn_lifecycle(
     .fetch_optional(&mut **tx)
     .await?;
 
+    let disposition = prompt_in_loop::resolve_disposition(
+        tx,
+        ctx.disposition,
+        &prompt_in_loop::PromptInLoopFacts {
+            session_db_id: ctx.session_db_id,
+            request_db_id: ctx.request_db_id,
+            human_prompt: &ctx.human_prompt,
+        },
+    )
+    .await?;
+
     let mut outcome = TurnLifecycleOutcome::default();
-    match ctx.disposition {
+    match disposition {
         TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
             if let Some(prev_id) = open_turn_id {
                 close_predecessor_turn_and_materialize(tx, prev_id, ctx.request_db_id).await?;
                 outcome.closed_turn_id = Some(prev_id);
             }
-            if let Some(opened_by) = opened_by_code(ctx.disposition) {
+            if let Some(opened_by) = opened_by_code(disposition) {
                 outcome.joined_turn_id = open_new_turn(tx, ctx, opened_by).await?;
             }
         }
-        TurnDisposition::Attach => {
+        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
             if let Some(prev_id) = open_turn_id {
                 extend_open_turn(tx, prev_id, ctx.request_db_id).await?;
                 outcome.joined_turn_id = Some(prev_id);

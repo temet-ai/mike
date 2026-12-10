@@ -1,4 +1,4 @@
-use super::disposition::{LaneFacts, TurnDisposition, turn_disposition};
+use super::disposition::{LaneFacts, TurnDisposition, carries_prompt_marker, turn_disposition};
 use super::{PromptClass, PromptKind};
 
 fn class(kind: PromptKind) -> PromptClass {
@@ -36,17 +36,72 @@ fn non_primary_lanes_attach() {
     }
 }
 
+fn tool_loop(turn_origin: &str, has_agent_id: bool, kind: PromptKind) -> TurnDisposition {
+    turn_disposition(
+        &LaneFacts {
+            turn_origin,
+            is_user_prompt_type: false,
+            has_agent_id,
+        },
+        &class(kind),
+    )
+}
+
 #[test]
-fn primary_tool_loop_and_continuation_attach() {
-    let lane = LaneFacts {
-        turn_origin: "primary_first",
-        is_user_prompt_type: false,
-        has_agent_id: false,
-    };
+fn primary_tool_loop_operator_class_is_prompt_in_loop() {
+    for origin in ["primary", "primary_first"] {
+        assert_eq!(
+            tool_loop(origin, false, PromptKind::Genuine),
+            TurnDisposition::PromptInLoop
+        );
+    }
+}
+
+#[test]
+fn primary_tool_loop_machine_class_attaches() {
+    for kind in [
+        PromptKind::Empty,
+        PromptKind::TaskNotification,
+        PromptKind::HookFeedback,
+        PromptKind::ToolLoaded,
+        PromptKind::AgentLineage,
+        PromptKind::SessionRecap,
+    ] {
+        assert_eq!(tool_loop("primary", false, kind), TurnDisposition::Attach);
+    }
+}
+
+#[test]
+fn primary_tool_loop_with_agent_id_attaches() {
     assert_eq!(
-        turn_disposition(&lane, &class(PromptKind::Genuine)),
+        tool_loop("primary", true, PromptKind::Genuine),
         TurnDisposition::Attach
     );
+}
+
+#[test]
+fn subagent_tool_loop_operator_class_attaches() {
+    assert_eq!(
+        tool_loop("subagent", false, PromptKind::Genuine),
+        TurnDisposition::Attach
+    );
+}
+
+#[test]
+fn carries_prompt_marker_interrupt_and_mid_turn_hold() {
+    assert!(carries_prompt_marker(
+        "[Request interrupted by user] merge them"
+    ));
+    assert!(carries_prompt_marker(
+        "  [Request interrupted by user for tool use]stop"
+    ));
+    assert!(carries_prompt_marker(
+        "The user sent a new message while you were working:\nwait"
+    ));
+    assert!(!carries_prompt_marker(
+        "Base directory for this skill: /home/x/.claude/skills/deploy"
+    ));
+    assert!(!carries_prompt_marker("please add a retry"));
 }
 
 #[test]

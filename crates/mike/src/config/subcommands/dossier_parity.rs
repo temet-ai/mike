@@ -288,14 +288,18 @@ fn record_of(row: DispositionRow) -> (DispositionRecord, DispositionChange) {
         author: &row.author,
         has_agent_id: row.has_agent_id,
     });
-    let disposition = turn_disposition(
+    let disposition = match turn_disposition(
         &LaneFacts {
             turn_origin: &row.origin,
             is_user_prompt_type: row.turn_type == "user_prompt",
             has_agent_id: row.has_agent_id,
         },
         &class,
-    );
+    ) {
+        TurnDisposition::PromptInLoop if row.opened => TurnDisposition::OperatorTurn,
+        TurnDisposition::PromptInLoop => TurnDisposition::Attach,
+        resolved => resolved,
+    };
     let effect = CaptureEffect {
         opened: row.opened,
         closed: row.closed_turn,
@@ -314,7 +318,7 @@ fn record_of(row: DispositionRow) -> (DispositionRecord, DispositionChange) {
         disposition: match disposition {
             TurnDisposition::OperatorTurn => "operator_turn",
             TurnDisposition::MachineSegment => "machine_segment",
-            TurnDisposition::Attach => "attach",
+            TurnDisposition::Attach | TurnDisposition::PromptInLoop => "attach",
             TurnDisposition::Ignore => "ignore",
         },
         change,

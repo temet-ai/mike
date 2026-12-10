@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cur.claude_code_prompt_id IS NOT NULL\n                  AND cur.claude_code_prompt_id IS DISTINCT FROM (\n                      SELECT s.claude_code_prompt_id\n                        FROM memory.operator_turns t\n                        JOIN requests.requests s ON s.id = t.start_request_id\n                       WHERE t.session_id = $2\n                       ORDER BY t.start_request_id DESC\n                       LIMIT 1\n                  ) AS \"new_prompt!\"\n             FROM requests.requests cur\n            WHERE cur.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "new_prompt!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eb0d6a9c5a9b38f516fc2ac58ac4c38e4de21399e55080452821bb35d979407f"
+}

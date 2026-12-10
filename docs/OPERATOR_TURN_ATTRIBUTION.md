@@ -2,7 +2,7 @@
 title: Operator-turn attribution
 status: active
 created: 2026-09-20
-updated: 2026-11-06
+updated: 2026-12-11
 summary: Worker turn inheritance, its evidence boundaries, the historical repair command, turn disposition by prompt kind, and agent-lineage requests.
 ---
 
@@ -32,8 +32,8 @@ start/end request pointers or open another operator turn.
 
 ## Turn disposition
 
-Only a primary-lane `user_prompt` request without an agent id can open or close a turn, and
-what it does depends on `dossier::genuine::classify_prompt` and `turn_disposition`
+Only a primary-lane request without an agent id can open or close a turn, and what it does
+depends on its turn type, `dossier::genuine::classify_prompt` and `turn_disposition`
 (`dossier/genuine/disposition.rs`):
 
 | Request | Effect on the open turn | Row opened |
@@ -42,12 +42,16 @@ what it does depends on `dossier::genuine::classify_prompt` and `turn_dispositio
 | in-lane machine event (hook feedback, teammate message, task notification, background event, loop wakeup, channel wake, tool loaded, compaction, mailbox delivery, steering payload, empty, harness-authored) | closed | `opened_by = 'machine'` |
 | probe (activity label, analysis probe, session recap) | untouched | none, `operator_turn_id` stays NULL |
 | agent id present, any origin | request attached | none |
-| any other lane or a tool loop | request attached | none |
+| tool loop whose typed text is a genuine operator prompt (`PromptInLoop`), and that text starts with `[Request interrupted by user` or `The user sent a new message while you were working:`, or its `x-claude-code-prompt-id` is set and differs from the one on the start request of the session's newest turn | closed | `opened_by = 'operator'` |
+| any other tool loop (no typed text, machine text, or the same prompt id with other text such as a skill's `Base directory for this skill:`) | request attached | none |
+| any other lane | request attached | none |
 
 A machine row keeps the tool loop that follows a background event attributed to a turn.
 Readers that mean "operator turn" (the turn judge claim, the session judge re-judge trigger)
 skip `opened_by` of `machine` and `agent`; NULL counts as operator. The aborted-request path
 applies the same table: an aborted sidecar or subagent request no longer closes the operator's turn.
+`PromptInLoop` is resolved inside the turn transaction by `turn_lifecycle/prompt_in_loop.rs`,
+on the capture path and the aborted-request path alike (temet-ai/mike#574).
 
 ## Agent-lineage requests
 
