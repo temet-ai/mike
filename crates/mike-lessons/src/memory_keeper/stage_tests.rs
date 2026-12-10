@@ -7,7 +7,7 @@ use chrono::Utc;
 use serde_json::json;
 
 use super::super::resolve::ThreadFacts;
-use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry};
+use super::super::snapshot::{KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use super::*;
 use crate::extract::request::TurnOrigin;
 use crate::filter::FilterConfig;
@@ -22,6 +22,10 @@ fn nth_session(n: u128) -> Uuid {
 }
 
 fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
+    snapshot_with_log(session, ThreadLog::default())
+}
+
+fn snapshot_with_log(session: Uuid, log: ThreadLog) -> KeeperSnapshot {
     let entry = ThreadEntry {
         thread_id: 9,
         facts: ThreadFacts {
@@ -38,6 +42,9 @@ fn snapshot_with_linked(session: Uuid) -> KeeperSnapshot {
         },
         text: Arc::from("Work thread `alpha` (implementing) [thread:alpha]"),
         content_hash: "h".to_owned(),
+        stale_text: None,
+        state_at: None,
+        log,
     };
     let mut projects = HashMap::new();
     projects.insert(
@@ -61,12 +68,18 @@ fn body(prompt: &str) -> Result<Vec<u8>> {
 }
 
 async fn run_stage(session: Uuid, prompt: &str) -> Result<StageBody> {
+    run_stage_with(session, prompt, snapshot_with_linked(session)).await
+}
+
+async fn run_stage_with(
+    session: Uuid,
+    prompt: &str,
+    snapshot: KeeperSnapshot,
+) -> Result<StageBody> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     crate::state::serve_every_stage_for_tests(&state);
-    state
-        .keeper_snapshot
-        .store(Arc::new(snapshot_with_linked(session)));
+    state.keeper_snapshot.store(Arc::new(snapshot));
     let id = session.to_string();
     let toggles = state.resolve_session_toggles(&id);
     let filter_cfg = FilterConfig::default();
@@ -170,5 +183,26 @@ async fn keeper_prompts_continuation_takes_earlier_prompts_from_the_captured_req
     let prompts = keeper_prompts(&ctx, &continuation).await;
 
     assert_eq!(prompts, vec!["and now the tests", "fix the deploy script"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn stage_session_current_records_reason_code() -> Result<()> {
+    let session = nth_session(3);
+    let log = ThreadLog {
+        latest_ord: Some(5),
+        writer_ords: [(session, 5), (nth_session(4), 4)].into_iter().collect(),
+        unattributed_ord: None,
+    };
+    let out = run_stage_with(session, "continue", snapshot_with_log(session, log)).await?;
+    assert!(!out.filter_applied());
+    let manifest = out.into_parts().manifest.finish("orig".to_owned());
+    let reasons: Vec<&str> = manifest
+        .stages
+        .iter()
+        .filter(|stage| stage.stage == STAGE)
+        .map(|stage| stage.reason_code.as_str())
+        .collect();
+    assert_eq!(reasons, vec!["memory_keeper_session_current"]);
     Ok(())
 }

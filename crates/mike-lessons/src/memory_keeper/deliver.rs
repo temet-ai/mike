@@ -50,6 +50,7 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
             recent: recent.iter().map(String::as_str).collect(),
             carrier: ask.carrier,
             now: Utc::now(),
+            seen: state.keeper_seen.of(ask.session),
         },
     )
     .await;
@@ -57,6 +58,9 @@ pub async fn card_for(state: &AppState, ask: &CardAsk<'_>) -> Option<Block> {
         spawn_record(state.persist().cloned(), record);
     }
     let block = outcome.block?;
+    if let Some((thread_id, ord)) = outcome.delivered {
+        state.keeper_seen.advance(ask.session, thread_id, ord);
+    }
     crate::client_stages::declare_from_client(
         state,
         &ask.session.to_string(),

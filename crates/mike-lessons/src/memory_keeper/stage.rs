@@ -2,9 +2,9 @@ use bytes::Bytes;
 use chrono::Utc;
 use uuid::Uuid;
 
-use super::block::{Block, KEEPER_MARKER_OPEN};
+use super::block::KEEPER_MARKER_OPEN;
 use super::record::spawn_record;
-use super::supply::{Carrier, SupplyRequest, supply_decided};
+use super::supply::{Carrier, Supply, SupplyRequest, supply_decided};
 use crate::held_blocks::InContext;
 use crate::injection::Refusal;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
@@ -57,8 +57,15 @@ impl RequestStage for MemoryKeeperStage {
         let Ok(session) = Uuid::parse_str(ctx.session_id) else {
             return;
         };
-        let Some(block) = card(ctx, session, body.body()).await else {
-            body.record_unchanged(STAGE, STAGE, "memory_keeper_nothing_to_supply");
+        let outcome = card(ctx, session, body.body()).await;
+        let current = outcome.session_current();
+        let (Some(block), delivered) = (outcome.block, outcome.delivered) else {
+            let reason = if current {
+                "memory_keeper_session_current"
+            } else {
+                "memory_keeper_nothing_to_supply"
+            };
+            body.record_unchanged(STAGE, STAGE, reason);
             return;
         };
         let card = SystemReminder {
@@ -77,6 +84,9 @@ impl RequestStage for MemoryKeeperStage {
                     return;
                 }
             };
+        if let Some((thread_id, ord)) = delivered {
+            ctx.state.keeper_seen.advance(session, thread_id, ord);
+        }
         let new_bytes = Bytes::from(new_body);
         body.rewrite(
             new_bytes.clone(),
@@ -107,12 +117,14 @@ async fn keeper_prompts(ctx: &StageContext<'_>, body: &[u8]) -> Vec<String> {
     recent_user_prompts(body, &captured, RECENT_PROMPTS).0
 }
 
-async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Block> {
+async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Supply {
     if !super::deliver::gets_cards(ctx.state.persist(), session) {
-        return None;
+        return Supply::default();
     }
     let prompts = keeper_prompts(ctx, body).await;
-    let (prompt, recent) = prompts.split_first()?;
+    let Some((prompt, recent)) = prompts.split_first() else {
+        return Supply::default();
+    };
     let snapshot = ctx.state.keeper_snapshot.load();
     let env = ctx.state.decision_env();
     let outcome = supply_decided(
@@ -127,13 +139,14 @@ async fn card(ctx: &StageContext<'_>, session: Uuid, body: &[u8]) -> Option<Bloc
             recent: recent.iter().map(String::as_str).collect(),
             carrier: Carrier::Proxy,
             now: Utc::now(),
+            seen: ctx.state.keeper_seen.of(session),
         },
     )
     .await;
-    if let Some(record) = outcome.record {
+    if let Some(record) = outcome.record.clone() {
         spawn_record(ctx.state.persist().cloned(), record);
     }
-    outcome.block
+    outcome
 }
 
 #[cfg(test)]

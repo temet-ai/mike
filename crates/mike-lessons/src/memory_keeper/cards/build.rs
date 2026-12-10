@@ -12,6 +12,7 @@ const RELATED_TEXT_BYTES: usize = 80;
 pub enum SectionKind {
     Header,
     Goal,
+    StaleState,
     WhereWeAre,
     NextUp,
     Blockers,
@@ -25,9 +26,10 @@ pub enum SectionKind {
     Footer,
 }
 
-const ORDER: [SectionKind; 13] = [
+const ORDER: [SectionKind; 14] = [
     SectionKind::Header,
     SectionKind::Goal,
+    SectionKind::StaleState,
     SectionKind::WhereWeAre,
     SectionKind::NextUp,
     SectionKind::Blockers,
@@ -51,10 +53,18 @@ impl SectionKind {
             .sum()
     }
 
+    fn order(self) -> usize {
+        ORDER
+            .iter()
+            .position(|kind| *kind == self)
+            .unwrap_or(ORDER.len())
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Header => "header",
             Self::Goal => "goal",
+            Self::StaleState => "stale_state",
             Self::WhereWeAre => "where_we_are",
             Self::NextUp => "next_up",
             Self::Blockers => "blockers",
@@ -71,7 +81,7 @@ impl SectionKind {
 
     pub fn heading(self) -> Option<&'static str> {
         match self {
-            Self::Header | Self::Footer => None,
+            Self::Header | Self::StaleState | Self::Footer => None,
             Self::Goal => Some("Goal"),
             Self::WhereWeAre => Some("Where we are"),
             Self::NextUp => Some("Next up"),
@@ -102,7 +112,7 @@ impl SectionKind {
             Self::Header => 250,
             Self::Goal | Self::DecisionsInForce | Self::DecisionsSince => 110,
             Self::WhereWeAre => 190,
-            Self::NextUp | Self::Footer => 150,
+            Self::NextUp | Self::StaleState | Self::Footer => 150,
             Self::Blockers => 90,
             Self::Related => 120,
             Self::OpenQuestions | Self::OpenPromises | Self::UnmetAsks => 70,
@@ -151,6 +161,12 @@ fn header(inputs: &CardInputs, token: &str) -> Vec<Item> {
         .filter(|b| !b.is_empty())
     {
         body.push_str(&format!(", branch `{branch}`"));
+    }
+    if let Some(state) = inputs.state.as_ref() {
+        body.push_str(&format!(
+            ", checkpoint {}",
+            state.updated_at.format("%Y-%m-%d")
+        ));
     }
     if let Some(title) = thread
         .title
@@ -271,6 +287,33 @@ fn state_sections(inputs: &CardInputs, token: &str) -> Vec<(SectionKind, Vec<Ite
             joined_lines(&state.decisions, token),
         ),
     ]
+}
+
+pub fn stale_sections(inputs: &CardInputs) -> Vec<Section> {
+    let Some(state) = inputs.state.as_ref() else {
+        return sections(inputs);
+    };
+    let slug = card_slug(&inputs.thread.slug);
+    let line = format!(
+        "State is from {}: read work_thread_get {slug} and checkpoint before acting on it",
+        state.updated_at.format("%Y-%m-%d")
+    );
+    let mut kept: Vec<Section> = sections(inputs)
+        .into_iter()
+        .filter(|section| !matches!(section.kind, SectionKind::WhereWeAre | SectionKind::NextUp))
+        .collect();
+    let at = kept
+        .iter()
+        .position(|section| section.kind.order() > SectionKind::StaleState.order())
+        .unwrap_or(kept.len());
+    kept.insert(
+        at,
+        Section {
+            kind: SectionKind::StaleState,
+            items: vec![Item::new(line, vec![format!("thread:{slug}")])],
+        },
+    );
+    kept
 }
 
 pub fn sections(inputs: &CardInputs) -> Vec<Section> {

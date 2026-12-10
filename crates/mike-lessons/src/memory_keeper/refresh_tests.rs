@@ -17,8 +17,14 @@ fn row(project_id: i64, slug: &str) -> OpenCardRow {
         last_checkpoint_at: DateTime::<Utc>::UNIX_EPOCH,
         text: format!("card {slug}"),
         content_hash: format!("hash-{slug}"),
+        stale_text: None,
+        state_at: None,
         linked_sessions: vec![Uuid::from_u128(1), Uuid::from_u128(1)],
         checkout_dirs: vec!["/work/app".to_owned()],
+        latest_ord: Some(7),
+        writer_sessions: vec![Uuid::from_u128(1), Uuid::from_u128(2)],
+        writer_ords: vec![7, 3],
+        unattributed_ord: Some(1),
     }
 }
 
@@ -39,4 +45,14 @@ fn build_linked_sessions_are_deduplicated() {
     let snapshot = build(1, vec![row(1, "alpha")]);
     let entry = snapshot.projects.get(&1).and_then(|p| p.entry("alpha"));
     assert_eq!(entry.map(|e| e.facts.linked_sessions.len()), Some(1));
+}
+
+#[test]
+fn build_writer_ords_pair_each_session_with_its_newest_entry() {
+    let snapshot = build(1, vec![row(1, "alpha")]);
+    let entry = snapshot.projects.get(&1).and_then(|p| p.entry("alpha"));
+    let log = entry.map(|e| e.log.clone()).unwrap_or_default();
+    assert_eq!(log.latest_ord, Some(7));
+    assert_eq!(log.writer_ords.get(&Uuid::from_u128(2)), Some(&3));
+    assert_eq!(log.others_newest(Uuid::from_u128(1)), Some(3));
 }

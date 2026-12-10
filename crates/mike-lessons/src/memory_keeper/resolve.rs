@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::resolve_text::{Text, contains_bounded, is_deictic, operator_text, tokenize};
+use super::resolve_text::{
+    Text, contains_bounded, is_deictic, operator_text, tokenize, typed_words,
+};
 
 const MIN_SCORE: f64 = 0.3;
 const LEAD_MARGIN: f64 = 0.15;
@@ -135,7 +137,7 @@ impl Candidate {
                     || self.shared_words >= WORD_OVERLAP_FLOOR
             }
             Ask::Continuation => true,
-            Ask::Silent => self.has(Signal::is_session_signal),
+            Ask::Silent => self.has(|s| s.is_session_signal() || s == Signal::ExplicitMention),
         }
     }
 }
@@ -202,15 +204,16 @@ fn build_context<'a>(input: &'a ResolveInput<'a>, open: &[&'a ThreadFacts]) -> C
     let skip = turns.len().saturating_sub(RECENT_TURN_LIMIT);
     let operator = input.prompt.and_then(operator_text);
     let prompt = operator.as_deref().unwrap_or_default();
-    let ask = match operator.as_deref() {
-        None => Ask::Silent,
-        Some(text) if is_deictic(text) => Ask::Continuation,
-        Some(_) => Ask::Named,
+    let typed = typed_words(prompt);
+    let ask = match typed.as_str() {
+        "" => Ask::Silent,
+        text if is_deictic(text) => Ask::Continuation,
+        _ => Ask::Named,
     };
     Context {
         prompt: Text::new(prompt),
         turns: Text::new(&turns[skip..].join("\n")),
-        prompt_words: tokenize(prompt),
+        prompt_words: tokenize(&typed),
         session: &input.session,
         checkout_threads: open
             .iter()

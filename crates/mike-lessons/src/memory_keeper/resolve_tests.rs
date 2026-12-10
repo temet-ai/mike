@@ -429,3 +429,28 @@ fn resolve_input_order_does_not_change_the_result() {
         run(Some("pick up where we left off"), session(), &reversed)
     );
 }
+
+fn seat_threads() -> Vec<ThreadFacts> {
+    vec![
+        thread("clean-base", "Clean base: every idle statement", 1),
+        thread("project-identity", "One project identity", 1),
+    ]
+}
+
+#[test]
+fn mail_brief_naming_no_thread_is_silent_ask_and_supplies_none() {
+    let threads = seat_threads();
+    let brief =
+        "The tether plugin sent a message:\nRead your brief and fix the project identity checks.";
+    assert_eq!(run(Some(brief), session(), &threads), Resolution::None);
+}
+
+#[test]
+fn mail_brief_naming_slug_supplies_that_thread() -> Result<()> {
+    let threads = seat_threads();
+    let brief = "The tether plugin sent a message:\nRead your brief and the `clean-base` work thread, then carry it out.";
+    let pick = expect_one(run(Some(brief), session(), &threads))?;
+    assert_eq!(pick.slug, "clean-base");
+    assert!(pick.signals.contains(&Signal::ExplicitMention));
+    Ok(())
+}

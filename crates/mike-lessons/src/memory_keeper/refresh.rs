@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::resolve::ThreadFacts;
-use super::snapshot::{KeeperCache, KeeperSnapshot, ProjectThreads, ThreadEntry};
+use super::snapshot::{KeeperCache, KeeperSnapshot, ProjectThreads, ThreadEntry, ThreadLog};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::work_threads::WorkThreadError;
 use crate::store::persistence::work_threads::cards::OpenCardRow;
@@ -57,6 +57,17 @@ fn entry(row: OpenCardRow) -> ThreadEntry {
         },
         text: Arc::from(row.text.as_str()),
         content_hash: row.content_hash,
+        stale_text: row.stale_text.as_deref().map(Arc::from),
+        state_at: row.state_at,
+        log: ThreadLog {
+            latest_ord: row.latest_ord,
+            writer_ords: row
+                .writer_sessions
+                .into_iter()
+                .zip(row.writer_ords)
+                .collect(),
+            unattributed_ord: row.unattributed_ord,
+        },
     }
 }
 

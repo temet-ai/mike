@@ -1,13 +1,16 @@
+use chrono::{DateTime, Duration, Utc};
+
 use crate::wire::manifest::sha256_hex;
 use crate::wire::system_reminder::{Producer, block};
 
 use super::resolve::{Pick, Resolution};
-use super::snapshot::ProjectThreads;
+use super::snapshot::{ProjectThreads, ThreadEntry};
 
 pub const KEEPER_SOURCE: &str = Producer::MemoryKeeper.source();
 pub const KEEPER_MARKER_OPEN: &str = "[keeper:";
 const HASH_CHARS: usize = 12;
 const SUMMARY_CHARS: usize = 120;
+const STALE_AFTER_HOURS: i64 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
@@ -15,9 +18,23 @@ pub struct Block {
     pub hash: String,
 }
 
-pub fn render(threads: &ProjectThreads, resolution: &Resolution) -> Option<Block> {
+pub fn card_text(entry: &ThreadEntry, now: DateTime<Utc>) -> &str {
+    let stale = entry
+        .state_at
+        .is_some_and(|at| now.signed_duration_since(at) > Duration::hours(STALE_AFTER_HOURS));
+    match (&entry.stale_text, stale) {
+        (Some(text), true) => text,
+        _ => &entry.text,
+    }
+}
+
+pub fn render(
+    threads: &ProjectThreads,
+    resolution: &Resolution,
+    now: DateTime<Utc>,
+) -> Option<Block> {
     let body = match resolution {
-        Resolution::One(pick) => threads.entry(&pick.slug)?.text.to_string(),
+        Resolution::One(pick) => card_text(threads.entry(&pick.slug)?, now).to_owned(),
         Resolution::Several(picks) => several(threads, picks),
         Resolution::None => return None,
     };

@@ -370,3 +370,35 @@ fn render_with_full_sections_and_related_candidates_keeps_the_footer() {
         card.text.len()
     );
 }
+
+#[test]
+fn render_checkpoint_header_names_date() {
+    let card = render(&small_inputs());
+    let header = card.text.lines().next().unwrap_or_default();
+    assert!(
+        header.contains(", checkpoint 2025-11-01"),
+        "header {header:?}"
+    );
+}
+
+#[test]
+fn render_stale_text_drops_where_and_next_up() {
+    let card = render(&small_inputs());
+    assert!(
+        !card.stale_text.contains("Where we are:"),
+        "{}",
+        card.stale_text
+    );
+    assert!(!card.stale_text.contains("Next up:"), "{}", card.stale_text);
+    assert!(card.stale_text.contains(
+        "State is from 2025-11-01: read work_thread_get mike-tui-finish and checkpoint before acting on it"
+    ));
+    assert!(card.stale_text.contains("Blockers:"));
+    assert!(
+        card.stale_text
+            .contains("Full state: work_thread_get mike-tui-finish")
+    );
+    let oversized = render(&oversized_inputs("mike-tui-finish", "word "));
+    assert!(oversized.stale_text.len() <= MAX_CARD_BYTES);
+    assert!(oversized.stale_text.contains("State is from 2025-11-01"));
+}

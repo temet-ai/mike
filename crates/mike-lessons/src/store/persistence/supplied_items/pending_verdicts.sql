@@ -7,11 +7,11 @@ WITH pending AS (
        AND NOT EXISTS (
            SELECT 1 FROM memory.supplied_item_verdicts v WHERE v.supplied_item_id = i.id)
 ),
-ready AS (
-    SELECT p.id, p.supplied_at,
+eligible AS (
+    SELECT p.id, p.supplied_at, i.item_kind, i.route,
            row_number() OVER (
-               PARTITION BY i.item_kind, i.route
-               ORDER BY p.supplied_at DESC, p.id DESC) AS from_newest
+               PARTITION BY ot.id, i.session_id, coalesce(i.card_hash, 'item:' || i.id::text)
+               ORDER BY p.supplied_at, p.id) AS copy
       FROM pending p
       JOIN memory.supplied_items i ON i.id = p.id
       JOIN requests.requests r ON r.id = i.request_id
@@ -24,6 +24,23 @@ ready AS (
        AND (f.next_state IS NULL OR f.next_state <> 'pending')
        AND coalesce(s.kind, 'unknown') = ANY($4::text[])
        AND (l.last_active_at IS NULL OR l.last_active_at >= $5)
+       AND NOT EXISTS (
+           SELECT 1
+             FROM memory.supplied_items judged
+             JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = judged.id
+             JOIN requests.requests jr ON jr.id = judged.request_id
+            WHERE i.card_hash IS NOT NULL
+              AND judged.session_id = i.session_id
+              AND judged.card_hash = i.card_hash
+              AND jr.operator_turn_id = ot.id)
+),
+ready AS (
+    SELECT e.id, e.supplied_at,
+           row_number() OVER (
+               PARTITION BY e.item_kind, e.route
+               ORDER BY e.supplied_at DESC, e.id DESC) AS from_newest
+      FROM eligible e
+     WHERE e.copy = 1
 ),
 chosen AS (
     SELECT id FROM ready

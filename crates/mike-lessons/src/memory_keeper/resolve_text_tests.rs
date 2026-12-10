@@ -94,3 +94,17 @@ fn contains_bounded_needle_inside_a_longer_word_does_not_match() {
     assert!(!contains_bounded("fix alpha-rollouts now", "alpha-rollout"));
     assert!(!contains_bounded("anything", ""));
 }
+
+#[test]
+fn typed_text_drops_tether_mail_paragraph() {
+    for prompt in [
+        "The tether plugin sent a message:\nRead your brief and carry it out.",
+        "Another Claude session sent a message:\nThe build is green.",
+    ] {
+        assert_eq!(typed_text(prompt), None, "{prompt}");
+    }
+    assert_eq!(
+        typed_words("The tether plugin sent a message:\nRead your brief.\n\nfix the parser"),
+        "fix the parser"
+    );
+}

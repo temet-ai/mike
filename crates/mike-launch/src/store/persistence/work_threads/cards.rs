@@ -88,6 +88,7 @@ pub struct NewCard {
     pub thread_id: i64,
     pub card: Value,
     pub text: String,
+    pub stale_text: String,
     pub content_hash: String,
     pub refs: Value,
     pub source_max_at: DateTime<Utc>,

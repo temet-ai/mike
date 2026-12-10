@@ -252,3 +252,68 @@ async fn card_inputs_for_candidates_leave_out_expired_superseded_missing_and_wea
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn open_thread_cards_reports_newest_ord_per_writer() -> anyhow::Result<()> {
+    let Some(f) = fixture().await? else {
+        return Ok(());
+    };
+    let writer = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let thread_id = f
+        .handle
+        .launch()
+        .checkpoint_work_thread(
+            f.project,
+            &CheckpointInput {
+                session_uuid: Some(writer),
+                ..titled("writer-ords", "writer ords")
+            },
+        )
+        .await?
+        .thread
+        .id;
+    let pool = f.handle.pool();
+    sqlx::query(
+        "INSERT INTO work.thread_log (thread_id, ord, session_uuid, summary, kind)
+         VALUES ($1, 2, $2, 'other entry', 'note'),
+                ($1, 3, NULL, 'sweep entry', 'note'),
+                ($1, 4, $3, 'writer again', 'note')",
+    )
+    .bind(thread_id)
+    .bind(other)
+    .bind(writer)
+    .execute(pool)
+    .await?;
+    f.handle
+        .launch()
+        .write_work_thread_cards(&[super::super::cards::NewCard {
+            thread_id,
+            card: serde_json::json!({}),
+            text: "card".to_owned(),
+            stale_text: "stale card".to_owned(),
+            content_hash: "writer-ords-hash".to_owned(),
+            refs: serde_json::json!([]),
+            source_max_at: chrono::Utc::now(),
+        }])
+        .await?;
+
+    let rows = f.handle.launch().open_thread_cards().await?;
+    let Some(row) = rows.iter().find(|row| row.thread_id == thread_id) else {
+        anyhow::bail!("thread {thread_id} missing from the open cards");
+    };
+    assert_eq!(row.latest_ord, Some(4));
+    let writers: Vec<(Uuid, i64)> = row
+        .writer_sessions
+        .iter()
+        .copied()
+        .zip(row.writer_ords.iter().copied())
+        .collect();
+    assert_eq!(writers.len(), 2);
+    assert!(writers.contains(&(writer, 4)));
+    assert!(writers.contains(&(other, 2)));
+    assert_eq!(row.unattributed_ord, Some(3));
+    assert_eq!(row.stale_text.as_deref(), Some("stale card"));
+    assert!(row.state_at.is_some());
+    Ok(())
+}
