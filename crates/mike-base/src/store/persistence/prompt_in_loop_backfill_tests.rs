@@ -16,10 +16,21 @@ const MID_TURN: &str = "The user sent a new message while you were working:\nuse
 const INTERRUPT: &str = "[Request interrupted by user for tool use]merge them instead";
 const NEW_PROMPT: &str = "no, take the other approach";
 
-fn request(session: &str, id: u64, prompt_id: &str, tool_loop: bool, text: &str) -> InterceptedRequest {
+fn request(
+    session: &str,
+    id: u64,
+    prompt_id: &str,
+    tool_loop: bool,
+    text: &str,
+) -> InterceptedRequest {
     let mut req = crate::store::tests::make_test_request(Some(RequestId::from_raw(id)), session);
     req.turn_origin = "primary".into();
-    req.turn_type = if tool_loop { "tool_loop" } else { "user_prompt" }.into();
+    req.turn_type = if tool_loop {
+        "tool_loop"
+    } else {
+        "user_prompt"
+    }
+    .into();
     req.is_tool_loop = tool_loop;
     req.human_prompt = text.into();
     req.last_user_message = text.into();
@@ -161,7 +172,10 @@ async fn prompt_in_loop_backfill_turnless_candidates_get_closed_turns_and_others
 
     let starts: Vec<i64> = rows.iter().map(|t| t.start_request_id).collect();
     assert_eq!(starts, vec![574_801, 574_802, 574_805, 574_807, 574_809]);
-    assert_eq!(rows[2], backfilled(574_805, 574_806, 574_807, NEW_PROMPT, 1));
+    assert_eq!(
+        rows[2],
+        backfilled(574_805, 574_806, 574_807, NEW_PROMPT, 1)
+    );
     assert_eq!(rows[3], backfilled(574_807, 574_808, 574_809, INTERRUPT, 0));
     assert_eq!(
         membership(&handle).await?,
@@ -180,7 +194,11 @@ async fn prompt_in_loop_backfill_turnless_candidates_get_closed_turns_and_others
     assert_eq!(before[3], (574_804, None));
 
     run_backfill(&handle).await?;
-    assert_eq!(turns(&handle, &s).await?.len(), 5, "a second run opens nothing");
+    assert_eq!(
+        turns(&handle, &s).await?.len(),
+        5,
+        "a second run opens nothing"
+    );
     db.cleanup().await?;
     Ok(())
 }

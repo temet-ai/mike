@@ -20,7 +20,12 @@ fn request(session: &str, step: &Step<'_>) -> InterceptedRequest {
     let mut req =
         crate::store::tests::make_test_request(Some(RequestId::from_raw(step.id)), session);
     req.turn_origin = "primary".into();
-    req.turn_type = if step.tool_loop { "tool_loop" } else { "user_prompt" }.into();
+    req.turn_type = if step.tool_loop {
+        "tool_loop"
+    } else {
+        "user_prompt"
+    }
+    .into();
     req.is_tool_loop = step.tool_loop;
     req.human_prompt = step.text.into();
     req.last_user_message = step.text.into();
@@ -131,9 +136,19 @@ async fn prompt_in_loop_new_prompt_id_opens_turn_and_closes_running() -> anyhow:
     };
     let handle = db.persist().await?;
     let s = uuid::Uuid::new_v4().to_string();
-    capture(&handle, &s, step(574_101, Some("p-a"), false, "fix the bug")).await?;
+    capture(
+        &handle,
+        &s,
+        step(574_101, Some("p-a"), false, "fix the bug"),
+    )
+    .await?;
     capture(&handle, &s, step(574_102, Some("p-a"), true, "")).await?;
-    capture(&handle, &s, step(574_103, Some("p-b"), true, "no, do it the other way")).await?;
+    capture(
+        &handle,
+        &s,
+        step(574_103, Some("p-b"), true, "no, do it the other way"),
+    )
+    .await?;
     capture(&handle, &s, step(574_104, Some("p-b"), true, "")).await?;
 
     assert_eq!(
@@ -189,7 +204,12 @@ async fn prompt_in_loop_interrupt_after_abort_opens_turn() -> anyhow::Result<()>
     };
     let handle = db.persist().await?;
     let s = uuid::Uuid::new_v4().to_string();
-    capture(&handle, &s, step(574_401, Some("p-a"), false, "run the tests")).await?;
+    capture(
+        &handle,
+        &s,
+        step(574_401, Some("p-a"), false, "run the tests"),
+    )
+    .await?;
     abort(&handle, &s, step(574_402, Some("p-a"), true, "")).await?;
     capture(&handle, &s, step(574_403, Some("p-b"), true, INTERRUPT)).await?;
 
@@ -233,7 +253,12 @@ async fn prompt_in_loop_aborted_interrupt_request_gets_its_own_turn() -> anyhow:
     };
     let handle = db.persist().await?;
     let s = uuid::Uuid::new_v4().to_string();
-    capture(&handle, &s, step(574_601, Some("p-a"), false, "refactor it")).await?;
+    capture(
+        &handle,
+        &s,
+        step(574_601, Some("p-a"), false, "refactor it"),
+    )
+    .await?;
     abort(&handle, &s, step(574_602, Some("p-b"), true, INTERRUPT)).await?;
 
     let rows = turns(&handle, &s).await?;
@@ -254,13 +279,15 @@ async fn prompt_in_loop_aborted_same_prompt_tool_loop_opens_nothing() -> anyhow:
     };
     let handle = db.persist().await?;
     let s = uuid::Uuid::new_v4().to_string();
-    capture(&handle, &s, step(574_701, Some("p-a"), false, "refactor it")).await?;
+    capture(
+        &handle,
+        &s,
+        step(574_701, Some("p-a"), false, "refactor it"),
+    )
+    .await?;
     abort(&handle, &s, step(574_702, Some("p-a"), true, SKILL_TEXT)).await?;
 
-    assert_eq!(
-        turns(&handle, &s).await?,
-        vec![closed_turn(574_701, None)]
-    );
+    assert_eq!(turns(&handle, &s).await?, vec![closed_turn(574_701, None)]);
     assert_eq!(turn_start_of(&handle, 574_702).await?, Some(574_701));
     db.cleanup().await?;
     Ok(())

@@ -67,10 +67,7 @@ fn primary_tool_loop_machine_class_attaches() {
         PromptKind::AgentLineage,
         PromptKind::SessionRecap,
     ] {
-        assert_eq!(
-            tool_loop("primary", false, kind),
-            TurnDisposition::Attach
-        );
+        assert_eq!(tool_loop("primary", false, kind), TurnDisposition::Attach);
     }
 }
 
@@ -92,7 +89,9 @@ fn subagent_tool_loop_operator_class_attaches() {
 
 #[test]
 fn carries_prompt_marker_interrupt_and_mid_turn_hold() {
-    assert!(carries_prompt_marker("[Request interrupted by user] merge them"));
+    assert!(carries_prompt_marker(
+        "[Request interrupted by user] merge them"
+    ));
     assert!(carries_prompt_marker(
         "  [Request interrupted by user for tool use]stop"
     ));
