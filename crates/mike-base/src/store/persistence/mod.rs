@@ -49,6 +49,7 @@ pub mod model_usage;
 pub mod new_session_hook;
 pub mod operator_turns;
 pub mod origin_backfill;
+pub mod placement_hold;
 pub mod pool;
 pub mod pool_classes;
 pub mod primary_activity;
@@ -68,6 +69,8 @@ pub mod request_lifecycle_close;
 pub mod request_record;
 pub mod request_record_insert;
 pub mod request_record_parts;
+#[cfg(test)]
+mod request_record_placement_db_tests;
 pub mod request_record_turn;
 pub mod request_snapshot;
 pub mod request_snapshot_prep;
@@ -163,6 +166,7 @@ pub use agent_dispatch_reads::AgentDispatchFilter;
 pub use capture_classification::{extract_system_blocks_from_body, session_prompt_content_sha256};
 #[cfg(any(test, feature = "test-seams"))]
 pub use id_resolvers::resolve_session_id;
+pub use placement_hold::{PLACEMENT_WAIT, PlacementWatch, Placing};
 pub use request_record::{HeldPolicy, Recorded, RecordedRow};
 pub use request_write::IdMode;
 pub use request_write::{RequestInsertOutcome, RowInsert};

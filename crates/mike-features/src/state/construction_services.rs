@@ -34,6 +34,7 @@ pub async fn seed_persistence(config: &ProxyConfig) -> anyhow::Result<Option<Per
         persist.set_new_session_hook(std::sync::Arc::new(
             crate::steerer::enrolment_hook::AutoSteererEnrolment,
         ));
+        persist.hold_unplaced_requests(crate::store::persistence::PLACEMENT_WAIT);
     }
     log_persistence_mode(persist.is_some());
     Ok(persist)

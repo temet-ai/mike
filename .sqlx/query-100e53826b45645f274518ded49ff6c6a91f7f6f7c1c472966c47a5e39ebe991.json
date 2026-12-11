@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE requests.requests AS placed SET project_id = $2\n          WHERE placed.session_id = $1 AND placed.project_id IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "100e53826b45645f274518ded49ff6c6a91f7f6f7c1c472966c47a5e39ebe991"
+}

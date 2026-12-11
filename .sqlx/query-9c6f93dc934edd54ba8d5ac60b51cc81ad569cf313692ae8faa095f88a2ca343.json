@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXTRACT(EPOCH FROM (s.first_seen + make_interval(secs => $2)\n                                         - clock_timestamp()))::float8 AS \"left!\",\n                      EXISTS (SELECT 1 FROM workspace.session_registrations r\n                               WHERE r.session_id = s.id) AS \"registered!\"\n                 FROM sessions.sessions s\n                WHERE s.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "left!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "registered!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "9c6f93dc934edd54ba8d5ac60b51cc81ad569cf313692ae8faa095f88a2ca343"
+}

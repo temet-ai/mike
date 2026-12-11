@@ -92,6 +92,7 @@ pub async fn register_session(
         ));
     }
     let cwd = body.cwd.as_str();
+    let placing = handle.placing_session(body.session_id);
 
     let location_project = resolve_location(handle, body.location_uuid).await?;
     refuse_other_projects_location(handle, body.session_id, location_project.as_ref()).await?;
@@ -145,6 +146,7 @@ pub async fn register_session(
         location_project,
     )
     .await?;
+    drop(placing);
 
     let busy_ids = state.in_flight.busy_session_ids();
     let (briefing, roster) = build_workspace_briefing(BriefingBuildRequest {

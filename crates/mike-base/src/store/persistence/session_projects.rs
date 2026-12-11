@@ -57,6 +57,31 @@ pub async fn repoint_requests(
     Ok(())
 }
 
+pub async fn repoint_placed_requests(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: i64,
+    project_id: i64,
+) -> Result<u64, sqlx::Error> {
+    let repointed = sqlx::query!(
+        "UPDATE requests.requests AS placed SET project_id = $2
+          WHERE placed.session_id = $1 AND placed.project_id IS DISTINCT FROM $2",
+        session_id,
+        project_id,
+    )
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if repointed > 0 {
+        tracing::info!(
+            session_id,
+            project_id,
+            rows = repointed,
+            "placement repointed request rows"
+        );
+    }
+    Ok(repointed)
+}
+
 pub async fn repoint_project_copies(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
