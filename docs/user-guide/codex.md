@@ -79,6 +79,13 @@ Codex versions without native queue support still receive mail on an eligible re
 
 Run `mike doctor` to check that mike is available. In the launched Codex session, send a harmless prompt, such as `Reply with CAPTURE OK without reading any files`. Open <http://localhost:9990>, find the session under **Sessions**, and open its capture list. Verify the prompt and reply there, including the exchange’s completion status. A launch ID or a successful Codex reply alone is not evidence that the exchange was saved.
 
+If you're checking capture across machines, use **Sessions** on a Mike instance
+connected to the same capture database. By default, Ask Kit questions that name
+Codex read the transcripts available on the machine running its sessions reader,
+not the Mike kit's shared capture. A missing Ask Kit result does not mean Mike
+missed the exchange. The Mike kit provides
+[all-machine history for Claude Code](https://github.com/temet-ai/ask-kit-mike/blob/25aea73ce1078b37aa0d9d22c0eca9aaaaba5c0b/ask-kit.toml#L53-L65).
+
 For compressed requests, Mike keeps the complete decoded payload and the original
 headers. It forwards the original bytes when no context is added; when Mike adds
 context, the outgoing decoded JSON is captured separately. If decoding fails, it
