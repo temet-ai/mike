@@ -133,6 +133,9 @@ impl SemanticWorker {
         cfg: &SemanticConfig,
         state: &mut LoopState,
     ) -> Result<EmbedderRow, SemanticError> {
+        if let Some(row) = check::gated_record(&self.persist, &self.embedding).await? {
+            return Ok(row);
+        }
         let snapshot = self.embedding.current_config();
         let changed = state.last_snapshot.as_ref() != Some(&snapshot_key(&snapshot));
         let due = changed || state.breaker_was_open || older_than(state.last_check, 24);

@@ -18,6 +18,7 @@ pub struct Probes {
     pub judge_backlog: bool,
     pub capture_gap: bool,
     pub database_load: bool,
+    pub vector_models: Option<super::vector_models::VectorModelsProbe>,
 }
 
 fn fact(id: &'static str, label: &'static str, now: DateTime<Utc>) -> Fact {
@@ -168,6 +169,10 @@ pub fn note(probes: &Probes, now: DateTime<Utc>) {
     let facts = [
         persistence(probes, outage.as_deref(), now),
         embedding(probes, now),
+        probes
+            .vector_models
+            .as_ref()
+            .and_then(|probe| super::vector_models::vector_models_fact(probe, now)),
     ];
     for found in facts.into_iter().flatten().chain(others(probes, now)) {
         local::note(found);

@@ -377,13 +377,16 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         project_id: i64,
         distance_threshold: f64,
+        model: &str,
     ) -> Result<Vec<CandidateLessonPair>, PersistError> {
+        let model = model.to_owned();
         crate::metrics::time_db("find_candidate_relation_pairs", async move {
             let rows = sqlx::query_file_as!(
                 CandidateLessonPair,
                 "src/store/persistence/lesson_relations/candidate_pairs.sql",
                 project_id,
-                distance_threshold
+                distance_threshold,
+                model
             )
             .fetch_all(&self.pool)
             .await?;

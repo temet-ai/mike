@@ -85,6 +85,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         embedding: &[f32],
         max_distance: f32,
         limit: i64,
+        embedding_model: &str,
     ) -> Result<Vec<NeighbourLesson>, PersistError> {
         crate::metrics::time_db("find_lesson_neighbours", async move {
             let literal = vector_to_text_literal(embedding);
@@ -97,6 +98,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                     WHERE l.project_id = $1
                       AND l.archived_at IS NULL
                       AND l.embedding IS NOT NULL
+                      AND l.embedding_model = $5
                       AND (l.embedding <=> $2::text::vector) <= $3
                       AND NOT EXISTS (
                           SELECT 1
@@ -110,6 +112,7 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 literal,
                 f64::from(max_distance),
                 limit,
+                embedding_model,
             )
             .fetch_all(&self.pool)
             .await?)

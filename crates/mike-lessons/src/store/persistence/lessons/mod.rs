@@ -7,6 +7,9 @@ pub mod injectable;
 pub mod maintenance_budget;
 #[cfg(test)]
 pub mod maintenance_budget_tests;
+#[cfg(test)]
+#[path = "other_model_tests.rs"]
+mod other_model_tests;
 pub mod outcomes;
 pub mod placement;
 pub mod placement_proposals;

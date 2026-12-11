@@ -5,6 +5,7 @@ pub mod floors;
 pub mod items;
 pub mod retrieval;
 pub mod tagging;
+pub mod vector_models;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -21,6 +22,7 @@ pub use tagging::{
     AnchorCandidateRow, AssignmentFilter, AssignmentRow, CorrectionForTagging, NewAssignment,
     ResidueRow,
 };
+pub use vector_models::VectorModelRow;
 
 pub fn parse_vector(text: &str) -> Vec<f32> {
     text.trim_matches(['[', ']'])

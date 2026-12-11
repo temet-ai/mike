@@ -15,12 +15,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                AND (l.embedding IS NULL OR l.embedding_model IS DISTINCT FROM $1)
                AND (l.expires_at IS NULL OR l.expires_at > NOW())
                AND stage.code IN ('daily', 'long_term')
-               AND NOT EXISTS (
-                   SELECT 1 FROM memory.lesson_relations r
-                   JOIN memory.lesson_relation_kinds k ON k.id = r.kind_id AND k.code = 'supersedes'
-                   JOIN memory.lesson_relation_statuses s ON s.id = r.status_id AND s.code = 'confirmed'
-                   WHERE r.to_lesson_id = l.id
-               )
              ORDER BY l.id LIMIT $3",
             model,
             after_id,

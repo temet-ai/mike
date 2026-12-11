@@ -16,6 +16,7 @@ pub mod state_section;
 pub mod stored;
 #[cfg(test)]
 pub mod unrecorded_captures_tests;
+pub mod vector_models;
 
 pub use dto::*;
 pub use probe::ProbeState;
@@ -162,7 +163,7 @@ fn probes_of(
         persistence: Some(persistence.reachable_state),
         capture_stalled: persistence.capture_stalled,
         capture_fix: persistence.fix.clone(),
-        embedding_available: state.embedding_service().is_available(),
+        embedding_available: state.embedding_service().is_enabled(),
         embedding: Some(embedding.reachable_state),
         embedding_url: embedding.url.clone(),
         llm_failures: llm.consecutive_failures,
@@ -170,6 +171,16 @@ fn probes_of(
         judge_backlog: judge.backlog_alarm,
         capture_gap: capture_gap.alarm,
         database_load: false,
+        vector_models: Some(vector_models_probe(state)),
+    }
+}
+
+fn vector_models_probe(state: &AppState) -> vector_models::VectorModelsProbe {
+    let embedding = state.embedding_service();
+    vector_models::VectorModelsProbe {
+        enabled: embedding.is_enabled(),
+        status: embedding.record_status(),
+        report: state.knowledge_state().semantic().load().record.clone(),
     }
 }
 

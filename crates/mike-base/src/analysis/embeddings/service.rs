@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use super::egress::{ALLOW_REMOTE_SETTING, permit};
+use super::record_gate::{GateState, RecordStatus, VerifiedRecord};
 use super::{DEFAULT_DIM, EmbedError, EmbeddingConfig, HTTP_TIMEOUT, prefixes_for};
 
 #[derive(Serialize)]
@@ -30,6 +31,7 @@ pub struct EmbeddingService {
 
 struct Inner {
     config: RwLock<EmbeddingConfig>,
+    gate: RwLock<GateState>,
     client: reqwest::Client,
     attributed_rss_bytes: AtomicU64,
 }
@@ -52,6 +54,7 @@ impl EmbeddingService {
         Self {
             inner: Arc::new(Inner {
                 config: RwLock::new(config.clone()),
+                gate: RwLock::new(GateState::Unattached),
                 client,
                 attributed_rss_bytes: AtomicU64::new(0),
             }),
@@ -64,6 +67,47 @@ impl EmbeddingService {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    fn gate_state(&self) -> GateState {
+        self.inner
+            .gate
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn set_gate(&self, next: GateState) {
+        *self.inner.gate.write().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+
+    pub fn attach_record_gate(&self) {
+        let mut gate = self.inner.gate.write().unwrap_or_else(|e| e.into_inner());
+        if *gate == GateState::Unattached {
+            *gate = GateState::Unchecked;
+        }
+    }
+
+    pub fn record_verified(&self, record: VerifiedRecord) {
+        self.set_gate(GateState::Verified(record));
+    }
+
+    pub fn record_refused(&self, reason: String) {
+        self.set_gate(GateState::OffRecord(reason));
+    }
+
+    pub fn record_status(&self) -> RecordStatus {
+        self.gate_state().status(&self.snapshot_config())
+    }
+
+    fn open_for(&self, config: &EmbeddingConfig) -> Result<(), EmbedError> {
+        if !config.enabled {
+            return Err(EmbedError::Disabled);
+        }
+        match self.gate_state().status(config).blocked_reason() {
+            Some(reason) => Err(EmbedError::OffRecord(reason)),
+            None => Ok(()),
+        }
     }
 
     pub fn apply_setting(&self, key: &str, value: &serde_json::Value) -> bool {
@@ -127,8 +171,12 @@ impl EmbeddingService {
         self.snapshot_config()
     }
 
-    pub fn is_available(&self) -> bool {
+    pub fn is_enabled(&self) -> bool {
         self.snapshot_config().enabled
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.open_for(&self.snapshot_config()).is_ok()
     }
 
     pub fn model_name(&self) -> String {
@@ -140,7 +188,10 @@ impl EmbeddingService {
     }
 
     pub fn dim(&self) -> usize {
-        DEFAULT_DIM
+        match self.record_status() {
+            RecordStatus::Verified(record) => record.dim,
+            _ => DEFAULT_DIM,
+        }
     }
 
     pub fn chunk_max_chars(&self) -> usize {
@@ -193,9 +244,27 @@ impl EmbeddingService {
         allow: impl Fn(&EmbeddingConfig) -> bool,
     ) -> Result<(EmbeddingConfig, Vec<Vec<f32>>), EmbedError> {
         let config = self.snapshot_config();
+        self.open_for(&config)?;
+        self.embed_prefixed(config, texts, allow).await
+    }
+
+    pub async fn embed_canaries(
+        &self,
+        texts: &[String],
+    ) -> Result<(EmbeddingConfig, Vec<Vec<f32>>), EmbedError> {
+        let config = self.snapshot_config();
         if !config.enabled {
             return Err(EmbedError::Disabled);
         }
+        self.embed_prefixed(config, texts, |_| true).await
+    }
+
+    async fn embed_prefixed(
+        &self,
+        config: EmbeddingConfig,
+        texts: &[String],
+        allow: impl Fn(&EmbeddingConfig) -> bool,
+    ) -> Result<(EmbeddingConfig, Vec<Vec<f32>>), EmbedError> {
         if !allow(&config) {
             return Err(EmbedError::Refused(config.url.clone()));
         }
@@ -216,9 +285,7 @@ impl EmbeddingService {
 
     pub async fn embed_batch(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
         let config = self.snapshot_config();
-        if !config.enabled {
-            return Err(EmbedError::Disabled);
-        }
+        self.open_for(&config)?;
         if texts.is_empty() {
             return Ok(Vec::new());
         }

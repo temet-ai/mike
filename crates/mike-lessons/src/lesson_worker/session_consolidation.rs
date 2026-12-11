@@ -1,5 +1,6 @@
 use crate::analysis::{EmbedError, EmbeddingService};
 use crate::store::persistence::consolidation_audit::ConsolidationActionRecord;
+use crate::store::persistence::lessons::reads::SimilarLessonsQuery;
 use crate::store::persistence::lessons::{LessonRow, SimilarLesson};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 use crate::store::persistence::{PersistError, PersistHandle};
@@ -325,7 +326,14 @@ async fn find_neighbours(
 ) -> Option<Vec<SimilarLesson>> {
     match persist
         .lessons()
-        .find_similar_lessons(ctx.project_id, vec, lesson.agent_id, 3, lesson.id)
+        .find_similar_lessons(SimilarLessonsQuery {
+            project_id: ctx.project_id,
+            embedding: vec,
+            embedding_model: &ctx.model_name,
+            agent_id: lesson.agent_id,
+            limit: 3,
+            exclude_id: lesson.id,
+        })
         .await
     {
         Ok(n) => Some(n),

@@ -2,6 +2,16 @@ use super::{LessonCandidateRow, LessonRow, SimilarLesson};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::operator_turns::vector_to_text_literal;
 
+#[derive(Debug, Clone, Copy)]
+pub struct SimilarLessonsQuery<'a> {
+    pub project_id: i64,
+    pub embedding: &'a [f32],
+    pub embedding_model: &'a str,
+    pub agent_id: Option<i64>,
+    pub limit: i64,
+    pub exclude_id: i64,
+}
+
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     pub async fn list_active_lessons(
         self,
@@ -107,14 +117,18 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
 
     pub async fn find_similar_lessons(
         self,
-        project_id: i64,
-        query_embedding: &[f32],
-        agent_id: Option<i64>,
-        limit: i64,
-        exclude_id: i64,
+        query: SimilarLessonsQuery<'_>,
     ) -> Result<Vec<SimilarLesson>, PersistError> {
+        let SimilarLessonsQuery {
+            project_id,
+            embedding,
+            embedding_model,
+            agent_id,
+            limit,
+            exclude_id,
+        } = query;
         crate::metrics::time_db("find_similar_lessons", async move {
-            let vec_literal = vector_to_text_literal(query_embedding);
+            let vec_literal = vector_to_text_literal(embedding);
             let rows = match agent_id {
                 Some(agent_id) => {
                     sqlx::query_as!(
@@ -126,12 +140,14 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                             WHERE l.project_id = $1
                               AND l.embedding IS NOT NULL
                               AND l.id <> $3
-                              AND (l.agent_id IS NULL OR l.agent_id = $4)
+                              AND l.embedding_model = $4
+                              AND (l.agent_id IS NULL OR l.agent_id = $5)
                             ORDER BY l.embedding <=> $2::text::vector
-                            LIMIT $5"#,
+                            LIMIT $6"#,
                         project_id,
                         vec_literal,
                         exclude_id,
+                        embedding_model,
                         agent_id,
                         limit,
                     )
@@ -148,11 +164,13 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                             WHERE l.project_id = $1
                               AND l.embedding IS NOT NULL
                               AND l.id <> $3
+                              AND l.embedding_model = $4
                             ORDER BY l.embedding <=> $2::text::vector
-                            LIMIT $4"#,
+                            LIMIT $5"#,
                         project_id,
                         vec_literal,
                         exclude_id,
+                        embedding_model,
                         limit,
                     )
                     .fetch_all(&self.pool)

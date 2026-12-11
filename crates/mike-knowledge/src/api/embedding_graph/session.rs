@@ -267,7 +267,7 @@ pub async fn get_session_embedding_graph(
         handle,
         session_uuid,
         &id,
-        state.embedding_service().is_available(),
+        state.embedding_service().is_enabled(),
     )
     .await?;
 

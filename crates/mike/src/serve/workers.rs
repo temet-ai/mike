@@ -18,6 +18,8 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::knowledge_scan::spawn_knowledge_scan(&state.knowledge_state());
 
+    crate::semantic::spawn_record_worker(&state.knowledge_state());
+
     crate::semantic::spawn_semantic_worker(&state.knowledge_state());
 
     crate::judge_worker::spawn_judge_worker(state);

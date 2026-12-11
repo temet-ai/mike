@@ -47,6 +47,7 @@ pub struct ExecuteArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum EmbeddersCommand {
     Verify(VerifyArgs),
+    Adopt(ExecuteArgs),
 }
 
 #[derive(Debug, Clone, Args)]
@@ -277,6 +278,20 @@ async fn prune(c: &SemanticCli, a: &PruneArgs) -> Result<()> {
     }
 }
 
+async fn adopt(c: &SemanticCli, execute: bool) -> Result<()> {
+    let current = c.persist.knowledge().current_semantic_embedder().await?;
+    if !execute {
+        let config = c.embedding.current_config();
+        return print(&serde_json::json!({
+            "dry_run": true,
+            "record": current,
+            "would_adopt": { "model": config.model, "url": config.url, "chunk_max_chars": config.chunk_max_chars },
+        }));
+    }
+    let (_, row) = crate::semantic::check::adopt_record(&c.persist, &c.embedding).await?;
+    print(&serde_json::json!({ "dry_run": false, "retired": current, "record": row }))
+}
+
 pub(super) async fn run(cmd: SemanticCommand, cli: CliOverrides) -> Result<()> {
     let write = matches!(
         &cmd,
@@ -289,6 +304,7 @@ pub(super) async fn run(cmd: SemanticCommand, cli: CliOverrides) -> Result<()> {
                 execute: true,
                 ..
             }))
+            | SemanticCommand::Embedders(EmbeddersCommand::Adopt(ExecuteArgs { execute: true }))
             | SemanticCommand::Floors(_)
             | SemanticCommand::Prune(PruneArgs { execute: true, .. })
             | SemanticCommand::Group(ExecuteArgs { execute: true })
@@ -307,6 +323,7 @@ pub(super) async fn run(cmd: SemanticCommand, cli: CliOverrides) -> Result<()> {
             .await?;
             print(&report)
         }
+        SemanticCommand::Embedders(EmbeddersCommand::Adopt(a)) => adopt(&c, a.execute).await,
         SemanticCommand::Floors(f) => floors(&c, f).await,
         SemanticCommand::Prune(a) => prune(&c, a).await,
         other => super::semantic_backtest::run(&c, other).await,

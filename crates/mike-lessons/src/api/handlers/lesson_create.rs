@@ -188,6 +188,7 @@ async fn near_lessons(
             &vector,
             crate::lesson_proposer::relate::NEIGHBOUR_MAX_DISTANCE,
             crate::lesson_proposer::relate::NEIGHBOUR_LIMIT,
+            &embedding.model_name(),
         )
         .await
         .unwrap_or_default();

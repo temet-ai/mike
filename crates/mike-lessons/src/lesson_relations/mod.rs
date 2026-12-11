@@ -1,3 +1,4 @@
+use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 pub mod evidence;
 
@@ -133,10 +134,34 @@ pub struct DetectionReport {
     pub relations: Vec<DetectedRelation>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct CandidateScope<'a> {
+    pub model: &'a str,
+    pub distance_threshold: f64,
+}
+
 pub async fn run_detection(
     persist: &crate::store::persistence::PersistHandle,
     judge: &impl RelationJudge,
     distance_threshold: f64,
+    project_ids: &[i64],
+    dry_run: bool,
+    already_handled: &[(i64, i64)],
+) -> Result<DetectionReport, LessonRelationsError> {
+    let Some(embedder) = persist.knowledge().current_semantic_embedder().await? else {
+        return Ok(DetectionReport::default());
+    };
+    let scope = CandidateScope {
+        model: &embedder.model,
+        distance_threshold,
+    };
+    run_detection_on_model(persist, judge, scope, project_ids, dry_run, already_handled).await
+}
+
+pub async fn run_detection_on_model(
+    persist: &crate::store::persistence::PersistHandle,
+    judge: &impl RelationJudge,
+    scope: CandidateScope<'_>,
     project_ids: &[i64],
     dry_run: bool,
     already_handled: &[(i64, i64)],
@@ -152,7 +177,7 @@ pub async fn run_detection(
         }
         let pairs = persist
             .lessons()
-            .find_candidate_relation_pairs(project_id, distance_threshold)
+            .find_candidate_relation_pairs(project_id, scope.distance_threshold, scope.model)
             .await?;
         let pairs: Vec<_> = pairs
             .into_iter()

@@ -1,0 +1,86 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT table_name AS \"table_name!\", record_model AS \"record_model!\",\n                          record_since AS \"record_since!\", rows_total AS \"rows_total!\",\n                          rows_other_model AS \"rows_other_model!\", rows_owed AS \"rows_owed!\"\n                     FROM state.vector_models\n                    ORDER BY table_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "table_name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "table_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "record_model!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "record_model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "record_since!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "record_since"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "rows_total!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "rows_total"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "rows_other_model!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "rows_other_model"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "rows_owed!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.vector_models",
+            "name": "rows_owed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "273b13f978cb4ec3e94b188b5cbf4b8ef9b80096db0b47a27db3b20ab211c3d2"
+}

@@ -60,7 +60,7 @@ pub async fn probe_embedding_url(
 }
 
 pub async fn probe_embedding(embedding_service: &EmbeddingService, limit: Duration) -> ProbeState {
-    if !embedding_service.is_available() {
+    if !embedding_service.is_enabled() {
         return ProbeState::NotConfigured;
     }
     probe_embedding_url(embedding_service, limit).await

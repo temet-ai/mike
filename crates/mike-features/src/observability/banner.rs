@@ -24,7 +24,7 @@ pub async fn emit_startup_banner(state: &AppState) {
     };
 
     let embedding = state.embedding_service();
-    let embedding_enabled = embedding.is_available();
+    let embedding_enabled = embedding.is_enabled();
     let embedding_model = embedding.model_name();
     let embedding_rss_bytes = embedding.attributed_rss_bytes();
     let embedding_warm = embedding_rss_bytes > 0;

@@ -3,6 +3,7 @@ use sqlx::postgres::PgPoolOptions;
 
 use mike::store::persistence::PersistHandle;
 use mike::store::persistence::lessons::NewLessonWrite;
+use mike::store::persistence::lessons::reads::SimilarLessonsQuery;
 use mike::store::persistence::test_support;
 
 use crate::store::support::unit_vec;
@@ -79,7 +80,14 @@ async fn claim_promote_find_archive_consolidation_chain() -> anyhow::Result<()> 
     near[1] = 0.0447;
     let neighbours = handle
         .lessons()
-        .find_similar_lessons(project_id, &near, None, 5, raw_b.id)
+        .find_similar_lessons(SimilarLessonsQuery {
+            project_id,
+            embedding: &near,
+            embedding_model: "bge-small-en-v1.5",
+            agent_id: None,
+            limit: 5,
+            exclude_id: raw_b.id,
+        })
         .await?;
     assert!(
         !neighbours.is_empty(),
