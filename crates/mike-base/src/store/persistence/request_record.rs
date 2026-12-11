@@ -132,9 +132,7 @@ impl PersistHandle {
         let mut tx = self.pool.begin().await?;
         let admission = resolve_capture_session_and_project(&mut tx, req, sighting).await?;
         if held == HeldPolicy::Hold
-            && let Some(until) = self
-                .placement_wait(&mut tx, &req.session_id, &admission)
-                .await?
+            && let Some(until) = self.placement_wait(&mut tx, req, &admission).await?
         {
             tx.commit().await?;
             return Ok(Recorded::HeldForPlacement(until));

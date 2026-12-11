@@ -34,6 +34,10 @@ async fn finished(
     predecessor: Option<RequestId>,
 ) -> anyhow::Result<RequestId> {
     let mut req = make_test_request(None, session);
+    req.request_headers.push((
+        "user-agent".to_string(),
+        "claude-cli/2.1.337 (external, cli)".to_string(),
+    ));
     let is_new = held.store.read().await.session_is_new(session);
     let id = RequestStore::capture_request_stub(&held.store, &mut req, is_new).await;
     req.thread = predecessor.map(|predecessor| ThreadLink {

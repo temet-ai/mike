@@ -8,8 +8,15 @@ use uuid::Uuid;
 
 use super::session_tree::Admission;
 use super::{PersistError, PersistHandle};
+use crate::extract::request::entrypoint::CLAUDE_CODE_CLIENT;
+use crate::session_state::FirstSight;
+use crate::store::models::InterceptedRequest;
 
 pub const PLACEMENT_WAIT: Duration = Duration::from_secs(60);
+
+fn registers_its_sessions(req: &InterceptedRequest) -> bool {
+    FirstSight::of_request(req).client.as_deref() == Some(CLAUDE_CODE_CLIENT)
+}
 
 #[derive(Default)]
 struct Signal {
@@ -126,13 +133,13 @@ impl PersistHandle {
     pub(super) async fn placement_wait(
         &self,
         conn: &mut PgConnection,
-        session: &str,
+        req: &InterceptedRequest,
         admission: &Admission,
     ) -> Result<Option<Instant>, PersistError> {
         let Some(wait) = self.unplaced_request_wait() else {
             return Ok(None);
         };
-        if admission.resolution != "unresolved" {
+        if admission.resolution != "unresolved" || !registers_its_sessions(req) {
             return Ok(None);
         }
         let row = sqlx::query!(
@@ -150,7 +157,8 @@ impl PersistHandle {
         let Some(row) = row.filter(|row| row.left > 0.0) else {
             return Ok(None);
         };
-        let placing = session
+        let placing = req
+            .session_id
             .parse::<Uuid>()
             .is_ok_and(|uuid| self.placement_signals().is_placing(uuid));
         if row.registered && !placing {

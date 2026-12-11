@@ -34,7 +34,24 @@ async fn opened(fx: &Fixture, session: Uuid) -> anyhow::Result<InterceptedReques
     fx.handle.hold_request_row(id);
     let mut req = make_test_request(Some(id), &session.to_string());
     req.completed_at = Some(chrono::Utc::now());
+    req.request_headers.push((
+        "user-agent".to_string(),
+        "claude-cli/2.1.337 (external, cli)".to_string(),
+    ));
     Ok(req)
+}
+
+#[tokio::test]
+async fn record_request_other_client_writes_unplaced_session_now() -> anyhow::Result<()> {
+    let fx = holding_fixture().await?;
+    let mut req = opened(&fx, Uuid::new_v4()).await?;
+    req.request_headers.clear();
+
+    let recorded = fx.handle.record_request(&req, HeldPolicy::Hold).await?;
+
+    assert!(matches!(recorded, Recorded::Written(_)), "{recorded:?}");
+    assert_eq!(row_project(&fx, &req).await?, Some(fx.sentinel));
+    Ok(())
 }
 
 async fn row_project(fx: &Fixture, req: &InterceptedRequest) -> anyhow::Result<Option<i64>> {
