@@ -29,6 +29,7 @@ fn snapshot(ids: [i64; 2]) -> LessonSnapshot {
         revision: 1,
         route: LessonRoute::Injection,
         source_session: None,
+        audience: Some(crate::lesson_cache::LessonAudience::Any),
     };
     LessonSnapshot {
         by_project: HashMap::from([(

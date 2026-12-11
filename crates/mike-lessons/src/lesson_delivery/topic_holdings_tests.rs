@@ -152,11 +152,24 @@ fn topic_not_given_twice_in_one_context() {
     let snapshot = snapshot();
     let session = uuid::Uuid::new_v4().to_string();
     compacted(&session, 1, Utc::now() - Duration::hours(1));
-    let first = catalog_for_prompt(&snapshot, &session, Some(PROJECT), "deploy the release");
+    let first = catalog_for_prompt(
+        &snapshot,
+        &session,
+        Some(PROJECT),
+        "deploy the release",
+        crate::lesson_cache::SessionAudience::Operator,
+    );
     assert_eq!(first, ["deploy"]);
     hold_carried(&snapshot, &session, &mod_body());
     assert!(
-        catalog_for_prompt(&snapshot, &session, Some(PROJECT), "deploy the release").is_empty()
+        catalog_for_prompt(
+            &snapshot,
+            &session,
+            Some(PROJECT),
+            "deploy the release",
+            crate::lesson_cache::SessionAudience::Operator
+        )
+        .is_empty()
     );
 }
 
@@ -167,11 +180,24 @@ fn topic_given_again_after_compaction() {
     compacted(&session, 1, Utc::now() - Duration::hours(1));
     hold_carried(&snapshot, &session, &mod_body());
     assert!(
-        catalog_for_prompt(&snapshot, &session, Some(PROJECT), "deploy the release").is_empty()
+        catalog_for_prompt(
+            &snapshot,
+            &session,
+            Some(PROJECT),
+            "deploy the release",
+            crate::lesson_cache::SessionAudience::Operator
+        )
+        .is_empty()
     );
     compacted(&session, 2, Utc::now() + Duration::seconds(1));
     assert_eq!(
-        catalog_for_prompt(&snapshot, &session, Some(PROJECT), "deploy the release"),
+        catalog_for_prompt(
+            &snapshot,
+            &session,
+            Some(PROJECT),
+            "deploy the release",
+            crate::lesson_cache::SessionAudience::Operator
+        ),
         ["deploy"]
     );
 }
@@ -287,7 +313,13 @@ async fn client_placed_topics_suppressed_after_switch_to_proxy() -> anyhow::Resu
     assert!(restored.holds_topic(&session, "deploy") && restored.holds_topic(&session, "tests"));
     compacted(&session, 9, Utc::now() + Duration::seconds(1));
     assert!(!restored.holds_topic(&session, "deploy"));
-    let mut again = catalog_for_prompt(&snapshot, &session, Some(PROJECT), "deploy and run tests");
+    let mut again = catalog_for_prompt(
+        &snapshot,
+        &session,
+        Some(PROJECT),
+        "deploy and run tests",
+        crate::lesson_cache::SessionAudience::Operator,
+    );
     again.sort();
     assert_eq!(again, ["deploy", "tests"]);
     Ok(())
@@ -297,7 +329,14 @@ fn assert_topics_held(snapshot: &LessonSnapshot, session: &str) {
     let holdings = snapshot.relevance.holdings();
     assert!(holdings.holds_topic(session, "deploy") && holdings.holds_topic(session, "tests"));
     assert!(
-        catalog_for_prompt(snapshot, session, Some(PROJECT), "deploy and run tests").is_empty()
+        catalog_for_prompt(
+            snapshot,
+            session,
+            Some(PROJECT),
+            "deploy and run tests",
+            crate::lesson_cache::SessionAudience::Operator
+        )
+        .is_empty()
     );
     let lessons: Vec<_> = snapshot.for_project(Some(PROJECT)).iter().collect();
     let proxy = build_session_lesson_reminder_text(session, &lessons, snapshot, true);

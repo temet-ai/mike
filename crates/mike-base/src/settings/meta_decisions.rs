@@ -110,6 +110,11 @@ points![
         "Jev decides how a proposed lesson relates to its nearest existing lessons."
     ),
     (
+        "lesson_audience",
+        "Lesson audience",
+        "Jev decides whether a lesson is for the session a person works in or for any session."
+    ),
+    (
         "topic_merge",
         "Topic merge",
         "Jev decides whether two topics cover the same area of work."
@@ -292,8 +297,9 @@ pub fn area(point: &str) -> &'static str {
         | "supply_verdict"
         | "label_prelabel" => "judges",
         "lesson_supply" | "thread_pick" | "recall_topic" | "lesson_shape" | "topic_assign"
-        | "lesson_relation" | "lesson_relate" | "topic_merge" | "semantic_tag" | "search_grade"
-        | "repeats_group" | "skill_trigger" | "proposal_order" => "memory and lessons",
+        | "lesson_relation" | "lesson_relate" | "lesson_audience" | "topic_merge"
+        | "semantic_tag" | "search_grade" | "repeats_group" | "skill_trigger"
+        | "proposal_order" => "memory and lessons",
         "text_origin" | "probe_session" | "directive" => "capture",
         p if p.starts_with("fleet_") => "fleet",
         _ => "launch, mail and tools",

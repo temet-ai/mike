@@ -3,6 +3,7 @@ use bytes::Bytes;
 use crate::extract::request::TurnOrigin;
 use crate::features_settings::RemindersOverlay;
 use crate::held_blocks::BlockKey;
+use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::spawn_record_holdings;
 use crate::lesson_delivery::supply_tally::spawn_record_supply;
 use crate::pipeline::{RequestStage, StageBody, StageContext, is_session_own_lane};
@@ -128,6 +129,8 @@ impl RequestStage for SessionLessonsStage {
             .decider(crate::reminders::supply_floor::POINT)
             .map(crate::llm::decisions::point::Decider::inline);
         let captured = captured_prompts(ctx, QUERY_PROMPTS).await;
+        let audience =
+            audience::of_session(ctx.state.persist(), ctx.session_id, Some(ctx.cwd)).await;
         let counted = apply_session_lessons_counted(
             SessionLessonsRequest {
                 body_bytes: body.body(),
@@ -140,6 +143,7 @@ impl RequestStage for SessionLessonsStage {
                 recall_injector_enabled: ctx.session_toggles.recall_injector,
                 request_id: ctx.request_id,
                 push_deps: &push_deps,
+                audience,
             },
             &captured,
             floor.as_ref(),

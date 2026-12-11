@@ -29,6 +29,7 @@ async fn apply_session_lessons_no_op_when_inject_lessons_false() -> anyhow::Resu
         recall_injector_enabled: false,
         request_id: RequestId::next(),
         push_deps: &noop_push_deps(),
+        audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .await;
     match outcome {
@@ -64,6 +65,7 @@ async fn apply_session_lessons_no_op_when_the_session_has_no_project() -> anyhow
         recall_injector_enabled: false,
         request_id: RequestId::next(),
         push_deps: &noop_push_deps(),
+        audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .await;
     match outcome {
@@ -102,6 +104,7 @@ async fn apply_session_lessons_no_op_on_tool_loop_continuation() -> anyhow::Resu
         recall_injector_enabled: false,
         request_id: RequestId::next(),
         push_deps: &noop_push_deps(),
+        audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .await;
     match outcome {
@@ -146,6 +149,7 @@ async fn apply_session_lessons_no_op_on_non_primary_turn() -> anyhow::Result<()>
             recall_injector_enabled: false,
             request_id: RequestId::next(),
             push_deps: &noop_push_deps(),
+            audience: crate::lesson_cache::SessionAudience::Operator,
         })
         .await;
         match outcome {
@@ -197,6 +201,7 @@ async fn apply_session_lessons_injects_from_snapshot_on_first_request() -> anyho
         recall_injector_enabled: false,
         request_id: RequestId::next(),
         push_deps: &noop_push_deps(),
+        audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .await;
     match outcome {
@@ -251,6 +256,7 @@ async fn injected_ids(snap: &LessonSnapshot, session_id: &str) -> anyhow::Result
             recall_injector_enabled: false,
             request_id: RequestId::next(),
             push_deps: &noop_push_deps(),
+            audience: crate::lesson_cache::SessionAudience::Operator,
         },
         &[],
         None,

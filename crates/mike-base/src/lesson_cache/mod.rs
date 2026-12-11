@@ -12,5 +12,5 @@ pub use keeper::{
     ThreadLog,
 };
 pub use marks::{ChangeMark, LessonOutcome};
-pub use relevance::LessonRelevance;
-pub use snapshot::{InjectableLesson, LessonCache, LessonRoute, LessonSnapshot};
+pub use relevance::{Ask, LessonRelevance, SessionAudience};
+pub use snapshot::{InjectableLesson, LessonAudience, LessonCache, LessonRoute, LessonSnapshot};

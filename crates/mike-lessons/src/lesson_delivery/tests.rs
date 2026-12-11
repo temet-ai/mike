@@ -217,6 +217,7 @@ fn request<'a>(snapshot: &'a LessonSnapshot, held: &'a [i64]) -> PromptLessons<'
         held_tags: &[],
         limit: 5,
         content_only: false,
+        audience: crate::lesson_cache::SessionAudience::Operator,
     }
 }
 
@@ -265,7 +266,13 @@ fn relevant_installed_procedure_is_offered_without_claiming_content_delivery() -
             ("CSS animation timing", Some("motion"), true),
         ],
     );
-    let topics = catalog_for_prompt(&snapshot, "s1", Some(1), "review database migration");
+    let topics = catalog_for_prompt(
+        &snapshot,
+        "s1",
+        Some(1),
+        "review database migration",
+        crate::lesson_cache::SessionAudience::Operator,
+    );
     assert_eq!(topics, ["database-migrations"]);
     Ok(())
 }
@@ -276,7 +283,16 @@ fn a_prompt_matching_no_topic_names_none() {
         1,
         vec![("CSS animation timing", Some("motion"), true)],
     );
-    assert!(catalog_for_prompt(&snapshot, "s1", Some(1), "rename the config field").is_empty());
+    assert!(
+        catalog_for_prompt(
+            &snapshot,
+            "s1",
+            Some(1),
+            "rename the config field",
+            crate::lesson_cache::SessionAudience::Operator
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -305,6 +321,7 @@ fn lessons_the_client_holds_are_not_sent_again() {
 fn topiced_request(snapshot: &LessonSnapshot) -> PromptLessons<'_> {
     PromptLessons {
         content_only: true,
+        audience: crate::lesson_cache::SessionAudience::Operator,
         ..request(snapshot, &[])
     }
 }

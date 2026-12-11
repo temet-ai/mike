@@ -11,11 +11,12 @@ pub enum SessionKind {
     WrightEngineer,
     Codex,
     Agy,
+    Stage,
     Unknown,
 }
 
 impl SessionKind {
-    pub const ALL: [SessionKind; 11] = [
+    pub const ALL: [SessionKind; 12] = [
         SessionKind::Interactive,
         SessionKind::Print,
         SessionKind::AskKit,
@@ -26,6 +27,7 @@ impl SessionKind {
         SessionKind::WrightEngineer,
         SessionKind::Codex,
         SessionKind::Agy,
+        SessionKind::Stage,
         SessionKind::Unknown,
     ];
 
@@ -41,6 +43,7 @@ impl SessionKind {
             SessionKind::WrightEngineer => "wright_engineer",
             SessionKind::Codex => "codex",
             SessionKind::Agy => "agy",
+            SessionKind::Stage => "stage",
             SessionKind::Unknown => "unknown",
         }
     }
@@ -51,7 +54,7 @@ impl SessionKind {
 
     pub fn class_code(self) -> &'static str {
         match self {
-            SessionKind::Interactive | SessionKind::Unknown => "operator",
+            SessionKind::Interactive | SessionKind::Stage | SessionKind::Unknown => "operator",
             SessionKind::Print
             | SessionKind::AskKit
             | SessionKind::WrightEngineer
@@ -72,6 +75,7 @@ pub enum KindRule {
     Wright,
     Codex,
     AskKitCwd,
+    StageCwd,
     EntrypointSdk,
     Path,
     Probe,
@@ -86,11 +90,12 @@ pub enum KindRule {
 }
 
 impl KindRule {
-    pub const ALL: [KindRule; 15] = [
+    pub const ALL: [KindRule; 16] = [
         KindRule::LaunchSeat,
         KindRule::Wright,
         KindRule::Codex,
         KindRule::AskKitCwd,
+        KindRule::StageCwd,
         KindRule::EntrypointSdk,
         KindRule::Path,
         KindRule::Probe,
@@ -110,6 +115,7 @@ impl KindRule {
             KindRule::Wright => "wright",
             KindRule::Codex => "codex",
             KindRule::AskKitCwd => "ask_kit_cwd",
+            KindRule::StageCwd => "stage_cwd",
             KindRule::EntrypointSdk => "entrypoint_sdk",
             KindRule::Path => "path",
             KindRule::Probe => "probe",
@@ -133,7 +139,7 @@ impl KindRule {
             KindRule::LaunchSeat => 13,
             KindRule::Wright => 12,
             KindRule::Codex => 11,
-            KindRule::AskKitCwd => 10,
+            KindRule::AskKitCwd | KindRule::StageCwd => 10,
             KindRule::EntrypointSdk => 9,
             KindRule::Path => 8,
             KindRule::Probe | KindRule::JevProbe | KindRule::ProbeRejected => 7,
@@ -262,6 +268,40 @@ pub fn is_ask_kit_cwd(cwd: &str) -> bool {
         .any(|segment| cwd.contains(segment))
 }
 
+pub const STAGE_CWD_SEGMENTS: [&str; 2] = ["/.temet/worktrees/", "/.claude/worktrees/readers/"];
+
+const TEMET_WORK_STATE_FOLDERS: [&str; 2] = ["/state/worktrees/", "/state/readers/"];
+
+const ISSUE_FOLDER_PREFIX: &str = "/.claude/worktrees/issue-";
+
+pub fn is_stage_cwd(cwd: &str) -> bool {
+    let cwd = format!("{}/", cwd.trim_end_matches('/'));
+    STAGE_CWD_SEGMENTS
+        .iter()
+        .any(|segment| cwd.contains(segment))
+        || is_temet_work_state_folder(&cwd)
+        || is_issue_folder(&cwd)
+}
+
+fn is_temet_work_state_folder(cwd: &str) -> bool {
+    TEMET_WORK_STATE_FOLDERS.iter().any(|folder| {
+        cwd.match_indices(folder).any(|(at, _)| {
+            cwd[..at]
+                .rsplit('/')
+                .next()
+                .is_some_and(|parent| parent.starts_with("temet-work"))
+        })
+    })
+}
+
+fn is_issue_folder(cwd: &str) -> bool {
+    cwd.match_indices(ISSUE_FOLDER_PREFIX).any(|(at, _)| {
+        let rest = &cwd[at + ISSUE_FOLDER_PREFIX.len()..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with('/')
+    })
+}
+
 pub fn is_transient_path(cwd: &str) -> bool {
     cwd.starts_with("/tmp/") || cwd.contains("/scratchpad")
 }
@@ -297,6 +337,9 @@ fn above_probe(evidence: &KindEvidence) -> Option<(SessionKind, KindRule)> {
     let cwd = evidence.cwd.as_deref().unwrap_or_default();
     if is_ask_kit_cwd(cwd) {
         return Some((SessionKind::AskKit, KindRule::AskKitCwd));
+    }
+    if is_stage_cwd(cwd) {
+        return Some((SessionKind::Stage, KindRule::StageCwd));
     }
     if evidence.entrypoint == Some(Entrypoint::Sdk) {
         return Some((SessionKind::Print, KindRule::EntrypointSdk));

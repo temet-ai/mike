@@ -54,6 +54,29 @@ impl LessonRoute {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LessonAudience {
+    Operator,
+    Any,
+}
+
+impl LessonAudience {
+    pub fn from_code(code: Option<&str>) -> Option<Self> {
+        match code {
+            Some("operator") => Some(Self::Operator),
+            Some("any") => Some(Self::Any),
+            _ => None,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Any => "any",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct InjectableLesson {
     pub id: i64,
@@ -64,6 +87,7 @@ pub struct InjectableLesson {
     pub revision: i32,
     pub route: LessonRoute,
     pub source_session: Option<String>,
+    pub audience: Option<LessonAudience>,
 }
 
 impl InjectableLesson {
@@ -162,6 +186,7 @@ impl LessonSnapshot {
                             revision: 1,
                             route: LessonRoute::Injection,
                             source_session: None,
+                            audience: Some(LessonAudience::Any),
                         }
                     })
                     .collect();
@@ -193,6 +218,7 @@ impl LessonSnapshot {
                     revision: 1,
                     route: LessonRoute::Injection,
                     source_session: None,
+                    audience: Some(LessonAudience::Any),
                 }
             })
             .collect();
@@ -229,6 +255,7 @@ impl LessonSnapshot {
                             revision: 1,
                             route: LessonRoute::Injection,
                             source_session: None,
+                            audience: Some(LessonAudience::Any),
                         }
                     })
                     .collect();

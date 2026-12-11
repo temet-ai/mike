@@ -204,6 +204,7 @@ async fn apply_session_lessons_appends_instead_of_pushing_to_a_live_channel() ->
         recall_injector_enabled: false,
         request_id: RequestId::next(),
         push_deps: &push_deps,
+        audience: crate::lesson_cache::SessionAudience::Operator,
     })
     .await;
 

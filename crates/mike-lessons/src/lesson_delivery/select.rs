@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::candidates::{CandidateAsk, ClientHeld, candidates};
 use super::held::{HeldTag, held_lesson_tags, is_held};
 use super::supply_tally::SupplyTally;
+use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub struct PromptLessons<'a> {
     pub held_tags: &'a [HeldTag],
     pub limit: usize,
     pub content_only: bool,
+    pub audience: SessionAudience,
 }
 
 pub(super) fn project_pool(
@@ -123,9 +125,12 @@ pub fn select_counted(request: PromptLessons<'_>) -> PromptSelection {
     let (candidates, mut tally) = candidates(&ask);
     let selection = request.snapshot.relevance.select_counted(
         &candidates,
-        request.session_id,
-        request.prompt,
-        request.limit,
+        Ask {
+            session: request.session_id,
+            query: request.prompt,
+            limit: request.limit,
+            audience: request.audience,
+        },
     );
     tally.ranked(&selection);
     let lessons: Vec<DeliveredLesson> = selection
@@ -161,6 +166,7 @@ pub fn catalog_for_prompt(
     session: &str,
     project_id: Option<i64>,
     prompt: &str,
+    audience: SessionAudience,
 ) -> Vec<String> {
     let holdings = snapshot.relevance.holdings();
     let candidates: Vec<_> = project_pool(snapshot, project_id)
@@ -173,7 +179,15 @@ pub fn catalog_for_prompt(
                 .is_none_or(|topic| !holdings.holds_topic(session, topic))
         })
         .collect();
-    let selected = snapshot.relevance.select(&candidates, session, prompt, 3);
+    let selected = snapshot.relevance.select(
+        &candidates,
+        Ask {
+            session,
+            query: prompt,
+            limit: 3,
+            audience,
+        },
+    );
     let mut topics: Vec<_> = selected
         .into_iter()
         .filter_map(|lesson| lesson.topic.clone())

@@ -19,7 +19,7 @@ use crate::state::AppState;
 use crate::state_store::{Primed, prime_session, session_memos};
 use crate::store::persistence::supplied_items::tests::Fixture;
 
-const PROJECT_ID: i64 = 7;
+pub(super) const PROJECT_ID: i64 = 7;
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -50,6 +50,7 @@ fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
             revision: 1,
             route: LessonRoute::Injection,
             source_session: recorder.map(|session| session.to_string()),
+            audience: Some(crate::lesson_cache::LessonAudience::Any),
         })
         .collect();
     LessonSnapshot {
@@ -58,7 +59,7 @@ fn snapshot(ids: &[i64], recorder: Option<Uuid>) -> LessonSnapshot {
     }
 }
 
-async fn route_on(f: &Fixture, snapshot: LessonSnapshot) -> anyhow::Result<AppState> {
+pub(super) async fn route_on(f: &Fixture, snapshot: LessonSnapshot) -> anyhow::Result<AppState> {
     let mut state = AppState::new(ProxyConfig::for_tests_in_memory()).await?;
     let fresh = f._db.persist().await?;
     state.persist = Some(fresh.clone());
@@ -83,7 +84,7 @@ async fn route_on(f: &Fixture, snapshot: LessonSnapshot) -> anyhow::Result<AppSt
     Ok(state)
 }
 
-async fn ask(state: &AppState, session: Uuid, prompt: &str) -> anyhow::Result<Vec<i64>> {
+pub(super) async fn ask(state: &AppState, session: Uuid, prompt: &str) -> anyhow::Result<Vec<i64>> {
     let request = Json(ForPromptRequest {
         session: session.to_string(),
         project: "/srv/project".to_owned(),

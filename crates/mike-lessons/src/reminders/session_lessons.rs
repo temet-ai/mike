@@ -1,4 +1,5 @@
 use crate::extract::request::TurnOrigin;
+use crate::lesson_cache::{Ask, SessionAudience};
 use crate::lesson_delivery::candidates::{CandidateAsk, ClientHeld, candidates};
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyTally};
 use crate::lesson_worker::{InjectableLesson, LessonSnapshot};
@@ -18,6 +19,7 @@ pub struct SessionLessonsRequest<'a> {
     pub recall_injector_enabled: bool,
     pub request_id: RequestId,
     pub push_deps: &'a PushDeps,
+    pub audience: SessionAudience,
 }
 
 pub struct CountedLessons {
@@ -80,6 +82,7 @@ pub async fn apply_session_lessons_counted(
         recall_injector_enabled,
         request_id,
         push_deps,
+        audience,
     } = req;
 
     if !cfg.inject_lessons || project_id.is_none() {
@@ -97,9 +100,12 @@ pub async fn apply_session_lessons_counted(
         proxy_candidates(snapshot, session_id, project_id, floor.is_some());
     let selection = snapshot.relevance.select_counted(
         &candidates,
-        session_id,
-        &query,
-        cfg.max_lessons_to_inject,
+        Ask {
+            session: session_id,
+            query: &query,
+            limit: cfg.max_lessons_to_inject,
+            audience,
+        },
     );
     tally.ranked(&selection);
     let selected = selection.chosen;

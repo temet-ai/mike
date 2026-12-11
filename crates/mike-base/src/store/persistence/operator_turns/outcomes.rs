@@ -65,7 +65,7 @@ impl PersistHandle {
                       AND (t.judge_rubric_version IS NULL OR t.judge_rubric_version <> $1)
                       AND t.judge_failure_reason IS DISTINCT FROM 'permanent'
                       AND (t.judge_next_attempt_at IS NULL OR t.judge_next_attempt_at <= NOW())
-                      AND coalesce(s.kind, 'unknown') IN ('interactive', 'unknown')
+                      AND coalesce(s.kind, 'unknown') IN ('interactive', 'stage', 'unknown')
                       AND l.last_active_at > NOW() - interval '24 hours'
                     ORDER BY t.closed_at DESC
                     LIMIT $2"#,

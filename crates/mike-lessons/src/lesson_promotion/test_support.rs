@@ -46,6 +46,7 @@ pub(super) fn lesson(id: i64, topic: Option<&str>) -> LessonRow {
         placement: Some("skill".to_owned()),
         covered_by: None,
         revision: 1,
+        audience: None,
     }
 }
 

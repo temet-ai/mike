@@ -6,6 +6,7 @@ use crate::store::persistence::PersistError;
 pub enum MaintenancePass {
     Shape,
     Placement,
+    Audience,
 }
 
 impl MaintenancePass {
@@ -13,6 +14,7 @@ impl MaintenancePass {
         match self {
             Self::Shape => "shape",
             Self::Placement => "placement",
+            Self::Audience => "audience",
         }
     }
 }

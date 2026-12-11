@@ -12,7 +12,7 @@ fn actor_scope_of_windowed_policy_names_its_kinds_and_floor() -> anyhow::Result<
         .single()
         .ok_or_else(|| anyhow::anyhow!("fixed time"))?;
     let scope = ActorScope::of(&WINDOWED, now);
-    assert_eq!(scope.kinds, vec!["interactive", "unknown"]);
+    assert_eq!(scope.kinds, vec!["interactive", "stage", "unknown"]);
     assert_eq!(scope.active_since, Some(now - chrono::Duration::hours(24)));
     Ok(())
 }
@@ -20,6 +20,9 @@ fn actor_scope_of_windowed_policy_names_its_kinds_and_floor() -> anyhow::Result<
 #[test]
 fn actor_scope_every_session_has_every_kind_and_no_floor() {
     let scope = ActorScope::every_session();
-    assert_eq!(scope.kinds.len(), 11);
+    assert_eq!(
+        scope.kinds.len(),
+        crate::session_state::SessionKind::ALL.len()
+    );
     assert_eq!(scope.active_since, None);
 }

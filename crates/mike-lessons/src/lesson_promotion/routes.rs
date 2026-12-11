@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::lesson_cache::LessonAudience;
 use crate::lesson_worker::LessonRoute;
 
 use super::model::{LessonRow, STANDING_CAP};
@@ -25,6 +26,10 @@ fn is_workflow_topic(row: &LessonRow) -> bool {
         .is_some_and(|topic| topic.starts_with("shared:") || topic.starts_with("verifier:"))
 }
 
+fn is_for_the_operator(row: &LessonRow) -> bool {
+    LessonAudience::from_code(row.audience.as_deref()) == Some(LessonAudience::Operator)
+}
+
 fn belongs_in_standing_set(row: &LessonRow) -> bool {
     let placed_for_memory = match row.placement.as_deref() {
         Some("memory") => true,
@@ -32,6 +37,7 @@ fn belongs_in_standing_set(row: &LessonRow) -> bool {
         Some(_) => false,
     };
     row.agent_id.is_none()
+        && !is_for_the_operator(row)
         && !is_workflow_topic(row)
         && placed_for_memory
         && (row.stage == "long_term" || row.source == "operator")

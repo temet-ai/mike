@@ -5,7 +5,7 @@ pub const ELIGIBLE_BASE: &str = "FROM memory.operator_turns t
    JOIN requests.requests r ON r.id = t.start_request_id
   WHERE t.closed_at IS NOT NULL
     AND f.prompt_kind = 'genuine'
-    AND ks.kind IN ('interactive', 'unknown')
+    AND ks.kind IN ('interactive', 'stage', 'unknown')
     AND kl.last_active_at > now() - interval '24 hours'
     AND r.claude_code_agent_id IS NULL
     AND (f.next_state = 'resolved'

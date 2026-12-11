@@ -2,10 +2,15 @@ use std::time::Duration;
 
 use crate::session_state::SessionKind;
 
-pub const PEOPLE: &[SessionKind] = &[SessionKind::Interactive, SessionKind::Unknown];
+pub const PEOPLE: &[SessionKind] = &[
+    SessionKind::Interactive,
+    SessionKind::Stage,
+    SessionKind::Unknown,
+];
 
 pub const PEOPLE_AND_SEATS: &[SessionKind] = &[
     SessionKind::Interactive,
+    SessionKind::Stage,
     SessionKind::Unknown,
     SessionKind::FleetSeat,
     SessionKind::Template,
@@ -13,11 +18,14 @@ pub const PEOPLE_AND_SEATS: &[SessionKind] = &[
 
 pub const PEOPLE_SEATS_AND_CODEX: &[SessionKind] = &[
     SessionKind::Interactive,
+    SessionKind::Stage,
     SessionKind::Unknown,
     SessionKind::FleetSeat,
     SessionKind::Template,
     SessionKind::Codex,
 ];
+
+pub const OPERATORS: &[SessionKind] = &[SessionKind::Interactive, SessionKind::Unknown];
 
 pub const SEATS: &[SessionKind] = &[SessionKind::FleetSeat, SessionKind::Template];
 

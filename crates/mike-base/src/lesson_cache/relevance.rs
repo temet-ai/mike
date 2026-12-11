@@ -7,7 +7,7 @@ use tokio::sync::Mutex;
 use super::holdings::SessionHoldings;
 use super::marks::{ChangeMark, LessonOutcome};
 use super::outcome;
-use super::snapshot::{InjectableLesson, LessonSnapshot};
+use super::snapshot::{InjectableLesson, LessonAudience, LessonSnapshot};
 
 #[cfg(test)]
 #[path = "relevance_tests.rs"]
@@ -45,6 +45,36 @@ pub struct Selection<'a> {
     pub semantic_ready: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionAudience {
+    Operator,
+    Unattended,
+}
+
+impl SessionAudience {
+    pub fn admits(self, lesson: &InjectableLesson) -> bool {
+        match self {
+            Self::Operator => true,
+            Self::Unattended => lesson.audience == Some(LessonAudience::Any),
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Operator => "operator",
+            Self::Unattended => "unattended",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Ask<'q> {
+    pub session: &'q str,
+    pub query: &'q str,
+    pub limit: usize,
+    pub audience: SessionAudience,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct VectorsKey {
     pub model_name: String,
@@ -60,20 +90,22 @@ impl LessonRelevance {
     pub fn select<'a>(
         &self,
         lessons: &[&'a InjectableLesson],
-        session: &str,
-        query: &str,
-        limit: usize,
+        ask: Ask<'_>,
     ) -> Vec<&'a InjectableLesson> {
-        self.select_counted(lessons, session, query, limit).chosen
+        self.select_counted(lessons, ask).chosen
     }
 
     pub fn select_counted<'a>(
         &self,
         lessons: &[&'a InjectableLesson],
-        session: &str,
-        query: &str,
-        limit: usize,
+        ask: Ask<'_>,
     ) -> Selection<'a> {
+        let Ask {
+            session,
+            query,
+            limit,
+            audience,
+        } = ask;
         let key = fingerprint(query);
         let mut state = self.state.try_lock().ok();
         if let Some(state) = state.as_mut() {
@@ -88,6 +120,7 @@ impl LessonRelevance {
             .iter()
             .copied()
             .filter(|lesson| lesson.agent_id.is_none())
+            .filter(|lesson| audience.admits(lesson))
             .filter(|lesson| !self.holdings.holds(session, lesson.id, lesson.revision))
             .map(|lesson| {
                 (
