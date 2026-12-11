@@ -86,14 +86,20 @@ async fn refuse_instance_hosting(admin_url: &str, marker_db: &str) -> anyhow::Re
 
 pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
     let template_name = template_db_name().await?;
-    let migrator = installed_migrator().await?;
     let admin_pool = connect_single(admin_url).await?;
+    if template_is_ready(&admin_pool, template_name).await? {
+        admin_pool.close().await;
+        return Ok(());
+    }
 
     sqlx::query!("SELECT pg_advisory_lock($1)", TEMPLATE_DB_ADVISORY_KEY)
         .fetch_one(&admin_pool)
         .await?;
 
     let result = async {
+        if template_is_ready(&admin_pool, template_name).await? {
+            return anyhow::Ok(());
+        }
         let exists = sqlx::query_scalar!(
             "SELECT datname::text FROM pg_database WHERE datname = $1",
             template_name,
@@ -107,9 +113,9 @@ pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
 
         let template_url = replace_db_name(admin_url, template_name)?;
         let template_pool = connect_single(&template_url).await?;
-        migrator.run(&template_pool).await?;
+        installed_migrator().await?.run(&template_pool).await?;
         template_pool.close().await;
-        anyhow::Ok(())
+        mark_template_ready(&admin_pool, template_name).await
     }
     .await;
 
@@ -118,6 +124,24 @@ pub async fn prepare_template_db(admin_url: &str) -> anyhow::Result<()> {
         .await;
     admin_pool.close().await;
     result
+}
+
+async fn template_is_ready(admin_pool: &PgPool, template_name: &str) -> anyhow::Result<bool> {
+    let ready: Option<bool> =
+        sqlx::query_scalar("SELECT datistemplate FROM pg_database WHERE datname = $1")
+            .bind(template_name)
+            .fetch_optional(admin_pool)
+            .await?;
+    Ok(ready == Some(true))
+}
+
+async fn mark_template_ready(admin_pool: &PgPool, template_name: &str) -> anyhow::Result<()> {
+    admin_pool
+        .execute(AssertSqlSafe(format!(
+            "ALTER DATABASE \"{template_name}\" IS_TEMPLATE true"
+        )))
+        .await?;
+    Ok(())
 }
 
 fn is_missing_template<T>(res: &Result<T, sqlx::Error>) -> bool {
@@ -265,6 +289,13 @@ async fn sweep_stale_templates(
     .bind(min_age_minutes)
     .fetch_all(admin_pool)
     .await?;
+    for name in &stale {
+        let _ = admin_pool
+            .execute(AssertSqlSafe(format!(
+                "ALTER DATABASE \"{name}\" IS_TEMPLATE false"
+            )))
+            .await;
+    }
     drop_databases(admin_pool, stale).await;
     Ok(())
 }
