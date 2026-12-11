@@ -28,6 +28,15 @@ async fn held_store(wait: Duration) -> anyhow::Result<Held> {
     })
 }
 
+async fn held_count(store: &Arc<RwLock<RequestStore>>, session_id: &str) -> usize {
+    store
+        .read()
+        .await
+        .held_for_placement
+        .get(session_id)
+        .map_or(0, |hold| hold.rows.len() + hold.releasing)
+}
+
 async fn finished(
     held: &Held,
     session: &str,
@@ -114,7 +123,7 @@ async fn held_for_placement_rows_written_in_order_when_session_is_placed() -> an
     .await
     .map_err(|_| anyhow::anyhow!("the successor waited on its held predecessor"))?;
 
-    assert_eq!(held.store.read().await.held_for_placement_count(&key), 2);
+    assert_eq!(held_count(&held.store, &key).await, 2);
     assert!(written_in_order(&held.fx.handle, &key).await?.is_empty());
 
     let cwd = held.fx.root("waiter/repo");
@@ -139,18 +148,23 @@ async fn held_for_placement_rows_written_in_order_when_session_is_placed() -> an
         ids(&[first, second])
     );
     assert_eq!(projects_of(&held.fx.handle, &key).await?, vec![project]);
-    assert_eq!(held.store.read().await.held_for_placement_count(&key), 0);
+    assert_eq!(held_count(&held.store, &key).await, 0);
     Ok(())
 }
 
 #[tokio::test]
 async fn held_for_placement_rows_written_when_the_wait_ends() -> anyhow::Result<()> {
-    let held = held_store(Duration::from_millis(500)).await?;
-    let key = Uuid::new_v4().to_string();
+    let held = held_store(Duration::from_secs(60)).await?;
+    let session = Uuid::new_v4();
+    let key = session.to_string();
 
     let id = finished(&held, &key, None).await?;
     RequestStore::snapshot_terminal(&held.store, id).await;
-    assert_eq!(held.store.read().await.held_for_placement_count(&key), 1);
+    assert_eq!(held_count(&held.store, &key).await, 1);
+    if let Some(hold) = held.store.write().await.held_for_placement.get_mut(&key) {
+        hold.until = std::time::Instant::now();
+    }
+    drop(held.fx.handle.placing_session(session));
 
     assert_eq!(until_written(&held.fx.handle, &key, 1).await?, ids(&[id]));
     assert_eq!(
@@ -167,10 +181,10 @@ async fn held_for_placement_rows_written_at_shutdown() -> anyhow::Result<()> {
 
     let id = finished(&held, &key, None).await?;
     RequestStore::snapshot_terminal(&held.store, id).await;
-    assert_eq!(held.store.read().await.held_for_placement_count(&key), 1);
+    assert_eq!(held_count(&held.store, &key).await, 1);
     RequestStore::write_open_requests_at_shutdown(&held.store).await;
 
     assert_eq!(written_in_order(&held.fx.handle, &key).await?, ids(&[id]));
-    assert_eq!(held.store.read().await.held_for_placement_count(&key), 0);
+    assert_eq!(held_count(&held.store, &key).await, 0);
     Ok(())
 }

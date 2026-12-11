@@ -50,30 +50,21 @@ impl RequestStore {
         }
     }
 
-    pub fn held_for_placement_count(&self, session_id: &str) -> usize {
-        self.held_for_placement
-            .get(session_id)
-            .map_or(0, |hold| hold.rows.len() + hold.releasing)
-    }
-
     async fn wait_for_placement(store: &Arc<RwLock<RequestStore>>, session_id: &str) {
         let session = session_id.parse::<Uuid>().ok();
+        let Some(persist) = store.read().await.persist().cloned() else {
+            return;
+        };
         loop {
-            let held = {
-                let s = store.read().await;
-                s.persist()
-                    .cloned()
-                    .zip(s.held_for_placement.get(session_id).map(|hold| hold.until))
-            };
-            let Some((persist, until)) = held else {
-                return;
-            };
             let watch = session.map(|session| persist.watch_placement(session));
             let notified = watch.as_ref().map(|watch| watch.notify().notified());
             tokio::pin!(notified);
             if let Some(notified) = notified.as_mut().as_pin_mut() {
                 notified.enable();
             }
+            let Some(until) = Self::placement_deadline(store, session_id).await else {
+                return;
+            };
             let policy = if Instant::now() >= until || session.is_none() {
                 HeldPolicy::HoldForDispatch
             } else {
@@ -82,6 +73,9 @@ impl RequestStore {
             if Self::release_placement_hold(store, session_id, policy).await {
                 return;
             }
+            let Some(until) = Self::placement_deadline(store, session_id).await else {
+                return;
+            };
             let deadline = tokio::time::sleep_until(until.into());
             match notified.as_mut().as_pin_mut() {
                 Some(notified) => {
@@ -93,6 +87,18 @@ impl RequestStore {
                 None => deadline.await,
             }
         }
+    }
+
+    async fn placement_deadline(
+        store: &Arc<RwLock<RequestStore>>,
+        session_id: &str,
+    ) -> Option<Instant> {
+        store
+            .read()
+            .await
+            .held_for_placement
+            .get(session_id)
+            .map(|hold| hold.until)
     }
 
     pub async fn release_placement_hold(
