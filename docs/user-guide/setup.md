@@ -2,6 +2,8 @@
 
 Setup is the first thing you run after [installing mike](install.md). It checks your machine, asks where mike should keep history, connects Claude Code to mike and lets you choose which optional features are on. It changes nothing without showing the exact command first, and it never runs `sudo`: a command that needs administrator rights is printed for you to run.
 
+If you use [Codex](codex.md#connect-codex), use a newer build than alpha.5. Set up PostgreSQL, start mike and choose a terminal backend, then follow the Codex launch guide. You can skip the **Claude Code** step when you do not use Claude Code.
+
 Run it in a terminal:
 
 ```sh
@@ -32,7 +34,7 @@ Code routing, then verify a harmless request using the [quickstart](quickstart.m
 Completing setup alone does not prove that traffic was captured or durably stored.
 
 Captured traffic can contain prompts, file contents, tool output and answers. Mike
-forwards model requests to Anthropic; optional features can send additional context to
+forwards model requests to the client’s provider (Anthropic or OpenAI); optional features can send additional context to
 configured providers. A configured database can also be on another machine. Do not read
 older welcome-screen wording such as "every request and response in full" or "Nothing
 is sent off this machine" as a guarantee. Capture depends on the route, size limits,

@@ -1,14 +1,11 @@
 # Start and manage sessions
 
-`mike spawn` opens a new Claude Code session in a terminal pane for any folder, already
-connected to mike, with a name, a role and a goal that other sessions can read before the
-first turn. It spares you the setup of starting `claude` by hand in each folder. You can
+`mike spawn` opens a new Claude Code or Codex session in a terminal pane, connected to mike. You can
 list the sessions mike started, close one, and have sessions send each other messages.
 It does not run a group of sessions toward one goal (that is [Fleets](fleets/README.md)), and it
 does not read a session's traffic (that is [Reading sessions](reading-sessions.md)).
 
-Run it from any terminal: `mike spawn open <folder>`. The commands below need a terminal
-program chosen first, and a running mike to record the launch.
+Run `mike spawn open <folder>` for Claude Code (the default), or `mike spawn open <folder> --runtime codex` for a new Codex terminal. Both need a terminal backend and a running mike. The [Codex path](codex.md) needs a newer build than alpha.5 and a reachable PostgreSQL database. The walkthrough and Claude-specific flags below use Claude Code.
 
 ## Choose a terminal first
 

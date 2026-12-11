@@ -1,12 +1,16 @@
 # Install mike
 
-mike comes as two programs that you install together from the same release: `mike`, which captures and shows your sessions, and `mike-mcp`, which lets Claude Code query them. This page covers the three ways to get them and what each leaves on your machine.
+Install `mike` and `mike-mcp` from the same release or source revision. `mike` captures and shows your sessions; `mike-mcp` lets connected sessions query that history.
+
+## Choose your client first
+
+- **Claude Code:** continue with the published alpha.5 packages below. Install and sign in to Claude Code before the [first-capture walkthrough](quickstart.md); `claude --version` checks that the CLI is installed.
+- **OpenAI Codex:** skip the alpha.5 package commands below; they do not provide Codex session capture. The [Codex guide](codex.md#connect-codex) assumes a compatible newer build of mike and `mike-mcp` from `main`. If you already have a newer build, check that `mike spawn open --help` lists `--runtime <claude|codex>`, and make sure the running mike service is from the matching build. The help check verifies the CLI, not the service or capture. If you do not have a compatible build, stop here. The [contributor setup](../DEVELOPMENT.md) is the starting point for source builds; this page does not provide a tested Codex install from scratch.
 
 ## Before you install
 
 - **Current release.** `0.1.0-alpha.5` is a pre-release, on the [releases page](https://github.com/temet-ai/mike/releases).
 - **Platforms.** Linux on x86_64 or ARM64 with glibc 2.35 (Ubuntu 22.04) or newer, and Apple Silicon Macs. A Raspberry Pi needs a 64-bit OS, so `getconf LONG_BIT` should print `64`. There is no 32-bit ARM, Intel Mac or Windows build. macOS archives are not signed, which is why Homebrew and mise are the supported routes there.
-- **Claude Code** must be installed and signed in before you capture anything. `claude --version` shows whether it is installed.
 - **A database** is chosen later, in [setup](setup.md). Docker is needed only if you want mike to run a PostgreSQL for you.
 
 These examples select the published alpha.5 release, not a build from `main`.

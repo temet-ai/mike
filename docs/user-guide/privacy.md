@@ -1,8 +1,8 @@
 # What mike stores and sends
 
-mike keeps a full copy of what you send to Claude Code and what comes back: your prompts, the system prompts, the files and command output Claude Code reads, and the answers. That copy is as sensitive as the projects you work in. This page says where it lives, what leaves your machine and when, how to delete it, and what protects it.
+mike can retain model traffic routed through it from Claude Code or, on newer builds than alpha.5, [Codex](codex.md). This can include prompts, answers, file contents and command output that the client sends. Local activity that does not enter captured traffic is not visible through the proxy. That copy is as sensitive as the projects you work in. This page says where it lives, what leaves your machine and when, how to delete it, and what protects it.
 
-mike has no telemetry and does not check for updates. On a fresh install the only thing that leaves your machine is the request Claude Code made, which mike passes on to Anthropic. Everything else below happens only after you turn a feature on.
+Routed Claude Code requests go to Anthropic; routed Codex requests go to OpenAI. A configured remote PostgreSQL server also receives stored captures. Optional jobs and integrations can send data to the services you configure, as listed below.
 
 You do not need to open anything to read this page. To see the facts for your own install, `mike print-config --paths` prints the folders mike uses without contacting any service, and the capability panel at the top of <http://localhost:9990/settings> names which features are on and what each is waiting for.
 
@@ -153,11 +153,12 @@ made harmless by clearing one browser's site data.
 
 ## What leaves your machine
 
-On a fresh install, only the first row happens.
+The first two rows describe routed model traffic. Captures also leave the machine if you configure a remote PostgreSQL server.
 
 | To | What | When |
 |---|---|---|
-| Anthropic (`https://api.anthropic.com`) | The request Claude Code sent, with its own credential, after any applicable rewrites or protocol corrections. History read through MCP also enters Claude Code's subsequent requests as tool results. | Every request that goes through mike |
+| Anthropic (`https://api.anthropic.com`) | The request Claude Code sent, with its own credential, after any applicable rewrites or protocol corrections. History read through MCP also enters Claude Code's subsequent requests as tool results. | When Claude Code traffic goes through mike |
+| OpenAI (the upstream for your Codex sign-in) | The routed [Codex](codex.md) model request. Eligible requests can carry pending Mike mail and context. Tool results or history read through MCP are included when Codex sends them. | When newer builds route Codex model traffic through mike |
 | The provider configured for a background model job: OpenRouter, Claude or Codex | Captured conversation text appropriate to the job, such as prompts, answers, tool-call summaries and stored lessons | When the feature is enabled and its provider is available. Examples include steering, judging, the turn guard and lesson proposals. OpenRouter needs its key; jobs routed to `claude/` or `codex/` use that tool's own sign-in and send the job's text through that provider instead. |
 | The address in `embedding.url` | Text to embed: turns, lessons, recall queries | When `embedding.enabled` is on; it is off in a fresh configuration. The default address is on your own machine. mike refuses a non-local address unless `semantic.allow_remote_embedding` is also on. |
 | The address in `rerank.url` (after alpha.5) | Search queries and candidate passages | When `rerank.enabled` is on and a search uses the reranker. It is off by default, and its default address is `http://127.0.0.1:11435`. A server on another machine receives that text. |
@@ -167,7 +168,7 @@ On a fresh install, only the first row happens.
 
 Every outbound model call's full body is recorded in the database, so you can read exactly what was sent. A few evaluation commands, such as `mike eval run` and `mike verifier-replay --execute`, can also send past turns to OpenRouter; they send nothing unless you run them with a key set.
 
-Adding a lesson or reminder to a request sends that context to Anthropic. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md).
+Adding a lesson or reminder to a request sends that context to the upstream provider for that request. The rewrite itself does not require a separate model provider, but other features you enable can make the additional calls listed above. [Settings](settings.md) lists the switches and their defaults. Each feature's page says what it sends: [Memory](memory.md), [Steering](steering.md), [Judge](judge.md) and [Filters](filters.md).
 
 ### Steering note check
 

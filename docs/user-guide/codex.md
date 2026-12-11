@@ -1,8 +1,8 @@
 # Codex sessions
 
-mike records complete OpenAI Codex requests and responses and delivers pending Mike mail and context through the proxy. Codex sessions appear beside your Claude Code sessions, with captured content available in the session view.
+mike captures OpenAI Codex requests and responses routed through its proxy. Eligible requests can also receive pending Mike mail and context. Codex sessions appear beside Claude Code sessions in the browser. This path requires a newer build from `main`; it is not available in alpha.5.
 
-Codex sends its model traffic through mike, which forwards it to OpenAI. Capture is stored locally.
+Codex sends its model traffic through mike to OpenAI. Captures go to mike’s configured PostgreSQL database, which can be local or remote.
 
 ## What mike sees
 
@@ -18,7 +18,9 @@ Capture has no new automatic expiry or storage quota. Repeated content is refere
 
 ## Connect Codex
 
-To open a Codex terminal through mike:
+Before you start, [verify that your mike build supports Codex](install.md#choose-your-client-first). Do not follow the alpha.5 package instructions. Install and sign in to the Codex CLI. Start mike with a reachable PostgreSQL database; the managed launcher needs a durable launch record and will refuse memory-only trial storage. Choose a [terminal backend](sessions.md#choose-a-terminal-first). You do not need to register Claude Code, enable its sidecar, or turn on a Codex capture switch.
+
+Open a fresh Codex terminal through mike:
 
 ```sh
 mike spawn open /path/to/project --runtime codex
@@ -75,9 +77,7 @@ Codex versions without native queue support still receive mail on an eligible re
 
 ## Check capture
 
-Run `mike doctor`, send a prompt in the launched session, then open that session in
-Mike. The capture list shows each exchange and its completion status.
-Capture needs no switch.
+Run `mike doctor` to check that mike is available. In the launched Codex session, send a harmless prompt, such as `Reply with CAPTURE OK without reading any files`. Open <http://localhost:9990>, find the session under **Sessions**, and open its capture list. Verify the prompt and reply there, including the exchange’s completion status. A launch ID or a successful Codex reply alone is not evidence that the exchange was saved.
 
 For compressed requests, Mike keeps the complete decoded payload and the original
 headers. It forwards the original bytes when no context is added; when Mike adds

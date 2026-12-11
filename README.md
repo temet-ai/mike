@@ -14,9 +14,9 @@
   <a href="https://github.com/temet-ai/mike/releases">Releases</a>
 </p>
 
-mike is an inspector for Claude Code, written in Rust. It captures traffic routed through it so you can inspect retained turns in a browser, search session history, and turn a correction into something the next session starts with. It is for people who use Claude Code every day and want to see inside it.
+mike captures and inspects sessions from Claude Code and OpenAI Codex. Route a session through mike to read its prompts, tool calls and replies in your browser, search earlier work, and see what context mike added.
 
-**Status:** alpha, for Linux x86_64, Linux ARM64 and Apple Silicon macOS. The current release is [0.1.0-alpha.5](https://github.com/temet-ai/mike/releases). Expect rough edges and changes between alphas.
+**Status:** alpha, for Linux x86_64, Linux ARM64 and Apple Silicon macOS. The [published alpha.5 release](https://github.com/temet-ai/mike/releases/tag/v0.1.0-alpha.5) supports Claude Code. The Codex session workflow below requires a newer build from `main`; it is not in the alpha.5 binaries.
 
 ![A captured session in mike: the system prompt, the prompt you typed, and each tool call with its result](docs/user-guide/images/session-timeline.png)
 
@@ -24,16 +24,14 @@ mike is an inspector for Claude Code, written in Rust. It captures traffic route
 
 - **Read captured turns.** The system prompt, the messages, the tool results and the streamed answer, grouped by session and live as they happen.
 - **See what changed before it left.** If a feature you turned on rewrites a request, the original and what was sent are shown side by side.
-- **Ask Claude Code about its own history.** `mike-mcp`, the companion program, gives a session [tools](docs/user-guide/mcp.md) to search earlier turns and notes.
-- **Keep a correction.** Tell Claude to record it as a [lesson](docs/user-guide/memory.md) and later sessions in that project can be handed it.
+- **Search history from a session.** The `mike-mcp` companion gives Claude Code and [connected Codex sessions](docs/user-guide/codex.md) tools to search earlier work.
+- **Keep a correction.** Record it as a [lesson](docs/user-guide/memory.md) so later eligible sessions in that project can receive it.
 - **Spot weak answers.** Local pattern checks [flag](docs/user-guide/flagged-responses.md) unbacked claims, blame-shifting and avoided work beside the response.
 - **Watch and steer.** Optional [steerers](docs/user-guide/steering.md) notice a session drifting from its goal, [filter rules](docs/user-guide/filters.md) rewrite the system prompt, and [fleets](docs/user-guide/fleets/README.md) run several sessions towards one goal.
 
-A fresh configuration forwards model requests to Anthropic without optional rewrites or background model calls. Durable captures go to the configured PostgreSQL server, which may be local or remote; trial session history stays in memory. Optional features can send additional context to configured services. [Privacy](docs/user-guide/privacy.md) lists what each one stores and sends.
+mike forwards session traffic to the client’s upstream service: Anthropic for Claude Code and OpenAI for Codex. Some features are specific to a client; for example, [Claude Code’s sidecar, mods and prompt-rewrite workflow](docs/user-guide/setup.md#connect-claude-code) are not Codex setup steps. Durable captures go to the configured PostgreSQL server, which may be local or remote; trial session history stays in memory. Optional features can send additional context to configured services. [Privacy](docs/user-guide/privacy.md) lists what each one stores and sends.
 
 ## Try it
-
-Homebrew works on macOS and on Linux, where mike needs glibc 2.35 or newer. [Install mike](docs/user-guide/install.md) also covers mise and archives.
 
 Before running setup, review [the local access boundary](#before-you-run-it) and
 [Privacy](docs/user-guide/privacy.md): captures can contain code, prompts, tool output and
@@ -42,6 +40,10 @@ size limits, stream completion and storage availability. Newer source can store 
 proxy traffic without a usable session id separately from session history; alpha.5
 forwards that traffic without capturing it. An empty Sessions page does not prove that
 nothing was stored. See [sessionless capture limits](docs/user-guide/privacy.md#traffic-without-a-session-id).
+
+### Claude Code
+
+Homebrew works on macOS and Linux. On Linux, mike needs glibc 2.35 or newer. [Other alpha.5 installation methods](docs/user-guide/install.md#choose-one-installation-method) cover mise and archives.
 
 ```bash
 brew install temet-ai/mike/mike temet-ai/mike/mike-mcp
@@ -52,7 +54,19 @@ mike claude   # starts mike if needed, then Claude Code routed through it
 
 At setup, keep captures in memory for a first look, or choose a PostgreSQL database to keep your history; mike can run one for you in Docker. The **Watch only** preset restores feature-toggle defaults and turns session-lessons delivery off; it does not reset every existing setting or remove filter rules. Review [preset scope](docs/user-guide/setup.md#choose-features) and effective settings on an existing installation.
 
-Then open <http://localhost:9990>. Find your session under **Sessions** and verify its request and answer. `mike claude` configures routing, but other launch methods can also send traffic through mike; the launcher name alone does not determine capture. [Get started](docs/user-guide/quickstart.md) walks through it.
+Then open <http://localhost:9990>. Find your session under **Sessions** and verify its request and answer. [Capture your first Claude Code session](docs/user-guide/quickstart.md) walks through it.
+
+### OpenAI Codex
+
+Skip the alpha.5 package commands above. [Check your build](docs/user-guide/install.md#choose-your-client-first) first. Once you have a compatible build from `main`, sign in to the Codex CLI, run mike with PostgreSQL configured, and choose a [terminal backend](docs/user-guide/sessions.md#choose-a-terminal-first). Then launch a fresh session:
+
+```sh
+mike spawn open /path/to/project --runtime codex
+```
+
+This preserves your Codex approval and sandbox settings. Send one harmless prompt and look for its request and reply in **Sessions**. A terminal opening or a model answering does not prove capture. The [Codex guide](docs/user-guide/codex.md) covers setup and verification.
+
+[Antigravity](docs/CONFIGURATION.md#running-a-worker-on-antigravity-instead-of-openrouter) is an optional background model provider on `main`, not a supported session capture client.
 
 ## A look around
 
@@ -81,17 +95,19 @@ Then open <http://localhost:9990>. Find your session under **Sessions** and veri
 
 ## Before you run it
 
-**mike has no general login or multi-user isolation, so use it only on a computer nobody else uses.** Local access remains broadly trusted: programs on the machine can read captures, change ordinary settings and start Claude Code sessions. Specific token-protected operations do not make this a multi-user security boundary. Keep it on the loopback address it starts with. Remote access is not supported. [SECURITY](docs/SECURITY.md) has the full trust boundary.
+**mike has no general login or multi-user isolation, so use it only on a computer nobody else uses.** Local access remains broadly trusted: programs on the machine can read captures, change ordinary settings and start sessions. Specific token-protected operations do not make this a multi-user security boundary. Keep it on the loopback address it starts with. Remote access is not supported. [SECURITY](docs/SECURITY.md) has the full trust boundary.
 
-**Your Claude login stays yours.** Each person runs mike with their own Claude Code login. mike forwards the credential Claude Code sends and masks recognized sensitive headers in captures. This is not general secret removal from bodies, URLs or arbitrary headers; see [Privacy](docs/user-guide/privacy.md#traffic-without-a-session-id). Background jobs set to a `claude/` model run your own `claude` command, so they use your subscription.
+**Use your own client sign-in.** mike forwards routed requests using the client’s credentials. Capture is not a secret scrubber for request bodies or URLs; see [Privacy](docs/user-guide/privacy.md) for storage, masking and optional outbound calls.
 
 ## How it works
 
-mike sits between Claude Code and `api.anthropic.com`. Claude Code talks to it on `localhost:9988`, mike forwards to Anthropic over HTTPS and retains eligible captures, and the web UI on `:9990` and the `mike-mcp` companion read that copy through a local API on `:9989`.
+Clients send model traffic to mike’s local proxy on `:9988`; Codex uses its own route on the same proxy. mike forwards the traffic upstream and retains eligible captures. The browser UI on `:9990` and the `mike-mcp` companion read that history through the local inspect API on `:9989`.
+
+The diagram shows the Claude Code route:
 
 ![A request goes through mike to Anthropic, the original and the response are stored, and the web UI and mike-mcp read them](docs/animations/mike-overview.svg)
 
-Named for Mike, the thinkum dinkum who ran the Moon in Heinlein's *The Moon Is a Harsh Mistress*. He heard every line on Luna and forgot nothing. This one settles for your Claude Code sessions.
+Named for Mike, the thinkum dinkum who ran the Moon in Heinlein's *The Moon Is a Harsh Mistress*. He heard every line on Luna and forgot nothing. This one settles for the sessions you route through it.
 
 A name clash to know about: the MkDocs tool also called `mike` may be on your `PATH`. Check with `which -a mike`.
 
