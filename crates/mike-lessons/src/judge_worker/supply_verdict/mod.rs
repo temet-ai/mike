@@ -7,6 +7,9 @@ pub mod jev;
 pub mod prompt;
 #[cfg(test)]
 mod prompt_settings_tests;
+mod rejudge;
+#[cfg(test)]
+mod rejudge_tests;
 pub mod span_text;
 #[cfg(test)]
 mod span_text_tests;
@@ -76,6 +79,7 @@ pub enum Tick {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Pass {
     pub judged: usize,
+    pub rejudged: usize,
     pub failed: usize,
     pub database_failed: bool,
     pub rate_limited: bool,
@@ -83,12 +87,13 @@ pub struct Pass {
 
 impl Pass {
     pub fn is_empty(&self) -> bool {
-        self.judged == 0 && self.failed == 0
+        self.judged == 0 && self.rejudged == 0 && self.failed == 0
     }
 
     pub fn counts(&self) -> Value {
         json!({
             "judged": self.judged,
+            "rejudged": self.rejudged,
             "failed": self.failed,
             "database_failed": self.database_failed,
             "rate_limited": self.rate_limited,
@@ -122,6 +127,9 @@ impl From<LlmError> for JudgeError {
 
 pub trait SupplyJudge {
     fn model(&self) -> &str;
+    fn question_set(&self) -> Option<&str> {
+        None
+    }
     fn decides_without_model(&self) -> bool {
         false
     }
@@ -276,6 +284,12 @@ fn client(state: &AppState, model: &str) -> Option<OpenRouterClient> {
     crate::llm::key::effective_client(&base, &state.steerer_openrouter_key)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Write {
+    New,
+    Replace,
+}
+
 enum Judged {
     Stored,
     Failed,
@@ -331,7 +345,7 @@ async fn ready_items(
             )
             .await?;
         let listed = items.len();
-        let ready = deferred::ready(items, &mut reloaded, now).await;
+        let ready = deferred::ready(items, &mut reloaded, now, BATCH).await;
         let full = ready.items.len() >= usize::try_from(BATCH).unwrap_or(usize::MAX);
         if limit > BATCH
             || ready.skipped == 0
@@ -376,8 +390,22 @@ pub async fn judge_batch(
             return pass;
         }
     };
+    judge_pending(persist, judge, ready, now, &mut pass).await;
+    if !pass.database_failed {
+        rejudge::rejudge(persist, judge, now, &mut pass).await;
+    }
+    pass
+}
+
+async fn judge_pending(
+    persist: &PersistHandle,
+    judge: &impl SupplyJudge,
+    ready: Vec<PendingVerdict>,
+    now: DateTime<Utc>,
+    pass: &mut Pass,
+) {
     for item in ready {
-        match judge_one(persist, judge, &item).await {
+        match judge_one(persist, judge, &item, Write::New).await {
             Ok(Judged::Stored) => pass.judged += 1,
             Ok(Judged::Failed) => pass.failed += 1,
             Ok(Judged::RateLimited) => {
@@ -393,13 +421,13 @@ pub async fn judge_batch(
             }
         }
     }
-    pass
 }
 
 async fn judge_one(
     persist: &PersistHandle,
     judge: &impl SupplyJudge,
     item: &PendingVerdict,
+    write: Write,
 ) -> Result<Judged, ()> {
     let user = user_message(item);
     let answer = match judge.judge(item, &user).await {
@@ -409,7 +437,7 @@ async fn judge_one(
     let Some(answer) = answer else {
         return Ok(Judged::Failed);
     };
-    let stored = store_verdict(persist, judge, item, &user, &answer).await?;
+    let stored = store_verdict(persist, judge, item, &user, &answer, write).await?;
     Ok(if stored {
         Judged::Stored
     } else {
@@ -450,19 +478,23 @@ async fn store_verdict(
     item: &PendingVerdict,
     user: &str,
     answer: &Answer,
+    write: Write,
 ) -> Result<bool, ()> {
-    persist
-        .lessons()
-        .insert_supply_verdict(&NewVerdict {
-            item_id: item.item_id,
-            verdict: &answer.verdict,
-            rationale: &answer.rationale,
-            evidence: &answer.evidence,
-            model: judge.model(),
-            input_text: user,
-        })
-        .await
-        .map_err(|error| {
-            tracing::warn!(item = item.item_id, %error, "supply_verdict: verdict not stored");
-        })
+    let verdict = NewVerdict {
+        item_id: item.item_id,
+        verdict: &answer.verdict,
+        rationale: &answer.rationale,
+        evidence: &answer.evidence,
+        model: judge.model(),
+        input_text: user,
+        question_set: judge.question_set(),
+    };
+    let lessons = persist.lessons();
+    match write {
+        Write::New => lessons.insert_supply_verdict(&verdict).await,
+        Write::Replace => lessons.replace_supply_verdict(&verdict).await,
+    }
+    .map_err(|error| {
+        tracing::warn!(item = item.item_id, %error, "supply_verdict: verdict not stored");
+    })
 }

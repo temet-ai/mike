@@ -21,109 +21,163 @@ fn item() -> PendingVerdict {
     }
 }
 
-fn asked(acted: f64, subject: f64) -> Asked {
+fn asked(acted: f64, situation: f64, corrects: f64) -> Asked {
     let noul = |p: f64| JevAnswer::Noul {
         noul: p,
         confidence: None,
     };
     Asked::answered(BTreeMap::from([
         (ACTED.to_owned(), noul(acted)),
-        (SUBJECT.to_owned(), noul(subject)),
+        (SITUATION.to_owned(), noul(situation)),
+        (CORRECTS.to_owned(), noul(corrects)),
     ]))
 }
 
-fn verdict_for(acted: f64, subject: f64, reaction: Option<&str>) -> anyhow::Result<String> {
-    match compose(&asked(acted, subject), reaction) {
+fn verdict_for(
+    acted: f64,
+    situation: f64,
+    corrects: f64,
+    next_message: bool,
+) -> anyhow::Result<String> {
+    match compose(&asked(acted, situation, corrects), next_message) {
         Some(Composed::Decided(answer, _)) => Ok(answer.verdict),
         other => anyhow::bail!("expected a verdict, got {other:?}"),
     }
 }
 
-fn unsure(acted: f64, subject: f64, reaction: Option<&str>) -> bool {
-    compose(&asked(acted, subject), reaction) == Some(Composed::Unsure)
+fn unsure(acted: f64, situation: f64, corrects: f64) -> bool {
+    compose(&asked(acted, situation, corrects), true) == Some(Composed::Unsure)
 }
 
 #[test]
-fn compose_acted_is_used_unless_the_turn_was_corrected_on_its_subject() -> anyhow::Result<()> {
-    assert_eq!(verdict_for(0.9, 0.1, None)?, "used");
-    assert_eq!(verdict_for(0.9, 0.9, Some("accepted"))?, "used");
-    assert_eq!(verdict_for(0.9, 0.2, Some("corrected"))?, "used");
-    assert_eq!(verdict_for(0.9, 0.9, Some("corrected"))?, "came_back");
+fn compose_turn_that_never_met_the_situation_is_not_applicable() -> anyhow::Result<()> {
+    assert_eq!(verdict_for(0.9, 0.1, 0.0, true)?, "not_applicable");
+    assert_eq!(verdict_for(0.85, 0.12, 0.0, false)?, "not_applicable");
+    assert_eq!(verdict_for(0.9, 0.49, 0.9, true)?, "not_applicable");
+    assert_eq!(verdict_for(0.1, 0.2, 0.9, true)?, "not_applicable");
+    assert_eq!(verdict_for(0.5, 0.2, 0.5, true)?, "not_applicable");
     Ok(())
 }
 
 #[test]
-fn compose_not_acted_matching_subject_and_corrected_is_corrected_anyway() -> anyhow::Result<()> {
-    assert_eq!(
-        verdict_for(0.1, 0.8, Some("corrected"))?,
-        "corrected_anyway"
-    );
+fn compose_acted_and_met_is_used_unless_the_next_message_corrects_it() -> anyhow::Result<()> {
+    assert_eq!(verdict_for(0.9, 0.8, 0.1, true)?, "used");
+    assert_eq!(verdict_for(0.9, 0.5, 0.0, true)?, "used");
+    assert_eq!(verdict_for(0.9, 0.8, 0.9, true)?, "came_back");
     Ok(())
 }
 
 #[test]
-fn compose_unrelated_memory_is_not_applicable() -> anyhow::Result<()> {
-    assert_eq!(verdict_for(0.1, 0.2, Some("corrected"))?, "not_applicable");
-    assert_eq!(verdict_for(0.1, 0.49, None)?, "not_applicable");
-    assert_eq!(verdict_for(0.1, 0.5, None)?, "ignored");
+fn compose_not_acted_and_met_is_ignored_unless_the_next_message_corrects_it() -> anyhow::Result<()>
+{
+    assert_eq!(verdict_for(0.1, 0.8, 0.1, true)?, "ignored");
+    assert_eq!(verdict_for(0.1, 0.8, 0.8, true)?, "corrected_anyway");
     Ok(())
 }
 
 #[test]
-fn compose_matching_subject_without_a_correction_is_ignored() -> anyhow::Result<()> {
-    for reaction in [None, Some("accepted"), Some("redirected")] {
-        assert_eq!(verdict_for(0.1, 0.9, reaction)?, "ignored");
+fn compose_without_an_operator_next_message_never_gives_a_correction() -> anyhow::Result<()> {
+    assert_eq!(verdict_for(0.9, 0.9, 0.95, false)?, "used");
+    assert_eq!(verdict_for(0.1, 0.9, 0.95, false)?, "ignored");
+    Ok(())
+}
+
+#[test]
+fn compose_turn_reaction_no_longer_decides_the_verdict() -> anyhow::Result<()> {
+    let mut corrected = item();
+    corrected.reaction = Some("corrected".to_owned());
+    corrected.next_message = Some("no, use the other branch".to_owned());
+    assert!(has_operator_next_message(&corrected));
+    let asked = asked(0.9, 0.9, 0.1);
+    match compose(&asked, has_operator_next_message(&corrected)) {
+        Some(Composed::Decided(answer, _)) => assert_eq!(answer.verdict, "used"),
+        other => anyhow::bail!("expected used, got {other:?}"),
     }
     Ok(())
+}
+
+#[test]
+fn has_operator_next_message_is_false_without_text_the_operator_typed() {
+    let mut pending = item();
+    pending.next_message = None;
+    assert!(!has_operator_next_message(&pending));
+    pending.next_message = Some("   ".to_owned());
+    assert!(!has_operator_next_message(&pending));
+    pending.next_message = Some("thanks".to_owned());
+    assert!(has_operator_next_message(&pending));
 }
 
 #[test]
 fn compose_probability_is_the_chance_of_the_chosen_verdict() {
-    let (v, p) = verdict_of(0.2, 0.75, Some("corrected")).unwrap_or(("none", 0.0));
+    let answers = |acted, situation, corrects| Answers {
+        acted,
+        situation,
+        corrects,
+    };
+    let (v, p) = verdict_of(answers(0.2, 0.75, Some(0.8))).unwrap_or(("none", 0.0));
     assert_eq!(v, "corrected_anyway");
-    assert!((p - 0.6).abs() < 1e-9);
-    let (v, p) = verdict_of(0.2, 0.75, None).unwrap_or(("none", 0.0));
-    assert_eq!(v, "ignored");
-    assert!((p - 0.6).abs() < 1e-9);
+    assert!((p - 0.75 * 0.8 * 0.8).abs() < 1e-9);
+    let (v, p) = verdict_of(answers(0.9, 0.8, None)).unwrap_or(("none", 0.0));
+    assert_eq!(v, "used");
+    assert!((p - 0.9 * 0.8).abs() < 1e-9);
+    let (v, p) = verdict_of(answers(0.9, 0.2, Some(0.9))).unwrap_or(("none", 0.0));
+    assert_eq!(v, "not_applicable");
+    assert!((p - 0.8).abs() < 1e-9);
 }
 
 #[test]
-fn compose_acted_in_the_middle_band_writes_no_verdict() {
+fn compose_middle_bands_write_no_verdict() {
     for acted in [0.31, 0.5, 0.69] {
-        assert!(unsure(acted, 0.9, None), "{acted}");
-        assert!(unsure(acted, 0.9, Some("corrected")), "{acted}");
+        assert!(unsure(acted, 0.9, 0.1), "acted {acted}");
+    }
+    for corrects in [0.31, 0.5, 0.69] {
+        assert!(unsure(0.9, 0.9, corrects), "corrects {corrects}");
+        assert!(unsure(0.1, 0.9, corrects), "corrects {corrects}");
     }
 }
 
 #[test]
-fn compose_band_edges_count_at_seven_tenths_and_at_three_tenths() -> anyhow::Result<()> {
-    assert_eq!(verdict_for(0.7, 0.1, None)?, "used");
-    assert_eq!(verdict_for(0.3, 0.9, None)?, "ignored");
-    assert_eq!(
-        verdict_for(0.1, 0.7, Some("corrected"))?,
-        "corrected_anyway"
-    );
-    assert_eq!(verdict_for(0.1, 0.3, Some("corrected"))?, "not_applicable");
+fn compose_band_edges_count_at_seven_tenths_three_tenths_and_one_half() -> anyhow::Result<()> {
+    assert_eq!(verdict_for(0.7, 0.5, 0.3, true)?, "used");
+    assert_eq!(verdict_for(0.3, 0.5, 0.3, true)?, "ignored");
+    assert_eq!(verdict_for(0.7, 0.5, 0.7, true)?, "came_back");
+    assert_eq!(verdict_for(0.3, 0.5, 0.7, true)?, "corrected_anyway");
     Ok(())
 }
 
 #[test]
-fn compose_corrected_turn_with_a_middling_subject_writes_no_verdict() {
-    assert!(unsure(0.1, 0.5, Some("corrected")));
-    assert!(!unsure(0.1, 0.5, None));
+fn compose_rationale_names_each_answer() -> anyhow::Result<()> {
+    let Some(Composed::Decided(answer, _)) = compose(&asked(0.9, 0.8, 0.1), false) else {
+        anyhow::bail!("expected a verdict");
+    };
+    assert_eq!(
+        answer.rationale,
+        "Jev: situation met 0.80, acted on memory 0.90, no operator next message, so used (probability 0.72)"
+    );
+    Ok(())
 }
 
 #[test]
 fn compose_failed_or_incomplete_answer_gives_the_model_path() {
-    assert!(compose(&Asked::failed_with("timeout"), None).is_none());
-    let partial = Asked::answered(BTreeMap::from([(
-        ACTED.to_owned(),
-        JevAnswer::Noul {
-            noul: 0.9,
-            confidence: None,
-        },
-    )]));
-    assert!(compose(&partial, None).is_none());
+    assert!(compose(&Asked::failed_with("timeout"), true).is_none());
+    let partial = Asked::answered(BTreeMap::from([
+        (
+            ACTED.to_owned(),
+            JevAnswer::Noul {
+                noul: 0.9,
+                confidence: None,
+            },
+        ),
+        (
+            SITUATION.to_owned(),
+            JevAnswer::Noul {
+                noul: 0.9,
+                confidence: None,
+            },
+        ),
+    ]));
+    assert!(compose(&partial, true).is_none());
+    assert!(compose(&partial, false).is_some());
 }
 
 #[test]
@@ -136,7 +190,11 @@ fn state_carries_the_turn_facts_the_model_prompt_carries() {
     assert_eq!(value["final_reply"], "deployed through the script");
     assert_eq!(value["turn_reaction_recorded_by_the_turn_judge"], "none");
     let asked = questions();
-    assert!(asked.contains_key(ACTED) && asked.contains_key(SUBJECT));
+    assert_eq!(
+        asked.keys().map(String::as_str).collect::<Vec<_>>(),
+        vec![ACTED, CORRECTS, SITUATION]
+    );
+    assert!(!asked.contains_key("subject_matches"));
 }
 
 #[test]
@@ -192,7 +250,7 @@ fn state_carries_the_machine_turns_after_the_supplied_turn_in_order() {
         machine_turn(11, "worktree removed", &["Bash git worktree remove ui"]),
     ];
     let value = state(&pending);
-    assert_eq!(QUESTION_SET, "supply_verdict_v4");
+    assert_eq!(QUESTION_SET, "supply_verdict_v5");
     assert_eq!(
         value["supplied_turn_tool_calls"][0],
         "Bash scripts/start-proxy.sh"

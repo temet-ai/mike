@@ -1,0 +1,185 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH old AS (\n    SELECT v.supplied_item_id AS id, v.judged_at,\n           CASE v.verdict\n               WHEN 'used' THEN 0\n               WHEN 'came_back' THEN 0\n               WHEN 'corrected_anyway' THEN 1\n               WHEN 'ignored' THEN 1\n               ELSE 2\n           END AS rank\n      FROM memory.supplied_item_verdicts v\n     WHERE v.question_set IS NOT NULL\n       AND v.question_set <> $2\n       AND v.hand_verdict IS NULL\n),\nchosen AS (\n    SELECT id, judged_at, rank FROM old\n     ORDER BY rank, judged_at DESC, id DESC\n     LIMIT $1::bigint\n)\nSELECT i.id AS \"id!\", i.item_kind AS \"item_kind!\", i.route AS \"route!\",\n       i.item_text AS \"item_text!\", i.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", ot.id AS \"turn_id!\",\n       ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       ot.tools_used AS \"tools_used?\", ot.files_touched AS \"files_touched?\",\n       ot.reaction AS \"reaction?\", nxt.human_prompt AS \"next_message?\",\n       f.reply_window_segment_ids AS \"span_turn_ids!\"\n  FROM chosen c\n  JOIN memory.supplied_items i ON i.id = c.id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n ORDER BY c.rank, c.judged_at DESC, c.id DESC\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "item_kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "item_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "route!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "route"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "item_text!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "item_text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "user_prompt?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "user_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "final_assistant_text?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "final_assistant_text"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "tools_used?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "tools_used"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "files_touched?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "files_touched"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reaction?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "reaction"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "next_message?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "span_turn_ids!",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "reply_window_segment_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "834d3d41036dd5d538540e1917075cb704ced3d6c86e70903101011cc2ad1bff"
+}

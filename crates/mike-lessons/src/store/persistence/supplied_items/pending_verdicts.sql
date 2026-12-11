@@ -51,9 +51,12 @@ chosen AS (
      ORDER BY from_newest, supplied_at DESC, id DESC
      LIMIT $1::bigint
 )
-SELECT i.id, i.item_kind, i.route, i.item_text, i.session_id, s.session_uuid, ot.id AS turn_id,
-       ot.user_prompt, ot.final_assistant_text, ot.tools_used, ot.files_touched,
-       ot.reaction, nxt.human_prompt AS "next_message?",
+SELECT i.id AS "id!", i.item_kind AS "item_kind!", i.route AS "route!",
+       i.item_text AS "item_text!", i.session_id AS "session_id!",
+       s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
+       ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
+       ot.tools_used AS "tools_used?", ot.files_touched AS "files_touched?",
+       ot.reaction AS "reaction?", nxt.human_prompt AS "next_message?",
        f.reply_window_segment_ids AS "span_turn_ids!"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
