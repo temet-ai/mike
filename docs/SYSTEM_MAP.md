@@ -54,7 +54,7 @@ Three invariants hold everywhere:
 | Inspect API | `127.0.0.1:9989` | same binary (`crates/mike/src/api/`) | `/api/*` REST and `/api/ws`. Read by the SPA and `mike-mcp`. |
 | Web UI | `127.0.0.1:9990` | same binary serves the built SPA; `vite dev` in a checkout (`frontend/`) | SvelteKit single-page app, SSR off. |
 | Forward sidecar | `127.0.0.1:9987` | `proxy-forward` (`crates/proxy-forward/`), also `mike forward` | HTTPS MITM forward proxy so Claude Code keeps Remote Control while mike captures; fails over to Anthropic while mike restarts. |
-| MCP companion | stdio | `mike-mcp` (`crates/mike-mcp/`) | Spawned by Claude Code; talks HTTP to the inspect bind. Never links `mike` as a library. |
+| MCP companion | stdio | `mike-mcp` (`crates/mike-mcp/`) | Used by Claude Code and managed Codex sessions; talks HTTP to the inspect bind. Never links `mike` as a library. |
 | Prompt assistant | `127.0.0.1:9985` | `services/prompt-assistant/` (Node) | Rewords captured system prompts with the Claude Agent SDK or Codex. Backend of `/settings/assistants`. |
 | Terminal UI | tty | bare `mike` on a terminal (`crates/mike/src/tui/`) | Home, config, setup wizard, start/stop, sessions, requests. Bare `mike` off a tty runs `serve`. |
 | Database | `:6666` owned Docker, `:5440` dev capture DB, `:6667` test DB | PostgreSQL 19 with pgvector (`crates/mike/resources/postgres19.Dockerfile`) | Primary store. Memory-only "trial" mode exists. |
