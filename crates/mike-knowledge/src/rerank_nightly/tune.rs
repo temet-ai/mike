@@ -5,7 +5,9 @@ use serde_json::json;
 use crate::change_log::{ChangeSource, ChangeVia};
 use std::sync::Arc;
 
+use crate::analysis::RerankService;
 use crate::search_ranking::tuning::{Attempt, Grade, tune};
+use crate::search_ranking::{RANKING_KEYS, RankingConfig};
 use crate::semantic::KnowledgeState;
 use crate::semantic::knowledge_state::SettingWriter;
 use crate::store::persistence::PersistHandle;
@@ -55,9 +57,10 @@ pub async fn tune_if_due(
     let Some(settings) = state.settings() else {
         return Ok(Tuned::NoSettingsService);
     };
+    let baseline = stored_baseline(state, &service);
     let attempts = tune(
         &grades,
-        &service.ranking(),
+        &baseline,
         config.candidates,
         config.nightly.min_gain,
     );
@@ -78,6 +81,35 @@ pub async fn tune_if_due(
         .insert_search_tuning_runs(outcome, &runs, graded, now)
         .await?;
     Ok(Tuned::Recorded { kept, tried })
+}
+
+fn stored_baseline(state: &KnowledgeState, service: &RerankService) -> RankingConfig {
+    let rows: Vec<(String, serde_json::Value)> = state
+        .in_force
+        .load()
+        .row_list()
+        .into_iter()
+        .filter(|(key, _)| RANKING_KEYS.contains(&key.as_str()))
+        .collect();
+    let mut baseline = RankingConfig::default();
+    for (key, value) in &rows {
+        baseline.apply(key, value);
+    }
+    let running = service.ranking();
+    let differing: Vec<&str> = RANKING_KEYS
+        .into_iter()
+        .filter(|key| running.value(key) != baseline.value(key))
+        .collect();
+    if !differing.is_empty() {
+        tracing::warn!(
+            keys = ?differing,
+            "rerank_nightly: the running ranking differed from the stored settings; tuning from the stored values"
+        );
+        for (key, value) in &rows {
+            service.apply_stored_setting(key, value);
+        }
+    }
+    baseline
 }
 
 pub fn targets(used: Vec<String>, relevant: Vec<String>) -> Vec<String> {

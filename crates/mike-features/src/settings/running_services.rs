@@ -60,6 +60,7 @@ pub async fn run(
     record: crate::worker_state::WorkerRecord,
 ) {
     let mut published = in_force.subscribe();
+    apply_in_force(&in_force, &embedding, &rerank, &record).await;
     loop {
         tokio::select! {
             biased;

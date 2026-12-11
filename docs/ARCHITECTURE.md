@@ -1866,8 +1866,10 @@ mike itself never starts or stops it. `rerank.url`, `rerank.model` and `rerank.e
 The ranking values are settings (`search.ranking.lexical_weight`, `semantic_weight`, `semantic_floor`,
 `semantic_window`, `kind_weights`; group "Search ranking"). They reach the running proxy the way
 `rerank.*` does: `RerankService::apply_setting` on a write through the settings API and
-`apply_stored_setting` from the 10-second running-service sync, so `RerankService::ranking()` is a
-`RankingConfig` the handlers read without a query. `api/project_knowledge/rerank_page.rs` reorders the
+`apply_stored_setting` from the running-service sync (`settings/running_services.rs`), which applies
+the stored values once when it starts and again on each in-force publish, so search ranks with the
+stored values from the first request after a restart. `RerankService::ranking()` is a `RankingConfig`
+the handlers read without a query. `api/project_knowledge/rerank_page.rs` reorders the
 candidate rows the (untouched) search SQL returns with `search_ranking::order` whenever the config is
 not the default, then reranks and cuts the page as before; with the default config the answer is
 unchanged. `order` is pure and the night's replay calls the same function, so both score with identical
@@ -1892,7 +1894,10 @@ prompt, and the `search_grade` Jev point (below) decides relevance; the relevant
 been recorded since the quiet window opened, `rerank_nightly/tune.rs` reads the last 14 days of grades
 that have a used or relevant reference (at least 20, else it records a `too_few_grades` run) and runs
 `search_ranking::tuning::tune`: coordinate descent over
-the five settings from their current values. A candidate value is kept only if the share of used and
+the five settings from their stored values: the baseline is built from the `search.ranking.*` rows in
+the in-force snapshot, not from the running service, and when the running service differs the tuner
+logs the differing keys and re-applies the stored values before tuning, so it never measures a change
+against the defaults. A candidate value is kept only if the share of used and
 relevant references landing in the top 5 improves by at least 0.01 and no result kind's share drops; at most one
 change per setting per night. A kept change is written with `SettingsService::set_with_source` as actor
 `rerank_tuner` (detail: before, after, score_before, score_after, graded_events) and applied to the
