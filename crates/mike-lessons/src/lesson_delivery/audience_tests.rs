@@ -59,3 +59,22 @@ fn audience_session_with_no_view_is_unattended() {
         SessionAudience::Unattended
     );
 }
+
+#[test]
+fn audience_session_mike_has_not_seen_yet_follows_its_cwd() {
+    assert_eq!(
+        of_seen(&Seen::NotYet, Some("/mnt/data/projects/x")),
+        SessionAudience::Operator
+    );
+    assert_eq!(
+        of_seen(
+            &Seen::NotYet,
+            Some("/srv/temet-proxy/.claude/worktrees/issue-604")
+        ),
+        SessionAudience::Unattended
+    );
+    assert_eq!(
+        of_seen(&Seen::Unread, Some("/mnt/data/projects/x")),
+        SessionAudience::Unattended
+    );
+}

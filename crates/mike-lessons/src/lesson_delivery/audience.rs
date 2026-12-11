@@ -27,35 +27,59 @@ pub fn of_view(view: Option<&SessionView>, cwd: Option<&str>) -> SessionAudience
     }
 }
 
+pub enum Seen {
+    View(SessionView),
+    NotYet,
+    Unread,
+}
+
+pub fn of_seen(seen: &Seen, cwd: Option<&str>) -> SessionAudience {
+    match seen {
+        Seen::View(view) => of_view(Some(view), cwd),
+        Seen::NotYet => of_view(Some(&SessionView::unknown(0)), cwd),
+        Seen::Unread => SessionAudience::Unattended,
+    }
+}
+
 pub async fn of_session(
     persist: Option<&PersistHandle>,
     session: &str,
     cwd: Option<&str>,
 ) -> SessionAudience {
-    let view = match persist {
-        Some(persist) => tokio::time::timeout(REQUEST_PRIME_BUDGET, view_of(persist, session))
+    let seen = match persist {
+        Some(persist) => tokio::time::timeout(REQUEST_PRIME_BUDGET, seen(persist, session))
             .await
-            .ok()
-            .flatten(),
-        None => None,
+            .unwrap_or(Seen::Unread),
+        None => Seen::Unread,
     };
-    let audience = of_view(view.as_ref(), cwd);
+    let audience = of_seen(&seen, cwd);
     tracing::debug!(
         session_id = %session,
-        kind = ?view.as_ref().and_then(|view| view.kind),
+        kind = ?match &seen {
+            Seen::View(view) => view.kind,
+            Seen::NotYet | Seen::Unread => None,
+        },
         audience = audience.code(),
         "lesson delivery: the session's audience"
     );
     audience
 }
 
-async fn view_of(persist: &PersistHandle, session: &str) -> Option<SessionView> {
-    let uuid = Uuid::parse_str(session).ok()?;
+async fn seen(persist: &PersistHandle, session: &str) -> Seen {
+    let Ok(uuid) = Uuid::parse_str(session) else {
+        return Seen::Unread;
+    };
     if let Some(view) = actors::calls::cached_by_uuid(uuid) {
-        return Some(view);
+        return Seen::View(view);
     }
-    let id = persist.session_row_id(uuid).await.ok().flatten()?;
-    actors::views_for(persist, &[id]).await.remove(&id)
+    match persist.session_row_id(uuid).await {
+        Ok(Some(id)) => actors::views_for(persist, &[id])
+            .await
+            .remove(&id)
+            .map_or(Seen::Unread, Seen::View),
+        Ok(None) => Seen::NotYet,
+        Err(_) => Seen::Unread,
+    }
 }
 
 #[cfg(test)]
