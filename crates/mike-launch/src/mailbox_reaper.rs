@@ -11,6 +11,7 @@ use crate::store::persistence::launch::gone_closure::GoneSweep;
 use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec};
 
 const REAP_INTERVAL: Duration = Duration::from_secs(300);
+const FIRST_RETRY: Duration = Duration::from_secs(5);
 const CHANGE_WAIT: Duration = Duration::from_secs(3600);
 const NOTICE_DELAY: chrono::Duration = chrono::Duration::minutes(5);
 const MAIL: [RowChangedTable; 1] = [RowChangedTable::MailboxMessages];
@@ -111,6 +112,7 @@ pub fn spawn_mailbox_reaper(state: &BaseState) {
         let mut ticker = interval(REAP_INTERVAL);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut due = MailDue::default();
+        let mut retry = FailedSweepRetry::default();
         loop {
             tokio::select! {
                 biased;
@@ -126,7 +128,10 @@ pub fn spawn_mailbox_reaper(state: &BaseState) {
                     let mail_due = due.is_due(&feed, chrono::Utc::now());
                     if mail_due {
                         due.checked(&feed);
-                        sweep_mail(&state, &persist, &mut due).await;
+                        match sweep_mail(&state, &persist, &mut due).await {
+                            Swept::Done => retry.reset(),
+                            Swept::Failed => ticker.reset_after(retry.next_wait()),
+                        }
                     }
                     let empty = !swept_gone && !mail_due;
                     record.ran(Ran::scheduled(empty, DueReason::Scheduled)).await;
@@ -141,33 +146,71 @@ pub fn spawn_mailbox_reaper(state: &BaseState) {
     );
 }
 
-async fn sweep_mail(state: &BaseState, persist: &PersistHandle, due: &mut MailDue) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Swept {
+    Done,
+    Failed,
+}
+
+#[derive(Debug)]
+struct FailedSweepRetry {
+    next: Duration,
+}
+
+impl Default for FailedSweepRetry {
+    fn default() -> Self {
+        Self { next: FIRST_RETRY }
+    }
+}
+
+impl FailedSweepRetry {
+    fn next_wait(&mut self) -> Duration {
+        let wait = self.next;
+        self.next = (self.next * 2).min(REAP_INTERVAL);
+        wait
+    }
+
+    fn reset(&mut self) {
+        self.next = FIRST_RETRY;
+    }
+}
+
+async fn sweep_mail(state: &BaseState, persist: &PersistHandle, due: &mut MailDue) -> Swept {
     let earliest = match persist.launch().earliest_undelivered().await {
         Ok(earliest) => earliest,
         Err(error) => {
             log_unread(&error);
             due.unknown();
-            return;
+            return Swept::Failed;
         }
     };
     due.found(earliest);
     let now = chrono::Utc::now();
     let notice_cutoff = now - NOTICE_DELAY;
     if !older_than(earliest, notice_cutoff) {
-        return;
+        return Swept::Done;
     }
     if let Err(error) = persist.launch().tell_inactive_senders(notice_cutoff).await {
         log_notice_failed(&error);
     }
     let ttl_minutes = state.config().mailbox_delivery_ttl_minutes;
     let cutoff = now - chrono::Duration::minutes(ttl_minutes);
-    if older_than(earliest, cutoff) {
-        let reaped = persist
-            .launch()
-            .dead_letter_expired_undelivered(cutoff, cutoff)
-            .await;
-        log_reaped(reaped.map(|outcome| outcome.dead_lettered), ttl_minutes);
+    if !older_than(earliest, cutoff) {
+        return Swept::Done;
     }
+    let reaped = persist
+        .launch()
+        .dead_letter_expired_undelivered(cutoff, cutoff)
+        .await
+        .map(|outcome| outcome.dead_lettered);
+    let swept = if reaped.is_ok() {
+        Swept::Done
+    } else {
+        due.unknown();
+        Swept::Failed
+    };
+    log_reaped(reaped, ttl_minutes);
+    swept
 }
 
 fn older_than(

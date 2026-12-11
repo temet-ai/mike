@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use super::{MAIL, MailDue, NOTICE_DELAY};
+use super::{FIRST_RETRY, FailedSweepRetry, MAIL, MailDue, NOTICE_DELAY, REAP_INTERVAL};
 use crate::change_feed::ChangeFeed;
 use crate::store::models::RowChangedTable;
 
@@ -82,4 +82,16 @@ async fn reaper_ignores_changes_to_other_tables() {
     );
     assert!(!feed.changed_since(&MAIL, due.since));
     assert!(!due.is_due(&feed, Utc::now() + chrono::Duration::hours(1)));
+}
+
+#[test]
+fn failed_sweep_retry_doubles_to_the_reap_interval_and_resets_after_a_sweep() {
+    let mut retry = FailedSweepRetry::default();
+    assert_eq!(retry.next_wait(), FIRST_RETRY);
+    assert_eq!(retry.next_wait(), FIRST_RETRY * 2);
+    let waits: Vec<Duration> = (0..10).map(|_| retry.next_wait()).collect();
+    assert_eq!(waits.last().copied(), Some(REAP_INTERVAL));
+    assert!(waits.iter().all(|wait| *wait <= REAP_INTERVAL));
+    retry.reset();
+    assert_eq!(retry.next_wait(), FIRST_RETRY);
 }

@@ -241,6 +241,50 @@ async fn template_sweep_spares_a_template_younger_than_the_minimum_age() -> anyh
 }
 
 #[tokio::test]
+async fn template_sweep_drops_an_old_template_marked_ready() -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    let admin_pool = connect_single(&admin_url).await?;
+    let prefix = unique_template_prefix("ready");
+    let stale = format!("{prefix}stale");
+    create_empty_db(&admin_pool, &stale).await?;
+    mark_template_ready(&admin_pool, &stale).await?;
+    sweep_stale_templates(&admin_pool, &prefix, "unrelated_keep", 0).await?;
+    let survived = db_exists(&admin_pool, &stale).await?;
+    if survived {
+        admin_pool
+            .execute(AssertSqlSafe(format!(
+                "ALTER DATABASE \"{stale}\" IS_TEMPLATE false"
+            )))
+            .await?;
+        force_drop(&admin_pool, &stale).await;
+    }
+    admin_pool.close().await;
+    assert!(
+        !survived,
+        "an old template marked ready must be unmarked and dropped"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepare_template_leaves_the_template_marked_ready() -> anyhow::Result<()> {
+    let Some(admin_url) = required_admin_url()? else {
+        return Ok(());
+    };
+    prepare_template_db(&admin_url).await?;
+    let admin_pool = connect_single(&admin_url).await?;
+    let ready = template_is_ready(&admin_pool, template_db_name().await?).await?;
+    admin_pool.close().await;
+    assert!(
+        ready,
+        "a prepared template is marked ready so later test processes skip connecting to it"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn acquire_returns_the_shared_run_database_and_isolated_returns_its_own() -> anyhow::Result<()>
 {
     let Some(test_db) = crate::store::persistence::test_support::TestDb::bootstrap().await? else {
