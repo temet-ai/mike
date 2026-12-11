@@ -453,8 +453,8 @@ facts, all nullable with no default. Who writes each and how readers use them:
 
 | Column | Type | Definition |
 |---|---|---|
-| `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `unknown` |
-| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
+| `kind` | `TEXT NULL` | CHECK `sessions_kind_check`: `interactive`, `print`, `ask_kit`, `fleet_seat`, `template`, `workflow`, `subagent`, `wright_engineer`, `codex`, `agy`, `stage`, `unknown` (`stage` since `20261230100000`) |
+| `kind_rule` | `TEXT NULL` | CHECK `sessions_kind_rule_check`: `launch_seat`, `wright`, `codex`, `ask_kit_cwd`, `stage_cwd`, `entrypoint_sdk`, `path`, `probe`, `jev_probe`, `probe_rejected`, `lane`, `legacy_class`, `launch_plain`, `entrypoint_cli`, `flow`, `none`. Changed only when `sessions.kind_rule_supersedes(new, stored)` |
 | `seat_role` | `TEXT NULL` | CHECK `sessions_seat_role_check`: `plain`, `template`, `fork`; set for launched sessions |
 | `client`, `client_version` | `TEXT NULL` | The client (for example `claude_code`) and its version: first sight, then the session's main-lane requests, Codex observations (`copy_runtime_session_facts`), and Remote Control, which fills `client_version` only when it is NULL (`fill_client_version`) |
 | `permission_mode` | `TEXT NULL` | From the sighting, the launch's `--permission-mode`, or `dontAsk` for a Wright investigation |
@@ -480,9 +480,9 @@ and a parity test.
 
 | Function | Returns |
 |---|---|
-| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; the three probe rules share 7; NULL for an unknown rule |
+| `sessions.kind_rule_rank(rule text) → integer` | IMMUTABLE. 13 for `launch_seat` down to 1 for `none`; `ask_kit_cwd` and `stage_cwd` share 10; the three probe rules share 7; NULL for an unknown rule |
 | `sessions.kind_rule_supersedes(new text, old text) → boolean` | IMMUTABLE. True when `old` is NULL, `new` ranks higher, or `old = 'probe'` and `new = 'probe_rejected'` |
-| `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
+| `sessions.session_class_of(kind text) → text` | IMMUTABLE. The old `memory.turn_facts.session_class` code: `interactive`, `stage`, `unknown` → `operator`; `print`, `ask_kit`, `wright_engineer`, `codex`, `agy` → `synthetic`; the other four to themselves; NULL → NULL |
 | `sessions.lifecycle(last_seen, last_heartbeat_at, ended_at, lease_renewed_at, released_at) → text` | STABLE. `ended` when the later of the two ends is at or after the latest activity (or there is an end and no activity); `active` with a request in the last 15 minutes; `open` with a heartbeat or lease renewal in the last 15 minutes; `idle` otherwise |
 | `sessions.effective_end(…same five…) → timestamptz` | STABLE. The later of the two ends when the lifecycle is `ended`, else NULL |
 
@@ -2776,6 +2776,7 @@ Operator/agent-authored memory entries scoped to a project. Pulled by `recall_pr
 | `placement_covered_by` | `TEXT NULL` | The memory file or skill, as the proposer was shown it, that already covers the lesson or that it belongs in |
 | `placement_reason` | `TEXT NULL` | One sentence from the model saying why |
 | `placed_at` | `TIMESTAMPTZ NULL` | When the placement was stored |
+| `audience` | `TEXT NULL` | CHECK `lessons_audience_check`: `operator` (for the session a person works in) or `any` (for any session doing that work). NULL = not decided yet; the lesson proposer's audience pass sets it. Delivery gives `operator` and undecided lessons only to `interactive` and `unknown` sessions, and promotion keeps `operator` lessons out of the standing rules file (`20261230100004`, #604) |
 | `revision` | `INTEGER NOT NULL DEFAULT 1` | Goes up by one each time `text` changes (trigger `trg_lessons_revision`, `20261115140100_lesson_routes.sql`). The tag `[lesson:<id> rev:<revision>]` tells the proxy which wording a request holds |
 
 **Constraints:**
@@ -4883,7 +4884,7 @@ once an hour per pass.
 
 | Column | Type | Purpose |
 |---|---|---|
-| `pass` | `TEXT PRIMARY KEY` | `shape` or `placement` |
+| `pass` | `TEXT PRIMARY KEY` | `shape`, `placement` or `audience` (`audience` since `20261230100005`) |
 | `reason` | `TEXT NOT NULL` | `daily_budget` (the maintenance count reached its ceiling) or `provider_limit` (the call limiter refused the call) |
 | `cap` | `BIGINT NOT NULL` | The daily ceiling in force at the refusal |
 | `refused_at` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | |

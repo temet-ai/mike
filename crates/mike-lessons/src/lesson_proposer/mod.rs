@@ -1,4 +1,5 @@
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
+pub mod audience_pass;
 pub mod dedupe;
 pub mod file_guidance;
 pub mod full_pass;
@@ -157,6 +158,7 @@ pub struct ProposerReport {
     pub errors: u64,
     pub shape: shape_pass::ShapeReport,
     pub placement: placement_pass::PlacementReport,
+    pub audience: audience_pass::AudienceReport,
     pub purpose: purpose::PurposeReport,
 }
 
@@ -245,11 +247,16 @@ pub async fn run_tick(deps: &ProposerDeps<'_>) -> ProposerReport {
     };
     replay::retry_pending(deps, &mut report).await;
     examine_candidates(deps, &mut report).await;
-    report.shape = shape_pass::run_pass(deps).await;
-    report.placement = placement_pass::run_pass(deps).await;
-    report.purpose = purpose::run_pass(deps).await;
+    run_maintenance(deps, &mut report).await;
     promote_waiting(deps, &mut report).await;
     report
+}
+
+async fn run_maintenance(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {
+    report.shape = shape_pass::run_pass(deps).await;
+    report.placement = placement_pass::run_pass(deps).await;
+    report.audience = audience_pass::run_pass(deps).await;
+    report.purpose = purpose::run_pass(deps).await;
 }
 
 async fn promote_waiting(deps: &ProposerDeps<'_>, report: &mut ProposerReport) {

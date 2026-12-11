@@ -1,6 +1,15 @@
 use super::*;
 use crate::lesson_cache::marks::LessonOutcome;
 
+fn op<'q>(session: &'q str, query: &'q str, limit: usize) -> Ask<'q> {
+    Ask {
+        session,
+        query,
+        limit,
+        audience: SessionAudience::Operator,
+    }
+}
+
 #[test]
 fn distinctive_task_terms_outweigh_repeated_project_boilerplate() {
     let snapshot = LessonSnapshot::from_pairs([(
@@ -16,7 +25,7 @@ fn distinctive_task_terms_outweigh_repeated_project_boilerplate() {
     let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
     let selected = snapshot
         .relevance
-        .select(&candidates, "session", "project checks cache", 1);
+        .select(&candidates, op("session", "project checks cache", 1));
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0].text, "cache invalidation");
 }
@@ -36,9 +45,7 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
     let cache = LessonRelevance::default();
     let selected = cache.select(
         &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
-        "session",
-        "cargo test",
-        1,
+        op("session", "cargo test", 1),
     );
     assert!(selected[0].text.contains("cargo"));
     cache
@@ -46,17 +53,13 @@ fn lexical_matching_beats_recency_and_delivery_is_versioned() {
         .hold("session", &[(selected[0].id, selected[0].revision)]);
     let next = cache.select(
         &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
-        "session",
-        "cargo test",
-        1,
+        op("session", "cargo test", 1),
     );
     assert!(next.is_empty());
     assert_eq!(
         cache.select(
             &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
-            "other",
-            "cargo test",
-            1
+            op("other", "cargo test", 1)
         )[0]
         .id,
         selected[0].id
@@ -83,9 +86,7 @@ async fn cached_semantics_retrieves_without_word_overlap() {
     assert_eq!(
         cache.select(
             &snapshot.for_project(Some(1)).iter().collect::<Vec<_>>(),
-            "session",
-            "avoid duplicate checks",
-            1
+            op("session", "avoid duplicate checks", 1)
         )[0]
         .id,
         2
@@ -100,7 +101,7 @@ async fn word_overlap_with_another_meaning_supplies_nothing_once_the_query_is_em
     )]);
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
-    assert_eq!(cache.select(&candidates, "session", "grid", 1).len(), 1);
+    assert_eq!(cache.select(&candidates, op("session", "grid", 1)).len(), 1);
     assert!(cache.query_to_embed("grid").await.is_some());
     {
         let mut state = cache.state.lock().await;
@@ -108,7 +109,11 @@ async fn word_overlap_with_another_meaning_supplies_nothing_once_the_query_is_em
         state.documents.insert(candidates[0].id, vec![0.3, 1.0]);
     }
     assert!(cache.query_to_embed("grid").await.is_none());
-    assert!(cache.select(&candidates, "session", "grid", 1).is_empty());
+    assert!(
+        cache
+            .select(&candidates, op("session", "grid", 1))
+            .is_empty()
+    );
 }
 
 #[test]
@@ -129,15 +134,22 @@ fn a_held_lesson_is_not_offered_again_however_many_requests_pass() {
     )]);
     let cache = LessonRelevance::default();
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
-    let selected = cache.select(&candidates, "session", "cargo", 1);
+    let selected = cache.select(&candidates, op("session", "cargo", 1));
     cache
         .holdings()
         .hold("session", &[(selected[0].id, selected[0].revision)]);
     for _ in 0..100 {
-        assert!(cache.select(&candidates, "session", "cargo", 1).is_empty());
+        assert!(
+            cache
+                .select(&candidates, op("session", "cargo", 1))
+                .is_empty()
+        );
     }
     cache.holdings().forget("session");
-    assert_eq!(cache.select(&candidates, "session", "cargo", 1).len(), 1);
+    assert_eq!(
+        cache.select(&candidates, op("session", "cargo", 1)).len(),
+        1
+    );
 }
 
 #[test]
@@ -167,14 +179,16 @@ fn supply_floor_weak_matches_supply_nothing_and_drop_far_below_best() {
     )]);
     let candidates = snapshot.for_project(Some(1)).iter().collect::<Vec<_>>();
     let cache = LessonRelevance::default();
-    let chosen = cache.select(&candidates, "session", "cache invalidation", 5);
+    let chosen = cache.select(&candidates, op("session", "cache invalidation", 5));
     assert_eq!(chosen.len(), 1);
     assert_eq!(chosen[0].text, "cache invalidation");
     let weak = cache.select(
         &candidates[1..],
-        "session",
-        &format!("cache {}", "other distinct terms ".repeat(30)),
-        5,
+        op(
+            "session",
+            &format!("cache {}", "other distinct terms ".repeat(30)),
+            5,
+        ),
     );
     assert!(weak.is_empty());
 }
@@ -202,7 +216,7 @@ async fn first_chosen(followed: i64, ignored: i64) -> anyhow::Result<i64> {
     cache
         .replace_outcomes(vec![outcome(followed, 12, 11), outcome(ignored, 12, 0)])
         .await;
-    let chosen = cache.select(&candidates, "session", "cargo test", 1);
+    let chosen = cache.select(&candidates, op("session", "cargo test", 1));
     let Some(first) = chosen.first() else {
         anyhow::bail!("nothing chosen for an equally matching pair");
     };
@@ -223,4 +237,56 @@ fn outcome_weight_without_evidence_is_neutral_and_ignored_lessons_sink() {
     assert!(outcome::factor(&outcome(7, 20, 0)) < 0.1);
     assert!(outcome::factor(&outcome(7, 20, 20)) > 1.9);
     assert!((outcome::factor(&outcome(7, 0, 0)) - 1.0).abs() < f32::EPSILON);
+}
+
+fn audience_snapshot() -> LessonSnapshot {
+    let mut snapshot = LessonSnapshot::from_pairs([(
+        1,
+        vec![
+            ("correction".into(), "deploy check alpha".into()),
+            ("correction".into(), "deploy check beta".into()),
+            ("correction".into(), "deploy check gamma".into()),
+        ],
+    )]);
+    let audiences = [
+        Some(LessonAudience::Operator),
+        Some(LessonAudience::Any),
+        None,
+    ];
+    if let Some(lessons) = snapshot.by_project.get_mut(&1) {
+        for (lesson, audience) in lessons.iter_mut().zip(audiences) {
+            lesson.audience = audience;
+        }
+    }
+    snapshot
+}
+
+fn chosen_ids(audience: SessionAudience) -> Vec<i64> {
+    let snapshot = audience_snapshot();
+    let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
+    let mut ids: Vec<i64> = LessonRelevance::default()
+        .select(
+            &candidates,
+            Ask {
+                session: "session",
+                query: "deploy check",
+                limit: 5,
+                audience,
+            },
+        )
+        .into_iter()
+        .map(|lesson| lesson.id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[test]
+fn audience_unattended_session_gets_only_any_lessons() {
+    assert_eq!(chosen_ids(SessionAudience::Unattended), vec![2]);
+}
+
+#[test]
+fn audience_operator_session_gets_operator_any_and_undecided_lessons() {
+    assert_eq!(chosen_ids(SessionAudience::Operator), vec![1, 2, 3]);
 }

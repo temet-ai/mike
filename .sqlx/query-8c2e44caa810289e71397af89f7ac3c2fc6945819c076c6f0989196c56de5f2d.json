@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.lessons\n                    SET audience = $2\n                  WHERE id = $1\n                    AND audience IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c2e44caa810289e71397af89f7ac3c2fc6945819c076c6f0989196c56de5f2d"
+}

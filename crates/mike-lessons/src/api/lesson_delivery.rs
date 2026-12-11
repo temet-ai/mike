@@ -4,6 +4,8 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::lesson_cache::SessionAudience;
+use crate::lesson_delivery::audience;
 use crate::lesson_delivery::holdings::{spawn_record_call, spawn_record_holdings};
 use crate::lesson_delivery::prompt_context::PromptContext;
 use crate::lesson_delivery::supply_tally::{Outcome, SupplyReason, spawn_record_supply};
@@ -68,13 +70,14 @@ pub async fn post_for_prompt(
     };
     let cwd = request.cwd.as_deref().unwrap_or(&request.project);
     request.project_id = crate::extract::signals::session_project(&state, &request.session, cwd);
-    let (context, primed, ()) = tokio::join!(
+    let (context, primed, (), audience) = tokio::join!(
         PromptContext::load(state.persist(), session),
         state_store::prime_session(&request.session, state_store::REQUEST_PRIME_BUDGET),
         refresh_current_context(&state, session),
+        audience::of_session(state.persist(), &request.session, Some(cwd)),
     );
     let lessons = if primed.known() {
-        chosen(&state, &request, context).await
+        chosen(&state, &request, context, audience).await
     } else {
         withheld(&request.session)
     };
@@ -113,9 +116,14 @@ pub async fn post_for_prompt(
     }))
 }
 
-async fn chosen(state: &AppState, request: &ForPromptRequest, context: PromptContext) -> Lessons {
+async fn chosen(
+    state: &AppState,
+    request: &ForPromptRequest,
+    context: PromptContext,
+    audience: SessionAudience,
+) -> Lessons {
     let query = match_text(state, &context, &request.prompt).await;
-    let mut lessons = lessons(state, request, &query);
+    let mut lessons = lessons(state, request, &query, audience);
     if lessons.outcome.early.is_some() {
         return lessons;
     }
@@ -200,7 +208,12 @@ async fn card(state: &AppState, session: Uuid, request: &ForPromptRequest) -> Op
     .await
 }
 
-fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons {
+fn lessons(
+    state: &AppState,
+    request: &ForPromptRequest,
+    query: &str,
+    audience: SessionAudience,
+) -> Lessons {
     let toggles = state.in_force.toggles();
     let settings = state
         .in_force
@@ -220,7 +233,13 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
     crate::client_stages::declare_from_client(state, session, [crate::client_stages::LESSONS]);
     track_client_holdings(state, &snapshot, request);
     let memory_topics = toggles.recall_injector.then(|| {
-        lesson_delivery::catalog_for_prompt(&snapshot, session, request.project_id, &request.prompt)
+        lesson_delivery::catalog_for_prompt(
+            &snapshot,
+            session,
+            request.project_id,
+            &request.prompt,
+            audience,
+        )
     });
     let selection = lesson_delivery::select_counted(PromptLessons {
         snapshot: &snapshot,
@@ -232,6 +251,7 @@ fn lessons(state: &AppState, request: &ForPromptRequest, query: &str) -> Lessons
         held_tags: &[],
         limit: settings.max_lessons_to_inject,
         content_only: toggles.recall_injector,
+        audience,
     });
     Lessons {
         arm: CLIENT_ROUTE,
@@ -312,3 +332,7 @@ mod holdings_tests;
 #[cfg(test)]
 #[path = "lesson_delivery_supply_calls_tests.rs"]
 mod supply_calls_tests;
+
+#[cfg(test)]
+#[path = "lesson_delivery_audience_tests.rs"]
+mod audience_tests;

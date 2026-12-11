@@ -100,3 +100,26 @@ async fn turn_judge_eligibility_reads_kind_only() -> anyhow::Result<()> {
     );
     fx.db.cleanup().await
 }
+
+#[tokio::test]
+async fn record_kinds_stage_cwd_passes_checks_and_replaces_legacy_class() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let pool = fx.handle.pool();
+    let stage = session(pool, fx.sentinel, HOUR).await?;
+    set_kind(pool, stage, "interactive", "legacy_class").await?;
+    let written =
+        PersistHandle::record_kinds(pool, &[(stage, SessionKind::Stage, KindRule::StageCwd)])
+            .await?;
+    assert_eq!(written, 1);
+    assert_eq!(kind_of(pool, stage).await?, kind("stage", "stage_cwd"));
+    let rank: Option<i32> = sqlx::query_scalar("SELECT sessions.kind_rule_rank('stage_cwd')")
+        .fetch_one(pool)
+        .await?;
+    assert_eq!(rank, Some(i32::from(KindRule::StageCwd.rank())));
+    genuine_turn_row(pool, stage, fx.sentinel).await?;
+    assert!(
+        judge_eligible(pool, stage).await?,
+        "a stage kind is judged as an interactive one was"
+    );
+    fx.db.cleanup().await
+}

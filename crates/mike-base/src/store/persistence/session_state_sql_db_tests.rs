@@ -65,8 +65,9 @@ async fn lifecycle_of(
 #[tokio::test]
 async fn session_class_of_every_kind_and_null_maps_to_old_class() -> anyhow::Result<()> {
     let fx = Fixture::new().await?;
-    let cases: [(Option<&str>, Option<&str>); 12] = [
+    let cases: [(Option<&str>, Option<&str>); 13] = [
         (Some("interactive"), Some("operator")),
+        (Some("stage"), Some("operator")),
         (Some("unknown"), Some("operator")),
         (Some("print"), Some("synthetic")),
         (Some("ask_kit"), Some("synthetic")),

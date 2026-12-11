@@ -22,6 +22,7 @@ pub struct LessonRow {
     pub placement: Option<String>,
     pub covered_by: Option<String>,
     pub revision: i32,
+    pub audience: Option<String>,
 }
 
 #[derive(Debug, Clone)]

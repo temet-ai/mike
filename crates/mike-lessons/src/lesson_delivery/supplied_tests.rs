@@ -45,7 +45,15 @@ fn ranker_scores_reach_the_supply_record_of_the_session_that_was_ranked() {
     )]);
     let candidates: Vec<_> = snapshot.for_project(Some(1)).iter().collect();
     let session = "supplied-tests-session";
-    let chosen = snapshot.relevance.select(&candidates, session, "cache", 1);
+    let chosen = snapshot.relevance.select(
+        &candidates,
+        crate::lesson_cache::Ask {
+            session,
+            query: "cache",
+            limit: 1,
+            audience: crate::lesson_cache::SessionAudience::Operator,
+        },
+    );
     let Some(lesson) = chosen.first() else {
         panic!("the ranker chose nothing");
     };

@@ -82,6 +82,38 @@ fn decide_unclassified_session_counts_as_unknown() {
 }
 
 #[test]
+fn decide_stage_session_acted_on_wherever_interactive_is() {
+    use crate::session_state::actors::policy::{
+        EVERY_KIND, OPERATORS, PEOPLE_AND_SEATS, PEOPLE_SEATS_AND_CODEX,
+    };
+    let now = Utc::now();
+    let stage = view(Some(SessionKind::Stage), Lifecycle::Active, 0, 0);
+    for kinds in [PEOPLE, PEOPLE_AND_SEATS, PEOPLE_SEATS_AND_CODEX, EVERY_KIND] {
+        assert!(kinds.contains(&SessionKind::Interactive));
+        let policy = Policy::new("session_judge", kinds);
+        assert_eq!(
+            decide(&stage, &policy, Inputs::with_cap(500), now),
+            Decision::Act
+        );
+    }
+    let operators = Policy::new("operator_lessons", OPERATORS);
+    for kind in [
+        SessionKind::Stage,
+        SessionKind::FleetSeat,
+        SessionKind::Template,
+    ] {
+        let session = view(Some(kind), Lifecycle::Active, 0, 0);
+        assert_eq!(
+            decide(&session, &operators, Inputs::with_cap(500), now),
+            Decision::Skip(Skip::Kind),
+            "{kind:?}"
+        );
+    }
+    let person = view(Some(SessionKind::Interactive), Lifecycle::Active, 0, 0);
+    assert!(decide(&person, &operators, Inputs::with_cap(500), now).acts());
+}
+
+#[test]
 fn decide_session_ended_inside_window_is_judged() {
     let now = Utc::now();
     let just_ended = view(Some(SessionKind::Interactive), Lifecycle::Ended, 2, 0);

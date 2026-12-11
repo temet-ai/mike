@@ -1,7 +1,7 @@
 SELECT l.id, l.text, l.topic, l.source_turn_id, st.code AS "stage!", src.code AS "source!",
        k.code AS "kind!", l.project_id AS "project_id!", p.project_uuid, p.project_path, l.agent_id,
        a.name AS "agent_name?", pl.code AS "placement?",
-       l.placement_covered_by AS covered_by, l.revision
+       l.placement_covered_by AS covered_by, l.revision, l.audience
   FROM memory.lessons l
   JOIN projects.projects p ON p.id = l.project_id
   JOIN memory.lesson_stages st ON st.id = l.stage_id

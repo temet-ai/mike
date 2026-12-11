@@ -58,6 +58,7 @@ mod tests {
             revision: 1,
             route: LessonRoute::Injection,
             source_session: None,
+            audience: None,
         }
     }
 

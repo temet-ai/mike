@@ -9,7 +9,7 @@ pub use calls::{
 };
 pub use decide::{Decision, Inputs, Skip, decide};
 pub use policy::{
-    DAY, EVERY_KIND, PEOPLE, PEOPLE_AND_SEATS, PEOPLE_SEATS_AND_CODEX, Policy, SEATS,
+    DAY, EVERY_KIND, OPERATORS, PEOPLE, PEOPLE_AND_SEATS, PEOPLE_SEATS_AND_CODEX, Policy, SEATS,
 };
 pub use view::SessionView;
 

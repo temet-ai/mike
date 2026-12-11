@@ -7,7 +7,7 @@ use crate::store::persistence::lessons::{ChangeMark, InjectableLessonRow};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub use crate::lesson_cache::snapshot::{
-    InjectableLesson, LessonCache, LessonRoute, LessonSnapshot,
+    InjectableLesson, LessonAudience, LessonCache, LessonRoute, LessonSnapshot,
 };
 
 pub struct LessonSet {
@@ -51,6 +51,7 @@ fn group_injectable(
             revision: row.revision,
             route: LessonRoute::from_code(row.route.as_deref()),
             source_session: row.source_session,
+            audience: LessonAudience::from_code(row.audience.as_deref()),
         };
         if let Some(agent_id) = lesson.agent_id {
             by_agent.entry(agent_id).or_default().push(lesson.clone());

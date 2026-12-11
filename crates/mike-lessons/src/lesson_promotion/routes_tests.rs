@@ -125,3 +125,20 @@ fn standing_rows_come_newest_first() {
         vec![3, 1]
     );
 }
+
+#[test]
+fn routes_operator_audience_lesson_goes_by_injection_and_any_or_undecided_stays_standing() {
+    let for_operator = LessonRow {
+        audience: Some("operator".to_owned()),
+        ..memory(1)
+    };
+    let for_any = LessonRow {
+        audience: Some("any".to_owned()),
+        ..memory(2)
+    };
+    let undecided = memory(3);
+    let decisions = decide_routes(&[for_operator, for_any, undecided], &BTreeMap::new());
+    assert_eq!(route_of(&decisions, 1), Some(LessonRoute::Injection));
+    assert_eq!(route_of(&decisions, 2), Some(LessonRoute::Standing));
+    assert_eq!(route_of(&decisions, 3), Some(LessonRoute::Standing));
+}

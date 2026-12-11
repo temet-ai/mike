@@ -36,7 +36,7 @@ const TYPED_INTO: &str = "an interactive Claude Code session a person can type i
 
 fn client_of_kind(kind: SessionKind) -> Option<&'static str> {
     match kind {
-        SessionKind::Interactive => Some(TYPED_INTO),
+        SessionKind::Interactive | SessionKind::Stage => Some(TYPED_INTO),
         SessionKind::Print | SessionKind::AskKit | SessionKind::WrightEngineer => Some(PROGRAM_RUN),
         _ => None,
     }

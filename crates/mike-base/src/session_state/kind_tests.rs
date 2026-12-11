@@ -150,6 +150,79 @@ fn kind_lower_rule_never_overwrites_higher() {
 }
 
 #[test]
+fn kind_stage_folders_are_stage() {
+    for cwd in [
+        "/mnt/data/projects/temet/temet-proxy/.temet/worktrees/mike-604",
+        "/Users/d/projects/temet/temet-herdr/.temet/worktrees/x/crates",
+        "/home/unit/.local/state/temet-work-eval/state/worktrees/mike/1",
+        "/home/unit/.local/state/temet-work/state/readers",
+        "/home/unit/.local/state/temet-work-eval/state/readers/mike",
+        "/mnt/data/projects/temet/temet-proxy/.claude/worktrees/issue-604",
+        "/mnt/data/projects/temet/temet-work/.claude/worktrees/readers",
+        "/mnt/data/projects/temet/temet-work/.claude/worktrees/issue-12/src/",
+    ] {
+        let e = KindEvidence {
+            cwd: Some(cwd.into()),
+            entrypoint: Some(Entrypoint::Cli),
+            ..ev()
+        };
+        assert_eq!(
+            classify(&e),
+            (SessionKind::Stage, KindRule::StageCwd),
+            "{cwd}"
+        );
+    }
+}
+
+#[test]
+fn kind_other_folders_are_not_stage() {
+    for cwd in [
+        "/mnt/data/projects/x",
+        "/mnt/data/projects/temet/temet-proxy/.claude/worktrees/wright-fixes",
+        "/mnt/data/projects/temet/temet-proxy/.claude/worktrees/issue-notes",
+        "/mnt/data/projects/temet/temet-proxy/.claude/worktrees/readers-old",
+        "/home/unit/.local/state/other/state/worktrees/x",
+        "/mnt/data/projects/temet/temet-proxy/state/worktrees/x",
+    ] {
+        let e = KindEvidence {
+            cwd: Some(cwd.into()),
+            entrypoint: Some(Entrypoint::Cli),
+            ..ev()
+        };
+        assert_eq!(
+            classify(&e),
+            (SessionKind::Interactive, KindRule::EntrypointCli),
+            "{cwd}"
+        );
+    }
+}
+
+#[test]
+fn kind_stage_cwd_ranks_below_seats_and_ask_kit() {
+    let seat = KindEvidence {
+        launch: Some(LaunchSeat::FleetSeat),
+        cwd: Some("/srv/temet-proxy/.temet/worktrees/a".into()),
+        ..ev()
+    };
+    assert_eq!(
+        classify(&seat),
+        (SessionKind::FleetSeat, KindRule::LaunchSeat)
+    );
+    let ask_kit = KindEvidence {
+        cwd: Some("/home/unit/.local/state/ask-kit/warm/cwd".into()),
+        ..ev()
+    };
+    assert_eq!(
+        classify(&ask_kit),
+        (SessionKind::AskKit, KindRule::AskKitCwd)
+    );
+    assert!(KindRule::StageCwd.supersedes(Some(KindRule::LegacyClass)));
+    assert!(KindRule::StageCwd.supersedes(Some(KindRule::EntrypointCli)));
+    assert!(!KindRule::StageCwd.supersedes(Some(KindRule::LaunchSeat)));
+    assert_eq!(SessionKind::Stage.class_code(), "operator");
+}
+
+#[test]
 fn kind_and_rule_names_round_trip() {
     for kind in SessionKind::ALL {
         assert_eq!(SessionKind::parse(kind.as_str()), Some(kind));
