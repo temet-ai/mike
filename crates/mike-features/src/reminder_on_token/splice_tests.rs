@@ -32,10 +32,8 @@ async fn reminder_on_token_keeps_bytes_outside_span() -> anyhow::Result<()> {
     };
     assert_changed_only_within(body.as_bytes(), &new_body, &["/messages/2/content/1/text"]);
 
-    let stripped = apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| {
-        None
-    })
-    .await;
+    let stripped =
+        apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| None).await;
     let Outcome::Stripped { new_body } = stripped else {
         anyhow::bail!("expected Stripped, got {stripped:?}");
     };
@@ -44,16 +42,20 @@ async fn reminder_on_token_keeps_bytes_outside_span() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn reminder_on_token_before_thinking_in_an_earlier_message_still_splices() -> anyhow::Result<()> {
-    let thinking = r#"{"type":"thinking","thinking":"t","signature":"s"},{"type":"text","text":"ok"}"#;
+async fn reminder_on_token_before_thinking_in_an_earlier_message_still_splices()
+-> anyhow::Result<()> {
+    let thinking =
+        r#"{"type":"thinking","thinking":"t","signature":"s"},{"type":"text","text":"ok"}"#;
     let body = claude_code_body(thinking, "")?;
-    let out = apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| None).await;
+    let out =
+        apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| None).await;
     assert!(matches!(out, Outcome::Stripped { .. }), "{out:?}");
     Ok(())
 }
 
 #[tokio::test]
-async fn reminder_on_token_continued_reply_with_thinking_is_before_thinking() -> anyhow::Result<()> {
+async fn reminder_on_token_continued_reply_with_thinking_is_before_thinking() -> anyhow::Result<()>
+{
     let body = claude_code_body(PLAIN_ASSISTANT, "")?;
     let reply = ContinuedReply::from_value(&serde_json::json!({
         "role": "assistant",
@@ -71,7 +73,8 @@ async fn reminder_on_token_continued_reply_with_thinking_is_before_thinking() ->
 #[tokio::test]
 async fn reminder_on_token_unspliceable_body_is_left_unchanged() -> anyhow::Result<()> {
     let body = claude_code_body(PLAIN_ASSISTANT, r#""model":"claude-opus-4","#)?;
-    let out = apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| None).await;
+    let out =
+        apply_with_resolver(body.as_bytes(), false, &NO_REPLY, DEFAULT_TIMEOUT, |_| None).await;
     assert_eq!(out, Outcome::Unspliceable);
     assert_eq!(declined_reason(&out), "reminder_on_token_unspliceable");
     Ok(())

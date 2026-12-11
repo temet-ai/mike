@@ -23,7 +23,10 @@ fn non_test_sources(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
             non_test_sources(&path, out)?;
             continue;
         }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         if name.ends_with(".rs") && !name.contains("test") {
             out.push(path);
         }
@@ -50,7 +53,12 @@ fn no_whole_body_reserialise() -> anyhow::Result<()> {
         let source = std::fs::read_to_string(file)?;
         for (number, line) in production_part(&source).lines().enumerate() {
             if WHOLE_BODY_CALLS.iter().any(|call| line.contains(call)) {
-                offenders.push(format!("{}:{}: {}", file.display(), number + 1, line.trim()));
+                offenders.push(format!(
+                    "{}:{}: {}",
+                    file.display(),
+                    number + 1,
+                    line.trim()
+                ));
             }
         }
     }

@@ -39,7 +39,10 @@ pub fn splice_edit(raw: &[u8], edited: &Value) -> Result<SplicedBody, Unspliceab
 
 pub fn diff_splices(raw: &[u8], edited: &Value) -> Result<Vec<Splice>, Unspliceable> {
     let root = parse(raw).ok_or(Unspliceable::NotJson)?;
-    let mut differ = Differ { raw, out: Vec::new() };
+    let mut differ = Differ {
+        raw,
+        out: Vec::new(),
+    };
     differ.node(&root, edited, "")?;
     let mut splices = differ.out;
     splices.sort_by_key(|s| (s.range.start, s.range.end));
@@ -163,7 +166,10 @@ impl Differ<'_> {
         let spans: Vec<ByteRange> = members.iter().map(|m| m.span).collect();
         self.apply_ops(span, &spans, ops, ptr, |idx| {
             let member = &members[idx];
-            (&member.value, format!("{ptr}/{}", pointer_token(&member.key)))
+            (
+                &member.value,
+                format!("{ptr}/{}", pointer_token(&member.key)),
+            )
         })
     }
 
@@ -290,7 +296,11 @@ impl Differ<'_> {
             });
             cursor = (o + 1, n + 1);
         }
-        pair_gap(&mut ops, new, (cursor.0..mid_old.end, cursor.1..mid_new.end))?;
+        pair_gap(
+            &mut ops,
+            new,
+            (cursor.0..mid_old.end, cursor.1..mid_new.end),
+        )?;
         ops.extend((0..suffix).rev().map(|s| Op::Keep {
             old: old.len() - 1 - s,
             new: &new[new.len() - 1 - s],

@@ -22,8 +22,8 @@ fn parses_to(bytes: &[u8], value: &Value) -> anyhow::Result<()> {
 #[test]
 fn splice_unchanged_value_emits_no_splices() -> anyhow::Result<()> {
     let value: Value = serde_json::from_str(CLAUDE_CODE_BODY)?;
-    let splices = diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value)
-        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let splices =
+        diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     assert!(splices.is_empty(), "{splices:?}");
     Ok(())
 }
@@ -32,8 +32,8 @@ fn splice_unchanged_value_emits_no_splices() -> anyhow::Result<()> {
 fn splice_leaf_change_replaces_only_that_string() -> anyhow::Result<()> {
     let (bytes, value) = edited(|v| v["system"][1]["text"] = json!("rules, trimmed"))?;
     parses_to(&bytes, &value)?;
-    let splices = diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value)
-        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let splices =
+        diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     assert_eq!(splices.len(), 1);
     assert_eq!(splices[0].pointer, "/system/1/text");
     assert_eq!(splices[0].bytes, br#""rules, trimmed""#);
@@ -46,7 +46,9 @@ fn splice_member_added_keeps_existing_key_order() -> anyhow::Result<()> {
     let (bytes, value) = edited(|v| v["messages"][1]["id"] = json!("x"))?;
     parses_to(&bytes, &value)?;
     let text = String::from_utf8(bytes.clone())?;
-    assert!(text.contains(r#"{"role":"assistant","content":[{"type":"text","text":"hi"}],"id":"x"}"#));
+    assert!(
+        text.contains(r#"{"role":"assistant","content":[{"type":"text","text":"hi"}],"id":"x"}"#)
+    );
     assert_changed_only_within(CLAUDE_CODE_BODY.as_bytes(), &bytes, &["/messages/1"]);
     Ok(())
 }
@@ -89,8 +91,8 @@ fn splice_array_item_dropped_leaves_neighbours_untouched() -> anyhow::Result<()>
         }
     })?;
     parses_to(&bytes, &value)?;
-    let splices = diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value)
-        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    let splices =
+        diff_splices(CLAUDE_CODE_BODY.as_bytes(), &value).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     assert_eq!(splices.len(), 1);
     assert_eq!(splices[0].pointer, "/system");
     assert_changed_only_within(CLAUDE_CODE_BODY.as_bytes(), &bytes, &["/system"]);
@@ -147,7 +149,8 @@ fn splice_every_item_removed_then_one_added() -> anyhow::Result<()> {
 #[test]
 fn splice_string_content_becomes_block_array() -> anyhow::Result<()> {
     let (bytes, value) = edited(|v| {
-        v["messages"][2]["content"] = json!([{"type": "text", "text": "plain"}, {"type": "text", "text": "added"}]);
+        v["messages"][2]["content"] =
+            json!([{"type": "text", "text": "plain"}, {"type": "text", "text": "added"}]);
     })?;
     parses_to(&bytes, &value)?;
     assert_changed_only_within(
@@ -175,10 +178,7 @@ fn splice_keeps_whitespace_and_escapes_outside_the_edit() -> anyhow::Result<()> 
 fn splice_duplicate_key_is_unspliceable() -> anyhow::Result<()> {
     let raw = br#"{"messages":[1],"messages":[2]}"#;
     let value = json!({"messages": [3]});
-    assert_eq!(
-        diff_splices(raw, &value),
-        Err(Unspliceable::DuplicateKey)
-    );
+    assert_eq!(diff_splices(raw, &value), Err(Unspliceable::DuplicateKey));
     Ok(())
 }
 

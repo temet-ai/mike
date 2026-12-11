@@ -247,7 +247,8 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
 
 #[test]
 fn inject_recall_reminder_unspliceable_body_declines_with_reason() {
-    let raw = br#"{"messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"ok"}]}]}"#;
+    let raw =
+        br#"{"messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"ok"}]}]}"#;
     let reminder = SystemReminder {
         source: ReminderSource::Recall,
         payload: "<system-reminder>recalled</system-reminder>".to_string(),

@@ -25,9 +25,9 @@ pub(super) struct RawMember {
 impl RawNode {
     pub fn span(&self) -> ByteRange {
         match self {
-            RawNode::Object { span, .. } | RawNode::Array { span, .. } | RawNode::Scalar { span } => {
-                *span
-            }
+            RawNode::Object { span, .. }
+            | RawNode::Array { span, .. }
+            | RawNode::Scalar { span } => *span,
         }
     }
 }

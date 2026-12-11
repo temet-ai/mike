@@ -2,9 +2,9 @@ use bytes::Bytes;
 use serde_json::Value;
 
 use super::block_walk::walk_blocks;
-use crate::wire::splice::splice_edit;
 use super::matcher::block_matches;
 use super::{FilterConfig, FilterOutcome, FilterRule, rule_applies};
+use crate::wire::splice::splice_edit;
 
 pub fn transform_body(raw: &[u8], cfg: &FilterConfig, project_id: Option<i64>) -> FilterOutcome {
     let active: Vec<&FilterRule> = cfg

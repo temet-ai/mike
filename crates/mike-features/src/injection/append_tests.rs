@@ -16,11 +16,7 @@ fn reminder(payload: &str) -> SystemReminder {
 fn appender_keeps_bytes_outside_span() -> anyhow::Result<()> {
     let out = append_block_to_last_user_message(CLAUDE_CODE_BODY.as_bytes(), "REMINDER")
         .map_err(|refusal| anyhow::anyhow!("{refusal:?}"))?;
-    assert_changed_only_within(
-        CLAUDE_CODE_BODY.as_bytes(),
-        &out,
-        &["/messages/2/content"],
-    );
+    assert_changed_only_within(CLAUDE_CODE_BODY.as_bytes(), &out, &["/messages/2/content"]);
     Ok(())
 }
 
@@ -44,7 +40,8 @@ fn appender_span_is_after_the_last_assistant_message_so_never_before_thinking() 
 
 #[test]
 fn appender_unspliceable_duplicate_messages_key_is_refused() {
-    let raw = br#"{"messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"q"}]}]}"#;
+    let raw =
+        br#"{"messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"q"}]}]}"#;
     assert_eq!(
         append_block_to_last_user_message(raw, "REMINDER"),
         Err(AppendRefusal::Unspliceable)

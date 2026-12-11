@@ -188,7 +188,13 @@ fn filter_keeps_bytes_outside_span() -> anyhow::Result<()> {
             FilterAction::Append,
             Some(" EXTRA"),
         ),
-        rule("drop", FilterKind::XmlTag, "noise", FilterAction::Drop, None),
+        rule(
+            "drop",
+            FilterKind::XmlTag,
+            "noise",
+            FilterAction::Drop,
+            None,
+        ),
     ]);
     let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
         anyhow::bail!("expected Rewrote");
@@ -199,13 +205,16 @@ fn filter_keeps_bytes_outside_span() -> anyhow::Result<()> {
         &["/messages/0/content", "/system/1/text"],
     );
     let text = std::str::from_utf8(&new_body)?;
-    assert!(text.contains(r#""content":[{"type":"text","text":"keep","cache_control":{"type":"ephemeral"}}]"#));
+    assert!(text.contains(
+        r#""content":[{"type":"text","text":"keep","cache_control":{"type":"ephemeral"}}]"#
+    ));
     Ok(())
 }
 
 #[test]
 fn filter_unspliceable_body_is_refused_with_the_firing_rules() -> anyhow::Result<()> {
-    let raw: &[u8] = br#"{"model":"m","model":"m","system":[{"type":"text","text":"anchor phrase here"}]}"#;
+    let raw: &[u8] =
+        br#"{"model":"m","model":"m","system":[{"type":"text","text":"anchor phrase here"}]}"#;
     let c = cfg(vec![rule_with_id(
         5,
         FilterKind::TextSubstring,

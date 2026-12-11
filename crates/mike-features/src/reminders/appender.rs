@@ -24,7 +24,10 @@ pub(crate) fn append_block_to_last_user_message(
         .ok_or(AppendRefusal::Unspliceable)
 }
 
-fn last_user_target(body_bytes: &[u8], reminder_text: &str) -> Option<(usize, Option<ContentKind>)> {
+fn last_user_target(
+    body_bytes: &[u8],
+    reminder_text: &str,
+) -> Option<(usize, Option<ContentKind>)> {
     if reminder_text.trim().is_empty() {
         return None;
     }

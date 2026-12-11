@@ -119,19 +119,21 @@ pub fn append(
     if let Some(reason) = suppression(session_id, reminder, body_bytes) {
         return Err(Refusal::Suppressed(reason));
     }
-    let appended =
-        crate::reminders::appender::append_block_to_last_user_message(body_bytes, &reminder.payload)
-            .map_err(|refusal| match refusal {
-                AppendRefusal::NoUserTurn => Refusal::NoUserTurn,
-                AppendRefusal::Unspliceable => {
-                    tracing::debug!(
-                        %request_id,
-                        source = ?reminder.source,
-                        "the last user message's span could not be found; request left unchanged"
-                    );
-                    Refusal::Unspliceable
-                }
-            })?;
+    let appended = crate::reminders::appender::append_block_to_last_user_message(
+        body_bytes,
+        &reminder.payload,
+    )
+    .map_err(|refusal| match refusal {
+        AppendRefusal::NoUserTurn => Refusal::NoUserTurn,
+        AppendRefusal::Unspliceable => {
+            tracing::debug!(
+                %request_id,
+                source = ?reminder.source,
+                "the last user message's span could not be found; request left unchanged"
+            );
+            Refusal::Unspliceable
+        }
+    })?;
     crate::held_blocks::note_sent(session_id, &reminder.payload);
     Ok(appended)
 }

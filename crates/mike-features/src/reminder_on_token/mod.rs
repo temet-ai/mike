@@ -243,7 +243,14 @@ mod tests {
             "messages": [{"role": "user", "content": [{"type": "text", "text": "plain"}]}],
         }))?;
         assert_eq!(
-            apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| Some("x".into())).await,
+            apply_with_resolver(
+                &body,
+                true,
+                &crate::conversation::NO_REPLY,
+                DEFAULT_TIMEOUT,
+                |_| Some("x".into())
+            )
+            .await,
             Outcome::Unchanged
         );
         Ok(())
@@ -252,9 +259,13 @@ mod tests {
     #[tokio::test]
     async fn resolver_hit_replaces_block_in_place() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
-            Some("RESOLVED ANSWER".to_string())
-        })
+        let out = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| Some("RESOLVED ANSWER".to_string()),
+        )
         .await;
         let Outcome::Resolved { new_body } = out else {
             panic!("expected Resolved, got {out:?}");
@@ -278,9 +289,13 @@ mod tests {
     #[tokio::test]
     async fn toggle_off_strips_without_injecting_or_leaving_empty_shell() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, false, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
-            panic!("resolver must not run when disabled")
-        })
+        let out = apply_with_resolver(
+            &body,
+            false,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| panic!("resolver must not run when disabled"),
+        )
         .await;
         let Outcome::Stripped { new_body } = out else {
             panic!("expected Stripped, got {out:?}");
@@ -296,7 +311,14 @@ mod tests {
     #[tokio::test]
     async fn resolver_miss_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| None).await;
+        let out = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| None,
+        )
+        .await;
         let Outcome::Stripped { new_body } = out else {
             panic!("expected Stripped on miss, got {out:?}");
         };
@@ -308,10 +330,16 @@ mod tests {
     #[tokio::test]
     async fn resolver_timeout_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,Duration::from_millis(30), |_| {
-            std::thread::sleep(Duration::from_millis(100));
-            Some("too late".to_string())
-        })
+        let out = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            Duration::from_millis(30),
+            |_| {
+                std::thread::sleep(Duration::from_millis(100));
+                Some("too late".to_string())
+            },
+        )
         .await;
         assert!(
             matches!(out, Outcome::Stripped { .. }),
@@ -323,9 +351,15 @@ mod tests {
     #[tokio::test]
     async fn resolver_panic_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
-            panic!("resolver blew up");
-        })
+        let out = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| {
+                panic!("resolver blew up");
+            },
+        )
         .await;
         assert!(
             matches!(out, Outcome::Stripped { .. }),
@@ -337,9 +371,13 @@ mod tests {
     #[tokio::test]
     async fn malformed_payload_strips_only_never_errors() -> anyhow::Result<()> {
         let body = body_with_token("!!!not-base64!!!")?;
-        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
-            panic!("resolver must not run for a malformed payload")
-        })
+        let out = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| panic!("resolver must not run for a malformed payload"),
+        )
         .await;
         assert!(matches!(out, Outcome::Stripped { .. }));
         let Outcome::Stripped { new_body } = out else {
@@ -353,7 +391,14 @@ mod tests {
     async fn input_bytes_never_mutated_in_place() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
         let original = body.clone();
-        let _ = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| Some("x".into())).await;
+        let _ = apply_with_resolver(
+            &body,
+            true,
+            &crate::conversation::NO_REPLY,
+            DEFAULT_TIMEOUT,
+            |_| Some("x".into()),
+        )
+        .await;
         assert_eq!(body, original, "input buffer must not be mutated");
         assert!(contains_marker(&body), "input still carries the raw token");
         Ok(())
