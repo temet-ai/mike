@@ -173,14 +173,15 @@ fn stream_blocks_waiting_for_the_terminal_retry_count_against_the_byte_budget() 
     store.insert(req);
     let before = store.total_bytes();
     store.update(&RequestId::from_raw(624), |req| {
-        req.failed_stream_blocks
-            .push(crate::store::models::FailedStreamBlock {
+        req.stream_blocks
+            .push(crate::store::models::HeldStreamBlock {
                 seq_ord: 0,
                 block_type: "text".into(),
                 content: "x".repeat(4096),
                 signature: Some("sig".into()),
                 wire_tool_use_id: None,
                 content_sha256: "0".repeat(64),
+                arrived_at: chrono::Utc::now(),
             });
     });
     assert_eq!(store.total_bytes() - before, 4096 + 3 + 64 + 4);
@@ -196,14 +197,15 @@ fn the_memory_breakdown_counts_retained_stream_blocks_as_eviction_does() {
     store.insert(req);
     let (view_before, evict_before) = (store.memory_breakdown(1), store.total_bytes());
     store.update(&RequestId::from_raw(625), |req| {
-        req.failed_stream_blocks
-            .push(crate::store::models::FailedStreamBlock {
+        req.stream_blocks
+            .push(crate::store::models::HeldStreamBlock {
                 seq_ord: 0,
                 block_type: "text".into(),
                 content: "y".repeat(1000),
                 signature: None,
                 wire_tool_use_id: None,
                 content_sha256: "0".repeat(64),
+                arrived_at: chrono::Utc::now(),
             });
     });
     let view = store.memory_breakdown(1);

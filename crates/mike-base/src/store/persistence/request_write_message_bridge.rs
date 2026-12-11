@@ -6,6 +6,30 @@ use super::sent_content;
 use super::session_locks;
 use crate::store::models::InterceptedRequest;
 
+pub struct BridgePlan {
+    canonical: Vec<messages::CanonicalMessage>,
+    predecessor: Option<messages::PredecessorDelta>,
+    pub sent: sent_content::SentPlan,
+}
+
+impl BridgePlan {
+    pub fn predecessor_request_id(&self) -> Option<i64> {
+        self.predecessor
+            .as_ref()
+            .and_then(|p| p.predecessor_request_id)
+    }
+
+    pub fn predecessor_rule(&self) -> Option<&'static str> {
+        self.predecessor.as_ref().map(|p| p.rule.code())
+    }
+
+    pub fn forget_predecessor(&mut self) {
+        if let Some(predecessor) = self.predecessor.as_mut() {
+            predecessor.predecessor_request_id = None;
+        }
+    }
+}
+
 async fn stamp_predecessor_and_request_number(
     tx: &mut sqlx::PgConnection,
     (request_db_id, agent_instance_id): (i64, Option<i64>),
@@ -58,6 +82,87 @@ const STAMP_IN_SEND_ORDER: &str = "WITH mine AS (
            ) n
           WHERE r.id = $1";
 
+pub async fn plan_message_bridge(
+    tx: &mut sqlx::PgConnection,
+    req: &InterceptedRequest,
+    agent_instance_id: Option<i64>,
+    session_db_id: i64,
+    request_db_id: i64,
+) -> Result<Option<BridgePlan>, PersistError> {
+    let Some(body_bytes) = req.request_body.as_ref() else {
+        return Ok(None);
+    };
+    let canonical = match messages::canonicalise_body_messages(body_bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(
+                request_id = request_db_id,
+                error = %e,
+                "messages-bridge canonicalisation skipped"
+            );
+            Vec::new()
+        }
+    };
+    let canonical: Vec<messages::CanonicalMessage> = canonical
+        .into_iter()
+        .map(messages::clean_canonical_message)
+        .collect();
+    let sent = match (req.request_body.as_deref(), req.sent_body.as_deref()) {
+        (Some(original), Some(sent)) => sent_content::plan_captured_sent(
+            request_db_id,
+            sent_content::CapturedBodies { original, sent },
+            &canonical,
+        ),
+        _ => sent_content::SentPlan::default(),
+    };
+    let predecessor = if canonical.is_empty() {
+        None
+    } else {
+        Some(
+            messages::resolve_predecessor_and_delta(
+                &mut *tx,
+                req,
+                session_db_id,
+                &canonical,
+                agent_instance_id,
+            )
+            .await?,
+        )
+    };
+    Ok(Some(BridgePlan {
+        canonical,
+        predecessor,
+        sent,
+    }))
+}
+
+pub async fn write_message_bridge(
+    tx: &mut sqlx::PgConnection,
+    plan: &BridgePlan,
+    (session_db_id, request_db_id): (i64, i64),
+    fresh_row: bool,
+) -> Result<(), PersistError> {
+    let Some(predecessor) = plan.predecessor.as_ref() else {
+        return write_sent_messages(tx, plan, request_db_id, &HashMap::new()).await;
+    };
+    let message_ids = write_bridge_messages(
+        &mut *tx,
+        (request_db_id, fresh_row),
+        &plan.canonical,
+        &predecessor.carry_forward,
+    )
+    .await?;
+    write_sent_messages(tx, plan, request_db_id, &message_ids).await?;
+    write_bridge_deltas(
+        &mut *tx,
+        (request_db_id, fresh_row),
+        predecessor.predecessor_request_id,
+        session_db_id,
+        &predecessor.rows,
+    )
+    .await
+}
+
 pub async fn write_message_dedup_bridge(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
@@ -66,94 +171,38 @@ pub async fn write_message_dedup_bridge(
     request_db_id: i64,
     fresh_row: bool,
 ) -> Result<(), PersistError> {
-    let Some(body_bytes) = req.request_body.as_ref() else {
+    let Some(plan) =
+        plan_message_bridge(tx, req, agent_instance_id, session_db_id, request_db_id).await?
+    else {
         return Ok(());
     };
-    let canonical = match messages::canonicalise_body_messages(body_bytes) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(
-                request_id = request_db_id,
-                error = %e,
-                "insert_request_initial: messages-bridge canonicalisation skipped"
-            );
-            Vec::new()
-        }
-    };
-    if canonical.is_empty() {
-        return write_sent_messages(tx, req, request_db_id, &canonical, &HashMap::new(), None)
-            .await;
+    if let Some(predecessor) = plan.predecessor.as_ref() {
+        stamp_predecessor_and_request_number(
+            tx,
+            (request_db_id, agent_instance_id),
+            predecessor,
+            session_db_id,
+        )
+        .await?;
     }
-    let canonical: Vec<messages::CanonicalMessage> = canonical
-        .into_iter()
-        .map(messages::clean_canonical_message)
-        .collect();
-
-    let predecessor = messages::resolve_predecessor_and_delta(
-        &mut *tx,
-        req,
-        session_db_id,
-        &canonical,
-        agent_instance_id,
-    )
-    .await?;
-
-    let message_ids = write_bridge_messages(
-        &mut *tx,
-        (request_db_id, fresh_row),
-        &canonical,
-        &predecessor.carry_forward,
-    )
-    .await?;
-
-    stamp_predecessor_and_request_number(
-        tx,
-        (request_db_id, agent_instance_id),
-        &predecessor,
-        session_db_id,
-    )
-    .await?;
-    let predecessor_request_id = predecessor.predecessor_request_id;
-    write_sent_messages(
-        tx,
-        req,
-        request_db_id,
-        &canonical,
-        &message_ids,
-        predecessor_request_id,
-    )
-    .await?;
-
-    write_bridge_deltas(
-        &mut *tx,
-        (request_db_id, fresh_row),
-        predecessor_request_id,
-        session_db_id,
-        &predecessor.rows,
-    )
-    .await
+    sent_content::stamp_sent_plan_columns(tx, request_db_id, &plan.sent).await?;
+    write_message_bridge(tx, &plan, (session_db_id, request_db_id), fresh_row).await
 }
 
 async fn write_sent_messages(
     tx: &mut sqlx::PgConnection,
-    req: &InterceptedRequest,
+    plan: &BridgePlan,
     request_db_id: i64,
-    canonical: &[messages::CanonicalMessage],
     message_ids: &HashMap<String, i64>,
-    predecessor_request_id: Option<i64>,
 ) -> Result<(), PersistError> {
-    let (Some(original), Some(sent)) = (req.request_body.as_deref(), req.sent_body.as_deref())
-    else {
-        return Ok(());
-    };
-    sent_content::write_captured_sent_messages(
+    sent_content::write_planned_sent_messages(
         tx,
         request_db_id,
-        sent_content::CapturedBodies { original, sent },
+        &plan.sent,
         sent_content::OriginalMessages {
-            canonical,
+            canonical: &plan.canonical,
             ids: message_ids,
-            predecessor_request_id,
+            predecessor_request_id: plan.predecessor_request_id(),
         },
     )
     .await

@@ -124,7 +124,7 @@ async fn write_agent_dispatches(
     Ok(())
 }
 
-struct FailedStreamBlockColumns {
+struct HeldStreamBlockColumns {
     seq_ords: Vec<i32>,
     block_types: Vec<String>,
     contents: Vec<String>,
@@ -132,10 +132,11 @@ struct FailedStreamBlockColumns {
     wire_tool_use_ids: Vec<Option<String>>,
     shas: Vec<String>,
     byte_sizes: Vec<i32>,
+    arrived_ats: Vec<chrono::DateTime<chrono::Utc>>,
 }
 
-impl FailedStreamBlockColumns {
-    fn from_blocks(blocks: &[crate::store::models::FailedStreamBlock]) -> Self {
+impl HeldStreamBlockColumns {
+    fn from_blocks(blocks: &[crate::store::models::HeldStreamBlock]) -> Self {
         let mut cols = Self {
             seq_ords: Vec::with_capacity(blocks.len()),
             block_types: Vec::with_capacity(blocks.len()),
@@ -144,6 +145,7 @@ impl FailedStreamBlockColumns {
             wire_tool_use_ids: Vec::with_capacity(blocks.len()),
             shas: Vec::with_capacity(blocks.len()),
             byte_sizes: Vec::with_capacity(blocks.len()),
+            arrived_ats: Vec::with_capacity(blocks.len()),
         };
         for b in blocks {
             cols.seq_ords.push(b.seq_ord);
@@ -154,49 +156,84 @@ impl FailedStreamBlockColumns {
             cols.wire_tool_use_ids.push(b.wire_tool_use_id.clone());
             cols.shas.push(b.content_sha256.clone());
             cols.byte_sizes.push(b.content.len() as i32);
+            cols.arrived_ats.push(b.arrived_at);
         }
         cols
     }
 }
 
-pub async fn retry_failed_stream_blocks(
+pub async fn write_held_stream_blocks(
     tx: &mut sqlx::PgConnection,
     req: &InterceptedRequest,
     request_db_id: i64,
     session_db_id: i64,
-) -> Result<(), PersistError> {
-    if req.failed_stream_blocks.is_empty() {
-        return Ok(());
+) -> Result<usize, PersistError> {
+    if req.stream_blocks.is_empty() {
+        return Ok(0);
     }
-    let cols = FailedStreamBlockColumns::from_blocks(&req.failed_stream_blocks);
-    let savepoint = sqlx::Acquire::begin(&mut *tx).await?;
-    insert_retried_stream_blocks(
-        savepoint,
-        request_db_id,
-        session_db_id,
-        &cols,
-        req.failed_stream_blocks.len(),
-    )
-    .await
+    let ids = (request_db_id, session_db_id);
+    let all = HeldStreamBlockColumns::from_blocks(&req.stream_blocks);
+    if insert_in_savepoint(tx, ids, &all).await? {
+        return Ok(0);
+    }
+    let mut lost = 0;
+    for block in &req.stream_blocks {
+        let one = HeldStreamBlockColumns::from_blocks(std::slice::from_ref(block));
+        if !insert_in_savepoint(tx, ids, &one).await? {
+            lost += 1;
+        }
+    }
+    if lost > 0 {
+        tracing::error!(
+            request_id = request_db_id,
+            lost,
+            blocks = req.stream_blocks.len(),
+            "held stream blocks could not be written; the response has a hole"
+        );
+    }
+    Ok(lost)
 }
 
-async fn insert_retried_stream_blocks(
-    mut savepoint: sqlx::Transaction<'_, sqlx::Postgres>,
-    request_db_id: i64,
-    session_db_id: i64,
-    cols: &FailedStreamBlockColumns,
-    blocks_len: usize,
-) -> Result<(), PersistError> {
-    let retry_result = sqlx::query!(
+async fn insert_in_savepoint(
+    tx: &mut sqlx::PgConnection,
+    (request_db_id, session_db_id): (i64, i64),
+    cols: &HeldStreamBlockColumns,
+) -> Result<bool, PersistError> {
+    let mut savepoint = sqlx::Acquire::begin(&mut *tx).await?;
+    let inserted = insert_blocks(&mut savepoint, (request_db_id, session_db_id), cols).await;
+    match inserted {
+        Ok(_) => {
+            savepoint.commit().await?;
+            Ok(true)
+        }
+        Err(error) => {
+            savepoint.rollback().await?;
+            tracing::warn!(
+                request_id = request_db_id,
+                blocks = cols.seq_ords.len(),
+                error = %error,
+                "held stream block insert failed"
+            );
+            Ok(false)
+        }
+    }
+}
+
+async fn insert_blocks(
+    conn: &mut sqlx::PgConnection,
+    (request_db_id, session_db_id): (i64, i64),
+    cols: &HeldStreamBlockColumns,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    sqlx::query!(
         "INSERT INTO responses.stream_blocks
             (request_id, session_id, block_type_id, seq_ord, content,
-             signature, wire_tool_use_id, content_sha256, byte_size)
+             signature, wire_tool_use_id, content_sha256, byte_size, arrived_at)
          SELECT $1, $2, sbt.id, u.seq_ord, u.content,
-                u.signature, u.wire_tool_use_id, u.content_sha256, u.byte_size
+                u.signature, u.wire_tool_use_id, u.content_sha256, u.byte_size, u.arrived_at
          FROM UNNEST($3::int[], $4::text[], $5::text[], $6::text[],
-                     $7::text[], $8::text[], $9::int[])
+                     $7::text[], $8::text[], $9::int[], $10::timestamptz[])
               AS u(seq_ord, block_type, content, signature,
-                   wire_tool_use_id, content_sha256, byte_size)
+                   wire_tool_use_id, content_sha256, byte_size, arrived_at)
          JOIN responses.stream_block_types sbt ON sbt.code = u.block_type
          ON CONFLICT (request_id, seq_ord) DO NOTHING",
         request_db_id,
@@ -208,31 +245,10 @@ async fn insert_retried_stream_blocks(
         &cols.wire_tool_use_ids as &[Option<String>],
         &cols.shas,
         &cols.byte_sizes,
+        &cols.arrived_ats,
     )
-    .execute(&mut *savepoint)
-    .await;
-    finish_stream_block_retry(savepoint, retry_result, request_db_id, blocks_len).await
-}
-
-async fn finish_stream_block_retry(
-    savepoint: sqlx::Transaction<'_, sqlx::Postgres>,
-    retry_result: Result<sqlx::postgres::PgQueryResult, sqlx::Error>,
-    request_db_id: i64,
-    blocks_len: usize,
-) -> Result<(), PersistError> {
-    match retry_result {
-        Ok(_) => savepoint.commit().await?,
-        Err(e) => {
-            savepoint.rollback().await?;
-            tracing::error!(
-                request_id = request_db_id,
-                blocks = blocks_len,
-                error = %e,
-                "stream_blocks terminal ENSURE retry failed — block(s) permanently unrecovered"
-            );
-        }
-    }
-    Ok(())
+    .execute(&mut *conn)
+    .await
 }
 
 pub struct InsertedToolResult {

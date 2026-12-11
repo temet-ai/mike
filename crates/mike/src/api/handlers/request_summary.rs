@@ -78,7 +78,7 @@ impl From<&InterceptedRequest> for RequestSummary {
             prompt_sha256: req.system_prompt.prompt_sha256.clone(),
             prompt_composition_id: req.system_prompt.composition_id.map(|u| u.to_string()),
             predecessor_request_id: None,
-            request_number: None,
+            request_number: req.request_number.and_then(|n| u64::try_from(n).ok()),
             agent_instance_id: req.agent_instance_id,
             dispatch_request_id: None,
         }
@@ -179,6 +179,16 @@ pub(crate) async fn list_requests(
                 add_next_cursor_header(&mut header_map, next_cursor);
                 let summaries: Vec<RequestSummary> =
                     rows.into_iter().map(RequestSummary::from).collect();
+                let in_flight = in_flight_summaries(
+                    &state,
+                    &InFlightFilter {
+                        session: session_uuid.map(|u| u.to_string()).as_deref(),
+                        prompt_sha256: sha_filter,
+                    },
+                )
+                .await;
+                let first_page = offset == 0 && cursor.is_none();
+                let summaries = merge_in_flight(summaries, in_flight, order, (first_page, limit));
                 return Ok((header_map, axum::Json(summaries)).into_response());
             }
             Err(e) => {

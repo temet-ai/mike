@@ -134,6 +134,15 @@ impl Stack {
         Ok(status)
     }
 
+    pub(crate) async fn release_held(&self, session_id: &str) {
+        mike::store::RequestStore::release_held(
+            &self.state.store,
+            session_id,
+            mike::store::held_requests::Release::Everything,
+        )
+        .await;
+    }
+
     async fn wait_for_in_flight_drain(&self) -> anyhow::Result<()> {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while self.state.in_flight_len() != 0 {

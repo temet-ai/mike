@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE steering.interventions s\n                SET trigger_request_id = $2,\n                    fired_response_id = COALESCE(\n                        s.fired_response_id,\n                        (SELECT r.id FROM responses.responses r WHERE r.request_id = $2))\n              WHERE s.id = $1\n                AND s.trigger_request_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bce65fe9ff78c898f8d96d84a560e5339c0e763d30df78843a45fe011b366146"
+}

@@ -1474,8 +1474,17 @@ sent.
 
 ### `requests.requests`
 
-Single plain table. **Two-phase write semantics:** a `pending` row is inserted at request-send time so child
-FK rows can land during SSE streaming; the row is updated to `complete`/`error` at stream completion.
+Single plain table. **Single write semantics (mike#752):** a captured request is INSERTed exactly once, when it
+completes or aborts, with every column final: `status_id`, `completed_at`, `request_number`,
+`predecessor_request_id`, `predecessor_rule_id`, `agent_instance_id`, `operator_turn_id`, `intercepted`,
+`correction_request_id`, `sent_envelope` and `sent_message_count`. While the request is in flight it lives in
+the proxy's memory (the `RequestStore`), and its id is reserved from `requests.requests_id_seq`. Nothing on the
+capture path UPDATEs the row afterwards, so the capture path stores only `complete` and `error` (`pending` and
+`streaming` are no longer written; rows with those statuses are from builds before this change).
+`operator_turn_id` and `agent_instance_id` are `DEFERRABLE INITIALLY DEFERRED` foreign keys
+(`requests_operator_turn_id_fkey`, `requests_agent_instance_id_fkey`, migration
+`20261229100000_requests_turn_and_instance_fk_deferred.sql`), so the request can name a turn or an agent
+instance that the same transaction inserts after it.
 
 Enum text columns from earlier versions (`method`, `status`, `turn_type`, `turn_origin`) are now FK lookups
 (`method_id`, `status_id`, `turn_type_id`, `turn_origin_id`). Error text moved to `requests.errors`.
@@ -1489,9 +1498,10 @@ agent a Workflow script started takes the turn of the request whose Workflow cal
 Only a request without an agent id takes the turn open at its time (#637). `agent_instance_id` and `operator_turn_id` are declared as plain bigint here; their FKs are added
 in a trailing `ALTER TABLE` block (see FK Cycle section below).
 
-`predecessor_request_id`, `predecessor_rule_id` and `request_number` are materialised at capture — an `UPDATE`
-inside the same snapshot transaction that writes the `requests.messages` bridge, run unconditionally rather than
-gated on the delta set being non-empty (an identical re-send still has a predecessor). The session-timeline
+`predecessor_request_id`, `predecessor_rule_id` and `request_number` are fixed when the row is INSERTed: the
+predecessor comes from the message bridge planned in the same transaction as the INSERT (`plan_message_bridge`),
+planned unconditionally rather than gated on the delta set being non-empty (an identical re-send still has a
+predecessor), and `request_number` is the request's send-order number from the session's live state. The session-timeline
 listing and `fetch_request_number` read the stored columns directly; the single-row detail path still
 recomputes the predecessor live from the same lineage rule. The predecessor is chosen in
 `store/persistence/messages/predecessor.rs`. A body carrying `thread` (Claude Code 2.1.278+) decides it: a
@@ -1556,7 +1566,7 @@ every row captured before 2026-11-17.
 - `idx_requests_project_created_desc`: `(project_id, created_at DESC)` (BTree)
 - `idx_requests_correction_request_id`: `correction_request_id WHERE NOT NULL` (BTree partial)
 - `requests_agent_instance_id_idx`: `agent_instance_id WHERE NOT NULL` (BTree partial)
-- `idx_requests_inflight_session`: `session_id WHERE status_id IN (1,2)` (BTree partial) — in-flight detection
+- `idx_requests_inflight_session`: `session_id WHERE status_id IN (1,2)` (BTree partial) — in-flight detection; it matches only `pending`/`streaming` rows left by builds before mike#752, since in-flight requests are no longer stored (readers merge them in from memory)
 - `idx_requests_model_created_at`: `(model, created_at DESC) WHERE model IS NOT NULL` (BTree partial)
 - `idx_requests_session_completed`: `(session_id, completed_at) WHERE completed_at IS NOT NULL` (BTree partial)
 - `idx_requests_status_created_at`: `(status_id, created_at DESC)` (BTree)
@@ -1622,7 +1632,7 @@ Seeded: `GET` (1), `POST` (2), `PUT` (3), `PATCH` (4), `DELETE` (5), `HEAD` (6),
 ### `requests.statuses` (vocab)
 
 Baseline lookup of request lifecycle states. FK target of `requests.requests.status_id`;
-`idx_requests_inflight_session` treats ids 1 and 2 as in flight.
+`idx_requests_inflight_session` treats ids 1 and 2 as in flight. Since mike#752 the capture path writes only `complete` and `error`; `pending` and `streaming` remain seeded for rows written earlier.
 
 | Column | Type | Purpose |
 |---|---|---|
@@ -1989,8 +1999,8 @@ and this column is true: the body is refused whole, never shortened. `status` is
 
 ### `responses.responses`
 
-One row per terminal request — absent means in-flight or error-before-response. Write-once at
-`snapshot_terminal` time. Four `GENERATED ALWAYS AS STORED` columns hoist typed token counts out of
+One row per terminal request — absent means in-flight or error-before-response. Write-once, in the same
+`record_request` transaction as the request row (`snapshot_terminal` calls it). Four `GENERATED ALWAYS AS STORED` columns hoist typed token counts out of
 the `token_usage` JSONB at write time, so per-turn sums are `SUM(col)` instead of read-time JSONB parsing.
 
 | Column | Type | Purpose |
@@ -8037,9 +8047,9 @@ Three FKs cannot be declared inline because of schema dependency ordering or a t
 
 3. **`requests.requests.operator_turn_id → memory.operator_turns(id)` ON DELETE SET NULL** — forward edge:
    the `requests` block is created before the `memory` block. `operator_turn_id` is the canonical
-   turn-membership fact; the turn-classifier stamps it after the turn row exists.
+   turn-membership fact; the capture write decides the turn in the same transaction that INSERTs the request.
 
-All three constraints are fully enforced at runtime. The deferral is a DDL-ordering device only.
+All three constraints are fully enforced at runtime. The deferral is a DDL-ordering device only. The exception is the pair `requests_operator_turn_id_fkey` and `requests_agent_instance_id_fkey`: migration `20261229100000_requests_turn_and_instance_fk_deferred.sql` made them `DEFERRABLE INITIALLY DEFERRED`, so `record_request` can INSERT the request before the turn or agent instance it names, in the same transaction; they are checked at commit.
 
 ## Semantic context (JC20)
 

@@ -14,6 +14,39 @@ pub struct ClassificationWrite<'a> {
     pub classifier_version: &'a str,
 }
 
+struct OwnedClassificationWrite {
+    request_id: i64,
+    session_db_id: i64,
+    kind_code: String,
+    rule: Option<String>,
+    repeat_key: Option<String>,
+    classifier_version: String,
+}
+
+impl OwnedClassificationWrite {
+    fn from(row: &ClassificationWrite<'_>) -> Self {
+        Self {
+            request_id: row.request_id,
+            session_db_id: row.session_db_id,
+            kind_code: row.kind_code.to_string(),
+            rule: row.rule.map(str::to_string),
+            repeat_key: row.repeat_key.map(str::to_string),
+            classifier_version: row.classifier_version.to_string(),
+        }
+    }
+
+    fn borrowed(&self) -> ClassificationWrite<'_> {
+        ClassificationWrite {
+            request_id: self.request_id,
+            session_db_id: self.session_db_id,
+            kind_code: &self.kind_code,
+            rule: self.rule.as_deref(),
+            repeat_key: self.repeat_key.as_deref(),
+            classifier_version: &self.classifier_version,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ReclassifyRow {
     pub request_id: i64,
@@ -84,6 +117,21 @@ impl PersistHandle {
         &self,
         row: &ClassificationWrite<'_>,
     ) -> Result<(), PersistError> {
+        let owned = OwnedClassificationWrite::from(row);
+        if self.defer_until_request_row(
+            row.request_id,
+            "prompt classification",
+            |handle, _| async move { handle.write_classification_row_now(&owned.borrowed()).await },
+        ) {
+            return Ok(());
+        }
+        self.write_classification_row_now(row).await
+    }
+
+    async fn write_classification_row_now(
+        &self,
+        row: &ClassificationWrite<'_>,
+    ) -> Result<(), PersistError> {
         crate::metrics::time_db("write_prompt_classification", async move {
             let kind_found = sqlx::query_scalar!(
                 r#"WITH k AS (
@@ -117,6 +165,29 @@ impl PersistHandle {
     }
 
     pub async fn apply_prompt_origin(
+        &self,
+        request_id: i64,
+        kind_code: &str,
+        clear_repeat_key: bool,
+    ) -> Result<u64, PersistError> {
+        let owned_kind = kind_code.to_string();
+        if self.defer_until_request_row(
+            request_id,
+            "prompt origin",
+            move |handle, row_id| async move {
+                handle
+                    .apply_prompt_origin_now(row_id, &owned_kind, clear_repeat_key)
+                    .await
+                    .map(|_| ())
+            },
+        ) {
+            return Ok(0);
+        }
+        self.apply_prompt_origin_now(request_id, kind_code, clear_repeat_key)
+            .await
+    }
+
+    async fn apply_prompt_origin_now(
         &self,
         request_id: i64,
         kind_code: &str,

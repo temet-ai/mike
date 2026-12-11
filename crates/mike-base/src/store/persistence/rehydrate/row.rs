@@ -293,7 +293,7 @@ fn build_intercepted_request(
         message_fields: None,
         tool_results: Vec::new(),
         tool_results_in_body: Vec::new(),
-        failed_stream_blocks: Vec::new(),
+        stream_blocks: Vec::new(),
         expected_stream_block_count: 0,
         created_at: row.created_at,
         completed_at: row.completed_at,
@@ -307,10 +307,7 @@ fn build_intercepted_request(
         agent_instance_id: row.agent_instance_id,
         claude_code_agent_id: row.claude_code_agent_id,
         thread: None,
-        capture_writes: crate::store::models::CaptureWrites {
-            stub_row: true,
-            tool_use_failed: false,
-        },
+        request_number: None,
         system_prompt: decoded.system_prompt,
     })
 }

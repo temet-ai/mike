@@ -163,7 +163,6 @@ impl Drop for InFlightGuard {
             return;
         }
         tokio::spawn(async move {
-            registry.remove(request_id);
             {
                 let mut s = store.write().await;
                 s.mark_aborted_if_non_terminal(
@@ -173,6 +172,7 @@ impl Drop for InFlightGuard {
             }
             crate::store::RequestStore::close_aborted_request_in_db(&store, request_id, cause)
                 .await;
+            registry.remove(request_id);
         });
     }
 }

@@ -23,6 +23,7 @@ async fn agent_id_workflow_prompt_without_its_workflow_call_takes_no_turn_and_op
         )
         .await?;
 
+    stack.release_held(session).await;
     let rows = requests(&stack.pool, session).await?;
     let agent = &rows[1];
     assert_eq!(agent.turn_origin, "workflow_subagent");
@@ -58,6 +59,7 @@ async fn harness_prefix_without_system_marker_is_still_workflow_subagent() -> an
         )
         .await?;
 
+    stack.release_held(session).await;
     let rows = requests(&stack.pool, session).await?;
     assert_eq!(rows[0].turn_origin, "workflow_subagent");
     assert_eq!(rows[0].author, "agent");
@@ -80,6 +82,7 @@ async fn plain_agent_id_request_is_subagent_never_primary() -> anyhow::Result<()
         )
         .await?;
 
+    stack.release_held(session).await;
     let rows = requests(&stack.pool, session).await?;
     assert_eq!(rows[0].turn_origin, "subagent");
     assert_eq!(rows[0].author, "agent");
@@ -112,6 +115,7 @@ async fn subagent_seen_first_does_not_claim_the_session_identity() -> anyhow::Re
         )
         .await?;
 
+    stack.release_held(session).await;
     let rows = requests(&stack.pool, session).await?;
     assert_eq!(rows[0].turn_origin, "workflow_subagent");
     assert_eq!(rows[1].turn_origin, "primary_first");

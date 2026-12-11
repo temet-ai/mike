@@ -107,6 +107,12 @@ pub(crate) async fn get_stream_chunks(
     Path(id): Path<u64>,
 ) -> Result<Json<crate::store::models::RequestStreamBlocksPayload>, StatusCode> {
     use crate::store::models::{RequestStreamBlocksPayload, StreamBlockDto};
+    if let Some(req) = held_request(&state, id).await {
+        return Ok(Json(RequestStreamBlocksPayload {
+            request_id: id,
+            stream_blocks: held_stream_blocks(&req),
+        }));
+    }
     let Some(handle) = state.persist() else {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     };

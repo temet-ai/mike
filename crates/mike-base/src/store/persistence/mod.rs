@@ -60,11 +60,19 @@ pub mod prompt_classification;
 mod prompt_in_loop_backfill_tests;
 pub mod reconstruct;
 pub mod rehydrate;
+pub mod request_admission;
 pub mod request_body_compaction;
+pub mod request_ids;
 pub mod request_integrity_backfill;
 pub mod request_lifecycle_close;
+pub mod request_record;
+pub mod request_record_insert;
+pub mod request_record_parts;
+pub mod request_record_turn;
 pub mod request_snapshot;
 pub mod request_snapshot_prep;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod request_snapshot_test_seams;
 #[cfg(test)]
 pub mod request_snapshot_tests_diagnostics;
 #[cfg(test)]
@@ -94,6 +102,7 @@ pub mod request_write_tests_system_prompt_id;
 pub mod request_write_tool_io;
 pub mod request_write_worker_producer;
 pub mod retention;
+pub mod row_gate;
 #[cfg(test)]
 mod row_rewrite_tests;
 pub mod runtime;
@@ -152,11 +161,12 @@ pub use rehydrate::SessionSummaryRow;
 
 pub use agent_dispatch_reads::AgentDispatchFilter;
 pub use capture_classification::{extract_system_blocks_from_body, session_prompt_content_sha256};
-pub use capture_support::StreamBlockRow;
 #[cfg(any(test, feature = "test-seams"))]
 pub use id_resolvers::resolve_session_id;
+pub use request_record::{HeldPolicy, Recorded, RecordedRow};
 pub use request_write::IdMode;
 pub use request_write::{RequestInsertOutcome, RowInsert};
+pub use row_gate::{RowState, RowWrite, RowWriteFuture};
 
 /// Whether connecting may apply this binary's embedded migrations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

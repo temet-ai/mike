@@ -6,7 +6,7 @@ use super::retention::RetentionPolicy;
 use super::views::ByteBudgetEvictionOutcome;
 
 pub fn failed_stream_blocks_bytes(req: &InterceptedRequest) -> u64 {
-    req.failed_stream_blocks
+    req.stream_blocks
         .iter()
         .map(|block| {
             (block.content.len()

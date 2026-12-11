@@ -176,6 +176,27 @@ impl crate::store::persistence::launch_repo::LaunchDb<'_> {
         .await
     }
 
+    pub async fn link_mailbox_sent_request(
+        self,
+        message_uuid: uuid::Uuid,
+        request_id: i64,
+    ) -> Result<bool, PersistError> {
+        crate::metrics::time_db("mailbox_link_sent_request", async move {
+            let rows = sqlx::query!(
+                "UPDATE mailbox.messages
+                    SET sent_request_id = $1
+                  WHERE message_uuid = $2
+                    AND sent_request_id IS NULL",
+                request_id,
+                message_uuid,
+            )
+            .execute(&self.pool)
+            .await?;
+            Ok(rows.rows_affected() > 0)
+        })
+        .await
+    }
+
     pub async fn stamp_mailbox_sent_without_request(
         self,
         message_uuid: uuid::Uuid,

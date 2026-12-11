@@ -1,10 +1,11 @@
 #[cfg(test)]
 mod tests {
     use super::super::PersistHandle;
+    use crate::store::models::HeldStreamBlock;
     use crate::store::models::{Diagnostic, DiagnosticCategory, InterceptedRequest, RequestStatus};
-    use crate::store::persistence::StreamBlockRow;
     use crate::store::persistence::request_write::IdMode;
     use crate::store::persistence::test_support as test_util;
+    use crate::store::persistence::{HeldPolicy, Recorded};
 
     fn sample_diagnostic(matched_text: &str) -> Diagnostic {
         Diagnostic {
@@ -42,79 +43,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_extracts_title_from_streaming_sidecar_chunks() -> anyhow::Result<()> {
+    async fn record_extracts_title_from_streaming_sidecar_blocks() -> anyhow::Result<()> {
         let Some(db) = test_util::acquire_ephemeral_db().await? else {
             return Ok(());
         };
         let handle = db.persist().await?;
         let session_id = uuid::Uuid::new_v4().to_string();
-        let now = chrono::Utc::now();
 
         let mut sidecar = crate::store::tests::make_test_request(
             Some(crate::store::models::RequestId::from_raw(60_001)),
             &session_id,
         );
         sidecar.status = RequestStatus::Complete;
-        sidecar.created_at = now;
-        sidecar.completed_at = Some(now);
+        sidecar.completed_at = Some(chrono::Utc::now());
         sidecar.project = Some("stream-title-proj".to_string());
         sidecar.model = Some("claude-sonnet-4-6".to_string());
         sidecar.turn_origin = "title_sidecar".to_string();
         sidecar.is_streaming = true;
         sidecar.response_body = None;
-
-        handle
-            .insert_request_initial(&sidecar, true, IdMode::Ensure)
-            .await?;
-
-        let request_id = sidecar.id.as_u64() as i64;
+        sidecar.response_status = Some(200);
         for (seq_ord, chunk) in [r#"{"title":"Some "#, r#"Title"}"#].iter().enumerate() {
             use sha2::Digest as _;
-            let mut hasher = sha2::Sha256::new();
-            hasher.update(chunk.as_bytes());
-            let content_sha256 = hex::encode(hasher.finalize());
-            handle
-                .insert_stream_block_row(StreamBlockRow {
-                    request_id,
-                    seq_ord: seq_ord as i32,
-                    block_type: "text",
-                    content: chunk,
-                    signature: None,
-                    wire_tool_use_id: None,
-                    content_sha256: &content_sha256,
-                })
-                .await?;
+            let content_sha256 = hex::encode(sha2::Sha256::digest(chunk.as_bytes()));
+            sidecar.stream_blocks.push(HeldStreamBlock {
+                seq_ord: seq_ord as i32,
+                block_type: "text".to_string(),
+                content: (*chunk).to_string(),
+                signature: None,
+                wire_tool_use_id: None,
+                content_sha256,
+                arrived_at: chrono::Utc::now(),
+            });
         }
 
+        let Recorded::Written(row) = handle
+            .record_request(&sidecar, HeldPolicy::WriteNow)
+            .await?
+        else {
+            anyhow::bail!("the sidecar was held");
+        };
+        assert_eq!(row.title.as_deref(), Some("Some Title"));
         let accumulated = handle
-            .fetch_accumulated_text_for_request(request_id)
+            .fetch_accumulated_text_for_request(row.row_id)
             .await?
             .ok_or_else(|| anyhow::anyhow!("accumulated text missing for streaming sidecar"))?;
-        assert_eq!(
-            accumulated, r#"{"title":"Some Title"}"#,
-            "chunks must reconstruct the full title JSON before snapshot"
-        );
-
-        let (returned_title, _) = handle.snapshot_request(&sidecar).await?;
-        assert_eq!(
-            returned_title.as_deref(),
-            Some("Some Title"),
-            "snapshot_request must reconstruct the streaming sidecar title from chunks"
-        );
+        assert_eq!(accumulated, r#"{"title":"Some Title"}"#);
 
         let session_db_id = handle
             .resolve_session_db_id(&session_id)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("session not found after snapshot"))?;
+            .ok_or_else(|| anyhow::anyhow!("session not found after the write"))?;
         let summary = handle
             .fetch_session_summary(session_db_id)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("session summary missing after snapshot"))?;
-        assert_eq!(
-            summary.title.as_deref(),
-            Some("Some Title"),
-            "sessions.title must be set from the streaming sidecar chunk fallback"
-        );
+            .ok_or_else(|| anyhow::anyhow!("session summary missing after the write"))?;
+        assert_eq!(summary.title.as_deref(), Some("Some Title"));
 
         db.cleanup().await?;
         Ok(())

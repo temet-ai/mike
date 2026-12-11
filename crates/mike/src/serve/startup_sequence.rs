@@ -14,8 +14,6 @@ pub(super) async fn run_startup_sequence(state: &AppState) -> Option<i64> {
 
     warn_on_non_loopback_binds(state);
 
-    crate::startup::run_crash_recovery(state).await;
-
     crate::startup::record_build_identity(state).await;
 
     install_fleet_files();

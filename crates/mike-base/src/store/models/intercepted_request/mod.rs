@@ -6,7 +6,7 @@ use super::diagnostics::Diagnostic;
 use super::request_id::RequestId;
 use super::request_status::RequestStatus;
 use super::thread_link::ThreadLink;
-use super::{FailedStreamBlock, SystemPromptObservation, ToolResult};
+use super::{HeldStreamBlock, SystemPromptObservation, ToolResult};
 use crate::types::{RequestParams, TokenUsage, ToolCall};
 
 fn serialize_bytes_presence<S>(value: &Option<Bytes>, serializer: S) -> Result<S::Ok, S::Error>
@@ -67,7 +67,7 @@ pub struct InterceptedRequest {
     pub tool_results_in_body: Vec<ToolResult>,
 
     #[serde(skip)]
-    pub failed_stream_blocks: Vec<FailedStreamBlock>,
+    pub stream_blocks: Vec<HeldStreamBlock>,
 
     #[serde(skip)]
     pub expected_stream_block_count: i32,
@@ -110,17 +110,7 @@ pub struct InterceptedRequest {
     pub thread: Option<ThreadLink>,
 
     #[serde(skip)]
-    pub capture_writes: CaptureWrites,
-}
-
-/// What the capture path has already written for this request, so the
-/// terminal write only repeats what is missing.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CaptureWrites {
-    /// The phase-1 stub row committed under this request's id.
-    pub stub_row: bool,
-    /// A live tool-use or agent-dispatch insert failed during the stream.
-    pub tool_use_failed: bool,
+    pub request_number: Option<i64>,
 }
 
 #[cfg(test)]

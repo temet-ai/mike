@@ -166,7 +166,7 @@ async fn from_parts_and_body_brief_wins_primary_first_after_a_quota_probe() -> a
             message_fields: None,
             tool_results: Vec::new(),
             tool_results_in_body: Vec::new(),
-            failed_stream_blocks: Vec::new(),
+            stream_blocks: Vec::new(),
             expected_stream_block_count: 0,
             created_at: chrono::Utc::now(),
             completed_at: None,
@@ -181,7 +181,7 @@ async fn from_parts_and_body_brief_wins_primary_first_after_a_quota_probe() -> a
             agent_instance_id: None,
             claude_code_agent_id: None,
             thread: None,
-            capture_writes: Default::default(),
+            request_number: None,
         });
     }
 

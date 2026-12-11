@@ -71,6 +71,8 @@ mod find_text_endpoint;
 mod find_text_session_pagination;
 #[path = "e2e/in_flight_lifecycle.rs"]
 mod in_flight_lifecycle;
+#[path = "e2e/in_flight_session_requests.rs"]
+mod in_flight_session_requests;
 #[path = "e2e/judge_labeling.rs"]
 mod judge_labeling;
 #[path = "e2e/judge_promotion.rs"]

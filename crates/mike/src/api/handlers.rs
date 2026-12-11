@@ -96,6 +96,7 @@ pub(crate) use file_writes_01::*;
 pub(crate) use filter_dry_run::*;
 #[cfg(any(test, feature = "test-seams"))]
 pub use health::{capture_outage_notices, refresh_capture_outage_now, refresh_health_now};
+pub(crate) use in_flight_requests::*;
 pub(crate) use lesson_list_delete::*;
 pub(crate) use listing::*;
 pub(crate) use llm_credit::*;
@@ -161,6 +162,7 @@ mod health_03;
 mod health_state_tests;
 #[cfg(test)]
 mod health_view_tests;
+mod in_flight_requests;
 mod mailbox_post;
 mod mailbox_post_fanout;
 mod mailbox_post_name;

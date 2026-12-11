@@ -7,7 +7,7 @@ use crate::store::persistence::{PersistError, PersistHandle};
 pub fn spawn_alter_decision_stamp(
     state: &AppState,
     observed_composition_applied: bool,
-    session_id: &str,
+    (session_id, request_id): (&str, RequestId),
 ) {
     if !observed_composition_applied {
         return;
@@ -15,20 +15,24 @@ pub fn spawn_alter_decision_stamp(
     let Some(persist) = &state.persist else {
         return;
     };
-    let persist_for_alter = persist.clone();
     let session_id_for_alter = session_id.to_string();
-    crate::observability::spans::spawn_detached(async move {
-        if let Err(e) = persist_for_alter
-            .mark_session_prompt_altered(&session_id_for_alter)
-            .await
-        {
-            tracing::warn!(
-                session_id = %session_id_for_alter,
-                error = %e,
-                "ledger main-row altered stamp failed — will retry on the session's next Templated turn"
-            );
-        }
-    });
+    persist.after_request_row(
+        request_id,
+        Box::new(move |persist_for_alter, _| {
+            Box::pin(async move {
+                if let Err(e) = persist_for_alter
+                    .mark_session_prompt_altered(&session_id_for_alter)
+                    .await
+                {
+                    tracing::warn!(
+                        session_id = %session_id_for_alter,
+                        error = %e,
+                        "ledger main-row altered stamp failed — will retry on the session's next Templated turn"
+                    );
+                }
+            })
+        }),
+    );
 }
 
 pub async fn stamp_steerer_sent(
@@ -82,6 +86,24 @@ async fn stamp_steerer_source_sent(
     kind: &str,
     intervention_uuid: &str,
 ) {
+    let uuid = intervention_uuid.to_string();
+    if persist.defer_until_request_row(
+        db_request_id,
+        "steerer sent stamp",
+        |handle, row_id| async move {
+            let steerer = handle.steerer();
+            steerer
+                .steering_backfill_sent_request_id(&uuid, row_id)
+                .await?;
+            handle
+                .steerer()
+                .steering_backfill_trigger_request_id(&uuid, row_id)
+                .await
+                .map(|_| ())
+        },
+    ) {
+        return;
+    }
     let sent = persist
         .steerer()
         .steering_backfill_sent_request_id(intervention_uuid, db_request_id)
@@ -184,6 +206,25 @@ async fn stamp_mailbox_source_sent(
     db_request_id: i64,
     message_uuid: uuid::Uuid,
 ) {
+    if persist.request_row_pending(request_id) {
+        let stamped = persist
+            .launch()
+            .stamp_mailbox_sent_without_request(message_uuid)
+            .await;
+        log_mailbox_sent_stamp_result(request_id, message_uuid, stamped);
+        persist.defer_until_request_row(
+            db_request_id,
+            "mailbox sent link",
+            move |handle, row_id| async move {
+                handle
+                    .launch()
+                    .link_mailbox_sent_request(message_uuid, row_id)
+                    .await
+                    .map(|_| ())
+            },
+        );
+        return;
+    }
     let result = match persist
         .launch()
         .backfill_mailbox_sent_request_id(message_uuid, db_request_id)
