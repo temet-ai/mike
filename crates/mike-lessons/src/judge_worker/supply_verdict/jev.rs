@@ -14,12 +14,13 @@ use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn};
 use crate::wire::mail_text::MAIL_LEAD;
 
 pub const POINT: &str = "supply_verdict";
-pub const QUESTION_SET: &str = "supply_verdict_v4";
+pub const QUESTION_SET: &str = "supply_verdict_v5";
 const TOOL_BYTES: usize = 1024;
 const MAX_SPAN_TURNS: usize = 10;
 const OPENING_CHARS: usize = 300;
 const SPAN_REPLY_CHARS: usize = 800;
-const SUBJECT: &str = "subject_matches";
+const SITUATION: &str = "situation_met";
+const CORRECTS: &str = "next_message_corrects_memory";
 const ACTED: &str = "acted_on_memory";
 const PROMPT_CHARS: usize = 1500;
 const REPLY_CHARS: usize = 2500;
@@ -39,11 +40,19 @@ const CHANNEL_CLOSE: &str = "</channel>";
 pub fn questions() -> BTreeMap<String, Question> {
     BTreeMap::from([
         (
-            SUBJECT.to_owned(),
+            SITUATION.to_owned(),
             noul(
-                "Does the memory's subject match what was corrected or asked in this turn: what `operator_prompt` asks for, or what `operator_next_message` corrects?",
-                "The memory is about the same thing the operator asked for or corrected in this turn.",
-                "The memory is about something else than what the operator asked for or corrected in this turn.",
+                "Did this turn meet the situation `memory.text` is about: did the turn or the machine turns after it do, or set out to do, the thing the memory governs? A turn that never came near that action, file or decision did not meet it, even when it did nothing the memory forbids.",
+                "The turn did, or set out to do, the action, file or decision the memory governs.",
+                "The turn never came near the action, file or decision the memory governs.",
+            ),
+        ),
+        (
+            CORRECTS.to_owned(),
+            noul(
+                "Does `operator_next_message` correct the turn on what `memory.text` covers? A pasted brief, plan or tool output is not a correction, and a correction about something else is not one.",
+                "The operator's next message corrects the turn on the thing the memory covers.",
+                "The operator's next message does not correct the turn on the thing the memory covers.",
             ),
         ),
         (
@@ -148,27 +157,36 @@ fn machine_turns_after(span: &[SpanTurn]) -> Value {
     })
 }
 
-pub fn verdict_of(acted: f64, subject: f64, reaction: Option<&str>) -> Option<(&'static str, f64)> {
-    let corrected = reaction == Some("corrected");
-    if acted >= YES_AT {
-        return Some(if corrected && subject >= YES_AT {
-            ("came_back", acted * subject)
-        } else {
-            ("used", acted)
-        });
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Answers {
+    pub acted: f64,
+    pub situation: f64,
+    pub corrects: Option<f64>,
+}
+
+pub fn verdict_of(answers: Answers) -> Option<(&'static str, f64)> {
+    let Answers {
+        acted,
+        situation,
+        corrects,
+    } = answers;
+    if situation < APPLIES_AT {
+        return Some(("not_applicable", 1.0 - situation));
     }
-    if acted > NO_AT {
-        return None;
-    }
-    let not_acted = 1.0 - acted;
-    if corrected && subject >= YES_AT {
-        Some(("corrected_anyway", not_acted * subject))
-    } else if corrected && subject > NO_AT {
-        None
-    } else if subject >= APPLIES_AT {
-        Some(("ignored", not_acted * subject))
+    let corrects = corrects.unwrap_or(0.0);
+    let (followed, against) = if acted >= YES_AT {
+        (("used", acted), ("came_back", acted))
+    } else if acted <= NO_AT {
+        (("ignored", 1.0 - acted), ("corrected_anyway", 1.0 - acted))
     } else {
-        Some(("not_applicable", not_acted * (1.0 - subject)))
+        return None;
+    };
+    if corrects >= YES_AT {
+        Some((against.0, situation * against.1 * corrects))
+    } else if corrects <= NO_AT {
+        Some((followed.0, situation * followed.1 * (1.0 - corrects)))
+    } else {
+        None
     }
 }
 
@@ -178,26 +196,48 @@ pub enum Composed {
     Unsure,
 }
 
-pub fn compose(asked: &Asked, reaction: Option<&str>) -> Option<Composed> {
+pub fn has_operator_next_message(item: &PendingVerdict) -> bool {
+    item.next_message
+        .as_deref()
+        .and_then(typed_by_operator)
+        .is_some_and(|text| !text.trim().is_empty())
+}
+
+pub fn compose(asked: &Asked, next_message: bool) -> Option<Composed> {
     if asked.failed() {
         return None;
     }
-    let acted = asked.noul(ACTED)?;
-    let subject = asked.noul(SUBJECT)?;
-    let Some((verdict, probability)) = verdict_of(acted, subject, reaction) else {
+    let answers = Answers {
+        acted: asked.noul(ACTED)?,
+        situation: asked.noul(SITUATION)?,
+        corrects: if next_message {
+            Some(asked.noul(CORRECTS)?)
+        } else {
+            None
+        },
+    };
+    let Some((verdict, probability)) = verdict_of(answers) else {
         return Some(Composed::Unsure);
     };
     Some(Composed::Decided(
         Answer {
             verdict: verdict.to_owned(),
-            rationale: format!(
-                "Jev: acted on memory {acted:.2}, subject matches {subject:.2}, turn reaction {}, so {verdict} (probability {probability:.2})",
-                reaction.unwrap_or("none")
-            ),
+            rationale: rationale(answers, verdict, probability),
             evidence: String::new(),
         },
         probability,
     ))
+}
+
+fn rationale(answers: Answers, verdict: &str, probability: f64) -> String {
+    let corrects = answers.corrects.map_or_else(
+        || "no operator next message".to_owned(),
+        |c| format!("next message corrects it {c:.2}"),
+    );
+    format!(
+        "Jev: situation met {:.2}, acted on memory {:.2}, {corrects}, so {verdict} (probability {probability:.2})",
+        answers.situation, answers.acted
+    )
 }
 
 pub struct JevJudge<'a, J> {
@@ -253,7 +293,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         if asked.failed() {
             self.tripped.store(true, Ordering::Relaxed);
         }
-        let composed = compose(&asked, item.reaction.as_deref());
+        let composed = compose(&asked, has_operator_next_message(item));
         let decided = match &composed {
             Some(Composed::Decided(answer, probability)) => Some((answer, *probability)),
             _ => None,
@@ -300,6 +340,12 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         } else {
             self.inner.model()
         }
+    }
+
+    fn question_set(&self) -> Option<&str> {
+        self.last_was_jev
+            .load(Ordering::Relaxed)
+            .then_some(QUESTION_SET)
     }
 
     fn decides_without_model(&self) -> bool {

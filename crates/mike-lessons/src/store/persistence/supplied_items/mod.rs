@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::store::persistence::PersistError;
 
+mod pending;
 mod span;
 pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 
@@ -110,6 +111,7 @@ pub struct NewVerdict<'a> {
     pub evidence: &'a str,
     pub model: &'a str,
     pub input_text: &'a str,
+    pub question_set: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -309,53 +311,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(rows)
     }
 
-    pub async fn supplied_items_pending_verdict(
-        self,
-        limit: i64,
-        supplied_since: DateTime<Utc>,
-        closed_before: DateTime<Utc>,
-        sessions: &PendingSessions,
-    ) -> Result<Vec<PendingVerdict>, PersistError> {
-        let rows = sqlx::query_file!(
-            "src/store/persistence/supplied_items/pending_verdicts.sql",
-            limit,
-            supplied_since,
-            closed_before,
-            &sessions.kinds,
-            sessions.active_since
-        )
-        .fetch_all(self.pool())
-        .await?;
-        let supplied_turns: Vec<i64> = rows.iter().map(|r| r.turn_id).collect();
-        let mut span_turns: Vec<i64> = rows
-            .iter()
-            .flat_map(|r| r.span_turn_ids.iter().copied())
-            .collect();
-        span_turns.sort_unstable();
-        span_turns.dedup();
-        let spans = self.supply_spans(&supplied_turns, &span_turns).await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| PendingVerdict {
-                supplied_tool_calls: spans.calls_of(r.turn_id),
-                span: spans.span(&r.span_turn_ids),
-                item_id: r.id,
-                item_kind: r.item_kind,
-                route: r.route,
-                item_text: r.item_text,
-                session_id: r.session_id,
-                session_uuid: r.session_uuid,
-                turn_id: r.turn_id,
-                user_prompt: r.user_prompt,
-                final_assistant_text: r.final_assistant_text,
-                tools_used: r.tools_used.unwrap_or_default(),
-                files_touched: r.files_touched.unwrap_or_default(),
-                reaction: r.reaction,
-                next_message: r.next_message,
-            })
-            .collect())
-    }
-
     pub async fn insert_supply_verdict(
         self,
         verdict: &NewVerdict<'_>,
@@ -367,7 +322,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             verdict.rationale,
             verdict.evidence,
             verdict.model,
-            verdict.input_text
+            verdict.input_text,
+            verdict.question_set
         )
         .execute(self.pool())
         .await?;

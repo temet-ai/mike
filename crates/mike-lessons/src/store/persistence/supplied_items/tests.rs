@@ -284,6 +284,7 @@ async fn verdicts_figures_and_hand_sample_count_ignored_items_as_cost() -> anyho
                     evidence: "",
                     model: "fake",
                     input_text: "input",
+                    question_set: None,
                 })
                 .await?
         );
@@ -388,6 +389,7 @@ async fn pending_verdicts_skips_sibling_of_judged_pair() -> anyhow::Result<()> {
             evidence: "",
             model: "fake",
             input_text: "input",
+            question_set: None,
         })
         .await?;
     let now = Utc::now() + Duration::hours(1);

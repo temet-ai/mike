@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{BATCH, DEFER_HOURS, LEASE_ROLE};
+use super::{DEFER_HOURS, LEASE_ROLE};
 use crate::state_store::{
     MemoKind, MemoView, Read, WORKER_READ_BUDGET, WorkerMemo, session_memos, worker_memos,
 };
@@ -64,8 +64,9 @@ pub(super) async fn ready(
     items: Vec<PendingVerdict>,
     reloaded: &mut Reloaded,
     now: DateTime<Utc>,
+    cap: i64,
 ) -> Ready {
-    let batch = usize::try_from(BATCH).unwrap_or(usize::MAX);
+    let batch = usize::try_from(cap).unwrap_or(usize::MAX);
     let mut ready = Ready {
         items: Vec::new(),
         skipped: 0,
