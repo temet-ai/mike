@@ -19,12 +19,18 @@ from this wire-capture path.
 
 ## How to start a captured Codex session
 
-Source `scripts/shell/cdx.zsh` and run `cx` where you would run `codex`, the way `cc` starts
-Claude Code. `cx` adds `--dangerously-bypass-approvals-and-sandbox`; `cdx` is the same launcher
-without it. Both add `-c openai_base_url="http://127.0.0.1:9988/codex"`. When
-`GET :9989/api/health` does not answer, they print `cx: mike not reachable … starting Codex
-UNCAPTURED` on stderr and start plain `codex`. The file removes an older `alias cx=…` when it
-is sourced; `scripts/cx`, the cargo wrapper, is run by its path and does not clash.
+For a managed terminal, follow the [Codex setup guide](user-guide/codex.md#connect-codex).
+If you start Codex from your own Zsh shell, source `scripts/shell/cdx.zsh` and run
+`cdx` in place of `codex`. It preserves your Codex approval and sandbox settings.
+The separate `cx` shortcut bypasses both safeguards. The shell function is unrelated
+to the Cargo wrapper at `scripts/cx`.
+
+When the health check passes, the wrapper points Codex at Mike’s `/codex` route
+(`http://127.0.0.1:9988/codex` by default). If the health check fails, it prints
+`UNCAPTURED` on stderr and starts plain Codex without adding Mike’s proxy URL.
+If capture is required, stop and check Mike before sending the real task. A
+successful reply or exit is not a capture receipt: [verify the prompt and reply
+in Sessions](user-guide/codex.md#check-capture).
 
 ## What mike does with it
 
