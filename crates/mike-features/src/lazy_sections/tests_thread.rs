@@ -105,8 +105,7 @@ fn has_thinking_blocks_continue_body_with_thinking_in_continued_reply_is_true() 
 }
 
 #[test]
-fn lazy_sections_continue_body_with_thinking_in_continued_reply_is_left_unchanged()
--> anyhow::Result<()> {
+fn lazy_sections_continued_reply_with_thinking_is_before_thinking() -> anyhow::Result<()> {
     let rules = cfg(vec![inject_reminder_rule(42)]);
     let reply = crate::conversation::ContinuedReply::from_value(&json!({
         "role": "assistant", "content": [
@@ -117,7 +116,7 @@ fn lazy_sections_continue_body_with_thinking_in_continued_reply_is_left_unchange
     let thread = thread_body(vec![tool_result()])?;
     assert!(matches!(
         apply_lazy_sections(&thread, &rules, None, &reply),
-        LazySectionsOutcome::Unchanged
+        LazySectionsOutcome::BeforeThinking
     ));
     Ok(())
 }

@@ -8,10 +8,13 @@ use serde_json::Value;
 use crate::conversation::ContinuedReply;
 use crate::conversation::reply::message_has_thinking;
 use crate::filter::{FilterConfig, FilterKind, FilterRule, rule_applies};
+use crate::wire::splice::{ThinkingFence, splice_edit};
 
 #[derive(Debug)]
 pub enum LazySectionsOutcome {
     Unchanged,
+    Unspliceable,
+    BeforeThinking,
     Rewrote {
         new_body: Bytes,
         original_len: usize,
@@ -109,13 +112,7 @@ pub fn apply_lazy_sections(
     if !value.is_object() {
         return LazySectionsOutcome::Unchanged;
     }
-
-    if has_thinking_blocks(&value, reply) {
-        tracing::debug!(
-            "lazy sections skipped: thinking blocks present in messages (R1 signature guard)"
-        );
-        return LazySectionsOutcome::Unchanged;
-    }
+    let fence = ThinkingFence::of(&value, reply);
 
     let mut tally = RewriteTally::default();
     for rule in active {
@@ -126,10 +123,14 @@ pub fn apply_lazy_sections(
         return LazySectionsOutcome::Unchanged;
     }
 
-    let new_bytes = match serde_json::to_vec(&value) {
-        Ok(b) => b,
-        Err(_) => return LazySectionsOutcome::Unchanged,
+    let spliced = match splice_edit(raw, &value) {
+        Ok(spliced) => spliced,
+        Err(_) => return LazySectionsOutcome::Unspliceable,
     };
+    if fence.any_before(&spliced.splices) {
+        return LazySectionsOutcome::BeforeThinking;
+    }
+    let new_bytes = spliced.bytes;
     let rewritten_len = new_bytes.len();
     LazySectionsOutcome::Rewrote {
         new_body: Bytes::from(new_bytes),

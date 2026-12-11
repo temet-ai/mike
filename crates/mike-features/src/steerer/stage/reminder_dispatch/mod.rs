@@ -5,7 +5,7 @@ pub mod staleness;
 use crate::state::AppState;
 use crate::store::models::SystemReminder;
 
-pub use delivery::inject_or_requeue;
+pub use delivery::{Delivery, inject_or_requeue};
 pub use mailbox::{MailboxClaim, claim_mailbox_reminder};
 pub use staleness::{SteererGate, is_advisory, request_is_mid_turn, steerer_reminder_gate};
 

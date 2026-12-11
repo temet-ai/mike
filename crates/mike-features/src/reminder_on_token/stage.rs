@@ -18,12 +18,17 @@ impl RequestStage for ReminderOnTokenStage {
 
     async fn apply(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
         let reminder_on_token_enabled = ctx.state.in_force.toggles().reminder_on_token;
-        let outcome = crate::reminder_on_token::apply(body.body(), reminder_on_token_enabled).await;
+        let outcome = crate::reminder_on_token::apply(
+            body.body(),
+            reminder_on_token_enabled,
+            body.continued_reply(),
+        )
+        .await;
         let (new_bytes, reason_code, detail) = match outcome {
-            Outcome::Unchanged => {
+            Outcome::Unchanged | Outcome::Unspliceable | Outcome::BeforeThinking => {
                 body.decline(
                     "reminder_on_token",
-                    "reminder_on_token_no_token",
+                    declined_reason(&outcome),
                     serde_json::json!({ "resolve_enabled": reminder_on_token_enabled }),
                 );
                 return;
@@ -61,6 +66,14 @@ impl RequestStage for ReminderOnTokenStage {
                 detail: Some(detail.to_string()),
             },
         );
+    }
+}
+
+pub(crate) fn declined_reason(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Unspliceable => "reminder_on_token_unspliceable",
+        Outcome::BeforeThinking => "reminder_on_token_before_thinking",
+        _ => "reminder_on_token_no_token",
     }
 }
 

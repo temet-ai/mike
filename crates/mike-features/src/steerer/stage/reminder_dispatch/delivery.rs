@@ -6,6 +6,14 @@ use crate::store::models::{ReminderSource, SystemReminder};
 use crate::store::persistence::PersistError;
 use crate::store::persistence::launch_repo::LaunchPersist as _;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Injected,
+    GateSuppressed(&'static str),
+    Requeued,
+    Unspliceable,
+}
+
 pub async fn inject_or_requeue(
     state: &AppState,
     session_id: &str,
@@ -13,8 +21,8 @@ pub async fn inject_or_requeue(
     requeue_for_future_redelivery: bool,
     bk: &mut InjectBookkeeping<'_>,
     injected_list: &mut Vec<SystemReminder>,
-) -> Option<&'static str> {
-    match inject_system_reminder(session_id, &reminder, bk) {
+) -> Delivery {
+    let delivery = match inject_system_reminder(session_id, &reminder, bk) {
         Ok(()) => {
             record_injected(
                 state,
@@ -24,19 +32,20 @@ pub async fn inject_or_requeue(
                 injected_list,
             )
             .await;
-            return None;
+            return Delivery::Injected;
         }
         Err(Refusal::Suppressed(reason)) => {
             log_gate_dropped(session_id, &reminder, reason);
-            return Some(reason);
+            return Delivery::GateSuppressed(reason);
         }
-        Err(Refusal::NoUserTurn) => {}
-    }
+        Err(Refusal::NoUserTurn) => Delivery::Requeued,
+        Err(Refusal::Unspliceable) => Delivery::Unspliceable,
+    };
 
     log_inject_failed(session_id, &reminder);
     unclaim_mailbox_message_after_failed_inject(state, session_id, &reminder).await;
     requeue_reminder(state, session_id, reminder).await;
-    None
+    delivery
 }
 
 async fn record_injected(

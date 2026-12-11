@@ -2,6 +2,8 @@ pub mod admission;
 pub mod policy;
 
 #[cfg(test)]
+mod append_tests;
+#[cfg(test)]
 mod delivery_point_tests;
 #[cfg(test)]
 pub mod gate_tests;
@@ -10,6 +12,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
+use crate::reminders::appender::AppendRefusal;
 use crate::state_store::{MemoKind, MemoView, Read};
 use crate::store::RequestStore;
 use crate::store::models::{ReminderSource, RequestId, SELF_IDENTITY_ID_LINE, SystemReminder};
@@ -86,6 +89,7 @@ impl InjectionGate {
 pub enum Refusal {
     Suppressed(&'static str),
     NoUserTurn,
+    Unspliceable,
 }
 
 pub fn suppression(
@@ -115,12 +119,19 @@ pub fn append(
     if let Some(reason) = suppression(session_id, reminder, body_bytes) {
         return Err(Refusal::Suppressed(reason));
     }
-    let appended = crate::reminders::appender::append_block_to_last_user_message(
-        body_bytes,
-        &reminder.payload,
-        request_id,
-    )
-    .ok_or(Refusal::NoUserTurn)?;
+    let appended =
+        crate::reminders::appender::append_block_to_last_user_message(body_bytes, &reminder.payload)
+            .map_err(|refusal| match refusal {
+                AppendRefusal::NoUserTurn => Refusal::NoUserTurn,
+                AppendRefusal::Unspliceable => {
+                    tracing::debug!(
+                        %request_id,
+                        source = ?reminder.source,
+                        "the last user message's span could not be found; request left unchanged"
+                    );
+                    Refusal::Unspliceable
+                }
+            })?;
     crate::held_blocks::note_sent(session_id, &reminder.payload);
     Ok(appended)
 }

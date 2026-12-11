@@ -9,6 +9,9 @@ use serde_json::Value;
 
 pub use token::{Intent, Payload, parse_token};
 
+use crate::conversation::ContinuedReply;
+use crate::wire::splice::{ThinkingFence, splice_edit};
+
 use token::{PUA_START_BYTES, TokenSpan};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -16,17 +19,20 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Unchanged,
+    Unspliceable,
+    BeforeThinking,
     Resolved { new_body: Vec<u8> },
     Stripped { new_body: Vec<u8> },
 }
 
-pub async fn apply(body: &[u8], enabled: bool) -> Outcome {
-    apply_with_resolver(body, enabled, DEFAULT_TIMEOUT, real_resolve).await
+pub async fn apply(body: &[u8], enabled: bool, reply: &ContinuedReply) -> Outcome {
+    apply_with_resolver(body, enabled, reply, DEFAULT_TIMEOUT, real_resolve).await
 }
 
 pub async fn apply_with_resolver<F>(
     body: &[u8],
     enabled: bool,
+    reply: &ContinuedReply,
     timeout: Duration,
     resolve: F,
 ) -> Outcome
@@ -46,6 +52,9 @@ where
     let Some(span) = token::find_span(&text) else {
         return Outcome::Unchanged;
     };
+    if ThinkingFence::of(&value, reply).is_before(&format!("/messages/{msg_idx}/content")) {
+        return Outcome::BeforeThinking;
+    }
 
     let payload = span.inner_b64.as_deref().and_then(token::parse_payload);
 
@@ -54,23 +63,19 @@ where
         _ => None,
     };
 
+    let resolved = answer.is_some();
     match answer {
-        Some(ans) => {
-            replace_block(&mut value, msg_idx, block_idx, &ans);
-            serialize(value, true)
-        }
-        None => {
-            strip_block(&mut value, msg_idx, block_idx, &text, &span);
-            serialize(value, false)
-        }
+        Some(ans) => replace_block(&mut value, msg_idx, block_idx, &ans),
+        None => strip_block(&mut value, msg_idx, block_idx, &text, &span),
     }
-}
-
-fn serialize(value: Value, resolved: bool) -> Outcome {
-    match serde_json::to_vec(&value) {
-        Ok(bytes) if resolved => Outcome::Resolved { new_body: bytes },
-        Ok(bytes) => Outcome::Stripped { new_body: bytes },
-        Err(_) => Outcome::Unchanged,
+    match splice_edit(body, &value) {
+        Ok(spliced) if resolved => Outcome::Resolved {
+            new_body: spliced.bytes,
+        },
+        Ok(spliced) => Outcome::Stripped {
+            new_body: spliced.bytes,
+        },
+        Err(_) => Outcome::Unspliceable,
     }
 }
 
@@ -193,6 +198,9 @@ fn real_resolve(payload: Payload) -> Option<String> {
 }
 
 #[cfg(test)]
+mod splice_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -235,7 +243,7 @@ mod tests {
             "messages": [{"role": "user", "content": [{"type": "text", "text": "plain"}]}],
         }))?;
         assert_eq!(
-            apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| Some("x".into())).await,
+            apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| Some("x".into())).await,
             Outcome::Unchanged
         );
         Ok(())
@@ -244,7 +252,7 @@ mod tests {
     #[tokio::test]
     async fn resolver_hit_replaces_block_in_place() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| {
+        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
             Some("RESOLVED ANSWER".to_string())
         })
         .await;
@@ -270,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn toggle_off_strips_without_injecting_or_leaving_empty_shell() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, false, DEFAULT_TIMEOUT, |_| {
+        let out = apply_with_resolver(&body, false, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
             panic!("resolver must not run when disabled")
         })
         .await;
@@ -288,7 +296,7 @@ mod tests {
     #[tokio::test]
     async fn resolver_miss_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| None).await;
+        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| None).await;
         let Outcome::Stripped { new_body } = out else {
             panic!("expected Stripped on miss, got {out:?}");
         };
@@ -300,7 +308,7 @@ mod tests {
     #[tokio::test]
     async fn resolver_timeout_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, Duration::from_millis(30), |_| {
+        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,Duration::from_millis(30), |_| {
             std::thread::sleep(Duration::from_millis(100));
             Some("too late".to_string())
         })
@@ -315,7 +323,7 @@ mod tests {
     #[tokio::test]
     async fn resolver_panic_strips_only() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
-        let out = apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| {
+        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
             panic!("resolver blew up");
         })
         .await;
@@ -329,7 +337,7 @@ mod tests {
     #[tokio::test]
     async fn malformed_payload_strips_only_never_errors() -> anyhow::Result<()> {
         let body = body_with_token("!!!not-base64!!!")?;
-        let out = apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| {
+        let out = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| {
             panic!("resolver must not run for a malformed payload")
         })
         .await;
@@ -345,7 +353,7 @@ mod tests {
     async fn input_bytes_never_mutated_in_place() -> anyhow::Result<()> {
         let body = body_with_token(B64)?;
         let original = body.clone();
-        let _ = apply_with_resolver(&body, true, DEFAULT_TIMEOUT, |_| Some("x".into())).await;
+        let _ = apply_with_resolver(&body, true, &crate::conversation::NO_REPLY,DEFAULT_TIMEOUT, |_| Some("x".into())).await;
         assert_eq!(body, original, "input buffer must not be mutated");
         assert!(contains_marker(&body), "input still carries the raw token");
         Ok(())

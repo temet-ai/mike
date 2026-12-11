@@ -33,6 +33,26 @@ fn drop_rule(id: i64, tag: &str, project_id: Option<i64>) -> FilterRule {
 }
 
 async fn decline_reason(filter_cfg: FilterConfig) -> anyhow::Result<(String, StageOutcome, i64)> {
+    decline_reason_on(filter_cfg, BODY).await
+}
+
+#[tokio::test]
+async fn a_rule_that_fires_on_an_unspliceable_body_records_filter_unspliceable()
+-> anyhow::Result<()> {
+    let filter_cfg = FilterConfig {
+        rules: vec![drop_rule(12, "drop-me", None)],
+    };
+    let body: &'static [u8] = br#"{"model":"m","model":"m","system":[{"type":"text","text":"keep"},{"type":"text","text":"<drop-me>x</drop-me>"}]}"#;
+    let (reason, outcome, _) = decline_reason_on(filter_cfg, body).await?;
+    assert_eq!(reason, "filter_unspliceable");
+    assert_eq!(outcome, StageOutcome::Unchanged);
+    Ok(())
+}
+
+async fn decline_reason_on(
+    filter_cfg: FilterConfig,
+    raw: &'static [u8],
+) -> anyhow::Result<(String, StageOutcome, i64)> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     let session_toggles = state.resolve_session_toggles("session-filter-decline-test");
@@ -52,10 +72,10 @@ async fn decline_reason(filter_cfg: FilterConfig) -> anyhow::Result<(String, Sta
         subagent_persona: None,
         has_agent_id: false,
     };
-    let mut body = StageBody::new(Bytes::from_static(BODY), "orig".to_string());
+    let mut body = StageBody::new(Bytes::from_static(raw), "orig".to_string());
     FilterStage.apply(&ctx, &mut body).await;
     assert!(!body.filter_applied());
-    assert_eq!(body.body().as_ref(), BODY);
+    assert_eq!(body.body().as_ref(), raw);
     let manifest = body.into_parts().manifest.finish("orig".to_string());
     anyhow::ensure!(
         manifest.stages.len() == 1,

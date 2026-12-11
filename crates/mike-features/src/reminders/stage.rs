@@ -62,6 +62,13 @@ pub fn record_outcome_without_body_change(
         RemindersOutcome::Unchanged => {
             body.record_unchanged(codes.stage, codes.policy_id, codes.nothing_to_inject);
         }
+        RemindersOutcome::Unspliceable => {
+            body.record_unchanged(
+                codes.stage,
+                codes.policy_id,
+                &format!("{}_unspliceable", codes.stage),
+            );
+        }
     }
 }
 

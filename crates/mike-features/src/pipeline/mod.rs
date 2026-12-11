@@ -317,4 +317,7 @@ pub async fn run(stages: &[Box<dyn RequestStage>], ctx: &StageContext<'_>, body:
 pub mod stage_body_tests;
 
 #[cfg(test)]
+mod reserialise_scan_tests;
+
+#[cfg(test)]
 pub mod registry_tests;

@@ -12,7 +12,7 @@ use crate::state::AppState;
 use crate::store::models::{ReminderSource, SystemReminder};
 use crate::wire::manifest::{AppliedStage, ManifestBuilder, UnchangedStage};
 use reminder_dispatch::{
-    MailboxClaim, SteererGate, claim_mailbox_reminder, inject_or_requeue, is_advisory,
+    Delivery, MailboxClaim, SteererGate, claim_mailbox_reminder, inject_or_requeue, is_advisory,
     request_is_mid_turn, steerer_reminder_gate,
 };
 
@@ -38,6 +38,7 @@ pub async fn drain(
     let pending = claim_pending(state, session_id, mailbox_served).await;
     let pending_count = pending.len();
     let mut gate_suppressed: Vec<&'static str> = Vec::new();
+    let mut unspliceable = 0usize;
     let max_mailbox_deliveries =
         usize::try_from(state.config().mailbox_max_deliveries_per_turn).unwrap_or(usize::MAX);
     let skip_count = mailbox_skip_count(&pending, max_mailbox_deliveries);
@@ -74,7 +75,7 @@ pub async fn drain(
             SteererGate::Deliver => {}
         }
 
-        if let Some(reason) = inject_or_requeue(
+        match inject_or_requeue(
             state,
             session_id,
             reminder,
@@ -84,7 +85,9 @@ pub async fn drain(
         )
         .await
         {
-            gate_suppressed.push(reason);
+            Delivery::GateSuppressed(reason) => gate_suppressed.push(reason),
+            Delivery::Unspliceable => unspliceable += 1,
+            Delivery::Injected | Delivery::Requeued => {}
         }
     }
 
@@ -95,6 +98,7 @@ pub async fn drain(
             injected: injected_list.len(),
             pending: pending_count,
             gate_suppressed: &gate_suppressed,
+            unspliceable,
             mailbox_served,
         },
     );
@@ -123,6 +127,7 @@ struct DrainTally<'a> {
     injected: usize,
     pending: usize,
     gate_suppressed: &'a [&'static str],
+    unspliceable: usize,
     mailbox_served: bool,
 }
 
@@ -131,13 +136,18 @@ fn record_drain_outcome(manifest: &mut ManifestBuilder, new_bytes: &[u8], tally:
         "reminder_count": tally.injected,
         "pending_count": tally.pending,
         "gate_suppressed": tally.gate_suppressed,
+        "unspliceable_count": tally.unspliceable,
         "mailbox_served_by_client": tally.mailbox_served,
     });
     if tally.injected == 0 {
         manifest.record_unchanged_with(UnchangedStage {
             stage: "steerer",
             policy_id: "steerer",
-            reason_code: nothing_injected_reason(tally.pending, tally.gate_suppressed),
+            reason_code: if tally.unspliceable > 0 {
+                "steerer_unspliceable"
+            } else {
+                nothing_injected_reason(tally.pending, tally.gate_suppressed)
+            },
             resolved_parameters,
             targets: Vec::new(),
             detail: None,

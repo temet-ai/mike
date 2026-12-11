@@ -110,7 +110,8 @@ fn issue_166_rule_71_anchor_in_the_identity_block_never_fires() -> anyhow::Resul
         FilterOutcome::Unchanged => Ok(()),
         FilterOutcome::Rewrote {
             firing_rule_ids, ..
-        } => Err(anyhow::anyhow!(
+        }
+        | FilterOutcome::Unspliceable { firing_rule_ids } => Err(anyhow::anyhow!(
             "expected Unchanged — the anchor sits in system[1], before the last \
              globally-scoped block at system[2], so the rule must never reach \
              apply_rules_to_text; got a rewrite with firing_rule_ids={firing_rule_ids:?}"
@@ -163,9 +164,9 @@ fn appended_items_leave_the_earlier_items_byte_identical() -> anyhow::Result<()>
         ],
         "messages": [],
     });
-    let Some(out) = super::content_blocks::splice_top_level_keys(raw, &value, &["system"]) else {
-        anyhow::bail!("the system array must splice");
-    };
+    let out = crate::wire::splice::splice_edit(raw, &value)
+        .map_err(|e| anyhow::anyhow!("the system array must splice: {e:?}"))?
+        .bytes;
     let text = std::str::from_utf8(&out)?;
     assert!(
         text.starts_with(r#"{"system":[{"type":"text","text":"a"},"#),
@@ -173,5 +174,48 @@ fn appended_items_leave_the_earlier_items_byte_identical() -> anyhow::Result<()>
     );
     let back: Value = serde_json::from_slice(&out)?;
     assert_eq!(back, value);
+    Ok(())
+}
+
+#[test]
+fn filter_keeps_bytes_outside_span() -> anyhow::Result<()> {
+    let raw: &[u8] = br#"{"model":"claude-opus-4","messages":[{"role":"user","content":[{"type":"text","text":"<noise>x</noise>"},{"type":"text","text":"keep","cache_control":{"type":"ephemeral"}}]}],"system":[{"type":"text","text":"You are Claude Code.","cache_control":{"type":"ephemeral","scope":"global"}},{"type":"text","text":"preamble. anchor phrase here. more."}],"tools":[{"name":"Bash","input_schema":{"type":"object"}}],"metadata":{"user_id":"u"},"stream":true}"#;
+    let c = cfg(vec![
+        rule(
+            "append",
+            FilterKind::TextSubstring,
+            "anchor phrase here",
+            FilterAction::Append,
+            Some(" EXTRA"),
+        ),
+        rule("drop", FilterKind::XmlTag, "noise", FilterAction::Drop, None),
+    ]);
+    let FilterOutcome::Rewrote { new_body, .. } = transform_body(raw, &c, None) else {
+        anyhow::bail!("expected Rewrote");
+    };
+    crate::wire::splice::assert_changed_only_within(
+        raw,
+        &new_body,
+        &["/messages/0/content", "/system/1/text"],
+    );
+    let text = std::str::from_utf8(&new_body)?;
+    assert!(text.contains(r#""content":[{"type":"text","text":"keep","cache_control":{"type":"ephemeral"}}]"#));
+    Ok(())
+}
+
+#[test]
+fn filter_unspliceable_body_is_refused_with_the_firing_rules() -> anyhow::Result<()> {
+    let raw: &[u8] = br#"{"model":"m","model":"m","system":[{"type":"text","text":"anchor phrase here"}]}"#;
+    let c = cfg(vec![rule_with_id(
+        5,
+        FilterKind::TextSubstring,
+        "anchor phrase here",
+        FilterAction::Append,
+        Some(" EXTRA"),
+    )]);
+    let FilterOutcome::Unspliceable { firing_rule_ids } = transform_body(raw, &c, None) else {
+        anyhow::bail!("a body the splice cannot place must not be rewritten");
+    };
+    assert_eq!(firing_rule_ids, vec![5]);
     Ok(())
 }

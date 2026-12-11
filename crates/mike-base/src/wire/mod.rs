@@ -6,6 +6,11 @@ pub mod manifest;
 pub mod prompt_blocks;
 pub mod prompt_classify;
 pub mod read_dedup;
+pub mod splice;
+#[cfg(any(test, feature = "test-seams"))]
+mod splice_assert;
+mod splice_fence;
+mod splice_raw;
 pub mod sse_message;
 pub mod steering_block;
 pub mod system_reminder;

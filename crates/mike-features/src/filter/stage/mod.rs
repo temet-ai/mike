@@ -26,10 +26,19 @@ impl FilterStage {
         } = outcome
         else {
             ctx.state.system_replay.mark_unfiltered(ctx.session_id);
+            let (reason, firing_rule_ids) = match outcome {
+                FilterOutcome::Unspliceable { firing_rule_ids } => {
+                    ("filter_unspliceable", firing_rule_ids)
+                }
+                _ => (fresh_decline_reason(ctx), Vec::new()),
+            };
             body.decline(
                 "filter",
-                fresh_decline_reason(ctx),
-                serde_json::json!({ "rule_count": ctx.filter_cfg.rules.len() }),
+                reason,
+                serde_json::json!({
+                    "rule_count": ctx.filter_cfg.rules.len(),
+                    "firing_rule_ids": firing_rule_ids,
+                }),
             );
             return;
         };

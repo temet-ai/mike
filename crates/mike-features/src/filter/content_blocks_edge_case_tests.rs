@@ -158,8 +158,8 @@ fn replace_with_none_text_keeps_block_untouched_and_warns() -> anyhow::Result<()
     let c = cfg(vec![bad]);
     match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
-        FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
-            "expected Unchanged when Replace rule has text=None"
+        other => Err(anyhow::anyhow!(
+            "expected Unchanged when Replace rule has text=None, got {other:?}"
         )),
     }
 }
@@ -183,8 +183,8 @@ fn append_with_none_text_keeps_block_untouched_and_warns() -> anyhow::Result<()>
     let c = cfg(vec![bad]);
     match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
-        FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
-            "expected Unchanged when Append rule has text=None"
+        other => Err(anyhow::anyhow!(
+            "expected Unchanged when Append rule has text=None, got {other:?}"
         )),
     }
 }

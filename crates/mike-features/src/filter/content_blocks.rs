@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-
 use bytes::Bytes;
 use serde_json::Value;
-use serde_json::value::RawValue;
 
 use super::block_walk::walk_blocks;
+use crate::wire::splice::splice_edit;
 use super::matcher::block_matches;
 use super::{FilterConfig, FilterOutcome, FilterRule, rule_applies};
 
@@ -48,10 +46,9 @@ pub fn transform_body(raw: &[u8], cfg: &FilterConfig, project_id: Option<i64>) -
         return FilterOutcome::Unchanged;
     }
 
-    let new_bytes = splice_changed_top_level_keys(raw, &value, system_changed, messages_changed)
-        .or_else(|| serde_json::to_vec(&value).ok());
-    let Some(new_bytes) = new_bytes else {
-        return FilterOutcome::Unchanged;
+    let new_bytes = match splice_edit(raw, &value) {
+        Ok(spliced) => spliced.bytes,
+        Err(_) => return FilterOutcome::Unspliceable { firing_rule_ids },
     };
 
     let original_len = raw.len();
@@ -62,102 +59,6 @@ pub fn transform_body(raw: &[u8], cfg: &FilterConfig, project_id: Option<i64>) -
         filtered_len,
         firing_rule_ids,
     }
-}
-
-pub fn splice_changed_top_level_keys(
-    raw: &[u8],
-    value: &Value,
-    system_changed: bool,
-    messages_changed: bool,
-) -> Option<Vec<u8>> {
-    let mut keys: Vec<&str> = Vec::new();
-    if system_changed {
-        keys.push("system");
-    }
-    if messages_changed {
-        keys.push("messages");
-    }
-    splice_top_level_keys(raw, value, &keys)
-}
-
-pub fn splice_top_level_keys(raw: &[u8], value: &Value, keys: &[&str]) -> Option<Vec<u8>> {
-    let spans: HashMap<&str, &RawValue> = serde_json::from_slice(raw).ok()?;
-    let base = raw.as_ptr() as usize;
-
-    let mut replacements: Vec<(usize, usize, Vec<u8>)> = Vec::new();
-    for key in keys {
-        let raw_value = *spans.get(*key)?;
-        let new_value = value.get(key)?;
-        replacements.extend(key_replacements(
-            raw.len(),
-            base,
-            raw_value.get(),
-            new_value,
-        )?);
-    }
-
-    replacements.sort_by_key(|(start, _, _)| *start);
-    let mut out = Vec::with_capacity(raw.len());
-    let mut cursor = 0usize;
-    for (start, end, bytes) in replacements {
-        if start < cursor {
-            return None;
-        }
-        out.extend_from_slice(raw.get(cursor..start)?);
-        out.extend_from_slice(&bytes);
-        cursor = end;
-    }
-    out.extend_from_slice(raw.get(cursor..)?);
-    Some(out)
-}
-
-type Replacement = (usize, usize, Vec<u8>);
-
-fn span_of(raw_len: usize, base: usize, text: &str) -> Option<(usize, usize)> {
-    let start = (text.as_ptr() as usize).checked_sub(base)?;
-    let end = start.checked_add(text.len())?;
-    (end <= raw_len).then_some((start, end))
-}
-
-fn key_replacements(
-    raw_len: usize,
-    base: usize,
-    span_text: &str,
-    new_value: &Value,
-) -> Option<Vec<Replacement>> {
-    let (start, end) = span_of(raw_len, base, span_text)?;
-    let Some(new_items) = new_value.as_array() else {
-        return Some(vec![(start, end, serde_json::to_vec(new_value).ok()?)]);
-    };
-    let old_items: Vec<&RawValue> = match serde_json::from_str(span_text) {
-        Ok(items) => items,
-        Err(_) => return Some(vec![(start, end, serde_json::to_vec(new_value).ok()?)]),
-    };
-    let Some(last_old) = old_items.last() else {
-        return Some(vec![(start, end, serde_json::to_vec(new_value).ok()?)]);
-    };
-    if new_items.len() < old_items.len() {
-        return Some(vec![(start, end, serde_json::to_vec(new_value).ok()?)]);
-    }
-    let mut out = Vec::new();
-    for (old, new) in old_items.iter().zip(new_items) {
-        let old_value: Value = serde_json::from_str(old.get()).ok()?;
-        if old_value != *new {
-            let (s, e) = span_of(raw_len, base, old.get())?;
-            out.push((s, e, serde_json::to_vec(new).ok()?));
-        }
-    }
-    let added = new_items.get(old_items.len()..).unwrap_or_default();
-    if !added.is_empty() {
-        let (_, after_last) = span_of(raw_len, base, last_old.get())?;
-        let mut tail = Vec::new();
-        for item in added {
-            tail.push(b',');
-            tail.extend(serde_json::to_vec(item).ok()?);
-        }
-        out.push((after_last, after_last, tail));
-    }
-    Some(out)
 }
 
 pub fn is_text_block(block: &Value) -> bool {

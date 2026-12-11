@@ -83,6 +83,10 @@ impl RequestStage for MemoryKeeperStage {
                     body.record_unchanged(STAGE, STAGE, "memory_keeper_no_user_turn");
                     return;
                 }
+                Err(Refusal::Unspliceable) => {
+                    body.record_unchanged(STAGE, STAGE, "memory_keeper_unspliceable");
+                    return;
+                }
             };
         if let Some((thread_id, ord)) = delivered {
             ctx.state.keeper_seen.advance(session, thread_id, ord);

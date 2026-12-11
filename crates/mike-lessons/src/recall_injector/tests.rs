@@ -244,3 +244,26 @@ async fn recall_route_text_is_the_text_the_injector_appends() -> anyhow::Result<
     db.cleanup().await?;
     Ok(())
 }
+
+#[test]
+fn inject_recall_reminder_unspliceable_body_declines_with_reason() {
+    let raw = br#"{"messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"ok"}]}]}"#;
+    let reminder = SystemReminder {
+        source: ReminderSource::Recall,
+        payload: "<system-reminder>recalled</system-reminder>".to_string(),
+    };
+    let outcome = inject_recall_reminder(
+        RecallTarget {
+            session_id: &uuid::Uuid::new_v4().to_string(),
+            raw,
+            request_id: RequestId::next(),
+        },
+        &reminder,
+        vec!["deploy".to_string()],
+        Vec::new(),
+    );
+    assert!(
+        matches!(outcome, RecallOutcome::Declined("recall_unspliceable")),
+        "{outcome:?}"
+    );
+}

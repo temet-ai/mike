@@ -18,6 +18,6 @@ pub fn rewrote(out: LazySectionsOutcome) -> anyhow::Result<(Value, usize, bool, 
             injected,
             firing_rule_ids,
         )),
-        LazySectionsOutcome::Unchanged => Err(anyhow::anyhow!("expected Rewrote, got Unchanged")),
+        other => Err(anyhow::anyhow!("expected Rewrote, got {other:?}")),
     }
 }

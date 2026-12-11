@@ -56,6 +56,6 @@ pub fn rewrote(out: FilterOutcome) -> anyhow::Result<(Value, Vec<i64>)> {
             firing_rule_ids,
             ..
         } => Ok((serde_json::from_slice(&new_body)?, firing_rule_ids)),
-        FilterOutcome::Unchanged => Err(anyhow::anyhow!("expected Rewrote, got Unchanged")),
+        other => Err(anyhow::anyhow!("expected Rewrote, got {other:?}")),
     }
 }
