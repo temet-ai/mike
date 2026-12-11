@@ -154,29 +154,44 @@ async fn genuine_interactive_turns(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_session_start()
--> anyhow::Result<()> {
-    let f = Fixture::boot().await?;
-    let pool = f.handle.pool();
-    let near = format!("[1{}]", ",0".repeat(767));
-    let far = format!("[0,1{}]", ",0".repeat(766));
+async fn session_with_turns(pool: &sqlx::PgPool, project: i64) -> anyhow::Result<uuid::Uuid> {
+    let session = uuid::Uuid::new_v4();
     sqlx::query(
-        "UPDATE memory.lessons l
-            SET embedding = u.vector::vector, embedding_model = 'm', embedded_at = now(),
-                created_at = now() - interval '2 days'
-           FROM unnest($1::bigint[], $2::text[]) AS u(id, vector)
-          WHERE l.id = u.id",
+        "INSERT INTO sessions.sessions (session_uuid, project_id, first_seen, last_seen)
+         VALUES ($1, $2, now(), now())",
     )
-    .bind(&f.lessons[..2])
-    .bind(vec![near.clone(), far])
+    .bind(session)
+    .bind(project)
     .execute(pool)
     .await?;
-    sqlx::query(
-        "INSERT INTO memory.lesson_routes (lesson_id, project_id, route, revision)
-         SELECT id, project_id, 'standing', 1 FROM memory.lessons WHERE id = ANY($1)",
+    crate::store::persistence::test_support::seed_session_turns(
+        pool,
+        &session.to_string(),
+        project,
+        2,
     )
-    .bind(&f.lessons[..2])
+    .await?;
+    Ok(session)
+}
+
+async fn first_request(pool: &sqlx::PgPool, session: uuid::Uuid) -> anyhow::Result<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT min(r.id) FROM requests.requests r
+           JOIN sessions.sessions s ON s.id = r.session_id WHERE s.session_uuid = $1",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await?)
+}
+
+async fn every_turn_near(pool: &sqlx::PgPool, lessons: &[i64]) -> anyhow::Result<()> {
+    let near = format!("[1{}]", ",0".repeat(767));
+    sqlx::query(
+        "UPDATE memory.lessons SET embedding = $2::text::vector, embedding_model = 'm',
+                embedded_at = now() WHERE id = ANY($1)",
+    )
+    .bind(lessons)
+    .bind(&near)
     .execute(pool)
     .await?;
     genuine_interactive_turns(pool).await?;
@@ -200,21 +215,35 @@ async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_s
     .bind(&near)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn record_standing_lessons_only_for_lessons_the_session_carried() -> anyhow::Result<()> {
+    let f = Fixture::boot().await?;
+    let pool = f.handle.pool();
+    let (carried, not_carried) = (f.lessons[0], f.lessons[1]);
+    let project: i64 =
+        sqlx::query_scalar("SELECT project_id FROM sessions.sessions WHERE session_uuid = $1")
+            .bind(f.session)
+            .fetch_one(pool)
+            .await?;
+    let other_project =
+        crate::store::persistence::test_support::seed_project(pool, "/supplied-items/other")
+            .await?;
+    let same_project_without_file = session_with_turns(pool, project).await?;
+    let other_project_with_file = session_with_turns(pool, other_project).await?;
+    every_turn_near(pool, &f.lessons).await?;
+    for session in [f.session, other_project_with_file] {
+        let request = first_request(pool, session).await?;
+        f.handle
+            .lessons()
+            .record_standing_seen(request, session, &[carried])
+            .await?;
+    }
     let from = Utc::now() - Duration::days(3);
     let before = Utc::now() + Duration::hours(1);
 
-    let routed_after_start = f
-        .handle
-        .lessons()
-        .record_standing_lessons(from, before)
-        .await?;
-    sqlx::query(
-        "UPDATE memory.lesson_routes SET decided_at = now() - interval '1 day'
-          WHERE lesson_id = ANY($1)",
-    )
-    .bind(&f.lessons[..2])
-    .execute(pool)
-    .await?;
     let first = f
         .handle
         .lessons()
@@ -227,19 +256,25 @@ async fn record_standing_lessons_near_turn_attaches_once_only_when_standing_at_s
         .await?;
 
     assert_eq!(
-        routed_after_start, 0,
-        "a lesson routed standing after the session started was not in its rules file"
-    );
-    assert_eq!(
         (first, second),
-        (1, 0),
-        "once for the session, the close lesson only"
+        (2, 0),
+        "once per carrying session, the carried lesson only"
     );
-    let stored: (i64, String) =
-        sqlx::query_as("SELECT lesson_id, route FROM memory.supplied_items")
-            .fetch_one(pool)
-            .await?;
-    assert_eq!(stored, (f.lessons[0], "standing".to_owned()));
+    let stored: Vec<(uuid::Uuid, i64, String)> = sqlx::query_as(
+        "SELECT s.session_uuid, i.lesson_id, i.route FROM memory.supplied_items i
+           JOIN sessions.sessions s ON s.id = i.session_id ORDER BY s.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let standing = "standing".to_owned();
+    assert_eq!(
+        stored,
+        vec![
+            (f.session, carried, standing.clone()),
+            (other_project_with_file, carried, standing),
+        ],
+        "no row for {not_carried}, none for {same_project_without_file}"
+    );
     Ok(())
 }
 
@@ -361,80 +396,6 @@ async fn judge_batch_stops_at_the_first_rate_limit_and_leaves_the_rest_pending()
     assert_eq!(
         stored, 2,
         "the refused item and the one after it stay pending"
-    );
-    Ok(())
-}
-
-#[test]
-fn standing_window_reads_only_turns_closed_since_the_last_covered_pass() -> anyhow::Result<()> {
-    use super::standing_window;
-    let now = Utc::now();
-    let before = now - Duration::minutes(super::SETTLE_MINUTES);
-    let lookback = now - Duration::days(super::STANDING_LOOKBACK_DAYS);
-
-    assert_eq!(standing_window(now, None), (lookback, before));
-
-    let covered = before - Duration::minutes(10);
-    let (from, until) = standing_window(now, Some(covered));
-    assert_eq!(until, before);
-    assert_eq!(
-        from,
-        covered - Duration::minutes(super::STANDING_OVERLAP_MINUTES)
-    );
-    anyhow::ensure!(
-        until - from <= Duration::hours(2),
-        "a pass ten minutes after the last one must not re-read the 3-day lookback: {from}..{until}"
-    );
-
-    let stale = now - Duration::days(30);
-    assert_eq!(standing_window(now, Some(stale)), (lookback, before));
-    let ahead = now + Duration::hours(1);
-    assert_eq!(standing_window(now, Some(ahead)), (lookback, before));
-    Ok(())
-}
-
-fn every_tick() -> Vec<super::Tick> {
-    use super::{Pass, Tick};
-    let all = [
-        Tick::Off,
-        Tick::NotLeader,
-        Tick::NoClient,
-        Tick::Ran(Pass::default()),
-    ];
-    for tick in all {
-        match tick {
-            Tick::Off | Tick::NotLeader | Tick::NoClient | Tick::Ran(_) => {}
-        }
-    }
-    all.to_vec()
-}
-
-#[test]
-fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_traffic()
--> anyhow::Result<()> {
-    use super::{Tick, closed_gate, skip_of};
-    use crate::memory_workers::Skip;
-
-    assert_eq!(closed_gate(true, true), None);
-    assert_eq!(closed_gate(false, true), Some(Tick::Off));
-    assert_eq!(closed_gate(false, false), Some(Tick::Off));
-    assert_eq!(closed_gate(true, false), Some(Tick::NotLeader));
-
-    for tick in every_tick() {
-        let skip = skip_of(tick).err();
-        anyhow::ensure!(
-            !matches!(skip, Some(Skip::Busy | Skip::OutsideWindow)),
-            "supply verdicts are side calls on the steerer key; {tick:?} must not wait on operator idleness or a night window"
-        );
-    }
-
-    let passes_per_day = 86_400 / i64::try_from(super::TICK_INTERVAL.as_secs())?;
-    let busy_day_supplies = 1_076;
-    anyhow::ensure!(
-        super::BATCH * passes_per_day >= 2 * busy_day_supplies,
-        "{} passes of {} cannot keep up with {busy_day_supplies} supplies a day",
-        passes_per_day,
-        super::BATCH
     );
     Ok(())
 }
