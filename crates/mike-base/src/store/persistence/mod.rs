@@ -71,6 +71,8 @@ pub mod request_record_parts;
 pub mod request_record_turn;
 pub mod request_snapshot;
 pub mod request_snapshot_prep;
+#[cfg(any(test, feature = "test-seams"))]
+pub mod request_snapshot_test_seams;
 #[cfg(test)]
 pub mod request_snapshot_tests_diagnostics;
 #[cfg(test)]

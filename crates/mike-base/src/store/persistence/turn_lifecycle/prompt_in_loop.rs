@@ -7,6 +7,7 @@ pub struct PromptInLoopFacts<'a> {
     pub human_prompt: &'a str,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn resolve_disposition(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     disposition: TurnDisposition,
@@ -60,6 +61,7 @@ async fn prompt_id_is_new(
     Ok(newest.flatten().as_deref() != Some(prompt_id))
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 async fn starts_new_prompt(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     facts: &PromptInLoopFacts<'_>,

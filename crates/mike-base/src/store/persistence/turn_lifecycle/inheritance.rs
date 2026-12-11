@@ -48,6 +48,7 @@ pub async fn inherited_turn_for(
     .flatten())
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn inherited_request_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     request_id: i64,

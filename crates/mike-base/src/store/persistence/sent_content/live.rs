@@ -96,19 +96,3 @@ pub async fn stamp_sent_plan_columns(
     }
     Ok(())
 }
-
-pub async fn write_captured_sent_messages(
-    conn: &mut PgConnection,
-    request_id: i64,
-    bodies: CapturedBodies<'_>,
-    original: OriginalMessages<'_>,
-) -> Result<(), PersistError> {
-    let plan = plan_captured_sent(request_id, bodies, original.canonical);
-    if let Some(envelope) = &plan.envelope {
-        return set_sent_envelopes(conn, &[request_id], std::slice::from_ref(envelope)).await;
-    }
-    if let Some(count) = plan.count {
-        set_sent_message_counts(conn, &[request_id], &[count]).await?;
-    }
-    write_planned_sent_messages(conn, request_id, &plan, original).await
-}

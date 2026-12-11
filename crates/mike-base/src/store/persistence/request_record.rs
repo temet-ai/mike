@@ -231,7 +231,7 @@ impl PersistHandle {
 
     async fn after_recorded(&self, key: RequestId, req: &InterceptedRequest, row: &RecordedRow) {
         self.note_capture_write(req.created_at);
-        self.request_row_written(key, row.row_id);
+        self.request_row_written(key, row.row_id).await;
         self.reconcile_after_commit(row.row_id, &row.resolved_dispatch_ids, false)
             .await;
     }

@@ -156,20 +156,14 @@ impl PersistHandle {
         true
     }
 
-    pub fn request_row_written(&self, key: RequestId, row_id: i64) {
+    pub async fn request_row_written(&self, key: RequestId, row_id: i64) {
         let Some(entry) = self.row_gate().with(|held| held.remove(&key.as_u64())) else {
             return;
         };
         entry.written.send_replace(Some(row_id));
-        if entry.queued.is_empty() {
-            return;
+        for write in entry.queued {
+            write(self.clone(), row_id).await;
         }
-        let handle = self.clone();
-        crate::observability::spans::spawn_detached(async move {
-            for write in entry.queued {
-                write(handle.clone(), row_id).await;
-            }
-        });
     }
 
     pub fn request_row_abandoned(&self, key: RequestId) {

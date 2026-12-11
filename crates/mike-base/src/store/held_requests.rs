@@ -22,10 +22,6 @@ pub enum Release {
 }
 
 impl RequestStore {
-    pub fn held_for_dispatch_count(&self) -> usize {
-        self.held_for_dispatch.values().map(Vec::len).sum()
-    }
-
     pub async fn hold_for_dispatch(store: &Arc<RwLock<RequestStore>>, req: InterceptedRequest) {
         let session_id = req.session_id.clone();
         tracing::debug!(

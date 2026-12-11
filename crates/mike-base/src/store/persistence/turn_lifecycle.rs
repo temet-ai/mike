@@ -7,9 +7,9 @@ pub mod prompt_in_loop_tests;
 #[cfg(test)]
 pub mod text_tests;
 
-pub use inheritance::{
-    attribute_inherited_requests, inherited_request_turn, reconcile_dispatch_results,
-};
+#[cfg(any(test, feature = "test-seams"))]
+pub use inheritance::inherited_request_turn;
+pub use inheritance::{attribute_inherited_requests, reconcile_dispatch_results};
 
 use super::PersistError;
 use super::capture_classification::classify_author_kind;
@@ -26,12 +26,6 @@ pub struct TurnLifecycleCtx {
     pub is_streaming: bool,
     pub inherits_turn: bool,
     pub has_agent_id: bool,
-}
-
-impl TurnLifecycleCtx {
-    fn waits_for_dispatch(&self) -> bool {
-        self.inherits_turn && self.has_agent_id
-    }
 }
 
 pub fn opened_by_code(disposition: TurnDisposition) -> Option<&'static str> {
@@ -99,57 +93,6 @@ pub(crate) async fn close_predecessor_turn_and_materialize(
     materialize_turn_aggregates(tx, prev_id).await
 }
 
-async fn open_new_turn(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ctx: &TurnLifecycleCtx,
-    opened_by: &str,
-) -> Result<Option<i64>, PersistError> {
-    let new_turn_id = sqlx::query_scalar!(
-        "INSERT INTO memory.operator_turns (
-            session_id, project_id,
-            start_request_id,
-            end_request_id,
-            user_prompt,
-            opened_by,
-            subject_command,
-            subject_agent
-         )
-         SELECT $1, $2, $3, $3, $4::text, $5,
-                NULLIF(substring($4::text FROM '^\\s*(/[A-Za-z0-9][A-Za-z0-9_:-]*)'), ''),
-                COALESCE((SELECT r.subagent_persona FROM requests.requests r WHERE r.id = $3), 'main')
-         WHERE NOT EXISTS (
-             SELECT 1 FROM memory.operator_turns
-             WHERE session_id = $1 AND closed_at IS NULL
-         )
-         RETURNING id",
-        ctx.session_db_id,
-        ctx.project_id,
-        ctx.request_db_id,
-        &ctx.human_prompt,
-        opened_by,
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(new_turn_id)
-}
-
-pub(crate) async fn extend_open_turn(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    prev_id: i64,
-    request_db_id: i64,
-) -> Result<(), PersistError> {
-    sqlx::query!(
-        "UPDATE memory.operator_turns
-            SET end_request_id         = $2
-          WHERE id = $1",
-        prev_id,
-        request_db_id,
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 async fn write_nonstreaming_text_block(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ctx: &TurnLifecycleCtx,
@@ -199,77 +142,19 @@ pub(crate) async fn write_nonstreaming_response(
     Ok(())
 }
 
-async fn materialize_inherited_turn(
+pub(crate) async fn extend_open_turn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    prev_id: i64,
     request_db_id: i64,
-) -> Result<bool, PersistError> {
-    let Some(turn_id) = inherited_request_turn(tx, request_db_id).await? else {
-        return Ok(false);
-    };
-    materialize_turn_aggregates(tx, turn_id).await?;
-    Ok(true)
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct TurnLifecycleOutcome {
-    pub closed_turn_id: Option<i64>,
-    pub joined_turn_id: Option<i64>,
-}
-
-pub async fn apply_operator_turn_lifecycle(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ctx: &TurnLifecycleCtx,
-    response_body: Option<&[u8]>,
-) -> Result<TurnLifecycleOutcome, PersistError> {
-    if ctx.inherits_turn {
-        attribute_inherited_requests(tx, ctx.request_db_id).await?;
-    }
-    write_nonstreaming_response(tx, ctx, response_body).await?;
-    if ctx.inherits_turn && materialize_inherited_turn(tx, ctx.request_db_id).await? {
-        return Ok(TurnLifecycleOutcome::default());
-    }
-    if ctx.waits_for_dispatch() {
-        return Ok(TurnLifecycleOutcome::default());
-    }
-    let open_turn_id = sqlx::query_scalar!(
-        "SELECT id FROM memory.operator_turns
-          WHERE session_id = $1 AND closed_at IS NULL
-          FOR UPDATE",
-        ctx.session_db_id,
+) -> Result<(), PersistError> {
+    sqlx::query!(
+        "UPDATE memory.operator_turns
+            SET end_request_id         = $2
+          WHERE id = $1",
+        prev_id,
+        request_db_id,
     )
-    .fetch_optional(&mut **tx)
+    .execute(&mut **tx)
     .await?;
-
-    let disposition = prompt_in_loop::resolve_disposition(
-        tx,
-        ctx.disposition,
-        &prompt_in_loop::PromptInLoopFacts {
-            session_db_id: ctx.session_db_id,
-            request_db_id: ctx.request_db_id,
-            human_prompt: &ctx.human_prompt,
-        },
-    )
-    .await?;
-
-    let mut outcome = TurnLifecycleOutcome::default();
-    match disposition {
-        TurnDisposition::OperatorTurn | TurnDisposition::MachineSegment => {
-            if let Some(prev_id) = open_turn_id {
-                close_predecessor_turn_and_materialize(tx, prev_id, ctx.request_db_id).await?;
-                outcome.closed_turn_id = Some(prev_id);
-            }
-            if let Some(opened_by) = opened_by_code(disposition) {
-                outcome.joined_turn_id = open_new_turn(tx, ctx, opened_by).await?;
-            }
-        }
-        TurnDisposition::PromptInLoop | TurnDisposition::Attach => {
-            if let Some(prev_id) = open_turn_id {
-                extend_open_turn(tx, prev_id, ctx.request_db_id).await?;
-                outcome.joined_turn_id = Some(prev_id);
-            }
-        }
-        TurnDisposition::Ignore => {}
-    }
-
-    Ok(outcome)
+    Ok(())
 }

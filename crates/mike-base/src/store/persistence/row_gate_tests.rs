@@ -32,7 +32,7 @@ async fn after_request_row_while_held_runs_once_row_is_written() -> anyhow::Resu
     settle().await;
     assert!(seen.lock().await.is_empty());
 
-    handle.request_row_written(key, 752_001);
+    handle.request_row_written(key, 752_001).await;
     settle().await;
     assert_eq!(*seen.lock().await, vec![752_001]);
     assert!(!handle.request_row_pending(key));
@@ -47,7 +47,7 @@ async fn after_request_row_for_fallback_key_runs_with_the_written_row_id() -> an
     handle.hold_request_row(key);
     handle.after_request_row(key, recording_write(seen.clone()));
 
-    handle.request_row_written(key, 752_101);
+    handle.request_row_written(key, 752_101).await;
     settle().await;
     assert_eq!(*seen.lock().await, vec![752_101]);
     Ok(())
@@ -104,7 +104,7 @@ async fn wait_for_request_row_returns_the_written_row() -> anyhow::Result<()> {
         })
     };
     settle().await;
-    handle.request_row_written(key, 752_501);
+    handle.request_row_written(key, 752_501).await;
     assert_eq!(waiter.await?, RowState::Written(752_501));
     Ok(())
 }
