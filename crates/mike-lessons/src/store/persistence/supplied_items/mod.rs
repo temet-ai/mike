@@ -143,6 +143,7 @@ pub struct HandCheckRow {
 }
 
 const RECORD_STANDING: &str = include_str!("record_standing.sql");
+const RECORD_STANDING_SEEN: &str = include_str!("record_standing_seen.sql");
 const STANDING_MAX_DISTANCE: f64 = 0.55;
 const STANDING_PER_TURN: i64 = 2;
 
@@ -158,6 +159,27 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 .bind(closed_before)
                 .bind(STANDING_MAX_DISTANCE)
                 .bind(STANDING_PER_TURN)
+                .execute(self.pool())
+                .await?;
+            Ok(done.rows_affected())
+        })
+        .await
+    }
+
+    pub async fn record_standing_seen(
+        self,
+        request_id: i64,
+        session: Uuid,
+        lesson_ids: &[i64],
+    ) -> Result<u64, PersistError> {
+        if lesson_ids.is_empty() {
+            return Ok(0);
+        }
+        crate::metrics::time_db("record_standing_seen", async move {
+            let done = sqlx::query(RECORD_STANDING_SEEN)
+                .bind(request_id)
+                .bind(session)
+                .bind(lesson_ids)
                 .execute(self.pool())
                 .await?;
             Ok(done.rows_affected())

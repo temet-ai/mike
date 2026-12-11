@@ -8,6 +8,7 @@ pub mod hooks;
 pub mod origin;
 pub mod prompt_context;
 pub mod select;
+pub mod standing_file;
 pub mod supplied;
 pub mod supply_tally;
 
@@ -23,6 +24,7 @@ pub use select::{
 
 pub const LESSON_TAG_OPEN: &str = "[lesson:";
 pub const LESSONS_HEADING: &str = "Lessons recorded from earlier sessions in this project:";
+pub const STANDING_HEADING: &str = "lessons mike learned for this project";
 pub const CLIENT_ROUTE: &str = "mod";
 
 pub fn client_holds_lessons(state: &crate::base_state::BaseState, session_id: &str) -> bool {

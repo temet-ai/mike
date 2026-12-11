@@ -3397,7 +3397,7 @@ restore the topics each session holds in its current context.
 | `lesson_id` | `BIGINT NULL` | FK → `memory.lessons(id)` ON DELETE CASCADE; set exactly for a lesson |
 | `thread_id` | `BIGINT NULL` | FK → `work.threads(id)` ON DELETE SET NULL; a card's thread when it named one |
 | `card_hash` | `TEXT NULL` | The card's marker hash; set exactly for a card; not indexed |
-| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons whose `lesson_routes.decided_at` is no later than the session's `first_seen`, so the rules file the session loaded already held them |
+| `route` | `TEXT NOT NULL` | CHECK `IN ('proxy', 'mod', 'tether', 'standing')`; `standing` rows are added by the supply-verdict pass for the standing-file lessons closest to a turn (`record_standing.sql`), once per session and lesson, and only for lessons in the session's `memory.standing_lessons_seen` row, so the session's own requests carried the lesson's line in the rules file block. Unjudged standing rows recorded before that rule were deleted by `20261229100101` |
 | `score` | `DOUBLE PRECISION NULL` | Lesson: the ranker relevance that chose it, remembered in process (`lesson_delivery::remember_scores`). Card: the resolver score. NULL when not known |
 | `chance` | `DOUBLE PRECISION NULL` | Probability that a request like this is given the item: 1 (no holdout, deterministic ranker; cards recorded before 2026-12-04 carry the 0.8 keeper share of the ended holdout); CHECK 0 to 1 |
 | `item_text` | `TEXT NOT NULL` | The text supplied, whole |
@@ -3406,6 +3406,24 @@ restore the topics each session holds in its current context.
 **Indexes:** `idx_supplied_items_request` (`request_id`), `idx_supplied_items_session_supplied`
 (`session_id, supplied_at`), `idx_supplied_items_lesson` (`lesson_id`, partial), `idx_supplied_items_thread`
 (`thread_id`, partial), `idx_supplied_items_supplied_at` (`supplied_at`).
+
+### `memory.standing_lessons_seen`
+
+Added in `20261229100100_standing_lessons_seen.sql` (issue #576). One row per session: the lessons its
+own captured requests carried in the standing rules file block (`.claude/rules/mike-lessons.md`, heading
+`… — lessons mike learned for this project`, then one `[lesson:N rev:M]` line per lesson). Written by
+`lesson_delivery/supplied.rs` from the capture task (`standing_file.rs` reads the ids; SQL
+`store/persistence/supplied_items/record_standing_seen.sql`). A later request that carries ids the row does
+not hold adds them (a union); one that carries only held ids writes nothing. Read by `record_standing.sql`,
+which records a `standing` supplied item only for a lesson in the turn's session's row.
+
+| Column | Type | Purpose |
+|---|---|---|
+| `session_id` | `BIGINT PRIMARY KEY` | FK → `sessions.sessions(id)` ON DELETE CASCADE |
+| `first_request_id` | `BIGINT NOT NULL` | The first captured request that carried the block |
+| `lesson_ids` | `BIGINT[] NOT NULL` | The lesson ids carried, sorted and distinct |
+| `seen_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When the first request carrying the block was captured |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | When a later request last added ids |
 
 ### `memory.supplied_item_verdicts`
 

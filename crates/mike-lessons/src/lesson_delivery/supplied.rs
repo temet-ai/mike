@@ -6,9 +6,11 @@ use uuid::Uuid;
 
 use super::held::find;
 use super::origin::{heading_block_ids, tether_line_ids};
+use super::standing_file::standing_file_ids;
 use crate::memory_keeper::block::KEEPER_MARKER_OPEN;
 use crate::recall_injector::client_topics::{SINGULAR_LINE, topics_of};
 use crate::state::AppState;
+use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::supplied_items::{
     CarriedCard, Placement, SuppliedLesson, SuppliedTopic,
@@ -143,6 +145,12 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
         capture.proxy_lessons,
     );
     evidence.topics = read_topics(capture.original, &known, capture.proxy_topics);
+    spawn_standing_seen(
+        state,
+        persist,
+        (capture.request_id, session),
+        capture.original,
+    );
     if evidence.lessons.is_empty() && evidence.cards.is_empty() && evidence.topics.is_empty() {
         return;
     }
@@ -172,6 +180,44 @@ pub fn spawn_supply_records(state: &AppState, capture: SupplyCapture<'_>) {
             )
             .await;
     });
+}
+
+fn spawn_standing_seen(
+    state: &AppState,
+    persist: &PersistHandle,
+    (key, session): (RequestId, Uuid),
+    original: &[u8],
+) {
+    let standing = standing_file_ids(original);
+    if standing.is_empty() {
+        return;
+    }
+    let persist = persist.clone();
+    crate::observability::spans::spawn_tracked(&state.tracker, async move {
+        persist
+            .when_request_row(
+                key,
+                Box::new(move |persist, request_id| {
+                    Box::pin(record_standing_seen(persist, request_id, session, standing))
+                }),
+            )
+            .await;
+    });
+}
+
+async fn record_standing_seen(
+    persist: PersistHandle,
+    request_id: i64,
+    session: Uuid,
+    standing: Vec<i64>,
+) {
+    let written = persist
+        .lessons()
+        .record_standing_seen(request_id, session, &standing)
+        .await;
+    if let Err(error) = written {
+        tracing::warn!(request_id, %error, "standing lessons seen not recorded");
+    }
 }
 
 async fn scored_after_prime(session: &str, mut evidence: SupplyEvidence) -> SupplyEvidence {

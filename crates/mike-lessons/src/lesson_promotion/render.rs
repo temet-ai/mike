@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::model::{LessonRow, MARKER, Recipe};
+use crate::lesson_delivery::STANDING_HEADING;
 
 const PATH_EXTENSIONS: &str = r"^[\w-]+\.(?:sh|py|rs|toml|sql|md|json|ya?ml|ts|svelte)";
 
@@ -298,7 +299,7 @@ pub(super) fn recipe_skill(recipe: &Recipe, runner: &Path) -> (String, String) {
 pub(super) fn standing_body(project: &str, rows: &[&LessonRow]) -> String {
     let mut lines = vec![
         MARKER.to_owned(),
-        format!("# {} — lessons mike learned for this project", folder_name(project)),
+        format!("# {} — {STANDING_HEADING}", folder_name(project)),
         String::new(),
         "Mike writes this file from the project's accepted lessons and replaces it on each promotion run; change a lesson in mike, not here. Each line starts with the lesson's tag and revision. Apply the lessons that matter to the task at hand; current user instructions take precedence.".to_owned(),
         String::new(),

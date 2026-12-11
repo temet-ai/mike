@@ -55,7 +55,7 @@ pub fn heading_block_ids(body: &[u8]) -> Vec<i64> {
     ids
 }
 
-fn line_start_at(body: &[u8], at: usize) -> Option<usize> {
+pub(super) fn line_start_at(body: &[u8], at: usize) -> Option<usize> {
     match (body.get(at), body.get(at + 1)) {
         (Some(b'\\'), Some(b'n')) => Some(at + 2),
         (Some(b'\n'), _) => Some(at + 1),
@@ -63,7 +63,7 @@ fn line_start_at(body: &[u8], at: usize) -> Option<usize> {
     }
 }
 
-fn next_line_start(body: &[u8], from: usize) -> Option<usize> {
+pub(super) fn next_line_start(body: &[u8], from: usize) -> Option<usize> {
     let mut at = from;
     while let Some(byte) = body.get(at) {
         match byte {
