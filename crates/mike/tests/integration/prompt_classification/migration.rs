@@ -46,6 +46,7 @@ async fn migration_prompt_classification_unified_adds_kinds_10_to_17_and_columns
     sqlx::raw_sql(
         "ALTER TABLE prompt_kinds.classifications
              DROP COLUMN rule, DROP COLUMN repeat_key, DROP COLUMN classifier_version;
+         DROP VIEW IF EXISTS state.vector_models;
          ALTER TABLE memory.operator_turns DROP COLUMN opened_by;
          DELETE FROM prompt_kinds.kinds WHERE id BETWEEN 10 AND 17;",
     )

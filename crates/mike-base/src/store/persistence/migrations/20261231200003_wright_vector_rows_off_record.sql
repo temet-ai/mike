@@ -17,6 +17,7 @@ INSERT INTO wright.checks (name, source, cadence, expects, probe, query, params)
   FROM state.vector_models v
  WHERE v.rows_owed > 0
    AND v.record_since < now() - make_interval(mins => ($1->>'sweep_minutes')::int)
- ORDER BY v.rows_owed DESC, v.table_name$q$,
+ ORDER BY v.rows_owed DESC, v.table_name
+ LIMIT 200$q$,
  '{"sweep_minutes": 15}'::jsonb)
 ON CONFLICT (name) DO NOTHING;
