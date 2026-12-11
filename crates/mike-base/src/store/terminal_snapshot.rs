@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use tokio::sync::{RwLock, broadcast};
 
@@ -9,7 +10,7 @@ use super::operator_turns;
 use super::persistence::{HeldPolicy, PersistHandle, Recorded, RecordedRow, capture_retry};
 use crate::analysis::EmbeddingService;
 
-struct SnapshotContext {
+pub(super) struct SnapshotContext {
     persist: PersistHandle,
     req: InterceptedRequest,
     embedding: Option<(EmbeddingService, Arc<tokio::sync::Semaphore>)>,
@@ -21,19 +22,26 @@ impl RequestStore {
         let Some(ctx) = Self::load_snapshot_context(store, request_id).await else {
             return;
         };
-        let recorded = capture_retry::record(
-            ctx.persist.clone(),
-            ctx.req.clone(),
-            HeldPolicy::HoldForDispatch,
-        )
-        .await;
+        if let Some(until) = Self::record_snapshot(store, &ctx, HeldPolicy::Hold).await {
+            Self::hold_for_placement(store, ctx.req, until).await;
+        }
+    }
+
+    pub(super) async fn record_snapshot(
+        store: &Arc<RwLock<RequestStore>>,
+        ctx: &SnapshotContext,
+        policy: HeldPolicy,
+    ) -> Option<Instant> {
+        let recorded = capture_retry::record(ctx.persist.clone(), ctx.req.clone(), policy).await;
         match recorded {
-            Some(Recorded::Written(row)) => Self::after_written(store, &ctx, request_id, row).await,
+            Some(Recorded::Written(row)) => Self::after_written(store, ctx, ctx.req.id, row).await,
             Some(Recorded::HeldForDispatch) => {
-                Self::hold_for_dispatch(store, ctx.req).await;
+                Self::hold_for_dispatch(store, ctx.req.clone()).await;
             }
+            Some(Recorded::HeldForPlacement(until)) => return Some(until),
             None => {}
         }
+        None
     }
 
     async fn after_written(
@@ -63,12 +71,22 @@ impl RequestStore {
         store: &Arc<RwLock<RequestStore>>,
         request_id: RequestId,
     ) -> Option<SnapshotContext> {
-        let s = store.read().await;
-        let persist = s.persist().cloned()?;
-        let req = s.get(&request_id).cloned()?;
+        let req = {
+            let s = store.read().await;
+            s.get(&request_id).cloned()?
+        };
         if !req.status.is_terminal() {
             return None;
         }
+        Self::snapshot_context_for(store, req).await
+    }
+
+    pub(super) async fn snapshot_context_for(
+        store: &Arc<RwLock<RequestStore>>,
+        req: InterceptedRequest,
+    ) -> Option<SnapshotContext> {
+        let s = store.read().await;
+        let persist = s.persist().cloned()?;
         let embedding = s.embedding().map(|(svc, sem)| (svc.clone(), sem.clone()));
         let turn_close_event_tx = s.analysis_wired().map(|(_, tx)| tx.clone());
         Some(SnapshotContext {

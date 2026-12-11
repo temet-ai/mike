@@ -91,7 +91,7 @@ impl RequestStore {
         };
         persist.mark_held_for_dispatch(held.req.id, false);
         match capture_retry::record(persist.clone(), held.req.clone(), policy).await {
-            Some(Recorded::HeldForDispatch) => Some(held),
+            Some(Recorded::HeldForDispatch | Recorded::HeldForPlacement(_)) => Some(held),
             Some(Recorded::Written(_)) => {
                 store.write().await.remove_entry(&held.req.id);
                 None
@@ -101,11 +101,12 @@ impl RequestStore {
     }
 
     pub async fn write_open_requests_at_shutdown(store: &Arc<RwLock<RequestStore>>) {
-        let (sessions, open) = {
+        let (placing, sessions, open) = {
             let s = store.read().await;
             let Some(persist) = s.persist() else {
                 return;
             };
+            let placing: Vec<String> = s.held_for_placement.keys().cloned().collect();
             let sessions: Vec<String> = s.held_for_dispatch.keys().cloned().collect();
             let open: Vec<_> = s
                 .entries
@@ -119,8 +120,11 @@ impl RequestStore {
                 })
                 .map(|req| req.id)
                 .collect();
-            (sessions, open)
+            (placing, sessions, open)
         };
+        for session_id in placing {
+            Self::release_placement_hold(store, &session_id, HeldPolicy::WriteNow).await;
+        }
         for session_id in sessions {
             Self::release_held(store, &session_id, Release::Everything).await;
         }

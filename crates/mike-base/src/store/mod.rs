@@ -7,6 +7,7 @@ pub mod memory_stats;
 pub mod models;
 pub mod operator_turns;
 pub mod persistence;
+pub mod placement_held;
 pub mod reminders;
 pub mod request_completion;
 pub mod request_stub;
@@ -55,6 +56,7 @@ pub struct RequestStore {
     pub session_dedup_stats: HashMap<String, crate::wire::read_dedup::SessionDedupStats>,
     pub(crate) held_replies: crate::conversation::replies::HeldReplies,
     held_for_dispatch: HashMap<String, Vec<held_requests::HeldRequest>>,
+    held_for_placement: HashMap<String, placement_held::PlacementHold>,
     analyzer_registry: Option<Arc<ArcSwap<AnalyzerRegistry>>>,
     analysis_event_tx: Option<broadcast::Sender<ProxyEvent>>,
     persist: Option<PersistHandle>,

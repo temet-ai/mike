@@ -195,6 +195,7 @@ impl PersistHandle {
         input: RegisterWorkspaceSession<'_>,
         runtime_bounded: bool,
     ) -> Result<RegisteredWorkspaceSession, PersistError> {
+        let _placing = self.placing_session(input.session_uuid);
         let registered_via: RegisteredVia = input
             .registered_via
             .parse()

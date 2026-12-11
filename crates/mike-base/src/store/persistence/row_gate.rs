@@ -18,12 +18,29 @@ pub enum RowState {
     NotHeld,
     Pending,
     HeldForDispatch,
+    HeldForPlacement,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowHold {
+    Dispatch,
+    Placement,
+}
+
+impl RowHold {
+    fn state(hold: Option<Self>) -> RowState {
+        match hold {
+            Some(Self::Dispatch) => RowState::HeldForDispatch,
+            Some(Self::Placement) => RowState::HeldForPlacement,
+            None => RowState::Pending,
+        }
+    }
 }
 
 struct Held {
     queued: Vec<RowWrite>,
     written: watch::Sender<Option<i64>>,
-    held_for_dispatch: bool,
+    hold: Option<RowHold>,
 }
 
 impl Held {
@@ -31,7 +48,7 @@ impl Held {
         Self {
             queued: Vec::new(),
             written: watch::Sender::new(None),
-            held_for_dispatch: false,
+            hold: None,
         }
     }
 }
@@ -65,19 +82,26 @@ impl PersistHandle {
     }
 
     pub fn request_row_state(&self, key: RequestId) -> RowState {
-        self.row_gate().with(|held| match held.get(&key.as_u64()) {
-            Some(entry) if entry.held_for_dispatch => RowState::HeldForDispatch,
-            Some(_) => RowState::Pending,
-            None => RowState::NotHeld,
+        self.row_gate().with(|held| {
+            held.get(&key.as_u64())
+                .map_or(RowState::NotHeld, |entry| RowHold::state(entry.hold))
         })
     }
 
-    pub fn mark_held_for_dispatch(&self, key: RequestId, held_for_dispatch: bool) {
+    fn mark_hold(&self, key: RequestId, hold: Option<RowHold>) {
         self.row_gate().with(|held| {
             if let Some(entry) = held.get_mut(&key.as_u64()) {
-                entry.held_for_dispatch = held_for_dispatch;
+                entry.hold = hold;
             }
         });
+    }
+
+    pub fn mark_held_for_dispatch(&self, key: RequestId, held_for_dispatch: bool) {
+        self.mark_hold(key, held_for_dispatch.then_some(RowHold::Dispatch));
+    }
+
+    pub fn mark_held_for_placement(&self, key: RequestId) {
+        self.mark_hold(key, Some(RowHold::Placement));
     }
 
     pub fn after_request_row(&self, key: RequestId, write: RowWrite) {
@@ -182,13 +206,13 @@ impl PersistHandle {
     pub async fn wait_for_request_row(&self, key: RequestId, within: Duration) -> RowState {
         let watched = self.row_gate().with(|held| {
             held.get(&key.as_u64())
-                .map(|entry| (entry.written.subscribe(), entry.held_for_dispatch))
+                .map(|entry| (entry.written.subscribe(), entry.hold))
         });
-        let Some((mut written, held_for_dispatch)) = watched else {
+        let Some((mut written, hold)) = watched else {
             return RowState::NotHeld;
         };
-        if held_for_dispatch {
-            return RowState::HeldForDispatch;
+        if hold.is_some() {
+            return RowHold::state(hold);
         }
         match tokio::time::timeout(within, written.wait_for(Option::is_some)).await {
             Ok(Ok(row)) => row.map_or(RowState::Pending, RowState::Written),

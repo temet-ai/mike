@@ -7,7 +7,9 @@ use uuid::Uuid;
 use super::locate::location_project;
 use super::sentinel_project_id;
 use crate::store::persistence::session_parent::scratchpad_parent_session;
-use crate::store::persistence::session_projects::{repoint_project_copies, repoint_requests};
+use crate::store::persistence::session_projects::{
+    repoint_placed_requests, repoint_project_copies, repoint_requests,
+};
 use crate::store::persistence::{PersistError, PersistHandle};
 use crate::workspace::checkouts::project_or_new;
 use crate::workspace::git_repo::{RepoIdentity, repo_identity_bounded};
@@ -85,7 +87,7 @@ impl PersistHandle {
             return Ok(row);
         }
         let mut tx = self.pool().begin().await?;
-        let moved = move_session(&mut tx, row.id, row.location_uuid, None).await?;
+        let moved = place_moved_session(&mut tx, row.id, row.location_uuid, None).await?;
         tx.commit().await?;
         if !moved {
             return Ok(row);
@@ -98,6 +100,7 @@ impl PersistHandle {
         session: Uuid,
         location: Uuid,
     ) -> Result<Option<Placement>, PersistError> {
+        let _placing = self.placing_session(session);
         let Some(row) = self.session_row(session).await? else {
             return Ok(None);
         };
@@ -139,7 +142,7 @@ impl PersistHandle {
         expected: Expected,
     ) -> Result<Option<Placement>, PersistError> {
         let mut tx = self.pool().begin().await?;
-        move_session(&mut tx, row.id, row.location_uuid, Some(expected.location)).await?;
+        place_moved_session(&mut tx, row.id, row.location_uuid, Some(expected.location)).await?;
         tx.commit().await?;
         let Some(located) = location_project(self.pool(), expected.location).await? else {
             return Ok(None);
@@ -326,11 +329,51 @@ async fn lock_session(
     .await?)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Repoint {
+    Placement,
+    Repair,
+}
+
+async fn repoint(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: i64,
+    project_id: i64,
+    how: Repoint,
+) -> Result<(), PersistError> {
+    match how {
+        Repoint::Placement => {
+            repoint_placed_requests(tx, session_id, project_id).await?;
+        }
+        Repoint::Repair => repoint_requests(tx, session_id, project_id).await?,
+    }
+    repoint_project_copies(tx, session_id, project_id).await?;
+    Ok(())
+}
+
 pub async fn move_session(
     tx: &mut Transaction<'_, Postgres>,
     session_id: i64,
     expected: Option<Uuid>,
     winner: Option<Uuid>,
+) -> Result<bool, PersistError> {
+    move_session_with(tx, session_id, (expected, winner), Repoint::Repair).await
+}
+
+async fn place_moved_session(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: i64,
+    expected: Option<Uuid>,
+    winner: Option<Uuid>,
+) -> Result<bool, PersistError> {
+    move_session_with(tx, session_id, (expected, winner), Repoint::Placement).await
+}
+
+async fn move_session_with(
+    tx: &mut Transaction<'_, Postgres>,
+    session_id: i64,
+    (expected, winner): (Option<Uuid>, Option<Uuid>),
+    how: Repoint,
 ) -> Result<bool, PersistError> {
     let Some(locked) = lock_session(tx, session_id).await? else {
         return Ok(false);
@@ -369,8 +412,7 @@ pub async fn move_session(
     .execute(&mut **tx)
     .await?;
     if locked.project_id != project_id {
-        repoint_requests(tx, session_id, project_id).await?;
-        repoint_project_copies(tx, session_id, project_id).await?;
+        repoint(tx, session_id, project_id, how).await?;
     }
     Ok(true)
 }
@@ -396,7 +438,6 @@ async fn adopt_project(
     )
     .execute(&mut **tx)
     .await?;
-    repoint_requests(tx, session_id, project_id).await?;
-    repoint_project_copies(tx, session_id, project_id).await?;
+    repoint(tx, session_id, project_id, Repoint::Placement).await?;
     Ok(true)
 }

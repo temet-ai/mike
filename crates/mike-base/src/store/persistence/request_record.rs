@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::agent_instance_capture::{self, InstancePlan};
 use super::request_record_insert::{FinalColumns, insert_final_request_row};
@@ -20,6 +20,7 @@ const PREDECESSOR_WAIT: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HeldPolicy {
     #[default]
+    Hold,
     HoldForDispatch,
     WriteNow,
 }
@@ -28,6 +29,7 @@ pub enum HeldPolicy {
 pub enum Recorded {
     Written(RecordedRow),
     HeldForDispatch,
+    HeldForPlacement(Instant),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,16 +58,16 @@ impl PersistHandle {
     ) -> Result<Recorded, PersistError> {
         crate::metrics::time_db("record_request", async move {
             let key = req.id;
-            if self.predecessor_held(req).await && held == HeldPolicy::HoldForDispatch {
-                self.mark_held_for_dispatch(key, true);
-                return Ok(Recorded::HeldForDispatch);
+            if let Some(recorded) = self.held_behind_predecessor(req, held).await {
+                self.mark_recorded_hold(key, &recorded);
+                return Ok(recorded);
             }
             let req = self.with_row_id(req).await?;
             let clean = super::text_sanitize::request_with_clean_text(req.as_ref());
             let recorded = self.write_recorded(clean.as_ref(), held).await;
             match &recorded {
                 Ok(Recorded::Written(row)) => self.after_recorded(key, clean.as_ref(), row).await,
-                Ok(Recorded::HeldForDispatch) => self.mark_held_for_dispatch(key, true),
+                Ok(hold) => self.mark_recorded_hold(key, hold),
                 Err(_) => {}
             }
             recorded
@@ -73,15 +75,35 @@ impl PersistHandle {
         .await
     }
 
-    async fn predecessor_held(&self, req: &InterceptedRequest) -> bool {
-        let Some(predecessor) = req.thread.as_ref().and_then(|link| link.predecessor) else {
-            return false;
-        };
-        matches!(
-            self.wait_for_request_row(predecessor, PREDECESSOR_WAIT)
-                .await,
-            RowState::HeldForDispatch
-        )
+    fn mark_recorded_hold(&self, key: RequestId, recorded: &Recorded) {
+        match recorded {
+            Recorded::HeldForDispatch => self.mark_held_for_dispatch(key, true),
+            Recorded::HeldForPlacement(_) => self.mark_held_for_placement(key),
+            Recorded::Written(_) => {}
+        }
+    }
+
+    async fn held_behind_predecessor(
+        &self,
+        req: &InterceptedRequest,
+        held: HeldPolicy,
+    ) -> Option<Recorded> {
+        let predecessor = req.thread.as_ref().and_then(|link| link.predecessor)?;
+        match self
+            .wait_for_request_row(predecessor, PREDECESSOR_WAIT)
+            .await
+        {
+            RowState::HeldForDispatch if held != HeldPolicy::WriteNow => {
+                Some(Recorded::HeldForDispatch)
+            }
+            RowState::HeldForPlacement if held == HeldPolicy::Hold => {
+                let wait = self
+                    .unplaced_request_wait()
+                    .unwrap_or(super::PLACEMENT_WAIT);
+                Some(Recorded::HeldForPlacement(Instant::now() + wait))
+            }
+            _ => None,
+        }
     }
 
     async fn with_row_id<'a>(
@@ -109,6 +131,14 @@ impl PersistHandle {
         let session_epoch = self.session_epoch();
         let mut tx = self.pool.begin().await?;
         let admission = resolve_capture_session_and_project(&mut tx, req, sighting).await?;
+        if held == HeldPolicy::Hold
+            && let Some(until) = self
+                .placement_wait(&mut tx, &req.session_id, &admission)
+                .await?
+        {
+            tx.commit().await?;
+            return Ok(Recorded::HeldForPlacement(until));
+        }
         let planned = self
             .plan_record(&mut tx, req, admission.ids(), held)
             .await?;
@@ -203,7 +233,7 @@ impl PersistHandle {
         };
         let facts = turn_facts(req, &planned, request_db_id);
         planned.turn = plan_turn(tx, &facts).await?;
-        if planned.turn.waits_for_dispatch && held == HeldPolicy::HoldForDispatch {
+        if planned.turn.waits_for_dispatch && held != HeldPolicy::WriteNow {
             return Ok(None);
         }
         Ok(Some(planned))
