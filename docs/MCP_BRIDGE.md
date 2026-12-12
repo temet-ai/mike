@@ -2,7 +2,7 @@
 title: MCP Bridge
 status: active
 created: 2026-07-08
-updated: 2026-11-27
+updated: 2026-12-12
 summary: How to build, register, and use mike-mcp from Claude Code and Codex sessions.
 ---
 

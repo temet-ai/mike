@@ -2,7 +2,7 @@
 title: Codex Responses capture
 status: active
 created: 2026-11-11
-updated: 2026-11-24
+updated: 2026-12-12
 summary: Complete Codex proxy capture, shared body references, and the authentication and transport boundary.
 session_id:
   - 83f69e4d-2806-46e6-8748-85f6ad4cbb16

@@ -2,7 +2,7 @@
 title: What mike stores and sends
 status: active
 created: 2026-11-05
-updated: 2026-12-11
+updated: 2026-12-12
 summary: Reference list of what mike sends off the machine, what it writes and where, and how to remove it.
 ---
 
@@ -24,6 +24,7 @@ and where keys live; [`CONFIGURATION.md`](CONFIGURATION.md) lists every setting 
 | The configured reranker URL (`rerank.url`) | The search query and the top candidate passages (each cut to 600 characters), to reorder search results | Only when `rerank.enabled` is on. A non-loopback URL is refused unless `semantic.allow_remote_embedding` is on |
 | The `claude` or `codex` CLI the prompt assistant starts | Prompts the operator writes there, under that CLI's own login | Only when the prompt assistant is used |
 | Docker Hub, the Debian package mirror and `github.com` (the pgvector release tag) | The image pull and local build of the managed database | `mike db up`, `mike database provision` |
+
 For optional features and their data destinations, see [What leaves your machine](user-guide/privacy.md#what-leaves-your-machine).
 
 ## What it writes, and where
