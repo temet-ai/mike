@@ -84,19 +84,22 @@ async fn projects_of(handle: &PersistHandle, session: &str) -> anyhow::Result<Ve
     .await?)
 }
 
-async fn until_written(
-    handle: &PersistHandle,
+async fn until_written_and_released(
+    held: &Held,
     session: &str,
     count: usize,
 ) -> anyhow::Result<Vec<i64>> {
-    for _ in 0..100 {
-        let rows = written_in_order(handle, session).await?;
-        if rows.len() >= count {
-            return Ok(rows);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let rows = written_in_order(&held.fx.handle, session).await?;
+            if rows.len() >= count && held_count(&held.store, session).await == 0 {
+                return anyhow::Ok(rows);
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    written_in_order(handle, session).await
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("requests did not finish writing and releasing their hold"))?
 }
 
 fn ids(ids: &[RequestId]) -> Vec<i64> {
@@ -144,7 +147,7 @@ async fn held_for_placement_rows_written_in_order_when_session_is_placed() -> an
         .await?;
 
     assert_eq!(
-        until_written(&held.fx.handle, &key, 2).await?,
+        until_written_and_released(&held, &key, 2).await?,
         ids(&[first, second])
     );
     assert_eq!(projects_of(&held.fx.handle, &key).await?, vec![project]);
@@ -166,7 +169,10 @@ async fn held_for_placement_rows_written_when_the_wait_ends() -> anyhow::Result<
     }
     drop(held.fx.handle.placing_session(session));
 
-    assert_eq!(until_written(&held.fx.handle, &key, 1).await?, ids(&[id]));
+    assert_eq!(
+        until_written_and_released(&held, &key, 1).await?,
+        ids(&[id])
+    );
     assert_eq!(
         projects_of(&held.fx.handle, &key).await?,
         vec![held.fx.sentinel]

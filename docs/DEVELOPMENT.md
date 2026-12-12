@@ -31,6 +31,39 @@ Storybook, the interactive workbench at `:6006`, is the systemd user unit `mike-
 - There are no git hooks.
 - Clippy and every test tier run nightly (`scripts/nightly-tests`, the `mike-dev-nightly-tests` systemd user timer, enabled where `.env` sets `MIKE_DEV_NIGHTLY_TESTS=1`). [`GITHUB_WORKFLOWS.md`](GITHUB_WORKFLOWS.md#rust-qualityyml) lists the rest. Before a commit, test and lint the crates you changed: `scripts/cx nextest run -p <crate>`, `scripts/lint-rust -p <crate>`.
 
+## Test runtime
+
+The budget is **15 seconds per crate**, measured by summing JUnit testcase durations
+across every test tier. Compilation and build-gate waits are separate. Elapsed parallel
+execution is useful to report, but adding threads or shards does not reduce this budget's
+measure. Existing over-budget crates must reduce the affected cost and report what remains;
+new work must not add runtime debt. CI runs the suites; the cumulative budget currently
+requires PR evidence and is not an automatic per-crate CI gate.
+
+For each changed crate, retain a before run and an after run with the same machine, profile
+and concurrency. Reuse an existing matching baseline when available. With
+`MIKE_TEST_ADMIN_URL` set to the disposable test database, run:
+
+```sh
+SQLX_OFFLINE=true scripts/cx nextest run -p <crate> --profile timing --test-threads 8 --no-fail-fast --retries 0
+```
+
+The `timing` profile includes all tiers and writes JUnit to
+`<target-dir>/nextest/timing/junit.xml`; `CX_PRINT_TARGET_DIR=1 scripts/cx nextest run`
+prints the target directory. Save the XML before another run overwrites it. Sum each
+`testcase` element's `time` by crate, including every test binary. Record source commits,
+test counts, failures, cumulative time and execution wall time in the PR. Explain any
+inventory difference; do not compare omitted or skipped tests as a speed improvement.
+Use `scripts/lint-rust -p <crate>` for lint and keep completed checks unless subsequent
+changes affect their coverage.
+
+The [Rust test rules](../.claude/rules/rust-database-reliability.md#tests) cover fixture
+reuse, pure versus integration coverage, controlled clocks and waiting for complete state.
+Examples are `proxy-forward/src/health_tests.rs` for timer boundaries,
+`mike-features/src/judge_worker/ownership_tests.rs` for virtual time around real I/O,
+and `mike-base/src/store/placement_held_tests.rs` for waiting for both committed rows
+and in-memory release. All three paths are under `crates/`.
+
 ## Builds share one machine-wide limit
 
 Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench, install) goes through temet-work's build gate: `scripts/cx`, the deploy scripts, nightly, and plain cargo, which the gate's `~/.local/bin/cargo` wrapper sends through it. The gate lives in temet-work ([`scripts/build-gate/`](https://github.com/temet-ai/temet-work/tree/main/scripts/build-gate), whose README says how it works); install or update it on a machine with `scripts/build-gate/install` from a temet-work checkout. This repository's scripts reach it through `scripts/lib/heavy-build.sh`, which sources the installed gate, or, where none is installed, runs builds at nice 19 (deploy builds at nice 10) on half the processors.
