@@ -5,6 +5,8 @@ use crate::store::persistence::test_support::{
     TestDb, TestDbHandle, seed_machine, seed_project, seed_session_turns,
 };
 use uuid::Uuid;
+mod recovery;
+
 struct Fixture {
     persist: PersistHandle,
     db: TestDbHandle,
@@ -58,6 +60,10 @@ impl Fixture {
 }
 async fn executor(persist: &PersistHandle) -> anyhow::Result<Executor> {
     let machine = seed_machine(persist.pool(), Uuid::new_v4()).await?;
+    boot(persist, machine).await
+}
+
+async fn boot(persist: &PersistHandle, machine: Uuid) -> anyhow::Result<Executor> {
     let boot_id = persist
         .insert_boot(&BootRow {
             machine_uuid: machine,
@@ -157,14 +163,31 @@ async fn blocked_subject_does_not_starve_peers_or_drop_later_inputs() -> anyhow:
     )
     .execute(db.pool())
     .await?;
-    let other = fx.take().await?;
-    assert_eq!(other.source_id, 2);
-    assert!(other.finish(db, Completion::Empty).await?);
+    let restarted = executor(db).await?;
+    let take = || async {
+        db.eval()
+            .claim_input("probe", restarted, Selection::default())
+            .await
+    };
+    assert!(take().await?.is_none(), "deferred predecessor was bypassed");
+    fx.enqueue(b, 5).await?;
+    let peer = fx.take().await?;
+    assert_eq!(peer.claim.session_id(), b);
+    assert!(peer.finish(db, Completion::Empty).await?);
+    recovery::make_due(db, &held).await?;
+    let retry = take()
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("missing retry"))?;
+    assert_eq!(retry.item, held.item);
+    assert!(retry.finish(db, Completion::Empty).await?);
     let state=sqlx::query!("SELECT status,processed_generation,pending_generation,attempts FROM state.session_work WHERE id=$1",held.claim.id)
         .fetch_one(db.pool()).await?;
     assert_eq!(state.status, "pending");
     assert!(state.processed_generation < state.pending_generation);
     assert_eq!(state.attempts, 0);
+    let other = fx.take().await?;
+    assert_eq!(other.source_id, 2);
+    assert!(other.finish(db, Completion::Empty).await?);
     assert!(
         db.eval()
             .claim_input("probe", fx.executor, Selection::default())

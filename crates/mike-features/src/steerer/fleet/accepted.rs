@@ -157,85 +157,119 @@ impl Prepared {
     }
 }
 
-pub(crate) async fn send(state: AppState, job: Input) -> Result<Completion, PersistError> {
-    let Some(db) = state.persist.as_ref() else {
-        return Ok(Completion::Skip);
-    };
-    let Some(row)=sqlx::query!(
+pub(crate) enum Delivery {
+    Done(Completion),
+    Local(SystemReminder, bool),
+}
+
+pub(crate) async fn prepare_delivery(
+    db: &PersistHandle,
+    job: &Input,
+    enabled: impl FnOnce(i64) -> Option<String>,
+) -> Result<Delivery, PersistError> {
+    let machine = job.claim.executor.machine;
+    if db.host_machine() != Some(machine) {
+        return Ok(Delivery::Done(Completion::Wait("session_host", 15)));
+    }
+    let Some(row) = sqlx::query!(
         "SELECT i.uuid, i.steerer_id,i.delivered_request_id,i.reverted_at,o.payload,o.attempted_at,o.push,o.advisory,
                 e.disenrolled_at
          FROM state.steering_output o JOIN steering.interventions i ON i.id=o.intervention_id
          JOIN steering.enrolments e ON e.id=i.enrolment_id
          WHERE o.intervention_id=$1 AND i.session_id=$2",job.source_id,job.claim.session_id())
-        .fetch_optional(db.pool()).await? else{return Ok(Completion::Skip)};
+        .fetch_optional(db.pool()).await? else {return Ok(Delivery::Done(Completion::Skip))};
     let Some(stale) = db.steerer().intervention_staleness(row.uuid).await? else {
-        return Ok(Completion::Skip);
+        return Ok(Delivery::Done(Completion::Skip));
     };
+    if stale.acked_at.is_some() || row.delivered_request_id.is_some() || stale.pushed_at.is_some() {
+        let result = Completion::Accepted("delivery_observed", job.source_id);
+        return Ok(Delivery::Done(if job.finish(db, result).await? {
+            result
+        } else {
+            Completion::Skip
+        }));
+    }
     if stale.superseded
         || stale.expires_at.is_some_and(|t| t <= Utc::now())
         || row.reverted_at.is_some()
         || row.disenrolled_at.is_some()
     {
-        return Ok(Completion::Skip);
-    }
-    if stale.acked_at.is_some() || row.delivered_request_id.is_some() || stale.pushed_at.is_some() {
-        let result = Completion::Accepted("delivery_observed", job.source_id);
-        if job.finish(db, result).await? {
-            return Ok(result);
-        }
-        return Ok(Completion::Skip);
+        return Ok(Delivery::Done(Completion::Skip));
     }
     if row.attempted_at.is_some() {
-        return Ok(Completion::Wait("uncertain_delivery", 60));
+        return Ok(Delivery::Done(Completion::Wait("uncertain_delivery", 60)));
     }
-    let registry = state.steerer_registry.load_full();
-    let Some(s) = registry.enabled().find(|s| s.id == row.steerer_id) else {
-        return Ok(Completion::Skip);
+    let Some(kind) = enabled(row.steerer_id) else {
+        return Ok(Delivery::Done(Completion::Skip));
     };
-    if super::steerer_eval::rollout::is_shadow(s) {
-        return Ok(Completion::Skip);
+    let mut tx = db.pool().begin().await?;
+    job.lock(&mut tx).await?;
+    let count = sqlx::query!(
+        "UPDATE state.steering_output o SET attempted_at=clock_timestamp()
+         FROM steering.interventions i JOIN steering.enrolments e ON e.id=i.enrolment_id
+         WHERE o.intervention_id=$1 AND o.attempted_at IS NULL AND i.id=o.intervention_id
+           AND i.session_id=$2 AND e.disenrolled_at IS NULL AND i.reverted_at IS NULL
+           AND i.acked_at IS NULL AND i.pushed_at IS NULL AND i.delivered_request_id IS NULL
+           AND (i.expires_at IS NULL OR i.expires_at>clock_timestamp())
+           AND EXISTS (SELECT 1 FROM sessions.sessions s
+                        WHERE s.id=$2 AND s.machine_uuid=$3 FOR SHARE)
+           AND EXISTS (SELECT 1 FROM state.session_work w
+                        WHERE w.id=$4 AND w.claim_expires_at>clock_timestamp())",
+        job.source_id,
+        job.claim.session_id(),
+        machine,
+        job.claim.id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if count.rows_affected() != 1 {
+        return Ok(Delivery::Done(Completion::Wait("delivery_recheck", 15)));
     }
     let reminder = SystemReminder {
         source: ReminderSource::Steerer {
-            kind: s.kind.clone(),
+            kind,
             intervention_uuid: row.uuid.to_string(),
             advisory: row.advisory,
         },
         payload: row.payload.unwrap_or_default(),
     };
-    let mut tx = db.pool().begin().await?;
-    job.lock(&mut tx).await?;
-    let count = sqlx::query!(
-        "UPDATE state.steering_output SET attempted_at=clock_timestamp()
-        WHERE intervention_id=$1 AND attempted_at IS NULL",
-        job.source_id
-    )
-    .execute(&mut *tx)
+    Ok(Delivery::Local(reminder, row.push))
+}
+
+pub(crate) async fn send(state: AppState, job: Input) -> Result<Completion, PersistError> {
+    let Some(db) = state.persist.as_ref() else {
+        return Ok(Completion::Skip);
+    };
+    let registry = state.steerer_registry.load_full();
+    let delivery = prepare_delivery(db, &job, |id| {
+        registry
+            .enabled()
+            .find(|s| s.id == id && !super::steerer_eval::rollout::is_shadow(s))
+            .map(|s| s.kind.clone())
+    })
     .await?;
-    tx.commit().await?;
-    if count.rows_affected() == 1 {
-        if row.push {
-            let deps = crate::proxy::remote_control::inject::PushDeps {
-                persist: state.persist.clone(),
-                remote_control_streams: state.remote_control_streams.clone(),
-                gate: state.injection_gate.clone(),
-                store: state.store.clone(),
-            };
-            crate::proxy::remote_control::inject::deliver_or_enqueue(
-                &deps,
-                job.session_uuid,
-                reminder,
-            )
+    let (reminder, push) = match delivery {
+        Delivery::Done(done) => return Ok(done),
+        Delivery::Local(reminder, push) => (reminder, push),
+    };
+    if push {
+        let deps = crate::proxy::remote_control::inject::PushDeps {
+            persist: state.persist.clone(),
+            remote_control_streams: state.remote_control_streams.clone(),
+            gate: state.injection_gate.clone(),
+            store: state.store.clone(),
+        };
+        crate::proxy::remote_control::inject::deliver_or_enqueue(&deps, job.session_uuid, reminder)
             .await;
-        } else {
-            let mut store = state.store.write().await;
-            crate::injection::enqueue_if_admitted(
-                &state.injection_gate,
-                &mut store,
-                &job.session_uuid.to_string(),
-                reminder,
-            );
-        }
+    } else {
+        let mut store = state.store.write().await;
+        crate::injection::enqueue_if_admitted(
+            &state.injection_gate,
+            &mut store,
+            &job.session_uuid.to_string(),
+            reminder,
+        );
     }
     Ok(Completion::Wait("awaiting_delivery", 15))
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT * FROM state.session_judge_effects WHERE input_id=$1",
+  "query": "SELECT e.*, (w.pending_generation = $3 AND NOT EXISTS (\n              SELECT 1 FROM session_judges.verdicts v\n               WHERE v.session_id=w.session_id AND v.mode='live'\n                 AND v.id IS DISTINCT FROM e.verdict_id AND v.judged_at>e.judged_at\n           )) AS \"latest!\"\n           FROM state.session_judge_effects e\n           JOIN state.session_inputs i ON i.id=e.input_id\n           JOIN state.session_work source ON source.id=i.work_id\n           JOIN state.session_work w ON w.session_id=source.session_id AND w.id=$2\n           WHERE e.input_id=$1 AND w.actor_kind='judge_effect' FOR UPDATE OF e",
   "describe": {
     "columns": [
       {
@@ -68,10 +68,18 @@
             "name": "judged_at"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "latest!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -81,8 +89,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "0ca5c33681bbcf57e11825a827cc1be2ce51adb94ba1c1304158a900d849342a"
+  "hash": "f3471916fe0d8f4d1dca4e2fe876ec79f05f1341eca6b4d4cd868a263a7049e2"
 }

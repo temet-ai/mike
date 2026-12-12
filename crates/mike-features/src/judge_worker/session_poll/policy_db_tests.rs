@@ -10,7 +10,7 @@ fn query() -> NeedsJudgmentQuery<'static> {
         judge_model: "test/session-judge",
         rubric_version: 1,
         settled_before: chrono::Utc::now() + chrono::Duration::minutes(1),
-        limit: 50,
+        limit: i64::MAX,
         max_attempts_per_day: 3,
     }
 }
@@ -20,9 +20,13 @@ async fn session_judge_skips_print_session() -> anyhow::Result<()> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(());
     };
-    let db = test_db.acquire_isolated().await?;
+    let db = test_db.acquire_shared().await?;
     let persist = db.persist().await?;
-    let project = seed_project(persist.pool(), "session-judge-print").await?;
+    let project = seed_project(
+        persist.pool(),
+        &format!("session-judge-print-{}", uuid::Uuid::new_v4()),
+    )
+    .await?;
     let person = seed_shaped_session(
         persist.pool(),
         project,
@@ -53,9 +57,13 @@ async fn session_judge_skips_session_ended_past_window() -> anyhow::Result<()> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(());
     };
-    let db = test_db.acquire_isolated().await?;
+    let db = test_db.acquire_shared().await?;
     let persist = db.persist().await?;
-    let project = seed_project(persist.pool(), "session-judge-ended").await?;
+    let project = seed_project(
+        persist.pool(),
+        &format!("session-judge-ended-{}", uuid::Uuid::new_v4()),
+    )
+    .await?;
     let live = seed_shaped_session(
         persist.pool(),
         project,

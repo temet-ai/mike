@@ -7,8 +7,9 @@ use super::{
 use crate::judge_worker::session_end::{live::LivePoll, run::SessionJudgementV3};
 use crate::scoped_work::execution;
 use crate::state::AppState;
-use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
-use crate::store::persistence::operator_turns::projection::{ProjectionMode, ProjectionParams};
+use crate::store::persistence::operator_turns::projection::{
+    ProjectionMode, ProjectionParams, project_turn_outcomes_on,
+};
 use crate::store::persistence::scoped_work::inputs::{Completion, Input, Step};
 use crate::store::persistence::{PersistError, SessionForJudgment, judge as store, session_end};
 use chrono::Utc;
@@ -145,7 +146,7 @@ pub(crate) async fn v3(
     save(tx, job, Some(id), &judged.verdict.legacy(), &[], &turns).await
 }
 
-async fn save(
+pub(crate) async fn save(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     job: &Input,
     id: Option<i64>,
@@ -191,26 +192,50 @@ pub(crate) async fn apply(state: AppState, job: Input) -> Result<Completion, Per
     let Some(db) = state.persist.as_ref() else {
         return Ok(Completion::Skip);
     };
+    let config = state.config().sections.get::<SessionJudgeConfig>();
+    let runtime = resolve_session_judge_runtime(&state.in_force.settings(), &config);
+    let params = ProjectionParams {
+        live_bundle_id: runtime.turn_judge_live_bundle_id,
+        confidence_threshold: runtime.turn_confidence_threshold,
+        mode: ProjectionMode::Apply,
+        session_judge_live_bundle_id: runtime.live_bundle_id,
+    };
+    publish(db, &job, &params).await
+}
+
+pub(crate) async fn publish(
+    db: &crate::store::persistence::PersistHandle,
+    job: &Input,
+    params: &ProjectionParams,
+) -> Result<Completion, PersistError> {
+    let mut tx = db.pool().begin().await?;
+    job.lock(&mut tx).await?;
     let Some(row) = sqlx::query!(
-        "SELECT * FROM state.session_judge_effects WHERE input_id=$1",
-        job.source_id
+        r#"SELECT e.*, (w.pending_generation = $3 AND NOT EXISTS (
+              SELECT 1 FROM session_judges.verdicts v
+               WHERE v.session_id=w.session_id AND v.mode='live'
+                 AND v.id IS DISTINCT FROM e.verdict_id AND v.judged_at>e.judged_at
+           )) AS "latest!"
+           FROM state.session_judge_effects e
+           JOIN state.session_inputs i ON i.id=e.input_id
+           JOIN state.session_work source ON source.id=i.work_id
+           JOIN state.session_work w ON w.session_id=source.session_id AND w.id=$2
+           WHERE e.input_id=$1 AND w.actor_kind='judge_effect' FOR UPDATE OF e"#,
+        job.source_id,
+        job.claim.id,
+        job.revision,
     )
-    .fetch_optional(db.pool())
+    .fetch_optional(&mut *tx)
     .await?
     else {
         return Ok(Completion::Skip);
     };
-    let newer=sqlx::query_scalar!(
-        "SELECT id FROM session_judges.verdicts WHERE session_id=$1 AND mode='live' AND judged_at>$2
-            AND id IS DISTINCT FROM $3 ORDER BY judged_at DESC LIMIT 1",job.claim.session_id(),row.judged_at,row.verdict_id)
-        .fetch_optional(db.pool()).await?;
-    let verdict: JudgeVerdict = serde_json::from_value(row.content)
-        .map_err(|e| PersistError::DataInvariant(e.to_string()))?;
-    let uuid = job.session_uuid;
-    if newer.is_none() {
+    if row.latest {
+        let verdict: JudgeVerdict = serde_json::from_value(row.content)
+            .map_err(|e| PersistError::DataInvariant(e.to_string()))?;
         update_summary(
-            db,
-            uuid,
+            &mut tx,
+            job.session_uuid,
             &verdict,
             &row.neighbours,
             row.verdict_id,
@@ -218,47 +243,23 @@ pub(crate) async fn apply(state: AppState, job: Input) -> Result<Completion, Per
         )
         .await?;
     }
-    let config = state.config().sections.get::<SessionJudgeConfig>();
-    let runtime = resolve_session_judge_runtime(&state.in_force.settings(), &config);
-    if runtime.turn_judge_live_bundle_id > 0 && !row.turns.is_empty() {
-        let params = ProjectionParams {
-            live_bundle_id: runtime.turn_judge_live_bundle_id,
-            confidence_threshold: runtime.turn_confidence_threshold,
-            mode: ProjectionMode::Apply,
-            session_judge_live_bundle_id: runtime.live_bundle_id,
-        };
-        db.project_turn_outcomes(&row.turns, &params).await?;
+    if params.live_bundle_id > 0 && !row.turns.is_empty() {
+        project_turn_outcomes_on(&mut tx, &row.turns, params).await?;
     }
-    super::verdict_write::refresh_vector_post_verdict(
-        db,
-        &state.embedding_service(),
-        uuid,
-        &uuid.to_string(),
-    )
-    .await;
-    complete_effect(db, &job).await
-}
-
-async fn complete_effect(
-    db: &crate::store::persistence::PersistHandle,
-    job: &Input,
-) -> Result<Completion, PersistError> {
-    let done = Completion::Accepted("judge_effect", job.source_id);
-    let mut tx = db.pool().begin().await?;
-    job.lock(&mut tx).await?;
     sqlx::query!(
         "DELETE FROM state.session_judge_effects WHERE input_id=$1",
         job.source_id
     )
     .execute(&mut *tx)
     .await?;
+    let done = Completion::Accepted("judge_effect", job.source_id);
     job.complete_on(&mut tx, done).await?;
     tx.commit().await?;
     Ok(done)
 }
 
 async fn update_summary(
-    db: &crate::store::persistence::PersistHandle,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     uuid: Uuid,
     verdict: &JudgeVerdict,
     neighbours: &[Uuid],
@@ -267,18 +268,34 @@ async fn update_summary(
 ) -> Result<(), PersistError> {
     let overview = verdict.overview.trim();
     if !overview.is_empty() && verdict.outcome != "unknown" {
-        db.set_session_overview_generated(uuid, overview, judged_at)
-            .await?;
-    }
-    db.knowledge()
-        .upsert_session_knowledge(
+        sqlx::query!(
+            "UPDATE sessions.sessions SET overview=$2,overview_generated_at=$3
+             WHERE session_uuid=$1 AND (overview IS NULL OR overview_generated_at <= $3)",
             uuid,
-            &verdict.topics,
-            &verdict.learnings,
-            neighbours,
-            verdict_id,
+            overview,
+            judged_at
         )
+        .execute(&mut **tx)
         .await?;
+    }
+    sqlx::query!(
+        "INSERT INTO memory.session_knowledge AS k
+            (session_id,topics,learnings,related_session_ids,verdict_id,generated_at)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (session_id) DO UPDATE SET
+           topics=EXCLUDED.topics,learnings=EXCLUDED.learnings,
+           related_session_ids=EXCLUDED.related_session_ids,verdict_id=EXCLUDED.verdict_id,
+           generated_at=EXCLUDED.generated_at
+         WHERE k.generated_at<=EXCLUDED.generated_at",
+        uuid,
+        &verdict.topics,
+        &verdict.learnings,
+        neighbours,
+        verdict_id,
+        judged_at,
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

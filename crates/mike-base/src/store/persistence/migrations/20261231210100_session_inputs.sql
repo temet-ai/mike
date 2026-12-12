@@ -13,6 +13,9 @@ CREATE TABLE state.session_inputs (
     generation bigint NOT NULL,
     event text NOT NULL,
     source_id bigint NOT NULL,
+    evidence_seq bigint NOT NULL,
+    phase smallint GENERATED ALWAYS AS (CASE event
+        WHEN 'closed' THEN 0 WHEN 'user_prompt' THEN 0 WHEN 'quiescence' THEN 2 ELSE 1 END) STORED,
     turn_id bigint REFERENCES memory.operator_turns ON DELETE CASCADE,
     request_id bigint REFERENCES requests.requests ON DELETE CASCADE,
     changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -30,6 +33,8 @@ CREATE TABLE state.session_inputs (
     UNIQUE(work_id, generation)
 );
 CREATE UNIQUE INDEX session_input_pending ON state.session_inputs(work_id,event,source_id)
+    WHERE completed_at IS NULL;
+CREATE INDEX session_input_order ON state.session_inputs(work_id,evidence_seq,phase,id)
     WHERE completed_at IS NULL;
 CREATE INDEX session_input_due ON state.session_inputs(work_id,due_at,id) WHERE completed_at IS NULL;
 CREATE INDEX session_input_request ON state.session_inputs(request_id,event,precedence,id);
@@ -50,9 +55,11 @@ DECLARE
     wid bigint;
     gen bigint;
     closed timestamptz;
+    first_request bigint;
 BEGIN
     IF turn_ref IS NOT NULL THEN
-        SELECT closed_at INTO closed FROM memory.operator_turns WHERE id = turn_ref;
+        SELECT closed_at,start_request_id INTO closed,first_request
+          FROM memory.operator_turns WHERE id=turn_ref;
     END IF;
     INSERT INTO state.session_work AS w
         (session_id,actor_kind,actor_instance,purpose,input_turn_id,input_closed_at,due_at)
@@ -69,9 +76,14 @@ BEGIN
                     ELSE LEAST(w.due_at,deadline) END
     RETURNING id,pending_generation INTO wid,gen;
 
+    IF actor='fleet_steerer' THEN
+        UPDATE state.session_inputs SET completed_at=clock_timestamp(),result='superseded'
+         WHERE work_id=wid AND event='quiescence' AND request_id<request_ref AND completed_at IS NULL;
+    END IF;
     INSERT INTO state.session_inputs AS i
-        (work_id,generation,event,source_id,turn_id,request_id,due_at,precedence)
-    VALUES (wid,gen,event_name,source,turn_ref,request_ref,deadline,rank_order)
+        (work_id,generation,event,source_id,turn_id,request_id,due_at,precedence,evidence_seq)
+    VALUES (wid,gen,event_name,source,turn_ref,request_ref,deadline,rank_order,
+            coalesce(request_ref,first_request,source))
     ON CONFLICT(work_id,event,source_id) WHERE completed_at IS NULL DO UPDATE SET
         generation=gen, changed_at=clock_timestamp(), failures=0, turn_id=turn_ref,
         request_id=request_ref, due_at=deadline, precedence=rank_order;
@@ -90,7 +102,7 @@ BEGIN
     WHERE id=wid AND fence=token AND status='running' AND claim_expires_at>clock_timestamp()
     FOR UPDATE;
     IF NOT FOUND THEN RETURN false; END IF;
-    UPDATE state.session_inputs
+    UPDATE state.session_inputs AS picked
        SET result=outcome, result_id=receipt, machine_uuid=w.claim_machine_uuid,
            boot_id=w.claim_boot_id, fence=token,
            dispatched_at=w.claim_expires_at-interval '5 minutes',
@@ -100,7 +112,11 @@ BEGIN
                        ELSE clock_timestamp()+make_interval(secs=>delay_secs) END,
            failures=failures+failed::int
      WHERE work_id=wid AND id=item AND generation=revision AND generation<=w.claimed_generation
-       AND completed_at IS NULL;
+       AND completed_at IS NULL
+       AND (w.actor_kind IN ('turn_guard_label','reply_label','steering_delivery') OR NOT EXISTS (
+           SELECT 1 FROM state.session_inputs earlier
+            WHERE earlier.work_id=wid AND earlier.completed_at IS NULL
+              AND (earlier.evidence_seq,earlier.phase,earlier.id)<(picked.evidence_seq,picked.phase,picked.id)));
     accepted := FOUND;
     SELECT min(due_at) INTO next_due FROM state.session_inputs
      WHERE work_id=wid AND completed_at IS NULL;

@@ -83,15 +83,25 @@ budget and ownership.
 
 `state.session_inputs` keeps each pending source separately. A repeated source changes its
 revision. An older completion cannot acknowledge that revision. Completing one input returns the
-other pending inputs to the queue. A session cap pauses that session. A provider or role refusal
+other pending inputs to the queue. Within an ordered actor, the original request or turn's first
+request determines evidence order. A retry changes readiness without changing that order. A late
+predecessor also prevents an in-flight successor from committing. Labels and reconciliation of
+already attempted deliveries can wait independently. A session cap pauses that session. A provider or role refusal
 pauses its own resource. A refusal leaves the failure count unchanged. Each executor has two
 slots. Calls time out before the five-minute claim expires.
 
 Steerers run in configured order, live before shadow. The executor prepares the reminder, locks
 the current input, resolves the evaluations and stores any intervention before broadcasting it.
-The sender records its attempt before pushing or appending. If the process dies at this boundary,
+Only the session's recorded machine can claim delivery. The sender locks that machine assignment
+again when it records the attempt, before pushing or appending. If the process dies at this boundary,
 the next sender looks for delivery evidence and leaves an uncertain attempt pending until it
 settles or expires. This can leave an unsent reminder after a crash. Blind replay could send it twice.
+
+The follow-up worker locks the claim before reading a saved judgment. It commits the overview,
+knowledge, turn projections and completion receipt together. Only the latest accepted generation
+can replace the summary. A user-written overview is preserved. The committed overview timestamp
+wakes the embedding worker through `session_embedding_sources`. That worker refreshes the vector
+when the session has a chunk mark.
 
 For a trace, join `state.session_work.id` to `state.session_inputs.work_id`. Keep the input ID,
 generation, fence, boot and machine. Join `state.session_calls` to `llm.call_admissions` by

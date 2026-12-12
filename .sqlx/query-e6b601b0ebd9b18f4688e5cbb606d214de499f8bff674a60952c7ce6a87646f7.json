@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state.queue_session_input($1,'session_judge','digest',0,NULL,NULL,now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queue_session_input",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e6b601b0ebd9b18f4688e5cbb606d214de499f8bff674a60952c7ce6a87646f7"
+}
