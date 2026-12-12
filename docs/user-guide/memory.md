@@ -126,8 +126,10 @@ source is deployed on your machine.
 A lesson without a route row defaults to injection. Standing and covered lessons are left
 out of the primary-session proxy and mod injection selection; this is a routing decision,
 not a verdict that the lesson was used. Standing selection is capped at 60 lessons, favors
-newer eligible lessons, and excludes agent-specific and shared/verifier topics. Not every
-accepted lesson becomes a standing rule, and a standing rule is not a generated skill.
+newer eligible lessons, and excludes operator-only lessons, agent-specific lessons and
+shared/verifier topics. A change to operator-only affects future selection; check that the
+existing rules file was reconciled before assuming the lesson was removed. Not every accepted
+lesson becomes a standing rule, and a standing rule is not a generated skill.
 
 Coverage is an embedding-based comparison, not proof that two instructions mean the same
 thing. It needs an available embedding model and lesson vectors; the report explains when
@@ -182,30 +184,37 @@ These are different checkpoints; do not count one as proof of the next:
 | Checkpoint | What it proves | What it does not prove |
 |---|---|---|
 | Stored | The lesson exists in the project's records | A session received it |
-| Supplied | The lesson was included in a particular request's context | Claude followed it or it helped |
+| Supplied | Mike logged delivery evidence; for a standing rule, it can be evidence from elsewhere in the session | The exact request and revision contained the standing rule, or the lesson was followed |
 | Judged | A model assessed that supplied item against the turn's evidence | The assessment is infallible |
 | Used | The judge found the actions or reply followed or relied on it, without a correction on that point | Every later turn will follow it |
 
-On builds after `v0.1.0-alpha.5`, `list_supplied_items` can inspect a request or session's
-supplied lessons and work-thread cards, with verdicts when available. Its `used`,
-`corrected_anyway` and `ignored` labels are model assessments; read the rationale and
-captured turn. `ignored` means the judge found no sign of use, which can include irrelevant
-context. **No verdict means unjudged, not ignored.** Alpha.5 does not have this supplied-item
-ledger or verdict pass; use the captured request and actual result instead.
+On builds after `v0.1.0-alpha.5`, `list_supplied_items` lists supplied lessons and
+work-thread cards for a request or session, with verdicts when available. For a standing
+lesson, inspect the captured context and look for the lesson ID and revision before
+crediting a particular turn. Use the rationale and turn evidence to interpret a verdict:
 
-On current post-alpha.5 builds, the automatic verdict pass needs `judge_lessons`, a
-configured model and database, and a running mike with no recent primary-session activity.
-The default quiet window is 22:00–04:00 UTC, with five minutes of inactivity required.
-There is also an idle catch-up outside that window when no previous run is known or the
-last recorded run was at least 24 hours ago. At startup, mike seeds that record from the
-newest saved supply verdict. Older post-alpha.5 builds without catch-up waited for the
-quiet window; do not apply that limitation to current builds.
+- **`not_applicable`**: Jev v5 judged that the situation the lesson governs did not arise.
+- **`ignored`**: Jev v5 judged that the situation applied but found no sign that the lesson
+  was followed and no next-message correction on that point. Older assessments can use the
+  label differently.
+- **No verdict**: no assessment was saved. The item may be pending, ineligible, or too
+  ambiguous to score. Do not count it as ignored.
 
-A switched-off machine runs neither path. Catch-up after it starts is not a promise that
-all pending items will be judged immediately: turns must settle, work is batched, and
-provider failures or a backlog can leave items unjudged. Check the worker's outcome,
-settings, uptime and logs before interpreting missing verdicts as a failure to follow a
-lesson. This pass sends the supplied text and turn evidence to its configured model provider.
+The regular pass can replace older Jev verdicts when Jev v5 is active. It leaves hand
+verdicts and model-written assessments alone. Alpha.5 has no supplied-item ledger or
+verdict pass; use the captured request and actual result instead.
+
+On current source builds, the supply-verdict worker checks every ten minutes. A scheduled
+pass needs `judge_lessons` enabled, a database, the worker lease and a configured model
+client. For machines sharing a database, check the lease holder. There is no overnight or
+idle requirement for this pass. The [lesson proposer's quiet budget](https://github.com/temet-ai/mike/blob/main/docs/LEARNING_OPERATIONS.md#quiet-overnight-processing-and-skill-publication)
+is separate.
+
+Ten minutes is a check interval, not a verdict deadline. If a verdict is missing, check
+the worker's latest outcome and whether the item has a settled, eligible turn. The pass
+works in batches, and provider failures or a backlog can delay an assessment. A manual
+pass can call the configured model and write verdicts; it is not a read-only status check.
+The verdict pass sends supplied text and turn evidence to its configured model provider.
 
 ### When the supplied lesson is a poor match
 
