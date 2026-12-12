@@ -8,3 +8,5 @@ pub mod session_recall;
 pub mod skill_outcomes;
 pub mod skills;
 pub mod supplied_items;
+#[cfg(test)]
+pub(crate) mod test_support;

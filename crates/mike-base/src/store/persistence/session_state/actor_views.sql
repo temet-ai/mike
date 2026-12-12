@@ -11,8 +11,8 @@ SELECT s.id AS session_id,
   JOIN sessions.session_lifecycle l ON l.session_id = s.id
   LEFT JOIN LATERAL (
         SELECT count(*) AS calls
-          FROM llm.calls c
+          FROM llm.call_attempts c
          WHERE c.session_id = s.id
            AND c.created_at > now() - interval '24 hours'
-           AND c.outcome NOT LIKE 'refused%'
+           AND (c.actor IS NULL OR c.actor <> ALL($2::text[]))
        ) c ON true

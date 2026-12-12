@@ -206,6 +206,9 @@ pub async fn pre_verdict_decline(
     let ctx = window.ctx;
     let target = window.target;
 
+    if let Some(reason) = session_policy_decline(window).await {
+        return Some(reason);
+    }
     if !ctx.config.force_fire {
         load_session_notes(window, state).await;
         let refused = note_policy::before_judging(state.session_notes.as_ref(), steerer.id);
@@ -282,4 +285,22 @@ pub async fn post_verdict_decline(
         }
     }
     None
+}
+
+async fn session_policy_decline(window: &EvalWindow<'_>) -> Option<Abstention> {
+    use crate::session_state::actors::{self, DAY, PEOPLE_SEATS_AND_CODEX, Policy, Skip};
+
+    static POLICY: Policy = Policy::new("fleet_steerer", PEOPLE_SEATS_AND_CODEX)
+        .within(DAY)
+        .skipping_ended();
+    let Some(persist) = window.ctx.persist.as_ref() else {
+        return Some(Abstention::SessionPolicy(Skip::StateUnavailable));
+    };
+    let Some(session_id) = session_db_id_of(window, persist).await else {
+        return Some(Abstention::SessionPolicy(Skip::StateUnavailable));
+    };
+    actors::calls::decide_current(persist, &POLICY, session_id)
+        .await
+        .skip()
+        .map(Abstention::SessionPolicy)
 }

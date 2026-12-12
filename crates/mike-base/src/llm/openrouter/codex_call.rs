@@ -32,7 +32,10 @@ impl OpenRouterClient {
             reasoning_effort,
             timeout: codex::DEFAULT_TIMEOUT,
         };
+        let client = self
+            .shared_admitted(crate::llm::model_ref::Provider::Codex)
+            .await?;
         let outcome = codex::run(codex::DEFAULT_BIN, request).await;
-        self.finish_cli_verdict(started, &sent_body, outcome)
+        client.finish_cli_verdict(started, &sent_body, outcome)
     }
 }

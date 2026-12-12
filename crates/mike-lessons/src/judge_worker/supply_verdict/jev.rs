@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::prompt::Answer;
 use super::span_text::{Shown, shown_turns, tool_lines};
-use super::{JudgeError, SupplyJudge};
+use super::{JudgeError, Judgment, Purpose, SupplyJudge};
 use crate::llm::decisions::env::{DecisionEnv, head_chars, tail_chars};
 use crate::llm::decisions::operator_text::typed_by_operator;
 use crate::llm::decisions::point::{Asked, Decider, noul};
@@ -262,22 +262,29 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
         })
     }
 
-    async fn ask_inner(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
+    async fn ask_inner(
+        &self,
+        item: &PendingVerdict,
+        user: &str,
+        purpose: Purpose,
+    ) -> Result<Judgment, JudgeError> {
         if self.inner_refused.load(Ordering::Relaxed) {
             return Err(JudgeError::RateLimited(
                 "the model refused earlier in this pass".to_owned(),
             ));
         }
-        let outcome = self.inner.judge(item, user).await;
+        let outcome = self.inner.judge(item, user, purpose).await;
         if matches!(outcome, Err(JudgeError::RateLimited(_))) {
             self.inner_refused.store(true, Ordering::Relaxed);
         }
         outcome
     }
 
-    async fn ask(&self, item: &PendingVerdict) -> Outcome {
+    async fn ask(&self, item: &PendingVerdict, purpose: Purpose) -> Outcome {
         let asked = self
             .decider
+            .clone()
+            .with_actor(purpose.actor())
             .ask(
                 QUESTION_SET,
                 state(item),
@@ -287,7 +294,7 @@ impl<'a, J: SupplyJudge> JevJudge<'a, J> {
                     operator_turn_id: Some(item.turn_id),
                     ..DecisionSubject::default()
                 },
-                json!({}),
+                json!({"purpose": purpose.actor()}),
             )
             .await;
         if asked.failed() {
@@ -334,6 +341,15 @@ enum Outcome {
 }
 
 impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
+    fn rubric(&self) -> String {
+        super::evaluation::fingerprint(&format!(
+            "{QUESTION_SET}:{YES_AT}:{NO_AT}:{}:{}:{}",
+            self.decider.applies(),
+            self.model,
+            self.inner.rubric()
+        ))
+    }
+
     fn model(&self) -> &str {
         if self.last_was_jev.load(Ordering::Relaxed) {
             &self.model
@@ -352,17 +368,23 @@ impl<J: SupplyJudge + Sync> SupplyJudge for JevJudge<'_, J> {
         !self.tripped.load(Ordering::Relaxed) && self.decider.applies()
     }
 
-    async fn judge(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
+    async fn judge(
+        &self,
+        item: &PendingVerdict,
+        user: &str,
+        purpose: Purpose,
+    ) -> Result<Judgment, JudgeError> {
         self.last_was_jev.store(false, Ordering::Relaxed);
         if self.tripped.load(Ordering::Relaxed) {
-            return self.inner.judge(item, user).await;
+            return self.inner.judge(item, user, purpose).await;
         }
-        match self.ask(item).await {
+        match self.ask(item, purpose).await {
             Outcome::Answer(answer) => {
                 self.last_was_jev.store(true, Ordering::Relaxed);
-                Ok(answer)
+                Ok(Judgment::Label(answer))
             }
-            Outcome::Unsure | Outcome::Model => self.ask_inner(item, user).await,
+            Outcome::Unsure => Ok(Judgment::Unsure),
+            Outcome::Model => self.ask_inner(item, user, purpose).await,
         }
     }
 }

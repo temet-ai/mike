@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use lru::LruCache;
 
-use super::decide::{Decision, Inputs, decide};
+use super::decide::{Decision, Inputs, Skip, decide};
 use super::policy::Policy;
 use super::view::SessionView;
 use crate::store::persistence::PersistHandle;
@@ -16,6 +16,7 @@ pub const DEFAULT_DAILY_CALL_CAP: i64 = 500;
 const CACHED_VIEWS: usize = 8192;
 
 static CAP: AtomicI64 = AtomicI64::new(DEFAULT_DAILY_CALL_CAP);
+static LOADING: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 static VIEWS: LazyLock<Mutex<LruCache<i64, (SessionView, Instant)>>> = LazyLock::new(|| {
     Mutex::new(LruCache::new(
@@ -111,7 +112,7 @@ pub async fn views_for(persist: &PersistHandle, session_ids: &[i64]) -> HashMap<
             found.extend(loaded.into_iter().map(|view| (view.session_id, view)));
         }
         Err(error) => {
-            tracing::warn!(%error, "session actors: could not load session views; acting as before");
+            tracing::warn!(%error, "session actors: could not load session views; waiting for state");
         }
     }
     found
@@ -127,7 +128,7 @@ impl Screen {
         self.decisions
             .get(&session_id)
             .copied()
-            .unwrap_or(Decision::Act)
+            .unwrap_or(Decision::Skip(Skip::StateUnavailable))
     }
 
     pub fn acts(&self, session_id: i64) -> bool {
@@ -180,6 +181,31 @@ pub async fn decide_one(persist: &PersistHandle, policy: &Policy, session_id: i6
         .decision(session_id)
 }
 
+pub async fn current_view(persist: &PersistHandle, session_id: i64) -> Option<SessionView> {
+    refresh_cap(persist);
+    match persist.actor_views(&[session_id]).await {
+        Ok(views) => {
+            if views.is_empty() {
+                forget(session_id);
+            }
+            remember(views.iter().cloned());
+            views.into_iter().next()
+        }
+        Err(error) => {
+            forget(session_id);
+            tracing::warn!(%error, session_id, "session actors: authoritative state unavailable");
+            None
+        }
+    }
+}
+
+pub async fn decide_current(persist: &PersistHandle, policy: &Policy, session_id: i64) -> Decision {
+    match current_view(persist, session_id).await {
+        Some(view) => decide(&view, policy, Inputs::with_cap(cap()), chrono::Utc::now()),
+        None => Decision::Skip(Skip::StateUnavailable),
+    }
+}
+
 pub fn decide_cached(
     persist: Option<&PersistHandle>,
     policy: &Policy,
@@ -189,7 +215,7 @@ pub fn decide_cached(
         Some(view) => decide(&view, policy, Inputs::with_cap(cap()), chrono::Utc::now()),
         None => {
             load_later(persist, session_id);
-            Decision::Act
+            Decision::Skip(Skip::StateUnavailable)
         }
     }
 }
@@ -201,8 +227,18 @@ fn load_later(persist: Option<&PersistHandle>, session_id: i64) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
+    {
+        let mut loading = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
+        if loading.len() >= CACHED_VIEWS || !loading.insert(session_id) {
+            return;
+        }
+    }
     runtime.spawn(async move {
         let _views = views_for(&persist, &[session_id]).await;
+        LOADING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session_id);
     });
 }
 
@@ -210,3 +246,7 @@ pub fn clear() {
     VIEWS.lock().unwrap_or_else(PoisonError::into_inner).clear();
     set_cap(DEFAULT_DAILY_CALL_CAP);
 }
+
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod admission_tests;

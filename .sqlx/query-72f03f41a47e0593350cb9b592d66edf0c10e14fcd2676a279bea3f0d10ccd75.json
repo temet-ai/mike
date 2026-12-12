@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_work SET status = 'failed', attempts = 8, retry_reason = 'exhausted' WHERE session_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72f03f41a47e0593350cb9b592d66edf0c10e14fcd2676a279bea3f0d10ccd75"
+}

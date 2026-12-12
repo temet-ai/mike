@@ -14,6 +14,7 @@ use crate::worker_roles::{self, RoleSpec};
 
 mod beats;
 mod builds;
+mod executors;
 
 const TICK: Duration = Duration::from_secs(60);
 
@@ -346,5 +347,40 @@ async fn key_limit_403_moves_supply_verdict() -> anyhow::Result<()> {
     b.llm_leases.pass_time(super::RECHECK_FLOOR);
     assert!(b.holds_worker_role(role, TICK).await);
     assert_eq!(rig.holder(role.name).await?, Some(uuid_of(&b)?));
+    rig.cleanup().await
+}
+
+#[tokio::test]
+async fn quota_refusal_names_the_reason_and_releases_the_owned_role() -> anyhow::Result<()> {
+    use crate::llm::LlmRole;
+    use crate::worker_state::Skip;
+
+    struct ClearQuota;
+    impl Drop for ClearQuota {
+        fn drop(&mut self) {
+            crate::llm::claude::limit::GATE.answered();
+        }
+    }
+    let Some(rig) = Rig::boot().await? else {
+        return Ok(());
+    };
+    let machine = rig.machine("quota-refusal").await?;
+    let host = machine
+        .host_machine()
+        .ok_or_else(|| anyhow::anyhow!("missing host"))?;
+    let spec =
+        worker_roles::llm(LlmRole::Steerer).ok_or_else(|| anyhow::anyhow!("missing role"))?;
+    assert!(
+        machine
+            .claim_llm_worker_lease(spec.name, host, Duration::from_secs(180), &[])
+            .await?
+    );
+    let _clear = ClearQuota;
+    crate::llm::claude::limit::GATE.limited(std::time::Instant::now());
+    assert_eq!(
+        machine.admit_llm_role(LlmRole::Steerer, TICK).await,
+        Err(Skip::UsageLimited)
+    );
+    assert_eq!(rig.holder(spec.name).await?, None);
     rig.cleanup().await
 }

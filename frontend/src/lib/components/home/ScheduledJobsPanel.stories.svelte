@@ -29,6 +29,9 @@
 		stopped: ['stopped', 'danger'],
 		holder_down: ['machine down', 'danger'],
 		held_by_nobody: ['nobody holds it', 'warning'],
+		lease_expired: ['lease expired', 'warning'],
+		quota_wait: ['waiting for quota', 'info'],
+		not_admitted: ['not admitted', 'warning'],
 		retired: ['retired', 'warning'],
 		build_predates_state: ['older build', 'info']
 	};

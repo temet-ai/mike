@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_memos SET value = $3, expires_at = $4, updated_at = now()\n             WHERE session_uuid = $1 AND kind = 'verdict_deferred' AND subkey = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5e413f17b1e9e85168fb3ebde0f7590c7a451159070b8644abfff7d50ce04474"
+}

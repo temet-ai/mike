@@ -233,9 +233,30 @@ async fn start_project_state(state: &AppState) {
     adopt_joined_host_machine(persist).await;
     let locations = refresh::generation_subscription(&state.change_feed);
     let sessions = refresh::session_subscription(&state.change_feed);
-    refresh::refresh_locations(persist).await;
-    refresh::load_session_projects(persist, &state.session_places).await;
-    spawn_project_state_followers(state, persist, locations, sessions);
+    let location_checkpoint = refresh::initial_load(persist, refresh::PROJECT_LOCATIONS, || {
+        refresh::refresh_locations(persist)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        tracing::warn!(%error, "project locations: initial load failed; follower will retry");
+        refresh::Checkpoint::pending(refresh::PROJECT_LOCATIONS)
+    });
+    let session_checkpoint = refresh::initial_load(persist, refresh::SESSION_PROJECTS, || {
+        refresh::load_session_projects(persist, &state.session_places)
+    })
+    .await
+    .unwrap_or_else(|error| {
+        tracing::warn!(%error, "session projects: initial load failed; follower will retry");
+        refresh::Checkpoint::pending(refresh::SESSION_PROJECTS)
+    });
+    spawn_project_state_followers(
+        state,
+        persist,
+        locations,
+        sessions,
+        location_checkpoint,
+        session_checkpoint,
+    );
 }
 
 async fn adopt_joined_host_machine(persist: &PersistHandle) {
@@ -259,6 +280,8 @@ fn spawn_project_state_followers(
     persist: &PersistHandle,
     locations: crate::change_feed::DirtySessions,
     sessions: crate::change_feed::DirtySessions,
+    location_checkpoint: crate::store::persistence::project_state::refresh::Checkpoint,
+    session_checkpoint: crate::store::persistence::project_state::refresh::Checkpoint,
 ) {
     use crate::store::persistence::project_state::refresh;
     refresh::spawn_location_refresher(
@@ -266,6 +289,7 @@ fn spawn_project_state_followers(
         state.change_feed.clone(),
         locations,
         state.shutdown(),
+        location_checkpoint,
     );
     refresh::spawn_session_project_sync(
         persist.clone(),
@@ -273,6 +297,7 @@ fn spawn_project_state_followers(
         sessions,
         state.shutdown(),
         state.session_places.clone(),
+        session_checkpoint,
     );
     if let Some(filters) = state.filter_service() {
         filters.spawn_rule_follower(state.change_feed.clone(), state.shutdown());

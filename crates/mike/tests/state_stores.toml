@@ -132,6 +132,13 @@ kind = "local"
 reason = "per-session change generations; an in-process counter a restart resets with every caller's stamp"
 
 [[store]]
+file = "crates/mike-base/src/change_feed/mod.rs"
+name = "Dirt.pending"
+kind = "local"
+reason = "bounded dirty-session wake hints for one subscriber; durable generations retain the source of truth"
+clear_ok = [{ fn = "insert", reason = "overflow replaces individual wake hints with everything=true, requiring a full reconciliation" }]
+
+[[store]]
 file = "crates/mike-base/src/change_log/build.rs"
 name = "CURRENT"
 kind = "local"
@@ -1428,6 +1435,27 @@ owner = "#634"
 clear_ok = [{ fn = "clear", reason = "tests start from an empty view cache; no production caller" }]
 
 [[store]]
+file = "crates/mike-base/src/session_state/actors/calls.rs"
+name = "LOADING"
+kind = "local"
+reason = "bounded in-flight session view loads; coalesces concurrent cache misses without granting admission"
+owner = "#773"
+
+[[store]]
+file = "crates/mike-lessons/src/reminders/supply_floor/background.rs"
+name = "PENDING"
+kind = "local"
+reason = "bounded in-flight lesson floor assessments per session context; completed decisions use durable session memos"
+owner = "#773"
+
+[[store]]
+file = "crates/mike-lessons/src/recall_injector/topic_cache.rs"
+name = "Cache.entries"
+kind = "derived"
+reason = "bounded recall-topic assessments with context, input, model, rubric and source validation; rebuilds after restart"
+owner = "#773"
+
+[[store]]
 file = "crates/mike-launch/src/launch/session_tail.rs"
 name = "TAIL"
 kind = "local"
@@ -1474,13 +1502,6 @@ file = "crates/mike-launch/src/work_threads/import/sections.rs"
 name = "UUID"
 kind = "local"
 reason = "compiled regex constant"
-
-[[store]]
-file = "crates/mike-lessons/src/judge_worker/supply_verdict/deferred.rs"
-name = "DEFERRED"
-kind = "handle"
-table = "state.session_memos"
-reason = "verdict_deferred memo: supply verdicts deferred until a time; standing_covered is a worker_memos key in the same file"
 
 [[store]]
 file = "crates/mike-lessons/src/lesson_promotion/render.rs"

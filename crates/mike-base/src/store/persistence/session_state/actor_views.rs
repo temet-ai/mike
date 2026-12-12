@@ -45,6 +45,7 @@ impl PersistHandle {
         crate::metrics::time_db("actor_views", async move {
             let rows: Vec<ViewRow> = sqlx::query_as(include_str!("actor_views.sql"))
                 .bind(&ids)
+                .bind(crate::session_state::actors::UNCOUNTED_ACTORS)
                 .fetch_all(&self.pool)
                 .await?;
             Ok(rows.into_iter().map(SessionView::from).collect())

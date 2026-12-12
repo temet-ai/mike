@@ -15,7 +15,7 @@ use crate::store::persistence::PersistHandle;
 use super::live_judge::{LiveJudge, announce_bundle, judge_and_promote, load_live_bundle};
 use super::live_shared::LiveJudgeShared;
 use super::turn_sweep::reserve_claim_batch;
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerRecord, WorkerSpec};
+use crate::worker_state::{Cadence, DueReason, Ran, WorkerRecord, WorkerSpec};
 
 pub const WORKER: WorkerSpec =
     WorkerSpec::new("judge_worker:immediate", Cadence::Event { backstop: None });
@@ -185,12 +185,12 @@ impl ImmediateJudge {
         let Some((session_uuid, target)) = self.target_for(&event) else {
             return false;
         };
-        if !self
+        if let Err(reason) = self
             .persist
-            .holds_llm_role(crate::llm::LlmRole::JudgeWorker, Duration::ZERO)
+            .admit_llm_role(crate::llm::LlmRole::JudgeWorker, Duration::ZERO)
             .await
         {
-            record.skipped(Skip::LeaseHeldElsewhere);
+            record.skipped(reason);
             return false;
         }
         tokio::select! {

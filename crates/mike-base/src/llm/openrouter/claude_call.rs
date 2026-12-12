@@ -32,7 +32,10 @@ impl OpenRouterClient {
             reasoning_effort,
             timeout: claude::DEFAULT_TIMEOUT,
         };
+        let client = self
+            .shared_admitted(crate::llm::model_ref::Provider::Claude)
+            .await?;
         let outcome = claude::run(&claude::binary(), request).await;
-        self.finish_cli_verdict(started, &sent_body, outcome)
+        client.finish_cli_verdict(started, &sent_body, outcome)
     }
 }

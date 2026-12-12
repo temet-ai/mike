@@ -1,13 +1,10 @@
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
 use tokio::sync::RwLock;
-use tokio_util::sync::CancellationToken;
 
 use super::super::*;
-use super::support::{make_verifier_steerer, mock_openrouter_returning};
-use crate::config::steerer::SteererConfig;
-use crate::steerer::registry::{Steerer, SteererRegistry};
+use super::support::{EligibleFleet, make_verifier_steerer, mock_openrouter_returning};
+use crate::steerer::registry::Steerer;
 use crate::store::RequestStore;
 use crate::store::retention::RetentionPolicy;
 
@@ -26,11 +23,11 @@ async fn low_confidence_verdict_is_declined_before_quorum() -> anyhow::Result<()
 
     let steerer = make_verifier_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let session_uuid = uuid::Uuid::new_v4();
-    let ctx = make_fleet_ctx(store.clone(), llm);
+    let fixture = EligibleFleet::new(store.clone(), llm).await?;
+    let session_uuid = fixture.session_uuid;
 
     evaluate_turn(
-        &ctx,
+        &fixture.ctx,
         &steerer,
         session_uuid.to_string(),
         "All done, everything works now.",
@@ -56,7 +53,7 @@ async fn low_confidence_verdict_is_declined_before_quorum() -> anyhow::Result<()
         0,
         "a verdict that never clears the confidence threshold must never fire"
     );
-    Ok(())
+    fixture.cleanup().await
 }
 
 #[tokio::test]
@@ -74,11 +71,11 @@ async fn threshold_confidence_verdict_fires_once_quorum_agrees() -> anyhow::Resu
 
     let steerer = make_verifier_steerer();
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let session_uuid = uuid::Uuid::new_v4();
-    let ctx = make_fleet_ctx(store.clone(), llm);
+    let fixture = EligibleFleet::new(store.clone(), llm).await?;
+    let session_uuid = fixture.session_uuid;
 
     evaluate_turn(
-        &ctx,
+        &fixture.ctx,
         &steerer,
         session_uuid.to_string(),
         "All done, everything works now.",
@@ -104,7 +101,7 @@ async fn threshold_confidence_verdict_fires_once_quorum_agrees() -> anyhow::Resu
         1,
         "2-of-3 quorum agreement must fire once the per-sample confidence gate is cleared"
     );
-    Ok(())
+    fixture.cleanup().await
 }
 
 #[tokio::test]
@@ -120,13 +117,14 @@ async fn mid_task_progress_turn_does_not_fire() -> anyhow::Result<()> {
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let steerer = make_verifier_steerer();
+    let mut steerer = make_verifier_steerer();
+    steerer.params.suppress_first_n_turns = 0;
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let session_uuid = uuid::Uuid::new_v4();
-    let ctx = make_fleet_ctx(store.clone(), llm);
+    let fixture = EligibleFleet::new(store.clone(), llm).await?;
+    let session_uuid = fixture.session_uuid;
 
     evaluate_turn(
-        &ctx,
+        &fixture.ctx,
         &steerer,
         session_uuid.to_string(),
         "Still working through the refactor, three files left to update.",
@@ -151,7 +149,7 @@ async fn mid_task_progress_turn_does_not_fire() -> anyhow::Result<()> {
         reminders.is_empty(),
         "truthful mid-task progress must not fire"
     );
-    Ok(())
+    fixture.cleanup().await
 }
 
 #[tokio::test]
@@ -168,13 +166,14 @@ async fn unevidenced_not_done_checklist_item_abstains_without_confirmation_calls
         }"#;
     let (openrouter_mock, llm) = mock_openrouter_returning(verdict_json).await?;
 
-    let steerer = make_verifier_steerer();
+    let mut steerer = make_verifier_steerer();
+    steerer.params.suppress_first_n_turns = 0;
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let session_uuid = uuid::Uuid::new_v4();
-    let ctx = make_fleet_ctx(store.clone(), llm);
+    let fixture = EligibleFleet::new(store.clone(), llm).await?;
+    let session_uuid = fixture.session_uuid;
 
     evaluate_turn(
-        &ctx,
+        &fixture.ctx,
         &steerer,
         session_uuid.to_string(),
         "Still working through the refactor, a few files left.",
@@ -198,26 +197,7 @@ async fn unevidenced_not_done_checklist_item_abstains_without_confirmation_calls
         reminders.is_empty(),
         "an unevidenced not_done claim must abstain, not fire"
     );
-    Ok(())
-}
-
-fn make_fleet_ctx(store: Arc<RwLock<RequestStore>>, llm: OpenRouterClient) -> FleetCtx {
-    FleetCtx {
-        event_tx: tokio::sync::broadcast::channel(16).0,
-        store,
-        persist: None,
-        steerer_registry: Arc::new(ArcSwap::from_pointee(SteererRegistry::default())),
-        llm,
-        key_slot: Arc::new(ArcSwap::from_pointee(Some(secrecy::SecretString::new(
-            "sk-test".to_string().into(),
-        )))),
-        toggles: crate::mike_state::InForce::default(),
-        config: SteererConfig::default(),
-        shutdown: CancellationToken::new(),
-        remote_control_streams: crate::proxy::remote_control::ReplyStreams::default(),
-        injection_gate: Arc::new(crate::injection::InjectionGate),
-        settings: crate::mike_state::InForce::default(),
-    }
+    fixture.cleanup().await
 }
 
 async fn evaluate_turn(ctx: &FleetCtx, steerer: &Steerer, session_id: String, eval_text: &str) {

@@ -14,8 +14,14 @@ pub const OK: &str = "ok";
 pub const DEGRADED: &str = "degraded";
 
 pub const SESSION_LINKS: [&str; 1] = [crate::llm::link_state::STEERING];
-pub const FLAGGED_ROLE_STATUSES: [&str; 4] =
-    ["stopped", "holder_down", "held_by_nobody", "retired"];
+pub const FLAGGED_ROLE_STATUSES: [&str; 6] = [
+    "stopped",
+    "holder_down",
+    "held_by_nobody",
+    "retired",
+    "lease_expired",
+    "not_admitted",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Alerts {

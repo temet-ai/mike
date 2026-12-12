@@ -1,3 +1,4 @@
+mod background;
 pub mod compose;
 pub mod decided;
 pub mod questions;
@@ -36,6 +37,7 @@ pub struct Context<'a> {
     pub request_id: i64,
     pub text: &'a str,
     pub earlier: PromptContext,
+    pub defer: bool,
 }
 
 impl<'a> Context<'a> {
@@ -49,6 +51,7 @@ impl<'a> Context<'a> {
             request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
             text,
             earlier: PromptContext::default(),
+            defer: true,
         }
     }
 }
@@ -117,10 +120,29 @@ pub async fn apply(
     let session_id = session_db_id(decider, context.session);
     let context_id = decided::context_of(context.session);
     let sorted = sort_decided(context.session, context_id, lessons);
-    let acts = session_id.is_none_or(|id| {
-        actors::decide_cached(Some(decider.persist()), &POLICY, id) == Decision::Act
-    });
-    if !acts || sorted.fresh.is_empty() {
+    if sorted.fresh.is_empty() {
+        return in_order(lessons, &sorted.sent);
+    }
+    if context.defer {
+        background::schedule(decider, context, context_id, &sorted.fresh);
+        return in_order(lessons, &sorted.sent);
+    }
+    let session_id = match session_id {
+        Some(id) => Some(id),
+        None => decider
+            .persist()
+            .resolve_session_db_id(context.session)
+            .await
+            .ok()
+            .flatten(),
+    };
+    let acts = match session_id {
+        Some(id) => {
+            actors::calls::decide_current(decider.persist(), &POLICY, id).await == Decision::Act
+        }
+        None => false,
+    };
+    if !acts {
         return in_order(lessons, &sorted.sent);
     }
     let mut kept = sorted.sent;

@@ -18,6 +18,9 @@ use super::usage::{LlmCallContext, LlmCallOutcome, LlmCallRecord, LlmRole, LlmUs
 use super::{backoff, health, outage};
 use crate::mike_state::credit::{self, Credit};
 
+mod admission;
+#[cfg(test)]
+mod admission_tests;
 pub mod agy_call;
 pub mod call;
 pub mod claude_call;
@@ -82,6 +85,8 @@ struct Inner {
     call_context: LlmCallContext,
     reservation: Option<Reservation>,
     decision_store: Option<crate::store::persistence::PersistHandle>,
+    admission_id: Option<i64>,
+    fallback_limit: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -131,6 +136,8 @@ impl OpenRouterClient {
                 call_context: LlmCallContext::default(),
                 reservation: None,
                 decision_store: None,
+                admission_id: None,
+                fallback_limit: None,
             }),
         })
     }

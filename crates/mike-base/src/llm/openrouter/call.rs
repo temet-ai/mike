@@ -167,27 +167,53 @@ impl OpenRouterClient {
         Ok(RawResponse { status, body })
     }
 
+    async fn dispatch_raw(&self, body: &Value) -> (Self, Result<RawResponse, LlmError>) {
+        if let Err(error) = self.admit_paid(Provider::OpenRouter) {
+            return (self.clone(), Err(error));
+        }
+        let client = match self.shared_admitted(Provider::OpenRouter).await {
+            Ok(client) => client,
+            Err(error) => return (self.clone(), Err(error)),
+        };
+        let response = client.send_raw(body).await;
+        (client, response)
+    }
+
     async fn send_with_eligibility_retry(
         &self,
         system: &str,
         user: &str,
         schema: &Value,
         live: Option<&LlmRuntimeSettings>,
-    ) -> (Value, Result<RawResponse, LlmError>) {
+    ) -> (Self, Value, Result<RawResponse, LlmError>) {
         let include_reasoning = live.is_some();
         let sent_body = self.build_body(system, user, schema, live, include_reasoning);
-        let raw = self.send_raw(&sent_body).await;
+        let (client, raw) = self.dispatch_raw(&sent_body).await;
         let resend = raw
             .as_ref()
             .ok()
             .and_then(|r| resend_kind(&sent_body, r, include_reasoning));
+        if resend.is_some()
+            && let Ok(reply) = &raw
+        {
+            client.record_if_configured(
+                super::LlmCallOutcome::HttpError,
+                RecordFields {
+                    usage: None,
+                    generation_id: None,
+                    http_status: Some(reply.status.as_u16()),
+                    latency: std::time::Duration::ZERO,
+                    request_body: Some(&sent_body),
+                },
+            );
+        }
         match resend {
             Some(Resend::LowEffort(status)) => self.resend_with_low_effort(sent_body, status).await,
             Some(Resend::WithoutReasoning(status)) => {
                 self.resend_without_reasoning(system, user, schema, live, status)
                     .await
             }
-            None => (sent_body, raw),
+            None => (client, sent_body, raw),
         }
     }
 
@@ -195,15 +221,15 @@ impl OpenRouterClient {
         &self,
         mut body: Value,
         status: reqwest::StatusCode,
-    ) -> (Value, Result<RawResponse, LlmError>) {
+    ) -> (Self, Value, Result<RawResponse, LlmError>) {
         tracing::warn!(
             status = status.as_u16(),
             model = %self.inner.model,
             "openrouter: retrying once with reasoning effort `low` — model refuses `none`"
         );
         body["reasoning"] = json!({ "effort": "low" });
-        let retried = self.send_raw(&body).await;
-        (body, retried)
+        let (client, retried) = self.dispatch_raw(&body).await;
+        (client, body, retried)
     }
 
     async fn resend_without_reasoning(
@@ -213,14 +239,14 @@ impl OpenRouterClient {
         schema: &Value,
         live: Option<&LlmRuntimeSettings>,
         status: reqwest::StatusCode,
-    ) -> (Value, Result<RawResponse, LlmError>) {
+    ) -> (Self, Value, Result<RawResponse, LlmError>) {
         tracing::warn!(
             status = status.as_u16(),
             "openrouter: retrying once without `reasoning` — provider eligibility error"
         );
         let body = self.build_body(system, user, schema, live, false);
-        let retried = self.send_raw(&body).await;
-        (body, retried)
+        let (client, retried) = self.dispatch_raw(&body).await;
+        (client, body, retried)
     }
 
     pub(super) fn check_truncation(
@@ -247,16 +273,6 @@ impl OpenRouterClient {
         Some(err)
     }
 
-    fn admit_for(&self, provider: Provider) -> Result<(), LlmError> {
-        let limiter = &self.inner.limiter;
-        let reservation = self.inner.reservation.as_ref();
-        if provider.needs_openrouter_key() {
-            self.require_api_key()?;
-            return limiter.admit(self.inner.role, reservation);
-        }
-        limiter.admit_unbilled(self.inner.role, reservation)
-    }
-
     pub(crate) fn admit_credit(&self, provider: Provider) -> Result<(), LlmError> {
         if provider != Provider::OpenRouter {
             return Ok(());
@@ -269,6 +285,9 @@ impl OpenRouterClient {
     }
 
     pub(crate) fn admit_session(&self) -> Result<(), LlmError> {
+        if self.admission_store().is_some() {
+            return Ok(());
+        }
         let context = self.inner.call_context;
         let (Some(session_id), Some(actor)) = (context.session_id, context.actor) else {
             return Ok(());
@@ -298,12 +317,6 @@ impl OpenRouterClient {
         })
     }
 
-    fn admit_paid(&self, provider: Provider) -> Result<(), LlmError> {
-        self.refuse_over_cap()?;
-        self.admit_credit(provider)?;
-        self.admit_for(provider)
-    }
-
     pub async fn attempt_verdict<T: DeserializeOwned>(
         &self,
         system: &str,
@@ -313,12 +326,17 @@ impl OpenRouterClient {
         let live_owned = self.effective_settings();
         let live = live_owned.as_ref();
         let target = ModelRef::parse(&self.inner.model);
+        if target.provider.needs_openrouter_key() {
+            self.require_api_key()?;
+        }
         if target.provider == Provider::Local {
             return self
                 .attempt_local_verdict(&target.model, system, user, schema, live)
                 .await;
         }
-        self.admit_paid(target.provider)?;
+        if target.provider != Provider::OpenRouter {
+            self.admit_paid(target.provider)?;
+        }
 
         match target.provider {
             Provider::Codex => {
@@ -340,45 +358,68 @@ impl OpenRouterClient {
         }
 
         let started = Instant::now();
-        let (sent_body, raw) = self
+        let (client, sent_body, raw) = self
             .send_with_eligibility_retry(system, user, schema, live)
             .await;
 
-        let raw = match raw {
-            Ok(raw) => raw,
-            Err(e) => {
-                self.record_error_if_known(
-                    &e,
-                    RecordFields {
-                        usage: None,
-                        generation_id: None,
-                        http_status: None,
-                        latency: started.elapsed(),
-                        request_body: Some(&sent_body),
-                    },
-                );
-                return Err(e);
-            }
-        };
+        client.finish_http_verdict(raw, sent_body, live, started)
+    }
 
-        if !raw.status.is_success() {
-            let err = LlmError::Http {
-                status: raw.status.as_u16(),
-            };
+    fn checked_http_reply(
+        &self,
+        raw: Result<RawResponse, LlmError>,
+        sent_body: &Value,
+        started: Instant,
+    ) -> Result<RawResponse, LlmError> {
+        raw.and_then(|reply| {
+            if reply.status.is_success() {
+                Ok(reply)
+            } else {
+                Err(LlmError::Http {
+                    status: reply.status.as_u16(),
+                })
+            }
+        })
+        .inspect_err(|error| {
             self.record_error_if_known(
-                &err,
+                error,
                 RecordFields {
                     usage: None,
                     generation_id: None,
-                    http_status: Some(raw.status.as_u16()),
+                    http_status: match error {
+                        LlmError::Http { status } => Some(*status),
+                        _ => None,
+                    },
                     latency: started.elapsed(),
-                    request_body: Some(&sent_body),
+                    request_body: Some(sent_body),
                 },
-            );
-            return Err(err);
-        }
+            )
+        })
+    }
 
-        let payload: Value = serde_json::from_str(&raw.body)?;
+    fn finish_http_verdict<T: DeserializeOwned>(
+        &self,
+        raw: Result<RawResponse, LlmError>,
+        sent_body: Value,
+        live: Option<&LlmRuntimeSettings>,
+        started: Instant,
+    ) -> Result<(T, CallUsage), LlmError> {
+        let raw = self.checked_http_reply(raw, &sent_body, started)?;
+
+        let payload: Value = serde_json::from_str(&raw.body)
+            .map_err(LlmError::from)
+            .inspect_err(|error| {
+                self.record_error_if_known(
+                    error,
+                    RecordFields {
+                        usage: None,
+                        generation_id: None,
+                        http_status: Some(raw.status.as_u16()),
+                        latency: started.elapsed(),
+                        request_body: Some(&sent_body),
+                    },
+                )
+            })?;
 
         let generation_id = payload.get("id").and_then(Value::as_str).map(str::to_owned);
         let usage = extract_usage(&payload);
@@ -397,7 +438,18 @@ impl OpenRouterClient {
             return Err(err);
         }
 
-        let result: T = parse_content(&payload)?;
+        let result: T = parse_content(&payload).inspect_err(|error| {
+            self.record_error_if_known(
+                error,
+                RecordFields {
+                    usage: Some(&usage),
+                    generation_id: generation_id.as_deref(),
+                    http_status: Some(200),
+                    latency: started.elapsed(),
+                    request_body: Some(&sent_body),
+                },
+            )
+        })?;
         let call_usage = CallUsage {
             generation_id: generation_id.clone(),
             cost_usd: usage.cost_usd,

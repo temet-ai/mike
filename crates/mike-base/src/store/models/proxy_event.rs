@@ -45,6 +45,7 @@ pub enum RowChangedTable {
     SemanticTurnSources,
     ThreadCardBusySources,
     SessionGoals,
+    SessionWork,
     Locations,
     CheckoutEdits,
     WorkspaceSessionRegistrations,

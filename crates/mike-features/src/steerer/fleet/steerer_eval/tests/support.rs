@@ -9,6 +9,50 @@ use crate::config::steerer::SteererConfig;
 use crate::steerer::registry::{Steerer, SteererParams, SteererRegistry};
 use crate::store::RequestStore;
 use crate::store::persistence::PersistHandle;
+use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db};
+
+pub struct EligibleFleet {
+    pub ctx: FleetCtx,
+    pub persist: PersistHandle,
+    pub session_uuid: uuid::Uuid,
+    pub session_db_id: i64,
+    db: TestDbHandle,
+}
+
+impl EligibleFleet {
+    pub async fn new(
+        store: Arc<RwLock<RequestStore>>,
+        llm: OpenRouterClient,
+    ) -> anyhow::Result<Self> {
+        let Some(db) = acquire_ephemeral_db().await? else {
+            anyhow::bail!("MIKE_TEST_ADMIN_URL required");
+        };
+        let persist = db.persist().await?;
+        let (_, session_uuid, session_db_id) = seed_project_and_session(
+            persist.pool(),
+            &format!("/srv/steerer-policy-{}", uuid::Uuid::new_v4()),
+        )
+        .await?;
+        sqlx::query("UPDATE sessions.sessions SET kind = 'interactive', kind_rule = 'entrypoint_cli' WHERE id = $1")
+            .bind(session_db_id)
+            .execute(persist.pool())
+            .await?;
+        crate::session_state::actors::calls::forget(session_db_id);
+        let ctx = make_fleet_ctx(store, Some(persist.clone()), llm);
+        Ok(Self {
+            ctx,
+            persist,
+            session_uuid,
+            session_db_id,
+            db,
+        })
+    }
+
+    pub async fn cleanup(self) -> anyhow::Result<()> {
+        self.persist.pool().close().await;
+        self.db.cleanup().await
+    }
+}
 
 pub async fn seed_project_and_session(
     pool: &sqlx::PgPool,

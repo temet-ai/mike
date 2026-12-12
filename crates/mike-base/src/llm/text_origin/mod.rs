@@ -42,23 +42,40 @@ async fn write(persist: &PersistHandle, request_id: i64, verdict: &Verdict) -> b
     }
 }
 
-async fn with_kind(persist: &PersistHandle, input: &Unmatched) -> Unmatched {
-    let mut input = input.clone();
-    if input.signals.kind.is_none() {
-        input.signals.kind = match persist.stored_kind(input.session_db_id).await {
-            Ok(stored) => stored.map(|stored| stored.kind),
-            Err(error) => {
-                tracing::warn!(%error, session_id = input.session_db_id, "text origin: the session's kind could not be read");
-                None
-            }
-        };
+pub static POLICY: crate::session_state::actors::Policy =
+    crate::session_state::actors::Policy::new(POINT, crate::session_state::actors::PEOPLE)
+        .skipping_ended();
+
+async fn admitted_input(persist: &PersistHandle, input: &Unmatched) -> Option<Unmatched> {
+    use crate::session_state::KindRule;
+    use crate::session_state::actors::{self, Inputs};
+
+    let view = actors::calls::current_view(persist, input.session_db_id).await?;
+    let decision = actors::decide(
+        &view,
+        &POLICY,
+        Inputs::with_cap(actors::cap()),
+        chrono::Utc::now(),
+    );
+    if let Some(reason) = decision.skip() {
+        tracing::debug!(
+            session_id = view.session_id,
+            reason = reason.as_str(),
+            "text origin: left alone"
+        );
+        return None;
     }
-    input
+    if view.kind_ranked_above(KindRule::EntrypointCli.rank()) {
+        return None;
+    }
+    let mut input = input.clone();
+    input.signals.kind = view.kind;
+    Some(input)
 }
 
 pub async fn classify(env: &DecisionEnv, input: &Unmatched) -> Option<Verdict> {
     let decider = env.decider(POINT)?;
-    let input = &with_kind(env.persist(), input).await;
+    let input = &admitted_input(env.persist(), input).await?;
     let asked = decider
         .ask(
             QUESTION_SET,
@@ -92,3 +109,6 @@ pub async fn classify(env: &DecisionEnv, input: &Unmatched) -> Option<Verdict> {
         .await;
     verdict
 }
+
+#[cfg(test)]
+mod admission_tests;

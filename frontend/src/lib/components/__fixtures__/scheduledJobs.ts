@@ -259,6 +259,9 @@ export const ROLE_STATUSES: readonly RoleStatus[] = [
 	'stopped',
 	'holder_down',
 	'held_by_nobody',
+	'lease_expired',
+	'quota_wait',
+	'not_admitted',
 	'retired',
 	'build_predates_state'
 ];

@@ -17,6 +17,7 @@ pub enum Skip {
     OutsideWindow,
     Busy,
     NotLeader,
+    Worker(crate::worker_state::Skip),
     NoClient,
 }
 
@@ -26,6 +27,7 @@ impl Skip {
             Skip::Off => crate::worker_state::Skip::ToggleOff,
             Skip::OutsideWindow => crate::worker_state::Skip::QuietWindow,
             Skip::Busy => crate::worker_state::Skip::Idle,
+            Skip::Worker(reason) => reason,
             Skip::NotLeader => crate::worker_state::Skip::LeaseHeldElsewhere,
             Skip::NoClient => crate::worker_state::Skip::NoClient,
         }

@@ -1,4 +1,5 @@
 pub mod abstention_test;
+pub mod actor_policy_test;
 pub mod command_failed_test;
 pub mod delivery_test;
 pub mod effective_client_test;

@@ -7,6 +7,7 @@ use crate::store::persistence::steering_evaluations::EvaluationVerdict;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Abstention {
+    SessionPolicy(crate::session_state::actors::Skip),
     NoApiKey,
     ShutDown,
     UnknownInvocation,
@@ -33,6 +34,7 @@ pub enum Abstention {
 impl Abstention {
     pub const fn code(self) -> &'static str {
         match self {
+            Self::SessionPolicy(reason) => reason.as_str(),
             Self::NoApiKey => "no_api_key",
             Self::ShutDown => "shut_down",
             Self::UnknownInvocation => "unknown_invocation",
@@ -58,6 +60,7 @@ impl Abstention {
 
     pub const fn explanation(self) -> &'static str {
         match self {
+            Self::SessionPolicy(_) => "not judged: session actor policy declined the call",
             Self::NoApiKey => "not judged: no OpenRouter API key is configured",
             Self::ShutDown => "not judged: the steerer fleet was shutting down",
             Self::UnknownInvocation => "not judged: the steerer has an unknown invocation mode",

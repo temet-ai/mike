@@ -25,12 +25,17 @@ impl SupplyJudge for JevLike {
         self.decides
     }
 
-    async fn judge(&self, _item: &PendingVerdict, _user: &str) -> Result<Answer, JudgeError> {
-        Ok(Answer {
+    async fn judge(
+        &self,
+        _item: &PendingVerdict,
+        _user: &str,
+        _purpose: super::Purpose,
+    ) -> Result<super::Judgment, JudgeError> {
+        Ok(super::Judgment::Label(Answer {
             verdict: self.verdict.to_owned(),
             rationale: "Jev: judged again".to_owned(),
             evidence: String::new(),
-        })
+        }))
     }
 }
 
@@ -109,7 +114,11 @@ async fn supply_verdict_rejudge_replaces_old_question_set_jev_verdicts_only() ->
     };
     let now = Utc::now() + Duration::hours(1);
 
+    let before = f.handle.lessons().supply_history_progress().await?;
+    assert_eq!(before.pending, 1);
     let pass = judge_batch(&f.handle, &judge, now).await;
+    let after = f.handle.lessons().supply_history_progress().await?;
+    assert_eq!((after.pending, after.settled), (0, 1));
 
     assert_eq!(
         (pass.rejudged, pass.failed, pass.database_failed),

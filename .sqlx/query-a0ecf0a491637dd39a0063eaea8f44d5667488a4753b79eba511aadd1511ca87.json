@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions.sessions SET ended_at = now() + interval '1 minute', ended_reason = 'released' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0ecf0a491637dd39a0063eaea8f44d5667488a4753b79eba511aadd1511ca87"
+}

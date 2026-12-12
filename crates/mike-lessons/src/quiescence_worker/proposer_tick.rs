@@ -85,13 +85,10 @@ async fn proposer_pass(ctx: &SweepContext<'_>, toggle_on: bool) -> Result<Value,
         return Err(Skip::Off);
     }
     let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * PROPOSER_EVERY_TICKS);
-    if !ctx
-        .persist
-        .holds_llm_role(LlmRole::LessonProposer, every)
+    ctx.persist
+        .admit_llm_role(LlmRole::LessonProposer, every)
         .await
-    {
-        return Err(Skip::NotLeader);
-    }
+        .map_err(Skip::Worker)?;
     let settings = ProposerSettings::load(ctx.persist).await;
     let Some(llm) = proposer_client(ctx, &settings) else {
         log_no_key();

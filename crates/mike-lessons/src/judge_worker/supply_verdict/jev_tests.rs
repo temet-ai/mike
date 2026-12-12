@@ -3,6 +3,8 @@ use crate::llm::decisions::Answer as JevAnswer;
 
 fn item() -> PendingVerdict {
     PendingVerdict {
+        supplied_at: chrono::Utc::now(),
+        source_revision: String::new(),
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "injected".to_owned(),

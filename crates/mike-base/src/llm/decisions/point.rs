@@ -30,6 +30,7 @@ pub struct Decider {
     pub point: &'static str,
     pub mode: DecisionMode,
     policy: Option<&'static Policy>,
+    actor: &'static str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -84,11 +85,17 @@ impl Decider {
             point,
             mode,
             policy: None,
+            actor: point,
         })
     }
 
     pub fn with_policy(mut self, policy: &'static Policy) -> Self {
         self.policy = Some(policy);
+        self
+    }
+
+    pub fn with_actor(mut self, actor: &'static str) -> Self {
+        self.actor = actor;
         self
     }
 
@@ -104,7 +111,7 @@ impl Decider {
 
     fn client_for(&self, subject: &DecisionSubject) -> OpenRouterClient {
         self.client.with_call_context(
-            LlmCallContext::for_session(subject.session_id, self.point)
+            LlmCallContext::for_session(subject.session_id, self.actor)
                 .with_turn(subject.operator_turn_id),
         )
     }

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT value FROM state.session_memos WHERE session_uuid = $1\n             AND kind = 'verdict_deferred' AND subkey = $2 AND value->>'claim' = $3 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "state.session_memos",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "61db399c9bc6c8e4a3e1f1b4d3602cd82dfbd8110a7809ed1ec9f4b8a4bf821a"
+}

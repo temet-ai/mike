@@ -67,6 +67,49 @@ fn every_subscriber_drains_its_own_set() {
 }
 
 #[test]
+fn retry_keeps_failed_and_concurrent_changes_pending() {
+    let feed = ChangeFeed::new();
+    let dirty = feed.subscribe_sessions(&[RowChangedTable::Requests]);
+    dirty.drain();
+    feed.observe(&request_changed(Some("a")));
+    let failed = dirty.drain();
+    feed.observe(&request_changed(Some("a")));
+    feed.observe(&request_changed(Some("b")));
+    dirty.retry(failed);
+    assert_eq!(dirty.drain().sessions, vec!["a", "b"]);
+}
+
+#[test]
+fn successful_read_preserves_a_new_change_for_the_same_session() {
+    let feed = ChangeFeed::new();
+    let dirty = feed.subscribe_sessions(&[RowChangedTable::Requests]);
+    dirty.drain();
+    feed.observe(&request_changed(Some("a")));
+    let applied = dirty.drain();
+    feed.observe(&request_changed(Some("a")));
+    assert_eq!(applied.sessions, vec!["a"]);
+    assert_eq!(dirty.drain().sessions, vec!["a"]);
+}
+
+#[test]
+fn pending_overflow_and_retry_coalesce_to_a_bounded_full_refresh() {
+    let feed = ChangeFeed::new();
+    let dirty = feed.subscribe_sessions(&[RowChangedTable::Requests]);
+    dirty.drain();
+    for i in 0..super::MAX_TRACKED_SESSIONS {
+        feed.record(RowChangedTable::Requests, Some(&format!("s{i}")));
+    }
+    let failed = dirty.drain();
+    for i in 0..super::MAX_TRACKED_SESSIONS {
+        feed.record(RowChangedTable::Requests, Some(&format!("new{i}")));
+    }
+    dirty.retry(failed);
+    let drained = dirty.drain();
+    assert!(drained.everything);
+    assert!(drained.sessions.len() <= super::MAX_TRACKED_SESSIONS);
+}
+
+#[test]
 fn a_resync_bumps_every_table_and_session_and_asks_for_one_full_pass() {
     let feed = ChangeFeed::new();
     let dirty = feed.subscribe_sessions(&[RowChangedTable::Requests]);

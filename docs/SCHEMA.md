@@ -769,12 +769,36 @@ sessions and rows expired more than an hour ago).
 | `kind` | `TEXT NOT NULL` | `lesson_score`, `steer_debounce`, `verdict_deferred`, `roster_delivered`, `notices_seen`, `agent_lessons_client`, `agent_lessons_proxy`, `wake`, `filter_replay`, `client_take` (#631's), `lesson_decided`, `side_call_backoff` (#634, `20261216063404`) |
 | `subkey` | `TEXT NOT NULL` | Per kind: lesson id, `<steerer_id>:<topic>`, item id, agent type, source kind, take id, `<context_id>:<lesson_id>` (`lesson_decided`), `roster` (`side_call_backoff`), or `''` |
 | `value` | `JSONB NOT NULL` | |
-| `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the deferral's end |
+| `expires_at` | `TIMESTAMPTZ` | `wake` 5 min after the wake, `filter_replay` 1 h after last use, `verdict_deferred` the live item's lookback end (historical progress has no timer expiry) |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 **Indexes:** `idx_state_session_memos_kind_updated` `(kind, updated_at)`;
 `idx_state_session_memos_expires` `(expires_at) WHERE expires_at IS NOT NULL`. The prime reads by the
 primary key's leading `session_uuid`.
+
+`verdict_deferred` keeps one judgment ledger per supplied item: `until`, `failures`,
+`last_error`, `fingerprint`, `rubric`, `source_revision`, `purpose`, `outcome` and a claim token.
+Legacy timestamp-only values remain readable. Claims and their completion use awaited transactions.
+Successful unsure results wait for changed input validity; transport failures use bounded backoff.
+The source-version projection is `memory.supply_judgment_inputs` (`20261231210004`).
+
+### `state.session_work`
+
+The first scoped queue (`20261231210001`) owns one row per session, actor instance and purpose.
+It references the session, input/checkpoint turns, executing machine and boot with real foreign keys.
+Pending and processed generations, due time, retry state, attempts and claim fence survive executor
+replacement. Partial due/expiry indexes select active work; inactive session history does not create
+one task per session. Roster completion and its protected session-goal update share one transaction.
+See [Scoped work](SCOPED_WORK.md) for ownership and extension boundaries.
+
+### `llm.call_admissions`
+
+Consumed attempts (`20261231210003`) record attempt identity, limiter scope, provider, actor,
+subject session, executor and eventual call receipt. The attempt is committed before external I/O.
+An unreceipted attempt still consumes its normal rolling-window capacity. `llm.call_attempts`
+combines admissions and older/unlinked call records without counting a receipted attempt twice.
+Session admission excludes explicitly uncounted history/evaluation actors. Existing spend and
+credit policies remain separate from the hard shared call-count windows.
 
 ### `state.worker_memos`
 
@@ -5251,6 +5275,10 @@ allows.
 Migration `20261114180000_llm_decisions.sql` widens the `role` CHECK (and `llm.daily_spend.role`'s) with `decision`, the role of every call to OpenRouter's Decisions endpoint, widens the `outcome` CHECK with `schema_error` (a reply that did not parse into typed answers, recorded before the error is returned), and adds `response_body JSONB NULL`: for role `decision` the typed answers, or the unparsed reply on a schema error. The full record of each decision is `decisions.records` below.
 
 Migration `20261216063401_llm_calls_actor.sql` (#634) widens the `outcome` CHECK with `refused_session_cap`, a call the client refused because its session had made `session_actors.daily_call_cap` calls in 24 hours (validated by `20261216063403`); `decisions.records.outcome` gains the same value (`20261216063406`, validated by `20261216063407`).
+
+Migrations `20261231210006`–`20261231210007` add and validate `refused_admission` on both
+tables. This records a refusal before provider dispatch when shared admission could not establish
+permission, including an unavailable database. It does not count as an outbound attempt.
 
 **Indexes:**
 - `idx_llm_calls_created_at`: `created_at` (BRIN) — append-only time series

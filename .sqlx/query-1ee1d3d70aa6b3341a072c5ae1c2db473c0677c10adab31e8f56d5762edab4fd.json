@@ -49,10 +49,10 @@
       ]
     },
     "nullable": [
-      true,
-      null,
       false,
-      true
+      null,
+      true,
+      false
     ]
   },
   "hash": "1ee1d3d70aa6b3341a072c5ae1c2db473c0677c10adab31e8f56d5762edab4fd"

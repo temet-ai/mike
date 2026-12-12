@@ -12,6 +12,7 @@ use crate::settings::SettingsOverlay;
 pub mod limits;
 pub mod persist;
 pub mod reservation;
+mod shared;
 pub mod window;
 
 #[cfg(test)]
@@ -158,6 +159,7 @@ impl RefusalCounters {
 }
 
 pub struct CallLimiter {
+    scope: &'static str,
     source: ArcSwap<LimitSource>,
     spend: Mutex<Option<Arc<dyn LlmUsageSink>>>,
     state: Mutex<State>,
@@ -183,6 +185,7 @@ impl CallLimiter {
     pub fn with_limits(limits: LimiterLimits) -> Self {
         let now = Instant::now();
         Self {
+            scope: "global",
             source: ArcSwap::from_pointee(LimitSource::Fixed(limits)),
             spend: Mutex::new(None),
             state: Mutex::new(State {
@@ -206,7 +209,11 @@ impl CallLimiter {
         *self.spend.lock().unwrap_or_else(|e| e.into_inner()) = sink;
     }
 
-    fn limits(&self) -> LimiterLimits {
+    pub(crate) fn scope(&self) -> &'static str {
+        self.scope
+    }
+
+    pub(crate) fn limits(&self) -> LimiterLimits {
         self.source.load().resolve()
     }
 

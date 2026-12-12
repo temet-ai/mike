@@ -4,7 +4,8 @@ use tokio::sync::RwLock;
 
 use super::super::*;
 use super::support::{
-    evaluate_turn_outcome, make_fleet_ctx, make_verifier_steerer, mock_openrouter_returning,
+    EligibleFleet, evaluate_turn_outcome, make_fleet_ctx, make_verifier_steerer,
+    mock_openrouter_returning,
 };
 use crate::store::RequestStore;
 use crate::store::retention::RetentionPolicy;
@@ -21,6 +22,7 @@ fn claim_inputs(text: &str) -> EvalInputs {
 
 fn pattern_verifier(pattern: &str) -> Steerer {
     let mut steerer = make_verifier_steerer();
+    steerer.params.suppress_first_n_turns = 0;
     steerer.invocation = "pattern".to_string();
     steerer.pattern = Some(pattern.to_string());
     steerer
@@ -56,12 +58,12 @@ async fn declined_verdict_is_recorded_with_the_verdict_and_its_abstention() -> a
         r#"{"fires":false,"confidence":0.9,"reason":"the tests ran","nudge":"","checklist":[]}"#;
     let (_mock, llm) = mock_openrouter_returning(verdict).await?;
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let ctx = make_fleet_ctx(store, None, llm);
+    let fixture = EligibleFleet::new(store, llm).await?;
 
     let outcome = evaluate_turn_outcome(
-        &ctx,
+        &fixture.ctx,
         &pattern_verifier(" done"),
-        uuid::Uuid::new_v4().to_string(),
+        fixture.session_uuid.to_string(),
         None,
         claim_inputs("The feature has shipped."),
     )
@@ -72,7 +74,7 @@ async fn declined_verdict_is_recorded_with_the_verdict_and_its_abstention() -> a
         anyhow::anyhow!("the verifier gate must reach the LLM for a shipped claim")
     })?;
     assert_eq!(recorded.reason, "the tests ran");
-    Ok(())
+    fixture.cleanup().await
 }
 
 #[tokio::test]
@@ -81,12 +83,14 @@ async fn low_confidence_candidate_fire_is_recorded_as_an_abstention() -> anyhow:
         r#"{"fires":true,"confidence":0.2,"reason":"unsure","nudge":"check","checklist":[]}"#;
     let (_mock, llm) = mock_openrouter_returning(verdict).await?;
     let store = Arc::new(RwLock::new(RequestStore::new(RetentionPolicy::default())));
-    let ctx = make_fleet_ctx(store, None, llm);
+    let fixture = EligibleFleet::new(store, llm).await?;
+    let mut steerer = make_verifier_steerer();
+    steerer.params.suppress_first_n_turns = 0;
 
     let outcome = evaluate_turn_outcome(
-        &ctx,
-        &make_verifier_steerer(),
-        uuid::Uuid::new_v4().to_string(),
+        &fixture.ctx,
+        &steerer,
+        fixture.session_uuid.to_string(),
         None,
         claim_inputs("all done"),
     )
@@ -96,5 +100,5 @@ async fn low_confidence_candidate_fire_is_recorded_as_an_abstention() -> anyhow:
         outcome.abstention,
         Some(Abstention::ConfidenceBelowThreshold)
     );
-    Ok(())
+    fixture.cleanup().await
 }

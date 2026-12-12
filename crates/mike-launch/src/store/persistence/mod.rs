@@ -7,8 +7,9 @@ pub mod mailbox;
 pub mod project_pin_ttl;
 pub mod questions;
 pub mod roster_side_call;
+pub mod roster_work;
 #[cfg(test)]
-mod roster_side_call_db_tests;
+mod roster_work_tests;
 pub mod seat_memory;
 pub mod session_goals;
 pub mod session_notes;

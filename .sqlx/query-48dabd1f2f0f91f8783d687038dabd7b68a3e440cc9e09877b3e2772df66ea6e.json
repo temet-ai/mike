@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_work\n   SET status = CASE WHEN pending_generation > claimed_generation THEN 'pending'\n                     WHEN attempts >= 8 THEN 'failed' ELSE 'pending' END,\n       due_at = CASE WHEN pending_generation > claimed_generation THEN due_at\n                     ELSE now() + make_interval(secs => LEAST(86400, 1800 * (2 ^ LEAST(6, attempts - 1)))::int) END,\n       attempts = CASE WHEN pending_generation > claimed_generation THEN 0 ELSE attempts END,\n       retry_reason = $5,\n       claim_machine_uuid = NULL, claim_boot_id = NULL, claim_expires_at = NULL,\n       updated_at = now()\n WHERE id = $1 AND fence = $2\n   AND claim_machine_uuid = $3 AND claim_boot_id = $4 AND status = 'running'\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "48dabd1f2f0f91f8783d687038dabd7b68a3e440cc9e09877b3e2772df66ea6e"
+}

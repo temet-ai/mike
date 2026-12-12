@@ -50,7 +50,7 @@ pub const SESSION_ACTORS: &[&str] = &[
     "eval",
 ];
 
-pub const UNCOUNTED_ACTORS: &[&str] = &["rejudge", "eval"];
+pub const UNCOUNTED_ACTORS: &[&str] = &["rejudge", "eval", "supply_verdict_history"];
 
 pub const UNATTENDED_FIGURE_ACTORS: &[&str] = &[
     "session_judge",

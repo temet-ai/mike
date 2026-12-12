@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source_revision AS \"source_revision!\"\n  FROM memory.supply_judgment_inputs\n WHERE supplied_item_id = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_revision!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supply_judgment_inputs",
+            "name": "source_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "423ae0091bcc72f17de45c9f19093a2881940abae31d2c6e0d75bc28e4971773"
+}

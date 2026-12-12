@@ -41,40 +41,6 @@ pub struct RecentTurn {
 }
 
 impl crate::store::persistence::launch_repo::LaunchDb<'_> {
-    pub async fn roster_candidates(
-        self,
-        window: RosterWindow,
-    ) -> Result<Vec<RosterCandidate>, PersistError> {
-        let kinds: Vec<String> = window
-            .kinds
-            .iter()
-            .map(|kind| kind.as_str().to_owned())
-            .collect();
-        let rows = sqlx::query_file!(
-            "src/store/persistence/roster_candidates.sql",
-            window.lookback_hours,
-            window.settle_secs,
-            window.min_gap_minutes,
-            window.limit,
-            &kinds,
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| RosterCandidate {
-                session_id: r.session_id,
-                session_uuid: r.session_uuid,
-                title: r.title,
-                last_closed_at: r.last_closed_at,
-                goal: r.goal,
-                next_steps: r.next_steps,
-                display_name: r.display_name,
-                goal_source: r.goal_source,
-            })
-            .collect())
-    }
-
     pub async fn roster_recent_turns(
         self,
         session_id: i64,

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.operator_turns SET final_assistant_text = final_assistant_text WHERE session_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d6a7fe194e0cdbe09ccf5d716a6a9d677cff4ee82fb6d8859cc15c3f21fb657"
+}

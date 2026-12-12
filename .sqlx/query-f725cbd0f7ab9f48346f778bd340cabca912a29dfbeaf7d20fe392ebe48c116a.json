@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (\n    (SELECT count(*) FROM llm.call_admissions\n      WHERE side_call_fallback AND created_at > now() - interval '1 hour')\n    +\n    (SELECT count(*) FROM state.llm_links l\n      CROSS JOIN LATERAL unnest(l.recent_calls) AS call(at)\n      WHERE l.link = 'side_call_fallback' AND call.at > now() - interval '1 hour')\n)::bigint AS \"calls!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calls!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f725cbd0f7ab9f48346f778bd340cabca912a29dfbeaf7d20fe392ebe48c116a"
+}

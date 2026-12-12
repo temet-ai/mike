@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT role AS \"role!\",\n       count(*) FILTER (WHERE created_at > now() - make_interval(secs => $2::double precision)) AS \"rate!\",\n       count(*) FILTER (WHERE created_at > now() - make_interval(secs => $4::double precision)) AS \"ceiling!\"\n  FROM llm.call_attempts\n WHERE limiter_scope = $1\n   AND created_at > now() - make_interval(secs => $3::double precision)\n GROUP BY role\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "llm.call_attempts",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rate!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ceiling!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "adee8545e73b446b07c8eb7fb23663b57663fc777da7a25ac7f7aafea481de1a"
+}

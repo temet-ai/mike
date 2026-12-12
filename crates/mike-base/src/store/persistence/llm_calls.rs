@@ -146,12 +146,19 @@ impl PersistHandle {
     }
 
     pub async fn insert_llm_call(&self, call: LlmCallInsert<'_>) -> Result<i64, PersistError> {
+        crate::metrics::time_db("insert_llm_call", self.insert_llm_call_on(&self.pool, call)).await
+    }
+
+    pub(super) async fn insert_llm_call_on<'e, E: sqlx::PgExecutor<'e>>(
+        &self,
+        executor: E,
+        call: LlmCallInsert<'_>,
+    ) -> Result<i64, PersistError> {
         let machine_uuid = self.host_machine();
         let boot_id = crate::mike_state::boot::current_boot();
         let settings_version = self.in_force().and_then(|in_force| in_force.version());
-        crate::metrics::time_db("insert_llm_call", async move {
-            let id: i64 = sqlx::query_scalar(
-                r#"INSERT INTO llm.calls
+        let id: i64 = sqlx::query_scalar(
+            r#"INSERT INTO llm.calls
                        (role, model, generation_id, prompt_tokens, completion_tokens,
                         reasoning_tokens, cached_tokens, cost_usd, latency_ms, outcome,
                         http_status, session_id, steerer_id, operator_turn_id, request_body,
@@ -159,32 +166,30 @@ impl PersistHandle {
                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                            $17, $18, $19, $20)
                    RETURNING id"#,
-            )
-            .bind(call.role)
-            .bind(call.model)
-            .bind(call.generation_id)
-            .bind(call.prompt_tokens)
-            .bind(call.completion_tokens)
-            .bind(call.reasoning_tokens)
-            .bind(call.cached_tokens)
-            .bind(call.cost_usd)
-            .bind(call.latency_ms)
-            .bind(call.outcome)
-            .bind(call.http_status)
-            .bind(call.session_id)
-            .bind(call.steerer_id)
-            .bind(call.operator_turn_id)
-            .bind(call.request_body)
-            .bind(machine_uuid)
-            .bind(call.response_body)
-            .bind(call.actor)
-            .bind(boot_id)
-            .bind(settings_version)
-            .fetch_one(&self.pool)
-            .await?;
-            Ok(id)
-        })
-        .await
+        )
+        .bind(call.role)
+        .bind(call.model)
+        .bind(call.generation_id)
+        .bind(call.prompt_tokens)
+        .bind(call.completion_tokens)
+        .bind(call.reasoning_tokens)
+        .bind(call.cached_tokens)
+        .bind(call.cost_usd)
+        .bind(call.latency_ms)
+        .bind(call.outcome)
+        .bind(call.http_status)
+        .bind(call.session_id)
+        .bind(call.steerer_id)
+        .bind(call.operator_turn_id)
+        .bind(call.request_body)
+        .bind(machine_uuid)
+        .bind(call.response_body)
+        .bind(call.actor)
+        .bind(boot_id)
+        .bind(settings_version)
+        .fetch_one(executor)
+        .await?;
+        Ok(id)
     }
 
     pub async fn sum_todays_llm_spend_usd(&self) -> Result<f64, PersistError> {
