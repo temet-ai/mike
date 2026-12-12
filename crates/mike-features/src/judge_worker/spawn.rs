@@ -220,12 +220,12 @@ async fn tick_then_wait_out_defer(
         log_shutdown_signalled();
         return ControlFlow::Break(());
     }
-    if !ctx
+    if let Err(reason) = ctx
         .persist
-        .holds_llm_role(crate::llm::LlmRole::JudgeWorker, ctx.interval())
+        .admit_llm_role(crate::llm::LlmRole::JudgeWorker, ctx.interval())
         .await
     {
-        record.skipped(Skip::LeaseHeldElsewhere);
+        record.skipped(reason);
         return ControlFlow::Continue(());
     }
     record.started();

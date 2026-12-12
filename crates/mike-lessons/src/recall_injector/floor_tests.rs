@@ -9,7 +9,9 @@ use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
 use crate::proxy::remote_control::ReplyStreams;
 use crate::proxy::remote_control::inject::PushDeps;
-use crate::reminders::supply_floor::rows_tests::{asked_bodies, reply, stub};
+use crate::reminders::supply_floor::rows_tests::{
+    asked_bodies, ready_session_in_project, reply, stub, wait_background,
+};
 use crate::settings::SettingsOverlay;
 use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
@@ -34,6 +36,7 @@ fn push_deps() -> PushDeps {
 struct Seeded {
     project_id: i64,
     ids: [i64; 2],
+    session: String,
 }
 
 async fn seed(persist: &PersistHandle) -> anyhow::Result<Seeded> {
@@ -56,7 +59,12 @@ async fn seed(persist: &PersistHandle) -> anyhow::Result<Seeded> {
             .await?;
         *slot = row.id;
     }
-    Ok(Seeded { project_id, ids })
+    let session = ready_session_in_project(persist, project_id).await?;
+    Ok(Seeded {
+        project_id,
+        ids,
+        session,
+    })
 }
 
 fn env(persist: &PersistHandle, server: &wiremock::MockServer) -> anyhow::Result<DecisionEnv> {
@@ -76,7 +84,7 @@ fn env(persist: &PersistHandle, server: &wiremock::MockServer) -> anyhow::Result
 
 async fn recalled(
     persist: &PersistHandle,
-    project_id: i64,
+    seeded: &Seeded,
     decisions: Option<&DecisionEnv>,
 ) -> anyhow::Result<RecallOutcome> {
     let raw = serde_json::to_vec(&json!({
@@ -94,11 +102,11 @@ async fn recalled(
     Ok(apply_recall_injection_with(
         RecallInjectionRequest {
             raw: &raw,
-            project_id: Some(project_id),
+            project_id: Some(seeded.project_id),
             persist: &persist,
             cfg: &cfg,
             request_id: RequestId::next(),
-            session_id: &uuid::Uuid::new_v4().to_string(),
+            session_id: &seeded.session,
             push_deps: &push_deps(),
         },
         decisions,
@@ -123,7 +131,7 @@ async fn recall_with_the_point_off_injects_every_lesson() -> anyhow::Result<()> 
     };
     let persist = db.persist().await?;
     let seeded = seed(&persist).await?;
-    let text = injected_text(recalled(&persist, seeded.project_id, None).await?)?;
+    let text = injected_text(recalled(&persist, &seeded, None).await?)?;
     assert!(text.contains(FIRST) && text.contains(SECOND));
     persist.pool().close().await;
     db.cleanup().await
@@ -139,7 +147,12 @@ async fn recall_with_the_point_on_injects_only_lessons_at_the_floor() -> anyhow:
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.9), (second, 0.1)])).await;
     let env = env(&persist, &server)?;
-    let text = injected_text(recalled(&persist, seeded.project_id, Some(&env)).await?)?;
+    assert!(matches!(
+        recalled(&persist, &seeded, Some(&env)).await?,
+        RecallOutcome::Declined("recall_lessons_below_floor")
+    ));
+    wait_background(&seeded.session).await?;
+    let text = injected_text(recalled(&persist, &seeded, Some(&env)).await?)?;
     assert!(text.contains(FIRST) && !text.contains(SECOND));
     let bodies = asked_bodies(&server).await;
     assert_eq!(bodies.len(), 1);
@@ -158,11 +171,17 @@ async fn recall_with_every_lesson_below_the_floor_declines() -> anyhow::Result<(
     let [first, second] = seeded.ids;
     let server = stub(200, reply(&[(first, 0.1), (second, 0.2)])).await;
     let env = env(&persist, &server)?;
-    let outcome = recalled(&persist, seeded.project_id, Some(&env)).await?;
+    assert!(matches!(
+        recalled(&persist, &seeded, Some(&env)).await?,
+        RecallOutcome::Declined("recall_lessons_below_floor")
+    ));
+    wait_background(&seeded.session).await?;
+    let outcome = recalled(&persist, &seeded, Some(&env)).await?;
     assert!(matches!(
         outcome,
         RecallOutcome::Declined("recall_lessons_below_floor")
     ));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -176,8 +195,14 @@ async fn recall_with_a_failing_call_injects_every_lesson() -> anyhow::Result<()>
     let seeded = seed(&persist).await?;
     let server = stub(500, json!({})).await;
     let env = env(&persist, &server)?;
-    let text = injected_text(recalled(&persist, seeded.project_id, Some(&env)).await?)?;
+    assert!(matches!(
+        recalled(&persist, &seeded, Some(&env)).await?,
+        RecallOutcome::Declined("recall_lessons_below_floor")
+    ));
+    wait_background(&seeded.session).await?;
+    let text = injected_text(recalled(&persist, &seeded, Some(&env)).await?)?;
     assert!(text.contains(FIRST) && text.contains(SECOND));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }

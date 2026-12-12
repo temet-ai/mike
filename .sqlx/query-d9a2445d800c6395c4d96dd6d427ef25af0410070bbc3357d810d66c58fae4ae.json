@@ -1,0 +1,214 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH pending AS (\n    SELECT i.id, i.supplied_at\n      FROM memory.supplied_items i\n     WHERE i.supplied_at >= $2\n       AND i.supplied_at < $3\n       AND i.item_kind <> 'topic'\n),\neligible AS (\n    SELECT p.id, p.supplied_at, i.item_kind, i.route,\n           row_number() OVER (\n               PARTITION BY ot.id, i.session_id, coalesce(i.card_hash, 'item:' || i.id::text)\n               ORDER BY p.supplied_at, p.id) AS copy\n      FROM pending p\n      JOIN memory.supplied_items i ON i.id = p.id\n      JOIN requests.requests r ON r.id = i.request_id\n      JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n      JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n      JOIN sessions.sessions s ON s.id = i.session_id\n      JOIN sessions.session_lifecycle l ON l.session_id = i.session_id\n      LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n      LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid\n            AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text\n      JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n      LEFT JOIN memory.supplied_item_verdicts old ON old.supplied_item_id = i.id\n     WHERE ($6::text IS NULL OR m.value IS NULL OR (\n           CASE WHEN jsonb_typeof(m.value) = 'string'\n                THEN (m.value #>> '{}')::timestamptz <= $7\n                ELSE coalesce((m.value->>'until')::timestamptz <= $7, true)\n           END\n           AND coalesce((m.value->>'failures')::int, 0) < 8\n           AND (m.value->>'outcome' IS DISTINCT FROM 'unsure'\n                OR m.value->>'rubric' IS DISTINCT FROM $6\n                OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n       AND old.hand_verdict IS NULL\n       AND (old.supplied_item_id IS NULL OR\n            (m.value->>'purpose' = 'live' AND\n             (m.value->>'outcome' IS DISTINCT FROM 'settled'\n              OR m.value->>'rubric' IS DISTINCT FROM $6\n              OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))\n       AND ot.closed_at IS NOT NULL\n       AND ot.closed_at < $3\n       AND f.next_state <> 'pending'\n       AND NOT EXISTS (\n           SELECT 1 FROM memory.operator_turns st\n            WHERE st.id = ANY(f.reply_window_segment_ids)\n              AND (st.closed_at IS NULL OR st.closed_at >= $3))\n       AND coalesce(s.kind, 'unknown') = ANY($4::text[])\n       AND (l.last_active_at IS NULL OR l.last_active_at >= $5)\n       AND NOT EXISTS (\n           SELECT 1\n             FROM memory.supplied_items judged\n             JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = judged.id\n             JOIN requests.requests jr ON jr.id = judged.request_id\n            WHERE i.card_hash IS NOT NULL\n              AND judged.id <> i.id\n              AND judged.session_id = i.session_id\n              AND judged.card_hash = i.card_hash\n              AND jr.operator_turn_id = ot.id)\n),\nready AS (\n    SELECT e.id, e.supplied_at,\n           row_number() OVER (\n               PARTITION BY e.item_kind, e.route\n               ORDER BY e.supplied_at DESC, e.id DESC) AS from_newest\n      FROM eligible e\n     WHERE e.copy = 1\n),\nchosen AS (\n    SELECT id FROM ready\n     ORDER BY from_newest, supplied_at DESC, id DESC\n     LIMIT $1::bigint\n)\nSELECT i.id AS \"id!\", i.supplied_at AS \"supplied_at!\",\n       rev.source_revision AS \"source_revision!\", i.item_kind AS \"item_kind!\", i.route AS \"route!\",\n       i.item_text AS \"item_text!\", i.session_id AS \"session_id!\",\n       s.session_uuid AS \"session_uuid!\", ot.id AS \"turn_id!\",\n       ot.user_prompt AS \"user_prompt?\", ot.final_assistant_text AS \"final_assistant_text?\",\n       ot.tools_used AS \"tools_used?\", ot.files_touched AS \"files_touched?\",\n       ot.reaction AS \"reaction?\", nxt.human_prompt AS \"next_message?\",\n       f.reply_window_segment_ids AS \"span_turn_ids!\"\n  FROM chosen c\n  JOIN memory.supplied_items i ON i.id = c.id\n  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n  JOIN memory.turn_facts f ON f.operator_turn_id = ot.id\n  LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id\n ORDER BY i.supplied_at, i.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "supplied_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "supplied_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source_revision!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supply_judgment_inputs",
+            "name": "source_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "item_kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "item_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "route!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "route"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "item_text!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "item_text"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.supplied_items",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "turn_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "user_prompt?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "user_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "final_assistant_text?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "final_assistant_text"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "tools_used?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "tools_used"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "files_touched?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "files_touched"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "reaction?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "reaction"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "next_message?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests.requests",
+            "name": "human_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "span_turn_ids!",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "reply_window_segment_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz",
+        "Timestamptz",
+        "TextArray",
+        "Timestamptz",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d9a2445d800c6395c4d96dd6d427ef25af0410070bbc3357d810d66c58fae4ae"
+}

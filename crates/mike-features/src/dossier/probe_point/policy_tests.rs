@@ -7,11 +7,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::questions::key;
 use super::state::{Candidate, Reason};
 use super::{fill, verdict};
-use crate::actor_test_support::{remember_view, view};
 use crate::llm::OpenRouterClient;
 use crate::llm::decisions::env::DecisionEnv;
-use crate::session_state::actors::SessionView;
-use crate::session_state::{KindRule, SessionKind};
 use crate::settings::SettingsOverlay;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
 
@@ -34,15 +31,20 @@ async fn probe_skips_session_with_known_kind() -> anyhow::Result<()> {
     let persist = db.persist().await?;
     let known = 987_654_201;
     let open = 987_654_202;
-    remember_view(SessionView {
-        kind_rule: Some(KindRule::Path),
-        ..view(known, SessionKind::Print)
-    });
-    remember_view(SessionView {
-        kind: None,
-        kind_rule: None,
-        ..view(open, SessionKind::Unknown)
-    });
+    sqlx::query(
+        "INSERT INTO sessions.sessions
+             (id, session_uuid, project_id, kind, kind_rule, first_seen, last_seen)
+         OVERRIDING SYSTEM VALUE VALUES
+             ($1, $3, $5, 'print', 'path', now(), now()),
+             ($2, $4, $5, NULL, NULL, now(), now())",
+    )
+    .bind(known)
+    .bind(open)
+    .bind(uuid::Uuid::new_v4())
+    .bind(uuid::Uuid::new_v4())
+    .bind(persist.sentinel_project_id().await?)
+    .execute(persist.pool())
+    .await?;
     let server = MockServer::start().await;
     let reply = json!({
         "model": "typesafe/jev-1.14",

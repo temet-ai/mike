@@ -125,12 +125,12 @@ impl SessionJudgeWorkerDeps {
         record: &WorkerRecord,
     ) {
         let poll = Duration::from_secs(config.poll_interval_secs.max(1));
-        if !self
+        if let Err(reason) = self
             .persist
-            .holds_llm_role(LlmRole::SessionJudge, poll)
+            .admit_llm_role(LlmRole::SessionJudge, poll)
             .await
         {
-            record.skipped(Skip::LeaseHeldElsewhere);
+            record.skipped(reason);
             return;
         }
         record.started();

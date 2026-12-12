@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_work SET due_at = now() - interval '1 minute' WHERE session_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49f0b352cb0559a6bca7c3208f747246d0a682fa87293f3403c9237cf8ee458c"
+}

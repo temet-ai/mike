@@ -338,7 +338,7 @@ async fn call_and_decide(
 }
 
 async fn run(turn: &GuardTurn<'_>) -> GuardOutcome {
-    if !turn.toggle_on || super::actor_gate::leaves_alone(turn) {
+    if !turn.toggle_on || super::actor_gate::leaves_alone(turn).await {
         return GuardOutcome::quiet(GuardStep::Continue);
     }
     let asked = asked_questions(turn).await;

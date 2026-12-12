@@ -66,10 +66,10 @@ fn closed_gate_with_judging_on_and_the_lease_held_opens_whatever_the_hour_or_tra
     let passes_per_day = 86_400 / i64::try_from(super::TICK_INTERVAL.as_secs())?;
     let busy_day_supplies = 1_076;
     anyhow::ensure!(
-        super::BATCH * passes_per_day >= 2 * busy_day_supplies,
+        super::LIVE_BATCH_LIMIT * passes_per_day >= 2 * busy_day_supplies,
         "{} passes of {} cannot keep up with {busy_day_supplies} supplies a day",
         passes_per_day,
-        super::BATCH
+        super::LIVE_BATCH_LIMIT
     );
     Ok(())
 }

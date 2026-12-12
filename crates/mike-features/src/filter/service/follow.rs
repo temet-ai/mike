@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 use super::FilterService;
 use crate::change_feed::ChangeFeed;
 use crate::store::persistence::project_state::refresh::{
-    FILTER_RULES, follow_generation, generation_subscription,
+    follow_generation, generation_subscription,
 };
 
 impl FilterService {
@@ -17,15 +17,19 @@ impl FilterService {
     ) -> JoinHandle<()> {
         let service = Arc::clone(self);
         let dirty = generation_subscription(&feed);
+        let persist = self.persist.clone();
         tokio::spawn(async move {
-            follow_generation(feed, dirty, FILTER_RULES, shutdown, || {
-                let service = Arc::clone(&service);
-                async move {
-                    if let Err(error) = service.reload_from_db().await {
-                        tracing::warn!(%error, "filter rules: reload after a change in the database failed");
-                    }
-                }
-            })
+            follow_generation(
+                persist,
+                feed,
+                dirty,
+                service.initial_checkpoint,
+                shutdown,
+                || {
+                    let service = Arc::clone(&service);
+                    async move { service.reload_from_db().await }
+                },
+            )
             .await;
         })
     }

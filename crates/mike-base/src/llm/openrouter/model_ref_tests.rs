@@ -120,6 +120,9 @@ async fn openrouter_model_without_a_key_is_refused_before_any_call_and_names_mod
     assert!(message.contains("OpenRouter"), "{message}");
     server.verify().await;
     assert!(sink.recorded().is_empty());
+    let capacity = client.inner.limiter.snapshot();
+    assert_eq!(capacity.calls_this_minute, 0);
+    assert_eq!(capacity.calls_in_ceiling_window, 0);
     Ok(())
 }
 

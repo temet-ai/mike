@@ -19,16 +19,21 @@ impl SupplyJudge for CountingJudge {
         "counting-judge"
     }
 
-    async fn judge(&self, _item: &PendingVerdict, _user: &str) -> Result<Answer, JudgeError> {
+    async fn judge(
+        &self,
+        _item: &PendingVerdict,
+        _user: &str,
+        _purpose: super::Purpose,
+    ) -> Result<super::Judgment, JudgeError> {
         *self
             .asked
             .lock()
             .map_err(|_| JudgeError::Failed("poisoned".to_owned()))? += 1;
-        Ok(Answer {
+        Ok(super::Judgment::Label(Answer {
             verdict: "used".to_owned(),
             rationale: "judged".to_owned(),
             evidence: String::new(),
-        })
+        }))
     }
 }
 

@@ -51,7 +51,18 @@ impl OpenRouterClient {
 
         let generation_id = payload.get("id").and_then(Value::as_str).map(str::to_owned);
         let usage = extract_usage(&payload);
-        let result: T = parse_content(&payload)?;
+        let result: T = parse_content(&payload).inspect_err(|error| {
+            self.record_error_if_known(
+                error,
+                RecordFields {
+                    usage: Some(&usage),
+                    generation_id: generation_id.as_deref(),
+                    http_status: None,
+                    latency: started.elapsed(),
+                    request_body: Some(sent_body),
+                },
+            )
+        })?;
         let call_usage = CallUsage {
             generation_id: generation_id.clone(),
             cost_usd: usage.cost_usd,

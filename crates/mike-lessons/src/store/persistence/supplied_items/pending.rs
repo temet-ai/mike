@@ -1,11 +1,13 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{NewVerdict, PendingSessions, PendingVerdict};
+use super::{PendingSessions, PendingVerdict};
 use crate::store::persistence::PersistError;
 
 struct PendingRow {
     id: i64,
+    supplied_at: DateTime<Utc>,
+    source_revision: String,
     item_kind: String,
     route: String,
     item_text: String,
@@ -36,7 +38,9 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             supplied_since,
             closed_before,
             &sessions.kinds,
-            sessions.active_since
+            sessions.active_since,
+            sessions.judgment_rubric.as_deref(),
+            sessions.now,
         )
         .fetch_all(self.pool())
         .await?;
@@ -47,35 +51,20 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         self,
         limit: i64,
         question_set: &str,
+        rubric: &str,
+        now: DateTime<Utc>,
     ) -> Result<Vec<PendingVerdict>, PersistError> {
         let rows = sqlx::query_file_as!(
             PendingRow,
             "src/store/persistence/supplied_items/rejudge_candidates.sql",
             limit,
-            question_set
+            question_set,
+            rubric,
+            now,
         )
         .fetch_all(self.pool())
         .await?;
         self.pending_of(rows).await
-    }
-
-    pub async fn replace_supply_verdict(
-        self,
-        verdict: &NewVerdict<'_>,
-    ) -> Result<bool, PersistError> {
-        let done = sqlx::query_file!(
-            "src/store/persistence/supplied_items/replace_verdict.sql",
-            verdict.item_id,
-            verdict.verdict,
-            verdict.rationale,
-            verdict.evidence,
-            verdict.model,
-            verdict.input_text,
-            verdict.question_set
-        )
-        .execute(self.pool())
-        .await?;
-        Ok(done.rows_affected() == 1)
     }
 
     async fn pending_of(self, rows: Vec<PendingRow>) -> Result<Vec<PendingVerdict>, PersistError> {
@@ -93,6 +82,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
                 supplied_tool_calls: spans.calls_of(r.turn_id),
                 span: spans.span(&r.span_turn_ids),
                 item_id: r.id,
+                supplied_at: r.supplied_at,
+                source_revision: r.source_revision,
                 item_kind: r.item_kind,
                 route: r.route,
                 item_text: r.item_text,

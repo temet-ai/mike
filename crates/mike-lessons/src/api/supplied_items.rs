@@ -127,7 +127,19 @@ pub async fn supply_figures(
     let days = query.days.unwrap_or(7).clamp(1, MAX_DAYS);
     let since = Utc::now() - Duration::days(days);
     match persist.lessons().supply_figures(since).await {
-        Ok(rows) => Json(figures_answer(since, days, &rows)).into_response(),
+        Ok(rows) => match persist.lessons().supply_history_progress().await {
+            Ok(history) => {
+                let mut answer = figures_answer(since, days, &rows);
+                answer["historical_migration"] = json!({
+                    "question_set": crate::judge_worker::supply_verdict::jev::QUESTION_SET,
+                    "counts": history,
+                    "batch_limit": crate::judge_worker::supply_verdict::HISTORY_BATCH_LIMIT,
+                    "live_batch_limit": crate::judge_worker::supply_verdict::LIVE_BATCH_LIMIT,
+                });
+                Json(answer).into_response()
+            }
+            Err(error) => failed(error),
+        },
         Err(error) => failed(error),
     }
 }
@@ -144,6 +156,9 @@ pub fn figures_answer(since: DateTime<Utc>, days: i64, rows: &[SupplyFigure]) ->
             "supplied": sum(|r| r.supplied),
             "bytes": sum(|r| r.bytes),
             "judged": judged,
+            "failing": sum(|r| r.failing),
+            "unresolved": sum(|r| r.unresolved),
+            "historical_pending": sum(|r| r.historical_pending),
             "used": sum(|r| r.used),
             "corrected_anyway": sum(|r| r.corrected_anyway),
             "ignored": ignored,

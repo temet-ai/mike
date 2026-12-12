@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pending_generation, processed_generation, status, attempts, retry_reason, due_at\n               FROM state.session_work WHERE session_id = $1 AND actor_kind = 'roster_side_call'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "pending_generation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "processed_generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "processed_generation"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "retry_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "retry_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "due_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "017c168329f4ec488d714a9b0ca4b91cc8aa7a9e6880187f6a8002dafc1a0951"
+}

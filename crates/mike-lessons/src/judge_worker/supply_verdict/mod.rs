@@ -2,7 +2,10 @@ use crate::store::persistence::lessons_repo::LessonsPersist as _;
 #[cfg(test)]
 #[path = "actor_tests.rs"]
 mod actor_tests;
+#[cfg(test)]
+mod completion_tests;
 mod deferred;
+mod evaluation;
 pub mod jev;
 pub mod prompt;
 #[cfg(test)]
@@ -10,6 +13,8 @@ mod prompt_settings_tests;
 mod rejudge;
 #[cfg(test)]
 mod rejudge_tests;
+#[cfg(test)]
+mod retry_tests;
 pub mod span_text;
 #[cfg(test)]
 mod span_text_tests;
@@ -35,10 +40,12 @@ use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::settings::memory_prompts::text_from_rows;
 use crate::state::AppState;
 use crate::store::persistence::PersistHandle;
-use crate::store::persistence::supplied_items::{NewVerdict, PendingSessions, PendingVerdict};
+use crate::store::persistence::supplied_items::{PendingSessions, PendingVerdict};
 use crate::worker_state::{Cadence, DueReason, Ran, WorkerSpec, find_or_open};
+pub use evaluation::Purpose;
+use evaluation::{Judged, Write, judge_one};
 pub use prompt::SYSTEM as SYSTEM_PROMPT;
-use prompt::{Answer, SYSTEM, schema, user_message, valid};
+use prompt::{Answer, SYSTEM, schema};
 
 pub static POLICY: Policy = Policy::new("supply_verdict", PEOPLE_AND_SEATS).within(DAY);
 
@@ -59,13 +66,12 @@ pub fn seed_from_newest_verdict(
         persist.pool(),
     ))
 }
-const BATCH: i64 = 25;
+pub const LIVE_BATCH_LIMIT: i64 = 25;
+pub const HISTORY_BATCH_LIMIT: i64 = 5;
 const LOOKBACK_DAYS: i64 = 14;
 const SETTLE_MINUTES: i64 = 30;
 const DEFER_HOURS: i64 = 2;
 const STANDING_LOOKBACK_DAYS: i64 = 3;
-/// How far back past the last covered window each standing pass re-reads, so a turn whose
-/// embeddings land a little after its window passed is still matched.
 const STANDING_OVERLAP_MINUTES: i64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,13 +87,20 @@ pub struct Pass {
     pub judged: usize,
     pub rejudged: usize,
     pub failed: usize,
+    pub unresolved: usize,
+    pub historical_unresolved: usize,
+    pub skipped: usize,
     pub database_failed: bool,
     pub rate_limited: bool,
 }
 
 impl Pass {
     pub fn is_empty(&self) -> bool {
-        self.judged == 0 && self.rejudged == 0 && self.failed == 0
+        self.judged == 0
+            && self.rejudged == 0
+            && self.failed == 0
+            && self.unresolved == 0
+            && self.historical_unresolved == 0
     }
 
     pub fn counts(&self) -> Value {
@@ -95,6 +108,9 @@ impl Pass {
             "judged": self.judged,
             "rejudged": self.rejudged,
             "failed": self.failed,
+            "unresolved": self.unresolved,
+            "historical_unresolved": self.historical_unresolved,
+            "skipped": self.skipped,
             "database_failed": self.database_failed,
             "rate_limited": self.rate_limited,
         })
@@ -125,8 +141,17 @@ impl From<LlmError> for JudgeError {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Judgment {
+    Label(Answer),
+    Unsure,
+}
+
 pub trait SupplyJudge {
     fn model(&self) -> &str;
+    fn rubric(&self) -> String {
+        self.question_set().unwrap_or(self.model()).to_owned()
+    }
     fn question_set(&self) -> Option<&str> {
         None
     }
@@ -137,7 +162,8 @@ pub trait SupplyJudge {
         &self,
         item: &PendingVerdict,
         user: &str,
-    ) -> impl Future<Output = Result<Answer, JudgeError>> + Send;
+        purpose: Purpose,
+    ) -> impl Future<Output = Result<Judgment, JudgeError>> + Send;
 }
 
 struct ModelJudge {
@@ -151,12 +177,23 @@ impl SupplyJudge for ModelJudge {
         &self.model
     }
 
-    async fn judge(&self, item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
+    fn rubric(&self) -> String {
+        evaluation::fingerprint(&format!("{}\n{}", self.model, self.system))
+    }
+
+    async fn judge(
+        &self,
+        item: &PendingVerdict,
+        user: &str,
+        purpose: Purpose,
+    ) -> Result<Judgment, JudgeError> {
         let llm = self.llm.with_call_context(
-            LlmCallContext::for_session(Some(item.session_id), POLICY.actor)
+            LlmCallContext::for_session(Some(item.session_id), purpose.actor())
                 .with_turn(Some(item.turn_id)),
         );
-        Ok(llm.verdict::<Answer>(&self.system, user, schema()).await?)
+        Ok(Judgment::Label(
+            llm.verdict::<Answer>(&self.system, user, schema()).await?,
+        ))
     }
 }
 
@@ -284,21 +321,6 @@ fn client(state: &AppState, model: &str) -> Option<OpenRouterClient> {
     crate::llm::key::effective_client(&base, &state.steerer_openrouter_key)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Write {
-    New,
-    Replace,
-}
-
-enum Judged {
-    Stored,
-    Failed,
-    RateLimited,
-}
-
-/// The closed-at window a standing pass reads: only turns closed since the last pass that
-/// succeeded (less a short overlap), never more than `STANDING_LOOKBACK_DAYS`. Without a
-/// covered bound, or with one that is not behind `now`, it reads the whole lookback.
 pub(super) fn standing_window(
     now: DateTime<Utc>,
     covered: Option<DateTime<Utc>>,
@@ -329,34 +351,21 @@ async fn attach_standing(persist: &PersistHandle, now: DateTime<Utc>) {
 
 async fn ready_items(
     persist: &PersistHandle,
+    judge: &impl SupplyJudge,
     now: DateTime<Utc>,
 ) -> Result<Vec<PendingVerdict>, crate::store::persistence::PersistError> {
-    let mut reloaded = deferred::Reloaded::default();
-    let mut limit = BATCH;
-    let sessions = PendingSessions::of(POLICY.kinds, now - policy_window());
-    loop {
-        let items = persist
-            .lessons()
-            .supplied_items_pending_verdict(
-                limit,
-                now - chrono::Duration::days(LOOKBACK_DAYS),
-                now - chrono::Duration::minutes(SETTLE_MINUTES),
-                &sessions,
-            )
-            .await?;
-        let listed = items.len();
-        let ready = deferred::ready(items, &mut reloaded, now, BATCH).await;
-        let full = ready.items.len() >= usize::try_from(BATCH).unwrap_or(usize::MAX);
-        if limit > BATCH
-            || ready.skipped == 0
-            || full
-            || listed < usize::try_from(limit).unwrap_or(0)
-        {
-            return Ok(screened(persist, ready.items).await);
-        }
-        limit =
-            BATCH.saturating_add(i64::try_from(ready.skipped.saturating_mul(2)).unwrap_or(BATCH));
-    }
+    let sessions =
+        PendingSessions::of(POLICY.kinds, now - policy_window()).for_judgment(judge.rubric(), now);
+    let items = persist
+        .lessons()
+        .supplied_items_pending_verdict(
+            LIVE_BATCH_LIMIT,
+            now - chrono::Duration::days(LOOKBACK_DAYS),
+            now - chrono::Duration::minutes(SETTLE_MINUTES),
+            &sessions,
+        )
+        .await?;
+    Ok(screened(persist, items).await)
 }
 
 fn policy_window() -> chrono::Duration {
@@ -382,7 +391,7 @@ pub async fn judge_batch(
 ) -> Pass {
     let mut pass = Pass::default();
     attach_standing(persist, now).await;
-    let ready = match ready_items(persist, now).await {
+    let ready = match ready_items(persist, judge, now).await {
         Ok(items) => items,
         Err(error) => {
             tracing::warn!(%error, "supply_verdict: could not list items to judge");
@@ -391,7 +400,7 @@ pub async fn judge_batch(
         }
     };
     judge_pending(persist, judge, ready, now, &mut pass).await;
-    if !pass.database_failed {
+    if !pass.database_failed && !pass.rate_limited {
         rejudge::rejudge(persist, judge, now, &mut pass).await;
     }
     pass
@@ -405,15 +414,16 @@ async fn judge_pending(
     pass: &mut Pass,
 ) {
     for item in ready {
-        match judge_one(persist, judge, &item, Write::New).await {
+        match judge_one(persist, judge, &item, Write::New, now).await {
             Ok(Judged::Stored) => pass.judged += 1,
             Ok(Judged::Failed) => pass.failed += 1,
+            Ok(Judged::Unsure) => pass.unresolved += 1,
+            Ok(Judged::Skipped) => pass.skipped += 1,
             Ok(Judged::RateLimited) => {
                 pass.rate_limited = true;
                 if !judge.decides_without_model() {
                     break;
                 }
-                deferred::defer(&item, now);
             }
             Err(()) => {
                 pass.database_failed = true;
@@ -421,80 +431,4 @@ async fn judge_pending(
             }
         }
     }
-}
-
-async fn judge_one(
-    persist: &PersistHandle,
-    judge: &impl SupplyJudge,
-    item: &PendingVerdict,
-    write: Write,
-) -> Result<Judged, ()> {
-    let user = user_message(item);
-    let answer = match judge.judge(item, &user).await {
-        Err(JudgeError::RateLimited(error)) => return Ok(rate_limited(item.item_id, &error)),
-        outcome => checked(item.item_id, outcome),
-    };
-    let Some(answer) = answer else {
-        return Ok(Judged::Failed);
-    };
-    let stored = store_verdict(persist, judge, item, &user, &answer, write).await?;
-    Ok(if stored {
-        Judged::Stored
-    } else {
-        Judged::Failed
-    })
-}
-
-fn rate_limited(item: i64, error: &str) -> Judged {
-    tracing::info!(
-        item,
-        %error,
-        "supply_verdict: no model answered; the item waits for a later pass"
-    );
-    Judged::RateLimited
-}
-
-fn checked(item: i64, outcome: Result<Answer, JudgeError>) -> Option<Answer> {
-    match outcome {
-        Ok(answer) if valid(&answer) => Some(answer),
-        Ok(answer) => warn_unknown_verdict(item, &answer),
-        Err(error) => warn_judge_failed(item, &error),
-    }
-}
-
-fn warn_unknown_verdict(item: i64, answer: &Answer) -> Option<Answer> {
-    tracing::warn!(item, verdict = %answer.verdict, "supply_verdict: unknown verdict");
-    None
-}
-
-fn warn_judge_failed(item: i64, error: &JudgeError) -> Option<Answer> {
-    tracing::warn!(item, %error, "supply_verdict: judge call failed");
-    None
-}
-
-async fn store_verdict(
-    persist: &PersistHandle,
-    judge: &impl SupplyJudge,
-    item: &PendingVerdict,
-    user: &str,
-    answer: &Answer,
-    write: Write,
-) -> Result<bool, ()> {
-    let verdict = NewVerdict {
-        item_id: item.item_id,
-        verdict: &answer.verdict,
-        rationale: &answer.rationale,
-        evidence: &answer.evidence,
-        model: judge.model(),
-        input_text: user,
-        question_set: judge.question_set(),
-    };
-    let lessons = persist.lessons();
-    match write {
-        Write::New => lessons.insert_supply_verdict(&verdict).await,
-        Write::Replace => lessons.replace_supply_verdict(&verdict).await,
-    }
-    .map_err(|error| {
-        tracing::warn!(item = item.item_id, %error, "supply_verdict: verdict not stored");
-    })
 }

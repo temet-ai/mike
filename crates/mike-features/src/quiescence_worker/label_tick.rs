@@ -59,10 +59,8 @@ async fn run_reply_labels(ctx: &SweepContext<'_>, llm: &OpenRouterClient) {
 
 pub async fn run_label_tick(ctx: &SweepContext<'_>, toggle_on: bool) {
     let every = Duration::from_secs(super::SWEEP_INTERVAL.as_secs() * LABEL_EVERY_TICKS);
-    if !ctx.persist.holds_llm_role(LlmRole::Eval, every).await {
-        ctx.records
-            .labels
-            .skipped(crate::worker_state::Skip::LeaseHeldElsewhere);
+    if let Err(reason) = ctx.persist.admit_llm_role(LlmRole::Eval, every).await {
+        ctx.records.labels.skipped(reason);
         return;
     }
     let Some(llm) = eval_client(ctx) else {

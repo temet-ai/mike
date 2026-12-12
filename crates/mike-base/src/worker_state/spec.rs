@@ -69,6 +69,7 @@ fn record_interval_of(tick: Option<Duration>) -> i32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DueReason {
+    InputChanged,
     Scheduled,
     WindowPass,
     WindowOnce,
@@ -80,6 +81,7 @@ pub enum DueReason {
 impl DueReason {
     pub fn as_str(self) -> &'static str {
         match self {
+            DueReason::InputChanged => "input_changed",
             DueReason::Scheduled => "scheduled",
             DueReason::WindowPass => "window_pass",
             DueReason::WindowOnce => "window_once",
@@ -93,6 +95,7 @@ impl DueReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Trigger {
+    Event,
     Schedule,
     Manual,
 }
@@ -100,6 +103,7 @@ pub enum Trigger {
 impl Trigger {
     pub fn as_str(self) -> &'static str {
         match self {
+            Trigger::Event => "event",
             Trigger::Schedule => "schedule",
             Trigger::Manual => "manual",
         }
@@ -112,6 +116,9 @@ pub enum Skip {
     ToggleOff,
     DisabledSetting,
     LeaseHeldElsewhere,
+    MachineFenced,
+    NewerBuild,
+    StateUnavailable,
     CannotServe,
     QuietWindow,
     Idle,
@@ -137,6 +144,9 @@ impl Skip {
             Skip::ToggleOff => "toggle_off",
             Skip::DisabledSetting => "disabled_setting",
             Skip::LeaseHeldElsewhere => "lease_held_elsewhere",
+            Skip::MachineFenced => "machine_fenced",
+            Skip::NewerBuild => "newer_build",
+            Skip::StateUnavailable => "state_unavailable",
             Skip::CannotServe => "cannot_serve",
             Skip::QuietWindow => "quiet_window",
             Skip::Idle => "idle",

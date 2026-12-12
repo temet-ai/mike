@@ -104,13 +104,14 @@ pub fn load(
     })
 }
 
-pub(super) fn saved(limiter: CallLimiter, name: &'static str) -> Arc<CallLimiter> {
+pub(super) fn saved(mut limiter: CallLimiter, name: &'static str) -> Arc<CallLimiter> {
     {
         let now = Instant::now();
         let mut state = limiter.lock_state();
         state.rate.save_as(name, RATE, now);
         state.ceiling.save_as(name, CEILING, now);
     }
+    limiter.scope = name;
     let limiter = Arc::new(limiter);
     LIVE.lock()
         .unwrap_or_else(PoisonError::into_inner)

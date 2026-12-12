@@ -4,8 +4,6 @@ WITH pending AS (
      WHERE i.supplied_at >= $2
        AND i.supplied_at < $3
        AND i.item_kind <> 'topic'
-       AND NOT EXISTS (
-           SELECT 1 FROM memory.supplied_item_verdicts v WHERE v.supplied_item_id = i.id)
 ),
 eligible AS (
     SELECT p.id, p.supplied_at, i.item_kind, i.route,
@@ -19,7 +17,27 @@ eligible AS (
       JOIN memory.turn_facts f ON f.operator_turn_id = ot.id
       JOIN sessions.sessions s ON s.id = i.session_id
       JOIN sessions.session_lifecycle l ON l.session_id = i.session_id
-     WHERE ot.closed_at IS NOT NULL
+      LEFT JOIN requests.requests nxt ON nxt.id = f.next_genuine_request_id
+      LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid
+            AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text
+      JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id
+      LEFT JOIN memory.supplied_item_verdicts old ON old.supplied_item_id = i.id
+     WHERE ($6::text IS NULL OR m.value IS NULL OR (
+           CASE WHEN jsonb_typeof(m.value) = 'string'
+                THEN (m.value #>> '{}')::timestamptz <= $7
+                ELSE coalesce((m.value->>'until')::timestamptz <= $7, true)
+           END
+           AND coalesce((m.value->>'failures')::int, 0) < 8
+           AND (m.value->>'outcome' IS DISTINCT FROM 'unsure'
+                OR m.value->>'rubric' IS DISTINCT FROM $6
+                OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
+       AND old.hand_verdict IS NULL
+       AND (old.supplied_item_id IS NULL OR
+            (m.value->>'purpose' = 'live' AND
+             (m.value->>'outcome' IS DISTINCT FROM 'settled'
+              OR m.value->>'rubric' IS DISTINCT FROM $6
+              OR m.value->>'source_revision' IS DISTINCT FROM rev.source_revision)))
+       AND ot.closed_at IS NOT NULL
        AND ot.closed_at < $3
        AND f.next_state <> 'pending'
        AND NOT EXISTS (
@@ -34,6 +52,7 @@ eligible AS (
              JOIN memory.supplied_item_verdicts v ON v.supplied_item_id = judged.id
              JOIN requests.requests jr ON jr.id = judged.request_id
             WHERE i.card_hash IS NOT NULL
+              AND judged.id <> i.id
               AND judged.session_id = i.session_id
               AND judged.card_hash = i.card_hash
               AND jr.operator_turn_id = ot.id)
@@ -51,7 +70,8 @@ chosen AS (
      ORDER BY from_newest, supplied_at DESC, id DESC
      LIMIT $1::bigint
 )
-SELECT i.id AS "id!", i.item_kind AS "item_kind!", i.route AS "route!",
+SELECT i.id AS "id!", i.supplied_at AS "supplied_at!",
+       rev.source_revision AS "source_revision!", i.item_kind AS "item_kind!", i.route AS "route!",
        i.item_text AS "item_text!", i.session_id AS "session_id!",
        s.session_uuid AS "session_uuid!", ot.id AS "turn_id!",
        ot.user_prompt AS "user_prompt?", ot.final_assistant_text AS "final_assistant_text?",
@@ -60,6 +80,7 @@ SELECT i.id AS "id!", i.item_kind AS "item_kind!", i.route AS "route!",
        f.reply_window_segment_ids AS "span_turn_ids!"
   FROM chosen c
   JOIN memory.supplied_items i ON i.id = c.id
+  JOIN memory.supply_judgment_inputs rev ON rev.supplied_item_id = i.id
   JOIN sessions.sessions s ON s.id = i.session_id
   JOIN requests.requests r ON r.id = i.request_id
   JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id

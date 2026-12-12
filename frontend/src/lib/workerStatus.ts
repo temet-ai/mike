@@ -48,6 +48,24 @@ export function isHealthy(mark: WorkerMark): boolean {
 }
 
 const ROLE_LOOK: Record<RoleStatus, Look> = {
+	lease_expired: {
+		icon: Unplug,
+		word: 'lease expired',
+		tone: 'warning',
+		tip: 'The recorded lease has expired. A live worker loop does not establish current ownership.'
+	},
+	quota_wait: {
+		icon: CirclePause,
+		word: 'waiting for quota',
+		tone: 'info',
+		tip: 'The worker is alive but its provider quota currently prevents work.'
+	},
+	not_admitted: {
+		icon: CircleSlash,
+		word: 'not admitted',
+		tone: 'warning',
+		tip: 'The recorded worker declined this role. Its loop heartbeat does not show useful work.'
+	},
 	running: {
 		icon: Activity,
 		word: 'running',

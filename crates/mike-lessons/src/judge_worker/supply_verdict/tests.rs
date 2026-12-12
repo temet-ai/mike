@@ -41,7 +41,12 @@ impl SupplyJudge for FakeJudge {
         self.without_model
     }
 
-    async fn judge(&self, _item: &PendingVerdict, user: &str) -> Result<Answer, JudgeError> {
+    async fn judge(
+        &self,
+        _item: &PendingVerdict,
+        user: &str,
+        _purpose: super::Purpose,
+    ) -> Result<super::Judgment, JudgeError> {
         if let Ok(mut seen) = self.seen.lock() {
             seen.push(user.to_owned());
         }
@@ -50,6 +55,7 @@ impl SupplyJudge for FakeJudge {
             .map_err(|_| JudgeError::Failed("poisoned".to_owned()))?
             .pop()
             .unwrap_or_else(|| Err(JudgeError::Failed("no answer left".to_owned())))
+            .map(super::Judgment::Label)
     }
 }
 
@@ -120,10 +126,10 @@ async fn judge_batch_writes_one_verdict_per_supplied_item_and_skips_bad_answers(
     );
 
     let second = FakeJudge::new(vec![answer("ignored")]);
-    let pass = judge_batch(&f.handle, &second, now).await;
+    let pass = judge_batch(&f.handle, &second, now + Duration::minutes(31)).await;
     assert_eq!(
         pass.judged, 1,
-        "the item whose answer was refused is judged on the next pass"
+        "the item whose answer failed is judged after its retry wait"
     );
     let third = FakeJudge::new(vec![answer("used")]);
     assert_eq!(judge_batch(&f.handle, &third, now).await.judged, 0);

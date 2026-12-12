@@ -19,6 +19,7 @@ use super::{
     FilterConfig, FilterOutcome, FilterRule, RuleSource, apply_request_filter, normalize_title,
 };
 use crate::config::FilterWriteGuard;
+use crate::store::persistence::project_state::refresh::{Checkpoint, FILTER_RULES, initial_load};
 use crate::store::persistence::{PersistError, PersistHandle};
 
 pub struct FilterService {
@@ -27,6 +28,7 @@ pub struct FilterService {
     write_lock: Arc<Mutex<FilterWriteGuard>>,
 
     persist: PersistHandle,
+    initial_checkpoint: Checkpoint,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -53,19 +55,15 @@ impl FilterService {
         write_lock: Arc<Mutex<FilterWriteGuard>>,
         persist: PersistHandle,
     ) -> anyhow::Result<Arc<Self>> {
-        let service = Arc::new(Self {
+        let mut service = Self {
             filter_config,
             write_lock,
             persist,
-        });
-
-        {
-            let _guard = service.write_lock.lock().await;
-            let db_rules = service.persist.proxy().list_filter_rules().await?;
-            service.rebuild_arcswap(db_rules);
-        }
-
-        Ok(service)
+            initial_checkpoint: Checkpoint::pending(FILTER_RULES),
+        };
+        service.initial_checkpoint =
+            initial_load(&service.persist, FILTER_RULES, || service.reload_from_db()).await?;
+        Ok(Arc::new(service))
     }
 
     pub async fn create(
@@ -197,7 +195,7 @@ impl FilterService {
         Ok(())
     }
 
-    pub async fn reload_from_db(&self) -> Result<(), FilterServiceError> {
+    pub async fn reload_from_db(&self) -> Result<(), PersistError> {
         let _guard = self.write_lock.lock().await;
         let db_rules = self.persist.proxy().list_filter_rules().await?;
         self.rebuild_arcswap(db_rules);

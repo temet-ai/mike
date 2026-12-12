@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE v.question_set IS NOT NULL AND v.question_set <> $1\n           AND v.hand_verdict IS NULL) AS \"pending!\",\n       count(*) FILTER (WHERE m.value->>'purpose' = 'history'\n           AND m.value->>'outcome' = 'unsure') AS \"unresolved!\",\n       count(*) FILTER (WHERE m.value->>'purpose' = 'history'\n           AND coalesce((m.value->>'failures')::int, 0) > 0) AS \"failing!\",\n       count(*) FILTER (WHERE m.value->>'purpose' = 'history'\n           AND m.value->>'outcome' = 'settled') AS \"settled!\"\n  FROM memory.supplied_item_verdicts v\n  JOIN memory.supplied_items i ON i.id = v.supplied_item_id\n  JOIN sessions.sessions s ON s.id = i.session_id\n  LEFT JOIN state.session_memos m ON m.session_uuid = s.session_uuid\n       AND m.kind = 'verdict_deferred' AND m.subkey = i.id::text\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "unresolved!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "failing!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "settled!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "087dad2261bb57d431547e18f4facf5bfa07c2bf37ffcbff37f6a3d90bbd7172"
+}

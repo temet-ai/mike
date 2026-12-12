@@ -1,8 +1,7 @@
+use crate::llm::text_origin::POLICY;
 use crate::session_state::KindRule;
-use crate::session_state::actors::{self, PEOPLE, Policy};
+use crate::session_state::actors::{self, Decision, Skip};
 use crate::store::persistence::PersistHandle;
-
-pub const POLICY: Policy = Policy::new("text_origin", PEOPLE);
 
 pub fn asks(persist: Option<&PersistHandle>, session_db_id: i64) -> bool {
     if actors::calls::cached(session_db_id)
@@ -10,7 +9,10 @@ pub fn asks(persist: Option<&PersistHandle>, session_db_id: i64) -> bool {
     {
         return false;
     }
-    actors::decide_cached(persist, &POLICY, session_db_id).acts()
+    matches!(
+        actors::decide_cached(persist, &POLICY, session_db_id),
+        Decision::Act | Decision::Skip(Skip::StateUnavailable)
+    )
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ pub mod id_cache;
 pub mod id_resolvers;
 pub mod judge_ownership;
 pub mod keyset;
+pub mod llm_admission;
 pub mod llm_calls;
 pub mod location_instructions;
 pub mod location_lifecycle;
@@ -109,6 +110,7 @@ pub mod row_gate;
 #[cfg(test)]
 mod row_rewrite_tests;
 pub mod runtime;
+pub mod scoped_work;
 pub mod sent_content;
 pub mod session_analyzer_overrides;
 pub mod session_diagnostics_reads;

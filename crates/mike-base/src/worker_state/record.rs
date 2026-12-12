@@ -24,6 +24,15 @@ pub struct Ran {
 }
 
 impl Ran {
+    pub fn event(empty: bool) -> Self {
+        Self {
+            empty,
+            due: DueReason::InputChanged,
+            trigger: Trigger::Event,
+            window_start: None,
+        }
+    }
+
     pub fn scheduled(empty: bool, due: DueReason) -> Self {
         Self {
             empty,
@@ -50,6 +59,8 @@ pub(super) struct Held {
     pub pending_finish: Option<WorkerFinish>,
     pub hours: HourCounts,
     pub run_started: Option<DateTime<Utc>>,
+    pub run_generation: u64,
+    pub run_wake: Option<tokio::task::AbortHandle>,
 }
 
 pub(super) struct Inner {
@@ -115,6 +126,8 @@ impl WorkerRecord {
             pending_finish: None,
             hours: HourCounts::default(),
             run_started: None,
+            run_generation: 0,
+            run_wake: None,
         };
         let record = Self {
             inner: Arc::new(Inner {
@@ -167,12 +180,33 @@ impl WorkerRecord {
 
     pub fn started(&self) {
         let now = now_micros();
-        self.held().run_started = Some(now);
-        self.change(|row| {
-            row.last_started_at = Some(now);
-            row.last_outcome = Some("started".to_owned());
-            row.last_skip = None;
-        });
+        let mut held = self.held();
+        held.run_started = Some(now);
+        held.run_generation = held.run_generation.wrapping_add(1);
+        held.row.last_started_at = Some(now);
+        held.row.last_outcome = Some("started".to_owned());
+        held.row.last_skip = None;
+        if let Some(wake) = held.run_wake.take() {
+            wake.abort();
+        }
+        if let Some(deadline) = self.idle_start_deadline(&held) {
+            let inner = Arc::downgrade(&self.inner);
+            let generation = held.run_generation;
+            let wake = tokio::spawn(async move {
+                tokio::time::sleep_until(deadline).await;
+                if let Some(inner) = inner.upgrade() {
+                    let record = WorkerRecord { inner };
+                    let mut held = record.held();
+                    if held.run_started.is_some() && held.run_generation == generation {
+                        record.publish(&mut held, false);
+                        held.run_wake = None;
+                    }
+                }
+            });
+            held.run_wake = Some(wake.abort_handle());
+        } else {
+            self.publish(&mut held, false);
+        }
     }
 
     pub fn skipped(&self, skip: Skip) {
@@ -227,26 +261,37 @@ impl WorkerRecord {
     }
 
     pub(super) fn change(&self, change: impl FnOnce(&mut WorkerRow)) {
+        let mut held = self.held();
+        change(&mut held.row);
+        self.publish(&mut held, false);
+    }
+
+    fn idle_start_deadline(&self, held: &Held) -> Option<Instant> {
+        if self.inner.spec.cadence.awaited_finish()
+            || held.written.as_ref()?.0.as_deref() != Some("ran_empty")
+        {
+            return None;
+        }
+        let deadline = held.last_write? + write_every(held.row.record_interval_secs);
+        (deadline > Instant::now()).then_some(deadline)
+    }
+
+    fn publish(&self, held: &mut Held, force: bool) {
         let now = Instant::now();
-        let row = {
-            let mut held = self.held();
-            change(&mut held.row);
-            held.row.boot_id = current_boot().or(held.row.boot_id);
-            let shown = (held.row.last_outcome.clone(), held.row.last_skip.clone());
-            let changed = held.written.as_ref() != Some(&shown);
-            let every = write_every(held.row.record_interval_secs);
-            let stale = held
-                .last_write
-                .is_none_or(|at| now.duration_since(at) >= every);
-            if !changed && !stale {
-                return;
-            }
-            held.written = Some(shown);
-            held.last_write = Some(now);
-            held.row.updated_at = Some(now_micros());
-            held.row.clone()
-        };
-        self.put(row);
+        held.row.boot_id = current_boot().or(held.row.boot_id);
+        let shown = (held.row.last_outcome.clone(), held.row.last_skip.clone());
+        let changed = held.written.as_ref() != Some(&shown);
+        let every = write_every(held.row.record_interval_secs);
+        let stale = held
+            .last_write
+            .is_none_or(|at| now.duration_since(at) >= every);
+        if !force && !changed && !stale {
+            return;
+        }
+        held.written = Some(shown);
+        held.last_write = Some(now);
+        held.row.updated_at = Some(now_micros());
+        self.put(held.row.clone());
     }
 
     fn put(&self, row: WorkerRow) {
@@ -279,7 +324,9 @@ impl WorkerRecord {
             held.row.last_trigger = Some(ran.trigger.as_str().to_owned());
             held.row.last_error = error.clone();
             held.row.boot_id = current_boot().or(held.row.boot_id);
-            held.row.updated_at = Some(now);
+            if let Some(wake) = held.run_wake.take() {
+                wake.abort();
+            }
             let started_at = held.run_started.take().filter(|at| *at <= now);
             WorkerFinish {
                 worker: held.row.worker.clone(),
@@ -304,13 +351,12 @@ impl WorkerRecord {
         if self.inner.spec.cadence.awaited_finish() {
             self.write_finish(finish).await;
         }
-        let row = {
-            let mut held = self.held();
-            held.written = Some((held.row.last_outcome.clone(), held.row.last_skip.clone()));
-            held.last_write = Some(Instant::now());
-            held.row.clone()
-        };
-        self.put(row);
+        let idle = outcome == "ran_empty"
+            && ran.due == DueReason::Scheduled
+            && ran.trigger == Trigger::Schedule
+            && ran.window_start.is_none()
+            && !self.inner.spec.cadence.awaited_finish();
+        self.publish(&mut self.held(), !idle);
     }
 
     async fn write_finish(&self, finish: WorkerFinish) {

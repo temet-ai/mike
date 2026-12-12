@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id\n  FROM state.session_work\n WHERE id = $1 AND fence = $2\n   AND claim_machine_uuid = $3 AND claim_boot_id = $4\n   AND claimed_generation = $5\n   AND status = 'running' AND claim_expires_at > now()\n FOR UPDATE\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0d112dabb53ce64313c169cf8d445d55302636a7b3399ca531c827817f884844"
+}

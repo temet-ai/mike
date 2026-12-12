@@ -10,7 +10,7 @@ use super::{Accepted, CAPACITY, RecallTopics, TopicRow};
 use crate::change_feed::ChangeFeed;
 use crate::state::AppState;
 use crate::store::persistence::project_state::refresh::{
-    RECALL_TOPICS, follow_generation, generation_subscription,
+    Checkpoint, RECALL_TOPICS, follow_generation, generation_subscription, initial_load,
 };
 use crate::store::persistence::{PersistError, PersistHandle};
 
@@ -54,11 +54,10 @@ pub async fn live_rows(persist: &PersistHandle) -> Result<Vec<TopicRow>, Persist
         .collect())
 }
 
-pub async fn reload(persist: &PersistHandle) {
-    match live_rows(persist).await {
-        Ok(rows) => persist.memo::<RecallTopics>().replace(rows, Utc::now()),
-        Err(error) => tracing::warn!(%error, "recall topics: could not reload the live topics"),
-    }
+pub async fn reload(persist: &PersistHandle) -> Result<(), PersistError> {
+    let rows = live_rows(persist).await?;
+    persist.memo::<RecallTopics>().replace(rows, Utc::now());
+    Ok(())
 }
 
 pub async fn commit(persist: &PersistHandle, rows: &[TopicRow]) -> Result<(), PersistError> {
@@ -151,7 +150,12 @@ pub async fn start_with(
         return;
     }
     let dirty = generation_subscription(&feed);
-    reload(persist).await;
+    let checkpoint = initial_load(persist, RECALL_TOPICS, || reload(persist))
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "recall topics: initial load failed; follower will retry");
+            Checkpoint::pending(RECALL_TOPICS)
+        });
     tracker.spawn(run_writer(
         persist.clone(),
         topics,
@@ -160,10 +164,17 @@ pub async fn start_with(
     ));
     let refreshing = persist.clone();
     tokio::spawn(async move {
-        follow_generation(feed, dirty, RECALL_TOPICS, shutdown, || {
-            let persist = refreshing.clone();
-            async move { reload(&persist).await }
-        })
+        follow_generation(
+            refreshing.clone(),
+            feed,
+            dirty,
+            checkpoint,
+            shutdown,
+            || {
+                let persist = refreshing.clone();
+                async move { reload(&persist).await }
+            },
+        )
         .await;
     });
 }

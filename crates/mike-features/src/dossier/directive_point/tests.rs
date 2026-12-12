@@ -181,6 +181,16 @@ async fn refine_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> 
         Arc::new(SettingsOverlay::default()),
     );
     let row = source("Don't commit yet.");
+    sqlx::query(
+        "INSERT INTO sessions.sessions (id, session_uuid, project_id, kind, first_seen, last_seen)
+         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, 'interactive', now(), now())",
+    )
+    .bind(row.session_id)
+    .bind(uuid::Uuid::new_v4())
+    .bind(persist.sentinel_project_id().await?)
+    .execute(persist.pool())
+    .await?;
+    assert!(crate::session_state::actors::calls::cached(row.session_id).is_none());
     for _ in 0..2 {
         MEMO.forget_all();
         let entries = entries_for(std::slice::from_ref(&row));

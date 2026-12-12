@@ -199,6 +199,7 @@ async fn worker_roles_view_tells_quiet_from_stopped() -> anyhow::Result<()> {
 
     lease(&persist, "rerank_nightly", m.up, 31.0 * 60.0).await?;
     let later = roles(&persist).await?;
+    assert_eq!(status(&later, "rerank_nightly"), Some("lease_expired"));
     assert_eq!(
         later.get("rerank_nightly").map(|r| r.lease_fresh),
         Some(false)
@@ -242,4 +243,61 @@ async fn weekly_job_role_reads_stopped_two_minutes_after_its_record_stops() -> a
 
     db.cleanup().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn alive_loop_does_not_imply_admitted_work_or_current_lease() -> anyhow::Result<()> {
+    let (db, persist) = isolated().await?;
+    let m = seed_machines(&persist).await?;
+    seed_roles(&persist, &m).await?;
+    for (skip, expected) in [
+        ("usage_limited", "quota_wait"),
+        ("lease_held_elsewhere", "not_admitted"),
+    ] {
+        let row = WorkerRow {
+            last_skip: Some(skip.to_owned()),
+            ..record("w_running", "r_running", m.up_boot)
+        };
+        persist.upsert_worker_rows(m.up, &[row]).await?;
+        assert_eq!(status(&roles(&persist).await?, "r_running"), Some(expected));
+    }
+    lease(&persist, "r_running", m.up, 3600.0).await?;
+    assert_eq!(
+        status(&roles(&persist).await?, "r_running"),
+        Some("lease_expired")
+    );
+    lease(&persist, "r_off", m.up, 3600.0).await?;
+    assert_eq!(status(&roles(&persist).await?, "r_off"), Some("off"));
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn unleased_role_retains_quota_and_capability_refusals() -> anyhow::Result<()> {
+    let (db, persist) = isolated().await?;
+    let m = seed_machines(&persist).await?;
+    let disabled = WorkerRow {
+        last_skip: Some("toggle_off".to_owned()),
+        ..record("w_disabled", "r_nobody", m.up_boot)
+    };
+    persist.upsert_worker_rows(m.up, &[disabled]).await?;
+    for (skip, expected) in [
+        (Some("usage_limited"), "quota_wait"),
+        (Some("cannot_serve"), "not_admitted"),
+        (None, "held_by_nobody"),
+    ] {
+        let available = WorkerRow {
+            last_skip: skip.map(str::to_owned),
+            ..record("w_available", "r_nobody", m.up_boot)
+        };
+        persist.upsert_worker_rows(m.up, &[available]).await?;
+        let seen = roles(&persist).await?;
+        let row = seen
+            .get("r_nobody")
+            .ok_or_else(|| anyhow::anyhow!("missing role"))?;
+        assert_eq!(row.status, expected);
+        assert_eq!(row.holder_machine, None);
+        assert_eq!(row.worker.as_deref(), Some("w_available"));
+        assert_eq!(row.last_skip.as_deref(), skip);
+    }
+    db.cleanup().await
 }

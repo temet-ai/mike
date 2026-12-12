@@ -424,6 +424,7 @@ command and settings pages are tested against the binary.
 | Doc | Read it for |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Rationale, decisions, module map, the operator-turn lifecycle |
+| [`SCOPED_WORK.md`](SCOPED_WORK.md) | Subject ownership and actor continuity; the session roster queue, shared admission and remaining migrations |
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) (root) | Developer quick start: conventions, test tiers, how to add code |
 | [`REQUEST_FLOW.md`](REQUEST_FLOW.md) · [`STARTUP_FLOW.md`](STARTUP_FLOW.md) | One request through both binds; `mike serve` from boot to shutdown |
 | [`animations/README.md`](animations/README.md) | Animated diagrams of a turn, the pipeline, the earlier two-phase write (not redrawn since mike#752) and boot |

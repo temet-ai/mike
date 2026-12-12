@@ -1,40 +1,39 @@
 use std::time::Duration;
 
-use chrono::Utc;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::base_state::BaseState;
-use crate::llm::side_call::SideCallChain;
-use crate::llm::{LlmCallContext, LlmRole, OpenRouterClient};
-use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_SEATS_AND_CODEX, Policy};
+use crate::llm::{LlmRole, OpenRouterClient};
+use crate::scoped_work::Executor;
+use crate::session_state::actors::{DAY, PEOPLE_SEATS_AND_CODEX, Policy};
+use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::launch_repo::LaunchPersist;
-use crate::store::persistence::roster_side_call::{RosterCandidate, RosterWindow, SideCallRoster};
-use crate::worker_state::{Cadence, DueReason, Ran, Skip, WorkerSpec};
+use crate::store::persistence::roster_side_call::RosterWindow;
+use crate::store::persistence::roster_work::RosterJob;
+use crate::worker_state::{Cadence, Ran, Skip, WorkerRecord, WorkerSpec};
 
-pub mod backoff;
 pub mod prompt;
-
-#[cfg(test)]
-mod backoff_tests;
-
-#[cfg(test)]
-mod skip_tests;
+mod run;
 
 pub const POLICY: Policy = Policy::new("roster_side_call", PEOPLE_SEATS_AND_CODEX)
     .within(DAY)
     .skipping_ended();
 
-const LEASE_ROLE: &crate::worker_roles::RoleSpec = &crate::worker_roles::SIDE_CALL_ROSTER;
+const REQUIREMENTS: &crate::worker_roles::RoleSpec = &crate::worker_roles::SIDE_CALL_ROSTER;
 const PASS_EVERY: Duration = Duration::from_secs(60);
-
-pub const WORKER: WorkerSpec =
-    WorkerSpec::new("side_call_roster", Cadence::Every(PASS_EVERY)).role(LEASE_ROLE);
+const WATCHED: &[RowChangedTable] = &[RowChangedTable::SessionWork];
+const MAX_CONCURRENT: usize = 4;
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
-const FAILURE_BACKOFF_MINUTES: i64 = 30;
-const FALLBACK_CALLS_PER_HOUR: u32 = 12;
-const TURNS_READ: i64 = 3;
-const TURN_CHARS: i32 = 1500;
+
+pub const WORKER: WorkerSpec = WorkerSpec::new(
+    "side_call_roster",
+    Cadence::Event {
+        backstop: Some(PASS_EVERY),
+    },
+);
+
 pub(crate) const WINDOW: RosterWindow = RosterWindow {
     lookback_hours: 6,
     settle_secs: 120,
@@ -45,7 +44,7 @@ pub(crate) const WINDOW: RosterWindow = RosterWindow {
 
 pub fn spawn_roster_worker(state: &BaseState) {
     let Some(persist) = state.persist().cloned() else {
-        tracing::debug!("side_call_roster: no persistence — not spawning");
+        tracing::debug!("side_call_roster: no persistence; not spawning");
         return;
     };
     let worker = Worker {
@@ -56,6 +55,7 @@ pub fn spawn_roster_worker(state: &BaseState) {
     tracing::info!("side_call_roster: spawned");
 }
 
+#[derive(Clone)]
 struct Worker {
     persist: PersistHandle,
     state: BaseState,
@@ -63,157 +63,106 @@ struct Worker {
 
 impl Worker {
     async fn run(self, shutdown: CancellationToken) {
+        self.release_legacy_lease().await;
         let record = crate::worker_state::record(Some(&self.persist), WORKER).await;
+        let mut running = JoinSet::new();
+        let mut generation = 0;
         loop {
-            tokio::select! {
-                biased;
-                () = shutdown.cancelled() => break,
-                () = tokio::time::sleep(PASS_EVERY) => {}
-            }
-            if !self.state.in_force.toggles().side_calls {
-                record.skipped(Skip::ToggleOff);
-                continue;
-            }
-            if !self.persist.holds_worker_role(LEASE_ROLE, PASS_EVERY).await {
-                record.skipped(Skip::LeaseHeldElsewhere);
-                continue;
-            }
-            record.started();
-            match self.pass().await {
-                Some(found) => {
-                    record
-                        .ran(Ran::scheduled(found == 0, DueReason::Scheduled))
-                        .await;
-                }
-                None => {
-                    record
-                        .failed(
-                            "candidate query failed",
-                            Ran::scheduled(false, DueReason::Scheduled),
-                        )
-                        .await;
-                }
+            self.fill_slots(&mut running, &record).await;
+            if !self
+                .next_activity(&shutdown, &mut running, &mut generation, &record)
+                .await
+            {
+                break;
             }
         }
     }
 
-    async fn chain_for(&self, session_id: i64) -> SideCallChain {
-        let models = self.state.in_force.settings().side_call_models.clone();
-        let capabilities = self.persist.capabilities().await;
-        SideCallChain::from_models(&models, &capabilities, |model| {
-            build_client(&self.state, model)
-        })
-        .with_max_fallback_calls_per_hour(FALLBACK_CALLS_PER_HOUR)
-        .with_call_context(LlmCallContext::for_session(Some(session_id), POLICY.actor))
+    async fn release_legacy_lease(&self) {
+        if let Some(machine) = self.persist.host_machine()
+            && let Err(error) = self
+                .persist
+                .release_llm_worker_lease(REQUIREMENTS.name, machine)
+                .await
+        {
+            tracing::warn!(%error, "obsolete roster role lease was not released");
+        }
     }
 
-    async fn candidates(&self) -> Option<Vec<RosterCandidate>> {
+    async fn fill_slots(&self, running: &mut JoinSet<Result<bool, String>>, record: &WorkerRecord) {
+        if running.len() >= MAX_CONCURRENT {
+            return;
+        }
+        let jobs = match self.claim(MAX_CONCURRENT - running.len()).await {
+            Ok(jobs) => jobs,
+            Err(skip) => {
+                record.skipped(skip);
+                return;
+            }
+        };
+        if !jobs.is_empty() {
+            record.started();
+        }
+        for job in jobs {
+            let worker = self.clone();
+            running.spawn(async move { worker.run_job(job).await });
+        }
+        if running.is_empty() {
+            record.waiting();
+        }
+    }
+
+    async fn next_activity(
+        &self,
+        shutdown: &CancellationToken,
+        running: &mut JoinSet<Result<bool, String>>,
+        generation: &mut crate::change_feed::Generation,
+        record: &WorkerRecord,
+    ) -> bool {
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => return false,
+            Some(outcome) = running.join_next(), if !running.is_empty() => {
+                let outcome = outcome.unwrap_or_else(|_| Err("execution_stopped_uncertain".to_owned()));
+                Self::record_completion(record, outcome).await;
+            }
+            changed = self.state.change_feed.wait_for_change(WATCHED, *generation, PASS_EVERY) => {
+                *generation = changed;
+                if !running.is_empty() { record.alive(); }
+            }
+        }
+        true
+    }
+
+    async fn record_completion(record: &WorkerRecord, outcome: Result<bool, String>) {
+        match outcome {
+            Ok(updated) => record.ran(Ran::event(!updated)).await,
+            Err(reason) => record.failed(&reason, Ran::event(true)).await,
+        }
+    }
+
+    async fn claim(&self, slots: usize) -> Result<Vec<RosterJob>, Skip> {
+        if !self.state.in_force.toggles().side_calls {
+            return Err(Skip::ToggleOff);
+        }
+        let machine = self.persist.host_machine().ok_or(Skip::NoHostMachine)?;
+        let boot_id = crate::mike_state::current_boot().ok_or(Skip::NoBootId)?;
+        if !self.persist.may_execute_worker(REQUIREMENTS).await {
+            return Err(Skip::CannotServe);
+        }
+        let window = RosterWindow {
+            limit: i64::try_from(slots).unwrap_or(1),
+            ..WINDOW
+        };
         self.persist
             .launch()
-            .roster_candidates(WINDOW)
+            .claim_roster_work(Executor { machine, boot_id }, window)
             .await
-            .inspect_err(|e| tracing::warn!(error = %e, "side_call_roster: candidate query failed"))
-            .ok()
-    }
-
-    async fn pass(&self) -> Option<usize> {
-        let candidates = self.candidates().await?;
-        let found = candidates.len();
-        for candidate in screened(&self.persist, candidates).await {
-            let session = candidate.session_uuid.to_string();
-            if backoff::is_held(&session, Utc::now()).await {
-                continue;
-            }
-            let chain = self.chain_for(candidate.session_id).await;
-            if let Err(stop) = self.refresh(&chain, &candidate).await {
-                backoff::hold_until(
-                    &session,
-                    Utc::now() + chrono::Duration::minutes(FAILURE_BACKOFF_MINUTES),
-                );
-                if stop {
-                    break;
-                }
-            }
-        }
-        Some(found)
-    }
-
-    async fn refresh(
-        &self,
-        chain: &SideCallChain,
-        candidate: &RosterCandidate,
-    ) -> Result<(), bool> {
-        let turns = self
-            .persist
-            .launch()
-            .roster_recent_turns(candidate.session_id, TURNS_READ, TURN_CHARS)
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "side_call_roster: turn read failed");
-                false
-            })?;
-        if turns.is_empty() {
-            return Ok(());
-        }
-        let digest = prompt::digest(candidate, &turns);
-        let outcome = chain
-            .verdict::<prompt::RosterAnswer>(prompt::SYSTEM_PROMPT, &digest, prompt::schema())
-            .await
-            .map_err(|e| {
-                tracing::info!(
-                    session_id = %candidate.session_uuid,
-                    error = %e,
-                    "side_call_roster: no model answered; backing off this session"
-                );
-                true
-            })?;
-        let Some(fields) = prompt::clean(outcome.value) else {
-            return Err(false);
-        };
-        self.write(candidate, &fields, &outcome.model).await
-    }
-
-    async fn write(
-        &self,
-        candidate: &RosterCandidate,
-        fields: &prompt::RosterFields,
-        model: &str,
-    ) -> Result<(), bool> {
-        let written = self
-            .persist
-            .write_side_call_roster(SideCallRoster {
-                session_id: candidate.session_id,
-                read_through: candidate.last_closed_at,
-                goal: &fields.goal,
-                next_steps: &fields.next_steps,
-                display_name: &fields.name,
+            .map_err(|error| {
+                tracing::warn!(%error, "side_call_roster: could not claim session work");
+                Skip::NoTarget
             })
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "side_call_roster: write failed");
-                false
-            })?;
-        tracing::info!(
-            session_id = %candidate.session_uuid,
-            model,
-            written,
-            goal_was_ours = candidate.goal_is_ours(),
-            "side_call_roster: roster refreshed"
-        );
-        Ok(())
     }
-}
-
-pub async fn screened(
-    persist: &PersistHandle,
-    candidates: Vec<RosterCandidate>,
-) -> Vec<RosterCandidate> {
-    let ids: Vec<i64> = candidates.iter().map(|c| c.session_id).collect();
-    let screen = actors::screen(persist, &POLICY, Inputs::with_cap(i64::MAX), &ids).await;
-    candidates
-        .into_iter()
-        .filter(|candidate| screen.acts(candidate.session_id))
-        .collect()
 }
 
 pub fn build_client(state: &BaseState, model: &str) -> Option<OpenRouterClient> {

@@ -8,6 +8,16 @@ pub struct UntopicedLesson {
 }
 
 impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+    pub(crate) async fn topic_catalog_generation(self) -> Result<i64, PersistError> {
+        sqlx::query_scalar!(
+            "SELECT generation FROM memory.change_generations WHERE name = $1",
+            "lessons",
+        )
+        .fetch_optional(self.pool())
+        .await?
+        .ok_or_else(|| PersistError::DataInvariant("missing lessons generation".to_owned()))
+    }
+
     pub async fn untopiced_lesson_batch(
         self,
         limit: i64,

@@ -22,6 +22,7 @@ impl Inputs {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Skip {
+    StateUnavailable,
     FeatureOff,
     MachineCannotRun,
     Kind,
@@ -31,8 +32,9 @@ pub enum Skip {
 }
 
 impl Skip {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
+            Skip::StateUnavailable => "state_unavailable",
             Skip::FeatureOff => "feature_off",
             Skip::MachineCannotRun => "machine_cannot_run",
             Skip::Kind => "kind",

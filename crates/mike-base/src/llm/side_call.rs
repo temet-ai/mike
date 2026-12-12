@@ -290,7 +290,7 @@ impl SideCallChain {
                 _permit: Some(permit),
             });
         }
-        self.within_fallback_cap()
+        (link.client.admission_store().is_some() || self.within_fallback_cap())
             .then_some(Admission { _permit: None })
     }
 
@@ -419,8 +419,13 @@ impl SideCallChain {
         ask: &Ask<'_>,
     ) -> Option<Result<SideCallOutcome<T>, LlmError>> {
         let _admission = self.admit(link)?;
-        let result = link
-            .client
+        let client = if link.is_local() {
+            link.client.clone()
+        } else {
+            link.client
+                .with_fallback_limit(self.max_fallback_calls_per_hour)
+        };
+        let result = client
             .attempt_verdict::<T>(ask.system, ask.user, ask.schema)
             .await;
         note_credit_outcome(link.provider, &link.client.credit_scope(), &result);

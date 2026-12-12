@@ -142,10 +142,11 @@ impl OpenRouterClient {
         }
         let started = Instant::now();
         let sent_body = local_body(model, system, user, schema, live);
-        let reply = match self.post_local(&endpoint, &base_url, &sent_body).await {
+        let client = self.shared_admitted(Provider::Local).await?;
+        let reply = match client.post_local(&endpoint, &base_url, &sent_body).await {
             Ok(reply) => reply,
             Err(e) => {
-                self.record_local_error(&e, None, started, &sent_body);
+                client.record_local_error(&e, None, started, &sent_body);
                 return Err(e);
             }
         };
@@ -153,10 +154,10 @@ impl OpenRouterClient {
             let err = LlmError::Http {
                 status: reply.status.as_u16(),
             };
-            self.record_local_error(&err, Some(reply.status.as_u16()), started, &sent_body);
+            client.record_local_error(&err, Some(reply.status.as_u16()), started, &sent_body);
             return Err(err);
         }
-        self.finish_local_verdict(&reply.body, live, started, &sent_body)
+        client.finish_local_verdict(&reply.body, live, started, &sent_body)
     }
 
     fn record_local_error(
@@ -185,7 +186,9 @@ impl OpenRouterClient {
         started: Instant,
         sent_body: &Value,
     ) -> Result<(T, CallUsage), LlmError> {
-        let payload: Value = serde_json::from_str(raw_body)?;
+        let payload: Value = serde_json::from_str(raw_body)
+            .map_err(LlmError::from)
+            .inspect_err(|error| self.record_local_error(error, Some(200), started, sent_body))?;
         let generation_id = payload.get("id").and_then(Value::as_str).map(str::to_owned);
         let mut usage = extract_usage(&payload);
         usage.cost_usd = Some(0.0);
@@ -199,7 +202,8 @@ impl OpenRouterClient {
         if let Some(err) = self.check_truncation(&payload, live, fields()) {
             return Err(err);
         }
-        let result: T = parse_content(&payload)?;
+        let result: T = parse_content(&payload)
+            .inspect_err(|error| self.record_error_if_known(error, fields()))?;
         let call_usage = CallUsage {
             generation_id: generation_id.clone(),
             cost_usd: usage.cost_usd,

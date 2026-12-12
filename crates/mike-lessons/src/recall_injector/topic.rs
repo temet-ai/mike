@@ -3,18 +3,20 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::llm::decisions::env::{DecisionEnv, tail_chars};
-use crate::llm::decisions::point::{Asked, choice};
+use crate::llm::decisions::point::{Asked, Decider, choice};
 use crate::llm::decisions::{Question, record::DecisionSubject};
+use crate::session_state::actors::{self, PEOPLE_SEATS_AND_CODEX, Policy};
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
 
 pub const POINT: &str = "recall_topic";
+pub static POLICY: Policy = Policy::new(POINT, PEOPLE_SEATS_AND_CODEX).skipping_ended();
 pub const QUESTION_SET: &str = "recall_topic_v1";
 pub const NONE_KEY: &str = "none";
 pub const MIN_MAP: f64 = 0.6;
 pub(super) const MAX_TYPED: usize = 3;
-const MAX_CATALOG: usize = 60;
-const CONTEXT_CHARS: usize = 600;
+pub(super) const MAX_CATALOG: usize = 60;
+pub(super) const CONTEXT_CHARS: usize = 600;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mapping {
@@ -116,11 +118,30 @@ pub async fn map_near_misses(
     if catalog.is_empty() {
         return Vec::new();
     }
+    if let Some(session_id) = context.session_id
+        && !actors::calls::decide_current(persist, &POLICY, session_id)
+            .await
+            .acts()
+    {
+        return Vec::new();
+    }
+    map_catalog(&decider, project_id, &missing, &catalog, context)
+        .await
+        .unwrap_or_default()
+}
+
+pub(super) async fn map_catalog(
+    decider: &Decider,
+    project_id: i64,
+    missing: &[String],
+    catalog: &[String],
+    context: NearMissContext<'_>,
+) -> Option<Vec<Mapping>> {
     let asked = decider
         .ask(
             QUESTION_SET,
-            state(&missing, &catalog, context.text),
-            questions(&missing, &catalog),
+            state(missing, catalog, context.text),
+            questions(missing, catalog),
             DecisionSubject {
                 request_id: context.request_id,
                 session_id: context.session_id,
@@ -130,7 +151,7 @@ pub async fn map_near_misses(
             json!({ "min_map": MIN_MAP }),
         )
         .await;
-    let mappings = compose(&asked, &missing, &catalog);
+    let mappings = compose(&asked, missing, catalog);
     let score = mappings.iter().map(|m| m.probability).fold(0.0, f64::max);
     let applied = if mappings.is_empty() {
         "none"
@@ -145,10 +166,12 @@ pub async fn map_near_misses(
             applied,
         )
         .await;
-    if decider.applies() {
-        mappings
+    if asked.failed() {
+        None
+    } else if decider.applies() {
+        Some(mappings)
     } else {
-        Vec::new()
+        Some(Vec::new())
     }
 }
 

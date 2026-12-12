@@ -3,10 +3,10 @@ use chrono::{Duration, Utc};
 use uuid::Uuid;
 
 use super::{CarriedCard, NewVerdict, PendingSessions, SuppliedLesson};
-use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::{
     TestDbHandle, acquire_ephemeral_db, seed_project, seed_session_turns,
 };
+use crate::store::persistence::{PersistError, PersistHandle};
 
 pub fn any_session(now: chrono::DateTime<Utc>) -> PendingSessions {
     PendingSessions::of(
@@ -451,4 +451,25 @@ async fn record_standing_seen_for_an_unknown_session_writes_nothing() -> anyhow:
         .await?;
     assert_eq!(written, 0);
     Ok(())
+}
+
+impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
+    pub(crate) async fn insert_supply_verdict(
+        self,
+        verdict: &NewVerdict<'_>,
+    ) -> Result<bool, PersistError> {
+        let done = sqlx::query_file!(
+            "src/store/persistence/supplied_items/insert_verdict.sql",
+            verdict.item_id,
+            verdict.verdict,
+            verdict.rationale,
+            verdict.evidence,
+            verdict.model,
+            verdict.input_text,
+            verdict.question_set
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
 }

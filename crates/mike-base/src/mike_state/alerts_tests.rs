@@ -63,3 +63,27 @@ fn evaluate_before_any_probe_reads_database_unknown_as_a_notice() {
             .any(|fact| fact.id == "persistence" && !fact.known)
     );
 }
+
+#[test]
+fn expired_or_unadmitted_role_is_visible_while_intentional_off_is_quiet() {
+    use crate::store::persistence::state::mike_now::WorkerRoleRow;
+
+    for status in ["lease_expired", "not_admitted", "off"] {
+        let state = MikeState {
+            roles: vec![WorkerRoleRow {
+                role: "test".to_owned(),
+                holder_machine: None,
+                heartbeat_at: None,
+                heartbeat_age_secs: None,
+                lease_fresh: false,
+                status: status.to_owned(),
+                worker: Some("test".to_owned()),
+                last_skip: None,
+                quiet_until: None,
+            }],
+            ..MikeState::default()
+        };
+        let facts = role_facts(&state, Utc::now());
+        assert_eq!(facts.is_empty(), status == "off");
+    }
+}

@@ -116,6 +116,7 @@ pub async fn apply_session_lessons_counted(
                 session: session_id,
                 request_id: i64::try_from(request_id.as_u64()).unwrap_or(0),
                 text: &query,
+                defer: true,
                 ..Default::default()
             };
             super::supply_floor::keep_above_floor(decider, &context, selected).await

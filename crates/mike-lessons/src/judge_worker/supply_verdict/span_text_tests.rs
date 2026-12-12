@@ -4,6 +4,8 @@ use crate::store::persistence::supplied_items::{PendingVerdict, SpanTurn, TOOL_L
 
 fn item(span: Vec<SpanTurn>) -> PendingVerdict {
     PendingVerdict {
+        supplied_at: chrono::Utc::now(),
+        source_revision: String::new(),
         item_id: 1,
         item_kind: "lesson".to_owned(),
         route: "proxy".to_owned(),

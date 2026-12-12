@@ -5,6 +5,10 @@ use uuid::Uuid;
 use crate::store::persistence::PersistError;
 
 mod pending;
+mod progress;
+pub(crate) use progress::JudgmentInput;
+#[cfg(test)]
+pub(crate) use progress::JudgmentMemo;
 mod span;
 pub use span::{SpanTurn, TOOL_LINE_BYTES, cut_bytes, tool_line};
 
@@ -67,11 +71,17 @@ pub struct SuppliedItemRow {
     pub evidence: Option<String>,
     pub judged_at: Option<DateTime<Utc>>,
     pub hand_verdict: Option<String>,
+    pub judge_failures: i64,
+    pub last_judge_error: Option<String>,
+    pub judge_retry_after: Option<DateTime<Utc>>,
+    pub judge_outcome: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingVerdict {
     pub item_id: i64,
+    pub supplied_at: DateTime<Utc>,
+    pub source_revision: String,
     pub item_kind: String,
     pub route: String,
     pub item_text: String,
@@ -92,13 +102,23 @@ pub struct PendingVerdict {
 pub struct PendingSessions {
     pub kinds: Vec<String>,
     pub active_since: DateTime<Utc>,
+    pub judgment_rubric: Option<String>,
+    pub now: DateTime<Utc>,
 }
 
 impl PendingSessions {
+    pub fn for_judgment(mut self, rubric: String, now: DateTime<Utc>) -> Self {
+        self.judgment_rubric = Some(rubric);
+        self.now = now;
+        self
+    }
+
     pub fn of(kinds: &[crate::session_state::SessionKind], active_since: DateTime<Utc>) -> Self {
         Self {
             kinds: kinds.iter().map(|kind| kind.as_str().to_owned()).collect(),
             active_since,
+            judgment_rubric: None,
+            now: Utc::now(),
         }
     }
 }
@@ -125,6 +145,17 @@ pub struct SupplyFigure {
     pub corrected_anyway: i64,
     pub ignored: i64,
     pub bytes_ignored: i64,
+    pub failing: i64,
+    pub unresolved: i64,
+    pub historical_pending: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SupplyHistoryProgress {
+    pub pending: i64,
+    pub unresolved: i64,
+    pub failing: i64,
+    pub settled: i64,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -311,25 +342,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(rows)
     }
 
-    pub async fn insert_supply_verdict(
-        self,
-        verdict: &NewVerdict<'_>,
-    ) -> Result<bool, PersistError> {
-        let done = sqlx::query_file!(
-            "src/store/persistence/supplied_items/insert_verdict.sql",
-            verdict.item_id,
-            verdict.verdict,
-            verdict.rationale,
-            verdict.evidence,
-            verdict.model,
-            verdict.input_text,
-            verdict.question_set
-        )
-        .execute(self.pool())
-        .await?;
-        Ok(done.rows_affected() == 1)
-    }
-
     pub async fn supply_figures(
         self,
         since: DateTime<Utc>,
@@ -337,11 +349,22 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         let rows = sqlx::query_file_as!(
             SupplyFigure,
             "src/store/persistence/supplied_items/figures.sql",
-            since
+            since,
+            crate::judge_worker::supply_verdict::jev::QUESTION_SET
         )
         .fetch_all(self.pool())
         .await?;
         Ok(rows)
+    }
+
+    pub async fn supply_history_progress(self) -> Result<SupplyHistoryProgress, PersistError> {
+        Ok(sqlx::query_file_as!(
+            SupplyHistoryProgress,
+            "src/store/persistence/supplied_items/history_progress.sql",
+            crate::judge_worker::supply_verdict::jev::QUESTION_SET,
+        )
+        .fetch_one(self.pool())
+        .await?)
     }
 
     pub async fn supply_hand_sample(

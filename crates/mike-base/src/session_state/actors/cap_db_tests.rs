@@ -106,6 +106,11 @@ async fn session_over_cap_gets_no_new_call_from_any_counting_actor() -> anyhow::
 
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
     assert_eq!(refused_with_cap(&sink), 3);
+    let views = fx.handle.actor_views(&[session]).await?;
+    assert_eq!(
+        views.first().map(|view| view.calls_24h),
+        Some(DEFAULT_DAILY_CALL_CAP)
+    );
 
     let rejudge = base
         .with_role(LlmRole::SessionJudge)

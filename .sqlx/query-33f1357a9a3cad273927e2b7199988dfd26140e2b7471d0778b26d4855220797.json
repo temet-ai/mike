@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE llm.call_admissions SET call_id = $2, completed_at = now(), outcome = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33f1357a9a3cad273927e2b7199988dfd26140e2b7471d0778b26d4855220797"
+}

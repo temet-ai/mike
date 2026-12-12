@@ -66,7 +66,8 @@ impl PersistHandle {
                 r"SELECT 'memo', kind, subkey, value, expires_at,
                          NULL::bigint, NULL::int, NULL::text, NULL::text, NULL::timestamptz
                     FROM state.session_memos
-                   WHERE session_uuid = $1 AND (expires_at IS NULL OR expires_at > now())
+                   WHERE session_uuid = $1 AND kind <> 'verdict_deferred'
+                     AND (expires_at IS NULL OR expires_at > now())
                   UNION ALL
                   SELECT 'held', NULL, NULL, NULL, NULL,
                          lesson_id, revision, block_source, block_sha256, held_at
@@ -113,7 +114,8 @@ impl PersistHandle {
         crate::metrics::time_db("load_boot_memos", async move {
             let sessions: Vec<(Uuid, bool)> = sqlx::query_as(
                 r"WITH recent AS (
-                      SELECT session_uuid FROM state.session_memos WHERE updated_at >= $1
+                      SELECT session_uuid FROM state.session_memos
+                       WHERE updated_at >= $1 AND kind <> 'verdict_deferred'
                       UNION
                       SELECT session_uuid FROM memory.lesson_holdings WHERE held_at >= $1
                   ),
@@ -143,7 +145,8 @@ impl PersistHandle {
             let memos: Vec<BootMemoRow> = sqlx::query_as(
                 r"SELECT session_uuid, kind, subkey, value, expires_at
                         FROM state.session_memos
-                       WHERE (expires_at IS NULL OR expires_at > now())
+                       WHERE kind <> 'verdict_deferred'
+                         AND (expires_at IS NULL OR expires_at > now())
                          AND (session_uuid = ANY($1) OR kind = 'client_take')",
             )
             .bind(&primed_uuids)
@@ -337,3 +340,7 @@ fn topic_rows(rows: Vec<TopicRow>) -> Vec<HeldTopicRow> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "session_memos_load_tests.rs"]
+mod session_memos_load_tests;

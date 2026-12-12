@@ -2,7 +2,9 @@ use serde_json::json;
 
 use super::RemindersOutcome;
 use super::agent_lessons::{AgentLessonsRequest, apply_agent_lessons_with_floor};
-use super::supply_floor::rows_tests::{asked_bodies, decider, reply, stub};
+use super::supply_floor::rows_tests::{
+    asked_bodies, decider, ready_session, reply, stub, wait_background,
+};
 use super::test_support::{noop_push_deps, subagent_body_with_system};
 use crate::extract::request::TurnOrigin;
 use crate::lesson_worker::LessonSnapshot;
@@ -71,12 +73,23 @@ async fn agent_lessons_with_the_point_on_supply_only_lessons_at_the_floor() -> a
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.1)])).await;
     let decider = decider(&server, &persist)?;
-    let (text, ids) = appended(run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?)?;
+    let session = ready_session(&persist).await?;
+    assert!(matches!(
+        run(&session, Some(&decider)).await?,
+        RemindersOutcome::Unchanged
+    ));
+    wait_background(&session).await?;
+    let (text, ids) = appended(run(&session, Some(&decider)).await?)?;
     assert_eq!(ids, vec![1]);
     assert!(text.contains(FIRST) && !text.contains(SECOND));
     let bodies = asked_bodies(&server).await;
     assert_eq!(bodies.len(), 1);
     assert!(bodies[0].contains("review this diff"));
+    assert!(matches!(
+        run(&session, Some(&decider)).await?,
+        RemindersOutcome::Unchanged
+    ));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -89,8 +102,15 @@ async fn agent_lessons_with_every_lesson_below_the_floor_supply_nothing() -> any
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.1), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
-    let outcome = run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?;
+    let session = ready_session(&persist).await?;
+    assert!(matches!(
+        run(&session, Some(&decider)).await?,
+        RemindersOutcome::Unchanged
+    ));
+    wait_background(&session).await?;
+    let outcome = run(&session, Some(&decider)).await?;
     assert!(matches!(outcome, RemindersOutcome::Unchanged));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }
@@ -103,9 +123,16 @@ async fn agent_lessons_with_a_failing_call_supply_every_lesson() -> anyhow::Resu
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
-    let (text, ids) = appended(run(&uuid::Uuid::new_v4().to_string(), Some(&decider)).await?)?;
+    let session = ready_session(&persist).await?;
+    assert!(matches!(
+        run(&session, Some(&decider)).await?,
+        RemindersOutcome::Unchanged
+    ));
+    wait_background(&session).await?;
+    let (text, ids) = appended(run(&session, Some(&decider)).await?)?;
     assert_eq!(ids, vec![1, 2]);
     assert!(text.contains(FIRST) && text.contains(SECOND));
+    assert_eq!(asked_bodies(&server).await.len(), 1);
     persist.pool().close().await;
     db.cleanup().await
 }

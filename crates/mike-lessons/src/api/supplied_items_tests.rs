@@ -40,6 +40,9 @@ fn figures_answer_reports_the_unused_share_and_bytes_sent_for_nothing() {
             corrected_anyway: 1,
             ignored: 5,
             bytes_ignored: 500,
+            failing: 1,
+            unresolved: 2,
+            historical_pending: 3,
         },
         SupplyFigure {
             item_kind: "card".into(),
@@ -51,10 +54,16 @@ fn figures_answer_reports_the_unused_share_and_bytes_sent_for_nothing() {
             corrected_anyway: 0,
             ignored: 1,
             bytes_ignored: 1500,
+            failing: 0,
+            unresolved: 0,
+            historical_pending: 0,
         },
     ];
     let answer = figures_answer(Utc::now(), 7, &rows);
     assert_eq!(answer["totals"]["supplied"], 12);
+    assert_eq!(answer["totals"]["failing"], 1);
+    assert_eq!(answer["totals"]["unresolved"], 2);
+    assert_eq!(answer["totals"]["historical_pending"], 3);
     assert_eq!(answer["totals"]["bytes_ignored"], 2000);
     assert_eq!(answer["totals"]["unused_share"], 0.6);
 }

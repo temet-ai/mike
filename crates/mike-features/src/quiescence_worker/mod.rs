@@ -202,12 +202,12 @@ async fn run_steerer_ticks(
     quiet_secs: i64,
     breaker: &mut CircuitBreaker,
 ) {
-    if !ctx
+    if let Err(reason) = ctx
         .persist
-        .holds_llm_role(crate::llm::LlmRole::Steerer, SWEEP_INTERVAL)
+        .admit_llm_role(crate::llm::LlmRole::Steerer, SWEEP_INTERVAL)
         .await
     {
-        ctx.records.main.skipped(Skip::LeaseHeldElsewhere);
+        ctx.records.main.skipped(reason);
         return;
     }
     ctx.records.main.started();

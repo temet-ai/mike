@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.operator_turns SET final_assistant_text = 'rolled back input' WHERE session_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bbfb25e12c0bbdd00184c009b995638a12bfd5b3c8d76446b945e2cc4141db7f"
+}

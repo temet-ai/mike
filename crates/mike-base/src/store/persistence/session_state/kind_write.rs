@@ -72,14 +72,4 @@ impl PersistHandle {
         .await?;
         Ok(written.rows_affected())
     }
-
-    pub async fn stored_kind(&self, session_id: i64) -> Result<Option<StoredKind>, PersistError> {
-        let row = sqlx::query!(
-            "SELECT kind, kind_rule FROM sessions.sessions WHERE id = $1",
-            session_id,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(row.and_then(|row| StoredKind::of(row.kind.as_deref(), row.kind_rule.as_deref())))
-    }
 }

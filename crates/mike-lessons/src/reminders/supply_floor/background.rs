@@ -1,0 +1,119 @@
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use super::{Asking, Candidate, Context, POLICY, ask, decided, session_db_id, sort_decided};
+use crate::llm::decisions::point::Decider;
+use crate::session_state::actors;
+
+const MAX_PENDING: usize = 32;
+#[cfg(test)]
+static FINISHED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+static PENDING: LazyLock<Mutex<HashSet<(String, i64)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct Pending((String, i64));
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        PENDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
+        #[cfg(test)]
+        FINISHED.notify_waiters();
+    }
+}
+
+pub(super) fn schedule(
+    decider: &Decider,
+    context: &Context<'_>,
+    context_id: i64,
+    lessons: &[Candidate<'_>],
+) {
+    let key = (context.session.to_owned(), context_id);
+    {
+        let mut pending = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
+        if pending.len() >= MAX_PENDING || !pending.insert(key.clone()) {
+            return;
+        }
+    }
+    let pending = Pending(key);
+    let decider = decider.clone();
+    let request_id = context.request_id;
+    let text = context.text.to_owned();
+    let earlier = context.earlier.clone();
+    let lessons: Vec<_> = lessons
+        .iter()
+        .map(|lesson| (lesson.id, lesson.kind.to_owned(), lesson.text.to_owned()))
+        .collect();
+    tokio::spawn(async move {
+        let session = &pending.0.0;
+        let id = match session_db_id(&decider, session) {
+            Some(id) => Some(id),
+            None => decider
+                .persist()
+                .resolve_session_db_id(session)
+                .await
+                .ok()
+                .flatten(),
+        };
+        let Some(id) = id else {
+            return;
+        };
+        if !actors::calls::decide_current(decider.persist(), &POLICY, id)
+            .await
+            .acts()
+            || decided::context_of(session) != context_id
+        {
+            return;
+        }
+        let candidates: Vec<_> = lessons
+            .iter()
+            .map(|(id, kind, text)| Candidate {
+                id: *id,
+                kind,
+                text,
+            })
+            .collect();
+        let fresh = sort_decided(session, context_id, &candidates).fresh;
+        if fresh.is_empty() {
+            return;
+        }
+        let context = Context {
+            session,
+            request_id,
+            text: &text,
+            earlier,
+            defer: false,
+        };
+        let asking = Asking {
+            session_id: Some(id),
+            context_id,
+            lessons: &fresh,
+        };
+        let kept = ask(&decider, &context, &asking).await;
+        decided::remember(session, context_id, &kept, &[]);
+    });
+}
+
+#[cfg(test)]
+#[path = "background_tests.rs"]
+mod background_tests;
+
+#[cfg(test)]
+pub(super) async fn wait_for(session: &str, context: i64) {
+    loop {
+        let notified = FINISHED.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if !PENDING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&(session.to_owned(), context))
+        {
+            return;
+        }
+        notified.await;
+    }
+}

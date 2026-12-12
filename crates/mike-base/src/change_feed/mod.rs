@@ -46,8 +46,19 @@ struct Subscriber {
 
 #[derive(Default)]
 struct Dirt {
-    sessions: HashSet<String>,
+    pending: HashSet<String>,
     everything: bool,
+}
+
+impl Dirt {
+    fn insert(&mut self, session: String) {
+        if self.pending.len() >= MAX_TRACKED_SESSIONS && !self.pending.contains(&session) {
+            self.pending.clear();
+            self.everything = true;
+        } else {
+            self.pending.insert(session);
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -109,7 +120,7 @@ impl FeedState {
     fn mark_dirty(&mut self, table: RowChangedTable, session: &str) {
         for subscriber in self.live_subscribers() {
             if subscriber.tables.contains(&table) {
-                lock(&subscriber.dirt).sessions.insert(session.to_owned());
+                lock(&subscriber.dirt).insert(session.to_owned());
             }
         }
     }
@@ -248,7 +259,7 @@ impl ChangeFeed {
         let subscriber = Arc::new(Subscriber {
             tables: tables.to_vec(),
             dirt: Mutex::new(Dirt {
-                sessions: HashSet::new(),
+                pending: HashSet::new(),
                 everything: true,
             }),
         });
@@ -260,9 +271,17 @@ impl ChangeFeed {
 }
 
 impl DirtySessions {
+    pub fn retry(&self, drained: Drained) {
+        let mut dirt = lock(&self.subscriber.dirt);
+        dirt.everything |= drained.everything;
+        for session in drained.sessions {
+            dirt.insert(session);
+        }
+    }
+
     pub fn drain(&self) -> Drained {
         let mut dirt = lock(&self.subscriber.dirt);
-        let mut sessions: Vec<String> = dirt.sessions.drain().collect();
+        let mut sessions: Vec<String> = dirt.pending.drain().collect();
         sessions.sort_unstable();
         Drained {
             sessions,

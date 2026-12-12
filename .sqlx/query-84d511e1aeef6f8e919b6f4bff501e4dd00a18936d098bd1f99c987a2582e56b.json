@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH expired AS (\n    SELECT id FROM state.session_work\n     WHERE actor_kind = $1 AND status = 'running' AND claim_expires_at <= now()\n     ORDER BY claim_expires_at, id LIMIT 100 FOR UPDATE SKIP LOCKED\n)\nUPDATE state.session_work w\n   SET status = CASE WHEN w.pending_generation > w.claimed_generation THEN 'pending'\n                     WHEN w.attempts >= 8 THEN 'failed' ELSE 'pending' END,\n       due_at = now() + interval '30 minutes',\n       attempts = CASE WHEN w.pending_generation > w.claimed_generation THEN 0 ELSE w.attempts END,\n       retry_reason = 'claim_expired_uncertain',\n       claim_machine_uuid = NULL, claim_boot_id = NULL, claim_expires_at = NULL,\n       updated_at = now()\n  FROM expired e WHERE w.id = e.id\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84d511e1aeef6f8e919b6f4bff501e4dd00a18936d098bd1f99c987a2582e56b"
+}

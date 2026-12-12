@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"calls!\"\n  FROM llm.call_attempts\n WHERE session_id = $1 AND created_at > now() - interval '24 hours'\n   AND (actor IS NULL OR actor <> ALL($2::text[]))\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "calls!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "38ca96c2cc818b2c73ec1d5592c0111f2882481b6de60771964a0b2fc9a60d82"
+}

@@ -12,6 +12,7 @@ pub enum LlmCallOutcome {
     RefusedSpend,
     SchemaError,
     RefusedSessionCap,
+    RefusedAdmission,
 }
 
 impl LlmCallOutcome {
@@ -27,6 +28,7 @@ impl LlmCallOutcome {
             Self::RefusedRate => "refused_rate",
             Self::RefusedSpend => "refused_spend",
             Self::RefusedSessionCap => "refused_session_cap",
+            Self::RefusedAdmission => "refused_admission",
         }
     }
 }
@@ -210,6 +212,12 @@ impl LlmCallContext {
 
 pub trait LlmUsageSink: Send + Sync {
     fn record(&self, call: LlmCallRecord);
+    fn record_admitted(&self, _admission_id: i64, call: LlmCallRecord) {
+        self.record(call);
+    }
+    fn admission_store(&self) -> Option<crate::store::persistence::PersistHandle> {
+        None
+    }
     fn spent_today(&self) -> RoleSpend;
 }
 

@@ -19,11 +19,11 @@ const FAILING_LONG: &str = "please carry on with the earlier plan now";
 const SHARED_MESSAGE: &str = "yes, go with the first";
 const LONG_NUDGE: &str = "please keep going with whatever you were doing before";
 
-fn candidate(turn: i64, text: Option<&str>) -> GuardLabelCandidate {
+fn candidate(session_id: i64, turn: i64, text: Option<&str>) -> GuardLabelCandidate {
     GuardLabelCandidate {
         uuid: uuid::Uuid::new_v4(),
         operator_turn_id: turn,
-        session_id: 1,
+        session_id,
         question: None,
         trigger_point: None,
         status: "resolved_correction".to_owned(),
@@ -77,13 +77,23 @@ fn decider(server: &MockServer, persist: &PersistHandle) -> anyhow::Result<Decid
 }
 
 async fn persist()
--> anyhow::Result<Option<(crate::store::test_support::TestDbHandle, PersistHandle)>> {
+-> anyhow::Result<Option<(crate::store::test_support::TestDbHandle, PersistHandle, i64)>> {
     let Some(test_db) = TestDb::bootstrap().await? else {
         return Ok(None);
     };
     let db = test_db.acquire_isolated().await?;
     let handle = db.persist().await?;
-    Ok(Some((db, handle)))
+    let project = handle.sentinel_project_id().await?;
+    let session = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, kind, first_seen, last_seen)
+         VALUES ($1, $2, 'interactive', now(), now()) RETURNING id",
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(project)
+    .fetch_one(handle.pool())
+    .await?;
+    crate::session_state::actors::calls::forget(session);
+    Ok(Some((db, handle, session)))
 }
 
 #[tokio::test]
@@ -91,30 +101,31 @@ async fn labeller_prod_with_the_point_off_uses_the_length_rule() {
     let answers = ProdAnswers::new(None);
     assert_eq!(
         answers
-            .of(&candidate(9_100_001, Some(SHORT_WITH_CONTENT)))
+            .of(&candidate(0, 9_100_001, Some(SHORT_WITH_CONTENT)))
             .await,
         Some(true)
     );
     assert_eq!(
-        answers.of(&candidate(9_100_002, Some(LONG_NUDGE))).await,
+        answers.of(&candidate(0, 9_100_002, Some(LONG_NUDGE))).await,
         Some(false)
     );
-    assert_eq!(answers.of(&candidate(9_100_003, None)).await, None);
+    assert_eq!(answers.of(&candidate(0, 9_100_003, None)).await, None);
 }
 
 #[tokio::test]
 async fn labeller_prod_with_the_point_on_takes_jevs_answer_and_asks_once() -> anyhow::Result<()> {
-    let Some((_db, persist)) = persist().await? else {
+    let Some((_db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
-    let row = candidate(9_100_010, Some(SHORT_WITH_CONTENT));
+    assert!(crate::session_state::actors::calls::cached(session).is_none());
+    let row = candidate(session, 9_100_010, Some(SHORT_WITH_CONTENT));
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
 
-    let nudge = candidate(9_100_011, Some(LONG_NUDGE));
+    let nudge = candidate(session, 9_100_011, Some(LONG_NUDGE));
     let server = stub(200, answered(0.95)).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
     assert_eq!(answers.of(&nudge).await, Some(true));
@@ -124,17 +135,21 @@ async fn labeller_prod_with_the_point_on_takes_jevs_answer_and_asks_once() -> an
 #[tokio::test]
 async fn labeller_prod_with_jev_failing_uses_the_length_rule_and_stops_asking() -> anyhow::Result<()>
 {
-    let Some((_db, persist)) = persist().await? else {
+    let Some((_db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(500, json!({"error": "down"})).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
     assert_eq!(
-        answers.of(&candidate(9_100_020, Some(FAILING_SHORT))).await,
+        answers
+            .of(&candidate(session, 9_100_020, Some(FAILING_SHORT)))
+            .await,
         Some(true)
     );
     assert_eq!(
-        answers.of(&candidate(9_100_021, Some(FAILING_LONG))).await,
+        answers
+            .of(&candidate(session, 9_100_021, Some(FAILING_LONG)))
+            .await,
         Some(false)
     );
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
@@ -144,13 +159,13 @@ async fn labeller_prod_with_jev_failing_uses_the_length_rule_and_stops_asking() 
 #[tokio::test]
 async fn labeller_and_proposer_share_one_answer_per_message_and_previous_reply()
 -> anyhow::Result<()> {
-    let Some((_db, persist)) = persist().await? else {
+    let Some((_db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
     let decider = decider(&server, &persist)?;
     let subject = |turn: i64| DecisionSubject {
-        session_id: Some(1),
+        session_id: Some(session),
         operator_turn_id: Some(turn),
         ..DecisionSubject::default()
     };
@@ -175,16 +190,20 @@ async fn labeller_and_proposer_share_one_answer_per_message_and_previous_reply()
 
 #[tokio::test]
 async fn labeller_sends_the_previous_reply_tail_as_a_fact() -> anyhow::Result<()> {
-    let Some((_db, persist)) = persist().await? else {
+    let Some((_db, persist, session)) = persist().await? else {
         return Ok(());
     };
     let server = stub(200, answered(0.1)).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
-    let mut row = candidate(9_100_040, Some("sure, do the second"));
+    let mut row = candidate(session, 9_100_040, Some("sure, do the second"));
     row.final_assistant_text = Some("I can do the first or the second.".to_owned());
     answers.of(&row).await;
     let requests = server.received_requests().await.unwrap_or_default();
-    let body = String::from_utf8_lossy(&requests[0].body).into_owned();
+    assert_eq!(requests.len(), 1);
+    let request = requests
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("no Jev request"))?;
+    let body = String::from_utf8_lossy(&request.body).into_owned();
     assert!(body.contains("I can do the first or the second."));
     assert!(body.contains("previous_reply_tail"));
     Ok(())
@@ -192,26 +211,56 @@ async fn labeller_sends_the_previous_reply_tail_as_a_fact() -> anyhow::Result<()
 
 #[tokio::test]
 async fn prod_detect_skips_ended_session() -> anyhow::Result<()> {
-    let Some((_db, persist)) = persist().await? else {
+    let Some((_db, persist, session)) = persist().await? else {
         return Ok(());
     };
-    let ended_at = chrono::Utc::now() - chrono::Duration::days(2);
-    crate::actor_test_support::remember_view(crate::session_state::actors::SessionView {
-        last_active_at: Some(ended_at),
-        ended_at: Some(ended_at),
-        ..crate::actor_test_support::ended_view(
-            930_001,
-            crate::session_state::SessionKind::Interactive,
-        )
-    });
+    crate::session_state::actors::calls::remember(persist.actor_views(&[session]).await?);
+    sqlx::query(
+        "UPDATE sessions.sessions SET last_seen = now() - interval '2 days',
+             ended_at = now() - interval '2 days', ended_reason = 'runtime_ended'
+         WHERE id = $1",
+    )
+    .bind(session)
+    .execute(persist.pool())
+    .await?;
     let server = stub(200, answered(0.95)).await;
     let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
-    let row = GuardLabelCandidate {
-        session_id: 930_001,
-        ..candidate(9_100_040, Some(LONG_NUDGE))
-    };
+    let row = candidate(session, 9_100_050, Some(LONG_NUDGE));
 
     assert_eq!(answers.of(&row).await, Some(false));
     assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn labeller_rechecks_missing_state_without_memoizing_the_fallback() -> anyhow::Result<()> {
+    let Some((_db, persist, session)) = persist().await? else {
+        return Ok(());
+    };
+    let missing = session + 1_000_000;
+    crate::session_state::actors::calls::forget(missing);
+    let server = stub(200, answered(0.1)).await;
+    let answers = ProdAnswers::new(Some(decider(&server, &persist)?));
+    let row = candidate(missing, 9_100_060, Some("wait, use blue"));
+
+    assert_eq!(answers.of(&row).await, Some(true));
+    assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 0);
+
+    sqlx::query(
+        "INSERT INTO sessions.sessions
+             (id, session_uuid, project_id, kind, first_seen, last_seen)
+         OVERRIDING SYSTEM VALUE
+         SELECT $1, $2, project_id, 'interactive', now(), now()
+           FROM sessions.sessions WHERE id = $3",
+    )
+    .bind(missing)
+    .bind(uuid::Uuid::new_v4())
+    .bind(session)
+    .execute(persist.pool())
+    .await?;
+
+    assert_eq!(answers.of(&row).await, Some(false));
+    assert_eq!(answers.of(&row).await, Some(false));
+    assert_eq!(server.received_requests().await.map_or(0, |r| r.len()), 1);
     Ok(())
 }

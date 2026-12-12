@@ -38,6 +38,7 @@ pub mod owner_only_file;
 pub mod resolvers;
 pub mod runtime;
 pub mod sandbox;
+pub mod scoped_work;
 pub mod search_ranking;
 pub mod session_state;
 pub mod settings;

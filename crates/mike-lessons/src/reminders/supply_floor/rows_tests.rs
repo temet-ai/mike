@@ -110,7 +110,7 @@ async fn keep_rows_on_keeps_rows_at_the_floor_and_holds_the_rest() -> anyhow::Re
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
-    let session = uuid::Uuid::new_v4().to_string();
+    let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
         request_id: 1,
@@ -133,7 +133,7 @@ async fn keep_rows_failing_call_returns_every_row() -> anyhow::Result<()> {
     let persist = db.persist().await?;
     let server = stub(500, json!({})).await;
     let decider = decider(&server, &persist)?;
-    let session = uuid::Uuid::new_v4().to_string();
+    let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
         request_id: 1,
@@ -155,7 +155,7 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     let persist = db.persist().await?;
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let decider = decider(&server, &persist)?;
-    let session = uuid::Uuid::new_v4().to_string();
+    let session = ready_session(&persist).await?;
     let context = Context {
         session: &session,
         request_id: 1,
@@ -170,4 +170,38 @@ async fn keep_rows_does_not_ask_again_about_a_held_row() -> anyhow::Result<()> {
     assert!(bodies[0].contains("lesson_2"));
     persist.pool().close().await;
     db.cleanup().await
+}
+
+pub(crate) async fn ready_session(persist: &PersistHandle) -> anyhow::Result<String> {
+    let project = persist.sentinel_project_id().await?;
+    ready_session_in_project(persist, project).await
+}
+
+pub(crate) async fn ready_session_in_project(
+    persist: &PersistHandle,
+    project: i64,
+) -> anyhow::Result<String> {
+    let uuid = uuid::Uuid::new_v4();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO sessions.sessions (session_uuid, project_id, kind, first_seen, last_seen)
+         VALUES ($1, $2, 'interactive', now(), now()) RETURNING id",
+    )
+    .bind(uuid)
+    .bind(project)
+    .fetch_one(persist.pool())
+    .await?;
+    persist
+        .id_cache
+        .remember_session(persist.id_cache.session_epoch(), uuid, id);
+    crate::session_state::actors::calls::remember(persist.actor_views(&[id]).await?);
+    Ok(uuid.to_string())
+}
+
+pub(crate) async fn wait_background(session: &str) -> anyhow::Result<()> {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::background::wait_for(session, super::decided::context_of(session)),
+    )
+    .await?;
+    Ok(())
 }

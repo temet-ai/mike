@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sf.operator_turn_id\n  FROM memory.turn_facts f\n  JOIN memory.turn_facts sf ON sf.operator_turn_id = ANY(f.reply_window_segment_ids)\n WHERE f.operator_turn_id = $1\n ORDER BY sf.operator_turn_id\n FOR SHARE OF sf\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "operator_turn_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.turn_facts",
+            "name": "operator_turn_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba65246e9840ef43dc54a134a2fed163ee52df3e93a1bd4395ab771c32872f91"
+}

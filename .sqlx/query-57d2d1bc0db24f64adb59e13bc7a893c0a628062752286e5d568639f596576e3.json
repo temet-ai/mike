@@ -1,0 +1,192 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH eligible AS (\n    SELECT w.id\n      FROM state.session_work w\n      JOIN sessions.sessions s ON s.id = w.session_id\n      JOIN sessions.session_lifecycle lc ON lc.session_id = s.id\n      LEFT JOIN sessions.session_goals sg ON sg.session_id = s.id\n      LEFT JOIN LATERAL (\n          SELECT count(*) AS calls FROM llm.call_attempts c\n           WHERE c.session_id = s.id AND c.created_at > now() - interval '24 hours'\n             AND (c.actor IS NULL OR c.actor <> ALL($9::text[]))\n      ) usage ON true\n     WHERE w.actor_kind = 'roster_side_call' AND w.actor_instance = 'default' AND w.purpose = 'identity'\n       AND w.status = 'pending' AND w.pending_generation > w.processed_generation\n       AND w.due_at <= now() AND w.attempts < 8\n       AND w.input_closed_at > now() - make_interval(hours => $1::int)\n       AND w.input_closed_at < now() - make_interval(secs => $2::int)\n       AND COALESCE(s.kind, 'unknown') = ANY($5::text[])\n       AND lc.lifecycle <> 'ended' AND lc.last_active_at > now() - interval '1 day'\n       AND usage.calls < $8\n       AND (sg.session_id IS NULL OR ((sg.set_by = 'side-call' OR sg.updated_at < w.input_changed_at)\n            AND sg.updated_at < now() - make_interval(mins => $3::int)))\n       AND EXISTS (SELECT 1 FROM state.boots b\n                    WHERE b.id = $7 AND b.machine_uuid = $6 AND b.stopped_at IS NULL)\n     ORDER BY w.due_at, w.id LIMIT $4\n     FOR UPDATE OF w SKIP LOCKED\n), claimed AS (\n    UPDATE state.session_work w\n       SET status = 'running', claim_machine_uuid = $6, claim_boot_id = $7,\n           claim_expires_at = now() + interval '5 minutes', fence = w.fence + 1,\n           claimed_generation = w.pending_generation, attempts = w.attempts + 1,\n           updated_at = now()\n      FROM eligible e WHERE w.id = e.id\n    RETURNING w.id, w.session_id, w.claimed_generation, w.fence, w.claim_expires_at,\n              w.input_turn_id, w.input_closed_at, w.input_changed_at\n)\nSELECT c.id AS \"work_id!\", c.claimed_generation AS \"generation!\", c.fence AS \"fence!\",\n       c.claim_expires_at AS \"expires_at!\", c.input_turn_id AS \"input_turn_id?\",\n       c.input_changed_at AS \"input_changed_at!\",\n       s.id AS \"session_id!\", s.session_uuid AS \"session_uuid!\", s.title AS \"title?\",\n       c.input_closed_at AS \"last_closed_at!\", sg.goal AS \"goal?\",\n       sg.next_steps AS \"next_steps?\", sg.display_name AS \"display_name?\",\n       sg.goal_source AS \"goal_source?\"\n  FROM claimed c JOIN sessions.sessions s ON s.id = c.session_id\n  LEFT JOIN sessions.session_goals sg ON sg.session_id = s.id\n ORDER BY c.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "work_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "generation!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "claimed_generation"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "fence!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "fence"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "claim_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "input_turn_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "input_turn_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "input_changed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "input_changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "session_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "session_uuid!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "title?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_closed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.session_work",
+            "name": "input_closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "goal?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_goals",
+            "name": "goal"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "next_steps?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_goals",
+            "name": "next_steps"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "display_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_goals",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "goal_source?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions.session_goals",
+            "name": "goal_source"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8",
+        "TextArray",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "57d2d1bc0db24f64adb59e13bc7a893c0a628062752286e5d568639f596576e3"
+}

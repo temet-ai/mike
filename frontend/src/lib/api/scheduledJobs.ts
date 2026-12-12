@@ -18,7 +18,10 @@ export type RoleStatus =
 	| 'holder_down'
 	| 'build_predates_state'
 	| 'retired'
-	| 'held_by_nobody';
+	| 'held_by_nobody'
+	| 'lease_expired'
+	| 'quota_wait'
+	| 'not_admitted';
 
 /** How an unleased job's worker stands on this machine, from its own record. */
 export type WorkerStatus = 'running' | 'idle' | 'declined' | 'off' | 'not_started';

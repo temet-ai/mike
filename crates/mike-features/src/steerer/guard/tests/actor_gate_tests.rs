@@ -5,13 +5,139 @@ use serde_json::json;
 use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::actor_test_support::{remember_view, view};
+use crate::actor_test_support::{SessionShape, remember_view, seed_shaped_session, view};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::{LlmCallRecord, LlmUsageSink, OpenRouterClient, RoleSpend};
 use crate::session_state::SessionKind;
+use crate::session_state::actors::calls;
 use crate::settings::SettingsOverlay;
 use crate::steerer::guard::jev_seam::GuardDeciders;
-use crate::store::persistence::test_support::acquire_ephemeral_db;
+use crate::steerer::guard::{GuardTurn, Trigger, actor_gate};
+use crate::store::persistence::PersistHandle;
+use crate::store::persistence::test_support::{acquire_ephemeral_db, seed_project};
+
+async fn session(persist: &PersistHandle, kind: SessionKind) -> anyhow::Result<i64> {
+    let project = seed_project(
+        persist.pool(),
+        &format!("/srv/guard-policy-{}", uuid::Uuid::new_v4()),
+    )
+    .await?;
+    Ok(
+        seed_shaped_session(persist.pool(), project, SessionShape::live(kind))
+            .await?
+            .id,
+    )
+}
+
+fn turn<'a>(
+    persist: &'a PersistHandle,
+    llm: &'a OpenRouterClient,
+    session_db_id: i64,
+) -> GuardTurn<'a> {
+    GuardTurn {
+        persist,
+        llm,
+        decisions: None,
+        jev: GuardDeciders::default(),
+        steerer_id: 0,
+        bundle_id: None,
+        session_db_id,
+        session_uuid: None,
+        operator_turn_id: 0,
+        trigger: Trigger::TurnEnd,
+        trigger_request_id: None,
+        agent_id: None,
+        persona: None,
+        text: String::new(),
+        verifier_pattern: None,
+        toggle_on: true,
+        turn_judge_live: false,
+        note_limits: None,
+        now: chrono::Utc::now(),
+    }
+}
+
+fn client() -> anyhow::Result<OpenRouterClient> {
+    Ok(OpenRouterClient::new(
+        "test-key".to_owned(),
+        "test-guard-model".to_owned(),
+        None,
+        None,
+    )?)
+}
+
+#[tokio::test]
+async fn turn_guard_cold_eligible_session_is_admitted_on_first_evaluation() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let client = client()?;
+    for kind in [
+        SessionKind::Interactive,
+        SessionKind::Stage,
+        SessionKind::Unknown,
+    ] {
+        let session = session(&persist, kind).await?;
+        calls::forget(session);
+        assert!(!actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+        remember_view(view(session, SessionKind::Print));
+        assert!(!actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+    }
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn turn_guard_current_print_kind_overrides_stale_eligible_view() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let client = client()?;
+    let session = session(&persist, SessionKind::Print).await?;
+    remember_view(view(session, SessionKind::Interactive));
+    assert!(actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn turn_guard_current_policy_preserves_recent_end_and_activity_window() -> anyhow::Result<()>
+{
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let client = client()?;
+    let session = session(&persist, SessionKind::Interactive).await?;
+    sqlx::query(
+        "UPDATE sessions.sessions SET ended_at = now(), ended_reason = 'released' WHERE id = $1",
+    )
+    .bind(session)
+    .execute(persist.pool())
+    .await?;
+    assert!(!actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+    sqlx::query("UPDATE sessions.sessions SET last_seen = now() - interval '2 days', ended_at = now() - interval '2 days' WHERE id = $1")
+        .bind(session)
+        .execute(persist.pool())
+        .await?;
+    assert!(actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn turn_guard_unavailable_state_does_not_reuse_cached_permission() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let client = client()?;
+    let session = session(&persist, SessionKind::Interactive).await?;
+    remember_view(view(session, SessionKind::Interactive));
+    persist.pool().close().await;
+    assert!(actor_gate::leaves_alone(&turn(&persist, &client, session)).await);
+    assert!(calls::cached(session).is_none());
+    db.cleanup().await
+}
 
 #[derive(Default)]
 struct Recording {
@@ -37,7 +163,7 @@ async fn turn_guard_point_skips_print_session_without_call() -> anyhow::Result<(
         return Ok(());
     };
     let persist = db.persist().await?;
-    let session = 970_001;
+    let session = session(&persist, SessionKind::Print).await?;
     remember_view(view(session, SessionKind::Print));
     let server = MockServer::start().await;
     Mock::given(method("POST"))

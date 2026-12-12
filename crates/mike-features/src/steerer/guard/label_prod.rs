@@ -38,7 +38,7 @@ impl ProdAnswers {
         if self.stopped.load(Ordering::Relaxed) {
             return Some(is_prod(message));
         }
-        if !actors::decide_one(decider.persist(), &prod_point::POLICY, c.session_id)
+        if !actors::calls::decide_current(decider.persist(), &prod_point::POLICY, c.session_id)
             .await
             .acts()
         {

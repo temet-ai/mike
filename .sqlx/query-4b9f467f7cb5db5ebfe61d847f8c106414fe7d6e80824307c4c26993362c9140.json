@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO memory.supplied_item_verdicts AS v\n       (supplied_item_id, verdict, rationale, evidence, model, input_text, question_set)\nVALUES ($1, $2, $3, $4, $5, $6, $7)\nON CONFLICT (supplied_item_id) DO UPDATE SET\n    verdict = EXCLUDED.verdict, rationale = EXCLUDED.rationale,\n    evidence = EXCLUDED.evidence, model = EXCLUDED.model,\n    input_text = EXCLUDED.input_text, question_set = EXCLUDED.question_set,\n    judged_at = now()\nWHERE v.hand_verdict IS NULL\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b9f467f7cb5db5ebfe61d847f8c106414fe7d6e80824307c4c26993362c9140"
+}

@@ -19,20 +19,18 @@ struct Sent {
     body: String,
 }
 
-fn refusal_outcome(e: &LlmError) -> Option<LlmCallOutcome> {
-    match e {
-        LlmError::CeilingExceeded { .. } => Some(LlmCallOutcome::RefusedCeiling),
-        LlmError::RateLimited { .. } => Some(LlmCallOutcome::RefusedRate),
-        LlmError::SpendCeilingExceeded { .. } => Some(LlmCallOutcome::RefusedSpend),
-        _ => None,
-    }
-}
-
 fn failure_outcome(e: &LlmError) -> LlmCallOutcome {
     match e {
         LlmError::Timeout => LlmCallOutcome::Timeout,
         LlmError::Http { .. } => LlmCallOutcome::HttpError,
         LlmError::Schema(_) => LlmCallOutcome::SchemaError,
+        LlmError::SessionCapReached { .. } => LlmCallOutcome::RefusedSessionCap,
+        LlmError::CeilingExceeded { .. } => LlmCallOutcome::RefusedCeiling,
+        LlmError::RateLimited { .. } => LlmCallOutcome::RefusedRate,
+        LlmError::SpendCeilingExceeded { .. } => LlmCallOutcome::RefusedSpend,
+        LlmError::ProviderUnavailable { .. }
+        | LlmError::OutOfCredit { .. }
+        | LlmError::UsageLimited { ran: false, .. } => LlmCallOutcome::RefusedAdmission,
         _ => LlmCallOutcome::TransportError,
     }
 }
@@ -130,30 +128,24 @@ impl OpenRouterClient {
         if let Err(e) = self.admit_credit(Provider::OpenRouter) {
             return (failed("refused_spend", &e, started), Err(e));
         }
-        if let Err(e) = self
-            .inner
-            .limiter
-            .admit(self.inner.role, self.inner.reservation.as_ref())
-        {
-            if let Some(outcome) = refusal_outcome(&e) {
-                self.record_spend(Spend::failed(outcome, None, None), request, started);
-                return (failed(outcome.as_str(), &e, started), Err(e));
-            }
-            return (failed("transport_error", &e, started), Err(e));
+        let (mut client, mut sent) = self.post_decision(request).await;
+        if let Err(error @ LlmError::Transport(_)) = &sent {
+            client.record_spend(
+                Spend::failed(failure_outcome(error), None, None),
+                request,
+                started,
+            );
+            (client, sent) = self.post_decision(request).await;
         }
-        let sent = match self.post_decision(request).await {
-            Err(LlmError::Transport(_)) => self.post_decision(request).await,
-            other => other,
-        };
         let sent = match sent {
             Ok(sent) => sent,
             Err(e) => {
                 let outcome = failure_outcome(&e);
-                self.record_spend(Spend::failed(outcome, None, None), request, started);
+                client.record_spend(Spend::failed(outcome, None, None), request, started);
                 return (failed(outcome.as_str(), &e, started), Err(e));
             }
         };
-        self.read_reply(req, request, sent, started)
+        client.read_reply(req, request, sent, started)
     }
 
     fn read_reply(
@@ -268,7 +260,19 @@ impl OpenRouterClient {
         }
     }
 
-    async fn post_decision(&self, body: &Value) -> Result<Sent, LlmError> {
+    async fn post_decision(&self, body: &Value) -> (Self, Result<Sent, LlmError>) {
+        if let Err(error) = self.admit_paid(Provider::OpenRouter) {
+            return (self.clone(), Err(error));
+        }
+        let client = match self.shared_admitted(Provider::OpenRouter).await {
+            Ok(client) => client,
+            Err(error) => return (self.clone(), Err(error)),
+        };
+        let sent = client.send_decision(body).await;
+        (client, sent)
+    }
+
+    async fn send_decision(&self, body: &Value) -> Result<Sent, LlmError> {
         let resp = self
             .inner
             .http
@@ -296,9 +300,6 @@ impl OpenRouterClient {
     }
 
     fn record_spend(&self, spend: Spend<'_>, request: &Value, started: Instant) {
-        let Some(sink) = &self.inner.usage_sink else {
-            return;
-        };
         let Spend {
             outcome,
             http_status,
@@ -306,25 +307,28 @@ impl OpenRouterClient {
             response_body,
         } = spend;
         let info = usage.map(|(u, _)| u);
-        sink.record(LlmCallRecord {
-            role: self.inner.role,
-            model: response_model(response_body.as_ref()).unwrap_or_else(|| self.wire_model()),
-            generation_id: usage.and_then(|(_, id)| id).map(str::to_owned),
-            prompt_tokens: info.and_then(|u| u.prompt_tokens),
-            completion_tokens: info.and_then(|u| u.completion_tokens),
-            reasoning_tokens: None,
-            cached_tokens: None,
-            cost_usd: info.and_then(|u| u.cost_usd),
-            latency_ms: elapsed_ms(started),
-            outcome,
-            http_status: http_status.map(i32::from),
-            session_id: self.inner.call_context.session_id,
-            steerer_id: self.inner.call_context.steerer_id,
-            operator_turn_id: self.inner.call_context.operator_turn_id,
-            actor: self.inner.call_context.actor,
-            request_body: Some(request.clone()),
-            response_body,
-        });
+        self.publish_call(
+            LlmCallRecord {
+                role: self.inner.role,
+                model: response_model(response_body.as_ref()).unwrap_or_else(|| self.wire_model()),
+                generation_id: usage.and_then(|(_, id)| id).map(str::to_owned),
+                prompt_tokens: info.and_then(|u| u.prompt_tokens),
+                completion_tokens: info.and_then(|u| u.completion_tokens),
+                reasoning_tokens: None,
+                cached_tokens: None,
+                cost_usd: info.and_then(|u| u.cost_usd),
+                latency_ms: elapsed_ms(started),
+                outcome,
+                http_status: http_status.map(i32::from),
+                session_id: self.inner.call_context.session_id,
+                steerer_id: self.inner.call_context.steerer_id,
+                operator_turn_id: self.inner.call_context.operator_turn_id,
+                actor: self.inner.call_context.actor,
+                request_body: Some(request.clone()),
+                response_body,
+            },
+            true,
+        );
     }
 }
 

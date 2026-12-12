@@ -104,7 +104,7 @@ pub static SEARCH_EVENTS_USED: RoleSpec = role("search_events_used", Need::None)
 pub static SEAT_MEMORY_INDEX: RoleSpec = role("seat_memory_index", Need::None);
 pub static SESSION_LIFECYCLE: RoleSpec = role("session_lifecycle", Need::None);
 
-pub static KNOWN_ROLES: [&RoleSpec; 25] = [
+pub static KNOWN_ROLES: [&RoleSpec; 24] = [
     &JUDGE_WORKER,
     &SESSION_JUDGE,
     &STEERER,
@@ -113,7 +113,6 @@ pub static KNOWN_ROLES: [&RoleSpec; 25] = [
     &SUPPLY_VERDICT,
     &LESSON_RELATIONS,
     &DECISIONS_LOOP,
-    &SIDE_CALL_ROSTER,
     &KNOWLEDGE_EMBEDDING,
     &RERANK_NIGHTLY,
     &WRIGHT_ENGINEER,

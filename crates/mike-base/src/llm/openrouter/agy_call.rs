@@ -24,7 +24,10 @@ impl OpenRouterClient {
             schema,
             timeout: agy::DEFAULT_TIMEOUT,
         };
+        let client = self
+            .shared_admitted(crate::llm::model_ref::Provider::Agy)
+            .await?;
         let outcome = agy::run(agy::DEFAULT_BIN, request).await;
-        self.finish_cli_verdict(started, &sent_body, outcome)
+        client.finish_cli_verdict(started, &sent_body, outcome)
     }
 }

@@ -21,7 +21,7 @@ use crate::llm::decisions::env::{DecisionEnv, Pace};
 use crate::llm::decisions::point::{Asked, Decider};
 use crate::llm::decisions::record::DecisionSubject;
 use crate::llm::decisions::reuse::recent_answers;
-use crate::session_state::actors::{DAY, PEOPLE_AND_SEATS, Policy};
+use crate::session_state::actors::{self, DAY, Inputs, PEOPLE_AND_SEATS, Policy};
 use crate::store::persistence::dossier_entries::{DirectiveSourceRow, NewDossierEntry};
 
 const GROUP: usize = 6;
@@ -100,7 +100,7 @@ async fn ask_group(decider: &Decider, group: &[&Unit]) -> Asked {
 }
 
 async fn ask_pending(decider: &Decider, units: &[Unit]) {
-    let wanted = pending(units);
+    let wanted = eligible_pending(decider, units).await;
     let mut pace = Pace::new(MAX_CALLS);
     for group in wanted.chunks(GROUP) {
         if reuse_group(decider, group).await {
@@ -112,6 +112,33 @@ async fn ask_pending(decider: &Decider, units: &[Unit]) {
         let asked = ask_group(decider, group).await;
         pace.spent(&asked);
     }
+}
+
+async fn eligible_pending<'a>(decider: &Decider, units: &'a [Unit]) -> Vec<&'a Unit> {
+    let wanted = pending(units);
+    if wanted.is_empty() {
+        return wanted;
+    }
+    let mut ids: Vec<_> = wanted.iter().map(|unit| unit.session_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let views = match decider.persist().actor_views(&ids).await {
+        Ok(views) => views,
+        Err(error) => {
+            for id in ids {
+                actors::calls::forget(id);
+            }
+            tracing::warn!(%error, "directive state unavailable; pending inputs retained");
+            return Vec::new();
+        }
+    };
+    actors::calls::refresh_cap(decider.persist());
+    let screen = actors::screen_views(views.iter(), &POLICY, Inputs::with_cap(actors::cap()));
+    actors::calls::remember(views);
+    wanted
+        .into_iter()
+        .filter(|unit| screen.acts(unit.session_id))
+        .collect()
 }
 
 fn decided_map(units: &[Unit]) -> HashMap<(i64, String), (i64, Decision)> {

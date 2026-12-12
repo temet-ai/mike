@@ -134,6 +134,47 @@ async fn lease_without_live_holder_ignores_a_role_with_a_live_loop() -> anyhow::
 }
 
 #[tokio::test]
+async fn lease_check_reports_expired_ownership_and_preserves_quota_wait() -> anyhow::Result<()> {
+    let db = Db::boot().await?;
+    let role = unique("wsc_role");
+    let (holder, _) = up_machine_with_role(&db, &role, true).await?;
+    sqlx::query(
+        "UPDATE llm.worker_leases SET heartbeat_at = now() - interval '1 hour' WHERE role = $1",
+    )
+    .bind(&role)
+    .execute(db.handle.pool())
+    .await?;
+    let findings = db.findings("lease_without_live_holder").await?;
+    let found = findings
+        .iter()
+        .find(|f| f.resource == role)
+        .ok_or_else(|| anyhow::anyhow!("expired role not reported"))?;
+    assert_eq!(found.evidence["status"], "lease_expired");
+
+    sqlx::query("DELETE FROM llm.worker_leases WHERE role = $1")
+        .bind(&role)
+        .execute(db.handle.pool())
+        .await?;
+    for (skip, expected) in [
+        ("usage_limited", None),
+        ("cannot_serve", Some("not_admitted")),
+    ] {
+        sqlx::query(
+            "UPDATE state.workers SET last_skip = $3 WHERE machine_uuid = $1 AND role = $2",
+        )
+        .bind(holder)
+        .bind(&role)
+        .bind(skip)
+        .execute(db.handle.pool())
+        .await?;
+        let findings = db.findings("lease_without_live_holder").await?;
+        let found = findings.iter().find(|f| f.resource == role);
+        assert_eq!(found.and_then(|f| f.evidence["status"].as_str()), expected);
+    }
+    db.cleanup().await
+}
+
+#[tokio::test]
 async fn setting_machine_cannot_run_finds_holder() -> anyhow::Result<()> {
     let db = Db::boot().await?;
     let key = unique("wsc.setting");

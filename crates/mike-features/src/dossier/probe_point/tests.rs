@@ -128,6 +128,15 @@ async fn fill_asks_once_and_reuses_the_stored_answers_in_a_fresh_process() -> an
     };
     let persist = db.persist().await?;
     let id = 987_654_101;
+    sqlx::query(
+        "INSERT INTO sessions.sessions (id, session_uuid, project_id, first_seen, last_seen)
+         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, now(), now())",
+    )
+    .bind(id)
+    .bind(uuid::Uuid::new_v4())
+    .bind(persist.sentinel_project_id().await?)
+    .execute(persist.pool())
+    .await?;
     let server = MockServer::start().await;
     let reply = json!({
         "model": "typesafe/jev-1.14",

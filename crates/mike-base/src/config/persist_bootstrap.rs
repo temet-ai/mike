@@ -50,18 +50,31 @@ impl PersistLlmUsageSink {
     }
 }
 
-impl LlmUsageSink for PersistLlmUsageSink {
-    fn record(&self, call: LlmCallRecord) {
+impl PersistLlmUsageSink {
+    fn record_with_receipt(&self, admission_id: Option<i64>, call: LlmCallRecord) {
         if let Some(cost) = call.cost_usd {
             self.spent_today.add(call.role, cost);
         }
         if let Some(session_id) = call.session_id
+            && admission_id.is_none()
             && !call.outcome.as_str().starts_with("refused")
+            && call.actor.is_none_or(|actor| {
+                !crate::session_state::actors::UNCOUNTED_ACTORS.contains(&actor)
+            })
         {
             crate::session_state::actors::note_call(session_id);
         }
 
         let Some(role) = call.role.as_db_value() else {
+            if let Some(id) = admission_id {
+                let persist = self.persist.clone();
+                let outcome = call.outcome.as_str();
+                self.tracker.spawn(async move {
+                    if let Err(error) = persist.settle_unrecorded_llm_admission(id, outcome).await {
+                        tracing::warn!(admission_id = id, %error, "unattributed call receipt remains uncertain");
+                    }
+                });
+            }
             tracing::warn!(
                 model = %call.model,
                 outcome = call.outcome.as_str(),
@@ -92,13 +105,31 @@ impl LlmUsageSink for PersistLlmUsageSink {
                 request_body: call.request_body,
                 response_body: call.response_body,
             };
-            if let Err(e) = persist.insert_llm_call(insert).await {
+            let recorded = match admission_id {
+                Some(id) => persist.insert_admitted_llm_call(id, insert).await,
+                None => persist.insert_llm_call(insert).await,
+            };
+            if let Err(e) = recorded {
                 tracing::warn!(
                     error = %e,
                     "llm usage sink: failed to record call — spend/usage tracking for this call is lost"
                 );
             }
         });
+    }
+}
+
+impl LlmUsageSink for PersistLlmUsageSink {
+    fn record(&self, call: LlmCallRecord) {
+        self.record_with_receipt(None, call);
+    }
+
+    fn record_admitted(&self, admission_id: i64, call: LlmCallRecord) {
+        self.record_with_receipt(Some(admission_id), call);
+    }
+
+    fn admission_store(&self) -> Option<PersistHandle> {
+        Some(self.persist.clone())
     }
 
     fn spent_today(&self) -> RoleSpend {

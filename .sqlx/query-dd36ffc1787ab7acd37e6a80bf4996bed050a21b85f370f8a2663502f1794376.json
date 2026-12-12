@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.session_work\n   SET processed_generation = GREATEST(processed_generation, $3),\n       status = CASE WHEN pending_generation > $3 THEN 'pending' ELSE 'waiting' END,\n       due_at = GREATEST(due_at, now() + make_interval(secs => $6::int)),\n       attempts = 0, retry_reason = '',\n       checkpoint_turn_id = $4, last_result = $5, last_completed_at = now(),\n       claim_machine_uuid = NULL, claim_boot_id = NULL, claim_expires_at = NULL,\n       updated_at = now()\n WHERE id = $1 AND fence = $2 AND status = 'running' AND claimed_generation = $3\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd36ffc1787ab7acd37e6a80bf4996bed050a21b85f370f8a2663502f1794376"
+}

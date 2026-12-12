@@ -91,17 +91,20 @@ fn context(session: &str) -> Context<'_> {
     }
 }
 
-fn known_session(
+async fn known_session(
     persist: &PersistHandle,
     session_id: i64,
     kind: SessionKind,
     calls_24h: i64,
-) -> Uuid {
+) -> anyhow::Result<Uuid> {
     let uuid = Uuid::new_v4();
+    let project = persist.sentinel_project_id().await?;
+    sqlx::query("INSERT INTO sessions.sessions (id, session_uuid, project_id, kind, first_seen, last_seen) OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, now(), now())")
+        .bind(session_id).bind(uuid).bind(project).bind(kind.as_str()).execute(persist.pool()).await?;
     let epoch = persist.id_cache.session_epoch();
     persist.id_cache.remember_session(epoch, uuid, session_id);
     seen(session_id, uuid, kind, calls_24h);
-    uuid
+    Ok(uuid)
 }
 
 fn seen(session_id: i64, uuid: Uuid, kind: SessionKind, calls_24h: i64) {
@@ -136,7 +139,9 @@ async fn lesson_supply_skips_print_session_and_adds_no_lessons() -> anyhow::Resu
     let server = stub(200, reply(&[(1, 0.9), (2, 0.9), (3, 0.9)])).await;
     let sink = Arc::new(Recording::default());
     let decider = recording_decider(&server, &persist, sink.clone())?;
-    let session = known_session(&persist, 990_001, SessionKind::Print, 0).to_string();
+    let session = known_session(&persist, 990_001, SessionKind::Print, 0)
+        .await?
+        .to_string();
 
     let kept = apply(&decider, &context(&session), &lessons()).await;
 
@@ -157,7 +162,9 @@ async fn lesson_supply_call_record_carries_session() -> anyhow::Result<()> {
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2), (3, 0.9)])).await;
     let sink = Arc::new(Recording::default());
     let decider = recording_decider(&server, &persist, sink.clone())?;
-    let session = known_session(&persist, 990_002, SessionKind::Interactive, 0).to_string();
+    let session = known_session(&persist, 990_002, SessionKind::Interactive, 0)
+        .await?
+        .to_string();
 
     let kept = apply(&decider, &context(&session), &lessons()).await;
 
@@ -180,17 +187,13 @@ async fn lesson_supply_over_cap_keeps_held_lessons_and_asks_nothing() -> anyhow:
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let sink = Arc::new(Recording::default());
     let decider = recording_decider(&server, &persist, sink)?;
-    let uuid = known_session(&persist, 990_003, SessionKind::Interactive, 0);
+    let uuid = known_session(&persist, 990_003, SessionKind::Interactive, 0).await?;
     let session = uuid.to_string();
     let first = apply(&decider, &context(&session), &lessons()[..2]).await;
     assert_eq!(first, vec![1]);
 
-    seen(
-        990_003,
-        uuid,
-        SessionKind::Interactive,
-        DEFAULT_DAILY_CALL_CAP,
-    );
+    sqlx::query("INSERT INTO llm.calls (role, model, outcome, session_id, actor) SELECT 'decision', 'test/model', 'ok', 990003, 'lesson_supply' FROM generate_series(1, $1)")
+        .bind(DEFAULT_DAILY_CALL_CAP).execute(persist.pool()).await?;
     let over = apply(&decider, &context(&session), &lessons()).await;
 
     assert_eq!(
@@ -217,7 +220,7 @@ async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()
     let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
     let sink = Arc::new(Recording::default());
     let decider = recording_decider(&server, &persist, sink)?;
-    let session = Uuid::new_v4().to_string();
+    let session = super::rows_tests::ready_session(&persist).await?;
     let asked = &lessons()[..2];
     enter_context(&session, 11);
     assert_eq!(apply(&decider, &context(&session), asked).await, vec![1]);
@@ -248,5 +251,50 @@ async fn lesson_decided_once_per_context_survives_restart() -> anyhow::Result<()
     assert_eq!(bodies.len(), 2, "a new context is asked again");
     assert!(bodies[1].contains("lesson_1") && bodies[1].contains("lesson_2"));
     persist.pool().close().await;
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn lesson_supply_cold_state_makes_no_model_call() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let server = stub(200, reply(&[(1, 0.9)])).await;
+    let sink = Arc::new(Recording::default());
+    let decider = recording_decider(&server, &persist, sink)?;
+    let session = Uuid::new_v4().to_string();
+    let kept = apply(&decider, &context(&session), &lessons()).await;
+    assert!(kept.is_empty());
+    assert!(asked_bodies(&server).await.is_empty());
+    db.cleanup().await
+}
+
+#[tokio::test]
+async fn deferred_supply_is_consumed_by_the_next_request_without_reasking() -> anyhow::Result<()> {
+    let Some(db) = acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let persist = db.persist().await?;
+    let server = stub(200, reply(&[(1, 0.9), (2, 0.2)])).await;
+    let sink = Arc::new(Recording::default());
+    let decider = recording_decider(&server, &persist, sink)?;
+    let session = super::rows_tests::ready_session(&persist).await?;
+    let context = Context {
+        defer: true,
+        ..context(&session)
+    };
+    let lessons = lessons();
+    let candidates = &lessons[..2];
+    assert!(apply(&decider, &context, candidates).await.is_empty());
+    assert!(apply(&decider, &context, candidates).await.is_empty());
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        super::background::wait_for(&session, 0),
+    )
+    .await?;
+    assert_eq!(apply(&decider, &context, candidates).await, vec![1]);
+    assert_eq!(asked_bodies(&server).await.len(), 1);
+    assert!(is_held(&session, 2));
     db.cleanup().await
 }

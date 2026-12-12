@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ot.id\n  FROM memory.supplied_items i\n  JOIN requests.requests r ON r.id = i.request_id\n  JOIN memory.operator_turns ot ON ot.id = r.operator_turn_id\n WHERE i.id = $1\n FOR SHARE OF i, ot\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.operator_turns",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "96e20c202cc792056b07385762dfc482e64e635fcf0c178c6bac335cf12a45f3"
+}

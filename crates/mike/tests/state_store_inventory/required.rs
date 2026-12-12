@@ -7,7 +7,7 @@ const LESSONS: &str = "crates/mike-lessons/src/";
 const LAUNCH: &str = "crates/mike-launch/src/";
 const FLEET: &str = "crates/mike-fleet/src/";
 
-const REQUIRED: [(&str, &str); 47] = [
+const REQUIRED: [(&str, &str); 46] = [
     (BASE, "state_store/session/mod.rs MEMOS"),
     (BASE, "state_store/worker.rs WORKER_MEMOS"),
     (BASE, "state_store/queue.rs QUEUE"),
@@ -51,7 +51,6 @@ const REQUIRED: [(&str, &str); 47] = [
         FEATURES,
         "store/persistence/turn_facts/classify_memo.rs ClassifiedSessionsMemo",
     ),
-    (LESSONS, "judge_worker/supply_verdict/deferred.rs DEFERRED"),
     (LESSONS, "lesson_proposer/replay.rs PROD_ANSWERS"),
     (LESSONS, "lesson_proposer/purpose_pick.rs VERDICTS"),
     (LESSONS, "recall_injector/recall_topics/mod.rs RecallTopics"),

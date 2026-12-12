@@ -162,6 +162,12 @@ pub struct WorkerLeaseRow {
 }
 
 impl PersistHandle {
+    pub async fn may_execute_worker(&self, spec: &'static RoleSpec) -> bool {
+        !gate::fenced(self)
+            && gate::behind(self).await.is_none()
+            && gate::may_hold(self, spec).await == MachineVerdict::Yes
+    }
+
     pub async fn claim_llm_worker_lease(
         &self,
         role: &str,
@@ -253,19 +259,21 @@ impl PersistHandle {
         .await
     }
 
-    pub async fn holds_llm_role(&self, role: LlmRole, loop_interval: Duration) -> bool {
+    pub async fn admit_llm_role(
+        &self,
+        role: LlmRole,
+        loop_interval: Duration,
+    ) -> Result<(), crate::worker_state::Skip> {
         let Some(spec) = worker_roles::llm(role) else {
-            return true;
+            return Ok(());
         };
-        let name = spec.name;
         if crate::llm::claude::limit::GATE.holding(Instant::now()) {
-            tracing::debug!(
-                role = name,
-                "llm worker lease: this machine's Claude usage limit is reached; leaving the lease for another machine"
-            );
-            return false;
+            if let Some(machine) = self.host_machine() {
+                self.hand_back(spec.name, machine, HandBack::Quota).await;
+            }
+            return Err(crate::worker_state::Skip::UsageLimited);
         }
-        self.holds_worker_role(spec, loop_interval).await
+        self.worker_role_admission(spec, loop_interval).await
     }
 
     pub async fn holds_worker_role(
@@ -273,31 +281,37 @@ impl PersistHandle {
         spec: &'static RoleSpec,
         loop_interval: Duration,
     ) -> bool {
+        self.worker_role_admission(spec, loop_interval)
+            .await
+            .is_ok()
+    }
+
+    async fn worker_role_admission(
+        &self,
+        spec: &'static RoleSpec,
+        loop_interval: Duration,
+    ) -> Result<(), crate::worker_state::Skip> {
+        use crate::worker_state::Skip;
+
         let name = spec.name;
         let Some(machine) = self.host_machine() else {
-            return true;
+            return Ok(());
         };
         if gate::fenced(self) {
-            return false;
+            return Err(Skip::MachineFenced);
         }
         if gate::behind(self).await.is_some() {
             self.hand_back(name, machine, HandBack::NewerBuild).await;
-            return false;
+            return Err(Skip::NewerBuild);
         }
         if let MachineVerdict::No(_) = gate::may_hold(self, spec).await {
             self.hand_back(name, machine, HandBack::CannotRun).await;
-            return false;
+            return Err(Skip::CannotServe);
         }
         match self.lease_decision(name, machine, loop_interval).await {
-            Some(true) => true,
-            Some(false) => {
-                tracing::debug!(
-                    role = name,
-                    "llm worker lease held by another machine; skipping this tick"
-                );
-                false
-            }
-            None => false,
+            Some(true) => Ok(()),
+            Some(false) => Err(Skip::LeaseHeldElsewhere),
+            None => Err(Skip::StateUnavailable),
         }
     }
 
@@ -380,6 +394,7 @@ impl PersistHandle {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HandBack {
+    Quota,
     CannotRun,
     NewerBuild,
 }
@@ -387,6 +402,7 @@ enum HandBack {
 impl HandBack {
     fn because(self) -> &'static str {
         match self {
+            Self::Quota => "this machine is waiting for provider quota",
             Self::CannotRun => "this machine cannot run the role",
             Self::NewerBuild => "a newer build is running on another machine",
         }
