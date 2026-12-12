@@ -232,4 +232,6 @@ impl Worker {
 }
 
 #[cfg(test)]
+mod recovery_db_tests;
+#[cfg(test)]
 mod work_db_tests;

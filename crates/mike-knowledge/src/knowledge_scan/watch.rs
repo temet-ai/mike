@@ -57,6 +57,17 @@ impl Watches {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn check_limits(&self) -> anyhow::Result<usize> {
+        let registry = self
+            .registry
+            .lock()
+            .map_err(|_| anyhow::anyhow!("watch registry poisoned"))?;
+        assert!(registry.dirs.len() <= WATCH_LIMIT);
+        assert!(self.routes.len() <= ROUTE_LIMIT);
+        Ok(self.routes.len())
+    }
+
     pub async fn event(&mut self) -> Event {
         match self.rx.recv().await {
             Some(event) => event,

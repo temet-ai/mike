@@ -158,7 +158,10 @@ A file that changes during reading or contains invalid UTF-8 leaves the earlier 
 in place. A missing file under an inspected root leaves current search. Its previous
 revisions remain readable by reference. Removing a managed declaration retires its
 source after the checkout is accessible and the declaration has parsed successfully.
-Sources registered only by external collectors remain under their control.
+A catalog cannot take over an external source, even when the root matches.
+The catalog records the conflicting name, owner and stored root in
+`state.knowledge_work.last_error`. Choose a separate name for the declaration.
+Removing that declaration leaves the external source and its documents intact.
 
 The worker listens for local filesystem events and location changes. It checks due work
 at least every 30 seconds when idle. It schedules metadata reconciliation after

@@ -51,8 +51,14 @@ impl Claim {
             .bind(location).bind(self.machine_uuid).bind(&self.checkout).fetch_one(&mut **tx).await?;
         }
         if let Some(source) = self.source_uuid {
-            sqlx::query("SELECT 1 FROM memory.knowledge_sources WHERE source_uuid=$1 AND generation=$2 FOR UPDATE")
-            .bind(source).bind(self.generation).fetch_one(&mut **tx).await?;
+            sqlx::query(
+                "SELECT 1 FROM memory.knowledge_sources WHERE source_uuid=$1 AND generation=$2
+                AND collector IN ('builtin','declaration') FOR UPDATE",
+            )
+            .bind(source)
+            .bind(self.generation)
+            .fetch_one(&mut **tx)
+            .await?;
         }
         sqlx::query(
             "SELECT 1 FROM state.knowledge_work w JOIN state.boots b ON b.id=w.boot_id

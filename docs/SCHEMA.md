@@ -790,7 +790,11 @@ the existing machine, location and source records. `pending` and `processed` bou
 the unacknowledged inputs. The server boot, expiry and increasing fence identify
 the executor. `due_at` orders ready work, retry and expiry recovery. `verified_at`
 records successful inspection. `specification` stores selection and provenance.
-Retired declarations keep their work row to reject late collector writes.
+The source row's `collector` distinguishes external, builtin and declaration
+ownership. Only a scanner fingerprint matching the current generation identifies
+an existing source as scanner-owned during migration. Other rows default to
+external ownership. Retired declarations keep their work row to reject late
+collector writes.
 `checkout_cache` holds instruction stamps and hashes. The byte, file and update
 counters accumulate across successful completions.
 

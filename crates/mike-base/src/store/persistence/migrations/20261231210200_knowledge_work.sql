@@ -1,5 +1,15 @@
 SET LOCAL lock_timeout = '2s';
 
+ALTER TABLE memory.knowledge_sources
+    ADD COLUMN collector text NOT NULL DEFAULT 'external'
+    CHECK (collector IN ('external','builtin','declaration'));
+
+UPDATE memory.knowledge_sources
+SET collector = CASE
+    WHEN location_uuid IS NULL OR name IN ('claude-memory','skills','instructions') THEN 'builtin'
+    ELSE 'declaration' END
+WHERE scan_fingerprint IS NOT NULL AND scan_fingerprint_generation = generation;
+
 CREATE TABLE state.knowledge_work (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     machine_uuid uuid NOT NULL REFERENCES projects.machines(machine_uuid) ON DELETE CASCADE,

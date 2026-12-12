@@ -117,19 +117,11 @@ async fn catalog(db: &PersistHandle, home: &Path, job: &Claim) -> anyhow::Result
             present.push(spec);
         }
     }
-    job.publish_catalog(db, &present, error.as_deref()).await?;
+    let failed = job.publish_catalog(db, &present, error.as_deref()).await?;
     Ok(Outcome {
-        failed: usize::from(error.is_some()),
+        failed: usize::from(failed),
         ..Outcome::default()
     })
-}
-
-pub(super) fn root_conflict(owner: SourceOwner, stored: Option<&str>) -> String {
-    let detail = stored.map_or_else(
-        || "has no stored row that could be read".to_owned(),
-        |p| format!("stores it at {p}"),
-    );
-    format!("the source name already refers to a different root: {owner} {detail}")
 }
 
 impl Claim {
@@ -145,7 +137,7 @@ impl Claim {
         let root = self
             .effective_root
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!(root_conflict(owner, None)))?;
+            .ok_or_else(|| anyhow::anyhow!("missing effective root for {owner}"))?;
         Ok(Spec {
             name: value["name"].as_str().unwrap_or_default().to_owned(),
             kind: serde_json::from_value(value["kind"].clone())?,

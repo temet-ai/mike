@@ -115,7 +115,7 @@ async fn changed_source_publishes_search_while_missing_peer_backs_off() -> anyho
     assert_eq!(execute::run(&db, home.path(), &resumed).await?.updated, 1);
     assert!(search(&db).await?.is_empty());
     verify_retirement(&db, ex, source, &config, home.path()).await?;
-    load(&db, ex, project, other.path(), home.path()).await?;
+    super::recovery_db_tests::load(&db, project, home.path()).await?;
     fixture.cleanup().await
 }
 
@@ -188,100 +188,6 @@ async fn reject_retired_scan(db: &PersistHandle, source: Uuid) -> anyhow::Result
         .ok_or_else(|| anyhow::anyhow!("retired source accepted an external scan"))?;
     assert!(error.to_string().contains("retired"));
     Ok(())
-}
-
-async fn load(
-    db: &PersistHandle,
-    ex: Executor,
-    project: i64,
-    other: &Path,
-    home: &Path,
-) -> anyhow::Result<()> {
-    let mut count = 0_i64;
-    for end in [10_i64, 100] {
-        sqlx::query(
-            "INSERT INTO projects.locations(machine_uuid,project_id,root_path)
-           SELECT $1,$2,'/inactive/'||n FROM generate_series($3::bigint,$4::bigint) n",
-        )
-        .bind(ex.machine)
-        .bind(project)
-        .bind(count + 1)
-        .bind(end)
-        .execute(db.pool())
-        .await?;
-        sqlx::query(
-            "UPDATE state.knowledge_work SET due_at=now()+interval '1 hour',processed=pending
-          WHERE machine_uuid=$1",
-        )
-        .bind(ex.machine)
-        .execute(db.pool())
-        .await?;
-        let active: i64 = sqlx::query_scalar(
-            "SELECT w.id FROM state.knowledge_work w
-            JOIN projects.locations l USING(location_uuid)
-            WHERE w.machine_uuid=$1 AND w.purpose='collect' AND l.root_path=$2",
-        )
-        .bind(ex.machine)
-        .bind(other.to_string_lossy().as_ref())
-        .fetch_one(db.pool())
-        .await?;
-        let file = other.join("AGENTS.md");
-        let body = format!("load fixture {end}");
-        write(&file, &body)?;
-        notify(db, ex, active, &file).await?;
-        let job = only(db, ex, active).await?;
-        let out = execute::run(db, home, &job).await?;
-        assert_eq!((out.updated, out.bytes), (1, body.len() as i64));
-        verify_recovery(db, ex).await?;
-        count = end;
-    }
-    Ok(())
-}
-
-async fn verify_recovery(db: &PersistHandle, ex: Executor) -> anyhow::Result<()> {
-    let mut boot = executor(db, ex.machine).await?;
-    let mut more = true;
-    let mut visited = std::collections::HashSet::new();
-    while more {
-        more = work::resume(db, boot).await?;
-        if more && visited.is_empty() {
-            boot = executor(db, ex.machine).await?;
-        }
-        let page = claim_page(db, boot, &mut visited).await?;
-        assert!(page <= 32);
-    }
-    let expected: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM state.knowledge_work WHERE machine_uuid=$1 AND NOT retired",
-    )
-    .bind(ex.machine)
-    .fetch_one(db.pool())
-    .await?;
-    assert_eq!(visited.len() as i64, expected);
-    sqlx::query("UPDATE state.knowledge_work SET expires_at=NULL WHERE machine_uuid=$1")
-        .bind(ex.machine)
-        .execute(db.pool())
-        .await?;
-    Ok(())
-}
-
-async fn claim_page(
-    db: &PersistHandle,
-    boot: Executor,
-    visited: &mut std::collections::HashSet<i64>,
-) -> anyhow::Result<usize> {
-    let mut page = 0;
-    loop {
-        let jobs = work::claim(db, boot, super::SLOTS as i64).await?;
-        assert!(jobs.len() <= super::SLOTS);
-        if jobs.is_empty() {
-            break;
-        }
-        for job in jobs {
-            assert!(visited.insert(job.id));
-            page += 1;
-        }
-    }
-    Ok(page)
 }
 
 async fn embedding_limit(db: &PersistHandle) -> anyhow::Result<()> {
