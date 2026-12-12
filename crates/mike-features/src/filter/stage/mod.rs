@@ -67,7 +67,7 @@ impl FilterStage {
             body.decline("filter", "filter_replay_missing", serde_json::json!({}));
             return;
         };
-        if !replay.applies_to(ctx.filter_cfg, ctx.project_id) {
+        if !replay.applies_to(ctx.project_id) {
             body.decline(
                 "filter",
                 "filter_replay_project_unknown",

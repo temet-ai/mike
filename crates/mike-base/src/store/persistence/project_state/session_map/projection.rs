@@ -8,18 +8,44 @@ use crate::store::persistence::{PersistError, PersistHandle};
 type Row = (Uuid, Option<RequestPlace>);
 type Ticket = (Uuid, u64);
 
-pub(super) fn result(rows: &[Row], id: Uuid) -> Placement {
-    match rows.iter().find(|row| row.0 == id) {
-        Some((_, Some(place))) => Placement::Resolved(*place),
-        Some((_, None)) => Placement::Unresolved,
-        None => Placement::Absent,
+#[derive(Clone, Copy)]
+pub(super) struct Snapshot {
+    pub revision: i64,
+    pub placement: Placement,
+}
+
+impl Snapshot {
+    pub fn missing(placement: Placement) -> Self {
+        Self {
+            revision: -1,
+            placement,
+        }
     }
+}
+
+pub(super) fn result(rows: &[(Uuid, Snapshot)], id: Uuid) -> Snapshot {
+    rows.iter()
+        .find(|row| row.0 == id)
+        .map(|row| row.1)
+        .unwrap_or_else(|| Snapshot::missing(Placement::Absent))
 }
 
 impl PersistHandle {
     pub async fn session_projects_of(&self, sessions: &[Uuid]) -> Result<Vec<Row>, PersistError> {
+        Ok(self
+            .placement_snapshots(sessions)
+            .await?
+            .into_iter()
+            .map(|(id, snapshot)| (id, snapshot.placement.place()))
+            .collect())
+    }
+
+    pub(super) async fn placement_snapshots(
+        &self,
+        sessions: &[Uuid],
+    ) -> Result<Vec<(Uuid, Snapshot)>, PersistError> {
         Ok(sqlx::query!(
-            r#"SELECT s.session_uuid,
+            r#"SELECT s.session_uuid, s.placement_revision,
                       CASE WHEN p.project_path = $2 OR s.project_resolution = 'unresolved' THEN NULL
                            ELSE COALESCE(p.merged_into_id, p.id) END AS project_id,
                       s.location_uuid
@@ -32,12 +58,18 @@ impl PersistHandle {
         .await?
         .into_iter()
         .map(|row| {
-            (
-                row.session_uuid,
-                row.project_id.map(|project_id| RequestPlace {
+            let placement = row.project_id.map_or(Placement::Unresolved, |project_id| {
+                Placement::Resolved(RequestPlace {
                     project_id,
                     location_uuid: row.location_uuid,
-                }),
+                })
+            });
+            (
+                row.session_uuid,
+                Snapshot {
+                    revision: row.placement_revision,
+                    placement,
+                },
             )
         })
         .collect())
@@ -108,7 +140,7 @@ impl SessionPlaceMap {
     ) -> Result<(), PersistError> {
         for batch in tickets.chunks(64) {
             let keys: Vec<_> = batch.iter().map(|(key, _)| *key).collect();
-            let rows = persist.session_projects_of(&keys).await?;
+            let rows = persist.placement_snapshots(&keys).await?;
             for &(key, token) in batch {
                 self.finish(key, token, result(&rows, key));
             }

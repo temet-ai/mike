@@ -180,15 +180,11 @@ impl SystemReplay {
         self
     }
 
-    pub(super) fn applies_to(&self, cfg: &super::FilterConfig, project: Option<i64>) -> bool {
+    pub(super) fn applies_to(&self, project: Option<i64>) -> bool {
         match self.scope {
             ReplayScope::Global => true,
             ReplayScope::Project(owner) => project == Some(owner),
-            ReplayScope::Legacy => self.firing_rule_ids.iter().all(|id| {
-                cfg.rules
-                    .iter()
-                    .any(|rule| rule.id == *id && super::project_scope_matches(rule, project))
-            }),
+            ReplayScope::Legacy => false,
         }
     }
 

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::store::persistence::project_state::fixture::Fixture;
+use crate::store::persistence::session_tree::{SightedVia, admit};
 
 fn flight(map: &SessionPlaceMap, id: Uuid) -> anyhow::Result<Arc<Flight>> {
     map.begin(id).map_err(|value| anyhow::anyhow!("{value:?}"))
@@ -38,10 +39,16 @@ fn invalidation_and_reinsertion_fence_old_loads() -> anyhow::Result<()> {
     let id = Uuid::new_v4();
     let first = flight(&map, id)?;
     map.forget(&id.to_string());
-    assert_eq!(map.finish(id, first.token, Placement::Absent), None);
+    assert_eq!(
+        map.finish(id, first.token, Snapshot::missing(Placement::Absent)),
+        None
+    );
     let second = flight(&map, id)?;
     map.set(id.to_string(), 7);
-    assert_eq!(map.finish(id, second.token, Placement::Unresolved), None);
+    assert_eq!(
+        map.finish(id, second.token, Snapshot::missing(Placement::Unresolved)),
+        None
+    );
     let ticket = map.invalidate(&[id.to_string()])[0].1;
     for i in 0..20_480 {
         map.set(Uuid::from_u128(i).to_string(), 19);
@@ -50,7 +57,10 @@ fn invalidation_and_reinsertion_fence_old_loads() -> anyhow::Result<()> {
     assert!(map.resident_bytes() <= 384 * 1024);
     assert!(map.entries.shard(id).find(id).is_none());
     map.set(id.to_string(), 11);
-    assert_eq!(map.finish(id, ticket, Placement::Absent), None);
+    assert_eq!(
+        map.finish(id, ticket, Snapshot::missing(Placement::Absent)),
+        None
+    );
     assert_eq!(map.get(&id.to_string()), Some(11));
     Ok(())
 }
@@ -73,8 +83,14 @@ async fn deadline_and_negative_expiry_do_not_grant_a_project() -> anyhow::Result
         (Placement::Unresolved, Duration::from_secs(60)),
     ] {
         let read = flight(&map, id)?;
-        assert!(map.finish(id, read.token, value).is_some());
-        assert!(map.finish(id, read.token, Placement::Absent).is_none());
+        assert!(
+            map.finish(id, read.token, Snapshot::missing(value))
+                .is_some()
+        );
+        assert!(
+            map.finish(id, read.token, Snapshot::missing(Placement::Absent))
+                .is_none()
+        );
         assert_eq!(map.begin(id).err(), Some(value));
         assert_eq!(map.place(&key), None);
         tokio::time::advance(delay).await;
@@ -95,21 +111,12 @@ async fn admission_and_relocation_win_over_late_publications() -> anyhow::Result
     let key = id.to_string();
     let map = fx.handle.session_place_map();
     let ticket = fx.handle.admission_ticket(id);
-    let old = Admission {
-        session_id: 1,
-        project_id: first,
-        canonical_project: Some(first),
-        machine_uuid: Some(fx.machine),
-        location_uuid: Some(root),
-        root_path: None,
-        resolution: "git".into(),
-        created: false,
-    };
+    let old = admission(&fx, id).await?;
     fx.handle.publish_admitted_place(&key, ticket, &old);
     assert_eq!(map.get(&key), Some(first));
     map.forget(&key);
     let pending = flight(&map, id)?;
-    let before = fx.handle.session_projects_of(&[id]).await?;
+    let before = fx.handle.placement_snapshots(&[id]).await?;
     let stale = fx.handle.admission_ticket(id);
     let deeper = fx.location(second, &fx.root("repo/sub")).await?;
     fx.handle.place_session_at(id, deeper).await?;
@@ -184,18 +191,89 @@ async fn refresh_failure_is_unknown_until_recovery_and_merge() -> anyhow::Result
         .await?;
     map.refresh(&fx.handle, &tickets).await?;
     assert_eq!(map.get(&key), Some(next));
-    let unresolved = Admission {
-        session_id: 1,
-        project_id: fx.sentinel,
-        canonical_project: None,
-        machine_uuid: Some(fx.machine),
-        location_uuid: None,
-        root_path: None,
-        resolution: "unresolved".into(),
-        created: false,
-    };
+    sqlx::query("UPDATE sessions.sessions SET project_id=$2, project_resolution='unresolved' WHERE session_uuid=$1")
+        .bind(id).bind(fx.sentinel).execute(fx.handle.pool()).await?;
+    let unresolved = admission(&fx, id).await?;
     fx.handle
         .publish_admitted_place(&key, fx.handle.admission_ticket(id), &unresolved);
     assert_eq!(map.begin(id).err(), Some(Placement::Unresolved));
+    fx.db.cleanup().await
+}
+
+async fn admission(fx: &Fixture, id: Uuid) -> anyhow::Result<Admission> {
+    let mut tx = fx.handle.pool().begin().await?;
+    let sighting = fx.handle.sighting(id, SightedVia::Capture)?;
+    let result = admit(&mut tx, &sighting).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+#[tokio::test]
+async fn committed_revision_wins_either_completion_order_across_eviction() -> anyhow::Result<()> {
+    let fx = Fixture::new().await?;
+    let first = fx.project("earlier").await?;
+    let second = fx.project("later").await?;
+    for read_first in [true, false] {
+        let id = fx
+            .session_on(Some(fx.machine), None, Some((first, None, "operator")))
+            .await?;
+        let key = id.to_string();
+        let map = fx.handle.session_place_map();
+        let pending = flight(&map, id)?;
+        let ticket = fx.handle.admission_ticket(id);
+        let rows = fx.handle.placement_snapshots(&[id]).await?;
+        let before = projection::result(&rows, id);
+        let old = admission(&fx, id).await?;
+        assert_eq!(old.placement_revision, before.revision);
+        sqlx::query("UPDATE sessions.sessions SET last_seen=now(), project_id=project_id WHERE session_uuid=$1")
+            .bind(id).execute(fx.handle.pool()).await?;
+        assert_eq!(
+            admission(&fx, id).await?.placement_revision,
+            before.revision
+        );
+        sqlx::query("UPDATE sessions.sessions SET project_id=$2 WHERE session_uuid=$1")
+            .bind(id)
+            .bind(second)
+            .execute(fx.handle.pool())
+            .await?;
+        let new = admission(&fx, id).await?;
+        assert!(new.placement_revision > before.revision);
+        if read_first {
+            assert!(map.finish(id, pending.token, before).is_some());
+            assert_eq!(map.get(&key), Some(first));
+        }
+        fx.handle.publish_admitted_place(&key, ticket, &new);
+        assert_eq!(map.finish(id, pending.token, before), None);
+        fx.handle.publish_admitted_place(&key, ticket, &old);
+        assert_eq!(map.get(&key), Some(second));
+        drop(pending);
+        map.forget(&key);
+        let evicted = flight(&map, id)?;
+        let expired = fx.handle.admission_ticket(id);
+        for i in 0..20_480 {
+            if i % 256 == 0 && map.entries.shard(id).find(id).is_none() {
+                break;
+            }
+            map.set(Uuid::from_u128(i).to_string(), first);
+        }
+        assert!(map.entries.shard(id).find(id).is_none());
+        let fresh = flight(&map, id)?;
+        let fresh_ticket = fx.handle.admission_ticket(id);
+        let rows = fx.handle.placement_snapshots(&[id]).await?;
+        let newer = projection::result(&rows, id);
+        assert_eq!(newer.revision, new.placement_revision);
+        if read_first {
+            assert!(map.finish(id, fresh.token, newer).is_some());
+        }
+        assert_eq!(map.finish(id, evicted.token, before), None);
+        fx.handle.publish_admitted_place(&key, expired, &old);
+        if !read_first {
+            assert_eq!(map.get(&key), None);
+            fx.handle.publish_admitted_place(&key, fresh_ticket, &old);
+            assert_eq!(map.get(&key), Some(first));
+            assert!(map.finish(id, fresh.token, newer).is_some());
+        }
+        assert_eq!(map.get(&key), Some(second));
+    }
     fx.db.cleanup().await
 }

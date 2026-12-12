@@ -135,6 +135,74 @@ async fn continuation_31_days_later_gets_session_project() -> anyhow::Result<()>
     seeded.db.cleanup().await
 }
 
+use crate::proxy::engine::mutation_stages::{
+    MutationOutcome, MutationStageParams, run_mutation_stages,
+};
+use crate::proxy::engine::state_prime::filter_replay::{append_rule, claude_code_body};
+
+fn install_project_rules(state: &AppState, a: i64, b: i64) {
+    let mut chosen = append_rule(783);
+    chosen.project_id = Some(a);
+    chosen.text = Some(" PROJECT-A".into());
+    let mut other = append_rule(784);
+    other.project_id = Some(b);
+    other.text = Some(" PROJECT-B".into());
+    state
+        .filter_config
+        .store(std::sync::Arc::new(crate::filter::FilterConfig {
+            rules: vec![chosen, other],
+        }));
+}
+
+struct Request {
+    body: bytes::Bytes,
+    signals: crate::extract::signals::RequestSignals,
+}
+
+impl Request {
+    async fn new(state: &AppState, session: &str, cwd: &str) -> anyhow::Result<Self> {
+        let body = claude_code_body();
+        let mut signals =
+            crate::proxy::engine::state_prime::request_signals(state, session, &body).await?;
+        signals.cwd = cwd.to_owned();
+        signals.turn_origin = crate::extract::request::TurnOrigin::PrimaryFirst;
+        assert_eq!(signals.session_id, session);
+        Ok(Self { body, signals })
+    }
+
+    async fn shape(&self, state: &AppState) -> MutationOutcome {
+        let toggles = state.resolve_session_toggles(&self.signals.session_id);
+        run_mutation_stages(MutationStageParams {
+            state,
+            body_bytes: &self.body,
+            session_toggles: &toggles,
+            signals: &self.signals,
+            request_id: crate::store::models::RequestId::next(),
+        })
+        .await
+    }
+}
+
+fn assert_delivery(outcome: &MutationOutcome, expected: Option<(i64, i64)>) {
+    let rule = expected.map(|(_, rule)| rule);
+    assert_eq!(
+        outcome.place.map(|p| p.project_id),
+        expected.map(|(p, _)| p)
+    );
+    assert_eq!(
+        outcome.firing_rule_ids,
+        rule.into_iter().collect::<Vec<_>>()
+    );
+    let guidance = match rule {
+        Some(783) => "project guidance PROJECT-A here",
+        Some(784) => "project guidance PROJECT-B here",
+        _ => "project guidance here",
+    };
+    let expected_body =
+        String::from_utf8_lossy(&claude_code_body()).replace("project guidance here", guidance);
+    assert_eq!(outcome.post_filter_body.as_ref(), expected_body.as_bytes());
+}
+
 #[tokio::test]
 async fn new_session_waits_for_committed_placement() -> anyhow::Result<()> {
     let seeded = Seeded::new().await?;
@@ -143,15 +211,20 @@ async fn new_session_waits_for_committed_placement() -> anyhow::Result<()> {
     let state = seeded.boot().await?;
     let session = Uuid::new_v4().to_string();
     let cwd = seeded.root("mike/sub");
-    let outcome = state
-        .session_places
-        .resolve(
-            state.persist(),
-            &session,
-            tokio::time::Instant::now() + WAIT,
-        )
-        .await;
-    assert_eq!(outcome, Placement::Absent);
+    install_project_rules(&state, seeded.project("other").await?, project);
+    let request = Request::new(&state, &session, &cwd).await?;
+    assert_delivery(&request.shape(&state).await, None);
+    assert_eq!(
+        state
+            .session_places
+            .resolve(
+                state.persist(),
+                &session,
+                tokio::time::Instant::now() + WAIT
+            )
+            .await,
+        Placement::Absent
+    );
     assert_eq!(state.session_places.get(&session), None);
     let registered = crate::proxy::engine::workspace_register::await_workspace_registration(
         &state, &session, &cwd,
@@ -159,6 +232,7 @@ async fn new_session_waits_for_committed_placement() -> anyhow::Result<()> {
     .await
     .ok_or_else(|| anyhow::anyhow!("registration failed"))?;
     assert_eq!(registered.project_id, project);
+    assert_delivery(&request.shape(&state).await, Some((project, 784)));
     assert_eq!(state.session_places.get(&session), Some(project));
     state.shutdown().cancel();
     seeded.db.cleanup().await
@@ -221,8 +295,6 @@ async fn location_index_follows_other_process_insert() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::Result<()> {
-    use crate::proxy::engine::mutation_stages::{MutationStageParams, run_mutation_stages};
-    use crate::store::models::RequestId;
     let seeded = Seeded::new().await?;
     let project = seeded.project("chosen").await?;
     let other = seeded.project("elsewhere").await?;
@@ -237,22 +309,8 @@ async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::R
             .map(|l| l.project_id),
         Some(other)
     );
-    use crate::proxy::engine::state_prime::filter_replay::{append_rule, claude_code_body};
-    let body = claude_code_body();
-    let mut chosen = append_rule(783);
-    chosen.project_id = Some(project);
-    let mut wrong = append_rule(784);
-    wrong.project_id = Some(other);
-    state
-        .filter_config
-        .store(std::sync::Arc::new(crate::filter::FilterConfig {
-            rules: vec![chosen, wrong],
-        }));
-    let mut signals =
-        crate::proxy::engine::state_prime::request_signals(&state, &session, &body).await?;
-    signals.cwd = cwd;
-    signals.turn_origin = crate::extract::request::TurnOrigin::PrimaryFirst;
-    assert_eq!(signals.session_id, session);
+    install_project_rules(&state, project, other);
+    let request = Request::new(&state, &session, &cwd).await?;
     crate::state_store::session_memos().fill_boot(
         Vec::new(),
         std::slice::from_ref(&session),
@@ -271,16 +329,8 @@ async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::R
     }
     assert!(state.session_places.len() <= 2048);
     assert_eq!(state.session_places.get(&session), None);
-    let toggles = state.resolve_session_toggles(&session);
-    let outcome = run_mutation_stages(MutationStageParams {
-        state: &state,
-        body_bytes: &body,
-        session_toggles: &toggles,
-        signals: &signals,
-        request_id: RequestId::next(),
-    })
-    .await;
-    assert_eq!(outcome.firing_rule_ids, vec![783]);
+    let outcome = request.shape(&state).await;
+    assert_delivery(&outcome, Some((project, 783)));
     assert_eq!(
         outcome.place,
         Some(crate::store::persistence::session_tree::RequestPlace {
@@ -296,8 +346,7 @@ async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::R
     .fetch_one(seeded.seed.pool())
     .await?;
     assert_eq!(progress, (7, 4));
-    stalled_placement_uses_only_the_memo_deadline(&seeded, &state, &session).await?;
-    assert_eq!(state.session_places.get(&session), None);
+    stalled_placement_uses_only_the_memo_deadline(&seeded, &state, &request, project).await?;
     assert_eq!(session_project(&state, &session).await, Some(project));
     state.shutdown().cancel();
     seeded.db.cleanup().await
@@ -306,23 +355,59 @@ async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::R
 async fn stalled_placement_uses_only_the_memo_deadline(
     seeded: &Seeded,
     state: &AppState,
-    session: &str,
+    request: &Request,
+    project: i64,
 ) -> anyhow::Result<()> {
     use crate::proxy::engine::state_prime::Stalls;
-    use crate::state_store::{Primed, REQUEST_PRIME_BUDGET, session_memos};
+    use crate::state_store::session_memos;
     use tokio::time::Instant;
+    let session = &request.signals.session_id;
+    let cold = Uuid::new_v4().to_string();
+    let cold_request = Request::new(state, &cold, &request.signals.cwd).await?;
+    assert_eq!(request.body, cold_request.body);
     let mut tx = seeded.seed.pool().begin().await?;
     sqlx::query("LOCK TABLE sessions.sessions IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *tx)
         .await?;
     state.session_places.forget(session);
     session_memos().install_source(std::sync::Arc::new(Stalls));
-    let cold = Uuid::new_v4().to_string();
+    assert!(session_memos().is_known(session));
+    let late = state
+        .session_places
+        .resolve(state.persist(), session, Instant::now() + WAIT);
+    tokio::pin!(late);
+    assert!(futures::poll!(late.as_mut()).is_pending());
     tokio::time::pause();
     let start = Instant::now();
+    let release_after_prime = async {
+        measure_stalled_prime(state, &cold, session, start).await;
+        tx.rollback().await?;
+        assert_eq!(late.await.place().map(|p| p.project_id), Some(project));
+        anyhow::Ok(())
+    };
+    let (cold_body, warm_body, timing) = tokio::join!(
+        biased;
+        cold_request.shape(state),
+        request.shape(state),
+        release_after_prime,
+    );
+    timing?;
+    assert_delivery(&cold_body, None);
+    assert_delivery(&warm_body, None);
+    assert_delivery(&request.shape(state).await, Some((project, 783)));
+    Ok(())
+}
+
+async fn measure_stalled_prime(
+    state: &AppState,
+    cold: &str,
+    session: &str,
+    start: tokio::time::Instant,
+) {
+    use crate::state_store::{Primed, REQUEST_PRIME_BUDGET};
     let deadline = start + REQUEST_PRIME_BUDGET;
     let (stalled, warm, lookup) = tokio::join!(
-        prime_request(state, &cold),
+        prime_request(state, cold),
         prime_request(state, session),
         state
             .session_places
@@ -330,13 +415,15 @@ async fn stalled_placement_uses_only_the_memo_deadline(
     );
     let elapsed = start.elapsed();
     tokio::time::resume();
-    tx.rollback().await?;
     assert_eq!(stalled, (Primed::TimedOut, None));
     assert_eq!(warm, (Primed::Already, None));
     assert_eq!(lookup, Placement::Unknown(Unknown::Timeout));
+    assert_eq!(state.session_places.get(session), None);
+    eprintln!("Cold and warm placement priming took {elapsed:?} on the controlled clock");
+    assert_eq!(REQUEST_PRIME_BUDGET, Duration::from_millis(50));
     assert!(
         elapsed >= REQUEST_PRIME_BUDGET
-            && elapsed <= REQUEST_PRIME_BUDGET + Duration::from_millis(1)
+            && elapsed <= REQUEST_PRIME_BUDGET + Duration::from_millis(1),
+        "placement priming took {elapsed:?}"
     );
-    Ok(())
 }

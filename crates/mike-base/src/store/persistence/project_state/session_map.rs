@@ -10,6 +10,7 @@ use crate::store::persistence::session_tree::{Admission, RequestPlace};
 
 mod projection;
 mod storage;
+use projection::Snapshot;
 use storage::{CAPACITY, Storage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,14 +146,19 @@ impl SessionPlaceMap {
             .unwrap_or(Placement::Unknown(Unknown::Invalidated))
     }
 
-    fn finish(&self, id: Uuid, token: u64, result: Placement) -> Option<u64> {
+    fn finish(&self, id: Uuid, token: u64, result: Snapshot) -> Option<u64> {
         let mut shard = self.entries.shard(id);
-        if shard.find(id)?.token != token {
+        let current = shard.find(id)?;
+        if current.token != token
+            || (current.available().is_some() && result.revision <= current.revision)
+            || (result.revision >= 0 && result.revision < current.revision)
+        {
             return None;
         }
-        let published = shard.invalidate(id)?;
-        shard.find(id)?.finish(result);
-        Some(published)
+        let entry = shard.advance(id)?;
+        entry.revision = entry.revision.max(result.revision);
+        entry.finish(result.placement);
+        Some(entry.token)
     }
 
     fn begin(&self, id: Uuid) -> Result<Arc<Flight>, Placement> {
@@ -170,7 +176,10 @@ impl SessionPlaceMap {
             .clone()
             .try_acquire_owned()
             .map_err(|_| Placement::Unknown(Unknown::Overload))?;
-        let entry = shard.replace(id, &self.entries.count);
+        let entry = match shard.advance(id) {
+            Some(entry) => entry,
+            None => shard.replace(id, &self.entries.count),
+        };
         self.report();
         metrics::gauge!("mike_placement_inflight").increment(1.0);
         let flight = Arc::new(Flight {
@@ -221,11 +230,11 @@ impl SessionPlaceMap {
             return Placement::Unknown(Unknown::Unavailable);
         };
         let read = flight.loaded.get_or_init(|| async {
-            let result = match persist.session_projects_of(&[id]).await {
+            let result = match persist.placement_snapshots(&[id]).await {
                 Ok(rows) => projection::result(&rows, id),
                 Err(error) => {
                     tracing::debug!(%error, "session placement read failed");
-                    Placement::Unknown(Unknown::Unavailable)
+                    Snapshot::missing(Placement::Unknown(Unknown::Unavailable))
                 }
             };
             (Instant::now() < deadline)
@@ -249,8 +258,8 @@ impl PersistHandle {
         let map = self.session_place_map();
         let mut shard = map.entries.shard(id);
         match shard.find(id) {
-            Some(entry) => entry.token,
-            None => shard.replace(id, &map.entries.count).token,
+            Some(entry) => entry.epoch,
+            None => shard.replace(id, &map.entries.count).epoch,
         }
     }
 
@@ -260,7 +269,20 @@ impl PersistHandle {
         };
         let map = self.session_place_map();
         let mut shard = map.entries.shard(id);
-        if shard.find(id).is_none_or(|entry| entry.token != ticket) {
+        let Some(current) = shard.find(id) else {
+            return;
+        };
+        let revision = admission.placement_revision;
+        if revision < current.revision {
+            return;
+        }
+        if current.epoch != ticket {
+            if revision > current.revision {
+                current.revision = revision;
+                if current.available().is_some() {
+                    shard.invalidate(id);
+                }
+            }
             return;
         }
         let result = match admission.canonical_project {
@@ -272,7 +294,14 @@ impl PersistHandle {
             }
             _ => Placement::Unresolved,
         };
-        shard.replace(id, &map.entries.count).finish(result);
+        if current.revision == revision && current.available().is_some() {
+            if current.status != result {
+                shard.invalidate(id);
+            }
+            return;
+        }
+        current.revision = revision;
+        current.finish(result);
     }
 }
 

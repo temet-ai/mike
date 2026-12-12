@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.session_uuid,\n                      CASE WHEN p.project_path = $2 OR s.project_resolution = 'unresolved' THEN NULL\n                           ELSE COALESCE(p.merged_into_id, p.id) END AS project_id,\n                      s.location_uuid\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE s.session_uuid = ANY($1)",
+  "query": "SELECT s.session_uuid, s.placement_revision,\n                      CASE WHEN p.project_path = $2 OR s.project_resolution = 'unresolved' THEN NULL\n                           ELSE COALESCE(p.merged_into_id, p.id) END AS project_id,\n                      s.location_uuid\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE s.session_uuid = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -16,12 +16,23 @@
       },
       {
         "ordinal": 1,
+        "name": "placement_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions.sessions",
+            "name": "placement_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "project_id",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "location_uuid",
         "type_info": "Uuid",
         "origin": {
@@ -40,9 +51,10 @@
     },
     "nullable": [
       false,
+      false,
       null,
       true
     ]
   },
-  "hash": "17ffd09e3b28f1163232efb6f0fa259f0a5bd17434fa36cbd9c2ea5bea487c7f"
+  "hash": "3f2486189a7182cc88f1f28a48fd1dd4749cf07e4f2544f21000d017545d1b92"
 }

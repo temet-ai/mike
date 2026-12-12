@@ -15,6 +15,8 @@ pub(super) const CAPACITY: usize = SHARDS * WIDTH;
 pub(super) struct Entry {
     pub key: Uuid,
     pub token: u64,
+    pub epoch: u64,
+    pub revision: i64,
     pub status: Placement,
     pub retry: Option<Instant>,
     pub loading: Weak<Flight>,
@@ -99,6 +101,8 @@ impl Shard {
         slot.insert(Entry {
             key,
             token: self.seq,
+            epoch: self.seq,
+            revision: -1,
             used: self.seq,
             status: Placement::Unknown(Unknown::Invalidated),
             retry: None,
@@ -106,13 +110,19 @@ impl Shard {
         })
     }
 
-    pub fn invalidate(&mut self, key: Uuid) -> Option<u64> {
+    pub fn advance(&mut self, key: Uuid) -> Option<&mut Entry> {
         self.seq += 1;
         let token = self.seq;
         let entry = self.find(key)?;
         entry.token = token;
+        Some(entry)
+    }
+
+    pub fn invalidate(&mut self, key: Uuid) -> Option<u64> {
+        let entry = self.advance(key)?;
+        entry.epoch = entry.token;
         entry.finish(Placement::Unknown(Unknown::Invalidated));
-        Some(token)
+        Some(entry.token)
     }
 }
 
@@ -153,6 +163,7 @@ impl Storage {
             for entry in entries.iter_mut().flatten() {
                 *seq += 1;
                 entry.token = *seq;
+                entry.epoch = entry.token;
                 entry.finish(Placement::Unknown(Unknown::Invalidated));
                 tickets.push((entry.key, entry.token));
             }

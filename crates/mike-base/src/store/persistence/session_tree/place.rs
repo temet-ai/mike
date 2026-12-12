@@ -120,24 +120,12 @@ pub async fn place_admitted(
         );
         return admission;
     }
-    reread_place(persist, admission).await
+    reread_place(persist, sighting.session_uuid, admission).await
 }
 
-async fn reread_place(persist: &PersistHandle, admission: Admission) -> Admission {
-    match persist
-        .session_place(SessionRef::Id(admission.session_id))
-        .await
-    {
-        Ok(Some(place)) => Admission {
-            session_id: admission.session_id,
-            canonical_project: None,
-            project_id: place.project_id,
-            machine_uuid: place.machine_uuid,
-            location_uuid: place.location_uuid,
-            root_path: place.root_path,
-            resolution: place.resolution,
-            created: admission.created,
-        },
+async fn reread_place(persist: &PersistHandle, session: Uuid, admission: Admission) -> Admission {
+    match super::admit::read_admission(persist, session, admission.created).await {
+        Ok(Some(placed)) => placed,
         Ok(None) => admission,
         Err(error) => {
             tracing::warn!(
