@@ -26,10 +26,19 @@ impl FilterStage {
         } = outcome
         else {
             ctx.state.system_replay.mark_unfiltered(ctx.session_id);
+            let (reason, firing_rule_ids) = match outcome {
+                FilterOutcome::Unspliceable { firing_rule_ids } => {
+                    ("filter_unspliceable", firing_rule_ids)
+                }
+                _ => (fresh_decline_reason(ctx), Vec::new()),
+            };
             body.decline(
                 "filter",
-                fresh_decline_reason(ctx),
-                serde_json::json!({ "rule_count": ctx.filter_cfg.rules.len() }),
+                reason,
+                serde_json::json!({
+                    "rule_count": ctx.filter_cfg.rules.len(),
+                    "firing_rule_ids": firing_rule_ids,
+                }),
             );
             return;
         };
@@ -105,14 +114,30 @@ impl FilterStage {
             body.decline("filter", "filter_not_in_force", serde_json::json!({}));
             return;
         }
+        self.recover_filtered(ctx, body);
+    }
+
+    fn recover_filtered(&self, ctx: &StageContext<'_>, body: &mut StageBody) {
         let original = body.body().clone();
-        if let FilterOutcome::Rewrote {
-            new_body,
-            firing_rule_ids,
-            ..
-        } = filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_id)
-        {
-            capture_replay(ctx, &original, &new_body, &firing_rule_ids);
+        match filter::apply_request_filter(&original, ctx.filter_cfg, ctx.project_id) {
+            FilterOutcome::Rewrote {
+                new_body,
+                firing_rule_ids,
+                ..
+            } => capture_replay(ctx, &original, &new_body, &firing_rule_ids),
+            FilterOutcome::Unspliceable { firing_rule_ids } => {
+                ctx.state.system_replay.mark_unfiltered(ctx.session_id);
+                body.decline(
+                    "filter",
+                    "filter_unspliceable",
+                    serde_json::json!({
+                        "rule_count": ctx.filter_cfg.rules.len(),
+                        "firing_rule_ids": firing_rule_ids,
+                    }),
+                );
+                return;
+            }
+            FilterOutcome::Unchanged => {}
         }
         if ctx.state.system_replay.has(ctx.session_id) {
             tracing::info!(

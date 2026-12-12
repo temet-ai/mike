@@ -17,6 +17,9 @@ pub(crate) async fn dry_run_filter_rules(
         crate::filter::FilterOutcome::Unchanged => {
             (false, Vec::new(), raw.clone(), raw.len(), raw.len())
         }
+        crate::filter::FilterOutcome::Unspliceable { firing_rule_ids } => {
+            (false, firing_rule_ids, raw.clone(), raw.len(), raw.len())
+        }
         crate::filter::FilterOutcome::Rewrote {
             new_body,
             original_len,

@@ -31,10 +31,13 @@ impl RequestStage for LazySectionsStage {
             firing_rule_ids: lazy_rule_ids,
         } = outcome
         else {
-            let reason = if lazy_sections::has_active_rules(cfg, ctx.project_id) {
-                "lazy_sections_no_match"
-            } else {
-                "lazy_sections_no_rules"
+            let reason = match outcome {
+                LazySectionsOutcome::Unspliceable => "lazy_sections_unspliceable",
+                LazySectionsOutcome::BeforeThinking => "lazy_sections_before_thinking",
+                _ if lazy_sections::has_active_rules(cfg, ctx.project_id) => {
+                    "lazy_sections_no_match"
+                }
+                _ => "lazy_sections_no_rules",
             };
             body.decline("lazy_sections", reason, serde_json::json!({}));
             return;

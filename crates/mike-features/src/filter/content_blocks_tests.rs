@@ -79,8 +79,8 @@ fn system_walk_skips_slice_replace_inside_a_global_scoped_block() -> anyhow::Res
     )]);
     match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
-        FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
-            "expected Unchanged — a globally-scoped block must never be mutated"
+        other => Err(anyhow::anyhow!(
+            "expected Unchanged — a globally-scoped block must never be mutated, got {other:?}"
         )),
     }
 }
@@ -107,8 +107,8 @@ fn system_walk_skips_append_anchored_before_the_global_block() -> anyhow::Result
     )]);
     match transform_body(&body, &c, None) {
         FilterOutcome::Unchanged => Ok(()),
-        FilterOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
-            "expected Unchanged — an Append anchored before the global block must not insert ahead of it"
+        other => Err(anyhow::anyhow!(
+            "expected Unchanged — an Append anchored before the global block must not insert ahead of it, got {other:?}"
         )),
     }
 }

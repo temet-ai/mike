@@ -76,6 +76,10 @@ async fn run_stage_with(
     prompt: &str,
     snapshot: KeeperSnapshot,
 ) -> Result<StageBody> {
+    run_stage_on(session, body(prompt)?, snapshot).await
+}
+
+async fn run_stage_on(session: Uuid, raw: Vec<u8>, snapshot: KeeperSnapshot) -> Result<StageBody> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     crate::state::serve_every_stage_for_tests(&state);
@@ -97,7 +101,6 @@ async fn run_stage_with(
         is_tool_loop: false,
         subagent_persona: None,
     });
-    let raw = body(prompt)?;
     crate::held_blocks::begin(&id, 1, &raw);
     let mut stage_body = StageBody::new(Bytes::from(raw), "orig".to_owned());
     MemoryKeeperStage.apply(&ctx, &mut stage_body).await;
@@ -138,6 +141,18 @@ async fn apply_session_served_by_a_client_is_left_unchanged() -> Result<()> {
     crate::client_stages::declare(&session.to_string(), &[crate::client_stages::MEMORY_KEEPER]);
     let out = run_stage(session, "continue").await?;
     assert!(!out.filter_applied());
+    Ok(())
+}
+
+#[tokio::test]
+async fn apply_unspliceable_body_is_left_unchanged_and_recorded() -> Result<()> {
+    let session = nth_session(2);
+    let raw = br#"{"model":"claude-sonnet-4","messages":[{"role":"user","content":"continue"},{"role":"user","content":7}]}"#.to_vec();
+    let out = run_stage_on(session, raw.clone(), snapshot_with_linked(session)).await?;
+    assert!(!out.filter_applied());
+    assert_eq!(out.body().as_ref(), raw.as_slice());
+    let manifest = out.into_parts().manifest.finish("orig".to_owned());
+    assert_eq!(manifest.stages[0].reason_code, "memory_keeper_unspliceable");
     Ok(())
 }
 

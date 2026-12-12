@@ -1,5 +1,4 @@
 use super::appender::{append_block_to_last_user_message, payload_present_in_last_user_message};
-use crate::store::models::RequestId;
 use serde_json::{Value, json};
 
 #[test]
@@ -14,7 +13,8 @@ fn appends_block_to_last_user_message_with_array_content() -> anyhow::Result<()>
     });
     let bytes = serde_json::to_vec(&body)?;
 
-    let new_bytes = append_block_to_last_user_message(&bytes, "REMINDER", RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, "REMINDER")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     let new_body: Value = serde_json::from_slice(&new_bytes)?;
     let last_content = new_body["messages"][2]["content"]
@@ -45,7 +45,8 @@ fn top_level_spans(body: &[u8]) -> anyhow::Result<std::collections::HashMap<Stri
 fn splice_preserves_byte_identity_of_untouched_top_level_keys() -> anyhow::Result<()> {
     let raw: &[u8] = br#"{"model":"m","system":[{"type":"text","text":"identity preamble"}],"tools":[{"zeta":1,"alpha":2,"input_schema":{"type":"object"}}],"context_management":{"zeta_opt":true,"alpha_opt":false},"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}"#;
 
-    let new_bytes = append_block_to_last_user_message(raw, "REMINDER", RequestId::next())
+    let new_bytes = append_block_to_last_user_message(raw, "REMINDER")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
 
     let before = top_level_spans(raw)?;
@@ -80,7 +81,8 @@ fn splice_preserves_key_order_of_tool_use_inputs_throughout_history() -> anyhow:
     let tail: &[u8] = br#"]}]}"#;
     let raw: Vec<u8> = [head, tail].concat();
 
-    let new_bytes = append_block_to_last_user_message(&raw, "REMINDER", RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&raw, "REMINDER")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
 
     let inserted: &[u8] = br#",{"text":"REMINDER","type":"text"}"#;
@@ -116,7 +118,11 @@ fn last_message_assistant_role_returns_none() -> anyhow::Result<()> {
         ],
     });
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -131,7 +137,8 @@ fn trailing_system_message_appends_to_last_user() -> anyhow::Result<()> {
         ],
     });
     let bytes = serde_json::to_vec(&body)?;
-    let new_bytes = append_block_to_last_user_message(&bytes, "REMINDER", RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, "REMINDER")
+        .ok()
         .ok_or_else(|| {
             anyhow::anyhow!("expected rewrite — trailing system must not block inject")
         })?;
@@ -166,7 +173,11 @@ fn trailing_system_with_subsequent_assistant_returns_none() -> anyhow::Result<()
         ],
     });
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -174,7 +185,11 @@ fn trailing_system_with_subsequent_assistant_returns_none() -> anyhow::Result<()
 fn missing_messages_returns_none() -> anyhow::Result<()> {
     let body = json!({"model": "claude"});
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -182,7 +197,11 @@ fn missing_messages_returns_none() -> anyhow::Result<()> {
 fn empty_messages_returns_none() -> anyhow::Result<()> {
     let body = json!({"messages": []});
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -206,7 +225,8 @@ fn plain_string_body(trailing_system: bool) -> anyhow::Result<(Vec<u8>, usize)> 
 
 fn assert_plain_string_gains_block(trailing_system: bool) -> anyhow::Result<()> {
     let (bytes, user_start) = plain_string_body(trailing_system)?;
-    let out = append_block_to_last_user_message(&bytes, "REMINDER", RequestId::next())
+    let out = append_block_to_last_user_message(&bytes, "REMINDER")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("plain-string content must accept the block"))?;
     assert_eq!(out[..user_start], bytes[..user_start]);
     let parsed: Value = serde_json::from_slice(&out)?;
@@ -245,7 +265,8 @@ fn string_shaped_content_alone_gains_block() -> anyhow::Result<()> {
         "messages": [{"role": "user", "content": "hello"}],
     });
     let bytes = serde_json::to_vec(&body)?;
-    let out = append_block_to_last_user_message(&bytes, "X", RequestId::next())
+    let out = append_block_to_last_user_message(&bytes, "X")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected a rewrite"))?;
     let parsed: Value = serde_json::from_slice(&out)?;
     assert_eq!(parsed["messages"][0]["content"][0]["text"], "hello");
@@ -258,7 +279,11 @@ fn non_string_non_array_content_returns_none() -> anyhow::Result<()> {
     let bytes = serde_json::to_vec(&json!({
         "messages": [{"role": "user", "content": 7}],
     }))?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -268,19 +293,31 @@ fn missing_role_returns_none() -> anyhow::Result<()> {
         "messages": [{"content": [{"type": "text", "text": "q"}]}],
     });
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
 #[test]
 fn invalid_json_returns_none() {
-    assert!(append_block_to_last_user_message(b"not json {{{", "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(b"not json {{{", "X")
+            .ok()
+            .is_none()
+    );
 }
 
 #[test]
 fn top_level_array_returns_none() -> anyhow::Result<()> {
     let bytes = serde_json::to_vec(&json!([1, 2, 3]))?;
-    assert!(append_block_to_last_user_message(&bytes, "X", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "X")
+            .ok()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -296,7 +333,8 @@ fn appended_block_has_no_cache_control() -> anyhow::Result<()> {
         }],
     });
     let bytes = serde_json::to_vec(&body)?;
-    let new_bytes = append_block_to_last_user_message(&bytes, "REMIND", RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, "REMIND")
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     let new_body: Value = serde_json::from_slice(&new_bytes)?;
     let arr = new_body["messages"][0]["content"]
@@ -314,7 +352,8 @@ fn long_reminder_text_round_trips_verbatim() -> anyhow::Result<()> {
     });
     let bytes = serde_json::to_vec(&body)?;
     let huge: String = "X".repeat(8_000);
-    let new_bytes = append_block_to_last_user_message(&bytes, &huge, RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, &huge)
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     let new_body: Value = serde_json::from_slice(&new_bytes)?;
     assert_eq!(new_body["messages"][0]["content"][1]["text"], huge);
@@ -328,7 +367,8 @@ fn presence_check_true_after_real_append() -> anyhow::Result<()> {
     });
     let bytes = serde_json::to_vec(&body)?;
     let payload = "<system-reminder>finish first</system-reminder>";
-    let new_bytes = append_block_to_last_user_message(&bytes, payload, RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, payload)
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     assert!(
         payload_present_in_last_user_message(&new_bytes, payload),
@@ -344,7 +384,8 @@ fn presence_check_survives_json_escaping_of_newlines_and_quotes() -> anyhow::Res
     });
     let bytes = serde_json::to_vec(&body)?;
     let payload = "<system-reminder>Automated steering note:\nsay \"hi\"\n\nAddress this note.</system-reminder>";
-    let new_bytes = append_block_to_last_user_message(&bytes, payload, RequestId::next())
+    let new_bytes = append_block_to_last_user_message(&bytes, payload)
+        .ok()
         .ok_or_else(|| anyhow::anyhow!("expected rewrite"))?;
     assert!(
         !String::from_utf8_lossy(&new_bytes).contains(payload),
@@ -403,7 +444,11 @@ fn empty_reminder_text_returns_none() -> anyhow::Result<()> {
         "messages": [{"role": "user", "content": [{"type": "text", "text": "q"}]}],
     });
     let bytes = serde_json::to_vec(&body)?;
-    assert!(append_block_to_last_user_message(&bytes, "   ", RequestId::next()).is_none());
-    assert!(append_block_to_last_user_message(&bytes, "", RequestId::next()).is_none());
+    assert!(
+        append_block_to_last_user_message(&bytes, "   ")
+            .ok()
+            .is_none()
+    );
+    assert!(append_block_to_last_user_message(&bytes, "").ok().is_none());
     Ok(())
 }

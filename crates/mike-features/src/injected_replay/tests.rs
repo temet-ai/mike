@@ -1,6 +1,5 @@
 use super::*;
 use crate::reminders::appender::append_block_to_last_user_message;
-use crate::store::models::RequestId;
 
 const LANE: &str = "session-a:primary";
 const LESSON: &str = "<system-reminder source=\"proxy-lessons\">\nlesson one\n</system-reminder>";
@@ -14,7 +13,7 @@ fn second_turn() -> Vec<u8> {
 }
 
 fn inject(body: &[u8]) -> Vec<u8> {
-    append_block_to_last_user_message(body, LESSON, RequestId::next()).unwrap_or_default()
+    append_block_to_last_user_message(body, LESSON).unwrap_or_default()
 }
 
 fn replayed(registry: &InjectedBlockRegistry, lane: &str, body: &[u8]) -> (Vec<u8>, ReplayReport) {

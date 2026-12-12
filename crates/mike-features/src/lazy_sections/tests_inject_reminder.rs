@@ -147,7 +147,7 @@ fn inject_reminder_disabled_is_unchanged() -> anyhow::Result<()> {
 }
 
 #[test]
-fn inject_reminder_thinking_blocks_present_skips_r1_guard() -> anyhow::Result<()> {
+fn inject_reminder_after_the_last_thinking_message_keeps_its_prefix() -> anyhow::Result<()> {
     let body = serde_json::to_vec(&json!({
         "system": [{"type": "text", "text": "plain system"}],
         "messages": [
@@ -159,15 +159,15 @@ fn inject_reminder_thinking_blocks_present_skips_r1_guard() -> anyhow::Result<()
             {"role": "user", "content": [{"type": "text", "text": "next"}]},
         ],
     }))?;
-    assert!(matches!(
-        apply_lazy_sections(
-            &body,
-            &cfg(vec![inject_reminder_rule(1)]),
-            None,
-            &crate::conversation::NO_REPLY
-        ),
-        LazySectionsOutcome::Unchanged
-    ));
+    let LazySectionsOutcome::Rewrote { new_body, .. } = apply_lazy_sections(
+        &body,
+        &cfg(vec![inject_reminder_rule(1)]),
+        None,
+        &crate::conversation::NO_REPLY,
+    ) else {
+        anyhow::bail!("an injection after the last thinking message must be spliced");
+    };
+    crate::wire::splice::assert_changed_only_within(&body, &new_body, &["/messages/2/content"]);
     Ok(())
 }
 

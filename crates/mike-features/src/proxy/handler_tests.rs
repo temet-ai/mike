@@ -132,14 +132,16 @@ pub mod global_cache_scope_guard {
 
     fn apply_filter(raw: &[u8], cfg: &FilterConfig) -> Vec<u8> {
         match filter::apply_request_filter(raw, cfg, None) {
-            FilterOutcome::Unchanged => raw.to_vec(),
+            FilterOutcome::Unchanged | FilterOutcome::Unspliceable { .. } => raw.to_vec(),
             FilterOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         }
     }
 
     fn apply_lazy(raw: &[u8], cfg: &FilterConfig) -> Vec<u8> {
         match lazy_sections::apply_lazy_sections(raw, cfg, None, &crate::conversation::NO_REPLY) {
-            LazySectionsOutcome::Unchanged => raw.to_vec(),
+            LazySectionsOutcome::Unchanged
+            | LazySectionsOutcome::Unspliceable
+            | LazySectionsOutcome::BeforeThinking => raw.to_vec(),
             LazySectionsOutcome::Rewrote { new_body, .. } => new_body.to_vec(),
         }
     }

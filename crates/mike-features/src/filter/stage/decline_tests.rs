@@ -33,6 +33,26 @@ fn drop_rule(id: i64, tag: &str, project_id: Option<i64>) -> FilterRule {
 }
 
 async fn decline_reason(filter_cfg: FilterConfig) -> anyhow::Result<(String, StageOutcome, i64)> {
+    decline_reason_on(filter_cfg, BODY).await
+}
+
+#[tokio::test]
+async fn a_rule_that_fires_on_an_unspliceable_body_records_filter_unspliceable()
+-> anyhow::Result<()> {
+    let filter_cfg = FilterConfig {
+        rules: vec![drop_rule(12, "drop-me", None)],
+    };
+    let body: &'static [u8] = br#"{"model":"m","model":"m","system":[{"type":"text","text":"keep"},{"type":"text","text":"<drop-me>x</drop-me>"}]}"#;
+    let (reason, outcome, _) = decline_reason_on(filter_cfg, body).await?;
+    assert_eq!(reason, "filter_unspliceable");
+    assert_eq!(outcome, StageOutcome::Unchanged);
+    Ok(())
+}
+
+async fn decline_reason_on(
+    filter_cfg: FilterConfig,
+    raw: &'static [u8],
+) -> anyhow::Result<(String, StageOutcome, i64)> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     let session_toggles = state.resolve_session_toggles("session-filter-decline-test");
@@ -52,10 +72,10 @@ async fn decline_reason(filter_cfg: FilterConfig) -> anyhow::Result<(String, Sta
         subagent_persona: None,
         has_agent_id: false,
     };
-    let mut body = StageBody::new(Bytes::from_static(BODY), "orig".to_string());
+    let mut body = StageBody::new(Bytes::from_static(raw), "orig".to_string());
     FilterStage.apply(&ctx, &mut body).await;
     assert!(!body.filter_applied());
-    assert_eq!(body.body().as_ref(), BODY);
+    assert_eq!(body.body().as_ref(), raw);
     let manifest = body.into_parts().manifest.finish("orig".to_string());
     anyhow::ensure!(
         manifest.stages.len() == 1,
@@ -184,5 +204,50 @@ async fn continuation_after_restart_leaves_the_session_undecided() -> anyhow::Re
         FilterStage.enabled(&ctx),
         "the next full re-send must still be asked about"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn recovery_of_a_previously_filtered_session_records_unspliceable() -> anyhow::Result<()> {
+    let state =
+        crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let id = "session-filter-unspliceable-recovery";
+    let toggles = state.resolve_session_toggles(id);
+    let filter_cfg = FilterConfig {
+        rules: vec![drop_rule(12, "drop-me", None)],
+    };
+    let lessons = LessonSnapshot::default();
+    let origin = TurnOrigin::Primary;
+    let ctx = StageContext {
+        state: &state,
+        session_toggles: &toggles,
+        filter_cfg: &filter_cfg,
+        lesson_snapshot: &lessons,
+        session_id: id,
+        cwd: "",
+        project_id: None,
+        turn_origin: &origin,
+        request_id: RequestId::next(),
+        is_tool_loop: false,
+        subagent_persona: None,
+        has_agent_id: false,
+    };
+    let raw = br#"{"model":"m","model":"m","system":[{"type":"text","text":"keep"},{"type":"text","text":"<drop-me>x</drop-me>"}]}"#;
+    assert!(!state.system_replay.has(id));
+    let mut body = StageBody::new(Bytes::from_static(raw), "orig".to_owned());
+    FilterStage.recover_filtered(&ctx, &mut body);
+    assert!(!body.filter_applied());
+    assert_eq!(body.body().as_ref(), raw);
+    let manifest = body.into_parts().manifest.finish("orig".to_owned());
+    assert_eq!(manifest.stages.len(), 1);
+    let entry = &manifest.stages[0];
+    assert_eq!(entry.reason_code, "filter_unspliceable");
+    assert_eq!(entry.outcome, StageOutcome::Unchanged);
+    assert_eq!(
+        entry.resolved_parameters["firing_rule_ids"],
+        serde_json::json!([12])
+    );
+    assert!(manifest.verify_chain().is_ok());
+    assert!(!FilterStage.enabled(&ctx));
     Ok(())
 }

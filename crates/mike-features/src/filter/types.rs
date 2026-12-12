@@ -81,6 +81,9 @@ pub enum RuleSource {
 #[derive(Debug)]
 pub enum FilterOutcome {
     Unchanged,
+    Unspliceable {
+        firing_rule_ids: Vec<i64>,
+    },
     Rewrote {
         new_body: Bytes,
         original_len: usize,

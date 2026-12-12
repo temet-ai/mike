@@ -49,6 +49,7 @@ use crate::store::models::{ReminderSource, RequestId, SystemReminder};
 #[derive(Debug)]
 pub enum RemindersOutcome {
     Unchanged,
+    Unspliceable,
     Appended {
         body: Vec<u8>,
         reminder_text: String,
@@ -160,6 +161,7 @@ fn try_append_reminder(
         },
         Err(Refusal::Suppressed(reason)) => RemindersOutcome::Suppressed { reason },
         Err(Refusal::NoUserTurn) => RemindersOutcome::Unchanged,
+        Err(Refusal::Unspliceable) => RemindersOutcome::Unspliceable,
     }
 }
 
