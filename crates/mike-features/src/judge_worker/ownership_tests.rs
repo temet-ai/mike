@@ -182,14 +182,19 @@ async fn refreshed_backoff_prevents_stale_selected_call() -> anyhow::Result<()> 
 }
 
 #[tokio::test]
-async fn provider_wait_over_sixty_seconds_retains_ownership() -> anyhow::Result<()> {
+async fn provider_wait_over_sixty_virtual_seconds_retains_ownership() -> anyhow::Result<()> {
     let Some(f) = Fixture::new(1).await? else {
         return Ok(());
     };
     let first = f.judge_turns(&f.persist, &f.turns);
     let competitor = async {
         f.model.entered().await?;
-        tokio::time::sleep(std::time::Duration::from_secs(61)).await;
+        tokio::time::pause();
+        let started = tokio::time::Instant::now();
+        tokio::time::advance(std::time::Duration::from_secs(61)).await;
+        let elapsed = started.elapsed();
+        tokio::time::resume();
+        assert!(elapsed >= std::time::Duration::from_secs(61));
         assert_eq!(f.judge_turns(&f.peer, &f.turns).await?.promoted, 0);
         assert_eq!(f.model.calls(), 1);
         f.model.release();
