@@ -20,7 +20,7 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 |---|---|
 | No session appears after a prompt | See [No session appears](#no-session-appears). |
 | History is gone after a restart | See [History disappeared](#history-disappeared). |
-| Claude answers, but turns are missing from history | See [Check that history is being saved](#check-that-history-is-being-saved). |
+| The client answers, but turns are missing from history | See [Check that history is being saved](#check-that-history-is-being-saved). |
 | `address already in use` when mike starts | See [A port is taken](#a-port-is-taken). |
 | `mike setup --mode ...` says to repeat with `--accept-trial-loss` | Add the flag. It is required with every `--mode`, because switching storage can restart mike and drop trial captures. |
 | `listener ... is not loopback` | Something set a listener to a LAN or public address. Set it back to `127.0.0.1`. mike is not built to be reached from other machines; see [Privacy](privacy.md#the-security-boundary). |
@@ -44,7 +44,17 @@ Start with `mike doctor`. It checks your configuration, database, ports, Claude 
 
 ## No session appears
 
-1. **Check mike is running and saving.** Open <http://localhost:9989/api/health>. If it does not answer, run `mike doctor` and check the configured API address. If it answers, [check the storage and capture fields](#check-that-history-is-being-saved) below. A working proxy does not prove a request was saved.
+**Start with mike itself.** Open <http://localhost:9989/api/health>. If it does not answer, run `mike doctor` and check your configured API address. A working proxy or a successful model reply does not prove a request was saved.
+
+### OpenAI Codex
+
+1. [Check the installed and running build](install.md#choose-your-client-first). Alpha.5 does not have the Codex capture route. The managed launcher needs a running mike with durable PostgreSQL and a terminal backend.
+2. [Open a fresh Codex session through mike](codex.md#connect-codex). If your shell wrapper reported that it started Codex uncaptured, relaunch after mike is available.
+3. [Send a harmless prompt and open its exchange](codex.md#check-capture). The capture list should show that exact request and reply. Claude Code’s environment variable and session header below do not configure Codex.
+
+### Claude Code
+
+1. [Check the storage and capture fields](#check-that-history-is-being-saved) below.
 2. **Check Claude Code is going through mike.** The easiest way is `mike claude` from your project folder. If you start Claude Code yourself, use `ANTHROPIC_BASE_URL=http://localhost:9988 claude` and leave `/v1` off the address.
 3. **Send a real prompt.** Session history needs a valid UUID in `x-claude-code-session-id`. Alpha.5 forwards ordinary proxy traffic without a usable header without capture; source containing #185 stores it separately as sessionless traffic when persistence is available, not in session history. Missing headers do not produce the newer malformed-header warning. Check the running version and [sessionless privacy limits](privacy.md#traffic-without-a-session-id), rather than treating a missing timeline as no storage.
 4. **Check the ports.** If you changed the proxy port, `ANTHROPIC_BASE_URL` must use it. `mike print-config` shows it.

@@ -27,12 +27,7 @@ mike spawn open /path/to/project --runtime codex
 ```
 
 This prepares Mike MCP, removes Mike-owned hooks, and launches Codex through
-mike's proxy. It preserves your Codex approval and
-sandbox settings. To use the same approval bypass as `cx`, pass it explicitly:
-
-```sh
-mike spawn open /path/to/project --runtime codex -- --dangerously-bypass-approvals-and-sandbox
-```
+mike's proxy. It preserves your Codex approval and sandbox settings.
 
 The `spawn_session` tool accepts `runtime: "codex"` and an optional `args` array.
 Claude remains the default when runtime is omitted. Codex uses the same terminal
@@ -46,9 +41,12 @@ thread to that same ID when model traffic arrives. Opening a terminal does not c
 initial prompt was answered. Codex has no Claude Remote Control channel, so the
 launcher does not wait for one.
 
-You can also source `scripts/shell/cdx.zsh` and use `cdx` or `cx`. Both send model
-traffic through the proxy; `cx` also adds Codex's explicit approval bypass. These
-wrappers report when Mike is unavailable and a launch would be uncaptured.
+If you start Codex from your own Zsh shell, source `scripts/shell/cdx.zsh` and use
+`cdx` to keep your normal Codex settings. The separate `cx` shortcut bypasses
+approval and sandbox safeguards. If the Mike health check fails, the wrapper prints
+`UNCAPTURED` and starts plain Codex without adding Mike’s proxy URL. If you need
+capture, stop and check Mike before sending the real task. Then [verify the prompt
+and reply in Sessions](#check-capture).
 
 Capture and session identity do not require hook installation or hook trust.
 Unrelated hooks and native Codex approval settings remain yours. The proxy is the
@@ -78,6 +76,13 @@ Codex versions without native queue support still receive mail on an eligible re
 ## Check capture
 
 Run `mike doctor` to check that mike is available. In the launched Codex session, send a harmless prompt, such as `Reply with CAPTURE OK without reading any files`. Open <http://localhost:9990>, find the session under **Sessions**, and open its capture list. Verify the prompt and reply there, including the exchange’s completion status. A launch ID or a successful Codex reply alone is not evidence that the exchange was saved.
+
+If you're checking capture across machines, use **Sessions** on a Mike instance
+connected to the same capture database. By default, Ask Kit questions that name
+Codex read the transcripts available on the machine running its sessions reader,
+not the Mike kit's shared capture. A missing Ask Kit result does not mean Mike
+missed the exchange. The Mike kit provides
+[all-machine history for Claude Code](https://github.com/temet-ai/ask-kit-mike/blob/25aea73ce1078b37aa0d9d22c0eca9aaaaba5c0b/ask-kit.toml#L53-L65).
 
 For compressed requests, Mike keeps the complete decoded payload and the original
 headers. It forwards the original bytes when no context is added; when Mike adds
