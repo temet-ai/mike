@@ -104,14 +104,14 @@
       ]
     },
     "nullable": [
-      false,
+      true,
       true,
       true,
       null,
-      false,
       true,
       true,
-      false,
+      true,
+      true,
       true
     ]
   },
