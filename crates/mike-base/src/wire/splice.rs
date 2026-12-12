@@ -6,7 +6,7 @@ use crate::wire::manifest::ByteRange;
 pub use super::splice_fence::ThinkingFence;
 
 #[cfg(any(test, feature = "test-seams"))]
-pub use super::splice_assert::{assert_changed_only_within, locate_pointer};
+pub use super::splice_test_support::{assert_changed_only_within, locate_pointer};
 
 const LCS_LIMIT: usize = 4096;
 
@@ -21,6 +21,7 @@ pub struct Splice {
 pub enum Unspliceable {
     NotJson,
     DuplicateKey,
+    AlignmentLimit,
     Serialize,
     Overlap,
 }
@@ -117,10 +118,12 @@ impl Differ<'_> {
     fn equal(&self, old: &RawNode, new: &Value) -> bool {
         match (old, new) {
             (RawNode::Object { members, .. }, Value::Object(map)) => {
+                let mut seen = std::collections::HashSet::with_capacity(members.len());
                 members.len() == map.len()
-                    && members
-                        .iter()
-                        .all(|m| map.get(&m.key).is_some_and(|v| self.equal(&m.value, v)))
+                    && members.iter().all(|m| {
+                        seen.insert(m.key.as_str())
+                            && map.get(&m.key).is_some_and(|v| self.equal(&m.value, v))
+                    })
             }
             (RawNode::Array { items, .. }, Value::Array(new_items)) => {
                 items.len() == new_items.len()
@@ -287,7 +290,7 @@ impl Differ<'_> {
             })
             .collect();
         let mut cursor = (mid_old.start, mid_new.start);
-        for (o, n) in self.matches(old, new, mid_old.clone(), mid_new.clone()) {
+        for (o, n) in self.matches(old, new, mid_old.clone(), mid_new.clone())? {
             pair_gap(&mut ops, new, (cursor.0..o, cursor.1..n))?;
             ops.push(Op::Keep {
                 old: o,
@@ -315,10 +318,13 @@ impl Differ<'_> {
         new: &[Value],
         mid_old: std::ops::Range<usize>,
         mid_new: std::ops::Range<usize>,
-    ) -> Vec<(usize, usize)> {
+    ) -> Result<Vec<(usize, usize)>, Unspliceable> {
         let (rows, cols) = (mid_old.len(), mid_new.len());
-        if rows == 0 || cols == 0 || rows * cols > LCS_LIMIT {
-            return Vec::new();
+        if rows == 0 || cols == 0 {
+            return Ok(Vec::new());
+        }
+        if rows > LCS_LIMIT / cols {
+            return Err(Unspliceable::AlignmentLimit);
         }
         let eq: Vec<Vec<bool>> = mid_old
             .clone()
@@ -329,10 +335,10 @@ impl Differ<'_> {
                     .collect()
             })
             .collect();
-        longest_common(&eq)
+        Ok(longest_common(&eq)
             .into_iter()
             .map(|(r, c)| (mid_old.start + r, mid_new.start + c))
-            .collect()
+            .collect())
     }
 }
 

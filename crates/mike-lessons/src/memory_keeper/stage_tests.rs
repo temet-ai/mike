@@ -147,7 +147,7 @@ async fn apply_session_served_by_a_client_is_left_unchanged() -> Result<()> {
 #[tokio::test]
 async fn apply_unspliceable_body_is_left_unchanged_and_recorded() -> Result<()> {
     let session = nth_session(2);
-    let raw = br#"{"model":"claude-sonnet-4","messages":[],"messages":[{"role":"user","content":[{"type":"text","text":"can we continue with the open epic"}]}]}"#.to_vec();
+    let raw = br#"{"model":"claude-sonnet-4","messages":[{"role":"user","content":"continue"},{"role":"user","content":7}]}"#.to_vec();
     let out = run_stage_on(session, raw.clone(), snapshot_with_linked(session)).await?;
     assert!(!out.filter_applied());
     assert_eq!(out.body().as_ref(), raw.as_slice());

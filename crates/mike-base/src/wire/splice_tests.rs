@@ -183,6 +183,13 @@ fn splice_duplicate_key_is_unspliceable() -> anyhow::Result<()> {
 }
 
 #[test]
+fn splice_duplicate_keys_cannot_hide_an_added_member() {
+    let raw = br#"{"messages":[{"type":"text","type":"text"}]}"#;
+    let value = json!({"messages": [{"type": "text", "text": "added"}]});
+    assert_eq!(diff_splices(raw, &value), Err(Unspliceable::DuplicateKey));
+}
+
+#[test]
 fn splice_not_json_is_unspliceable() {
     assert_eq!(
         diff_splices(b"{\"a\":", &json!({})),
@@ -222,7 +229,6 @@ fn splice_fence_marks_system_tools_and_earlier_messages() -> anyhow::Result<()> 
 fn splice_fence_without_thinking_marks_nothing() {
     let body = json!({"messages": [{"role": "user", "content": "q"}]});
     let fence = ThinkingFence::of(&body, &ContinuedReply::none());
-    assert!(!fence.any_thinking());
     assert!(!fence.is_before("/system/0/text"));
 }
 
@@ -253,4 +259,28 @@ fn splice_locate_pointer_finds_nested_span() -> anyhow::Result<()> {
 fn splice_assert_catches_a_change_outside_the_span() {
     let after = CLAUDE_CODE_BODY.replace(r#""stream":true"#, r#""stream":false"#);
     assert_changed_only_within(CLAUDE_CODE_BODY.as_bytes(), after.as_bytes(), &["/system"]);
+}
+
+#[test]
+fn splice_large_changed_window_refuses_instead_of_rewriting_unchanged_siblings()
+-> anyhow::Result<()> {
+    let items = (0..70)
+        .map(|i| format!(r#""keep\/{i}""#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let raw = format!(r#"{{"system":["drop",{items},"last"]}}"#);
+    let mut value: Value = serde_json::from_str(&raw)?;
+    let system = value["system"]
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("system must be an array"))?;
+    system.remove(0);
+    let last = system
+        .last_mut()
+        .ok_or_else(|| anyhow::anyhow!("last item missing"))?;
+    *last = json!("changed");
+    assert_eq!(
+        splice_edit(raw.as_bytes(), &value),
+        Err(Unspliceable::AlignmentLimit)
+    );
+    Ok(())
 }

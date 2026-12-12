@@ -11,7 +11,7 @@ use crate::wire::splice::assert_changed_only_within;
 
 const READ_T1: &str = r#"{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/tmp/a.rs"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"fn main() {}","cache_control":{"type":"ephemeral"}}]}"#;
 const READ_T2: &str = r#"{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/tmp/a.rs"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"fn main() {}"}]}"#;
-const LATER_THINKING: &str = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"t","signature":"s"},{"type":"text","text":"done"}]},{"role":"user","content":[{"type":"text","text":"next"}]}"#;
+const THINKING_READ_T2: &str = r#"{"role":"assistant","content":[{"type":"thinking","thinking":"t","signature":"s"},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/tmp/a.rs"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"fn main() {}"}]}"#;
 
 fn body(root_prefix: &str, messages: &[&str]) -> Vec<u8> {
     format!(
@@ -22,6 +22,19 @@ fn body(root_prefix: &str, messages: &[&str]) -> Vec<u8> {
 }
 
 async fn run(session_id: &str, second: Vec<u8>) -> anyhow::Result<StageBody> {
+    run_with_reply(
+        session_id,
+        second,
+        crate::conversation::ContinuedReply::none(),
+    )
+    .await
+}
+
+async fn run_with_reply(
+    session_id: &str,
+    second: Vec<u8>,
+    reply: crate::conversation::ContinuedReply,
+) -> anyhow::Result<StageBody> {
     let config = crate::config::ProxyConfig::for_tests_in_memory();
     let state = crate::state::AppState::new(config).await?;
     let mut toggles: ResolvedToggles = (*state.resolve_session_toggles(session_id)).clone();
@@ -51,7 +64,7 @@ async fn run(session_id: &str, second: Vec<u8>) -> anyhow::Result<StageBody> {
     ReadDedupStage
         .apply(&ctx, &mut StageBody::new(Bytes::from(first), "orig".into()))
         .await;
-    let mut out = StageBody::new(Bytes::from(second), "orig".into());
+    let mut out = StageBody::new(Bytes::from(second), "orig".into()).with_reply(reply);
     ReadDedupStage.apply(&ctx, &mut out).await;
     Ok(out)
 }
@@ -75,12 +88,24 @@ async fn read_dedup_keeps_bytes_outside_span() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn read_dedup_stub_before_thinking_stands_aside() -> anyhow::Result<()> {
-    let second = body("", &[READ_T1, READ_T2, LATER_THINKING]);
-    let out = run("read-dedup-splice-thinking", second.clone()).await?;
+async fn read_dedup_continued_thinking_stands_aside() -> anyhow::Result<()> {
+    let messages: serde_json::Value = serde_json::from_str(&format!("[{THINKING_READ_T2}]"))?;
+    let reply = crate::conversation::ContinuedReply::from_value(&messages[0]);
+    let user = serde_json::to_string(&messages[1])?;
+    let second = body("", &[&user]);
+    let out = run_with_reply("read-dedup-splice-thinking", second.clone(), reply).await?;
     assert!(!out.filter_applied());
     assert_eq!(out.body().as_ref(), second.as_slice());
     assert_eq!(reason(out), "read_dedup_before_thinking");
+    Ok(())
+}
+
+#[tokio::test]
+async fn read_dedup_after_earlier_thinking_keeps_the_prefix() -> anyhow::Result<()> {
+    let second = body("", &[READ_T1, THINKING_READ_T2]);
+    let out = run("read-dedup-splice-after-thinking", second.clone()).await?;
+    assert!(out.filter_applied(), "{}", reason(out));
+    assert_changed_only_within(&second, out.body(), &["/messages/3/content/0/content"]);
     Ok(())
 }
 

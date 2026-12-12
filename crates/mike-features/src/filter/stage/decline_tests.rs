@@ -206,3 +206,48 @@ async fn continuation_after_restart_leaves_the_session_undecided() -> anyhow::Re
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn recovery_of_a_previously_filtered_session_records_unspliceable() -> anyhow::Result<()> {
+    let state =
+        crate::state::AppState::new(crate::config::ProxyConfig::for_tests_in_memory()).await?;
+    let id = "session-filter-unspliceable-recovery";
+    let toggles = state.resolve_session_toggles(id);
+    let filter_cfg = FilterConfig {
+        rules: vec![drop_rule(12, "drop-me", None)],
+    };
+    let lessons = LessonSnapshot::default();
+    let origin = TurnOrigin::Primary;
+    let ctx = StageContext {
+        state: &state,
+        session_toggles: &toggles,
+        filter_cfg: &filter_cfg,
+        lesson_snapshot: &lessons,
+        session_id: id,
+        cwd: "",
+        project_id: None,
+        turn_origin: &origin,
+        request_id: RequestId::next(),
+        is_tool_loop: false,
+        subagent_persona: None,
+        has_agent_id: false,
+    };
+    let raw = br#"{"model":"m","model":"m","system":[{"type":"text","text":"keep"},{"type":"text","text":"<drop-me>x</drop-me>"}]}"#;
+    assert!(!state.system_replay.has(id));
+    let mut body = StageBody::new(Bytes::from_static(raw), "orig".to_owned());
+    FilterStage.recover_filtered(&ctx, &mut body);
+    assert!(!body.filter_applied());
+    assert_eq!(body.body().as_ref(), raw);
+    let manifest = body.into_parts().manifest.finish("orig".to_owned());
+    assert_eq!(manifest.stages.len(), 1);
+    let entry = &manifest.stages[0];
+    assert_eq!(entry.reason_code, "filter_unspliceable");
+    assert_eq!(entry.outcome, StageOutcome::Unchanged);
+    assert_eq!(
+        entry.resolved_parameters["firing_rule_ids"],
+        serde_json::json!([12])
+    );
+    assert!(manifest.verify_chain().is_ok());
+    assert!(!FilterStage.enabled(&ctx));
+    Ok(())
+}

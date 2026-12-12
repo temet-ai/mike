@@ -22,10 +22,6 @@ impl ThinkingFence {
         }
     }
 
-    pub fn any_thinking(&self) -> bool {
-        self.reply_thinking || self.last_thinking_message.is_some()
-    }
-
     pub fn is_before(&self, pointer: &str) -> bool {
         if self.reply_thinking {
             return true;

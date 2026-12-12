@@ -12,10 +12,10 @@ pub fn locate_pointer(raw: &[u8], pointer: &str) -> Option<ByteRange> {
         let token = token.replace("~1", "/").replace("~0", "~");
         let next: &RawValue = if current.starts_with('[') {
             let items: Vec<&RawValue> = serde_json::from_str(current).ok()?;
-            *items.get(token.parse::<usize>().ok()?)?
+            items.get(token.parse::<usize>().ok()?)?
         } else {
             let members: BTreeMap<String, &RawValue> = serde_json::from_str(current).ok()?;
-            *members.get(&token)?
+            members.get(&token)?
         };
         current = next.get();
     }
