@@ -290,15 +290,7 @@ impl PersistHandle {
                     },
                 )
                 .await?;
-            if registered.project_path.is_some() {
-                self.session_place_map().set_place(
-                    input.session_uuid.to_string(),
-                    crate::store::persistence::session_tree::RequestPlace {
-                        project_id: registered.project_id,
-                        location_uuid: registered.location_uuid,
-                    },
-                );
-            }
+            self.refresh_committed_place(input.session_uuid).await;
             self.registrations_changed(Some(input.session_uuid));
             Ok(registered)
         })

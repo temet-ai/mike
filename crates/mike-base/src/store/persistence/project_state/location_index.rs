@@ -32,6 +32,15 @@ impl LocationIndex {
         self.len() == 0
     }
 
+    pub fn root_for(&self, place: super::super::session_tree::RequestPlace) -> Option<String> {
+        let location = place.location_uuid?;
+        self.locations
+            .load()
+            .iter()
+            .find(|entry| entry.location_uuid == location && entry.project_id == place.project_id)
+            .map(|entry| entry.root.clone())
+    }
+
     pub fn locate(&self, path: &str, floor: Option<&str>) -> Option<IndexedLocation> {
         deepest(&self.locations.load(), path, floor).cloned()
     }

@@ -2,7 +2,6 @@ use std::future::Future;
 
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use super::SessionPlaceMap;
 use crate::change_feed::{ChangeFeed, DirtySessions, Drained};
@@ -61,7 +60,13 @@ pub fn generation_subscription(feed: &ChangeFeed) -> DirtySessions {
 }
 
 pub fn session_subscription(feed: &ChangeFeed) -> DirtySessions {
-    quiet_subscription(feed, &[RowChangedTable::Sessions])
+    quiet_subscription(
+        feed,
+        &[
+            RowChangedTable::Sessions,
+            RowChangedTable::ChangeGenerations,
+        ],
+    )
 }
 
 pub async fn follow_generation<F, Fut>(
@@ -121,8 +126,7 @@ pub async fn load_session_projects(
     persist: &PersistHandle,
     map: &SessionPlaceMap,
 ) -> Result<(), PersistError> {
-    map.replace_all(persist.placed_session_projects().await?);
-    Ok(())
+    map.seed(persist).await
 }
 
 async fn sync_dirty_sessions(
@@ -130,24 +134,17 @@ async fn sync_dirty_sessions(
     map: &SessionPlaceMap,
     drained: &Drained,
 ) -> Result<(), PersistError> {
-    if drained.everything {
-        return load_session_projects(persist, map).await;
-    }
-    let sessions: Vec<Uuid> = drained
-        .sessions
-        .iter()
-        .filter_map(|session| Uuid::parse_str(session).ok())
-        .collect();
-    if sessions.is_empty() {
-        return Ok(());
-    }
-    let rows = persist.session_projects_of(&sessions).await?;
-    let found: std::collections::HashSet<_> = rows.iter().map(|(session, _)| *session).collect();
-    for session in sessions.iter().filter(|session| !found.contains(session)) {
-        map.forget(&session.to_string());
-    }
-    map.apply(rows);
-    Ok(())
+    let tickets = if drained.everything
+        || drained
+            .sessions
+            .iter()
+            .any(|name| name == PROJECT_LOCATIONS)
+    {
+        map.invalidate_all()
+    } else {
+        map.invalidate(&drained.sessions)
+    };
+    map.refresh(&persist.background(), &tickets).await
 }
 
 async fn refresh_sessions(
@@ -156,14 +153,33 @@ async fn refresh_sessions(
     drained: &Drained,
     progress: &mut Progress,
 ) -> Result<(), PersistError> {
-    if drained.everything || Instant::now() >= progress.reconcile_at {
+    let force = drained.everything
+        || drained
+            .sessions
+            .iter()
+            .any(|name| name == PROJECT_LOCATIONS);
+    if force || Instant::now() >= progress.reconcile_at {
+        let tickets = if force {
+            map.invalidate_all()
+        } else {
+            map.invalidate(&drained.sessions)
+        };
         let observed = read_generation(persist, SESSION_PROJECTS).await?;
         progress.source(observed);
-        if drained.everything || progress.processed != Some(observed) {
+        if force || progress.processed != Some(observed) {
             progress.pending();
-            load_session_projects(persist, map).await?;
+            let resident = if force {
+                tickets
+            } else {
+                drop(tickets);
+                map.invalidate_all()
+            };
+            map.refresh(&persist.background(), &resident).await?;
+            if progress.processed.is_none() {
+                load_session_projects(persist, map).await?;
+            }
         } else {
-            sync_dirty_sessions(persist, map, drained).await?;
+            map.refresh(&persist.background(), &tickets).await?;
         }
         progress.succeeded(Some(observed));
     } else {

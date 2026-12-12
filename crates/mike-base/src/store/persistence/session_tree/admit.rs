@@ -60,6 +60,7 @@ impl Sighting {
 #[must_use]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Admission {
+    pub(crate) canonical_project: Option<i64>,
     pub session_id: i64,
     pub project_id: i64,
     pub machine_uuid: Option<Uuid>,
@@ -106,6 +107,7 @@ impl PersistHandle {
 }
 
 struct Existing {
+    canonical_project: Option<i64>,
     id: i64,
     project_id: i64,
     machine_uuid: Option<Uuid>,
@@ -136,6 +138,7 @@ impl Existing {
     fn admission(self, created: bool) -> Admission {
         Admission {
             session_id: self.id,
+            canonical_project: self.canonical_project,
             project_id: self.project_id,
             machine_uuid: self.machine_uuid,
             location_uuid: self.location_uuid,
@@ -181,14 +184,17 @@ async fn existing(
     Ok(sqlx::query_as!(
         Existing,
         r#"SELECT s.id, s.project_id, s.machine_uuid, s.location_uuid,
+                  CASE WHEN p.project_path <> $2 THEN COALESCE(p.merged_into_id,p.id) END AS canonical_project,
                   l.root_path AS "root_path?", s.project_resolution,
                   s.cwd IS NULL AS "cwd_missing!",
                   s.kind_rule, s.seat_role, s.client, s.client_version, s.permission_mode,
                   s.parent_session_id
              FROM sessions.sessions s
+             JOIN projects.projects p ON p.id = s.project_id
              LEFT JOIN projects.locations l ON l.location_uuid = s.location_uuid
             WHERE s.session_uuid = $1"#,
         session,
+        crate::store::persistence::SENTINEL_PROJECT_PATH,
     )
     .fetch_optional(conn)
     .await?)

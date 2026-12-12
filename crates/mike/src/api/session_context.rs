@@ -18,7 +18,6 @@ use crate::reminders::git_read_hint;
 use crate::state::AppState;
 
 const CARD_BUDGET: Duration = Duration::from_millis(200);
-const PLACE_BUDGET: Duration = Duration::from_millis(50);
 pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -50,13 +49,14 @@ pub(crate) async fn post_session_context(
     let Ok(session) = Uuid::parse_str(&id) else {
         return Err(StatusCode::BAD_REQUEST);
     };
-    crate::state_store::prime_session(&id, crate::state_store::REQUEST_PRIME_BUDGET).await;
+    let _selector = &request.project;
+    let (_, place) = crate::extract::signals::prime_request(&state, &id).await;
     let unknown_stages =
         declare_context_client(&state, &id, request.serves.iter().map(String::as_str));
     for text in &request.earlier {
         crate::held_blocks::note_sent(&id, text);
     }
-    let project = session_root(&state, session, &request.project).await;
+    let project = session_root(&state, place);
     let (mut blocks, findings_ready) = tokio::join!(
         prompt_context(&state, session, &id, &project),
         findings_ready_within_budget(&state, &id),
@@ -65,7 +65,9 @@ pub(crate) async fn post_session_context(
         blocks.extend(git_read_hint::hand_over(&state, &id).await);
     }
     if request.serves.iter().any(|s| s == "memory_keeper") {
-        blocks.extend(memory_keeper_block(&state, session, &id, &request).await);
+        blocks.extend(
+            memory_keeper_block(&state, session, &id, &request, place.map(|p| p.project_id)).await,
+        );
     }
     Ok(Json(ContextResponse {
         blocks: blocks.into_iter().map(ContextBlock::keyed).collect(),
@@ -74,50 +76,13 @@ pub(crate) async fn post_session_context(
     }))
 }
 
-pub(crate) async fn session_root(state: &AppState, session: Uuid, body_project: &str) -> String {
-    session_root_within(state, session, body_project, PLACE_BUDGET).await
-}
-
-pub(crate) async fn session_root_within(
+pub(crate) fn session_root(
     state: &AppState,
-    session: Uuid,
-    body_project: &str,
-    budget: Duration,
+    place: Option<crate::store::persistence::session_tree::RequestPlace>,
 ) -> String {
-    let Some(persist) = state.persist().cloned() else {
-        return body_project.to_owned();
-    };
-    let place = by_deadline(Instant::now() + budget, async move {
-        persist
-            .session_place(crate::store::persistence::session_tree::SessionRef::Uuid(
-                session,
-            ))
-            .await
-    })
-    .await;
-    match place {
-        Some(Ok(Some(place))) => place.root_path.unwrap_or_else(|| body_project.to_owned()),
-        Some(Ok(None)) | None => body_project.to_owned(),
-        Some(Err(error)) => {
-            tracing::warn!(session_id = %session, %error, "/context: reading the session's place failed");
-            body_project.to_owned()
-        }
-    }
-}
-
-async fn request_project_id(state: &AppState, session: &str, project: &str) -> Option<i64> {
-    if let Some(project_id) = state.session_places.get(session) {
-        return Some(project_id);
-    }
-    let persist = state.persist()?;
-    let selector = project.trim();
-    if selector.is_empty() {
-        return None;
-    }
-    persist
-        .select_project_id(selector, persist.host_machine())
-        .await
-        .ok()
+    place
+        .and_then(|place| state.persist()?.location_index().root_for(place))
+        .unwrap_or_default()
 }
 
 async fn memory_keeper_block(
@@ -125,6 +90,7 @@ async fn memory_keeper_block(
     session: Uuid,
     id: &str,
     request: &ContextRequest,
+    project_id: Option<i64>,
 ) -> Option<ContextBlock> {
     if !serves_cards(state) {
         return None;
@@ -132,7 +98,6 @@ async fn memory_keeper_block(
     if !matches!(seat_role(state, id).await, SeatRole::Plain | SeatRole::Fork) {
         return None;
     }
-    let project_id = request_project_id(state, id, &request.project).await;
     let (state, prompt, cwd) = (state.clone(), request.prompt.clone(), request.cwd.clone());
     let block = by_deadline(Instant::now() + CARD_BUDGET, async move {
         card_for(

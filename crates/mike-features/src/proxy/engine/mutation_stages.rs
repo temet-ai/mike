@@ -17,6 +17,7 @@ pub struct MutationStageParams<'a> {
 }
 
 pub struct MutationOutcome {
+    pub place: Option<crate::store::persistence::session_tree::RequestPlace>,
     pub post_filter_body: Bytes,
     pub filter_applied: bool,
     pub firing_rule_ids: Vec<i64>,
@@ -29,6 +30,7 @@ pub struct MutationOutcome {
 
 fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
     MutationOutcome {
+        place: None,
         post_filter_body: body_bytes.clone(),
         filter_applied: false,
         firing_rule_ids: Vec::new(),
@@ -43,6 +45,17 @@ fn exempt_outcome(body_bytes: &Bytes) -> MutationOutcome {
 async fn stage_body(state: &AppState, body_bytes: &Bytes) -> pipeline::StageBody {
     let reply = state.store.read().await.continued_reply(body_bytes);
     pipeline::StageBody::new(body_bytes.clone(), sha256_hex(body_bytes.as_ref())).with_reply(reply)
+}
+
+fn replay_lane(state: &AppState, signals: &RequestSignals, project: Option<i64>) -> String {
+    let lane = crate::injected_replay::lane_key(signals);
+    if state.persist().is_none() {
+        return lane;
+    }
+    match project {
+        Some(id) => format!("{lane}:project:{id}"),
+        None => format!("{lane}:global"),
+    }
 }
 
 pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOutcome {
@@ -63,11 +76,12 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
 
     let filter_cfg = state.filter_config.load_full();
     let lesson_snapshot = state.lesson_cache.load();
-    let lane = crate::injected_replay::lane_key(signals);
-    let (mut body, _primed) = tokio::join!(
+    let (mut body, (_, place)) = tokio::join!(
         stage_body(state, body_bytes),
-        crate::state_store::prime_session(session_id, crate::state_store::REQUEST_PRIME_BUDGET),
+        crate::extract::signals::prime_request(state, session_id),
     );
+    let project_id = place.map(|place| place.project_id);
+    let lane = replay_lane(state, signals, project_id);
     body.stamp_state(super::state_stamp::current(state, session_id));
     crate::injected_replay::replay_into(&state.injected_replay, &lane, &mut body);
     let after_replay = body.body().clone();
@@ -77,8 +91,12 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
         filter_cfg: &filter_cfg,
         lesson_snapshot: &lesson_snapshot,
         session_id,
-        cwd: &signals.cwd,
-        project_id: signals.project_id(),
+        cwd: if state.persist().is_some() && place.is_none() {
+            ""
+        } else {
+            &signals.cwd
+        },
+        project_id,
         turn_origin,
         request_id,
         is_tool_loop: signals.is_tool_loop,
@@ -131,23 +149,15 @@ pub async fn run_mutation_stages(params: MutationStageParams<'_>) -> MutationOut
     });
     pipeline::run(&pipeline::stages_after_steerer(), &stage_ctx, &mut body).await;
     let held = pipeline::held::observe(&stage_ctx, &mut body);
-    let pipeline::StageBodyParts {
-        body: post_filter_body,
-        filter_applied,
-        firing_rule_ids,
-        injected_lesson_ids,
-        injected_topics,
-        manifest,
-        ..
-    } = body.into_parts();
-
+    let parts = body.into_parts();
     MutationOutcome {
-        post_filter_body,
-        filter_applied,
-        firing_rule_ids,
-        injected_lesson_ids,
-        injected_topics,
-        manifest,
+        place,
+        post_filter_body: parts.body,
+        filter_applied: parts.filter_applied,
+        firing_rule_ids: parts.firing_rule_ids,
+        injected_lesson_ids: parts.injected_lesson_ids,
+        injected_topics: parts.injected_topics,
+        manifest: parts.manifest,
         injected_reminders,
         held,
     }

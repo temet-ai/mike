@@ -104,14 +104,17 @@ impl PersistHandle {
         let Some(row) = self.session_row(session).await? else {
             return Ok(None);
         };
-        self.settle(
-            &row,
-            Expected {
-                location,
-                source: PlacementSource::Location,
-            },
-        )
-        .await
+        let placed = self
+            .settle(
+                &row,
+                Expected {
+                    location,
+                    source: PlacementSource::Location,
+                },
+            )
+            .await?;
+        self.refresh_committed_place(session).await;
+        Ok(placed)
     }
 
     pub async fn bound_to_other_project(

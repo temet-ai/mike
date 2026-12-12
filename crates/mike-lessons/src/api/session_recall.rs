@@ -45,9 +45,10 @@ pub async fn post_session_recall(
     };
     let answer = match state.persist.clone() {
         Some(persist) => {
-            let project = crate::extract::signals::session_project(&state, &id, &request.project);
-            let topics = request.topics.clone();
             let deadline = Instant::now() + RECALL_BUDGET;
+            let _selector = request.project;
+            let project = crate::extract::signals::session_project(&state, &id).await;
+            let topics = request.topics.clone();
             let learning = state.decision_env().map(|env| NearMissLearning {
                 env,
                 session: Uuid::parse_str(&id).ok(),

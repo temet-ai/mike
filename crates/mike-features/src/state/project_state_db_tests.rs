@@ -3,11 +3,12 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use crate::config::ProxyConfig;
-use crate::extract::signals::session_project;
+use crate::extract::signals::{prime_request, session_project};
 use crate::state::AppState;
 use crate::store::models::RowChangedTable;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::project_state::refresh::PROJECT_LOCATIONS;
+use crate::store::persistence::project_state::session_map::{Placement, Unknown};
 use crate::store::persistence::test_support::{TestDbHandle, acquire_ephemeral_db, seed_project};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -115,24 +116,49 @@ async fn continuation_31_days_later_gets_session_project() -> anyhow::Result<()>
     let session = seeded.session(project, 31).await?;
     let state = seeded.boot().await?;
 
+    assert_eq!(state.session_places.get(&session), None);
+    assert_eq!(session_project(&state, &session).await, Some(project));
     persist(&state)?.pool().close().await;
-
-    assert_eq!(session_project(&state, &session, ""), Some(project));
+    assert_eq!(session_project(&state, &session).await, Some(project));
+    state.session_places.forget(&session);
+    let outcome = state
+        .session_places
+        .resolve(
+            state.persist(),
+            &session,
+            tokio::time::Instant::now() + WAIT,
+        )
+        .await;
+    assert_eq!(outcome, Placement::Unknown(Unknown::Unavailable));
+    assert_eq!(state.session_places.get(&session), None);
     state.shutdown().cancel();
     seeded.db.cleanup().await
 }
 
 #[tokio::test]
-async fn first_request_takes_project_from_location_index() -> anyhow::Result<()> {
+async fn new_session_waits_for_committed_placement() -> anyhow::Result<()> {
     let seeded = Seeded::new().await?;
     let project = seeded.project("mike").await?;
     seeded.location(project, "mike").await?;
     let state = seeded.boot().await?;
     let session = Uuid::new_v4().to_string();
-
-    let found = session_project(&state, &session, &seeded.root("mike/sub"));
-
-    assert_eq!(found, Some(project));
+    let cwd = seeded.root("mike/sub");
+    let outcome = state
+        .session_places
+        .resolve(
+            state.persist(),
+            &session,
+            tokio::time::Instant::now() + WAIT,
+        )
+        .await;
+    assert_eq!(outcome, Placement::Absent);
+    assert_eq!(state.session_places.get(&session), None);
+    let registered = crate::proxy::engine::workspace_register::await_workspace_registration(
+        &state, &session, &cwd,
+    )
+    .await
+    .ok_or_else(|| anyhow::anyhow!("registration failed"))?;
+    assert_eq!(registered.project_id, project);
     assert_eq!(state.session_places.get(&session), Some(project));
     state.shutdown().cancel();
     seeded.db.cleanup().await
@@ -194,38 +220,123 @@ async fn location_index_follows_other_process_insert() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn first_request_signals_carry_request_place() -> anyhow::Result<()> {
+async fn cold_operator_project_wins_over_cwd_even_with_warm_memos() -> anyhow::Result<()> {
+    use crate::proxy::engine::mutation_stages::{MutationStageParams, run_mutation_stages};
+    use crate::store::models::RequestId;
     let seeded = Seeded::new().await?;
-    let project = seeded.project("signals").await?;
-    seeded.location(project, "signals").await?;
-    let location: Uuid =
-        sqlx::query_scalar("SELECT location_uuid FROM projects.locations WHERE root_path = $1")
-            .bind(seeded.root("signals"))
-            .fetch_one(seeded.seed.pool())
-            .await?;
+    let project = seeded.project("chosen").await?;
+    let other = seeded.project("elsewhere").await?;
+    seeded.location(other, "elsewhere").await?;
+    let cwd = seeded.root("elsewhere/sub");
+    let session = seeded.session(project, 31).await?;
     let state = seeded.boot().await?;
-    let first = Uuid::new_v4().to_string();
-    let found = crate::extract::signals::session_place(&state, &first, &seeded.root("signals/sub"));
-    let expected = crate::store::persistence::session_tree::RequestPlace {
-        project_id: project,
-        location_uuid: Some(location),
-    };
-    assert_eq!(found, Some(expected));
-    assert_eq!(state.session_places.place(&first), Some(expected));
-    let mapped = Uuid::new_v4().to_string();
-    let committed = crate::store::persistence::session_tree::RequestPlace {
-        project_id: project,
-        location_uuid: None,
-    };
-    state.session_places.set_place(mapped.clone(), committed);
     assert_eq!(
-        crate::extract::signals::session_place(&state, &mapped, &seeded.root("signals/sub")),
-        Some(committed)
+        persist(&state)?
+            .location_index()
+            .locate(&cwd, None)
+            .map(|l| l.project_id),
+        Some(other)
+    );
+    use crate::proxy::engine::state_prime::filter_replay::{append_rule, claude_code_body};
+    let body = claude_code_body();
+    let mut chosen = append_rule(783);
+    chosen.project_id = Some(project);
+    let mut wrong = append_rule(784);
+    wrong.project_id = Some(other);
+    state
+        .filter_config
+        .store(std::sync::Arc::new(crate::filter::FilterConfig {
+            rules: vec![chosen, wrong],
+        }));
+    let mut signals =
+        crate::proxy::engine::state_prime::request_signals(&state, &session, &body).await?;
+    signals.cwd = cwd;
+    signals.turn_origin = crate::extract::request::TurnOrigin::PrimaryFirst;
+    assert_eq!(signals.session_id, session);
+    crate::state_store::session_memos().fill_boot(
+        Vec::new(),
+        std::slice::from_ref(&session),
+        Default::default(),
     );
     assert_eq!(
-        crate::extract::signals::session_place(&state, &Uuid::new_v4().to_string(), ""),
-        None
+        prime_request(&state, &session).await.0,
+        crate::state_store::Primed::Already
     );
+    let work: i64 = sqlx::query_scalar("INSERT INTO state.session_work
+        (session_id,actor_kind,actor_instance,purpose,due_at,input_closed_at,pending_generation,processed_generation)
+        SELECT id,'placement','local','eviction',now(),now(),7,4 FROM sessions.sessions WHERE session_uuid=$1
+        RETURNING id").bind(Uuid::parse_str(&session)?).fetch_one(seeded.seed.pool()).await?;
+    for _ in 0..10000 {
+        state.session_places.set(Uuid::new_v4().to_string(), other);
+    }
+    assert!(state.session_places.len() <= 2048);
+    assert_eq!(state.session_places.get(&session), None);
+    let toggles = state.resolve_session_toggles(&session);
+    let outcome = run_mutation_stages(MutationStageParams {
+        state: &state,
+        body_bytes: &body,
+        session_toggles: &toggles,
+        signals: &signals,
+        request_id: RequestId::next(),
+    })
+    .await;
+    assert_eq!(outcome.firing_rule_ids, vec![783]);
+    assert_eq!(
+        outcome.place,
+        Some(crate::store::persistence::session_tree::RequestPlace {
+            project_id: project,
+            location_uuid: None,
+        })
+    );
+    assert_eq!(state.session_places.get(&session), Some(project));
+    let progress: (i64, i64) = sqlx::query_as(
+        "SELECT pending_generation,processed_generation FROM state.session_work WHERE id=$1",
+    )
+    .bind(work)
+    .fetch_one(seeded.seed.pool())
+    .await?;
+    assert_eq!(progress, (7, 4));
+    stalled_placement_uses_only_the_memo_deadline(&seeded, &state, &session).await?;
+    assert_eq!(state.session_places.get(&session), None);
+    assert_eq!(session_project(&state, &session).await, Some(project));
     state.shutdown().cancel();
     seeded.db.cleanup().await
+}
+
+async fn stalled_placement_uses_only_the_memo_deadline(
+    seeded: &Seeded,
+    state: &AppState,
+    session: &str,
+) -> anyhow::Result<()> {
+    use crate::proxy::engine::state_prime::Stalls;
+    use crate::state_store::{Primed, REQUEST_PRIME_BUDGET, session_memos};
+    use tokio::time::Instant;
+    let mut tx = seeded.seed.pool().begin().await?;
+    sqlx::query("LOCK TABLE sessions.sessions IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    state.session_places.forget(session);
+    session_memos().install_source(std::sync::Arc::new(Stalls));
+    let cold = Uuid::new_v4().to_string();
+    tokio::time::pause();
+    let start = Instant::now();
+    let deadline = start + REQUEST_PRIME_BUDGET;
+    let (stalled, warm, lookup) = tokio::join!(
+        prime_request(state, &cold),
+        prime_request(state, session),
+        state
+            .session_places
+            .resolve(state.persist(), session, deadline),
+    );
+    let elapsed = start.elapsed();
+    tokio::time::resume();
+    tx.rollback().await?;
+    assert_eq!(stalled, (Primed::TimedOut, None));
+    assert_eq!(warm, (Primed::Already, None));
+    assert_eq!(lookup, Placement::Unknown(Unknown::Timeout));
+    assert!(
+        elapsed >= REQUEST_PRIME_BUDGET
+            && elapsed <= REQUEST_PRIME_BUDGET + Duration::from_millis(1)
+    );
+    Ok(())
 }

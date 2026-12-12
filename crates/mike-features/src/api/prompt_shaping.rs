@@ -137,26 +137,9 @@ pub async fn get_prompt_shaping(
         return Err(StatusCode::BAD_REQUEST);
     }
     crate::api::client_serves::require_client_serves(&state, "client_serves_prompt_shaping")?;
-    let project_id = session_project(&state, &id, &query.project).await;
+    let _selector = query.project;
+    let project_id = crate::extract::signals::session_project(&state, &id).await;
     Ok(Json(build(&state, project_id)))
-}
-
-async fn session_project(state: &AppState, session: &str, selector: &str) -> Option<i64> {
-    if let Some(id) = state.session_places.get(session) {
-        return Some(id);
-    }
-    let selector = selector.trim();
-    let persist = state.persist().filter(|_| !selector.is_empty())?;
-    match persist
-        .select_project_id(selector, persist.host_machine())
-        .await
-    {
-        Ok(id) => Some(id),
-        Err(selection) => {
-            tracing::debug!(%selection, "prompt shaping: the project matches none; global rules only");
-            None
-        }
-    }
 }
 
 #[cfg(test)]

@@ -125,6 +125,16 @@ pub struct SystemReplay {
     controls: Option<cache_control::ControlMap>,
     firing_rule_ids: Vec<i64>,
     fingerprint: u64,
+    #[serde(default)]
+    scope: ReplayScope,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+enum ReplayScope {
+    #[default]
+    Legacy,
+    Global,
+    Project(i64),
 }
 
 impl SystemReplay {
@@ -156,7 +166,30 @@ impl SystemReplay {
             controls,
             firing_rule_ids: firing_rule_ids.to_vec(),
             fingerprint,
+            scope: ReplayScope::Legacy,
         })
+    }
+
+    pub(super) fn scoped(mut self, cfg: &super::FilterConfig) -> Self {
+        self.scope = cfg
+            .rules
+            .iter()
+            .filter(|rule| self.firing_rule_ids.contains(&rule.id))
+            .find_map(|rule| rule.project_id)
+            .map_or(ReplayScope::Global, ReplayScope::Project);
+        self
+    }
+
+    pub(super) fn applies_to(&self, cfg: &super::FilterConfig, project: Option<i64>) -> bool {
+        match self.scope {
+            ReplayScope::Global => true,
+            ReplayScope::Project(owner) => project == Some(owner),
+            ReplayScope::Legacy => self.firing_rule_ids.iter().all(|id| {
+                cfg.rules
+                    .iter()
+                    .any(|rule| rule.id == *id && super::project_scope_matches(rule, project))
+            }),
+        }
     }
 
     pub fn firing_rule_ids(&self) -> &[i64] {

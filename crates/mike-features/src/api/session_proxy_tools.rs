@@ -47,14 +47,13 @@ pub async fn post_proxy_tool(
     Ok(Json(CallResponse { content }))
 }
 
-const NO_PROJECT_ANSWER: &str = "This session is not assigned to a project, so mike has no \
-                                 project roster to read for it.";
+const NO_PROJECT_ANSWER: &str =
+    "Mike could not confirm this session’s project. The project roster is unavailable.";
 
 async fn session_project(state: &AppState, session: &str) -> Option<String> {
-    state
-        .session_places
-        .get(session)
-        .map(|project_id| project_id.to_string())
+    crate::extract::signals::session_project(state, session)
+        .await
+        .map(|id| id.to_string())
 }
 
 pub async fn post_weasel_guard(

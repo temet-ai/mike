@@ -67,6 +67,14 @@ impl FilterStage {
             body.decline("filter", "filter_replay_missing", serde_json::json!({}));
             return;
         };
+        if !replay.applies_to(ctx.filter_cfg, ctx.project_id) {
+            body.decline(
+                "filter",
+                "filter_replay_project_unknown",
+                serde_json::json!({}),
+            );
+            return;
+        }
         let ruleset_changed =
             !replay.matches_ruleset(ruleset_fingerprint(ctx.filter_cfg, ctx.project_id));
         if ruleset_changed {
@@ -221,7 +229,10 @@ fn capture_replay(
 ) {
     let fingerprint = ruleset_fingerprint(ctx.filter_cfg, ctx.project_id);
     match SystemReplay::capture(original, new_body, firing_rule_ids, fingerprint) {
-        Some(replay) => ctx.state.system_replay.insert(ctx.session_id, replay),
+        Some(replay) => ctx
+            .state
+            .system_replay
+            .insert(ctx.session_id, replay.scoped(ctx.filter_cfg)),
         None => tracing::debug!(
             request_id = %ctx.request_id,
             session_id = %ctx.session_id,

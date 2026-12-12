@@ -130,6 +130,7 @@ async fn reread_place(persist: &PersistHandle, admission: Admission) -> Admissio
     {
         Ok(Some(place)) => Admission {
             session_id: admission.session_id,
+            canonical_project: None,
             project_id: place.project_id,
             machine_uuid: place.machine_uuid,
             location_uuid: place.location_uuid,

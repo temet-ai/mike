@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.session_uuid, COALESCE(p.merged_into_id, p.id) AS \"project_id!\",\n                      s.location_uuid\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE p.project_path <> $1",
+  "query": "SELECT s.session_uuid,\n                      CASE WHEN p.project_path = $2 OR s.project_resolution = 'unresolved' THEN NULL\n                           ELSE COALESCE(p.merged_into_id, p.id) END AS project_id,\n                      s.location_uuid\n                 FROM sessions.sessions s JOIN projects.projects p ON p.id = s.project_id\n                WHERE s.session_uuid = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "project_id!",
+        "name": "project_id",
         "type_info": "Int8",
         "origin": "Expression"
       },
@@ -34,6 +34,7 @@
     ],
     "parameters": {
       "Left": [
+        "UuidArray",
         "Text"
       ]
     },
@@ -43,5 +44,5 @@
       true
     ]
   },
-  "hash": "ebda5b74c713683a77f5aa553590f7b6303466f2a7e8a9c769fd337d1ee2172b"
+  "hash": "17ffd09e3b28f1163232efb6f0fa259f0a5bd17434fa36cbd9c2ea5bea487c7f"
 }

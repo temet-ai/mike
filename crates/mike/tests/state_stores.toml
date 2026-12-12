@@ -1545,11 +1545,10 @@ reason = "recall topic answers per project id, written through to memory.recall_
 
 [[store]]
 file = "crates/mike-base/src/store/persistence/project_state/session_map.rs"
-name = "SessionPlaceMap.0"
+name = "SessionPlaceMap.entries"
 kind = "cache_of"
 table = "sessions.sessions"
-reason = "session uuid to its live place (project id and location), loaded at boot, kept current from the sessions change feed and published after a committed capture or registration"
-clear_ok = [{ fn = "replace_all", reason = "reloads every placed session's place from sessions.sessions at boot and on a change-feed resync" }]
+reason = "bounded session placements seeded from recent local activity and refreshed from durable placement on demand or change"
 
 [[store]]
 file = "crates/mike-mcp/src/tools/arg_check.rs"

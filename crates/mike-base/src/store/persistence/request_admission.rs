@@ -15,6 +15,7 @@ impl PersistHandle {
             let req = req.as_ref();
             let is_new_session = is_new_session && !self.session_set_up(&req.session_id);
             let sighting = self.sighting_of(&req.session_id, SightedVia::Capture)?;
+            let ticket = self.admission_ticket(sighting.session_uuid);
             let session_epoch = self.session_epoch();
             let mut tx = self.pool.begin().await?;
             let admission = resolve_capture_session_and_project(&mut tx, req, sighting).await?;
@@ -22,7 +23,7 @@ impl PersistHandle {
             mark_session_pending(&mut tx, session_db_id, req).await?;
             tx.commit().await?;
             self.remember_committed_session(session_epoch, &req.session_id, session_db_id);
-            self.publish_admitted_place(&req.session_id, &admission);
+            self.publish_admitted_place(&req.session_id, ticket, &admission);
             if is_new_session {
                 self.set_up_new_session(&req.session_id).await;
             }
