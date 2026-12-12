@@ -25,13 +25,6 @@ pub struct RosterCandidate {
     pub goal_source: Option<String>,
 }
 
-impl RosterCandidate {
-    pub fn goal_is_ours(&self) -> bool {
-        let empty = self.goal.as_deref().is_none_or(|g| g.trim().is_empty());
-        empty || self.goal_source.as_deref() == Some(SIDE_CALL_SOURCE)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct RecentTurn {
     pub closed_at: DateTime<Utc>,

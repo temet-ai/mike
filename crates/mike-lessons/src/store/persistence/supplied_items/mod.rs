@@ -342,25 +342,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         Ok(rows)
     }
 
-    pub async fn insert_supply_verdict(
-        self,
-        verdict: &NewVerdict<'_>,
-    ) -> Result<bool, PersistError> {
-        let done = sqlx::query_file!(
-            "src/store/persistence/supplied_items/insert_verdict.sql",
-            verdict.item_id,
-            verdict.verdict,
-            verdict.rationale,
-            verdict.evidence,
-            verdict.model,
-            verdict.input_text,
-            verdict.question_set
-        )
-        .execute(self.pool())
-        .await?;
-        Ok(done.rows_affected() == 1)
-    }
-
     pub async fn supply_figures(
         self,
         since: DateTime<Utc>,

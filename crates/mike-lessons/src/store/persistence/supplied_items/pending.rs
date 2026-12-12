@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use super::{NewVerdict, PendingSessions, PendingVerdict};
+use super::{PendingSessions, PendingVerdict};
 use crate::store::persistence::PersistError;
 
 struct PendingRow {
@@ -65,25 +65,6 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
         .fetch_all(self.pool())
         .await?;
         self.pending_of(rows).await
-    }
-
-    pub async fn replace_supply_verdict(
-        self,
-        verdict: &NewVerdict<'_>,
-    ) -> Result<bool, PersistError> {
-        let done = sqlx::query_file!(
-            "src/store/persistence/supplied_items/replace_verdict.sql",
-            verdict.item_id,
-            verdict.verdict,
-            verdict.rationale,
-            verdict.evidence,
-            verdict.model,
-            verdict.input_text,
-            verdict.question_set
-        )
-        .execute(self.pool())
-        .await?;
-        Ok(done.rows_affected() == 1)
     }
 
     async fn pending_of(self, rows: Vec<PendingRow>) -> Result<Vec<PendingVerdict>, PersistError> {

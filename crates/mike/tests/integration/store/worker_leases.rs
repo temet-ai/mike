@@ -174,11 +174,12 @@ async fn claim_on_a_closed_pool_returns_an_error() -> anyhow::Result<()> {
     );
     assert!(handle.list_llm_worker_leases().await.is_err());
     assert!(
-        !handle
+        handle
             .clone()
             .as_machine(Uuid::new_v4())
-            .holds_llm_role(LlmRole::Steerer, Duration::ZERO)
-            .await,
+            .admit_llm_role(LlmRole::Steerer, Duration::ZERO)
+            .await
+            .is_err(),
         "a proxy that cannot reach the database must not run the role"
     );
     db.cleanup().await
@@ -195,18 +196,31 @@ async fn holds_llm_role_only_the_first_machine_runs_a_role() -> anyhow::Result<(
     let mac = base.clone().as_machine(Uuid::new_v4());
     let omit = base.clone().as_machine(Uuid::new_v4());
 
-    assert!(mac.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
-    assert!(!omit.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await);
     assert!(
-        omit.holds_llm_role(LlmRole::Eval, Duration::ZERO).await,
+        mac.admit_llm_role(LlmRole::Steerer, Duration::ZERO)
+            .await
+            .is_ok()
+    );
+    assert!(
+        omit.admit_llm_role(LlmRole::Steerer, Duration::ZERO)
+            .await
+            .is_err()
+    );
+    assert!(
+        omit.admit_llm_role(LlmRole::Eval, Duration::ZERO)
+            .await
+            .is_ok(),
         "each role has its own owner"
     );
     assert!(
-        omit.holds_llm_role(LlmRole::Unattributed, Duration::ZERO)
+        omit.admit_llm_role(LlmRole::Unattributed, Duration::ZERO)
             .await
+            .is_ok()
     );
     assert!(
-        mac.holds_llm_role(LlmRole::Steerer, Duration::ZERO).await,
+        mac.admit_llm_role(LlmRole::Steerer, Duration::ZERO)
+            .await
+            .is_ok(),
         "a repeat check within the renewal period keeps the answer"
     );
 

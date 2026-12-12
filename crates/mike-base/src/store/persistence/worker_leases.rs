@@ -259,10 +259,6 @@ impl PersistHandle {
         .await
     }
 
-    pub async fn holds_llm_role(&self, role: LlmRole, loop_interval: Duration) -> bool {
-        self.admit_llm_role(role, loop_interval).await.is_ok()
-    }
-
     pub async fn admit_llm_role(
         &self,
         role: LlmRole,

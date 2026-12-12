@@ -129,32 +129,71 @@ async fn roster_completion_unfenced_old_writer_is_rejected_during_rollout() -> a
     let (id, uuid) = fx.session("interactive").await?;
     let jobs = fx.claim(1).await?;
     assert!(
-        !fx.persist
-            .write_side_call_roster(SideCallRoster {
+        !legacy_write(
+            &fx.persist,
+            SideCallRoster {
                 session_id: id,
                 read_through: Utc::now(),
                 goal: "Old binary goal",
                 next_steps: "Old binary steps",
                 display_name: "old-name",
-            })
-            .await?
+            }
+        )
+        .await?
     );
     assert!(fx.persist.launch().get_session_goal(uuid).await?.is_none());
     assert!(fx.complete(&jobs[0], "Fenced goal").await?);
     assert!(
-        !fx.persist
-            .write_side_call_roster(SideCallRoster {
+        !legacy_write(
+            &fx.persist,
+            SideCallRoster {
                 session_id: id,
                 read_through: Utc::now(),
                 goal: "Late old binary goal",
                 next_steps: "Late old steps",
                 display_name: "late-old-name",
-            })
-            .await?
+            }
+        )
+        .await?
     );
     let Some(goal) = fx.persist.launch().get_session_goal(uuid).await? else {
         anyhow::bail!("goal missing");
     };
     assert_eq!(goal.goal, "Fenced goal");
     fx.db.cleanup().await
+}
+
+async fn legacy_write(
+    persist: &crate::store::persistence::PersistHandle,
+    roster: SideCallRoster<'_>,
+) -> Result<bool, crate::store::persistence::PersistError> {
+    let result = sqlx::query!(
+        r#"INSERT INTO sessions.session_goals
+                   (session_id, goal, next_steps, set_by, display_name, goal_source, updated_at)
+               VALUES ($1, $2, $3, $5, NULLIF($4, ''), $5, now())
+               ON CONFLICT (session_id) DO UPDATE
+                   SET goal         = CASE WHEN btrim(sessions.session_goals.goal) = ''
+                                             OR sessions.session_goals.goal_source = $5
+                                           THEN excluded.goal
+                                           ELSE sessions.session_goals.goal END,
+                       goal_source  = CASE WHEN btrim(sessions.session_goals.goal) = ''
+                                             OR sessions.session_goals.goal_source = $5
+                                           THEN $5
+                                           ELSE sessions.session_goals.goal_source END,
+                       next_steps   = excluded.next_steps,
+                       display_name = COALESCE(NULLIF(sessions.session_goals.display_name, ''),
+                                               excluded.display_name),
+                       set_by       = $5,
+                       updated_at   = now()
+                 WHERE sessions.session_goals.updated_at < $6"#,
+        roster.session_id,
+        roster.goal,
+        roster.next_steps,
+        roster.display_name,
+        crate::store::persistence::roster_side_call::SIDE_CALL_SOURCE,
+        roster.read_through,
+    )
+    .execute(persist.pool())
+    .await?;
+    Ok(result.rows_affected() == 1)
 }
