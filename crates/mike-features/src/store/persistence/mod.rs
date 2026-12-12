@@ -27,6 +27,7 @@ pub mod proxy_repo;
 pub mod remote_control;
 pub mod response_intercepts;
 pub mod session_action_list;
+pub(crate) mod session_claim;
 pub mod session_end;
 pub mod state_repo;
 pub mod steerer_repo;

@@ -1,11 +1,11 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
-use crate::circuit_breaker::CircuitBreaker;
+use crate::session_jobs::{self, Actor};
 use crate::state::AppState;
 use crate::steerer::registry::SteererRegistry;
 use crate::store::RequestStore;
@@ -13,7 +13,7 @@ use crate::store::persistence::PersistHandle;
 
 use crate::worker_state::{DueReason, Ran, Skip};
 pub use records::{LABELS, Records, WORKER};
-use sweep::{SweepContext, run_sweep};
+use sweep::SweepContext;
 
 pub mod due_wakes;
 pub mod label_tick;
@@ -24,20 +24,26 @@ pub mod wake_recheck;
 
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 
-const SWEEP_BATCH: i64 = 50;
-
-const CIRCUIT_BREAKER_THRESHOLD: u32 = 5;
-
-const CIRCUIT_BREAKER_COOLDOWN_BASE_SECS: u64 = 60;
-
-const CIRCUIT_BREAKER_COOLDOWN_MAX_SECS: u64 = 1800;
-
 pub fn spawn_quiescence_worker(state: &AppState) {
     let Some(persist) = state.persist.clone() else {
         log_not_spawning_no_persistence();
         return;
     };
 
+    for actor in [Actor::Guard, Actor::Reply, Actor::Proposal] {
+        let spec = if matches!(actor, Actor::Proposal) {
+            crate::worker_state::WorkerSpec::new(
+                crate::memory_workers::LESSON_PROPOSER,
+                crate::worker_state::Cadence::Every(Duration::from_secs(300)),
+            )
+            .role(&crate::worker_roles::LESSON_PROPOSER)
+        } else {
+            LABELS
+        };
+        session_jobs::spawn(state, actor, spec, move |state, _job| {
+            label_tick::process(state, actor)
+        });
+    }
     let live_config = state.live_config.clone();
     let settings = state.in_force.clone();
     let steerer_registry = state.steerer_registry.clone();
@@ -115,12 +121,6 @@ async fn run(args: RunArgs) {
     let mut interval = tokio::time::interval(SWEEP_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-    let mut breaker = CircuitBreaker::new(
-        CIRCUIT_BREAKER_THRESHOLD,
-        Duration::from_secs(CIRCUIT_BREAKER_COOLDOWN_BASE_SECS),
-        Duration::from_secs(CIRCUIT_BREAKER_COOLDOWN_MAX_SECS),
-    );
-
     let records = Records::open(&persist).await;
     let mut tick: u64 = 0;
     loop {
@@ -135,7 +135,6 @@ async fn run(args: RunArgs) {
             _ = interval.tick() => {
                 tick += 1;
                 let steerer_config = live_config.load().steerer.clone();
-                let quiet_secs = quiet_secs_of(&steerer_config);
                 let ctx = SweepContext {
                     persist: &persist,
                     store: &store,
@@ -157,8 +156,6 @@ async fn run(args: RunArgs) {
                     tick,
                     toggle_snapshot.turn_guard,
                     toggle_snapshot.judge_lessons,
-                    quiet_secs,
-                    &mut breaker,
                 )
                 .await;
             }
@@ -166,20 +163,13 @@ async fn run(args: RunArgs) {
     }
 }
 
-fn quiet_secs_of(config: &crate::config::steerer::SteererConfig) -> i64 {
+pub(crate) fn quiet_secs_of(config: &crate::config::steerer::SteererConfig) -> i64 {
     i64::try_from(config.quiescence_minutes.saturating_mul(60)).unwrap_or(i64::MAX)
 }
 
-async fn run_guarded_tick(
-    ctx: &SweepContext<'_>,
-    tick: u64,
-    guard_on: bool,
-    proposer_on: bool,
-    quiet_secs: i64,
-    breaker: &mut CircuitBreaker,
-) {
+async fn run_guarded_tick(ctx: &SweepContext<'_>, tick: u64, guard_on: bool, proposer_on: bool) {
     if ctx.toggles.toggles().steerer {
-        run_steerer_ticks(ctx, guard_on, quiet_secs, breaker).await;
+        run_steerer_ticks(ctx, guard_on).await;
     } else {
         ctx.records.main.skipped(Skip::ToggleOff);
     }
@@ -190,18 +180,10 @@ async fn run_guarded_tick(
         )
         .await;
     }
-    if label_tick::is_label_tick(tick) {
-        label_tick::run_label_tick(ctx, guard_on).await;
-    }
     ctx.lessons.proposer_tick(ctx, tick, proposer_on).await;
 }
 
-async fn run_steerer_ticks(
-    ctx: &SweepContext<'_>,
-    guard_on: bool,
-    quiet_secs: i64,
-    breaker: &mut CircuitBreaker,
-) {
+async fn run_steerer_ticks(ctx: &SweepContext<'_>, guard_on: bool) {
     if let Err(reason) = ctx
         .persist
         .admit_llm_role(crate::llm::LlmRole::Steerer, SWEEP_INTERVAL)
@@ -212,49 +194,19 @@ async fn run_steerer_ticks(
     }
     ctx.records.main.started();
     due_wakes::run_due_wakes(ctx, guard_on).await;
-    if run_one_tick(ctx, quiet_secs, breaker).await {
-        ctx.records
-            .main
-            .ran(Ran::scheduled(false, DueReason::Scheduled))
-            .await;
-    }
+    ctx.records
+        .main
+        .ran(Ran::scheduled(false, DueReason::Scheduled))
+        .await;
 }
 
 fn log_starting(quiet_secs: i64) {
     tracing::debug!(
-        "quiescence_worker: starting periodic sweep (interval={}s, quiet_secs={quiet_secs}, batch={SWEEP_BATCH})",
+        "quiescence_worker: starting periodic sweep (interval={}s, quiet_secs={quiet_secs})",
         SWEEP_INTERVAL.as_secs(),
     );
 }
 
 fn log_shutdown_signalled() {
     tracing::debug!("quiescence_worker: shutdown signalled, exiting");
-}
-
-async fn run_one_tick(
-    ctx: &SweepContext<'_>,
-    quiet_secs: i64,
-    breaker: &mut CircuitBreaker,
-) -> bool {
-    let now = Instant::now();
-    if breaker.should_skip(now) {
-        log_breaker_open();
-        ctx.records.main.skipped(Skip::BreakerOpen);
-        return false;
-    }
-    let probing = breaker.is_probing(now);
-    if probing {
-        log_breaker_probing();
-    }
-    let batch = if probing { 1 } else { SWEEP_BATCH };
-    run_sweep(ctx, quiet_secs, batch, breaker).await;
-    true
-}
-
-fn log_breaker_open() {
-    tracing::debug!("quiescence_worker: circuit breaker open — skipping sweep");
-}
-
-fn log_breaker_probing() {
-    tracing::info!("quiescence_worker: circuit breaker probing recovery");
 }

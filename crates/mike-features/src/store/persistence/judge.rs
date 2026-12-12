@@ -82,6 +82,7 @@ pub async fn fetch_sessions_needing_judgment_in(
         query.max_attempts_per_day,
         &scope.kinds,
         scope.active_since,
+        crate::scoped_work::execution::current().map(|j| j.claim.session_id()),
     )
     .fetch_all(pool)
     .await?;
@@ -119,7 +120,7 @@ pub struct SessionVerdictInsert<'a> {
 }
 
 pub async fn insert_session_verdict(
-    pool: &PgPool,
+    pool: impl sqlx::PgExecutor<'_>,
     params: SessionVerdictInsert<'_>,
 ) -> Result<i64, PersistError> {
     let id = sqlx::query_scalar!(
@@ -143,7 +144,7 @@ pub async fn insert_session_verdict(
 }
 
 pub async fn record_judge_attempt(
-    pool: &PgPool,
+    pool: impl sqlx::PgExecutor<'_>,
     session_db_id: i64,
     judge_model: &str,
     rubric_version: i32,

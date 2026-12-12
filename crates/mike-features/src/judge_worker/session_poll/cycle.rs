@@ -19,7 +19,7 @@ use super::SessionJudgeRuntime;
 use super::digest::{build_digest, build_related_sessions_block};
 use super::digest_repeat::{self, digest_sha256};
 use super::related::fetch_related_contexts;
-use super::verdict_write::{JudgeCall, call_judge_llm, record_attempt, write_verdict_and_related};
+use super::verdict_write::{JudgeCall, call_judge_llm, record_attempt};
 
 pub struct SessionPollDeps<'a> {
     pub persist: &'a PersistHandle,
@@ -44,7 +44,7 @@ pub async fn run_poll(
     }
     let probing = breaker.is_probing(now);
     if runtime.live_bundle_id > 0 {
-        run_v3_poll(deps, runtime, breaker, probing).await;
+        run_v3_poll(deps, runtime, breaker, probing, true).await;
         return;
     }
 
@@ -102,13 +102,26 @@ pub async fn run_poll(
     }
 }
 
+pub(super) async fn run_history(
+    deps: &SessionPollDeps<'_>,
+    runtime: &SessionJudgeRuntime,
+    breaker: &mut CircuitBreaker,
+) {
+    let now = Instant::now();
+    if !breaker.should_skip(now) && runtime.live_bundle_id > 0 {
+        run_v3_poll(deps, runtime, breaker, breaker.is_probing(now), false).await;
+    }
+}
+
 async fn run_v3_poll(
     deps: &SessionPollDeps<'_>,
     runtime: &SessionJudgeRuntime,
     breaker: &mut CircuitBreaker,
     probing: bool,
+    include_live: bool,
 ) {
     let Some(llm) = crate::llm::key::keyed_client(deps.llm, deps.key_slot) else {
+        super::effects::deferred();
         log_client_not_built();
         return;
     };
@@ -137,7 +150,15 @@ async fn run_v3_poll(
         jev: jev.as_ref(),
         config_memo: deps.v3_configs.clone(),
     };
-    let judged = poll.run(breaker).await;
+    let scoped = crate::scoped_work::execution::current().is_some();
+    let judged = if include_live {
+        poll.run(breaker).await
+    } else {
+        0
+    };
+    if scoped {
+        return;
+    }
     if i64::try_from(judged).unwrap_or(0) < batch {
         crate::judge_worker::session_end::rejudge::drain(
             &poll,
@@ -152,11 +173,13 @@ fn reserve_poll_batch(llm: &OpenRouterClient, batch: i64) -> Option<Reservation>
     let budget = llm.budget();
     let sized = batch.min(i64::from(budget.calls_now));
     if sized <= 0 {
+        super::effects::deferred();
         log_poll_deferred(budget.next_slot_in);
         return None;
     }
     let reservation = llm.reserve(u32::try_from(sized).unwrap_or(u32::MAX));
     if reservation.granted() == 0 {
+        super::effects::deferred();
         log_poll_deferred(reservation.next_slot_in());
         return None;
     }
@@ -189,6 +212,7 @@ pub fn resolve_effective_llm(
 ) -> Option<OpenRouterClient> {
     let effective = crate::llm::key::effective_client_for(llm, key_slot, model);
     if effective.is_none() {
+        super::effects::deferred();
         log_no_api_key(model);
     }
     effective
@@ -238,6 +262,7 @@ async fn fetch_sessions(
     {
         Ok(s) => s,
         Err(e) => {
+            super::effects::failed();
             log_poll_query_failed(&e);
             Vec::new()
         }
@@ -305,26 +330,24 @@ async fn judge_one_session(
     match call {
         JudgeCall::Refused => ControlFlow::Break(()),
         JudgeCall::BreakerTripped => {
+            super::effects::failed();
             record_attempt(ctx, &session, attempted_at, true).await;
             ControlFlow::Break(())
         }
         JudgeCall::Failed => {
+            super::effects::failed();
             record_attempt(ctx, &session, attempted_at, true).await;
             ControlFlow::Continue(())
         }
         JudgeCall::Verdict(verdict) => {
-            let stored = write_verdict_and_related(
-                ctx,
-                breaker,
-                &session,
+            let result = super::effects::LegacyResult {
                 session_uuid,
                 verdict,
                 neighbour_ids,
-            )
-            .await;
-            record_attempt(ctx, &session, attempted_at, !stored).await;
-            if stored {
-                digest_repeat::remember(ctx, &session, &digest).await;
+                digest,
+                attempted_at,
+            };
+            if result.store(ctx, breaker, &session).await {
                 mark_jev_stored(ctx, jev.as_ref()).await;
             }
             ControlFlow::Continue(())
@@ -364,6 +387,7 @@ async fn fetch_digest_turns(
     let turns = match persist.eval().fetch_judge_digest(session_db_id).await {
         Ok(t) => t,
         Err(e) => {
+            super::effects::failed();
             log_digest_fetch_failed(session_id, &e);
             return None;
         }

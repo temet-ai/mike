@@ -109,6 +109,70 @@ pub fn resolve_turn_judge_runtime(
     }
 }
 
+pub(super) async fn process_legacy(
+    state: &crate::state::AppState,
+    persist: &PersistHandle,
+    llm: &OpenRouterClient,
+    cfg: &crate::config::steerer::JudgeConfig,
+    turn: i64,
+) -> Result<
+    crate::store::persistence::scoped_work::inputs::Completion,
+    crate::store::persistence::PersistError,
+> {
+    use crate::store::persistence::scoped_work::inputs::Completion;
+    let settings = state.in_force.settings();
+    let runtime = resolve_turn_judge_runtime(&settings, cfg, &state.config().steerer.model);
+    let Some(client) =
+        crate::llm::key::effective_client_for(llm, &state.steerer_openrouter_key, &runtime.model)
+    else {
+        return Ok(Completion::Wait("client", 60));
+    };
+    let client = client.with_runtime_settings(crate::settings::resolve_judge_worker_llm_settings(
+        &settings,
+    ));
+    let params = JudgeSweepParams {
+        model_label: &runtime.model,
+        system_prompt: &runtime.system_prompt,
+        rubric_version: &runtime.rubric_version,
+        batch: 1,
+        threshold: runtime.confidence_threshold,
+        backoff_base_secs: cfg.backoff_base_secs,
+        backoff_max_secs: cfg.backoff_max_secs,
+        bundle_id: settings.bundles.turn_judge,
+        decisions: crate::llm::decisions::point::Decider::for_point(
+            &client,
+            persist,
+            state.in_force.toggles().decisions,
+            &settings,
+            crate::analysis::judge::jev::POINT,
+        ),
+    };
+    let Some(row) = persist
+        .claim_unjudged_turns(1, &runtime.rubric_version)
+        .await?
+        .pop()
+    else {
+        return Ok(Completion::Empty);
+    };
+    let Ok(reservation) = reserve_claim_batch(&client, false, 1) else {
+        return Ok(Completion::Wait("budget", 60));
+    };
+    let Some(attributed) = attribute_turn(persist, &client, &reservation, turn).await else {
+        return Ok(Completion::Wait("policy", 300));
+    };
+    let mut breaker = CircuitBreaker::new(
+        cfg.circuit_breaker_threshold,
+        Duration::from_secs(cfg.circuit_breaker_cooldown_base_secs),
+        Duration::from_secs(cfg.circuit_breaker_cooldown_max_secs),
+    );
+    Ok(
+        match judge_one_turn(persist, &attributed, &mut breaker, &params, &row).await {
+            ControlFlow::Continue(true) => Completion::Accepted("verdict", turn),
+            _ => Completion::Failure("legacy_judgement"),
+        },
+    )
+}
+
 pub async fn run_judge_sweep(
     persist: &PersistHandle,
     llm: &OpenRouterClient,

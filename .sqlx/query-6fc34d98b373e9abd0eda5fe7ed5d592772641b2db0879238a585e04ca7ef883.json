@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE session_judges.attempts SET last_digest_sha256=$4\n        WHERE session_id=$1 AND judge_model=$2 AND rubric_version=$3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int4",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6fc34d98b373e9abd0eda5fe7ed5d592772641b2db0879238a585e04ca7ef883"
+}

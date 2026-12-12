@@ -153,8 +153,12 @@ pub fn breaker() -> CircuitBreaker {
     CircuitBreaker::new(5, Duration::from_secs(1), Duration::from_secs(60))
 }
 
-async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::Result<Vec<i64>> {
-    let project = seed_project(persist.pool(), "judge-ownership").await?;
+pub(crate) async fn seed_turns(persist: &PersistHandle, count: i64) -> anyhow::Result<Vec<i64>> {
+    let project = seed_project(
+        persist.pool(),
+        &format!("judge-ownership-{}", uuid::Uuid::new_v4()),
+    )
+    .await?;
     let session = uuid::Uuid::new_v4().to_string();
     let other = uuid::Uuid::new_v4().to_string();
     seed_two_sessions(persist.pool(), &session, &other, project).await?;

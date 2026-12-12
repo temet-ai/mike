@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.uuid, i.steerer_id,i.delivered_request_id,i.reverted_at,o.payload,o.attempted_at,o.push,o.advisory,\n                e.disenrolled_at\n         FROM state.steering_output o JOIN steering.interventions i ON i.id=o.intervention_id\n         JOIN steering.enrolments e ON e.id=i.enrolment_id\n         WHERE o.intervention_id=$1 AND i.session_id=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "steering.interventions",
+            "name": "uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "steerer_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "steering.interventions",
+            "name": "steerer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "delivered_request_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "steering.interventions",
+            "name": "delivered_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reverted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "steering.interventions",
+            "name": "reverted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "payload",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "state.steering_output",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "attempted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "state.steering_output",
+            "name": "attempted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "push",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "state.steering_output",
+            "name": "push"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "advisory",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "state.steering_output",
+            "name": "advisory"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "disenrolled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "steering.enrolments",
+            "name": "disenrolled_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e9dde59077003a9af38bf2fd3691d88f97a83ac68ae1f8e98c3ff09c4973827d"
+}

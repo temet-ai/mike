@@ -33,6 +33,7 @@ pub mod reminders;
 pub mod repeated_notices;
 pub mod resync;
 pub mod service_token;
+mod session_jobs;
 pub mod settings;
 pub mod startup;
 pub mod state;

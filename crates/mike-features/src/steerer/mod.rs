@@ -59,11 +59,7 @@ pub fn spawn_steerer_fleet_with(
         return;
     };
 
-    let args = fleet_args_from_state(state, config, llm);
-    state.tracker.spawn(async move {
-        fleet::run_fleet(args).await;
-    });
-
+    fleet::jobs::spawn(state, config, llm);
     tracing::info!("steerer fleet: spawned");
 }
 
@@ -89,13 +85,12 @@ fn build_openrouter_client(
     }
 }
 
-fn fleet_args_from_state(
+fn fleet_context(
     state: &AppState,
     config: crate::config::steerer::SteererConfig,
     llm: crate::llm::OpenRouterClient,
-) -> fleet::FleetArgs {
-    fleet::FleetArgs {
-        rx: state.event_tx.subscribe(),
+) -> fleet::context::FleetCtx {
+    fleet::context::FleetCtx {
         event_tx: state.event_tx.clone(),
         store: state.store.clone(),
         persist: state.persist.clone(),
@@ -108,6 +103,5 @@ fn fleet_args_from_state(
         remote_control_streams: state.remote_control_streams.clone(),
         injection_gate: state.injection_gate.clone(),
         settings: state.in_force.clone(),
-        live_config: Some(state.live_config.clone()),
     }
 }

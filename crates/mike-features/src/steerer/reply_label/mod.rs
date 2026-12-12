@@ -204,6 +204,11 @@ async fn candidates(persist: &PersistHandle) -> Vec<ReplyLabelCandidate> {
     {
         Ok(rows) => rows,
         Err(error) => {
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                    "reply_read_failed",
+                ),
+            );
             tracing::warn!(%error, "reply labeller: candidate read failed");
             Vec::new()
         }
@@ -214,6 +219,11 @@ async fn write_labels(persist: &PersistHandle, labels: &[EvaluationLabel]) -> u6
     match persist.steerer().apply_evaluation_labels(labels).await {
         Ok(n) => n,
         Err(error) => {
+            crate::scoped_work::execution::postpone(
+                crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                    "reply_write_failed",
+                ),
+            );
             tracing::warn!(%error, count = labels.len(), "reply labeller: label write failed");
             0
         }
@@ -229,6 +239,13 @@ pub async fn run_reply_label_pass(
     report.candidates = candidates.len();
     let llm = labeller_client(llm);
     let labels = label_all(persist, &llm, &candidates, &mut report).await;
+    if report.failures > 0 {
+        crate::scoped_work::execution::postpone(
+            crate::store::persistence::scoped_work::inputs::Completion::Failure(
+                "reply_label_failed",
+            ),
+        );
+    }
     report.labelled = write_labels(persist, &labels).await;
     report
 }

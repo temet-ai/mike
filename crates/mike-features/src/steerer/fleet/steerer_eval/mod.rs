@@ -307,6 +307,9 @@ pub async fn run_steerer_loop(
         &ctx.key_slot,
         selection.steerers.iter().map(|s| s.model.as_str()),
     ) else {
+        crate::scoped_work::execution::postpone(
+            crate::store::persistence::scoped_work::inputs::Completion::Wait("no_client", 60),
+        );
         log_no_api_key(target);
         outcome.abstention = Some(Abstention::NoApiKey);
         return None;

@@ -44,7 +44,7 @@ where
     Ok(open_turn_prompt().await?.unwrap_or_default())
 }
 
-async fn resolve_operator_ask(
+pub(crate) async fn resolve_operator_ask(
     ctx: &FleetCtx,
     session_uuid: uuid::Uuid,
     human_prompt: &str,

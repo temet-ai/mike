@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ceil(extract(epoch FROM last_active_at+make_interval(secs=>$2::int)-now()))::int\n             FROM sessions.session_lifecycle WHERE session_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ceil",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2970599bf119dfeacdd88976abd45d2e0eceb8886d1073d6a4175dbef659433f"
+}

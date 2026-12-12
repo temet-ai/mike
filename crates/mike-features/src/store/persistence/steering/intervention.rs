@@ -47,8 +47,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
 
     async fn insert_intervention_row(self, new: NewIntervention<'_>) -> Result<i64, PersistError> {
         crate::metrics::time_db("insert_intervention", async move {
-            let mut tx = self.pool.begin().await?;
-            let id: i64 = sqlx::query_scalar(
+            let query = sqlx::query_scalar(
                 r#"INSERT INTO steering.interventions
                        (steerer_id, enrolment_id, session_id,
                         verdict_id, mode_id, authority_id,
@@ -74,28 +73,31 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
             .bind(new.steerer_id)
             .bind(new.enrolment_id)
             .bind(new.session_id)
-            .bind(new.verdict_code)
-            .bind(new.mode_code)
-            .bind(new.authority_code)
+            .bind(new.verdict_code.to_owned())
+            .bind(new.mode_code.to_owned())
+            .bind(new.authority_code.to_owned())
             .bind(new.trigger_request_id)
             .bind(new.confidence)
-            .bind(new.off_thread_topic)
-            .bind(new.payload_text)
-            .bind(new.missing_evidence)
-            .bind(new.model)
-            .bind(new.anchor_text)
+            .bind(new.off_thread_topic.map(str::to_owned))
+            .bind(new.payload_text.map(str::to_owned))
+            .bind(new.missing_evidence.map(str::to_owned))
+            .bind(new.model.map(str::to_owned))
+            .bind(new.anchor_text.map(str::to_owned))
             .bind(new.intervention_uuid)
             .bind(new.expires_at)
             .bind(new.verdict_json)
             .bind(new.operator_turn_id)
             .bind(new.bundle_id)
-            .bind(new.delivery_channel)
-            .bind(new.addressed_to)
+            .bind(new.delivery_channel.map(str::to_owned))
+            .bind(new.addressed_to.map(str::to_owned))
             .bind(new.deliver_after)
-            .bind(new.wake_state)
-            .fetch_one(&mut *tx)
-            .await?;
-            tx.commit().await?;
+            .bind(new.wake_state.map(str::to_owned));
+            if crate::steerer::fleet::accepted::active() {
+                crate::steerer::fleet::accepted::intervention(query);
+                return Ok(0);
+            }
+            let id: i64 = query.fetch_one(&self.pool).await?;
+
             Ok(id)
         })
         .await

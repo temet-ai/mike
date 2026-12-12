@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_calls(admission_id,input_id,generation,fence,settings_version)\n                     SELECT $1,i.id,i.generation,w.fence,b.settings_version FROM state.session_inputs i\n                     JOIN state.session_work w ON w.id=i.work_id\n                     JOIN state.boots b ON b.id=w.claim_boot_id\n                     WHERE i.id=$2 AND i.generation=$3 AND i.completed_at IS NULL\n                       AND w.status='running' AND w.fence=$4 AND w.claim_expires_at>clock_timestamp()\n                       AND w.claim_boot_id=$5 AND w.claim_machine_uuid=$6\n                     FOR SHARE OF w,i",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "91792d77c7bf116be266a384c79e298709086c0855056fb4f0c746779cb39910"
+}

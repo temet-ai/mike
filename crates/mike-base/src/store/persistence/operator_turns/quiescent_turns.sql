@@ -11,7 +11,7 @@ SELECT s.session_uuid, s.id AS session_id, t.id AS turn_id, t.end_request_id,
   JOIN memory.operator_turns t ON t.session_id = e.session_id AND t.closed_at IS NULL
   JOIN sessions.sessions s ON s.id = t.session_id
   JOIN requests.requests er ON er.id = t.end_request_id
- WHERE er.completed_at IS NOT NULL
+ WHERE ($5::bigint IS NULL OR er.id=$5) AND er.completed_at IS NOT NULL
    AND er.completed_at <= NOW() - make_interval(secs => tg.idle_after_secs)
    AND er.completed_at >= NOW() - INTERVAL '24 hours'
    AND NOT EXISTS (
@@ -21,6 +21,6 @@ SELECT s.session_uuid, s.id AS session_id, t.id AS turn_id, t.end_request_id,
        SELECT 1 FROM steering.evaluations ev
         WHERE ev.operator_turn_id = t.id AND ev.steerer_id = st.id
           AND ev.question IS NOT DISTINCT FROM tg.question
-          AND ev.trigger_point = 'quiescence')
+          AND ev.trigger_point = 'quiescence' AND (ev.session_input_id IS DISTINCT FROM $6::bigint OR $6 IS NULL))
  ORDER BY er.completed_at
  LIMIT $4

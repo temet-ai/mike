@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH target AS (\n    SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::text[])\n        AS x(steerer_id, idle_after_secs, question))\nSELECT s.session_uuid, s.id AS session_id, t.id AS turn_id, t.end_request_id,\n       st.id AS steerer_id,\n       EXTRACT(EPOCH FROM (NOW() - er.completed_at))::bigint AS \"idle_seconds!\",\n       tg.question AS \"question?\"\n  FROM target tg\n  JOIN steering.steerers st ON st.id = tg.steerer_id AND st.enabled\n  JOIN steering.enrolments e ON e.steerer_id = st.id AND e.disenrolled_at IS NULL\n  JOIN memory.operator_turns t ON t.session_id = e.session_id AND t.closed_at IS NULL\n  JOIN sessions.sessions s ON s.id = t.session_id\n  JOIN requests.requests er ON er.id = t.end_request_id\n WHERE er.completed_at IS NOT NULL\n   AND er.completed_at <= NOW() - make_interval(secs => tg.idle_after_secs)\n   AND er.completed_at >= NOW() - INTERVAL '24 hours'\n   AND NOT EXISTS (\n       SELECT 1 FROM steering.interventions i\n        WHERE i.operator_turn_id = t.id AND i.steerer_id = st.id)\n   AND NOT EXISTS (\n       SELECT 1 FROM steering.evaluations ev\n        WHERE ev.operator_turn_id = t.id AND ev.steerer_id = st.id\n          AND ev.question IS NOT DISTINCT FROM tg.question\n          AND ev.trigger_point = 'quiescence')\n ORDER BY er.completed_at\n LIMIT $4\n",
+  "query": "WITH target AS (\n    SELECT * FROM unnest($1::bigint[], $2::bigint[], $3::text[])\n        AS x(steerer_id, idle_after_secs, question))\nSELECT s.session_uuid, s.id AS session_id, t.id AS turn_id, t.end_request_id,\n       st.id AS steerer_id,\n       EXTRACT(EPOCH FROM (NOW() - er.completed_at))::bigint AS \"idle_seconds!\",\n       tg.question AS \"question?\"\n  FROM target tg\n  JOIN steering.steerers st ON st.id = tg.steerer_id AND st.enabled\n  JOIN steering.enrolments e ON e.steerer_id = st.id AND e.disenrolled_at IS NULL\n  JOIN memory.operator_turns t ON t.session_id = e.session_id AND t.closed_at IS NULL\n  JOIN sessions.sessions s ON s.id = t.session_id\n  JOIN requests.requests er ON er.id = t.end_request_id\n WHERE ($5::bigint IS NULL OR er.id=$5) AND er.completed_at IS NOT NULL\n   AND er.completed_at <= NOW() - make_interval(secs => tg.idle_after_secs)\n   AND er.completed_at >= NOW() - INTERVAL '24 hours'\n   AND NOT EXISTS (\n       SELECT 1 FROM steering.interventions i\n        WHERE i.operator_turn_id = t.id AND i.steerer_id = st.id)\n   AND NOT EXISTS (\n       SELECT 1 FROM steering.evaluations ev\n        WHERE ev.operator_turn_id = t.id AND ev.steerer_id = st.id\n          AND ev.question IS NOT DISTINCT FROM tg.question\n          AND ev.trigger_point = 'quiescence' AND (ev.session_input_id IS DISTINCT FROM $6::bigint OR $6 IS NULL))\n ORDER BY er.completed_at\n LIMIT $4\n",
   "describe": {
     "columns": [
       {
@@ -76,6 +76,8 @@
         "Int8Array",
         "Int8Array",
         "TextArray",
+        "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -89,5 +91,5 @@
       null
     ]
   },
-  "hash": "baf8d6f7c7e6e7c0044938fb74c7af3ecab57e5cebf56d9aa0deed8223446b40"
+  "hash": "c4125ad4a2e44426f223e38ebfbbb2bfed8cec08cd9c7568fe401cf9e6be817f"
 }

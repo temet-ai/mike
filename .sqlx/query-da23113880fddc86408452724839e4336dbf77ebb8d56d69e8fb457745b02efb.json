@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE state.steering_output SET attempted_at=clock_timestamp()\n        WHERE intervention_id=$1 AND attempted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da23113880fddc86408452724839e4336dbf77ebb8d56d69e8fb457745b02efb"
+}

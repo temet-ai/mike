@@ -178,7 +178,7 @@ async fn failed_connect_returns_turn_and_history_capacity() -> anyhow::Result<()
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn connection_deadline_reports_stalled_io() {
     let stalled = std::future::pending::<Result<(), sqlx::Error>>();
     let result = connection_deadline(stalled).await;

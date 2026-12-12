@@ -4,7 +4,7 @@ use serde_json::Value;
 use super::skill_author::AuthorPassReport;
 use super::skill_eval::EvalPassReport;
 use super::topics::TopicPassReport;
-use super::{ProposerDeps, ProposerReport, run_tick, skill_author, skill_eval, topics};
+use super::{ProposerDeps, ProposerReport, run_aggregate, skill_author, skill_eval, topics};
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 pub struct FullPass {
@@ -21,8 +21,53 @@ impl FullPass {
 }
 
 pub async fn run_full_pass(deps: &ProposerDeps<'_>) -> FullPass {
+    let one = manual_correction(deps).await;
+    let mut pass = periodic(deps).await;
+    match one {
+        Ok(r) => {
+            pass.proposer.candidates += r.candidates;
+            pass.proposer.evidence_only += r.evidence_only;
+            pass.proposer.awaiting_embedding += r.awaiting_embedding;
+            pass.proposer.errors += r.errors;
+            pass.proposer.budget_exhausted |= r.budget_exhausted;
+        }
+        Err(error) => {
+            tracing::warn!(%error,"manual correction failed");
+            pass.proposer.errors += 1;
+        }
+    }
+    pass
+}
+
+async fn manual_correction(
+    deps: &ProposerDeps<'_>,
+) -> Result<ProposerReport, crate::store::persistence::PersistError> {
+    use crate::store::persistence::{eval_repo::EvalPersist as _, scoped_work::inputs::Completion};
+    let db = deps.persist;
+    let mut report = ProposerReport::default();
+    let Some(job) = db.eval().claim_correction().await? else {
+        return Ok(report);
+    };
+    let result = crate::scoped_work::execution::scoped(db, &job, async {
+        report = super::corrections(deps).await;
+        if report.budget_exhausted {
+            return Completion::Wait("budget", 300);
+        }
+        if report.errors > 0 {
+            return Completion::Failure("proposal_failed");
+        }
+        Completion::Empty
+    })
+    .await;
+    if !matches!(result, Completion::Accepted(..)) {
+        job.finish(db, result).await?;
+    }
+    Ok(report)
+}
+
+pub(crate) async fn periodic(deps: &ProposerDeps<'_>) -> FullPass {
     let prompts = &deps.settings.prompts;
-    let proposer = run_tick(deps).await;
+    let proposer = run_aggregate(deps, false).await;
     let (persist, llm, decisions) = (deps.persist, deps.llm, deps.decisions);
     let topics = topics::run_pass(persist, llm, decisions, &prompts.topic, topics::BATCH).await;
     let skill_author = skill_author::run_pass(persist, llm, &prompts.skill_author).await;

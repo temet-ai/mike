@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state.queue_session_input($1,'probe','event',$2,NULL,NULL,now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "queue_session_input",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a900c51cf4f1db6d338846d1d4b752bf1410db9349389f8a53185cae57ff4af5"
+}

@@ -26,7 +26,7 @@ fn is_work_lane(turn_origin: &str) -> bool {
     matches!(turn_origin, "primary" | "primary_first")
 }
 
-fn response_trigger_gate(
+pub(crate) fn response_trigger_gate(
     trigger_point: &str,
     stop_reason: Option<&str>,
     text_non_empty: bool,

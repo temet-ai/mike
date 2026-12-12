@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO state.session_resource_pause AS p(resource,until_at)\n         VALUES ($1,now()+make_interval(secs=>$2::int))\n         ON CONFLICT(resource) DO UPDATE SET until_at=greatest(p.until_at,excluded.until_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3675150878ddc39bcb977e353ed6cde4b08e1ac98499361ec7dd4a362f4615b"
+}

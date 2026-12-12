@@ -223,6 +223,9 @@ async fn lost_ownership_cancels_provider_future_without_persisting() -> anyhow::
         .fetch_all(f.peer.pool())
         .await?;
         assert_eq!(terminated, vec![true]);
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(5)).await;
+        tokio::time::resume();
         anyhow::Ok(())
     };
     let (first, terminate) = tokio::time::timeout(std::time::Duration::from_secs(15), async {

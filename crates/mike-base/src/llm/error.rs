@@ -63,20 +63,31 @@ pub enum LlmError {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Session(i64, i32),
+    Provider(i32),
+    Role(i32),
+}
+
 impl LlmError {
-    pub fn is_refusal(&self) -> bool {
-        matches!(
-            self,
-            LlmError::CeilingExceeded { .. }
-                | LlmError::RateLimited { .. }
-                | LlmError::SpendCeilingExceeded { .. }
-                | LlmError::ProviderUnavailable { .. }
-                | LlmError::UsageLimited { .. }
-                | LlmError::OutOfCredit { .. }
-                | LlmError::SessionCapReached { .. }
-        )
+    pub fn refusal(&self) -> Option<Refusal> {
+        let seconds = |n: u64| i32::try_from(n).unwrap_or(i32::MAX).max(1);
+        Some(match self {
+            Self::SessionCapReached { session_id, .. } => Refusal::Session(*session_id, 300),
+            Self::UsageLimited { wait_secs, .. } => Refusal::Provider(seconds(*wait_secs)),
+            Self::CeilingExceeded { window_secs, .. } => Refusal::Provider(seconds(*window_secs)),
+            Self::RateLimited { .. } => Refusal::Provider(60),
+            Self::ProviderUnavailable { .. } => Refusal::Provider(60),
+            Self::OutOfCredit { .. } => Refusal::Provider(900),
+            Self::SpendCeilingExceeded { .. } => Refusal::Role(300),
+            _ => return None,
+        })
     }
 
+    pub fn is_refusal(&self) -> bool {
+        self.refusal().is_some()
+    }
     pub fn is_credential_failure(&self) -> bool {
         matches!(self, LlmError::Http { status: 401..=403 })
     }

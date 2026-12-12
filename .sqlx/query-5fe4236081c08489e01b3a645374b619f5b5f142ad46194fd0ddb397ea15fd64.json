@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT input_id FROM state.steering_output WHERE request_id=$1 AND event=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "input_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "state.steering_output",
+            "name": "input_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5fe4236081c08489e01b3a645374b619f5b5f142ad46194fd0ddb397ea15fd64"
+}

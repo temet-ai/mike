@@ -300,6 +300,7 @@ impl OpenRouterClient {
         let transport = ModelRef::parse(&client.inner.model).provider;
         let role = client.inner.role;
         for attempt in 1..=MAX_ATTEMPTS {
+            crate::scoped_work::execution::check_resource(transport, role).await?;
             pause_for_timeouts(transport).await;
             let outcome = client.attempt_verdict(system, user, &schema).await;
             note_transport_outcome(transport, &outcome);
@@ -312,6 +313,7 @@ impl OpenRouterClient {
                 }
                 Err(e) => {
                     if !is_retryable(&e) || attempt == MAX_ATTEMPTS {
+                        crate::scoped_work::execution::refused(&e, transport, role).await;
                         note_final_failure(role, transport, &client.credit_scope(), &e);
                         return Err(e);
                     }

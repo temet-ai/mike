@@ -182,6 +182,7 @@ impl LivePoll<'_> {
     ) -> bool {
         breaker.record(false, Instant::now());
         tracing::warn!(session_id = %c.session_uuid, error = %e, "session judge v3: judging failed");
+        super::super::session_poll::effects::failed();
         self.record(c.session_db_id, cfg, true).await;
         !breaker.should_skip(Instant::now())
     }
@@ -232,18 +233,36 @@ impl LivePoll<'_> {
         };
         breaker.record(true, Instant::now());
         let decided = self.apply_jev(c.session_db_id, &mut judged).await;
-        let row = verdict_row(&judged, cfg, c.session_db_id, "live", Some(self.bundle_id));
+        if self.store(cfg, c, &judged, previous_end_turn).await {
+            self.mark_jev(decided.as_ref()).await;
+        }
+        true
+    }
+
+    async fn store(
+        &self,
+        cfg: &SessionJudgeV3Config,
+        c: &V3Candidate,
+        judged: &SessionJudgementV3,
+        previous_end_turn: Option<i64>,
+    ) -> bool {
+        use super::super::session_poll::effects;
+        let row = verdict_row(judged, cfg, c.session_db_id, "live", Some(self.bundle_id));
+        if let Some(job) = crate::scoped_work::execution::current() {
+            return effects::committed(
+                effects::v3(self, &job, &row, judged, previous_end_turn).await,
+            );
+        }
         let stored = ok_or_warn(
             self.persist.eval().insert_session_verdict_v3(&row).await,
             "session_judge_v3.store_verdict",
         );
         self.record(c.session_db_id, cfg, stored.is_none()).await;
         if let Some(verdict_id) = stored {
-            self.after_store(c, &judged, verdict_id, previous_end_turn)
+            self.after_store(c, judged, verdict_id, previous_end_turn)
                 .await;
-            self.mark_jev(decided.as_ref()).await;
         }
-        true
+        stored.is_some()
     }
 
     pub(super) async fn apply_jev(
@@ -286,6 +305,7 @@ impl LivePoll<'_> {
                 .await,
             "session_judge_v3.selection",
         ) else {
+            super::super::session_poll::effects::failed();
             return 0;
         };
         let ids: Vec<i64> = candidates.iter().map(|c| c.session_db_id).collect();

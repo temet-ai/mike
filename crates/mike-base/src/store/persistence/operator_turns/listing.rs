@@ -26,6 +26,8 @@ impl PersistHandle {
                 &idle,
                 &questions as _,
                 limit,
+                crate::scoped_work::execution::current().and_then(|j| j.request_id),
+                crate::scoped_work::execution::current().map(|j| j.item),
             )
             .fetch_all(&self.pool)
             .await?;

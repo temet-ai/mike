@@ -41,7 +41,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                      JOIN steering.steerers s ON s.id = e.steerer_id
                      LEFT JOIN requests.requests r ON r.id = i.delivered_request_id
                      LEFT JOIN memory.operator_turns rt ON rt.id = r.operator_turn_id
-                    WHERE e.intervention_uuid IS NOT NULL
+                    WHERE ($6::bigint IS NULL OR i.id=$6) AND e.intervention_uuid IS NOT NULL
                       AND (e.outcome_label IS NULL
                            OR (e.label_source = 'session_reply'
                                AND e.label_evidence->>'labeller_version' IS DISTINCT FROM $3
@@ -60,6 +60,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                 regrade.current_version,
                 regrade.since,
                 regrade.reply_settles_after_secs,
+                crate::scoped_work::execution::current().map(|j|j.source_id),
             )
             .fetch_all(&self.pool)
             .await?;

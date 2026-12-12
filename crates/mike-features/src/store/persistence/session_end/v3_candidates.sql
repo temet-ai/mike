@@ -9,7 +9,7 @@ ends AS (
       JOIN b ON t.closed_at >= b.since
       JOIN memory.turn_facts f ON f.operator_turn_id = t.id
       JOIN requests.requests r ON r.id = t.start_request_id
-     WHERE f.prompt_kind = 'genuine' AND r.claude_code_agent_id IS NULL
+     WHERE ($8::bigint IS NULL OR t.session_id=$8) AND f.prompt_kind = 'genuine' AND r.claude_code_agent_id IS NULL
      ORDER BY t.session_id, t.start_request_id DESC
 )
 SELECT s.id AS session_db_id, s.session_uuid::text AS "session_uuid!", e.end_turn_id AS "end_turn_id!"

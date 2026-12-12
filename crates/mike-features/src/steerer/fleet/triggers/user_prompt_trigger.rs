@@ -80,7 +80,7 @@ fn correction_decider(
     .map(|decider| decider.with_policy(&crate::steerer::correction_classifier::POLICY))
 }
 
-async fn accrete_ask_ledger(
+pub(crate) async fn accrete_ask_ledger(
     ctx: &FleetCtx,
     session_uuid: uuid::Uuid,
     raw_id: u64,
@@ -106,7 +106,7 @@ async fn worth_evaluating(ctx: &FleetCtx, raw_id: u64, session_id: &str, text: &
     typed_by_a_person(raw_id, session_id, text) && session_attended(ctx, raw_id, session_id).await
 }
 
-fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
+pub(crate) fn typed_by_a_person(raw_id: u64, session_id: &str, text: &str) -> bool {
     if let Some(kind) = machine_text::classify(text) {
         log_machine_authored_user_prompt(raw_id, session_id, kind);
         return false;

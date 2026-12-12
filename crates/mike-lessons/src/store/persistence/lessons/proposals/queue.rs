@@ -46,6 +46,8 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
     }
 
     pub async fn save_lesson_proposal(self, saved: &SavedProposal) -> Result<(), PersistError> {
+        let mut tx = self.pool.begin().await?;
+        let job = crate::scoped_work::execution::lock_current(&mut tx, "lesson_proposer").await?;
         sqlx::query!(
             "INSERT INTO memory.lesson_proposal_jobs
                 (verdict_id, candidate, proposed, \"similar\", model, cost_usd, generation_id, status)
@@ -59,8 +61,19 @@ impl crate::store::persistence::lessons_repo::LessonsDb<'_> {
             saved.cost_usd,
             saved.generation_id.as_deref()
         )
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        if let Some(job) = job {
+            let result = crate::store::persistence::scoped_work::inputs::Completion::Accepted(
+                "proposal",
+                saved.candidate.verdict_id,
+            );
+            job.complete_on(&mut tx, result).await?;
+            tx.commit().await?;
+            crate::scoped_work::execution::postpone(result);
+        } else {
+            tx.commit().await?;
+        }
         Ok(())
     }
 

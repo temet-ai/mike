@@ -29,7 +29,20 @@ pub struct LiveTickReport {
     pub defer: Option<Duration>,
 }
 
+#[cfg(any(test, feature = "test-seams"))]
 pub async fn run_live_tick(t: LiveTick<'_>, breaker: &mut CircuitBreaker) -> LiveTickReport {
+    run_tick(t, breaker, true).await
+}
+
+pub(super) async fn run_history(t: LiveTick<'_>, breaker: &mut CircuitBreaker) -> LiveTickReport {
+    run_tick(t, breaker, false).await
+}
+
+async fn run_tick(
+    t: LiveTick<'_>,
+    breaker: &mut CircuitBreaker,
+    include_live: bool,
+) -> LiveTickReport {
     let Some(bundle) =
         load_live_bundle(t.persist, t.shared, t.overlay.turn_judge_live_bundle_id).await
     else {
@@ -57,18 +70,24 @@ pub async fn run_live_tick(t: LiveTick<'_>, breaker: &mut CircuitBreaker) -> Liv
             crate::analysis::judge::jev::POINT,
         ),
     };
-    let batch = t
-        .overlay
-        .judge_worker_batch_size
-        .unwrap_or(t.judge_cfg.batch_size);
     let window_days = t.overlay.turn_judge_live_window_days;
-    let settle = super::claim_gate::settle_for(t.overlay.turn_judge_immediate);
-    let sweep = run_live_sweep(&judge, breaker, batch, window_days, settle).await;
-    let rejudged = if sweep.defer.is_none() {
-        super::rejudge::drain(&judge, breaker).await
+    let sweep = if include_live {
+        let batch = t
+            .overlay
+            .judge_worker_batch_size
+            .unwrap_or(t.judge_cfg.batch_size);
+        run_live_sweep(
+            &judge,
+            breaker,
+            batch,
+            window_days,
+            super::claim_gate::settle_for(t.overlay.turn_judge_immediate),
+        )
+        .await
     } else {
-        0
+        super::turn_sweep::SweepReport::labeled(0)
     };
+    let rejudged = super::rejudge::drain(&judge, breaker).await;
     reproject_final(&judge, window_days).await;
     LiveTickReport {
         promoted: sweep.labeled,

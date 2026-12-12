@@ -137,7 +137,19 @@ impl crate::store::persistence::eval_repo::EvalDb<'_> {
         stamp: LegacyStamp<'_>,
     ) -> Result<(i64, bool), PersistError> {
         crate::metrics::time_db("insert_live_legacy_verdict_and_stamp", async move {
-            let row = insert_live_row(&self.pool, &v, stamp.outcome_code).await?;
+            let mut tx = self.pool.begin().await?;
+            let input = crate::scoped_work::execution::lock_current(&mut tx, "turn_judge").await?;
+            let row = insert_live_row(&mut *tx, &v, stamp.outcome_code).await?;
+            if let (Some(job), Some((id, _))) = (input, row) {
+                job.complete_on(
+                    &mut tx,
+                    crate::store::persistence::scoped_work::inputs::Completion::Accepted(
+                        "verdict", id,
+                    ),
+                )
+                .await?;
+            }
+            tx.commit().await?;
             row.ok_or(PersistError::TurnNotFound(v.turn_id))
         })
         .await

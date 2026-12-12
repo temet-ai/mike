@@ -41,7 +41,8 @@ pub async fn is_repeat(
         Ok(false) => false,
         Err(e) => {
             log_repeat_check_failed(&session.session_id, &e);
-            false
+            super::effects::failed();
+            crate::scoped_work::execution::current().is_some()
         }
     }
 }

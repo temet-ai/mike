@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM state.session_judge_effects WHERE input_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb7460a61dd41a818bf18e71293de21457cb0ee466b0d188eeab2a83c272137f"
+}

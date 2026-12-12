@@ -62,6 +62,44 @@ flowchart LR
   Wake --> Due
 ```
 
+## Session judges, steering and labels
+
+A committed request feeds steering intake. A closed turn feeds the dossier builder. Changes to
+eligible turn facts feed the turn judge even when the turn was already queued. The session judge
+also wakes on changed digest evidence and session end. It rechecks the configured rubric, age,
+attempt window, digest or settled end before calling a model. Historical runs keep their own
+budget and ownership.
+
+| Input | Work key within the session | Consumer and evidence |
+|---|---|---|
+| Completed request on a primary lane | `steering_intake / default / live` | The fleet reads the persisted prompt, response, diagnostics and tool calls. A quiet deadline belongs to the request that established it. |
+| Prompt, response or quiet deadline | `fleet_steerer / steerer UUID / steering` | Evaluations reference the input. The first committed fire owns the request and trigger in `state.steering_output`. |
+| Committed intervention | `steering_delivery / default / live` | The injection queue or remote control receives the same UUID. Check the delivered request and acknowledgement separately from the attempt. |
+| Closure or changed turn facts | `turn_judge / default / live` | The verdict and projection commit with the input receipt. Inspect the projected turn and its verdict ID. |
+| Changed session evidence | `session_judge / default / live` | A verdict saves its follow-up in the same transaction. `judge_effect` repairs the overview, knowledge and affected turn projections without calling the judge. |
+| Evaluation, reaction or end label | `turn_guard_label / default / outcomes` | Guard labels update only evaluations of the selected turn. |
+| Delivery, expiry or reversion | `reply_label / default / outcomes` | The reply labeller rechecks the settling rule for this intervention. |
+| Correction verdict | `lesson_proposer / default / corrections` | Evidence or the saved proposal is keyed by verdict. The existing proposal worker handles replay, promotion and cross-session analysis. |
+
+`state.session_inputs` keeps each pending source separately. A repeated source changes its
+revision. An older completion cannot acknowledge that revision. Completing one input returns the
+other pending inputs to the queue. A session cap pauses that session. A provider or role refusal
+pauses its own resource. A refusal leaves the failure count unchanged. Each executor has two
+slots. Calls time out before the five-minute claim expires.
+
+Steerers run in configured order, live before shadow. The executor prepares the reminder, locks
+the current input, resolves the evaluations and stores any intervention before broadcasting it.
+The sender records its attempt before pushing or appending. If the process dies at this boundary,
+the next sender looks for delivery evidence and leaves an uncertain attempt pending until it
+settles or expires. This can leave an unsent reminder after a crash. Blind replay could send it twice.
+
+For a trace, join `state.session_work.id` to `state.session_inputs.work_id`. Keep the input ID,
+generation, fence, boot and machine. Join `state.session_calls` to `llm.call_admissions` by
+admission ID and to `llm.calls` through the linked call ID. Count each admission once. Inspect
+`result` before interpreting `result_id`. A submitted reminder, a persisted verdict, an applied
+projection and an operator response are different observations. Record the running build and
+feature state alongside a full day of latency, cost, duplicates and oldest due age.
+
 ## Input validity and repeated work
 
 A supply judgment uses one existing `verdict_deferred` memo per session/item. It records relevant

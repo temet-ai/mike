@@ -1,6 +1,7 @@
 pub mod cycle;
 pub mod digest;
 pub mod digest_repeat;
+pub(crate) mod effects;
 pub mod jev;
 pub mod related;
 pub mod verdict_write;
@@ -64,6 +65,19 @@ pub fn spawn_session_judge_worker(state: &AppState) {
         .with_attribution(LlmRole::SessionJudge, state.llm_usage_sink.as_ref())
         .with_live_settings(crate::settings::session_judge_live_source(&state.in_force));
 
+    let live = llm.clone();
+    crate::session_jobs::spawn(
+        state,
+        crate::session_jobs::Actor::Session,
+        WORKER,
+        move |state, job| effects::judge(state, job, live.clone()),
+    );
+    crate::session_jobs::spawn(
+        state,
+        crate::session_jobs::Actor::Followup,
+        WORKER,
+        effects::apply,
+    );
     let key_slot = state.steerer_openrouter_key.clone();
     let embedding = state.embedding_service();
     let toggles = state.in_force.clone();
@@ -133,6 +147,10 @@ impl SessionJudgeWorkerDeps {
             record.skipped(reason);
             return;
         }
+        if self.settings.settings().session_judge_live_bundle_id <= 0 {
+            record.waiting();
+            return;
+        }
         record.started();
         let llm = self
             .llm
@@ -148,7 +166,7 @@ impl SessionJudgeWorkerDeps {
             v3_configs: &self.v3_configs,
         };
         let runtime = resolve_session_judge_runtime(&self.settings.settings(), config);
-        run_poll(&poll_deps, &runtime, breaker).await;
+        cycle::run_history(&poll_deps, &runtime, breaker).await;
         record
             .ran(Ran::scheduled(false, DueReason::Scheduled))
             .await;
@@ -165,7 +183,7 @@ async fn run_session_loop(deps: SessionJudgeWorkerDeps) {
         Duration::from_secs(boot.circuit_breaker_cooldown_max_secs),
     );
 
-    let record = crate::worker_state::record(Some(&deps.persist), WORKER).await;
+    let record = crate::worker_state::find_or_open(Some(&deps.persist), WORKER).await;
     let mut wait = Duration::ZERO;
     loop {
         tokio::select! {

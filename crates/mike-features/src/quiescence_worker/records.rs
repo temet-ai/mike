@@ -25,8 +25,8 @@ pub struct Records {
 impl Records {
     pub async fn open(persist: &PersistHandle) -> Self {
         Self {
-            main: crate::worker_state::record(Some(persist), WORKER).await,
-            labels: crate::worker_state::record(Some(persist), LABELS).await,
+            main: crate::worker_state::find_or_open(Some(persist), WORKER).await,
+            labels: crate::worker_state::find_or_open(Some(persist), LABELS).await,
         }
     }
 }

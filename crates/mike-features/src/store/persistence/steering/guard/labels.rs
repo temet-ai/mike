@@ -38,6 +38,7 @@ impl crate::store::persistence::steerer_repo::SteererDb<'_> {
                 steerer_id,
                 limit,
                 label_live_passes,
+                crate::scoped_work::execution::current().and_then(|j| j.claim.input_turn_id),
             )
             .fetch_all(&self.pool)
             .await?)
