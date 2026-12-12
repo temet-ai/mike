@@ -93,7 +93,7 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
     }
 }
 
-async fn upsert_location_sources(
+pub(crate) async fn upsert_location_sources(
     tx: &mut Tx<'_>,
     columns: &SourceColumns,
 ) -> Result<Vec<Option<RegisteredSource>>, PersistError> {
@@ -140,7 +140,7 @@ async fn upsert_location_sources(
     )
 }
 
-async fn upsert_machine_sources(
+pub(crate) async fn upsert_machine_sources(
     tx: &mut Tx<'_>,
     columns: &SourceColumns,
 ) -> Result<Vec<Option<RegisteredSource>>, PersistError> {
@@ -195,10 +195,10 @@ async fn upsert_machine_sources(
     )
 }
 
-struct SourceColumns {
-    owners: Vec<Uuid>,
-    names: Vec<String>,
-    roots: Vec<String>,
+pub(crate) struct SourceColumns {
+    pub(crate) owners: Vec<Uuid>,
+    pub(crate) names: Vec<String>,
+    pub(crate) roots: Vec<String>,
 }
 
 fn slots(

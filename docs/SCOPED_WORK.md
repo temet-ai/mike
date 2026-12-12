@@ -118,10 +118,26 @@ within an explicit context budget. Provider continuation is optional: expiry, co
 changes and machine handoff must recover from the portable checkpoint. Never share one provider
 conversation across unrelated subjects or configured actor instances.
 
-Project knowledge and maintenance migrate in #777/#780; machine recovery and Wright continuity
+Project review continuity remains in #780; machine recovery and Wright continuity
 migrate in #781. They must connect a result consumer, replace the old substantive polling path and
 preserve existing feature choices. #783 bounds placement-cache growth; #782 carries common progress
 reporting. The tracker records their acceptance and deployment evidence.
+
+## Project knowledge
+
+`mike-base::location_work::Subject` distinguishes machine catalogs, location catalogs,
+checkout facts and source collections. These use the shared executor identity and a
+feature-owned claim in `mike-knowledge`. The machine and due time are indexed together.
+Changes to location ownership, path or presence invalidate older claims. File events
+coalesce by work ID. The collector verifies the boot, expiry, fence, specification
+and source generation in the transaction that publishes documents, deletions, the
+file inventory and the claimed input generation. Newer events stay due.
+
+A failed source retries after 30 seconds, doubling up to 64 minutes. Each catalog
+can publish built-ins while retaining previous declarations after a parse failure.
+Checkout inspection updates origin, branch and the broader instruction inventory.
+Only a vanished main checkout triggers a move lookup. If more than 64 candidates
+would need inspection the worker leaves the location in place.
 
 ## Verification and rollout
 

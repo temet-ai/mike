@@ -1,32 +1,15 @@
-use super::files::{Scope, SourceKind};
-use super::sync::{ScanMemo, Spec, SyncError, sync_source};
 use crate::store::persistence::knowledge_repo::KnowledgePersist as _;
 use crate::store::persistence::project_knowledge::{MachineSourceInput, SourceOwner};
 use crate::store::persistence::{PersistHandle, test_support::TestDb};
-use std::path::PathBuf;
+
 use uuid::Uuid;
 
 async fn conflict(handle: &PersistHandle, owner: SourceOwner) -> anyhow::Result<String> {
-    let spec = Spec {
-        name: "skills".into(),
-        kind: SourceKind::Skills,
-        root: PathBuf::from("/home/x/.claude/skills"),
-        scope: Scope::default(),
-        declared: false,
-    };
-    let outcome = sync_source(
-        handle,
-        owner,
-        &spec,
-        None,
-        &mut ScanMemo::default(),
-        &mut Vec::new(),
-    )
-    .await;
-    match outcome {
-        Err(error @ SyncError::RootConflict { .. }) => Ok(error.to_string()),
-        other => anyhow::bail!("expected a root conflict, got {other:?}"),
-    }
+    let stored = handle
+        .knowledge()
+        .stored_source_root(owner, "skills")
+        .await?;
+    Ok(super::execute::root_conflict(owner, stored.as_deref()))
 }
 
 #[tokio::test]

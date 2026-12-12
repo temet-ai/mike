@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::{PersistError, PersistHandle};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct CheckoutRow {
     pub location_uuid: Uuid,
     pub root_path: String,
@@ -54,15 +54,15 @@ impl PersistHandle {
         .fetch_all(self.pool())
         .await?)
     }
+}
 
-    pub async fn record_checkout_marks(
-        &self,
-        machine: Uuid,
-        marks: &CheckoutMarks,
-    ) -> Result<(), PersistError> {
-        let mut tx = self.pool().begin().await?;
-        sqlx::query!(
-            "UPDATE projects.locations l
+pub(crate) async fn write_marks(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    machine: Uuid,
+    marks: &CheckoutMarks,
+) -> Result<(), PersistError> {
+    sqlx::query!(
+        "UPDATE projects.locations l
                 SET gone_at = CASE WHEN m.present THEN NULL ELSE COALESCE(l.gone_at, now()) END,
                     present_at = CASE WHEN m.present THEN now() ELSE l.present_at END
                FROM unnest($2::uuid[], $3::bool[]) AS m(location_uuid, present)
@@ -71,31 +71,28 @@ impl PersistHandle {
                          THEN l.gone_at IS NOT NULL OR l.present_at IS NULL
                               OR l.present_at < now() - interval '10 minutes'
                          ELSE l.gone_at IS NULL END",
-            machine,
-            &marks.locations[..],
-            &marks.present[..],
-        )
-        .execute(&mut *tx)
-        .await?;
-        if marks.classified.is_empty() {
-            tx.commit().await?;
-            return Ok(());
-        }
-        sqlx::query!(
-            "UPDATE projects.locations l SET parent_location_uuid = p.location_uuid
+        machine,
+        &marks.locations[..],
+        &marks.present[..],
+    )
+    .execute(&mut **tx)
+    .await?;
+    if marks.classified.is_empty() {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE projects.locations l SET parent_location_uuid = p.location_uuid
                FROM unnest($2::uuid[], $3::text[]) AS m(location_uuid, main_root)
                LEFT JOIN projects.locations p
                       ON p.machine_uuid = $1 AND rtrim(p.root_path, '/') = m.main_root
               WHERE l.machine_uuid = $1 AND l.location_uuid = m.location_uuid
                 AND l.parent_location_uuid IS DISTINCT FROM p.location_uuid
                 AND p.location_uuid IS DISTINCT FROM l.location_uuid",
-            machine,
-            &marks.classified[..],
-            &marks.main_roots[..] as &[Option<String>],
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(())
-    }
+        machine,
+        &marks.classified[..],
+        &marks.main_roots[..] as &[Option<String>],
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

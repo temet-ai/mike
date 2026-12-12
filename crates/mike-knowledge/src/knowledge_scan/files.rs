@@ -15,7 +15,7 @@ const THREADS_DIRECTORY: &str = "threads";
 const SKIPPED_DIRECTORIES: [&str; 4] = [".git", "node_modules", "target", ".venv"];
 const GENERATED_MARKER: &str = "<!-- mike-learning-generated:v1 -->";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SourceKind {
     Memory,
     Skills,
@@ -23,7 +23,7 @@ pub enum SourceKind {
     Instructions,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Scope {
     pub excludes: Vec<String>,
     pub includes: Vec<String>,
@@ -81,23 +81,7 @@ pub fn collect(
     kind: SourceKind,
     scope: &Scope,
 ) -> Result<Vec<DocumentInput>, ScanError> {
-    let mut paths = match kind {
-        SourceKind::Memory => memory_paths(root)?,
-        SourceKind::Skills => skill_paths(root)?,
-        SourceKind::Tree | SourceKind::Instructions if scope.includes.is_empty() => {
-            tree_paths(root, &scope.excludes)?
-        }
-        SourceKind::Tree | SourceKind::Instructions => included_paths(root, &scope.includes)?,
-    };
-    paths.extend(scope.extras.iter().filter(|extra| extra.is_file()).cloned());
-    paths.sort();
-    paths.dedup();
-    if paths.len() > MAX_DOCUMENTS {
-        return Err(ScanError::TooMany {
-            root: root.to_path_buf(),
-            count: paths.len(),
-        });
-    }
+    let paths = selected(root, kind, scope)?;
     let mut documents = paths
         .iter()
         .map(|path| read_document(root, path, kind))
@@ -109,7 +93,7 @@ pub fn collect(
     Ok(documents)
 }
 
-fn is_generated(body: &str) -> bool {
+pub(super) fn is_generated(body: &str) -> bool {
     body.trim_start().starts_with(GENERATED_MARKER)
 }
 
@@ -204,14 +188,18 @@ fn skill_paths(root: &Path) -> Result<Vec<PathBuf>, ScanError> {
     for entry in fs::read_dir(root).map_err(io_error(root))? {
         let entry = entry.map_err(io_error(root))?;
         let skill = entry.path().join(SKILL_FILE);
-        if entry.path().is_dir() && skill.is_file() {
+        if is_file(&skill)? {
             found.push(skill);
         }
     }
     Ok(found)
 }
 
-fn read_document(root: &Path, path: &Path, kind: SourceKind) -> Result<DocumentInput, ScanError> {
+pub(super) fn read_document(
+    root: &Path,
+    path: &Path,
+    kind: SourceKind,
+) -> Result<DocumentInput, ScanError> {
     let before = fs::metadata(path).map_err(io_error(path))?;
     let bytes = fs::read(path).map_err(io_error(path))?;
     let after = fs::metadata(path).map_err(io_error(path))?;
@@ -236,7 +224,7 @@ fn read_document(root: &Path, path: &Path, kind: SourceKind) -> Result<DocumentI
     })
 }
 
-fn relative(root: &Path, path: &Path) -> String {
+pub(super) fn relative(root: &Path, path: &Path) -> String {
     let inside = match path.strip_prefix(root) {
         Ok(inner) => inner,
         Err(_) => path.file_name().map_or(path, Path::new),
@@ -307,4 +295,48 @@ pub fn hex_digest(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+pub(super) fn selected(
+    root: &Path,
+    kind: SourceKind,
+    scope: &Scope,
+) -> Result<Vec<PathBuf>, ScanError> {
+    let mut paths = match kind {
+        SourceKind::Memory => memory_paths(root)?,
+        SourceKind::Skills => skill_paths(root)?,
+        SourceKind::Tree | SourceKind::Instructions if scope.includes.is_empty() => {
+            tree_paths(root, &scope.excludes)?
+        }
+        SourceKind::Tree | SourceKind::Instructions => included_paths(root, &scope.includes)?,
+    };
+    for extra in &scope.extras {
+        if is_file(extra)? {
+            paths.push(extra.clone());
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    if paths.len() > MAX_DOCUMENTS {
+        return Err(ScanError::TooMany {
+            root: root.to_path_buf(),
+            count: paths.len(),
+        });
+    }
+    Ok(paths)
+}
+
+fn is_file(path: &Path) -> Result<bool, ScanError> {
+    match fs::metadata(path) {
+        Ok(meta) => Ok(meta.is_file()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(io_error(path)(e)),
+    }
 }

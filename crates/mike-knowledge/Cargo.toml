@@ -48,6 +48,7 @@ humantime = { workspace = true }
 # / sqlx; explicit here is cheaper than peeling those features apart.
 libc = "0.2"
 metrics = "0.24"
+notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
 mike-codex = { path = "../mike-codex" }
 # Embeds the built SvelteKit SPA (`frontend/build/`) into the binary for

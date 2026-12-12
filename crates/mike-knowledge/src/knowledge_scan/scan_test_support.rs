@@ -51,3 +51,69 @@ pub(super) async fn live_documents(
 pub(super) fn durable_tempdir() -> std::io::Result<tempfile::TempDir> {
     tempfile::tempdir_in("/var/tmp")
 }
+
+use super::execute::{Outcome, run};
+use crate::scoped_work::Executor;
+use crate::store::persistence::knowledge_work as work;
+
+#[derive(Default)]
+pub(super) struct ScanMemo(Option<i64>);
+
+pub(super) async fn executor(db: &PersistHandle, machine: Uuid) -> anyhow::Result<Executor> {
+    let boot_id = sqlx::query_scalar(
+        "INSERT INTO state.boots(machine_uuid,boot_generation,db_tier)
+        VALUES($1,gen_random_uuid(),'shared') RETURNING id",
+    )
+    .bind(machine)
+    .fetch_one(db.pool())
+    .await?;
+    work::start(db, machine).await?;
+    Ok(Executor { machine, boot_id })
+}
+
+pub(super) async fn scan_machine(
+    db: &PersistHandle,
+    machine: Uuid,
+    home: &Path,
+    memo: &mut ScanMemo,
+) -> anyhow::Result<Outcome> {
+    let ex = match memo.0 {
+        Some(boot_id) => Executor { machine, boot_id },
+        None => {
+            let ex = match executor(db, machine).await {
+                Ok(ex) => ex,
+                Err(e)
+                    if e.downcast_ref::<sqlx::Error>()
+                        .and_then(sqlx::Error::as_database_error)
+                        .is_some_and(|e| e.is_foreign_key_violation()) =>
+                {
+                    return Ok(Outcome {
+                        failed: 1,
+                        ..Outcome::default()
+                    });
+                }
+                Err(e) => return Err(e),
+            };
+            memo.0 = Some(ex.boot_id);
+            ex
+        }
+    };
+    sqlx::query("UPDATE state.knowledge_work SET due_at=now() WHERE machine_uuid=$1")
+        .bind(machine)
+        .execute(db.pool())
+        .await?;
+    let mut all = Outcome::default();
+    loop {
+        let jobs = work::claim(db, ex, 16).await?;
+        if jobs.is_empty() {
+            return Ok(all);
+        }
+        for job in jobs {
+            let out = run(db, home, &job).await?;
+            all.updated += out.updated;
+            all.scanned += out.scanned;
+            all.failed += out.failed;
+            all.bytes += out.bytes;
+        }
+    }
+}

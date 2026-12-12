@@ -62,31 +62,39 @@ impl PersistHandle {
         location: Uuid,
         new_root: &str,
     ) -> Result<LocationMove, PersistError> {
-        let to = absolute_root(new_root)?;
         let mut tx = self.pool().begin().await?;
-        let head = lock_head(&mut tx, location).await?;
-        check_paths(&head.root, &to)?;
-        let collisions = plan_collisions(&mut tx, head.machine_uuid, &head.root, &to).await?;
-        let pairs = merge_pairs(&collisions)?;
-        let merged: Vec<Uuid> = collisions.iter().filter_map(|c| c.existing).collect();
-        adopt_children(&mut tx, &collisions).await?;
-        let counts = merge_collisions(&mut tx, &pairs).await?;
-        let moved = rewrite_roots(&mut tx, head.machine_uuid, &head.root, &to).await?;
+        let result = move_in(&mut tx, location, new_root).await?;
         tx.commit().await?;
-        Ok(LocationMove {
-            location_uuid: location,
-            machine_uuid: head.machine_uuid,
-            from: head.root,
-            to,
-            moved,
-            merged,
-            sessions_repointed: counts.sessions,
-            sources_merged: counts.sources,
-            documents_merged: counts.documents,
-        })
+        Ok(result)
     }
 }
+pub(crate) async fn move_in(
+    tx: &mut Tx<'_>,
+    location: Uuid,
+    new_root: &str,
+) -> Result<LocationMove, PersistError> {
+    let to = absolute_root(new_root)?;
+    let head = lock_head(tx, location).await?;
+    check_paths(&head.root, &to)?;
+    let collisions = plan_collisions(tx, head.machine_uuid, &head.root, &to).await?;
+    let pairs = merge_pairs(&collisions)?;
+    let merged: Vec<Uuid> = collisions.iter().filter_map(|c| c.existing).collect();
+    adopt_children(tx, &collisions).await?;
+    let counts = merge_collisions(tx, &pairs).await?;
+    let moved = rewrite_roots(tx, head.machine_uuid, &head.root, &to).await?;
 
+    Ok(LocationMove {
+        location_uuid: location,
+        machine_uuid: head.machine_uuid,
+        from: head.root,
+        to,
+        moved,
+        merged,
+        sessions_repointed: counts.sessions,
+        sources_merged: counts.sources,
+        documents_merged: counts.documents,
+    })
+}
 fn absolute_root(raw: &str) -> Result<String, PersistError> {
     let root = raw.trim().trim_end_matches('/');
     if !root.starts_with('/') {

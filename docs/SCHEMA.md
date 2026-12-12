@@ -782,6 +782,25 @@ Legacy timestamp-only values remain readable. Claims and their completion use aw
 Successful unsure results wait for changed input validity; transport failures use bounded backoff.
 The source-version projection is `memory.supply_judgment_inputs` (`20261231210004`).
 
+### `state.knowledge_work`
+
+Migration `20261231210200_knowledge_work.sql` creates one row per machine catalog,
+location catalog, checkout inspection or managed source. Owner UUIDs reference
+the existing machine, location and source records. `pending` and `processed` bound
+the unacknowledged inputs. The server boot, expiry and increasing fence identify
+the executor. `due_at` orders ready work, retry and expiry recovery. `verified_at`
+records successful inspection. `specification` stores selection and provenance.
+Retired declarations keep their work row to reject late collector writes.
+`checkout_cache` holds instruction stamps and hashes. The byte, file and update
+counters accumulate across successful completions.
+
+### `memory.knowledge_file_state`
+
+One JSON inventory per managed source, keyed by relative file path. Each entry
+holds a metadata stamp, content hash and inclusion flag. Document bodies stay in
+`memory.knowledge_revisions`. The work row's `indexed_generation` determines
+whether a collector may reuse the inventory.
+
 ### `state.session_work`
 
 The first scoped queue (`20261231210001`) owns one row per session, actor instance and purpose.

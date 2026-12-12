@@ -36,6 +36,7 @@ async fn a_restarted_scan_leaves_an_unchanged_source_alone() -> anyhow::Result<(
     let before = generation(&handle, "skills").await?;
 
     let restarted = scan_machine(&handle, machine, home.path(), &mut ScanMemo::default()).await?;
+    assert_eq!(restarted.bytes, 0);
     assert_eq!(restarted.updated, 0, "nothing changed on disk");
     assert_eq!(generation(&handle, "skills").await?, before);
 
@@ -45,6 +46,9 @@ async fn a_restarted_scan_leaves_an_unchanged_source_alone() -> anyhow::Result<(
     )?;
     let changed = scan_machine(&handle, machine, home.path(), &mut ScanMemo::default()).await?;
     assert_eq!(changed.updated, 1, "a changed file is still ingested");
+    assert_eq!(generation(&handle, "skills").await?, before + 1);
+    let duplicate = scan_machine(&handle, machine, home.path(), &mut ScanMemo::default()).await?;
+    assert_eq!((duplicate.bytes, duplicate.updated), (0, 0));
     assert_eq!(generation(&handle, "skills").await?, before + 1);
     db.cleanup().await
 }

@@ -136,12 +136,10 @@ beside the source.
 
 ## Claude Code memory files and project skills
 
-Current source after alpha.5 indexes built-in sources itself, with no collector run and no
-`.mike/knowledge.json` entry. A background worker (`knowledge_scan/`)
-wakes every two minutes, reads this machine's identity from
-`$XDG_STATE_HOME/mike/machine.json`, and takes every `projects.locations` row
-carrying that `machine_uuid`. For each location it scans these paths on
-the local disk:
+The knowledge worker indexes built-in sources on the machine that owns the checkout.
+Each location has a catalog and a checkout inspection. A machine catalog covers the
+Claude home. A valid `.mike/knowledge.json` can declare additional sources.
+The built-in checkout sources are listed below.
 
 | Source name | Directory | Files indexed |
 |---|---|---|
@@ -149,20 +147,33 @@ the local disk:
 | `skills` | `<location root>/.claude/skills/` | `<skill>/SKILL.md`, one level down |
 | `instructions` | `<location root>/` | `CLAUDE.md`, `AGENTS.md`, `.claude/rules/` and `.claude/agents/`; excludes instruction bodies beginning with `<!-- mike-learning-generated:v1 -->` |
 
-A missing source root keeps the earlier index and records the missing-root condition. A directory that exists is
-registered as a knowledge source for that location and scanned completely each
-cycle: full UTF-8 text, a content hash, and the frontmatter kept in the revision
-metadata (`name`, `description`, nested `metadata.type`). The revision `kind` is
+A missing source root keeps the earlier index and records the missing-root condition. For each new or changed file the index stores UTF-8 text, a content hash and frontmatter in the revision metadata (`name`, `description`, nested `metadata.type`). The revision `kind` is
 the frontmatter `kind`, `type` or `metadata.type`, else `memory`, `skill` or `instruction`; the
 title is the frontmatter `name`. The frontmatter reader handles flat keys, one
 nested level, lists and folded or literal block scalars; a file whose frontmatter
 it cannot read is still indexed by its body, with `frontmatter_error` in the
-metadata. A cycle submits a source only when its files changed (the earlier
-generation and a fingerprint of the paths and hashes are remembered in memory).
-A file that is not UTF-8 or changes while it is read fails that source for the
-cycle: the failure is recorded in the source's health row and the earlier index
-stays. Each machine therefore indexes its own files; a second machine with the
-same project registers separate sources under its own locations.
+metadata. A source has a durable inventory of paths, file identities, sizes, timestamps and
+hashes. The collector opens new or changed files and paths named by write events.
+A file that changes during reading or contains invalid UTF-8 leaves the earlier index
+in place. A missing file under an inspected root leaves current search. Its previous
+revisions remain readable by reference. Removing a managed declaration retires its
+source after the checkout is accessible and the declaration has parsed successfully.
+Sources registered only by external collectors remain under their control.
+
+The worker listens for local filesystem events and location changes. It checks due work
+at least every 30 seconds when idle. It schedules metadata reconciliation after
+15 minutes and a content audit after six hours. A restart schedules verification
+in pages of 32, starting with the oldest successful verification before this boot.
+Each page marks the selected rows pending in the database. An interrupted restart
+keeps those rows due and preserves independent retry deadlines. The worker
+allows four jobs at once, 512 watch routes and 512 watched directories. Excess
+directories and unavailable watchers rely on reconciliation. Each job can retain
+128 dirty paths before switching to a full content check.
+
+For a live check, take two snapshots of `state.knowledge_work` grouped by machine
+and purpose. Compare counters for files checked, body bytes, unchanged bytes and
+updates. For a changed file measure from the edit until `search_project_knowledge`
+returns its new text. Check the embedding worker separately when enabled.
 
 ### Where a source's root comes from
 
