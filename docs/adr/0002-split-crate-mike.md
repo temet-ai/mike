@@ -2,7 +2,7 @@
 title: Split crate mike into peer crates along measured seams
 status: active
 created: 2026-11-12
-updated: 2026-11-20
+updated: 2026-12-12
 summary: Crate mike (517k lines) is one compilation unit and 99% of it one dependency cycle. A layered split saves little because persistence, at the bottom, changes in 45% of commits; the split that pays makes launch, fleet, runtime, knowledge and lessons peer crates over a thin base. The untangling happens inside the one crate first, graded by scripts/crate-plan against a committed target map, and a group becomes a crate only when nothing below it reaches up into it. Stage S5 (9 crates, 705 references cut) replays history at 61% of today's recompiled lines by references; S6 puts fleet beside knowledge, features and lessons, and the replay by Cargo dependencies is 73% (the chain was 75%); S7 moves each feature's settings into its crate, and the replay is 70%.
 session_id:
   - 6bf6170d-77c4-477e-9e50-5b6dda36334e
@@ -126,7 +126,10 @@ where a later measurement shows a benefit.
   composes them.
 - **Migrations only in the binary.** The `Migrator` (`sqlx::migrate!`) moves to the
   bin crate and is passed to `serve` at start; a migration then rebuilds the bin and
-  the DB test targets, not the libraries.
+  the DB test targets, not the production libraries. Test builds embed a migrator
+  in `mike-base` behind `test-seams`, avoiding repeated source reads in each
+  nextest process. Migration changes rebuild that test-enabled library and its
+  consumers; the build script watches the directory for new files as well.
 - **Fixtures across crates.** `#[cfg(test)]` items are invisible to other crates and
   170 files outside `store` use `store::persistence::test_support`. It moves behind
   the existing `test-seams` feature, which the crates' dev-dependencies enable.

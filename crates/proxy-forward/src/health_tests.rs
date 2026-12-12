@@ -1,4 +1,7 @@
 use super::*;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Wake, Waker};
 
 #[test]
 fn unknown_is_not_up() {
@@ -265,35 +268,96 @@ fn probe_timeout_is_raised_above_handler_worst_case() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn wait_up_holds_a_young_outage_until_the_leg_comes_up() {
     let health = ProxyHealth::unknown();
     health.set(HealthState::Up);
     health.set(HealthState::Down);
-    let waiter = health.clone();
-    let waiting = tokio::spawn(async move { waiter.wait_up(Duration::from_secs(5)).await });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let waiting = health.wait_up(CUTOVER_GRACE);
+    tokio::pin!(waiting);
+    let wake_flag = Arc::new(WakeFlag::default());
+    let waker = Waker::from(Arc::clone(&wake_flag));
+    assert!(
+        waiting
+            .as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+
+    tokio::time::advance(CUTOVER_GRACE - Duration::from_millis(1)).await;
+    assert!(
+        waiting
+            .as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+    );
+    wake_flag.0.store(false, Ordering::SeqCst);
     health.set(HealthState::Up);
-    assert!(matches!(waiting.await, Ok(true)));
+    assert!(wake_flag.0.load(Ordering::SeqCst));
+    assert_eq!(poll_once(waiting.as_mut()), Poll::Ready(true));
 }
 
-#[tokio::test]
-async fn wait_up_gives_up_on_an_outage_older_than_the_grace() {
+#[tokio::test(start_paused = true)]
+async fn wait_up_expires_at_the_full_cutover_grace() {
+    assert_eq!(CUTOVER_GRACE, Duration::from_secs(15));
     let health = ProxyHealth::unknown();
-    health.set(HealthState::Up);
-    health.set(HealthState::Down);
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    let started = std::time::Instant::now();
-    assert!(!health.wait_up(Duration::from_millis(10)).await);
-    assert!(started.elapsed() < Duration::from_millis(20));
+    let started = Instant::now();
+    let waiting = health.wait_up(CUTOVER_GRACE);
+    tokio::pin!(waiting);
+    assert!(poll_once(waiting.as_mut()).is_pending());
+
+    tokio::time::advance(CUTOVER_GRACE - Duration::from_millis(1)).await;
+    assert!(poll_once(waiting.as_mut()).is_pending());
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert_eq!(poll_once(waiting.as_mut()), Poll::Ready(false));
+    assert_eq!(started.elapsed(), CUTOVER_GRACE);
+
+    let already_expired = health.wait_up(CUTOVER_GRACE);
+    tokio::pin!(already_expired);
+    assert_eq!(poll_once(already_expired.as_mut()), Poll::Ready(false));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_repeated_down_does_not_restart_the_outage_clock() {
     let health = ProxyHealth::unknown();
     health.set(HealthState::Up);
     health.set(HealthState::Down);
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::time::advance(Duration::from_secs(14)).await;
     health.set(HealthState::Down);
-    assert!(!health.wait_up(Duration::from_millis(10)).await);
+    let waiting = health.wait_up(CUTOVER_GRACE);
+    tokio::pin!(waiting);
+    assert!(poll_once(waiting.as_mut()).is_pending());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(poll_once(waiting.as_mut()), Poll::Ready(false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_outage_after_recovery_gets_the_full_cutover_grace() {
+    let health = ProxyHealth::unknown();
+    health.set(HealthState::Up);
+    health.set(HealthState::Down);
+    tokio::time::advance(Duration::from_secs(14)).await;
+    health.set(HealthState::Up);
+    health.set(HealthState::Down);
+    let waiting = health.wait_up(CUTOVER_GRACE);
+    tokio::pin!(waiting);
+    assert!(poll_once(waiting.as_mut()).is_pending());
+
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(poll_once(waiting.as_mut()).is_pending());
+    tokio::time::advance(Duration::from_secs(14)).await;
+    assert_eq!(poll_once(waiting.as_mut()), Poll::Ready(false));
+}
+
+fn poll_once<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
+    future.poll(&mut Context::from_waker(Waker::noop()))
+}
+
+#[derive(Default)]
+struct WakeFlag(std::sync::atomic::AtomicBool);
+
+impl Wake for WakeFlag {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }

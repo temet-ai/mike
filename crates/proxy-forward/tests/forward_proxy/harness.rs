@@ -87,7 +87,9 @@ pub(crate) async fn spawn_forward_capped(
     let run_cancel = cancel.clone();
     let run_config = config.clone();
     tokio::spawn(async move {
-        if let Err(e) = proxy_forward::run_with_listener(run_config, listener, run_cancel).await {
+        if let Err(e) =
+            proxy_forward::test_support::run_with_listener(run_config, listener, run_cancel).await
+        {
             eprintln!("run_with_listener exited with error: {e:#}");
         }
     });

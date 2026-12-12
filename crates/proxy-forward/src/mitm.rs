@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -20,6 +21,7 @@ pub struct MitmContext {
     pub direct_target: Option<Arc<str>>,
     pub max_body_bytes: usize,
     pub tracker: TaskTracker,
+    pub(crate) cutover_grace: Duration,
 }
 
 pub async fn serve<S>(client: S, ctx: MitmContext) -> Result<(), ForwardError>
@@ -39,6 +41,7 @@ where
     let direct_target = ctx.direct_target.clone();
     let max_body_bytes = ctx.max_body_bytes;
     let tracker = ctx.tracker.clone();
+    let cutover_grace = ctx.cutover_grace;
 
     let service = service_fn(move |req| {
         let clients = clients.clone();
@@ -56,7 +59,7 @@ where
                 direct_target: direct_target.as_deref(),
                 max_body_bytes,
                 tracker: &tracker,
-                cutover_grace: crate::health::CUTOVER_GRACE,
+                cutover_grace,
             };
             let resp = crate::route::dispatch(req, ctx).await;
             Ok::<_, std::convert::Infallible>(resp)

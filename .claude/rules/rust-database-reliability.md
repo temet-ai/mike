@@ -29,6 +29,26 @@ summary: Rust conventions, set-based SQL, test isolation and outbound-call resil
 
 ## Tests
 
+- Keep cumulative testcase time within 15 seconds per crate across all tiers. For a crate
+  already over budget, reduce the affected cost and report the remaining excess; do not add
+  more runtime debt. Measure changed crates before and after using JUnit, separately from
+  compilation and elapsed parallel execution; see `docs/DEVELOPMENT.md#test-runtime`.
+- Keep decision and transformation tests independent of databases, HTTP and processes.
+  Integration tests prove the boundary behavior; avoid repeating a pure case matrix through
+  an expensive fixture when that same matrix can exercise the underlying decision directly.
+- Test deadlines and backoff with a controlled clock. Keep production durations unchanged;
+  cover the boundary and recovery with virtual time, and retain real I/O assertions in the
+  integration test. Tokio's clock does not advance PostgreSQL or `std::time::Instant`.
+  Resume it before unrelated real I/O; do not let automatic time advancement trigger socket
+  or database timeouts during setup.
+- Synchronize on the full observable result using a notification, task completion, or a
+  bounded state check. A committed row can precede in-memory cleanup. Do not use a fixed
+  sleep to guess that background work finished, or add retries to conceal a race.
+- Reuse `TestDb`'s checksum-keyed migrated template. Do not read migration sources, rerun
+  migrations or create an isolated database for every ordinary assertion. Nextest starts a
+  process per test, so a process-local `OnceCell` does not amortize setup across the suite.
+- Keep coverage and test-tier membership when optimizing. Do not raise a budget, omit
+  assertions, ignore tests, or increase concurrency to make an over-budget crate look fast.
 - Keep one test file per concern and name tests `{what}_{condition}_{expected}`. Cover
   error paths of `Result`-returning functions; do not use `unwrap()` in setup and give ignored
   tests a reason. Do not add wall-clock read-timeout tests for the config-enforced invariant.

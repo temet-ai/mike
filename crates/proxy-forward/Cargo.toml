@@ -20,6 +20,10 @@ path = "src/main.rs"
 name = "proxy_forward"
 path = "src/lib.rs"
 
+[features]
+default = []
+test-seams = []
+
 [dependencies]
 # Async runtime, TCP listener, copy_bidirectional, timers.
 tokio = { workspace = true }
@@ -66,6 +70,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
+proxy-forward = { path = ".", features = ["test-seams"] }
+tokio = { workspace = true, features = ["test-util"] }
 # Local TLS/plain upstream stubs for the proxy-category integration tests.
 # No wiremock: it is HTTP-only and cannot do the raw-TLS/CONNECT dance.
 rcgen = { workspace = true }

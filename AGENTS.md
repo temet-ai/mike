@@ -109,6 +109,16 @@ functions ≤ 100 lines, cognitive complexity ≤ 15, ≤ 6 arguments;
 `allow`/`expect` attributes that weaken these are reported, so split by
 responsibility.
 
+**Test runtime.** The budget is **15 seconds per crate**, summed across individual test
+durations in every tier; compilation and build-gate waits are separate. Existing over-budget
+crates must not grow further: reduce the cost in the area you change and report the remaining
+excess. Before writing or changing Rust tests, read the test rules in
+[`.claude/rules/rust-database-reliability.md`](.claude/rules/rust-database-reliability.md)
+and the measurement procedure in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#test-runtime).
+Use controlled clocks, wait for the full observable result, and reuse prepared fixtures.
+Do not satisfy the budget by skipping tests, dropping assertions, moving them out of the
+measured tier, or increasing concurrency. Include before/after timings in the PR.
+
 **Config.** Boot config precedence: defaults < config file < `MIKE_*` env < CLI flags (`mike print-config`, `mike migrate-check`).
 Runtime config lives at
 `/settings`; `mike print-config`'s `LIVE OVERLAY` section is what a running

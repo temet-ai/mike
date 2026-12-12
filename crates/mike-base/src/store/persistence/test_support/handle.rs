@@ -3,6 +3,8 @@ use std::sync::Arc;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
+use crate::store::persistence::{PersistHandle, pool, pool_classes::PoolClasses};
+
 use super::provisioning::{
     create_database_at_version, create_database_from_template, drop_database, ensure_run_db,
     guard_against_capture_instance, guard_against_dev_db, prepare_template_db, run_db_name,
@@ -76,6 +78,7 @@ impl TestDb {
             db_name,
             cleaned_up: false,
             shared: true,
+            schema: TestSchema::Current,
         })
     }
 
@@ -94,6 +97,7 @@ impl TestDb {
             db_name,
             cleaned_up: false,
             shared: false,
+            schema: TestSchema::Current,
         })
     }
 
@@ -105,6 +109,7 @@ impl TestDb {
             db_name,
             cleaned_up: false,
             shared: false,
+            schema: TestSchema::Historical,
         };
         create_database_at_version(&handle.admin_url, &handle.db_name, version).await?;
         seed_host_identity(&handle.database_url).await?;
@@ -125,6 +130,12 @@ pub struct TestDbHandle {
     db_name: String,
     cleaned_up: bool,
     shared: bool,
+    schema: TestSchema,
+}
+
+enum TestSchema {
+    Current,
+    Historical,
 }
 
 pub const TEST_HOST_MACHINE: Uuid = Uuid::from_u128(0x0000_0000_0000_4630_8000_0000_0000_0630);
@@ -134,10 +145,13 @@ impl TestDbHandle {
         &self,
     ) -> Result<crate::store::persistence::PersistHandle, crate::store::persistence::PersistError>
     {
-        join_test_machine(
-            crate::store::persistence::PersistHandle::connect(&self.database_url).await?,
-        )
-        .await
+        let handle = match self.schema {
+            TestSchema::Current => PersistHandle::from_pools(PoolClasses::single(
+                pool::build_pool(&self.database_url).await?,
+            )),
+            TestSchema::Historical => PersistHandle::connect(&self.database_url).await?,
+        };
+        join_test_machine(handle).await
     }
 
     pub async fn cleanup(mut self) -> anyhow::Result<()> {
@@ -211,3 +225,7 @@ fn run_cleanup_drop(admin_url: String, db_name: String) {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "handle_tests.rs"]
+mod tests;
