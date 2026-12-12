@@ -99,8 +99,8 @@ fn strip_skips_a_globally_scoped_block() -> anyhow::Result<()> {
         &crate::conversation::NO_REPLY,
     ) {
         LazySectionsOutcome::Unchanged => Ok(()),
-        LazySectionsOutcome::Rewrote { .. } => Err(anyhow::anyhow!(
-            "expected Unchanged — a globally-scoped block must never be stripped"
+        other => Err(anyhow::anyhow!(
+            "expected Unchanged — a globally-scoped block must never be stripped, got {other:?}"
         )),
     }
 }
@@ -315,7 +315,7 @@ fn malformed_json_is_unchanged() {
 }
 
 #[test]
-fn thinking_blocks_present_skips_rewrite_r1_guard() -> anyhow::Result<()> {
+fn lazy_sections_system_edit_before_thinking_stands_aside() -> anyhow::Result<()> {
     let body = serde_json::to_vec(&json!({
         "system": [chrome_system_block()],
         "messages": [
@@ -334,7 +334,47 @@ fn thinking_blocks_present_skips_rewrite_r1_guard() -> anyhow::Result<()> {
             None,
             &crate::conversation::NO_REPLY
         ),
-        LazySectionsOutcome::Unchanged
+        LazySectionsOutcome::BeforeThinking
+    ));
+    Ok(())
+}
+
+#[test]
+fn lazy_sections_keeps_bytes_outside_span() -> anyhow::Result<()> {
+    let system_text = serde_json::to_string(&chrome_system_block()["text"])?;
+    let body = format!(
+        r#"{{"model":"claude-opus-4","messages":[{{"role":"user","content":[{{"type":"text","text":"hi","cache_control":{{"type":"ephemeral"}}}}]}}],"system":[{{"type":"text","text":"billing header"}},{{"type":"text","text":{system_text},"cache_control":{{"type":"ephemeral"}}}}],"tools":[{{"name":"Read","input_schema":{{"type":"object"}}}}],"metadata":{{"user_id":"u"}},"stream":true}}"#
+    );
+    let LazySectionsOutcome::Rewrote { new_body, .. } = apply_lazy_sections(
+        body.as_bytes(),
+        &cfg(vec![lazy_rule(1)]),
+        None,
+        &crate::conversation::NO_REPLY,
+    ) else {
+        anyhow::bail!("expected a rewrite");
+    };
+    crate::wire::splice::assert_changed_only_within(
+        body.as_bytes(),
+        &new_body,
+        &["/system/1/text"],
+    );
+    Ok(())
+}
+
+#[test]
+fn lazy_sections_unspliceable_body_is_left_unchanged() -> anyhow::Result<()> {
+    let system = serde_json::to_string(&json!([chrome_system_block()]))?;
+    let body = format!(
+        r#"{{"model":"m","model":"m","system":{system},"messages":[{{"role":"user","content":"hi"}}]}}"#
+    );
+    assert!(matches!(
+        apply_lazy_sections(
+            body.as_bytes(),
+            &cfg(vec![lazy_rule(1)]),
+            None,
+            &crate::conversation::NO_REPLY
+        ),
+        LazySectionsOutcome::Unspliceable
     ));
     Ok(())
 }

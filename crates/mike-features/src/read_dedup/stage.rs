@@ -1,6 +1,7 @@
 use crate::pipeline::{RequestStage, StageBody, StageContext};
 use crate::read_dedup::DedupHit;
 use crate::wire::manifest::AppliedStage;
+use crate::wire::splice::{ThinkingFence, splice_edit};
 
 pub struct ReadDedupStage;
 
@@ -67,10 +68,15 @@ impl RequestStage for ReadDedupStage {
             body.decline("read_dedup", declined_reason(armed, hits.len()), parameters);
             return;
         };
-        let Ok(new_bytes) = serde_json::to_vec(&new_body) else {
-            body.decline("read_dedup", "read_dedup_serialize_failed", parameters);
+        let Ok(spliced) = splice_edit(body.body(), &new_body) else {
+            body.decline("read_dedup", "read_dedup_unspliceable", parameters);
             return;
         };
+        if ThinkingFence::of(&dedup_body, body.continued_reply()).any_before(&spliced.splices) {
+            body.decline("read_dedup", "read_dedup_before_thinking", parameters);
+            return;
+        }
+        let new_bytes = spliced.bytes;
         body.rewrite_forwarded_only(
             new_bytes.clone().into(),
             AppliedStage {

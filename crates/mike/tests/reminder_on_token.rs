@@ -1,11 +1,12 @@
+use mike::conversation::ContinuedReply;
 use mike::reminder_on_token::{Intent, Outcome, apply, parse_token};
 use serde_json::{Value, json};
 
 const PUA_START: char = '\u{E000}';
 const PUA_END: char = '\u{E001}';
 
-const HOOK_R1_TOKEN_B64: &str = "eyJ2IjogMSwgImludGVudCI6ICJyMSIsICJwYXR0ZXJuIjogIlR1cm5PcmlnaW58T3BlcmF0b3JUdXJufFNlc3Npb25IZWFkIiwgInBhdGhzIjogWyJjcmF0ZXMvIl0sICJmbGFncyI6IFsiLXJsIl19";
-const HOOK_R2_TOKEN_B64: &str = "eyJ2IjogMSwgImludGVudCI6ICJyMiIsICJwYXR0ZXJuIjogIlR1cm5PcmlnaW4iLCAicGF0aHMiOiBbImNyYXRlcy8iXSwgImZsYWdzIjogWyItcm4iLCAiLS1pbmNsdWRlPSoucnMiXX0=";
+const HOOK_R1_PAYLOAD_JSON: &str = r#"{"v": 1, "intent": "r1", "pattern": "TurnOrigin|OperatorTurn|SessionHead", "paths": ["crates/"], "flags": ["-rl"]}"#;
+const HOOK_R2_PAYLOAD_JSON: &str = r#"{"v": 1, "intent": "r2", "pattern": "TurnOrigin", "paths": ["crates/"], "flags": ["-rn", "--include=*.rs"]}"#;
 
 fn body_with_r2_token(scope_paths: &[&str]) -> anyhow::Result<Vec<u8>> {
     let payload = json!({
@@ -54,7 +55,10 @@ async fn no_token_body_passes_through_byte_identical() -> anyhow::Result<()> {
     let body = serde_json::to_vec(&json!({
         "messages": [{"role": "user", "content": [{"type": "text", "text": "hello"}]}],
     }))?;
-    assert_eq!(apply(&body, true).await, Outcome::Unchanged);
+    assert_eq!(
+        apply(&body, true, &ContinuedReply::none()).await,
+        Outcome::Unchanged
+    );
     Ok(())
 }
 
@@ -68,7 +72,7 @@ async fn r2_hit_replaces_hook_block_and_strips_token() -> anyhow::Result<()> {
     let scope = dir.path().to_string_lossy().into_owned();
 
     let body = body_with_r2_token(&[&scope])?;
-    let out = apply(&body, true).await;
+    let out = apply(&body, true, &ContinuedReply::none()).await;
 
     let Outcome::Resolved { new_body } = out else {
         panic!("expected Resolved for an R2 hit, got {out:?}");
@@ -102,7 +106,7 @@ async fn r2_hit_replaces_hook_block_and_strips_token() -> anyhow::Result<()> {
 #[tokio::test]
 async fn toggle_off_strips_and_drops_empty_shell() -> anyhow::Result<()> {
     let body = body_with_r2_token(&["/nonexistent-scope-xyz"])?;
-    let out = apply(&body, false).await;
+    let out = apply(&body, false, &ContinuedReply::none()).await;
 
     let Outcome::Stripped { new_body } = out else {
         panic!("expected Stripped when toggle off, got {out:?}");
@@ -124,7 +128,7 @@ async fn toggle_off_strips_and_drops_empty_shell() -> anyhow::Result<()> {
 #[tokio::test]
 async fn r2_resolver_error_strips_only() -> anyhow::Result<()> {
     let body = body_with_r2_token(&["/definitely/not/a/real/path/zzz"])?;
-    let out = apply(&body, true).await;
+    let out = apply(&body, true, &ContinuedReply::none()).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "resolver error must fail open to strip-only, got {out:?}"
@@ -143,7 +147,7 @@ async fn r2_resolver_miss_strips_only() -> anyhow::Result<()> {
     let scope = dir.path().to_string_lossy().into_owned();
 
     let body = body_with_r2_token(&[&scope])?;
-    let out = apply(&body, true).await;
+    let out = apply(&body, true, &ContinuedReply::none()).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "0-hit resolver result must strip-only, got {out:?}"
@@ -154,7 +158,7 @@ async fn r2_resolver_miss_strips_only() -> anyhow::Result<()> {
 #[tokio::test]
 async fn malformed_payload_strips_only() -> anyhow::Result<()> {
     let body = body_with_raw_token(&format!("{PUA_START}!!!not-base64-json!!!{PUA_END}"))?;
-    let out = apply(&body, true).await;
+    let out = apply(&body, true, &ContinuedReply::none()).await;
     assert!(
         matches!(out, Outcome::Stripped { .. }),
         "malformed payload must strip-only (never 4xx/5xx), got {out:?}"
@@ -175,10 +179,10 @@ async fn captured_body_retains_raw_token_forwarded_does_not() -> anyhow::Result<
     let body = body_with_r2_token(&[&scope])?;
     let captured = body.clone();
 
-    let out = apply(&body, true).await;
+    let out = apply(&body, true, &ContinuedReply::none()).await;
     let new_body = match out {
         Outcome::Resolved { new_body } | Outcome::Stripped { new_body } => new_body,
-        Outcome::Unchanged => panic!("token present, expected a mutation"),
+        unexpected => anyhow::bail!("token present, expected a mutation, got {unexpected:?}"),
     };
 
     assert_eq!(body, captured, "apply must not mutate its input in place");
@@ -195,8 +199,9 @@ async fn captured_body_retains_raw_token_forwarded_does_not() -> anyhow::Result<
 
 #[test]
 fn rust_parser_accepts_hook_emitted_r2_token() -> anyhow::Result<()> {
+    let token = base64url_encode(HOOK_R2_PAYLOAD_JSON.as_bytes());
     let block = format!(
-        "<system-reminder>\nPostToolUse:Bash hook additional context: {PUA_START}{HOOK_R2_TOKEN_B64}{PUA_END}\n</system-reminder>"
+        "<system-reminder>\nPostToolUse:Bash hook additional context: {PUA_START}{token}{PUA_END}\n</system-reminder>"
     );
     let payload = parse_token(&block)
         .ok_or_else(|| anyhow::anyhow!("Rust parser must accept the hook's r2 token"))?;
@@ -210,7 +215,8 @@ fn rust_parser_accepts_hook_emitted_r2_token() -> anyhow::Result<()> {
 
 #[test]
 fn rust_parser_accepts_hook_emitted_r1_token() -> anyhow::Result<()> {
-    let block = format!("{PUA_START}{HOOK_R1_TOKEN_B64}{PUA_END}");
+    let token = base64url_encode(HOOK_R1_PAYLOAD_JSON.as_bytes());
+    let block = format!("{PUA_START}{token}{PUA_END}");
     let payload = parse_token(&block)
         .ok_or_else(|| anyhow::anyhow!("Rust parser must accept the hook's r1 token"))?;
     assert_eq!(payload.intent, Intent::R1);

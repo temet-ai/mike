@@ -299,6 +299,7 @@ fn inject_recall_reminder(
             return RecallOutcome::Declined("recall_gate_suppressed_already_held");
         }
         Err(Refusal::NoUserTurn) => return RecallOutcome::Declined("recall_inject_failed"),
+        Err(Refusal::Unspliceable) => return RecallOutcome::Declined("recall_unspliceable"),
     }
 
     let lesson_count = all_rows.len();

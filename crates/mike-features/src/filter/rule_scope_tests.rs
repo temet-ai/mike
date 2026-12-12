@@ -48,8 +48,8 @@ fn scoped_rule_fires_for_its_project() -> anyhow::Result<()> {
     };
     match apply_request_filter(BODY, &cfg, Some(7)) {
         FilterOutcome::Rewrote { .. } => Ok(()),
-        FilterOutcome::Unchanged => Err(anyhow::anyhow!(
-            "a rule scoped to project 7 must fire for a request of project 7"
+        other => Err(anyhow::anyhow!(
+            "a rule scoped to project 7 must fire for a request of project 7, got {other:?}"
         )),
     }
 }

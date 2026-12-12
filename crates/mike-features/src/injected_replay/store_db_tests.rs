@@ -1,10 +1,9 @@
-use anyhow::{Context, bail};
+use anyhow::bail;
 use uuid::Uuid;
 
 use super::{expire_unused, keep_lanes_in_use, restore_stored, stored_identity, sweep};
 use crate::injected_replay::{InjectedBlockRegistry, ReplayReport};
 use crate::reminders::appender::append_block_to_last_user_message;
-use crate::store::models::RequestId;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::proxy_repo::ProxyPersist as _;
 use crate::store::persistence::test_support::TestDb;
@@ -38,8 +37,8 @@ async fn record_injection(
     lane: &str,
 ) -> anyhow::Result<()> {
     let first = first_turn();
-    let sent = append_block_to_last_user_message(&first, LESSON, RequestId::next())
-        .context("the lesson appends to the first turn")?;
+    let sent = append_block_to_last_user_message(&first, LESSON)
+        .map_err(|refusal| anyhow::anyhow!("the lesson appends to the first turn: {refusal:?}"))?;
     let Some(captured) = registry.capture(lane, &first, &sent) else {
         bail!("the injected lesson is captured");
     };

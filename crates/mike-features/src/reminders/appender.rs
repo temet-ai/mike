@@ -1,24 +1,42 @@
 use serde_json::{Value, json};
 
-use crate::store::models::RequestId;
 use crate::wire::manifest::ByteRange;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppendRefusal {
+    NoUserTurn,
+    Unspliceable,
+}
 
 pub(crate) fn append_block_to_last_user_message(
     body_bytes: &[u8],
     reminder_text: &str,
-    request_id: RequestId,
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, AppendRefusal> {
+    let (last_user_idx, content_shape) =
+        last_user_target(body_bytes, reminder_text).ok_or(AppendRefusal::NoUserTurn)?;
+    let block_bytes = serde_json::to_vec(&json!({
+        "type": "text",
+        "text": reminder_text,
+    }))
+    .map_err(|_| AppendRefusal::Unspliceable)?;
+    let content_shape = content_shape.ok_or(AppendRefusal::Unspliceable)?;
+    splice_block_into_content(body_bytes, last_user_idx, content_shape, &block_bytes)
+        .ok_or(AppendRefusal::Unspliceable)
+}
+
+fn last_user_target(
+    body_bytes: &[u8],
+    reminder_text: &str,
+) -> Option<(usize, Option<ContentKind>)> {
     if reminder_text.trim().is_empty() {
         return None;
     }
     let value: Value = serde_json::from_slice(body_bytes).ok()?;
-    let obj = value.as_object()?;
-    let messages = obj.get("messages")?.as_array()?;
+    let messages = value.as_object()?.get("messages")?.as_array()?;
 
     let last_user_idx = messages
         .iter()
         .rposition(|m| m.get("role").and_then(Value::as_str) == Some("user"))?;
-
     let last_assistant_idx = messages
         .iter()
         .rposition(|m| m.get("role").and_then(Value::as_str) == Some("assistant"));
@@ -26,28 +44,14 @@ pub(crate) fn append_block_to_last_user_message(
         return None;
     }
 
-    let content = messages[last_user_idx].get("content")?;
-    let content_shape = match content {
-        Value::Array(items) => ContentKind::Blocks {
+    let content_shape = match messages[last_user_idx].get("content") {
+        Some(Value::Array(items)) => Some(ContentKind::Blocks {
             empty: items.is_empty(),
-        },
-        Value::String(_) => ContentKind::PlainString,
-        _ => return None,
+        }),
+        Some(Value::String(_)) => Some(ContentKind::PlainString),
+        _ => None,
     };
-
-    let block_bytes = serde_json::to_vec(&json!({
-        "type": "text",
-        "text": reminder_text,
-    }))
-    .ok()?;
-
-    if let Some(spliced) =
-        splice_block_into_content(body_bytes, last_user_idx, content_shape, &block_bytes)
-    {
-        return Some(spliced);
-    }
-
-    fallback_whole_body_reserialize(value, last_user_idx, reminder_text, request_id)
+    Some((last_user_idx, content_shape))
 }
 
 #[derive(Clone, Copy)]
@@ -74,34 +78,6 @@ fn splice_into_plain_string(
     out.push(b']');
     out.extend_from_slice(body_bytes.get(content_span.end..)?);
     Some(out)
-}
-
-fn fallback_whole_body_reserialize(
-    mut value: Value,
-    last_user_idx: usize,
-    reminder_text: &str,
-    request_id: RequestId,
-) -> Option<Vec<u8>> {
-    tracing::warn!(
-        %request_id,
-        "append_block_to_last_user_message: could not locate the last user \
-         message's content-array byte span in the original body — falling \
-         back to a whole-body reserialize, which resorts every object's \
-         keys in `messages` and breaks Anthropic's prompt-cache key for \
-         this request"
-    );
-    let content = value
-        .get_mut("messages")?
-        .get_mut(last_user_idx)?
-        .get_mut("content")?;
-    if let Value::String(original) = content {
-        *content = json!([{"type": "text", "text": original.clone()}]);
-    }
-    content.as_array_mut()?.push(json!({
-        "type": "text",
-        "text": reminder_text,
-    }));
-    serde_json::to_vec(&value).ok()
 }
 
 fn splice_block_into_content(
