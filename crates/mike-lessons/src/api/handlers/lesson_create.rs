@@ -169,17 +169,18 @@ async fn near_lessons(
     if !embedding.is_available() {
         return Vec::new();
     }
-    let vector = match embedding
-        .embed_documents(std::slice::from_ref(&text.to_owned()))
+    let (config, mut vectors) = match embedding
+        .embed_documents_checked(std::slice::from_ref(&text.to_owned()), |_| true)
         .await
-        .map(|mut vectors| vectors.pop())
     {
-        Ok(Some(vector)) => vector,
-        Ok(None) => return Vec::new(),
+        Ok(result) => result,
         Err(error) => {
             tracing::debug!(%error, "create_lesson: the text was not embedded, so no near lessons are named");
             return Vec::new();
         }
+    };
+    let Some(vector) = vectors.pop() else {
+        return Vec::new();
     };
     let neighbours = handle
         .lessons()
@@ -188,6 +189,7 @@ async fn near_lessons(
             &vector,
             crate::lesson_proposer::relate::NEIGHBOUR_MAX_DISTANCE,
             crate::lesson_proposer::relate::NEIGHBOUR_LIMIT,
+            &config.model,
         )
         .await
         .unwrap_or_default();
@@ -202,6 +204,10 @@ async fn near_lessons(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "lesson_create_tests.rs"]
+mod tests;
 
 async fn lesson_shape_limit(handle: &crate::store::persistence::PersistHandle) -> usize {
     match handle.fetch_settings().await {

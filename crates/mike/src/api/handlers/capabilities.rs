@@ -26,7 +26,7 @@ pub(crate) async fn capabilities(State(state): State<AppState>) -> Json<Capabili
     let steering = steering_capability(&state, toggles.steerer).await;
     crate::api::handlers::health::facts::note_settled(
         state.persist().is_some(),
-        state.embedding_service().is_available(),
+        state.embedding_service().is_enabled(),
     );
     let alerts = crate::mike_state::evaluate(
         &crate::mike_state::cache().current(),

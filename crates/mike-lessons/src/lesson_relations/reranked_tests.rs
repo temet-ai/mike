@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 
 use super::schema::{AdjudicatorVerdict, ProposerVerdict};
-use super::{RelationJudge, run_detection, run_detection_on_reranked};
+use super::{CandidateScope, RelationJudge, run_detection_on_model, run_detection_on_reranked};
 use crate::llm::LlmError;
 use crate::store::persistence::PersistHandle;
 use crate::store::persistence::test_support::acquire_ephemeral_db;
@@ -155,8 +155,13 @@ async fn distance_detection_skips_the_pairs_the_reranked_pass_handled() -> anyho
     let (project, a, b) = queued_pair(&handle).await?;
     let judge = judge();
 
-    let skipped = run_detection(&handle, &judge, 0.2, &[project], true, &[(a, b)]).await?;
-    let seen = run_detection(&handle, &judge, 0.2, &[project], true, &[]).await?;
+    let scope = CandidateScope {
+        model: "test",
+        distance_threshold: 0.2,
+    };
+    let skipped =
+        run_detection_on_model(&handle, &judge, scope, &[project], true, &[(a, b)]).await?;
+    let seen = run_detection_on_model(&handle, &judge, scope, &[project], true, &[]).await?;
 
     assert_eq!(skipped.candidate_pairs_considered, 0);
     assert_eq!(seen.candidate_pairs_considered, 1);

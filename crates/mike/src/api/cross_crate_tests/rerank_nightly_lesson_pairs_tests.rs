@@ -43,10 +43,11 @@ async fn embedded_pair(harness: &Harness) -> anyhow::Result<(i64, i64)> {
             SET embedding = array_fill(0.1::real, ARRAY[(
                     SELECT atttypmod FROM pg_attribute
                      WHERE attrelid = 'memory.lessons'::regclass AND attname = 'embedding')])::vector,
-                embedded_at = now(), embedding_model = 'test'
+                embedded_at = now(), embedding_model = $2
           WHERE id = ANY($1)",
     )
     .bind(&ids)
+    .bind(harness.state.embedding_service().model_name())
     .execute(harness.handle.pool())
     .await?;
     let [a, b] = ids.as_slice() else {

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE memory.semantic_embedders\n                    SET knowledge_model_keys = $2\n                  WHERE id = $1 AND knowledge_model_keys IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9b948b21c5060fc62488b7fe5ac18bad22f30d32926eda841801c3811088e037"
+}

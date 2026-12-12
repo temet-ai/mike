@@ -45,8 +45,9 @@ pub async fn pairs_phase(
             .get::<crate::lessons_settings::LessonRelationsConfig>()
             .candidate_distance_threshold,
     );
+    let model = state.embedding_service().model_name();
     for project_id in projects {
-        match project_pairs(state, persist, idle, project_id, threshold).await {
+        match project_pairs(state, persist, idle, project_id, threshold, &model).await {
             Ok(Ok(upserted)) => *found += upserted,
             Ok(Err(stop)) => return Some(stop),
             Err(error) => return Some(database_failed(&error, "lesson pairs")),
@@ -65,10 +66,11 @@ async fn project_pairs(
     idle: &dyn IdleCheck,
     project_id: i64,
     threshold: f64,
+    model: &str,
 ) -> Result<Result<usize, Stop>, PersistError> {
     let mut pairs = persist
         .lessons()
-        .find_candidate_relation_pairs(project_id, threshold)
+        .find_candidate_relation_pairs(project_id, threshold, model)
         .await?;
     pairs.truncate(PAIRS_PER_PROJECT);
     let min_score = state

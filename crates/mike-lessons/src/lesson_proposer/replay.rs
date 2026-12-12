@@ -106,6 +106,7 @@ async fn related_verdict(
             &embedded.vector,
             relate::NEIGHBOUR_MAX_DISTANCE,
             relate::NEIGHBOUR_LIMIT,
+            &embedded.model,
         )
         .await
         .map_err(|e| e.to_string())?;

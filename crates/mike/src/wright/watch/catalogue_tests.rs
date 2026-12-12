@@ -148,6 +148,7 @@ async fn the_seed_holds_every_check_with_its_thresholds_in_params() -> anyhow::R
             "steering_work_without_reader",
             "tool_contract_errors",
             "undelivered_mail",
+            "vector_rows_off_record",
             "wright_engineer_runs",
             "wright_followups",
             "wright_repairs",

@@ -31,7 +31,7 @@ async fn existing_lesson(f: &Fixture, source: &str, stage: &str) -> anyhow::Resu
         "INSERT INTO memory.lessons
             (project_id, kind_id, text, text_sha256, stage_id, source_id,
              embedding, embedding_model, embedded_at)
-         SELECT $1, lk.id, $2, decode('01', 'hex'), ls.id, src.id, $5::vector, 'test-embedder', now()
+         SELECT $1, lk.id, $2, decode('01', 'hex'), ls.id, src.id, $5::vector, 'nomic-embed-text-v1.5', now()
            FROM memory.lesson_kinds lk, memory.lesson_stages ls, memory.lesson_sources src
           WHERE lk.code = 'correction' AND ls.code = $3 AND src.code = $4
          RETURNING id",

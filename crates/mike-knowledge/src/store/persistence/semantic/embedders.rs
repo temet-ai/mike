@@ -75,7 +75,9 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         Ok(found)
     }
 
-    async fn read_current_semantic_embedder(self) -> Result<Option<EmbedderRow>, PersistError> {
+    pub(crate) async fn read_current_semantic_embedder(
+        self,
+    ) -> Result<Option<EmbedderRow>, PersistError> {
         crate::metrics::time_db("current_semantic_embedder", async move {
             Ok(sqlx::query_as!(
                 EmbedderRow,
@@ -112,36 +114,41 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
 
     pub async fn insert_semantic_embedder(self, e: &NewEmbedder<'_>) -> Result<i64, PersistError> {
         let inserted = crate::metrics::time_db("insert_semantic_embedder", async move {
-            let mut tx = self.pool.begin().await?;
-            sqlx::query!(
-                "UPDATE memory.semantic_embedders SET status = 'retired' WHERE status = 'current'"
-            )
-            .execute(&mut *tx)
-            .await?;
-            let id = sqlx::query_scalar!(
-                "INSERT INTO memory.semantic_embedders
-                    (embedder_key, model, dim, chunk_max_chars, prefix_version, urls_seen,
-                     canary_version, canary_vectors, first_seen_at)
-                 VALUES ($1, $2, $3, $4, $5, ARRAY[$6::text], $7, $8, $9)
-                 RETURNING id",
-                e.embedder_key,
-                e.model,
-                e.dim,
-                e.chunk_max_chars,
-                e.prefix_version,
-                e.url,
-                e.canary_version,
-                &e.canary_vectors,
-                e.first_seen_at,
-            )
-            .fetch_one(&mut *tx)
-            .await?;
+            let mut tx = lock_embedder_registry(&self.pool).await?;
+            let id = retire_and_insert_embedder(&mut tx, e).await?;
             tx.commit().await?;
             Ok(id)
         })
         .await;
         self.semantic_embedders_changed();
         inserted
+    }
+
+    pub(crate) async fn replace_semantic_embedder(
+        self,
+        e: &NewEmbedder<'_>,
+        expected_current: Option<i64>,
+    ) -> Result<Option<i64>, PersistError> {
+        let replaced = crate::metrics::time_db("replace_semantic_embedder", async move {
+            let mut tx = lock_embedder_registry(&self.pool).await?;
+            let current = sqlx::query_scalar!(
+                "SELECT id FROM memory.semantic_embedders WHERE status = 'current'"
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if current != expected_current {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+            let id = retire_and_insert_embedder(&mut tx, e).await?;
+            tx.commit().await?;
+            Ok(Some(id))
+        })
+        .await;
+        if matches!(replaced, Ok(Some(_))) {
+            self.semantic_embedders_changed();
+        }
+        replaced
     }
 
     pub async fn touch_semantic_embedder(self, id: i64, url: &str) -> Result<(), PersistError> {
@@ -214,6 +221,45 @@ impl crate::store::persistence::knowledge_repo::KnowledgeDb<'_> {
         })
         .await
     }
+}
+
+async fn lock_embedder_registry(
+    pool: &sqlx::PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, PersistError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query!("LOCK TABLE memory.semantic_embedders IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+async fn retire_and_insert_embedder(
+    conn: &mut sqlx::PgConnection,
+    e: &NewEmbedder<'_>,
+) -> Result<i64, PersistError> {
+    sqlx::query!(
+        "UPDATE memory.semantic_embedders SET status = 'retired' WHERE status = 'current'"
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO memory.semantic_embedders
+                    (embedder_key, model, dim, chunk_max_chars, prefix_version, urls_seen,
+                     canary_version, canary_vectors, first_seen_at)
+                 VALUES ($1, $2, $3, $4, $5, ARRAY[$6::text], $7, $8, $9)
+                 RETURNING id",
+        e.embedder_key,
+        e.model,
+        e.dim,
+        e.chunk_max_chars,
+        e.prefix_version,
+        e.url,
+        e.canary_version,
+        &e.canary_vectors,
+        e.first_seen_at,
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]

@@ -2,6 +2,7 @@ use mike::store::persistence::lessons_repo::LessonsPersist as _;
 use sqlx::postgres::PgPoolOptions;
 
 use mike::store::persistence::PersistHandle;
+use mike::store::persistence::lessons::reads::SimilarLessonsQuery;
 use mike::store::persistence::lessons::{LessonInsertRow, NewLessonWrite};
 use mike::store::persistence::test_support;
 
@@ -53,7 +54,14 @@ async fn find_similar_lessons_agent_scope_filters() -> anyhow::Result<()> {
 
     let scoped_hits = handle
         .lessons()
-        .find_similar_lessons(project_id, &probe, Some(agent_db_id), 10, 0_i64)
+        .find_similar_lessons(SimilarLessonsQuery {
+            project_id,
+            embedding: &probe,
+            embedding_model: "bge-small-en-v1.5",
+            agent_id: Some(agent_db_id),
+            limit: 10,
+            exclude_id: 0_i64,
+        })
         .await?;
     let scoped_ids: Vec<i64> = scoped_hits.iter().map(|n| n.id).collect();
     assert!(
@@ -71,7 +79,14 @@ async fn find_similar_lessons_agent_scope_filters() -> anyhow::Result<()> {
 
     let all_hits = handle
         .lessons()
-        .find_similar_lessons(project_id, &probe, None, 10, 0_i64)
+        .find_similar_lessons(SimilarLessonsQuery {
+            project_id,
+            embedding: &probe,
+            embedding_model: "bge-small-en-v1.5",
+            agent_id: None,
+            limit: 10,
+            exclude_id: 0_i64,
+        })
         .await?;
     let all_ids: Vec<i64> = all_hits.iter().map(|n| n.id).collect();
     assert!(all_ids.contains(&scoped));

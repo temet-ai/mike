@@ -202,7 +202,7 @@ async fn fetch_overview_embedding(
             chunk_count: s.chunk_count,
         },
         Ok(None) => {
-            let reason = if state.embedding_service().is_available() {
+            let reason = if state.embedding_service().is_enabled() {
                 "no_embedded_turns"
             } else {
                 "embedding_disabled"

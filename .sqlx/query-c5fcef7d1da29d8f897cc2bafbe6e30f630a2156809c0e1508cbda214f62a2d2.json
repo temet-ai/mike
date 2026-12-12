@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                       SELECT 1 FROM pg_locks l\n                       JOIN pg_database d ON d.oid = l.database\n                       WHERE d.datname = current_database()\n                         AND l.relation = 'memory.semantic_embedders'::regclass\n                         AND NOT l.granted\n                   ) AS \"waiting!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "waiting!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c5fcef7d1da29d8f897cc2bafbe6e30f630a2156809c0e1508cbda214f62a2d2"
+}

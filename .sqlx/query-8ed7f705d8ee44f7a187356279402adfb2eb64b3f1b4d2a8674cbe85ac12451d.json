@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id, l.text, (l.embedding <=> $2::text::vector)::float4 AS \"distance!\",\n                          src.code AS \"source!\", l.created_at, l.source_turn_id, l.session_id\n                     FROM memory.lessons l\n                     JOIN memory.lesson_sources src ON src.id = l.source_id\n                    WHERE l.project_id = $1\n                      AND l.archived_at IS NULL\n                      AND l.embedding IS NOT NULL\n                      AND (l.embedding <=> $2::text::vector) <= $3\n                      AND NOT EXISTS (\n                          SELECT 1\n                            FROM memory.lesson_relations r\n                            JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'\n                            JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'\n                           WHERE r.to_lesson_id = l.id)\n                    ORDER BY l.embedding <=> $2::text::vector\n                    LIMIT $4",
+  "query": "SELECT l.id, l.text, (l.embedding <=> $2::text::vector)::float4 AS \"distance!\",\n                          src.code AS \"source!\", l.created_at, l.source_turn_id, l.session_id\n                     FROM memory.lessons l\n                     JOIN memory.lesson_sources src ON src.id = l.source_id\n                    WHERE l.project_id = $1\n                      AND l.archived_at IS NULL\n                      AND l.embedding IS NOT NULL\n                      AND l.embedding_model = $5\n                      AND (l.embedding <=> $2::text::vector) <= $3\n                      AND NOT EXISTS (\n                          SELECT 1\n                            FROM memory.lesson_relations r\n                            JOIN memory.lesson_relation_kinds rk ON rk.id = r.kind_id AND rk.code = 'supersedes'\n                            JOIN memory.lesson_relation_statuses rs ON rs.id = r.status_id AND rs.code = 'confirmed'\n                           WHERE r.to_lesson_id = l.id)\n                    ORDER BY l.embedding <=> $2::text::vector\n                    LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -81,7 +81,8 @@
         "Int8",
         "Text",
         "Float8",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
@@ -94,5 +95,5 @@
       true
     ]
   },
-  "hash": "6f399a5eb1c1d2a10b07d7aba87a6b2682a00f430d3550de1639dfefc4554d1a"
+  "hash": "8ed7f705d8ee44f7a187356279402adfb2eb64b3f1b4d2a8674cbe85ac12451d"
 }

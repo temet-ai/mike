@@ -321,3 +321,55 @@ async fn vector_repair_after_finding_none_runs_again_when_the_embedder_changes()
     db.cleanup().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn vector_repair_reembeds_superseded_live_lesson_on_other_model() -> anyhow::Result<()> {
+    let Some(db) = test_support::acquire_ephemeral_db().await? else {
+        return Ok(());
+    };
+    let handle = db.persist().await?;
+    let project = test_support::seed_project(handle.pool(), "vector-repair-superseded").await?;
+    let replaced = seed(&handle, project, "Run the narrow check before every commit").await?;
+    let replacing = seed(&handle, project, "Run the narrow check after every edit").await?;
+    for id in [replaced, replacing] {
+        handle
+            .lessons()
+            .promote_lesson_to_daily(id, &vec![0.5; 768], "old-model")
+            .await?;
+    }
+    sqlx::query("UPDATE memory.lessons SET stage_id = s.id FROM memory.lesson_stages s WHERE memory.lessons.id = $1 AND s.code = 'long_term'")
+        .bind(replaced)
+        .execute(handle.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO memory.lesson_relations
+            (from_lesson_id, to_lesson_id, kind_id, method_id, status_id, detector_version)
+         SELECT $1, $2, k.id, m.id, s.id, 'test'
+           FROM memory.lesson_relation_kinds k, memory.lesson_relation_methods m,
+                memory.lesson_relation_statuses s
+          WHERE k.code = 'supersedes' AND m.code = 'declared' AND s.code = 'confirmed'",
+    )
+    .bind(replacing)
+    .bind(replaced)
+    .execute(handle.pool())
+    .await?;
+
+    let pending = handle
+        .lessons()
+        .pending_lesson_vector_repairs("repair-model", 0, 16)
+        .await?;
+
+    assert!(pending.iter().any(|(id, _)| *id == replaced));
+    let server = MockServer::start().await;
+    respond(&server, 200).await;
+    let mut work = EmbeddingWork::new();
+    work.repair(&handle, &service(&server)).await;
+    let model: Option<String> =
+        sqlx::query_scalar("SELECT embedding_model FROM memory.lessons WHERE id = $1")
+            .bind(replaced)
+            .fetch_one(handle.pool())
+            .await?;
+    assert_eq!(model.as_deref(), Some("repair-model"));
+    db.cleanup().await?;
+    Ok(())
+}

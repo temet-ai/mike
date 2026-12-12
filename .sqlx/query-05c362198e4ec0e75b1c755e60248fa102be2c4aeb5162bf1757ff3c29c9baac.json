@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "LOCK TABLE memory.semantic_embedders IN SHARE ROW EXCLUSIVE MODE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "05c362198e4ec0e75b1c755e60248fa102be2c4aeb5162bf1757ff3c29c9baac"
+}

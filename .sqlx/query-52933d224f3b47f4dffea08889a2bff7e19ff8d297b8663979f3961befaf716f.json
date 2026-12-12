@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id AS \"id!\", l.uuid AS \"uuid!\", l.text AS \"text!\",\n                                  (l.embedding <=> $2::text::vector)::float4 AS \"distance!\"\n                             FROM memory.lessons l\n                             JOIN memory.lesson_stages ls ON ls.id = l.stage_id AND ls.code IN ('daily', 'long_term')\n                            WHERE l.project_id = $1\n                              AND l.embedding IS NOT NULL\n                              AND l.id <> $3\n                            ORDER BY l.embedding <=> $2::text::vector\n                            LIMIT $4",
+  "query": "SELECT l.id AS \"id!\", l.uuid AS \"uuid!\", l.text AS \"text!\",\n                                  (l.embedding <=> $2::text::vector)::float4 AS \"distance!\"\n                             FROM memory.lessons l\n                             JOIN memory.lesson_stages ls ON ls.id = l.stage_id AND ls.code IN ('daily', 'long_term')\n                            WHERE l.project_id = $1\n                              AND l.embedding IS NOT NULL\n                              AND l.id <> $3\n                              AND l.embedding_model = $4\n                              AND (l.agent_id IS NULL OR l.agent_id = $5)\n                            ORDER BY l.embedding <=> $2::text::vector\n                            LIMIT $6",
   "describe": {
     "columns": [
       {
@@ -48,6 +48,8 @@
         "Int8",
         "Text",
         "Int8",
+        "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -58,5 +60,5 @@
       null
     ]
   },
-  "hash": "1ac20b1a5ae151fb8a7fc1048fe6720dbb4b78c6519837f326c75bf85853e158"
+  "hash": "52933d224f3b47f4dffea08889a2bff7e19ff8d297b8663979f3961befaf716f"
 }

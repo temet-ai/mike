@@ -391,7 +391,7 @@ async fn finds_an_active_lesson_as_a_neighbour_within_the_distance() -> anyhow::
     let found = fx
         .handle
         .lessons()
-        .find_lesson_neighbours(fx.project_id, &unit_embedding(), 0.25, 5)
+        .find_lesson_neighbours(fx.project_id, &unit_embedding(), 0.25, 5, "test-embedder")
         .await?;
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].id, lesson_id);
@@ -402,7 +402,7 @@ async fn finds_an_active_lesson_as_a_neighbour_within_the_distance() -> anyhow::
     let none = fx
         .handle
         .lessons()
-        .find_lesson_neighbours(fx.project_id, &far, 0.25, 5)
+        .find_lesson_neighbours(fx.project_id, &far, 0.25, 5, "test-embedder")
         .await?;
     assert!(none.is_empty());
     fx.db.cleanup().await?;

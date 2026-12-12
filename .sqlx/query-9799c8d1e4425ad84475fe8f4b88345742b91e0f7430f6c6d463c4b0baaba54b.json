@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.embedding_model AS \"lesson_model?\",\n                  a.embedding_model AS \"audit_model?\",\n                  a.counterpart_lesson_id AS \"counterpart_lesson_id?\"\n           FROM memory.consolidation_actions a\n           JOIN memory.lessons l ON l.id = a.lesson_id\n          WHERE a.run_id = $1 AND a.lesson_id = ANY($2)\n          ORDER BY a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_model?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.lessons",
+            "name": "embedding_model"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "audit_model?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memory.consolidation_actions",
+            "name": "embedding_model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "counterpart_lesson_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "memory.consolidation_actions",
+            "name": "counterpart_lesson_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9799c8d1e4425ad84475fe8f4b88345742b91e0f7430f6c6d463c4b0baaba54b"
+}

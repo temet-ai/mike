@@ -15,6 +15,7 @@ pub mod floors;
 pub mod floors_job;
 pub mod knowledge_state;
 pub mod neighbours;
+pub mod record;
 pub mod retrieve;
 pub mod sections;
 pub mod source_steps;
@@ -36,6 +37,9 @@ pub mod model_tests;
 #[cfg(test)]
 #[path = "tests/pure_tests.rs"]
 pub mod pure_tests;
+#[cfg(test)]
+#[path = "tests/record_tests.rs"]
+pub mod record_tests;
 
 use std::sync::Arc;
 
@@ -48,6 +52,7 @@ use crate::store::persistence::PersistError;
 
 pub use config::SemanticConfig;
 pub use knowledge_state::KnowledgeState;
+pub use record::spawn_record_worker;
 #[cfg(any(test, feature = "test-seams"))]
 pub use worker::run_semantic_once;
 pub use worker::spawn_semantic_worker;
@@ -66,6 +71,8 @@ pub enum SemanticError {
     EgressBlocked,
     #[error("no current embedder is registered yet")]
     NoEmbedder,
+    #[error("off the embedding model of record: {0}")]
+    OffRecord(String),
     #[error("the embedding config changed during the call: {0}")]
     SnapshotChanged(String),
     #[error("the inline embed timed out after {0} ms")]
@@ -80,7 +87,10 @@ pub enum SemanticError {
 
 impl SemanticError {
     pub fn is_embedding_disabled(&self) -> bool {
-        matches!(self, Self::Embed(EmbedError::Disabled))
+        matches!(
+            self,
+            Self::Embed(EmbedError::Disabled | EmbedError::OffRecord(_)) | Self::OffRecord(_)
+        )
     }
 
     pub fn trips_breaker(&self) -> bool {
@@ -93,6 +103,7 @@ impl SemanticError {
             Self::Timeout(_) => "embed_timeout",
             Self::Disabled => "disabled",
             Self::NoEmbedder => "no_embedder",
+            Self::OffRecord(_) | Self::Embed(EmbedError::OffRecord(_)) => "off_record",
             _ => "error",
         }
     }
@@ -121,6 +132,7 @@ pub struct WorkerStatus {
 pub struct SemanticState {
     pub config: SemanticConfig,
     pub status: WorkerStatus,
+    pub record: record::RecordReport,
 }
 
 #[derive(Debug, Clone, Default)]

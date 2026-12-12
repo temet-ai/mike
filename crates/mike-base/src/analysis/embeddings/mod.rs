@@ -12,6 +12,9 @@ pub mod egress_tests;
 pub mod prefixes;
 #[cfg(test)]
 pub mod prefixes_tests;
+pub mod record_gate;
+#[cfg(test)]
+pub mod record_gate_tests;
 pub mod service;
 #[cfg(test)]
 pub mod service_tests;
@@ -19,6 +22,7 @@ pub mod service_tests;
 pub use chunker::chunk_text;
 pub use egress::ALLOW_REMOTE_SETTING;
 pub use prefixes::{ScoreFloor, prefixes_for, score_floor_for};
+pub use record_gate::{RecordStatus, VerifiedRecord};
 pub use service::EmbeddingService;
 
 pub const DEFAULT_MODEL: &str = "embeddinggemma";
@@ -77,6 +81,9 @@ pub enum EmbedError {
 
     #[error("Infinity response parse error: {0}")]
     Parse(String),
+
+    #[error("this process is off the embedding model of record and writes no vectors: {0}")]
+    OffRecord(String),
 
     #[error("Infinity returned {got} vectors for {expected} inputs")]
     LengthMismatch { got: usize, expected: usize },

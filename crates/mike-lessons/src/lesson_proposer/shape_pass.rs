@@ -264,6 +264,7 @@ async fn twin_decisions(
             &embedding.vector,
             relate::NEIGHBOUR_MAX_DISTANCE,
             relate::NEIGHBOUR_LIMIT,
+            &embedding.model,
         )
         .await
         .unwrap_or_default()

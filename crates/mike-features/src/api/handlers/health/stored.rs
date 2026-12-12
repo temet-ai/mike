@@ -278,7 +278,7 @@ async fn read_turns_when_changed(
 }
 
 async fn read_knowledge(state: &AppState) -> Option<serde_json::Value> {
-    if !state.embedding_service().is_available() {
+    if !state.embedding_service().is_enabled() {
         return None;
     }
     match probe::within(
