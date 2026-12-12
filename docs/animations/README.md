@@ -2,7 +2,7 @@
 title: Animated diagrams
 status: active
 created: 2026-09-23
-updated: 2026-11-06
+updated: 2026-12-12
 summary: Index of the animated SVG diagrams embedded in README.md and docs/, how they are built, and the interactive demos with their recordings.
 ---
 

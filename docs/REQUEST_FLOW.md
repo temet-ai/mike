@@ -2,7 +2,7 @@
 title: Request flow — mike
 status: active
 created: 2026-05-22
-updated: 2026-12-08
+updated: 2026-12-12
 summary: Runtime request flow for the proxy bind (:9988) and the inspect API (:9989 and :9990), including the ordered mutation stages, the single-write request capture, the SSE capture pipeline, the response-replacing branches, and the Remote Control relay.
 ---
 
@@ -186,7 +186,7 @@ One ingress path intentionally forwards without a capture row:
 
 ## Request capture: one write per request
 
-> **Historical diagram (before [#752](https://github.com/temet-ai/mike/pull/752)).** It shows a stub insert before forwarding. The current Claude capture path writes the request row once, at completion or abort.
+> **Historical diagram (before [#752](https://github.com/temet-ai/mike/issues/752)).** It shows a stub insert before forwarding. The current Claude capture path writes the request row once, at completion or abort.
 
 ![Historical two-phase capture: a stub insert followed by a terminal snapshot](animations/two-phase-write.svg)
 
