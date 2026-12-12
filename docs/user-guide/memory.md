@@ -207,7 +207,7 @@ verdict pass; use the captured request and actual result instead.
 On current source builds, the supply-verdict worker checks every ten minutes. A scheduled
 pass needs `judge_lessons` enabled, a database, the worker lease and a configured model
 client. For machines sharing a database, check the lease holder. There is no overnight or
-idle requirement for this pass. The [lesson proposer's quiet budget](../LEARNING_OPERATIONS.md#quiet-overnight-processing-and-skill-publication)
+idle requirement for this pass. The [lesson proposer's quiet budget](https://github.com/temet-ai/mike/blob/main/docs/LEARNING_OPERATIONS.md#quiet-overnight-processing-and-skill-publication)
 is separate.
 
 Ten minutes is a check interval, not a verdict deadline. If a verdict is missing, check
