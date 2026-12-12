@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use chrono::{Duration, Utc};
+use chrono::{Duration, SubsecRound, Utc};
 
 use super::{JudgeError, Judgment, Purpose, SupplyJudge, judge_batch};
 use crate::store::persistence::lessons_repo::LessonsPersist as _;
@@ -131,7 +131,7 @@ async fn unsure_changed_rubric_reconsiders_once() -> anyhow::Result<()> {
 async fn judge_batch_failed_item_backs_off_and_exposes_failure() -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     supplied(&f).await?;
-    let now = Utc::now() + Duration::hours(1);
+    let now = Utc::now().trunc_subsecs(6) + Duration::hours(1);
     let judge = Counting {
         outcome: Err(JudgeError::Failed("bad json".to_owned())),
         ..unsure()
@@ -335,7 +335,7 @@ async fn unsure_full_batch_does_not_hide_later_eligible_items() -> anyhow::Resul
 async fn rate_refusal_preserves_failure_count_and_waits_two_hours() -> anyhow::Result<()> {
     let f = Fixture::boot().await?;
     supplied(&f).await?;
-    let now = Utc::now() + Duration::hours(1);
+    let now = Utc::now().trunc_subsecs(6) + Duration::hours(1);
     let failed = Counting {
         outcome: Err(JudgeError::Failed("bad json".to_owned())),
         ..unsure()

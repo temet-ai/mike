@@ -48,7 +48,7 @@
     "nullable": [
       false,
       null,
-      true,
+      false,
       null
     ]
   },
