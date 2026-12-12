@@ -135,7 +135,7 @@ pub async fn check_record(
         .map_err(embed_error)?;
     let seen = CanaryVectors::new(vectors);
     let Some(current) = persist.knowledge().current_semantic_embedder().await? else {
-        let row = adopt_seen(persist, &config, &seen).await?;
+        let row = adopt_seen(persist, &config, &seen, Adoption::Observed(None)).await?;
         return Ok((config, RecordCheck::Adopted(row)));
     };
     if shape_matches(&current, &config, &seen) {
@@ -153,7 +153,13 @@ pub async fn check_record(
         return Ok((config, off_record(current, reason)));
     }
     if stored_settings_name(persist, &current, &config).await? {
-        let row = adopt_seen(persist, &config, &seen).await?;
+        let row = adopt_seen(
+            persist,
+            &config,
+            &seen,
+            Adoption::Observed(Some(current.id)),
+        )
+        .await?;
         return Ok((config, RecordCheck::Adopted(row)));
     }
     let reason = OffRecordReason::NotStoredSetting {
@@ -196,38 +202,85 @@ pub async fn adopt_record(
         .embed_canaries(&canary_texts())
         .await
         .map_err(embed_error)?;
-    let row = adopt_seen(persist, &config, &CanaryVectors::new(vectors)).await?;
+    let row = adopt_seen(
+        persist,
+        &config,
+        &CanaryVectors::new(vectors),
+        Adoption::Explicit,
+    )
+    .await?;
     Ok((config, row))
+}
+
+pub(super) enum Adoption {
+    Observed(Option<i64>),
+    Explicit,
 }
 
 async fn adopt_seen(
     persist: &PersistHandle,
     config: &EmbeddingConfig,
     seen: &CanaryVectors,
+    adoption: Adoption,
 ) -> Result<EmbedderRow, SemanticError> {
+    let inserted_id = insert_seen(persist, config, seen, Utc::now(), adoption).await?;
+    read_adopted(persist, inserted_id).await
+}
+
+pub(super) async fn insert_seen(
+    persist: &PersistHandle,
+    config: &EmbeddingConfig,
+    seen: &CanaryVectors,
+    now: DateTime<Utc>,
+    adoption: Adoption,
+) -> Result<i64, SemanticError> {
     let dim = seen.vectors.first().map_or(0, Vec::len);
-    let now = Utc::now();
     let key = embedder_key(&config.model, dim, config.chunk_max_chars, now);
-    persist
-        .knowledge()
-        .insert_semantic_embedder(&NewEmbedder {
-            embedder_key: &key,
-            model: &config.model,
-            dim: i32::try_from(dim).unwrap_or(0),
-            chunk_max_chars: i32::try_from(config.chunk_max_chars).unwrap_or(0),
-            prefix_version: PREFIX_VERSION,
-            url: &config.url,
-            canary_version: CANARY_VERSION,
-            canary_vectors: serde_json::to_value(seen)
-                .map_err(crate::store::persistence::PersistError::from)?,
-            first_seen_at: now,
-        })
-        .await?;
+    let new_record = NewEmbedder {
+        embedder_key: &key,
+        model: &config.model,
+        dim: i32::try_from(dim).unwrap_or(0),
+        chunk_max_chars: i32::try_from(config.chunk_max_chars).unwrap_or(0),
+        prefix_version: PREFIX_VERSION,
+        url: &config.url,
+        canary_version: CANARY_VERSION,
+        canary_vectors: serde_json::to_value(seen)
+            .map_err(crate::store::persistence::PersistError::from)?,
+        first_seen_at: now,
+    };
+    match adoption {
+        Adoption::Explicit => Ok(persist
+            .knowledge()
+            .insert_semantic_embedder(&new_record)
+            .await?),
+        Adoption::Observed(expected) => persist
+            .knowledge()
+            .replace_semantic_embedder(&new_record, expected)
+            .await?
+            .ok_or_else(|| {
+                SemanticError::OffRecord(
+                    "the model of record changed during adoption; its canaries must be checked"
+                        .to_owned(),
+                )
+            }),
+    }
+}
+
+pub(super) async fn read_adopted(
+    persist: &PersistHandle,
+    inserted_id: i64,
+) -> Result<EmbedderRow, SemanticError> {
     let row = persist
         .knowledge()
-        .current_semantic_embedder()
+        .read_current_semantic_embedder()
         .await?
         .ok_or(SemanticError::NoEmbedder)?;
+    if row.id != inserted_id {
+        return Err(SemanticError::OffRecord(format!(
+            "adopted record {inserted_id} was replaced by record {}; its canaries must be checked",
+            row.id
+        )));
+    }
     record_knowledge_keys(persist, &row).await?;
     Ok(row)
 }

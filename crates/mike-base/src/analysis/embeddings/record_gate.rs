@@ -30,10 +30,6 @@ pub enum RecordStatus {
 }
 
 impl RecordStatus {
-    pub fn writes_vectors(&self) -> bool {
-        matches!(self, Self::Unattached | Self::Verified(_))
-    }
-
     pub fn blocked_reason(&self) -> Option<String> {
         match self {
             Self::Unattached | Self::Verified(_) => None,

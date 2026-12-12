@@ -8,6 +8,8 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
 
     crate::llm::decisions::ambient::install(state);
 
+    crate::semantic::spawn_record_worker(&state.knowledge_state());
+
     crate::lesson_worker::spawn_lesson_worker(state);
 
     crate::resync::worker::spawn_resync_worker(state);
@@ -17,8 +19,6 @@ pub(super) fn spawn_background_workers_unless_smoke_run(state: &AppState) {
     crate::embed_worker::spawn_embed_backfill(&state.knowledge_state());
 
     crate::knowledge_scan::spawn_knowledge_scan(&state.knowledge_state());
-
-    crate::semantic::spawn_record_worker(&state.knowledge_state());
 
     crate::semantic::spawn_semantic_worker(&state.knowledge_state());
 

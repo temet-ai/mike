@@ -233,11 +233,16 @@ async fn process_one_lesson(
     lesson: LessonRow,
     actions: &mut Vec<ConsolidationActionRecord>,
 ) -> LessonOutcome {
-    let Some(vec) = embed_lesson(embedding, ctx, &lesson, actions).await else {
+    let Some((model_name, vec)) = embed_lesson(embedding, ctx, &lesson, actions).await else {
         return LessonOutcome::SkippedEmbedFailure;
     };
+    let ctx = LessonConsolidationCtx {
+        project_id: ctx.project_id,
+        distance_threshold: ctx.distance_threshold,
+        model_name,
+    };
 
-    let Some(neighbours) = find_neighbours(persist, ctx, &lesson, &vec, actions).await else {
+    let Some(neighbours) = find_neighbours(persist, &ctx, &lesson, &vec, actions).await else {
         return LessonOutcome::SkippedOtherFailure;
     };
 
@@ -251,13 +256,13 @@ async fn process_one_lesson(
         .await
     {
         Ok(()) => {
-            actions.push(promoted_action_record(&lesson, ctx, nearest, runners_up));
+            actions.push(promoted_action_record(&lesson, &ctx, nearest, runners_up));
             LessonOutcome::Promoted
         }
         Err(e) => {
             log_promote_failed(lesson.id, &e);
             actions.push(promote_failed_action_record(
-                &lesson, &e, ctx, nearest, runners_up,
+                &lesson, &e, &ctx, nearest, runners_up,
             ));
             LessonOutcome::Failed
         }
@@ -273,12 +278,12 @@ async fn embed_lesson(
     ctx: &LessonConsolidationCtx,
     lesson: &LessonRow,
     actions: &mut Vec<ConsolidationActionRecord>,
-) -> Option<Vec<f32>> {
+) -> Option<(String, Vec<f32>)> {
     match embedding
-        .embed_documents(std::slice::from_ref(&lesson.text))
+        .embed_documents_checked(std::slice::from_ref(&lesson.text), |_| true)
         .await
     {
-        Ok(mut vecs) if !vecs.is_empty() => Some(vecs.remove(0)),
+        Ok((config, mut vecs)) if !vecs.is_empty() => Some((config.model, vecs.remove(0))),
         Ok(_) => {
             log_embed_empty(lesson.id, ctx.project_id);
             actions.push(skipped_action_record(
@@ -402,3 +407,7 @@ fn log_record_actions_failed(project_id: i64, run_id: i64, e: &PersistError) {
         "lesson_worker: failed to record consolidation actions — consolidation itself is unaffected"
     );
 }
+
+#[cfg(test)]
+#[path = "session_consolidation_model_tests.rs"]
+mod model_tests;

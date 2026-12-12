@@ -6,14 +6,18 @@ pub struct Embedded {
 }
 
 pub async fn embed_rule(embedding: &EmbeddingService, rule: &str) -> Result<Embedded, EmbedError> {
-    let mut vectors = embedding
-        .embed_documents(std::slice::from_ref(&rule.to_owned()))
+    let (config, mut vectors) = embedding
+        .embed_documents_checked(std::slice::from_ref(&rule.to_owned()), |_| true)
         .await?;
     let vector = vectors.pop().ok_or_else(|| {
         EmbedError::Parse("embed_documents returned no vector for the rule".to_owned())
     })?;
     Ok(Embedded {
         vector,
-        model: embedding.model_name(),
+        model: config.model,
     })
 }
+
+#[cfg(test)]
+#[path = "dedupe_tests.rs"]
+mod tests;
