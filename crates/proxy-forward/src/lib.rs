@@ -8,6 +8,8 @@ pub mod health;
 pub mod mitm;
 pub mod route;
 pub mod serve;
+#[cfg(feature = "test-seams")]
+pub mod test_support;
 pub mod tunnel;
 pub mod upstream;
 

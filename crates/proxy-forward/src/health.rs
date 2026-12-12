@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use http_body_util::{BodyExt, Empty};
 use hyper::Request;
@@ -9,6 +9,7 @@ use hyper::body::Bytes;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 pub const DOWN_AFTER_CONSECUTIVE_FAILURES: u32 = 2;
@@ -69,10 +70,7 @@ impl ProxyHealth {
             if self.is_up() {
                 return true;
             }
-            if tokio::time::timeout_at(deadline.into(), came_up)
-                .await
-                .is_err()
-            {
+            if tokio::time::timeout_at(deadline, came_up).await.is_err() {
                 return self.is_up();
             }
         }

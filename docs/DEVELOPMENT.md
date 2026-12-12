@@ -2,7 +2,7 @@
 title: Development
 status: active
 created: 2026-07-08
-updated: 2026-11-29
+updated: 2026-12-12
 summary: Scripts that exist, what the nightly job runs, and house rules for code in mike.
 ---
 
@@ -42,6 +42,10 @@ Every heavy cargo build on a machine (check, clippy, build, test, nextest, bench
 ## Test databases
 
 Database-backed tests need an explicit `MIKE_TEST_ADMIN_URL` pointing at a disposable PostgreSQL instance with pgvector; the repository supplies no address or credentials. The fixture refuses the known live-capture instance and creates only its disposable databases.
+
+Test builds embed migrations through `mike-base`'s `test-seams` feature. Cargo watches the migration directory, so changing or adding SQL rebuilds those test artifacts. This avoids reading every migration twice in each nextest process. Production libraries still receive migrations from the binary.
+
+`TestDb` prepares a template keyed by migration checksums. Handles cloned from that current template open their pools without running migrations again. Historical fixtures from `acquire_at_version` still migrate when `persist()` is called; migration tests can also call the production connection methods directly.
 
 The schema checksum test compares embedded migrations to `crates/mike/tests/schema/migration-baseline.json`, frozen at source `3cadea314`. Existing migration versions keep their checksum.
 

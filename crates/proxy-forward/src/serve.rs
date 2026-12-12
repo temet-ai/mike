@@ -85,6 +85,15 @@ pub async fn run_with_listener(
     listener: TcpListener,
     cancel: CancellationToken,
 ) -> Result<(), ForwardError> {
+    run_with_listener_with_grace(config, listener, cancel, crate::health::CUTOVER_GRACE).await
+}
+
+pub(crate) async fn run_with_listener_with_grace(
+    config: Config,
+    listener: TcpListener,
+    cancel: CancellationToken,
+    cutover_grace: Duration,
+) -> Result<(), ForwardError> {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let ca = Ca::load_or_generate(&config.ca_dir)?;
@@ -98,7 +107,7 @@ pub async fn run_with_listener(
     log_listening(&config, &listener);
     warn_if_reachable_beyond_loopback(&listener);
 
-    let ctx = build_mitm_context(&config, acceptor, clients, health, &tracker);
+    let ctx = build_mitm_context(&config, acceptor, clients, health, &tracker, cutover_grace);
 
     accept_loop(&listener, &cancel, &tracker, &ctx).await;
     drain_connections(&tracker).await;
@@ -167,6 +176,7 @@ fn build_mitm_context(
     clients: UpstreamClients,
     health: ProxyHealth,
     tracker: &TaskTracker,
+    cutover_grace: Duration,
 ) -> MitmContext {
     MitmContext {
         acceptor,
@@ -177,6 +187,7 @@ fn build_mitm_context(
         direct_target: config.direct_target.as_deref().map(Arc::from),
         max_body_bytes: config.max_body_bytes,
         tracker: tracker.clone(),
+        cutover_grace,
     }
 }
 
