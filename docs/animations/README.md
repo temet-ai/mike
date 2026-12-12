@@ -2,7 +2,7 @@
 title: Animated diagrams
 status: active
 created: 2026-09-23
-updated: 2026-11-06
+updated: 2026-12-12
 summary: Index of the animated SVG diagrams embedded in README.md and docs/, how they are built, and the interactive demos with their recordings.
 ---
 
@@ -15,13 +15,15 @@ animated WebP below, and the recordings play on GitHub too. The interactive
 versions are HTML pages: GitHub shows those as source, so open them in a browser
 from a checkout.
 
+A diagram that shows a request stub before forwarding depicts the former Claude capture path. See [current request capture](../REQUEST_FLOW.md#request-capture-one-write-per-request) for how Mike writes captures now.
+
 | Diagram | Shows | Embedded in |
 |---|---|---|
 | [`mike-overview.svg`](mike-overview.svg) | One turn end to end: proxy, Anthropic, capture, web UI, MCP | [`README.md`](../../README.md) |
 | [`system-map.svg`](system-map.svg) | Every port a turn touches, including the `proxy-forward` sidecar | [`ARCHITECTURE.md` §2](../ARCHITECTURE.md#2-system-map) |
 | [`mutation-stages.svg`](mutation-stages.svg) | Twelve of the eighteen `pipeline::STAGE_ORDER` stages with four armed; the forwarded body changes and the capture does not | [`REQUEST_FLOW.md`](../REQUEST_FLOW.md#mutation-gates-and-default-behaviour), [`ARCHITECTURE.md` §4](../ARCHITECTURE.md#4-request-modification-pipeline) |
 | [`answer-replaced.svg`](answer-replaced.svg) | The buffered forwarder on a weasel-intercept hit | [`REQUEST_FLOW.md`](../REQUEST_FLOW.md#the-gated-forwarder-two-ways-a-reply-gets-cut-and-continued) |
-| [`two-phase-write.svg`](two-phase-write.svg) | The Phase-1 stub, per-event rows, and the Phase-2 terminal snapshot | [`REQUEST_FLOW.md`](../REQUEST_FLOW.md#two-phase-db-write) |
+| [`two-phase-write.svg`](two-phase-write.svg) | Historical (before #752): request stub, incremental writes, and terminal snapshot | [`REQUEST_FLOW.md`](../REQUEST_FLOW.md#request-capture-one-write-per-request) |
 | [`boot-and-shutdown.svg`](boot-and-shutdown.svg) | `mike serve` from the first fast paths to exit: workers, listeners, drain deadlines | [`STARTUP_FLOW.md`](../STARTUP_FLOW.md) |
 
 ![How mike works](mike-overview.svg)

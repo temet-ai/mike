@@ -2,7 +2,7 @@
 title: Request flow — mike
 status: active
 created: 2026-05-22
-updated: 2026-12-08
+updated: 2026-12-12
 summary: Runtime request flow for the proxy bind (:9988) and the inspect API (:9989 and :9990), including the ordered mutation stages, the single-write request capture, the SSE capture pipeline, the response-replacing branches, and the Remote Control relay.
 ---
 
@@ -186,7 +186,9 @@ One ingress path intentionally forwards without a capture row:
 
 ## Request capture: one write per request
 
-![Animated sequence diagram of the earlier two-phase write (a stub insert before the upstream call, then a terminal snapshot). Since mike#752 a request is written once, at completion; the animation has not been redrawn.](animations/two-phase-write.svg)
+> **Historical diagram (before [#752](https://github.com/temet-ai/mike/issues/752)).** It shows a stub insert before forwarding. The current Claude capture path writes the request row once, at completion or abort.
+
+![Historical two-phase capture: a stub insert followed by a terminal snapshot](animations/two-phase-write.svg)
 
 A captured request is INSERTed into `requests.requests` exactly once, when it completes or aborts, with every column final: status, `completed_at`, `request_number`, `predecessor_request_id` and `predecessor_rule_id`, `agent_instance_id`, `operator_turn_id`, `intercepted`, `correction_request_id`, `sent_envelope` and `sent_message_count`. Nothing on the capture path UPDATEs the row afterwards. There is no stub insert and no `Pending` or `Streaming` row. Two steps bracket forwarding:
 
@@ -220,7 +222,7 @@ A captured request is INSERTed into `requests.requests` exactly once, when it co
 
 **Writes that name an in-flight request** wait for its row through the row gate (`PersistHandle::after_request_row` / `defer_until_request_row`): prompt-kind classification and its origin update, steering sent, trigger and delivered stamps, the mailbox sent link (the message is stamped sent at once, the request link waits), push-carrier stamps, lesson injections, supplied items, proxy compaction contexts, response intercepts, intervention trigger ids, the intercept marker (`mark_intercepted`) and the response hook (memory harvester).
 
-**Abort.** `close_aborted_request_in_db` writes the row once with error status and the cause's message ("client cancelled", "stream aborted", "upstream failed before a response", "proxy shut down during the request"). No `Pending` row is written, so there is nothing to sweep at boot; `Pending` rows from before this change stay as they are. On graceful shutdown `RequestStore::write_open_requests_at_shutdown` (called from `crates/mike/src/serve/mod.rs` before the tracker drain) releases every held subagent request and writes every still-open request as aborted. A hard crash loses the requests that were in flight.
+**Abort.** `close_aborted_request_in_db` writes the row once with error status and the cause's message ("client cancelled", "stream aborted", "upstream failed before a response", "proxy shut down during the request"). No `Pending` row is written, so there is nothing to sweep at boot; `Pending` rows from before this change stay as they are. On graceful shutdown `RequestStore::write_open_requests_at_shutdown` (called from `crates/mike/src/serve/mod.rs` before the tracker drain) attempts to persist held captures and write still-open captures as aborted. A hard stop can lose captures that were still in memory.
 
 **Reading an in-flight request.** `GET /api/sessions/{id}/requests` (`session_detail.rs`) and `GET /api/requests` (`request_summary.rs`, `list_requests`) merge in the session's in-flight requests from the `RequestStore` (`crates/mike/src/api/handlers/in_flight_requests.rs`): first on the first page for descending order, at the end of the last page for ascending. The stream chunks endpoint and the accumulated text read the held blocks for a request whose row is not written yet. `get_request` reads memory first.
 

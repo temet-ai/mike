@@ -249,14 +249,15 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; display: grid; ga
 	<header class="top">
 		<div class="eyebrow"><span>mike</span><span>Claude proxy</span><span>How it works</span></div>
 		<h1>Mike in <em>Motion</em></h1>
-		<p class="lede">Five animated walkthroughs of what happens to a Claude Code turn inside mike: the map of every port, the twelve stages that can rewrite a request, the two ways an answer can be replaced, the two capture phases per request, and boot to shutdown. Each scene plays on its own. Pause it, or click any step to jump there.</p>
+		<p class="lede">Five animated walkthroughs of what happens to a Claude Code turn inside mike: the map of every port, the twelve stages that can rewrite a request, the two ways an answer can be replaced, historical two-phase capture, and boot to shutdown. Each scene plays on its own. Pause it, or click any step to jump there.</p>
+		<p>Scenes that show a request stub before forwarding depict the former capture path. See <a href="../REQUEST_FLOW.md#request-capture-one-write-per-request">current request capture</a>.</p>
 	</header>
 
 	<nav class="tabs" role="tablist" aria-label="Scenes">
 		<button class="tab" role="tab" id="tab-map" data-scene="map"><b>The map</b><small>ports and packets</small></button>
 		<button class="tab" role="tab" id="tab-stages" data-scene="stages"><b>Thirteen stages</b><small>what can rewrite a request</small></button>
 		<button class="tab" role="tab" id="tab-replace" data-scene="replace"><b>Answer replaced</b><small>weasel intercept, proxy tools</small></button>
-		<button class="tab" role="tab" id="tab-writes" data-scene="writes"><b>Two phases</b><small>capture, step by step</small></button>
+		<button class="tab" role="tab" id="tab-writes" data-scene="writes"><b>Historical capture</b><small>the former two-phase write</small></button>
 		<button class="tab" role="tab" id="tab-boot" data-scene="boot"><b>Boot and shutdown</b><small>mike serve, start to exit</small></button>
 	</nav>
 
@@ -355,7 +356,8 @@ footer { border-top: 1px solid var(--line); padding-top: 14px; display: grid; ga
 	<!-- ─── Scene 4 ─────────────────────────────────── -->
 	<section class="scene" id="scene-writes" role="tabpanel" aria-labelledby="tab-writes" hidden>
 		<div class="scene-head">
-			<h2>Two capture phases per request</h2>
+			<h2>Historical: two-phase capture before #752</h2>
+			<p>Current Claude capture writes the request row once, at completion or abort. The animation below shows the former path.</p>
 			<p>With persistence available, a stub insert is attempted before forwarding. Canonical stream blocks and tool calls arrive between that initial phase and the terminal snapshot. These are capture phases, not a count of SQL writes; database failures can leave capture gaps.</p>
 		</div>
 		<div class="grid">
@@ -1202,7 +1204,6 @@ const bootSteps = [
 	{ title: 'Startup sequence', hold: 3000,
 		enter: (o) => log([
 			`${fn('warn_on_non_loopback_binds')} ${cm('addresses are 127.x: no warning')}`,
-			`${fn('run_crash_recovery')} ${cm('close stale Pending rows from a prior crash')}`,
 			`${fn('record_build_identity')} ${cm('record changed build + code defaults')}`,
 			`${fn('spawn_bundle_retry')} ${cm('retry publications when a publisher is present')}`,
 			`${fn('run_startup_session_sweep')} <span class="w">skipped: sweep_at_startup = false</span>`,
@@ -1210,7 +1211,7 @@ const bootSteps = [
 			`${fn('run_composable_session_warmup')} ${cm('warm composable_session_index')}`,
 			`${fn('emit_startup_banner')} ${cm('byte budgets · pool dims · row counts')}`
 		], o),
-		text: 'Recovery is attempted before listeners bind; failures are logged and boot continues. Build identity and bundle-publication retry precede the sweep, mailbox reload and warmup.' },
+		text: 'Build identity and bundle-publication retry precede the sweep, mailbox reload and warmup. Startup does not rewrite legacy Pending request rows.' },
 	{ title: 'LISTEN for row changes', hold: 1400,
 		enter: (o) => log([`${fn('db_listener::spawn_listener')} ${cm('LISTEN proxy.row_changed → event_tx')}`], o),
 		text: 'This task is what later turns a capture write into a live <code>/api/ws</code> event.' },
@@ -1239,7 +1240,7 @@ const bootSteps = [
 		text: 'The proxy and inspect binds each run a real <code>axum::serve</code>. The SPA slot is always in the join, as a no-op future when disabled.' },
 	{ title: 'SIGTERM: the drain race', hold: 3600,
 		enter: (o) => {
-			log([`<span class="x">SIGTERM</span> ${cm('→ cancel token')}`, `${fn('race_serve_against_drain_deadline')} ${cm('+3s shutdown starts · 10s GRACEFUL_DRAIN_SECS')}`, `${fn('wait_for_observability_tasks')} ${cm('≤ 30s each · task_tracker.wait ≤ 30s')}`], o);
+			log([`<span class="x">SIGTERM</span> ${cm('→ cancel token')}`, `${fn('race_serve_against_drain_deadline')} ${cm('+3s shutdown starts · 10s GRACEFUL_DRAIN_SECS')}`, `${fn('wait_for_observability_tasks')} ${cm('≤ 30s each')}`, `${fn('write_open_requests_at_shutdown')} ${cm('try to persist held and open captures before tracker drain')}`], o);
 			const fill = $bar.querySelector('.fill');
 			const ex = $bar.querySelector('.exit');
 			if (o.instant) { fill.style.transition = 'none'; fill.style.width = '7%'; ex.style.display = 'block'; }
@@ -1251,13 +1252,13 @@ const bootSteps = [
 			const ps = [...document.querySelectorAll('.port')];
 			ps.forEach((p) => (o.instant ? (p.classList.remove('on'), p.classList.add('down')) : setTimeout(() => { if (o.alive()) { p.classList.remove('on'); p.classList.add('down'); } }, 1500)));
 		},
-		text: 'Each bind waits 3s after cancellation before axum begins graceful shutdown. The serving join has a 10s deadline measured from cancellation. Task waits are capped at 30s each, with a 60s process hard backstop. The displayed return time is illustrative.' },
+		text: 'Each bind waits 3s after cancellation before axum begins graceful shutdown. The serving join has a 10s deadline measured from cancellation. After the observability waits, Mike attempts to persist held and open captures before draining the task tracker. Task waits are capped at 30s each, with a 60s process hard backstop. The displayed return time is illustrative.' },
 	{ title: 'Exit', hold: 2600,
 		enter: (o) => {
 			log([`${fn('flush_otel')} ${cm('no-op unless otel_endpoint was set')}`, `<span class="fn">exit 0</span> ${cm('hard backstop aborted')}`], o);
 			document.querySelectorAll('.wk').forEach((w) => w.classList.add('gone'));
 		},
-		text: 'The OTel provider is flushed last. The next run starts at step 1 with crash recovery, in case this exit was not clean.' }
+		text: 'The OTel provider is flushed last. A hard stop can lose captures that were still in memory.' }
 ];
 
 /* ═══ Wiring: tabs + players ══════════════════════════════════ */
